@@ -76,6 +76,10 @@ class Printer(Base):
     plates_remaining: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Show the plate count on the printer card (#3575); an empty changer shows regardless.
     plate_changer_show_count: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Build plate currently on the printer (build_plates.id, #1306). NULL means
+    # "not tracked": the printer accepts jobs for any plate. No FK constraint so
+    # deleting a plate is handled explicitly by the build-plates route.
+    installed_plate_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Optional per-printer WLED preset mapping. WLED owns all visual effects.
     wled_config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

@@ -47,6 +47,7 @@ def _item(*, variants=None, archive=None, library_file=None):
         required_filament_types=None,
         filament_overrides=None,
         plate_id=None,
+        required_plate_type=None,
     )
 
 
@@ -59,6 +60,7 @@ def _variant(vid, nozzle):
         required_filament_types=None,
         filament_overrides=None,
         plate_id=None,
+        required_plate_type=None,
         library_file=SimpleNamespace(deleted_at=None, file_metadata={"nozzle_diameter": nozzle}),
     )
 

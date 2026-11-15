@@ -58,6 +58,7 @@ def _fake_variant(*, vid, position, model, attempts=0, trashed=False, file_missi
         required_filament_types=None,
         filament_overrides=None,
         plate_id=None,
+        required_plate_type=None,
     )
 
 
@@ -72,6 +73,7 @@ def _fake_item(variants):
         required_filament_types=None,
         filament_overrides=None,
         plate_id=None,
+        required_plate_type=None,
     )
 
 
@@ -89,12 +91,14 @@ def test_no_variants_yields_the_items_own_columns():
         required_filament_types='["PLA"]',
         filament_overrides=None,
         plate_id=None,
+        required_plate_type="smooth_pei",
     )
     candidates = _candidates_for(item)
     assert len(candidates) == 1
     assert candidates[0].target_model == "H2D"
     assert candidates[0].sliced_for == "H2D"
     assert candidates[0].required_filament_types == '["PLA"]'
+    assert candidates[0].required_plate_type == "smooth_pei"
     assert candidates[0].variant is None
 
 

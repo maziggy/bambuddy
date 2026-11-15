@@ -205,6 +205,8 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     plate_changer_show_count: bool | None = None  # #3575
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
+    # build_plates.id of the plate now on the printer; null = not tracked (#1306)
+    installed_plate_id: int | None = None
     wled_config: WLEDConfig | None = None
 
     @model_validator(mode="after")
@@ -245,6 +247,7 @@ class PrinterResponse(PrinterBase):
     plate_capacity: int | None = None  # #3575
     plates_remaining: int | None = None  # #3575
     plate_changer_show_count: bool = True  # #3575
+    installed_plate_id: int | None = None  # #1306
     created_at: datetime
     updated_at: datetime
 

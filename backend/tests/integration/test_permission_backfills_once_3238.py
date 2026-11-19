@@ -45,6 +45,13 @@ BACKFILLS = [
         "pipelines:read",
         id="pipelines",
     ),
+    pytest.param(
+        "_backfill_2785_reservation_permissions_done",
+        "reservations:read_all",
+        ["queue:update_own"],
+        "reservations:update_own",
+        id="reservations",
+    ),
 ]
 
 

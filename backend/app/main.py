@@ -75,6 +75,7 @@ from backend.app.api.routes import (
     print_log,
     print_queue,
     printer_locations,
+    printer_reservations,
     printer_sensor_history,
     printers,
     project_labels,
@@ -115,6 +116,7 @@ from backend.app.services import (
     kprofile_drift,
     pause_eta,
     print_dispatch_context,
+    printer_reservations as reservation_service,
     slot_filament_weight,
     slot_unlink_grace,
 )
@@ -1556,6 +1558,7 @@ async def forget_printer(printer_id: int) -> None:
     plate_changer.forget_printer(printer_id)
     printer_file_cache.forget_printer(printer_id)
     print_dispatch_context.clear(printer_id)
+    reservation_service.clear_external_print(printer_id)
     kprofile_drift.forget_printer(printer_id, deleted=True)
     layer_timelapse.cancel_session(printer_id)
     usage_tracker.forget_printer(printer_id)
@@ -5853,6 +5856,50 @@ async def _dispatched_by_bambuddy(db, printer_id: int, filename: str | None, sub
     )
 
 
+async def _check_external_print_in_reservation(printer_id: int, data: dict) -> None:
+    """Warn when a print Bambuddy did not send starts during a reservation (#2785).
+
+    The queue keeps out of reservations by itself; a print sent from the slicer
+    or started on the touchscreen does not. The printer card shows the warning
+    until the next print starts or this one ends, and the "Print During
+    Reservation" notification goes out once. Never raises: print start goes on.
+    """
+    from backend.app.utils.print_jobs import is_internal_printer_job
+
+    log = logging.getLogger(__name__)
+    reservation_service.clear_external_print(printer_id)
+    filename = data.get("filename", "") or ""
+    subtask_name = data.get("subtask_name", "") or ""
+    try:
+        async with async_session() as db:
+            if is_internal_printer_job(filename, subtask_name) or await _dispatched_by_bambuddy(
+                db, printer_id, filename, subtask_name
+            ):
+                return
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            occ = reservation_service.find_conflict(
+                await reservation_service.load_reservations(db), printer_id, now, now
+            )
+            if occ is None:
+                return
+            reservation_service.note_external_print(printer_id, occ)
+            printer_info = printer_manager.get_printer(printer_id)
+            printer_name = printer_info.name if printer_info else f"Printer {printer_id}"
+            log.warning(
+                "Printer %s: print %r started outside Bambuddy during reservation %s (%s .. %s)",
+                printer_id,
+                subtask_name or filename,
+                occ.reservation_id,
+                occ.start,
+                occ.end,
+            )
+            await notification_service.on_print_during_reservation(
+                printer_id, printer_name, subtask_name or filename, occ, db=db
+            )
+    except Exception:
+        log.exception("Reservation check on print start failed for printer %s", printer_id)
+
+
 async def _adopt_archive_for_run(
     db: AsyncSession,
     archive,
@@ -6176,6 +6223,10 @@ async def on_print_start(printer_id: int, data: dict):
     clear_cover_cache(printer_id)
 
     await ws_manager.send_print_start(printer_id, data)
+
+    # A print started outside Bambuddy into a reservation (#2785): warn on the
+    # printer card and notify.
+    await _check_external_print_in_reservation(printer_id, data)
 
     # Notify when the print-start AMS mapping references tray slots without spool assignments.
     await notify_missing_spool_assignments_on_print_start(printer_id, data, logger)
@@ -10457,6 +10508,8 @@ async def on_print_complete(printer_id: int, data: dict):
     mark_completing(printer_id)
     # The plate count is booked in there (#3575): the queue waits for it.
     mark_count_pending(printer_id)
+    # The print outside Bambuddy that ran into a reservation is over (#2785).
+    reservation_service.clear_external_print(printer_id)
     try:
         await _close_out_print(printer_id, data)
     finally:
@@ -14672,6 +14725,7 @@ app.include_router(location_ha_sensors.router, prefix=app_settings.api_prefix)
 app.include_router(print_log.router, prefix=app_settings.api_prefix)
 app.include_router(print_queue.router, prefix=app_settings.api_prefix)
 app.include_router(scheduled_dryings.router, prefix=app_settings.api_prefix)
+app.include_router(printer_reservations.router, prefix=app_settings.api_prefix)
 app.include_router(kprofiles.router, prefix=app_settings.api_prefix)
 app.include_router(notifications.router, prefix=app_settings.api_prefix)
 app.include_router(notification_templates.router, prefix=app_settings.api_prefix)

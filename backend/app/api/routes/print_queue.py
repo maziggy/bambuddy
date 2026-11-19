@@ -5,7 +5,7 @@ import json
 import logging
 import re
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -95,6 +95,7 @@ from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS, drop_printer_resolved
 from backend.app.services.queue_position import lock_queue_positions, max_queue_position, next_queue_position
 from backend.app.services.queue_todo import TodoJob, build_todo
+from backend.app.utils.local_time import utcnow_naive
 from backend.app.utils.printer_models import (
     gcode_mismatch_message,
     is_gcode_compatible,
@@ -749,6 +750,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "been_jumped": item.been_jumped,
         # Auto-print G-code injection
         "gcode_injection": item.gcode_injection,
+        "respect_reservations": bool(item.respect_reservations),
         # H2C rack-swap nozzle pick (#1780)
         "nozzle_mapping": nozzle_mapping_parsed,
         "nozzle_rack_choice": nozzle_rack_choice_parsed,
@@ -2111,6 +2113,7 @@ async def add_to_queue(
             label=data.label,
             preheat_chamber_target_override=data.preheat_chamber_target_override,
             gcode_injection=data.gcode_injection,
+            respect_reservations=data.respect_reservations,
             cleanup_library_after_dispatch=data.cleanup_library_after_dispatch,
             project_id=data.project_id,
             position=start_position + i,
@@ -3850,10 +3853,32 @@ async def stop_queue_item(
     return {"message": "Print stopped" if stop_sent else "Queue item cancelled (printer was offline)"}
 
 
+async def _reservation_hold_for_start(db: AsyncSession, item: PrintQueueItem) -> str | None:
+    """Why starting ``item`` now would go against a printer reservation (#2785), or None.
+
+    For a job on a printer, a reservation there now or before its estimated
+    end, checked live (a hold whose reservation has ended asks nothing). For a
+    job with no printer yet, the scheduler's hold reason if it staged the job
+    for one.
+    """
+    from backend.app.services import printer_reservations as reservation_service
+
+    if item.printer_id is None:
+        return item.waiting_reason if reservation_service.is_reservation_hold_reason(item.waiting_reason) else None
+    now = utcnow_naive()
+    end = now + timedelta(seconds=item.print_time_seconds or 0)
+    occ = reservation_service.find_conflict(await reservation_service.load_reservations(db), item.printer_id, now, end)
+    if occ is None:
+        return None
+    name = item.printer.name if item.printer else f"Printer {item.printer_id}"
+    return reservation_service.describe_hold(occ, printer_name=name, starts_now=occ.start <= now)
+
+
 @router.post("/{item_id}/start")
 async def start_queue_item(
     item_id: int,
     skip_filament_check: bool = Query(default=False),
+    override_reservation: bool = Query(default=False),
     db: AsyncSession = Depends(get_db, scope="function"),
     auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
         require_ownership_permission(
@@ -3880,6 +3905,12 @@ async def start_queue_item(
     ``skip_filament_check=true``. The same goes for a filament the printer has
     no tray for at all (#2799): ``409`` with ``code=unmatched_filament`` and
     the missing filaments.
+
+    Starting by hand overrides a printer reservation (#2785), but only after
+    a confirm: while the job respects reservations and is held by one (or its
+    printer is reserved now or before the print would end), the route returns
+    ``409`` with ``code=reserved`` and the reason, and the caller retries with
+    ``override_reservation=true``. Checked before the filament checks.
     """
     user, can_modify_all = auth_result
 
@@ -3930,6 +3961,11 @@ async def start_queue_item(
         current_user=actor,
         exclude_queue_item_id=item.id,
     )
+
+    if item.respect_reservations and not override_reservation:
+        reserved_reason = await _reservation_hold_for_start(db, item)
+        if reserved_reason:
+            raise HTTPException(status_code=409, detail={"code": "reserved", "reason": reserved_reason})
 
     from backend.app.services.print_scheduler import _mapping_is_all_unresolved, scheduler as _scheduler
 
@@ -4013,6 +4049,12 @@ async def start_queue_item(
     # Print Anyway / no deficit: clear the flags and let the scheduler dispatch.
     item.manual_start = False
     item.filament_short = False
+    # Confirmed "Start anyway" on a reservation (#2785): the user has seen it and
+    # chosen to print, so the scheduler must not stage the item again. Without
+    # that confirm the job keeps respecting reservations: a job with no printer
+    # yet must still not be sent to a reserved one.
+    if override_reservation:
+        item.respect_reservations = False
     # Persist the user's "Print Anyway" decision so the scheduler does not
     # immediately re-flag this item on the next tick (#1698-followup). The
     # pre-fix behaviour bounced between "user said anyway" and

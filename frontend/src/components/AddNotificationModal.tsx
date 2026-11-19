@@ -100,6 +100,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [onFirstLayerComplete, setOnFirstLayerComplete] = useState(provider?.on_first_layer_complete ?? false);
   const [onPrintPauseUpcoming, setOnPrintPauseUpcoming] = useState(provider?.on_print_pause_upcoming ?? false);
   const [onPrintPaused, setOnPrintPaused] = useState(provider?.on_print_paused ?? false);
+  const [onPrintDuringReservation, setOnPrintDuringReservation] = useState(provider?.on_print_during_reservation ?? true);
   const [onAppMessage, setOnAppMessage] = useState(provider?.on_app_message ?? false);
   // Only the photo events this provider sends; skipped ones that are hidden
   // keep their choice for when the event is switched back on.
@@ -323,6 +324,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       on_first_layer_complete: onFirstLayerComplete,
       on_print_pause_upcoming: onPrintPauseUpcoming,
       on_print_paused: onPrintPaused,
+      on_print_during_reservation: onPrintDuringReservation,
       on_app_message: onAppMessage,
     };
 
@@ -1011,6 +1013,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                   </div>
                   <Toggle checked={onPrintPaused} onChange={setOnPrintPaused} />
                 </div>
+                <div className="flex items-center justify-between col-span-2">
+                  <div>
+                    <span className="text-sm text-white">{t('notifications.printDuringReservationLabel')}</span>
+                    <span className="text-xs text-bambu-gray ml-1">{t('notifications.printDuringReservationDescription')}</span>
+                  </div>
+                  <Toggle checked={onPrintDuringReservation} onChange={setOnPrintDuringReservation} />
+                </div>
               </div>
             </div>
 
@@ -1125,6 +1134,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               if (onFirstLayerComplete) enabledEvents.push({ key: 'on_first_layer_complete', label: t('notifications.firstLayerCompleteLabel') });
               if (onPrintPauseUpcoming) enabledEvents.push({ key: 'on_print_pause_upcoming', label: t('notifications.pauseUpcomingLabel') });
               if (onPrintPaused) enabledEvents.push({ key: 'on_print_paused', label: t('notifications.printPausedLabel') });
+              if (onPrintDuringReservation) enabledEvents.push({ key: 'on_print_during_reservation', label: t('notifications.printDuringReservationLabel') });
               if (onPrinterOffline) enabledEvents.push({ key: 'on_printer_offline', label: t('notifications.offline') });
               if (onPrinterError) enabledEvents.push({ key: 'on_printer_error', label: t('notifications.error') });
               if (onHaSensorAlert) enabledEvents.push({ key: 'on_ha_sensor_alert', label: t('notifications.haSensorAlert') });

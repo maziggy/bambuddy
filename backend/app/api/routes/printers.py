@@ -119,6 +119,7 @@ from backend.app.services.printer_media import (
     remove_printer_files_zip,
     start_printer_files_job,
 )
+from backend.app.services.printer_reservations import external_print_warning
 from backend.app.services.slicer_filament_resolver import _ORCA_PROFILE_ID, lookup_orca_filament_id
 from backend.app.services.slot_nozzle import resolve_slot_nozzle
 from backend.app.services.wled import WLEDResponseError, wled_manager
@@ -598,6 +599,7 @@ async def delete_printer(
     from backend.app.models.maintenance import MaintenanceHistory, PrinterMaintenance
     from backend.app.models.scheduled_drying import ScheduledDrying
     from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+    from backend.app.services.printer_reservations import drop_printer_from_reservations
 
     result = await db.execute(select(Printer).where(Printer.id == printer_id))
     printer = result.scalar_one_or_none()
@@ -678,6 +680,10 @@ async def delete_printer(
 
     # Delete scheduled drying runs for this printer (SQLite doesn't enforce FK cascades)
     await db.execute(sql_delete(ScheduledDrying).where(ScheduledDrying.printer_id == printer_id))
+
+    # Drop it from reservations (#2785). They hold printer ids as JSON, which no
+    # FK covers, and SQLite hands a freed id to the next printer created.
+    await drop_printer_from_reservations(db, printer_id)
 
     # Drop it from printer-scoped groups (SQLite doesn't enforce FK cascades)
     await db.execute(sql_delete(group_printers).where(group_printers.c.printer_id == printer_id))
@@ -1004,6 +1010,7 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
         last_ams_update=state.last_ams_update,
         printable_objects_count=len(state.printable_objects),
         next_pause=NextPause(**upcoming) if (upcoming := next_pause(state)) else None,
+        reservation_warning=external_print_warning(printer.id),
         cooling_fan_speed=state.cooling_fan_speed,
         big_fan1_speed=state.big_fan1_speed,
         big_fan2_speed=state.big_fan2_speed,

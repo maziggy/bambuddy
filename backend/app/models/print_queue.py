@@ -1,7 +1,7 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -84,6 +84,11 @@ class PrintQueueItem(Base):
 
     # Auto-print G-code injection (#422)
     gcode_injection: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Printer reservations (#2785): the scheduler does not start this job on a
+    # printer that is reserved now or would be before the print's estimated
+    # end. It stays queued and says why. Starting it by hand turns this off.
+    respect_reservations: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
     # How many times the start-watchdog has reverted this item from 'printing'
     # back to 'pending' (#2555). A printer that accepts project_file but never

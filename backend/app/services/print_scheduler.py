@@ -106,6 +106,13 @@ from backend.app.services.printer_manager import (
     supports_drying,
     supports_drying_while_printing,
 )
+from backend.app.services.printer_reservations import (
+    Occurrence,
+    describe_hold,
+    find_conflict,
+    is_reservation_hold_reason,
+    load_reservations,
+)
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_print_time import job_print_time_sql
 from backend.app.services.queue_todo import (
@@ -3269,6 +3276,52 @@ class PrintScheduler:
                 else set()
             )
 
+            # Printer reservations (#2785), read once per pass. Every job with
+            # "Respect reservations" on (the default, on every path a job is
+            # queued from) is held back from a reserved printer.
+            reservations: list = []
+            if any(i.respect_reservations for i in items):
+                try:
+                    reservations = await load_reservations(db)
+                except Exception as e:
+                    # Like the interlock: a broken lookup means no holds.
+                    logger.warning("Printer reservation lookup failed: %s", e)
+            reservation_now = utcnow_naive()
+            reservation_printers: dict[int, tuple[str, str]] = {}
+            reserved_ids = {pid for r in reservations for pid in (r.printer_ids or [])}
+            if reserved_ids:
+                rows = await db.execute(
+                    select(Printer.id, Printer.name, Printer.model).where(Printer.id.in_(reserved_ids))
+                )
+                reservation_printers = {pid: (name or "", model or "") for pid, name, model in rows.all()}
+
+            def reservation_conflict(item: PrintQueueItem, printer_id: int) -> Occurrence | None:
+                """The reservation *item* would start on or run into on *printer_id*.
+
+                The print is assumed to start now and run for its estimated
+                time; with no estimate only "reserved right now" can be judged.
+                """
+                if not item.respect_reservations or not reservations:
+                    return None
+                end = reservation_now + timedelta(seconds=item.print_time_seconds or 0)
+                return find_conflict(reservations, printer_id, reservation_now, end)
+
+            async def stage_for_reservation(item: PrintQueueItem, printer_id: int, occ: Occurrence) -> None:
+                """Hold *item* for the user to start by hand, saying which reservation is why."""
+                name = reservation_printers.get(printer_id, ("", ""))[0] or printer_label(printer_id)
+                reason = describe_hold(occ, printer_name=name, starts_now=occ.start <= reservation_now)
+                item.manual_start = True
+                logger.info(
+                    "Queue item %s staged for manual start: printer %s reservation %s (%s .. %s)",
+                    item.id,
+                    printer_id,
+                    occ.reservation_id,
+                    occ.start,
+                    occ.end,
+                )
+                await hold_item(item, reason)
+                skip_reasons["reservation"] = skip_reasons.get("reservation", 0) + 1
+
             async def _creator_scope(user_id: int | None) -> PrinterScope:
                 if not scope_auth_enabled or user_id is None:
                     return ALL_PRINTERS
@@ -3331,8 +3384,11 @@ class PrintScheduler:
                     # Its file was in the trash and is back: the wait is behind
                     # the trash text (#4023), and the hold is read from it.
                     item.waiting_reason = _reason_behind_trash(item.waiting_reason)
-                    keep = item.waiting_reason if _is_unmatched_hold_reason(item.waiting_reason, held_on) else None
-                    if keep or item.filament_short:
+                    unmatched = _is_unmatched_hold_reason(item.waiting_reason, held_on)
+                    # A reservation hold (#2785) is kept for the same reason:
+                    # it says which reservation the job is waiting behind.
+                    keep = item.waiting_reason if unmatched or is_reservation_hold_reason(item.waiting_reason) else None
+                    if unmatched or item.filament_short:
                         try:
                             hold_state: tuple | None = await self._hold_state(db, item)
                         except Exception as e:
@@ -3623,6 +3679,13 @@ class PrintScheduler:
                         )
                         continue
 
+                    # Reservation-aware dispatch (#2785): the printer is free,
+                    # but someone has it reserved now or before this print
+                    # would finish. Staged for the user, not dispatched.
+                    if occ := reservation_conflict(item, item.printer_id):
+                        await stage_for_reservation(item, item.printer_id, occ)
+                        continue
+
                     # Resolve the AMS mapping when it's missing OR unresolved
                     # (all -1). A stored all-[-1] mapping is a bug artifact — a
                     # frontend status-load race can persist [-1] (#2589) — and
@@ -3786,6 +3849,13 @@ class PrintScheduler:
                     # What each printer lacks for this job, from the matcher's
                     # filament waits: printer id -> (model, filaments) (#3615).
                     model_holds: dict[int, tuple[str | None, list[TodoFilament]]] = {}
+                    # Printers this job may not auto-start on because of a
+                    # reservation (#2785), with the window that blocks each.
+                    reserved_for_item: dict[int, Occurrence] = {}
+                    if item.respect_reservations:
+                        for reserved_pid in reservation_printers:
+                            if occ := reservation_conflict(item, reserved_pid):
+                                reserved_for_item[reserved_pid] = occ
 
                     if not candidates:
                         # Every candidate file has been deleted or trashed out from
@@ -3879,7 +3949,7 @@ class PrintScheduler:
                             # Sensor-held printers are unavailable to the
                             # matcher but stay out of busy_printers itself
                             # (#1148) — see where `interlocked` is built.
-                            busy_printers | interlocked.keys() | drying_held,
+                            busy_printers | interlocked.keys() | drying_held | reserved_for_item.keys(),
                             effective_types,
                             item.target_location,
                             filament_overrides=filament_overrides,
@@ -3911,6 +3981,28 @@ class PrintScheduler:
                             known = model_holds.setdefault(held_pid, (candidate.target_model, []))[1]
                             known.extend(f for f in held_fils if f not in known)
 
+                    # Nothing else took it, and a printer of the right model sits
+                    # idle but reserved (#2785): that reservation is what holds
+                    # the job, so stage it for the user rather than leave it
+                    # looking like it waits for a busy printer.
+                    if printer_id is None and reserved_for_item:
+                        blocking = next(
+                            (
+                                (pid, occ)
+                                for pid, occ in reserved_for_item.items()
+                                if pid not in busy_printers
+                                and pid not in interlocked
+                                and pid not in drying_held
+                                and item_scope.allows(pid)
+                                and _could_take_printer(item, pid, reservation_printers.get(pid, ("", ""))[1])
+                                and printer_manager.is_connected(pid)
+                                and self._is_printer_idle(pid, require_plate_clear)
+                            ),
+                            None,
+                        )
+                        if blocking:
+                            await stage_for_reservation(item, *blocking)
+                            continue
                     # The models whose failed printers hold it, for the Resume banner (#3965).
                     if printer_id is None and failed_models and self._pass_gate_models is not None:
                         self._pass_gate_models[item.id] = failed_models
@@ -3926,7 +4018,7 @@ class PrintScheduler:
                             item.target_location,
                             # A printer whose last print failed is not switched
                             # on only for the gate to refuse it (#3965).
-                            busy_printers | interlocked.keys() | failed_printers,
+                            busy_printers | interlocked.keys() | failed_printers | reserved_for_item.keys(),
                             wakeable_printer_ids,
                             require_plate_clear,
                             printer_scope=item_scope,
@@ -4604,6 +4696,28 @@ class PrintScheduler:
                 # upload. A row left pending (e.g. busy-printer deferral) becomes
                 # dispatchable again on the next tick.
                 await self._clear_dispatch_claim(item_db, item_id)
+
+    async def _reservation_hold_after_upload(
+        self, db: AsyncSession, item: PrintQueueItem, printer: Printer
+    ) -> str | None:
+        """The reason the job may not start now because of a reservation (#2785), or None.
+
+        Read fresh, from the clock after the upload. A failed lookup holds
+        nothing, like the check when the job was picked.
+        """
+        if not item.respect_reservations:
+            return None
+        try:
+            reservations = await load_reservations(db)
+        except Exception as e:
+            logger.warning("Printer reservation lookup after upload failed: %s", e)
+            return None
+        now = utcnow_naive()
+        end = now + timedelta(seconds=item.print_time_seconds or 0)
+        occ = find_conflict(reservations, printer.id, now, end)
+        if occ is None:
+            return None
+        return describe_hold(occ, printer_name=printer.name or f"Printer {printer.id}", starts_now=occ.start <= now)
 
     @staticmethod
     async def _release_model_assignment(db: AsyncSession, item: PrintQueueItem, printer_id: int) -> bool:
@@ -13041,6 +13155,49 @@ class PrintScheduler:
                     queue_item_id=item.id,
                     printer_id=printer.id,
                     reason="plate_changer_empty",
+                )
+            except Exception:
+                pass  # toast is best-effort
+            return
+
+        # Printer reservations again (#2785): the job was checked when it was
+        # picked, but the upload took a while, a reservation may have been made
+        # meanwhile, and the print now ends later than it would have then.
+        if hold := await self._reservation_hold_after_upload(db, item, printer):
+            logger.info("Queue item %s: %s — not sending, the job stays queued", item.id, hold)
+            try:
+                await delete_file_async(
+                    printer.ip_address,
+                    printer.access_code,
+                    remote_path,
+                    socket_timeout=ftp_timeout,
+                    printer_model=printer.model,
+                )
+            except Exception as cleanup_err:
+                logger.debug(
+                    "Queue item %s: best-effort cleanup of uploaded file failed: %s",
+                    item.id,
+                    cleanup_err,
+                )
+            if item.target_model:
+                # Back to the pool: the next pass picks a free printer of the
+                # model, or stages the job with the reservation as the reason.
+                await self._release_model_assignment(db, item, printer.id)
+            else:
+                await db.execute(
+                    update(PrintQueueItem)
+                    .where(PrintQueueItem.id == item.id)
+                    .where(PrintQueueItem.status == "pending")
+                    .values(manual_start=True, waiting_reason=hold)
+                    .execution_options(synchronize_session=False)
+                )
+                await db.commit()
+            try:
+                await ws_manager.send_queue_item_failed(
+                    user_id=toast_uid,
+                    queue_item_id=item.id,
+                    printer_id=printer.id,
+                    reason="reserved",
                 )
             except Exception:
                 pass  # toast is best-effort

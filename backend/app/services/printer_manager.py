@@ -20,6 +20,7 @@ from backend.app.services.bambu_mqtt import (
 )
 from backend.app.services.panda_breath import panda_breath_service
 from backend.app.services.pause_eta import next_pause
+from backend.app.services.printer_reservations import external_print_warning
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.kprofile_lookup import build_slot_k_resolver
 from backend.app.utils.printer_models import model_rack_ams
@@ -1946,6 +1947,8 @@ def printer_state_to_dict(
         "printable_objects_count": len(state.printable_objects),
         # The next pause the slicer put into the running print (#2984)
         "next_pause": next_pause(state),
+        # A print started outside Bambuddy during a reservation (#2785)
+        "reservation_warning": external_print_warning(printer_id) if printer_id is not None else None,
         # Fan speeds (0-100 percentage, None if not available)
         "cooling_fan_speed": state.cooling_fan_speed,
         "big_fan1_speed": state.big_fan1_speed,

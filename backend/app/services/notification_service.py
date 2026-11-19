@@ -2971,6 +2971,45 @@ class NotificationService:
             variables=variables,
         )
 
+    async def on_print_during_reservation(
+        self,
+        printer_id: int,
+        printer_name: str,
+        filename: str,
+        occ,
+        *,
+        db: AsyncSession,
+    ):
+        """A print started outside Bambuddy runs in a printer reservation (#2785).
+
+        ``occ`` is the ``printer_reservations.Occurrence`` it started in.
+        """
+        providers = await self._get_providers_for_event(db, "on_print_during_reservation", printer_id)
+        if not providers:
+            return
+
+        from backend.app.services.printer_reservations import to_local
+
+        variables = {
+            "printer": printer_name,
+            "filename": self._clean_filename(filename),
+            "reservation": occ.label or "a reservation",
+            "reserved_from": f"{to_local(occ.start):%a %H:%M}",
+            "reserved_until": f"{to_local(occ.end):%a %H:%M}",
+        }
+
+        title, message = await self._build_message_from_template(db, "print_during_reservation", variables)
+        await self._send_to_providers(
+            providers,
+            title,
+            message,
+            db,
+            "print_during_reservation",
+            printer_id,
+            printer_name,
+            variables=variables,
+        )
+
     def clear_template_cache(self):
         """Clear the template cache. Call this when templates are updated."""
         self._template_cache.clear()

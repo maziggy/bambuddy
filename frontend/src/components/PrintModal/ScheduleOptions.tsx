@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Calendar, Clock, Hand, Power, Layers, Code, ListOrdered, Tag } from 'lucide-react';
+import { Calendar, CalendarClock, Clock, Hand, Power, Layers, Code, ListOrdered, Tag } from 'lucide-react';
 import type { ScheduleOptionsProps, ScheduleType } from './types';
 import {
   formatDateInput,
@@ -284,6 +284,25 @@ export function ScheduleOptionsPanel({
         />
         <label htmlFor="requirePrevious" className="text-sm text-bambu-gray">
           {t('printModal.requirePreviousSuccess')}
+        </label>
+      </div>
+
+      {/* Printer reservations (#2785) */}
+      <div className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          id="respectReservations"
+          checked={options.respectReservations}
+          onChange={(e) => onChange({ ...options, respectReservations: e.target.checked })}
+          className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
+        />
+        <label
+          htmlFor="respectReservations"
+          className="text-sm text-bambu-gray flex items-center gap-1"
+          title={t('printModal.respectReservationsHint')}
+        >
+          <CalendarClock className="w-3.5 h-3.5" />
+          {t('printModal.respectReservations')}
         </label>
       </div>
 

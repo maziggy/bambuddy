@@ -19,7 +19,7 @@ interface AuthContextType {
   refreshAuth: () => Promise<void>;
   hasPermission: (permission: Permission) => boolean;
   hasAnyPermission: (...permissions: Permission[]) => boolean;
-  canModify: (resource: 'queue' | 'archives' | 'library', action: 'update' | 'delete' | 'reprint', createdById: number | null | undefined) => boolean;
+  canModify: (resource: 'queue' | 'archives' | 'library' | 'reservations', action: 'update' | 'delete' | 'reprint', createdById: number | null | undefined) => boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -328,7 +328,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Ownership-based permission check
   const canModify = useCallback((
-    resource: 'queue' | 'archives' | 'library',
+    resource: 'queue' | 'archives' | 'library' | 'reservations',
     action: 'update' | 'delete' | 'reprint',
     createdById: number | null | undefined,
   ): boolean => {

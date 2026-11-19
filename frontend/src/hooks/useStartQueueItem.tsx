@@ -15,29 +15,48 @@ type Deficit = {
 };
 
 // Start a staged queue item with the "Print anyway" confirmations for a
-// filament deficit (#1496) or a filament the printer has no tray for (#2799).
+// filament deficit (#1496), a filament the printer has no tray for (#2799),
+// or a printer reservation the job would start into (#2785).
 // Shared by the queue page and the "To do" list (#3615). Render `modals`
 // somewhere in the tree; `overlayZIndex` lifts them above a surrounding panel.
 export function useStartQueueItem(overlayZIndex?: string) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
-  const [short, setShort] = useState<{ itemId: number; deficit: Deficit[] } | null>(null);
-  const [missing, setMissing] = useState<{ itemId: number; missing: string[]; deficit: Deficit[] } | null>(null);
+  const [short, setShort] = useState<{ itemId: number; deficit: Deficit[]; overrideReservation?: boolean } | null>(null);
+  const [missing, setMissing] = useState<{
+    itemId: number;
+    missing: string[];
+    deficit: Deficit[];
+    overrideReservation?: boolean;
+  } | null>(null);
+  const [reserved, setReserved] = useState<{ itemId: number; reason: string } | null>(null);
 
+  type StartVars = { id: number; skipFilamentCheck?: boolean; overrideReservation?: boolean };
   const startMutation = useMutation({
-    mutationFn: ({ id, skipFilamentCheck }: { id: number; skipFilamentCheck?: boolean }) =>
-      api.startQueueItem(id, { skipFilamentCheck }),
+    mutationFn: ({ id, skipFilamentCheck, overrideReservation }: StartVars) =>
+      api.startQueueItem(id, { skipFilamentCheck, overrideReservation }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['queue'] });
       queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
       showToast(t('queue.toast.released'));
       setShort(null);
       setMissing(null);
+      setReserved(null);
     },
-    onError: (error: unknown, variables) => {
+    onError: (error: unknown, variables: StartVars) => {
+      setReserved(null);
+      if (error instanceof ApiError && error.status === 409 && error.code === 'reserved') {
+        setReserved({ itemId: variables.id, reason: String(error.detail?.reason ?? '') });
+        return;
+      }
+      // A filament confirm after the reservation one keeps that answer.
       if (error instanceof ApiError && error.status === 409 && error.code === 'insufficient_filament') {
-        setShort({ itemId: variables.id, deficit: (error.detail?.deficit ?? []) as Deficit[] });
+        setShort({
+          itemId: variables.id,
+          deficit: (error.detail?.deficit ?? []) as Deficit[],
+          overrideReservation: variables.overrideReservation,
+        });
         return;
       }
       if (error instanceof ApiError && error.status === 409 && error.code === 'unmatched_filament') {
@@ -46,6 +65,7 @@ export function useStartQueueItem(overlayZIndex?: string) {
           itemId: variables.id,
           missing: (error.detail?.missing ?? []) as string[],
           deficit: (error.detail?.deficit ?? []) as Deficit[],
+          overrideReservation: variables.overrideReservation,
         });
         return;
       }
@@ -90,7 +110,9 @@ export function useStartQueueItem(overlayZIndex?: string) {
           variant="warning"
           overlayZIndex={overlayZIndex}
           isLoading={startMutation.isPending}
-          onConfirm={() => startMutation.mutate({ id: short.itemId, skipFilamentCheck: true })}
+          onConfirm={() =>
+            startMutation.mutate({ id: short.itemId, skipFilamentCheck: true, overrideReservation: short.overrideReservation })
+          }
           onCancel={() => setShort(null)}
         />
       )}
@@ -105,8 +127,22 @@ export function useStartQueueItem(overlayZIndex?: string) {
           variant="warning"
           overlayZIndex={overlayZIndex}
           isLoading={startMutation.isPending}
-          onConfirm={() => startMutation.mutate({ id: missing.itemId, skipFilamentCheck: true })}
+          onConfirm={() =>
+            startMutation.mutate({ id: missing.itemId, skipFilamentCheck: true, overrideReservation: missing.overrideReservation })
+          }
           onCancel={() => setMissing(null)}
+        />
+      )}
+      {reserved && (
+        <ConfirmModal
+          title={t('queue.reservations.startHeldTitle')}
+          message={(reserved.reason ? reserved.reason + '\n\n' : '') + t('queue.reservations.startHeldMessage')}
+          confirmText={t('queue.reservations.startAnyway')}
+          variant="warning"
+          overlayZIndex={overlayZIndex}
+          isLoading={startMutation.isPending}
+          onConfirm={() => startMutation.mutate({ id: reserved.itemId, overrideReservation: true })}
+          onCancel={() => setReserved(null)}
         />
       )}
     </>

@@ -211,6 +211,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer}: {filename}\n{reason}",
     },
     {
+        "event_type": "print_during_reservation",
+        "name": "Print During Reservation",
+        "title_template": "Print During Reservation",
+        "body_template": "{printer}: {filename} was started outside Bambuddy\nThe printer is reserved for {reservation} until {reserved_until}",
+    },
+    {
         "event_type": "test",
         "name": "Test Notification",
         "title_template": "Bambuddy Test",

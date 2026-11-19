@@ -301,6 +301,7 @@ class VirtualPrinterInstance:
         queue_force_color_match: bool = False,
         save_ams_mapping: bool = False,
         gcode_injection: bool = False,
+        respect_reservations: bool = True,
         bind_ip: str = "",
         remote_interface_ip: str = "",
         base_dir: Path,
@@ -324,6 +325,7 @@ class VirtualPrinterInstance:
         self.queue_force_color_match = queue_force_color_match
         self.save_ams_mapping = save_ams_mapping
         self.gcode_injection = gcode_injection
+        self.respect_reservations = respect_reservations
         self.bind_ip = bind_ip
         self.remote_interface_ip = remote_interface_ip
         self._session_factory = session_factory
@@ -1430,6 +1432,10 @@ class VirtualPrinterInstance:
                             # gcode_snippets are configured for the target model, so it's
                             # effectively "inject when enabled AND snippets exist".
                             gcode_injection=self.gcode_injection,
+                            # Printer reservations (#2785): the VP's setting
+                            # becomes the job's. A manual-start job is started
+                            # by hand, which overrides a reservation anyway.
+                            respect_reservations=self.respect_reservations,
                             # H2C rack-swap slicer pick (#1780). Captured above;
                             # stamped on every plate so a multi-plate Send All keeps
                             # the same nozzle pick across plates rather than only the
@@ -2076,6 +2082,7 @@ class VirtualPrinterManager:
                 or instance.queue_force_color_match != vp.queue_force_color_match
                 or instance.save_ams_mapping != vp.save_ams_mapping
                 or instance.gcode_injection != vp.gcode_injection
+                or instance.respect_reservations != vp.respect_reservations
                 or proxy_target_changed
             )
 
@@ -2117,6 +2124,7 @@ class VirtualPrinterManager:
                     queue_force_color_match=vp.queue_force_color_match,
                     save_ams_mapping=vp.save_ams_mapping,
                     gcode_injection=vp.gcode_injection,
+                    respect_reservations=vp.respect_reservations,
                     bind_ip=vp.bind_ip or "",
                     remote_interface_ip=vp.remote_interface_ip or "",
                     base_dir=self._base_dir,
@@ -2138,6 +2146,7 @@ class VirtualPrinterManager:
                     queue_force_color_match=vp.queue_force_color_match,
                     save_ams_mapping=vp.save_ams_mapping,
                     gcode_injection=vp.gcode_injection,
+                    respect_reservations=vp.respect_reservations,
                     bind_ip=vp.bind_ip or "",
                     remote_interface_ip=vp.remote_interface_ip or "",
                     base_dir=self._base_dir,

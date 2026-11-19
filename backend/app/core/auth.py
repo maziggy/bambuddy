@@ -147,6 +147,15 @@ _APIKEY_SCOPE_BY_PERMISSION: dict[Permission, str | tuple[str, ...]] = {
     Permission.QUEUE_START_UNREVIEWED: "can_queue",
     Permission.ARCHIVES_REPRINT_OWN: "can_queue",
     Permission.ARCHIVES_REPRINT_ALL: "can_queue",
+    # Printer reservations (#2785) decide what the queue may start where, so
+    # writing them is queue scope and reading them is status, like the queue.
+    Permission.RESERVATIONS_READ_OWN: "can_read_status",
+    Permission.RESERVATIONS_READ_ALL: "can_read_status",
+    Permission.RESERVATIONS_CREATE: "can_queue",
+    Permission.RESERVATIONS_UPDATE_OWN: "can_queue",
+    Permission.RESERVATIONS_UPDATE_ALL: "can_queue",
+    Permission.RESERVATIONS_DELETE_OWN: "can_queue",
+    Permission.RESERVATIONS_DELETE_ALL: "can_queue",
     # can_control_printer — physical-world side effects on hardware
     Permission.PRINTERS_CONTROL: "can_control_printer",
     Permission.PRINTERS_FILES: "can_control_printer",

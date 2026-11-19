@@ -700,6 +700,7 @@ async def init_db():
         printer,
         printer_ha_sensor,
         printer_location,
+        printer_reservation,
         printer_sensor_history,
         project,
         project_bom,
@@ -6197,6 +6198,23 @@ async def _run_migrations(conn):
             {"off": False},
         )
 
+    # Migration: notify when a print started outside Bambuddy runs into a
+    # printer reservation (#2785). On by default: it can only fire once someone
+    # has made a reservation, which is opting in to keeping printers free.
+    await _safe_execute(
+        conn,
+        "ALTER TABLE notification_providers ADD COLUMN on_print_during_reservation BOOLEAN DEFAULT "
+        + ("1" if is_sqlite() else "TRUE"),
+    )
+    async with conn.begin_nested():
+        await conn.execute(
+            text(
+                "UPDATE notification_providers SET on_print_during_reservation = :on "
+                "WHERE on_print_during_reservation IS NULL"
+            ),
+            {"on": True},
+        )
+
     # Migration: per-print usage of Spoolman spools (#3407), so Spoolman mode
     # has the usage history the built-in inventory has.
     await _safe_execute(conn, "ALTER TABLE spool_usage_history ADD COLUMN spoolman_spool_id INTEGER")
@@ -6316,6 +6334,14 @@ async def _run_migrations(conn):
     # dialect.
     await _safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN planned_cost {float_type}")
     await _safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN planned_grams {float_type}")
+    # Migration: printer reservations (#2785). "Respect reservations" is on by
+    # default, per queue job and per virtual printer: a reservation is only
+    # worth making if jobs keep out of it. Existing rows take the default too.
+    true_lit = "1" if is_sqlite() else "TRUE"
+    await _safe_execute(
+        conn, f"ALTER TABLE virtual_printers ADD COLUMN respect_reservations BOOLEAN DEFAULT {true_lit}"
+    )
+    await _safe_execute(conn, f"ALTER TABLE print_queue ADD COLUMN respect_reservations BOOLEAN DEFAULT {true_lit}")
 
     # Migration: a run's wallet charge while it waits for the run's energy
     # (#3581), so a restart in between does not lose it. Nullable TEXT (JSON),
@@ -6602,6 +6628,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("notification_providers", "on_print_confirm_request"),
     ("notification_providers", "on_print_pause_upcoming"),
     ("notification_providers", "on_print_paused"),
+    ("notification_providers", "on_print_during_reservation"),
     ("notification_providers", "on_stock_break_alert"),
     ("notification_providers", "on_stock_reorder_alert"),
     ("notification_providers", "telegram_verdict_mode"),
@@ -6621,6 +6648,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("print_queue", "gate_acknowledged"),
     ("print_queue", "nozzle_offset_cali"),
     ("print_queue", "preheat_override"),
+    ("print_queue", "respect_reservations"),
     ("print_queue", "skip_filament_check"),
     ("printers", "camera_light_auto"),
     ("smart_plugs", "auto_off_after_drying"),
@@ -6631,6 +6659,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("virtual_printers", "gcode_injection"),
     ("virtual_printers", "queue_force_color_match"),
     ("virtual_printers", "queue_remove_after_print"),
+    ("virtual_printers", "respect_reservations"),
     ("virtual_printers", "save_ams_mapping"),
     ("virtual_printers", "tailscale_disabled"),
 )
@@ -8569,6 +8598,37 @@ async def seed_default_groups():
                     logger.info("Added pipelines:read to group '%s' (backfill)", group.name)
                 if changed:
                     group.permissions = perms
+        await session.commit()
+
+        # Printer reservations (#2785) get their own permissions. Every group
+        # gets the reservation twin of the queue permissions it already has,
+        # so whoever could manage queue jobs can manage reservations. Reading
+        # any part of the queue grants reading all reservations: a reservation
+        # is a notice to everyone that a printer is kept free. Once only, like
+        # the backfills above. Administrators come from the ALL_PERMISSIONS sync.
+        if await _backfill_due("_backfill_2785_reservation_permissions_done", "reservations:read_all"):
+            twins = {
+                "queue:read": "reservations:read_all",
+                "queue:read_own": "reservations:read_all",
+                "queue:read_all": "reservations:read_all",
+                "queue:create": "reservations:create",
+                "queue:update_own": "reservations:update_own",
+                "queue:update_all": "reservations:update_all",
+                "queue:delete_own": "reservations:delete_own",
+                "queue:delete_all": "reservations:delete_all",
+            }
+            result = await session.execute(select(Group))
+            for group in result.scalars().all():
+                if not group.permissions or group.name == "Administrators":
+                    continue
+                perms = list(group.permissions)
+                added = []
+                for queue_perm, reservation_perm in twins.items():
+                    if queue_perm in perms and reservation_perm not in perms and reservation_perm not in added:
+                        added.append(reservation_perm)
+                if added:
+                    group.permissions = perms + added
+                    logger.info("Added %s to group '%s' (matches its queue access)", ", ".join(added), group.name)
         await session.commit()
 
         # queue:start_unreviewed (#1620): jobs of users without it wait for

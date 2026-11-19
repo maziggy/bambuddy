@@ -143,6 +143,8 @@ export interface ScheduleOptions {
   requireManualStart: boolean;
   requirePreviousSuccess: boolean;
   autoOffAfter: boolean;
+  /** Don't start on a reserved printer or into a reservation window (#2785). */
+  respectReservations: boolean;
   gcodeInjection: boolean;
   /** The user's own label on the job, such as an order number (#3847). */
   label: string;
@@ -160,6 +162,7 @@ export const DEFAULT_SCHEDULE_OPTIONS: ScheduleOptions = {
   requireManualStart: false,
   requirePreviousSuccess: false,
   autoOffAfter: false,
+  respectReservations: true,
   gcodeInjection: false,
   label: '',
   staggerEnabled: false,

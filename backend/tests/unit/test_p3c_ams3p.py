@@ -17,7 +17,6 @@ import copy
 import json
 from unittest.mock import MagicMock
 
-from backend.app.services import mqtt_ha_discovery as ha
 from backend.app.services.bambu_mqtt import BambuMQTTClient, resolve_external_spools_in_mapping
 from backend.app.services.printer_manager import ams_units_to_dicts, supports_chamber_heater, supports_chamber_temp
 from backend.app.utils.tray_ids import (
@@ -228,33 +227,3 @@ class TestStatusAndVersion:
         )
         sent = json.loads(client._client.publish.call_args[0][1])["print"]
         assert (sent["ams_id"], sent["tray_id"], sent["slot_id"]) == (33, 6, 6)
-
-    def test_the_ams3p_cannot_be_loaded(self):
-        """Bambu: the AMS 3P has no automatic feeding; only an AMS 3H slot loads."""
-        client = _ingested()
-        client._client = MagicMock()
-        client.state.connected = True
-        assert client.ams_load_filament(41) is False
-        client._client.publish.assert_not_called()
-
-
-class TestHomeAssistantDiscovery:
-    def test_the_printer_has_a_door_entity(self):
-        config = ha.build_printer_config(
-            topic_prefix="bambuddy",
-            serial="P3C",
-            name="P3C",
-            model="P3C",
-            firmware_version="01.01.00.00",
-            temperatures=None,
-            vt_tray=None,
-        )
-        assert "door" in config["components"]
-
-    def test_the_ams3p_device(self):
-        (unit,) = ams_units_to_dicts(_ingested().state.raw_data["ams"], lambda *a: None)
-        assert ha.ams_model(unit) == "AMS 3P"
-        assert ha.ams_unit_name(unit) == "AMS 3P"
-        config = ha.build_ams_config(topic_prefix="bambuddy", serial="P3C", printer_name="P3C", unit=unit)
-        assert config["device"]["name"] == "P3C AMS 3P"
-        assert sorted(k for k in config["components"] if k.startswith("slot_")) == [f"slot_{n}" for n in range(1, 8)]

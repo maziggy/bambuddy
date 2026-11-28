@@ -7632,6 +7632,8 @@ export default {
     maintenance: "Обслуживание",
     amsHumidity: "Влажность AMS",
     amsTemp: "Температура AMS",
+    amsDryingComplete: 'Сушка AMS завершена',
+    amsDryingCompleteDescription: 'Уведомлять о завершении цикла сушки AMS; остановленные или прерванные циклы исключены',
     amsDryingSuspended: "Сушка приостановлена",
     amsHtHumidity: "Влажность AMS-HT",
     amsHtTemp: "Температура AMS-HT",

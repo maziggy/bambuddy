@@ -138,7 +138,7 @@ from backend.app.services.bambu_ftp import (
     normalize_3mf_name,
     with_ftp_retry,
 )
-from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.bambu_mqtt import DryingCycleEnd, PrinterState
 from backend.app.services.camera_light import camera_light
 from backend.app.services.camera_own_view import ends_own_camera_views
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
@@ -13510,8 +13510,8 @@ async def lifespan(app: FastAPI):
 
     printer_manager.set_drying_complete_callback(on_drying_complete)
 
-    async def on_drying_cycle_end(printer_id: int, cycle):
-        """Mark the spools in an AMS that just finished drying as dried (#2863)."""
+    async def on_drying_cycle_end(printer_id: int, cycle: DryingCycleEnd):
+        """Record drying on its spools and notify when the cycle ran to term."""
         from backend.app.services.spool_drying import record_drying_cycle
 
         try:
@@ -13523,6 +13523,16 @@ async def lifespan(app: FastAPI):
                 printer_id,
                 cycle.ams_id,
                 e,
+            )
+
+        try:
+            async with async_session() as db:
+                printer_info = printer_manager.get_printer(printer_id)
+                printer_name = printer_info.name if printer_info else f"Printer {printer_id}"
+                await notification_service.on_ams_drying_complete(printer_id, printer_name, cycle, db)
+        except Exception as e:
+            logging.getLogger(__name__).warning(
+                "Failed to notify drying completion for printer %d (AMS %d): %s", printer_id, cycle.ams_id, e
             )
 
     printer_manager.set_drying_cycle_end_callback(on_drying_cycle_end)

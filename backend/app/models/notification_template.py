@@ -148,6 +148,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer} {ams_label}: Temperature {temperature}°C exceeds {threshold}°C threshold",
     },
     {
+        "event_type": "ams_drying_complete",
+        "name": "AMS Drying Complete",
+        "title_template": "AMS Drying Complete",
+        "body_template": "{printer} {ams_label}: drying complete (duration: {duration} h, temperature: {temperature}°C)",
+    },
+    {
         "event_type": "ams_drying_suspended",
         "name": "Auto-Drying Suspended",
         "title_template": "Auto-Drying Suspended",

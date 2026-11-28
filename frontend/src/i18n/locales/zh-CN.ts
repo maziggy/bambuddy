@@ -7468,6 +7468,8 @@ export default {
     maintenance: '维护',
     amsHumidity: 'AMS 湿度',
     amsTemp: 'AMS 温度',
+    amsDryingComplete: 'AMS 烘干完成',
+    amsDryingCompleteDescription: 'AMS 烘干周期完成时通知；已停止或中断的周期除外',
     amsDryingSuspended: '干燥已暂停',
     amsHtHumidity: 'AMS-HT 湿度',
     amsHtTemp: 'AMS-HT 温度',

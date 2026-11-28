@@ -7564,6 +7564,8 @@ errors: {
     maintenance: 'Underhåll',
     amsHumidity: 'AMS-luftfuktighet',
     amsTemp: 'AMS-temperatur',
+    amsDryingComplete: 'AMS-torkning klar',
+    amsDryingCompleteDescription: 'Meddela när en AMS-torkcykel är klar; stoppade eller avbrutna cykler är undantagna',
     amsDryingSuspended: 'Torkning pausad',
     amsHtHumidity: 'AMS-HT-luftfuktighet',
     amsHtTemp: 'AMS-HT-temperatur',

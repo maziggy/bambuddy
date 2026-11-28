@@ -7535,6 +7535,8 @@ export default {
     maintenance: 'Konserwacja',
     amsHumidity: 'Wilgotność AMS',
     amsTemp: 'Temp. AMS',
+    amsDryingComplete: 'Suszenie AMS zakończone',
+    amsDryingCompleteDescription: 'Powiadom po zakończeniu cyklu suszenia AMS; cykle zatrzymane lub przerwane są wykluczone',
     amsDryingSuspended: 'Suszenie wstrzymane',
     amsHtHumidity: 'Wilgotność AMS-HT',
     amsHtTemp: 'Temp. AMS-HT',

@@ -7469,6 +7469,8 @@ export default {
     maintenance: 'Manutenzione',
     amsHumidity: 'Umidità AMS',
     amsTemp: 'Temp AMS',
+    amsDryingComplete: 'Asciugatura AMS completata',
+    amsDryingCompleteDescription: 'Notifica al termine di un ciclo di asciugatura AMS; i cicli arrestati o interrotti sono esclusi',
     amsDryingSuspended: 'Asciugatura sospesa',
     amsHtHumidity: 'Umidità AMS-HT',
     amsHtTemp: 'Temp AMS-HT',

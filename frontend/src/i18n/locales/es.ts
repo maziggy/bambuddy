@@ -7490,6 +7490,8 @@ export default {
     maintenance: 'Mantenimiento',
     amsHumidity: 'Humedad del AMS',
     amsTemp: 'Temp. del AMS',
+    amsDryingComplete: 'Secado del AMS completado',
+    amsDryingCompleteDescription: 'Notificar al finalizar un ciclo de secado del AMS; se excluyen los ciclos detenidos o interrumpidos',
     amsDryingSuspended: 'Secado suspendido',
     amsHtHumidity: 'Humedad del AMS-HT',
     amsHtTemp: 'Temp. del AMS-HT',

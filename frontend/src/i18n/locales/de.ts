@@ -7482,6 +7482,8 @@ export default {
     maintenance: 'Wartung',
     amsHumidity: 'AMS-Feuchtigkeit',
     amsTemp: 'AMS-Temperatur',
+    amsDryingComplete: 'AMS-Trocknung abgeschlossen',
+    amsDryingCompleteDescription: 'Benachrichtigen, wenn ein AMS-Trocknungszyklus endet; gestoppte oder unterbrochene Zyklen sind ausgeschlossen',
     amsDryingSuspended: 'Trocknung ausgesetzt',
     amsHtHumidity: 'AMS-HT-Feuchtigkeit',
     amsHtTemp: 'AMS-HT-Temperatur',

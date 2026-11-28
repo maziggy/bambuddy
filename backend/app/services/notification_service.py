@@ -27,9 +27,11 @@ from backend.app.models.notification import (
     TelegramPendingVerdict,
 )
 from backend.app.models.notification_template import NotificationTemplate
+from backend.app.services.bambu_mqtt import DryingCycleEnd
 from backend.app.services.email_service import add_required_headers
 from backend.app.services.notify_client import NotifyClient, NotifyError, notify_credentials, notify_supports_photos
 from backend.app.services.print_confirmation import one_tap_url
+from backend.app.services.spool_drying import drying_record, ran_to_term
 from backend.app.utils.notification_photos import save_notification_photo
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, is_ams_ht_id, unit_label
 
@@ -2461,6 +2463,33 @@ class NotificationService:
             printer_id,
             printer_name,
             variables=variables,
+        )
+
+    async def on_ams_drying_complete(
+        self,
+        printer_id: int,
+        printer_name: str,
+        cycle: DryingCycleEnd,
+        db: AsyncSession,
+    ):
+        """Announce only cycles that ran to term, using the spool's drying data."""
+        if not ran_to_term(cycle):
+            return
+        providers = await self._get_providers_for_event(db, "on_ams_drying_complete", printer_id)
+        if not providers:
+            return
+
+        record = drying_record(cycle)
+        assert record is not None  # A cycle that ran to term always has a drying record.
+        variables = {
+            "printer": printer_name,
+            "ams_label": unit_label(cycle.ams_id),
+            "duration": str(record.hours) if record.hours is not None else "?",
+            "temperature": str(record.temp) if record.temp is not None else "?",
+        }
+        title, message = await self._build_message_from_template(db, "ams_drying_complete", variables)
+        await self._send_to_providers(
+            providers, title, message, db, "ams_drying_complete", printer_id, printer_name, variables=variables
         )
 
     async def on_ams_drying_suspended(

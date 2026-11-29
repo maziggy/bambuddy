@@ -1733,6 +1733,35 @@ class TestWaitingNotificationFilaments:
         assert kwargs["waiting_reason"] == f"needs {_BROWN_TEXT}"
         assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="Earth Brown")]
 
+    def test_a_short_slot_takes_only_a_colour_the_printer_reports(self):
+        # The second tray reports no colour: the loaded list reads it as grey, which is no colour to show.
+        status = MagicMock(
+            raw_data={
+                "ams": [
+                    {
+                        "id": 0,
+                        "tray": [
+                            {"id": 0, "tray_type": "PLA", "tray_color": "B39DDBFF"},
+                            {"id": 1, "tray_type": "PETG"},
+                        ],
+                    }
+                ]
+            }
+        )
+        deficits = [FilamentDeficit(1, 0, 0, "PLA", 80.0, 10.0), FilamentDeficit(2, 0, 1, "PETG", 80.0, 10.0)]
+
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", return_value=status),
+            patch("backend.app.services.print_scheduler.printer_tray_layout", return_value=None),
+        ):
+            filaments = PrintScheduler()._deficit_filaments(1, deficits)
+
+        assert filaments == [
+            NotificationFilament(type="PLA", color_hex="#B39DDB", slot=_ams_slot_label(0, 0)),
+            NotificationFilament(type="PETG", slot=_ams_slot_label(0, 1)),
+        ]
+        assert (filaments[1].emoji, filaments[1].hex) == ("", "")
+
 
 class TestMissingForceColours:
     """The data behind "PLA (Red)": the same slots, as the override dicts."""
@@ -1781,3 +1810,23 @@ class TestMissingForceColours:
         assert printer_id is None
         assert reason == "No matching material/color. Waiting on PLA (Red)"
         assert collected == [self.RED, self.RED, self.RED]  # one per printer; the caller names each once
+
+    @pytest.mark.asyncio
+    async def test_the_matcher_collects_a_preferred_colour_no_printer_has(self, ctx):
+        preferred = {"slot_id": 1, "type": "PLA", "color": "#B39DDB", "color_name": "Lavender Purple"}
+        collected: list[dict] = []
+        scheduler = PrintScheduler()
+
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
+            patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+            patch.object(scheduler, "_count_override_color_matches", MagicMock(return_value=0)),
+        ):
+            async with ctx.session_maker() as db:
+                printer_id, reason = await scheduler._find_idle_printer_for_model(
+                    db, "X1C", set(), filament_overrides=[preferred], missing_overrides=collected
+                )
+
+        assert printer_id is None
+        assert reason == "Waiting for filament: " + "; ".join(f"X1C-{i} (needs PLA (#B39DDB))" for i in (1, 2, 3))
+        assert collected == [preferred, preferred, preferred]

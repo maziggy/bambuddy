@@ -2503,12 +2503,6 @@ async def list_assignments(
     return responses
 
 
-async def _printers_holding_spool(db: AsyncSession, spool_id: int, printer_scope: PrinterScope) -> set[int]:
-    """The printers in the caller's scope with a slot assigned to the spool."""
-    held = await db.execute(select(SpoolAssignment.printer_id).where(SpoolAssignment.spool_id == spool_id).distinct())
-    return {pid for pid in held.scalars() if printer_scope.allows(pid)}
-
-
 @router.post("/assignments", response_model=SpoolAssignmentResponse)
 async def assign_spool(
     data: SpoolAssignmentCreate,

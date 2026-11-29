@@ -47,7 +47,10 @@ class TestTheScheduler:
         assert (await _item(farm, item_id)).status == "printing"
 
     @pytest.mark.asyncio
-    async def test_a_printer_that_still_refuses_gets_the_next_longer_wait_and_no_second_notice(self, farm):
+    async def test_a_printer_that_still_refuses_starts_at_the_first_wait_and_sends_no_second_notice(self, farm):
+        """A restarted printer often refuses the first file while its storage
+        mounts: counting on from before the restart gave that the full hour
+        (#3790)."""
         await farm.add_item(printer_id=farm.ids.refusing)
         refused = _upload_refused_by(REFUSING_IP, HANDSHAKE)
         scheduler = PrintScheduler()
@@ -59,7 +62,8 @@ class TestTheScheduler:
         async with _scheduler(farm, refused, scheduler=scheduler, waiting_notify=waiting):
             await scheduler.check_queue()
 
-        assert _remaining(scheduler, farm.ids.refusing) == pytest.approx(2 * UPLOAD_FAILURE_BACKOFF_SECONDS, abs=5)
+        assert _remaining(scheduler, farm.ids.refusing) == pytest.approx(UPLOAD_FAILURE_BACKOFF_SECONDS, abs=5)
+        assert scheduler._upload_refusals[farm.ids.refusing] == 1
         assert waiting.await_count == 1
 
     def test_the_ftp_cool_off_from_before_the_reconnect_goes(self):
@@ -85,7 +89,7 @@ class TestTheScheduler:
 
         assert 1 not in scheduler._upload_backoff
         assert 2 in scheduler._upload_backoff
-        assert scheduler._upload_refusals == {1: 2, 2: 2}
+        assert scheduler._upload_refusals == {2: 2}
 
 
 class TestTheReconnect:

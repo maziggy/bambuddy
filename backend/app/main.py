@@ -191,6 +191,7 @@ from backend.app.utils.filament_types import printer_filament_type, support_fila
 from backend.app.utils.fts_routing import extruder_for_inlet
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 from backend.app.utils.print_jobs import is_internal_printer_job
+from backend.app.utils.timelapse_baseline import baseline_names_now, video_sizes
 from backend.app.utils.tray_ids import AmsType, TrayLayout, external_tray_id, unit_ams_type, unit_label
 
 
@@ -579,6 +580,10 @@ _timelapse_baselines: dict[int, set[str]] = {}
 # Printers whose baseline above was taken off a card that could not be read,
 # so it is empty without the card being empty (#3412).
 _timelapse_baselines_unread: set[int] = set()
+# Each video's size, for printers whose baseline above was read during the
+# print rather than at its start (#3788): such a reading can hold the print's
+# own video, still being written, which then counts as new once it has grown.
+_timelapse_baseline_sizes: dict[int, dict[str, int]] = {}
 
 # Track printers waiting for bed to cool after print completion.
 # Event-driven: fires when bed_temper arrives via MQTT below threshold.
@@ -1472,6 +1477,7 @@ async def forget_printer(printer_id: int) -> None:
         _hms_print_state,
         _hms_forget_when_gone,
         _timelapse_baselines,
+        _timelapse_baseline_sizes,
         _bed_cool_waiters,
         _printer_last_connected,
         _unknown_tag_last_broadcast,
@@ -7248,6 +7254,13 @@ def _timelapse_scan_max_attempts() -> int:
 
 async def _read_timelapse_baseline(printer) -> tuple[set[str], bool]:
     """The video names on *printer*'s card, and whether the card was read.
+    See :func:`_read_timelapse_card`."""
+    sizes, read = await _read_timelapse_card(printer)
+    return set(sizes), read
+
+
+async def _read_timelapse_card(printer) -> tuple[dict[str, int], bool]:
+    """Each video on *printer*'s card with its size, and whether the card was read.
 
     ``_list_timelapse_videos`` answers ``[]`` when its connect fails rather
     than raising, so a card behind the FTPS handshake cool-off, or one whose
@@ -7275,16 +7288,16 @@ async def _read_timelapse_baseline(printer) -> tuple[set[str], bool]:
     ip_address = getattr(printer, "ip_address", None)
     printer_id = getattr(printer, "id", None)
     if not ip_address:
-        return set(), True
+        return {}, True
     # No card in the slot: nothing to read, and nothing a video could land on.
     if printer_id is not None and not external_storage_present(printer_manager.get_status(printer_id)):
-        return set(), True
+        return {}, True
 
     read = True
     for timelapse_path in _TIMELAPSE_DIRECTORIES:
         if ftps_background_blocked(ip_address):
             # Below any path: every remaining one would fail the same way.
-            return set(), False
+            return {}, False
         listing = await list_files_result_async(
             ip_address, printer.access_code, timelapse_path, printer_model=printer.model
         )
@@ -7297,8 +7310,8 @@ async def _read_timelapse_baseline(printer) -> tuple[set[str], bool]:
             if not f.get("is_directory") and f.get("name", "").lower().endswith(_TIMELAPSE_VIDEO_EXTENSIONS)
         ]
         if videos:
-            return {f.get("name", "") for f in videos}, True
-    return set(), read
+            return video_sizes(videos), True
+    return {}, read
 
 
 async def _list_timelapse_videos(printer) -> tuple[list[dict], str | None]:
@@ -7379,6 +7392,7 @@ async def _capture_timelapse_baseline_at_start(
     names: set[str] | None = None
     unread = False
     _timelapse_baselines_unread.discard(printer_id)
+    _timelapse_baseline_sizes.pop(printer_id, None)
     try:
         names, read = await _read_timelapse_baseline(printer)
         unread = not read
@@ -7426,6 +7440,7 @@ async def _capture_timelapse_baseline_at_start(
                     baseline = sorted(names) if names is not None else None
                     archive.timelapse_baseline = baseline
                     archive.timelapse_baseline_unread = unread
+                    archive.timelapse_baseline_sizes = None
                     run_started_at = archive.started_at
                     # And on the run this print opened, whose scan reads it:
                     # the archive's is its latest start's, which another plate
@@ -7434,6 +7449,7 @@ async def _capture_timelapse_baseline_at_start(
                     if run is not None and run.archive_id == archive_id:
                         run.timelapse_baseline = baseline
                         run.timelapse_baseline_unread = unread
+                        run.timelapse_baseline_sizes = None
                         run_id = run.id
                     await db.commit()
         except Exception as e:
@@ -7453,15 +7469,22 @@ _BASELINE_REREAD_STATES = _ACTIVE_PRINT_STATES | {"PREPARE", "SLICING"}
 
 
 def _schedule_timelapse_scan(
-    archive_id: int, printer_id: int, *, plate_id: int | None, run_id: int | None = None
+    archive_id: int,
+    printer_id: int,
+    *,
+    plate_id: int | None,
+    run_id: int | None = None,
+    keep_on_printer: bool = False,
 ) -> None:
     """Start the completion scan with the print-start baseline: the names, and
     whether they were taken off a card that could not be read. Taking them
     ends any re-read still running for it. ``run_id`` is the print that
-    ended, whose video it looks for."""
+    ended, whose video it looks for. ``keep_on_printer`` leaves the video on
+    the printer after archiving it (a layer timelapse will replace it, #3787)."""
     unread = printer_id in _timelapse_baselines_unread
     _timelapse_baselines_unread.discard(printer_id)
     baseline = _timelapse_baselines.pop(printer_id, None)
+    sizes = _timelapse_baseline_sizes.pop(printer_id, None)
     from backend.app.services import archive_work
 
     # Held while it looks: it finds its print by the archive's id, which a
@@ -7470,7 +7493,13 @@ def _schedule_timelapse_scan(
         archive_work.held_while(
             archive_id,
             _scan_for_timelapse_with_retries(
-                archive_id, baseline, plate_id=plate_id, baseline_unread=unread, run_id=run_id
+                archive_id,
+                baseline,
+                plate_id=plate_id,
+                baseline_unread=unread,
+                run_id=run_id,
+                baseline_sizes=sizes,
+                keep_on_printer=keep_on_printer,
             ),
         ),
         name=f"scan-timelapse-{archive_id}",
@@ -7512,11 +7541,14 @@ async def _reread_unread_timelapse_baseline(
 ) -> None:
     """Read again a print-start baseline the card could not give (#3412).
 
-    The printer writes the video only once the print has ended, so the card
-    read at any point during the print holds exactly what it held at the
-    start. Each round stops once the print is no longer the one the baseline
-    was taken for or has stopped printing, and checks that again after the
-    listing returns, before anything is recorded.
+    Most printers write the video only once the print has ended, but a P1S
+    creates its AVI at the first layer and writes it all print long (#3788),
+    so the card read during the print can already hold this print's video.
+    The reading therefore keeps each video's size, and the completion scan
+    counts one that has grown since as new. Each round stops once the print
+    is no longer the one the baseline was taken for or has stopped printing,
+    and checks that again after the listing returns, before anything is
+    recorded.
 
     A round that cannot read the card doubles the wait before the next one,
     and enough of them in a row end the re-read (#3474): see
@@ -7541,10 +7573,10 @@ async def _reread_unread_timelapse_baseline(
                 printer = await db.get(Printer, printer_id)
             if printer is None:
                 return
-            fresh, read = await _read_timelapse_baseline(printer)
+            fresh, read = await _read_timelapse_card(printer)
         except Exception as e:
             logger.debug("[TIMELAPSE] Re-reading the baseline for printer %s failed: %s", printer_id, e)
-            fresh, read = set(), False
+            fresh, read = {}, False
         if not read:
             failed_rounds += 1
             if failed_rounds >= _TIMELAPSE_BASELINE_REREAD_MAX_FAILED_ROUNDS:
@@ -7567,6 +7599,8 @@ async def _reread_unread_timelapse_baseline(
             continue
 
         names.update(fresh)
+        sizes = dict(fresh)
+        _timelapse_baseline_sizes[printer_id] = sizes
         _timelapse_baselines_unread.discard(printer_id)
         logger.info(
             "[TIMELAPSE] Baseline for printer %s read during the print: %s video files",
@@ -7583,10 +7617,12 @@ async def _reread_unread_timelapse_baseline(
                 if archive is not None and archive.started_at == run_started_at and archive.timelapse_baseline_unread:
                     archive.timelapse_baseline = sorted(names)
                     archive.timelapse_baseline_unread = False
+                    archive.timelapse_baseline_sizes = sizes
                 run = await run_of(db, archive_id, run_id) if run_id is not None else None
                 if run is not None and run.timelapse_baseline_unread:
                     run.timelapse_baseline = sorted(names)
                     run.timelapse_baseline_unread = False
+                    run.timelapse_baseline_sizes = sizes
                 await db.commit()
         except Exception as e:
             # The in-memory baseline is read now, which covers completion
@@ -7615,6 +7651,8 @@ async def _scan_for_timelapse_with_retries(
     plate_id: int | None = None,
     baseline_unread: bool = False,
     run_id: int | None = None,
+    baseline_sizes: dict[str, int] | None = None,
+    keep_on_printer: bool = False,
 ):
     """Poll the printer for this print's timelapse and attach it.
 
@@ -7632,7 +7670,10 @@ async def _scan_for_timelapse_with_retries(
     is all that is available for a print that began before Bambuddy started.
 
     On success the video is deleted from the printer, which keeps ``/timelapse``
-    down to the unclaimed files and makes the next diff unambiguous.
+    down to the unclaimed files and makes the next diff unambiguous. Not with
+    ``keep_on_printer``: a layer timelapse is being recorded for this run and
+    replaces the video on the archive, so the printer's copy is the only one
+    left (#3787).
 
     ``baseline_unread`` marks the caller's baseline as taken off a card that
     could not be read; a stored one carries the same mark on the archive.
@@ -7680,17 +7721,20 @@ async def _scan_for_timelapse_with_retries(
             run_started_at = run.started_at if run is not None else archive.started_at
             # The baseline stored for it: the run's own, else the archive's
             # while that is still this run's start's.
-            stored_baseline, stored_unread = None, False
+            stored_baseline, stored_unread, stored_sizes = None, False, None
             if run is not None and run.timelapse_baseline is not None:
                 stored_baseline, stored_unread = run.timelapse_baseline, bool(run.timelapse_baseline_unread)
+                stored_sizes = run.timelapse_baseline_sizes
             elif archive.started_at == run_started_at:
                 stored_baseline, stored_unread = archive.timelapse_baseline, archive.timelapse_baseline_unread
+                stored_sizes = archive.timelapse_baseline_sizes
 
             if baseline_names is not None and baseline_unread and stored_baseline is not None and not stored_unread:
                 # The card was read at print start, and the in-memory copy is
                 # one Bambuddy took after a restart off a card it could not
                 # read: the stored one is this run's and is evidence.
                 baseline_names = set(stored_baseline)
+                baseline_sizes = stored_sizes
                 logger.info(
                     "[TIMELAPSE] Using stored baseline over an unread one: %s existing video files for archive %s",
                     len(baseline_names),
@@ -7706,6 +7750,7 @@ async def _scan_for_timelapse_with_retries(
             elif stored_baseline is not None:
                 # Persisted at print start — survives a restart mid-print.
                 baseline_names = set(stored_baseline)
+                baseline_sizes = stored_sizes
                 baseline_trusted = not stored_unread
                 logger.info(
                     "[TIMELAPSE] Using stored baseline: %s existing video files for archive %s",
@@ -7809,7 +7854,7 @@ async def _scan_for_timelapse_with_retries(
                     archive_id,
                     printer,
                     video_files,
-                    baseline_names,
+                    baseline_names_now(baseline_names, baseline_sizes, video_files),
                     claimed,
                     attempt,
                     logger,
@@ -7818,6 +7863,7 @@ async def _scan_for_timelapse_with_retries(
                     plate_id=plate_id,
                     run_started_at=run_started_at,
                     run_id=run_id,
+                    keep_on_printer=keep_on_printer,
                 )
                 if attached:
                     return
@@ -7927,6 +7973,7 @@ async def _attach_first_unclaimed_timelapse(
     plate_id: int | None = None,
     run_started_at: datetime | None | object = _ANY_RUN,
     run_id: int | None = None,
+    keep_on_printer: bool = False,
 ) -> bool:
     """Download and attach the one video that belongs to this print.
 
@@ -7938,7 +7985,8 @@ async def _attach_first_unclaimed_timelapse(
     the printer's unsynced clock.
 
     Returns True once a video is attached. The printer's copy is deleted only
-    after the attach succeeds on bytes whose length matched the listing.
+    after the attach succeeds on bytes whose length matched the listing, and
+    not at all with ``keep_on_printer`` (#3787).
 
     ``quiet`` downgrades the "nothing yet" lines to DEBUG when the caller has
     already seen this exact listing — the poll runs for many rounds and only the
@@ -8059,6 +8107,17 @@ async def _attach_first_unclaimed_timelapse(
         return False
 
     logger.info("[TIMELAPSE] Successfully attached timelapse to archive %s", archive_id)
+
+    if keep_on_printer:
+        # The layer timelapse replaces this video on the archive and removes
+        # the downloaded file, so the printer's copy is the one that survives.
+        logger.info(
+            "[TIMELAPSE] Keeping %s on printer %s: a layer timelapse replaces it on archive %s",
+            remote_path,
+            printer.name,
+            archive_id,
+        )
+        return True
 
     await delete_archived_timelapse(
         printer.ip_address,
@@ -9759,6 +9818,12 @@ async def on_print_complete(printer_id: int, data: dict):
         clear_count_pending(printer_id)
 
 
+# After which prints the maintenance check runs: every print that ran counts
+# towards a print or filament interval and adds print hours, whatever its
+# outcome (#3086).
+MAINTENANCE_CHECK_STATUSES = frozenset({"completed", "failed", "stopped", "aborted", "cancelled"})
+
+
 async def _close_out_print(printer_id: int, data: dict):
     import time
 
@@ -10344,6 +10409,16 @@ async def _close_out_print(printer_id: int, data: dict):
             return
 
         logger.warning("Could not find archive for print complete: filename=%s, subtask=%s", filename, subtask_name)
+
+        # It still ran on the printer: maintenance counted in prints sees it (#3086).
+        try:
+            from backend.app.services.print_log import count_print_without_run
+
+            async with async_session() as db:
+                await count_print_without_run(db, printer_id, data.get("status", "completed"))
+                await db.commit()
+        except Exception as e:
+            logger.warning("Could not count the print on printer %s: %s", printer_id, e)
 
         # Still send print-complete/failed/stopped notifications even without an archive.
         # Try to enrich with queue/library-file data so user-specific emails work too.
@@ -11420,7 +11495,7 @@ async def _close_out_print(printer_id: int, data: dict):
 
     async def _background_maintenance_check():
         """Check for maintenance due in background."""
-        if print_status != "completed":
+        if print_status not in MAINTENANCE_CHECK_STATUSES:
             return
         try:
             logger.info("[MAINT-BG] Starting maintenance check for printer %s", printer_id)
@@ -11513,6 +11588,18 @@ async def _close_out_print(printer_id: int, data: dict):
     # Stitch external camera layer timelapse if session was active
     print_status = data.get("status", "completed")
 
+    # Decided now, while the session is still there: the stitch below takes it
+    # out of _active_sessions long before the printer's video is downloaded.
+    # A completed print with captured frames gets a layer timelapse that
+    # replaces the printer's video on the archive, so the printer keeps its
+    # own copy instead of losing it everywhere (#3787).
+    from backend.app.services.layer_timelapse import get_session as get_layer_timelapse_session
+
+    layer_session = get_layer_timelapse_session(printer_id)
+    keep_timelapse_on_printer = (
+        print_status == "completed" and layer_session is not None and layer_session.frame_count > 0
+    )
+
     async def _background_layer_timelapse():
         """Stitch layer timelapse and attach to archive."""
         from backend.app.services.layer_timelapse import cancel_session, on_print_complete as tl_complete
@@ -11572,7 +11659,13 @@ async def _close_out_print(printer_id: int, data: dict):
         logger.info("[TIMELAPSE] Timelapse was active during print, scheduling auto-scan for archive %s", archive_id)
         # Schedule timelapse scan as background task with retries
         # The printer needs time to encode the video after print completion
-        _schedule_timelapse_scan(archive_id, printer_id, plate_id=notify_plate_id, run_id=completed_run_id)
+        _schedule_timelapse_scan(
+            archive_id,
+            printer_id,
+            plate_id=notify_plate_id,
+            run_id=completed_run_id,
+            keep_on_printer=keep_timelapse_on_printer,
+        )
         log_timing("Timelapse scan scheduled")
 
     logger.info("[CALLBACK] on_print_complete finished for printer %s, archive %s", printer_id, archive_id)
@@ -12854,6 +12947,10 @@ async def lifespan(app: FastAPI):
     printer_manager.set_finish_photo_moment_callback(on_finish_photo_moment)
     printer_manager.set_ams_change_callback(on_ams_change)
     printer_manager.set_fts_inlet_change_callback(on_fts_inlet_change)
+    # A SpoolBuddy pending load waits for a slot to be loaded (#3756).
+    from backend.app.services.pending_load import pending_loads
+
+    printer_manager.set_ams_presence_change_callback(pending_loads.on_presence_change)
 
     # Rehydrate persisted awaiting-plate-clear gate (#961) so prompts survive restarts
     await printer_manager.load_awaiting_plate_clear_from_db()

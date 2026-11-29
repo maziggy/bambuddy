@@ -184,6 +184,7 @@ const DE_COGNATES = [
   '{{filament}} @ {{temp}}°C',  // drying badge: filament code + universal °C
   'Score',  // #1546 AI detection modal — established DE loanword (Duden)
   'Version 2',  // stream overlay artwork picker (#3177) — same word in German
+  'Filament (g)',  // maintenance interval types (#3086)
 ];
 
 // French cognates — many UI labels overlap with English exactly.
@@ -239,6 +240,7 @@ const FR_COGNATES = [
   'Version 2',  // stream overlay artwork picker (#3177) — same word in French
   'Page {{page}}',  // Manyfold model list pager (#1471) — "page" is the same word in French
   'Alternatives',  // #3462 multi-file print mode label — same word in French
+  'Filament (g)',  // maintenance interval types (#3086)
 ];
 
 // Italian cognates.
@@ -428,6 +430,7 @@ const SV_COGNATES = [
   '(Inv)', 'Original', 'Commit', 'Extruder', 'Gradient', 'Proxy', 'Metadata', '{{count}} filament', 'Temp', 'Min', 'ntfy, Pushover, Discord, etc.', 'Hex: #{{hex}}', 'Designer',
   'Prefix', 'Trend', 'max(global {{global}}d, SKU {{sku}}d)', 'Slicer',
   'Version 2',  // stream overlay artwork picker (#3177) — same word in Swedish
+  'Filament (g)',  // maintenance interval types (#3086)
 ];
 
 // Turkish cognates — technical UI labels that Turkish speakers use verbatim
@@ -449,6 +452,7 @@ const TR_COGNATES = [
   'Filament {{index}} ({{type}})',
   'EC984C,#6CD4BC,A66EB9,D87694',
   '{{filament}} @ {{temp}}°C',  // drying badge: filament code + universal °C
+  'Filament (g)',  // maintenance interval types (#3086)
 ];
 
 const RU_COGNATES = [
@@ -524,6 +528,7 @@ const NL_COGNATES = [
   'Timelapse', 'Topic', 'Trend', 'Type',
   'Type:', 'Updates', 'Uptime', 'Urgent',
   'Warm', '{{weight}}g', 'Workflow',
+  'Filament (g)', '1 print', '{{count}} prints', 'prints',  // maintenance interval types (#3086)
 ];
 
 // Polish cognates — brand names, acronyms, format strings and the technical
@@ -560,6 +565,7 @@ const PL_COGNATES = [
   'Test', 'Hex: #{{hex}}', 'BamBuddy', '-', 'Tag', 'Host', 'Manyfold', 'http://192.168.1.10:3214',
   'Skirt / brim', 'Folder', 'SKU', 'Trend', 'ROP', 'SS', '{{count}} alert', 'CSV',
   'A4 (210 × 297 mm)', 'Letter',  // paper formats, as Polish names them
+  'Filament (g)',  // maintenance interval types (#3086)
 ];
 
 const IDENTICAL_TO_EN_ALLOWED = {

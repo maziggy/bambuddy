@@ -432,12 +432,14 @@ class TestBaseline:
         with (
             patch("backend.app.main._TIMELAPSE_BASELINE_REREAD_INTERVAL_SECONDS", 0),
             patch("backend.app.main._unread_baseline_round", return_value=True),
-            patch("backend.app.main._read_timelapse_baseline", AsyncMock(return_value=({"a.mp4"}, True))),
+            patch("backend.app.main._read_timelapse_card", AsyncMock(return_value=({"a.mp4": 1024}, True))),
         ):
             await _reread_unread_timelapse_baseline(two_plates.a, set(), two_plates.archive, T1, two_plates.first)
 
         first = await _row(db_session, PrintLogEntry, two_plates.first)
         assert (first.timelapse_baseline, first.timelapse_baseline_unread) == (["a.mp4"], False)
+        # Read during the print: the sizes tell a video still being written (#3788).
+        assert first.timelapse_baseline_sizes == {"a.mp4": 1024}
 
 
 class TestLayerTimelapse:

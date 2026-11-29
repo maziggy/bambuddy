@@ -766,3 +766,20 @@ def test_every_failure_detail_has_a_code():
         drying_preflight.UNSUPPORTED_DETAIL: "unsupported",
         drying_preflight.DID_NOT_START_DETAIL: "did_not_start",
     }
+
+
+@pytest.mark.asyncio
+async def test_a_printer_reading_its_ams_spools_waits_to_dry(scheduler, db_session, printer_factory):
+    """A pre-dispatch RFID read is moving the AMS (#3131): drying starts after it."""
+    row = await _make_row(db_session, printer_factory, start_after=None)
+    scheduler._rfid_reads[row.printer_id] = MagicMock()
+    with (
+        patch("backend.app.services.print_scheduler.printer_manager") as mock_pm,
+        patch.object(scheduler, "_is_printer_idle", return_value=True),
+    ):
+        mock_pm.get_status.return_value = _mock_state()
+        mock_pm.send_drying_command.return_value = True
+        await scheduler._check_scheduled_dryings(db_session)
+    mock_pm.send_drying_command.assert_not_called()
+    await db_session.refresh(row)
+    assert row.waiting_reason == "printer_busy"

@@ -523,6 +523,42 @@ class TestArchivesAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_archive_printer_media_offers_a_video_that_grew_since_a_mid_print_baseline(
+        self,
+        async_client: AsyncClient,
+        archive_factory,
+        printer_factory,
+    ):
+        """A baseline read during the print can hold a P1S's own AVI, still
+        being written; grown since, it is this print's video (#3788)."""
+        printer = await printer_factory()
+        archive = await archive_factory(
+            printer.id,
+            started_at=datetime(2026, 11, 28, 7, 46),
+            completed_at=datetime(2026, 11, 28, 11, 20),
+            timelapse_path=None,
+            timelapse_baseline=["video_1.avi"],
+            timelapse_baseline_sizes={"video_1.avi": 1000},
+        )
+
+        async def fake_list(_ip, _code, path, **_kwargs):
+            if path == "/timelapse":
+                video = {"name": "video_1.avi", "path": "/timelapse/video_1.avi", "size": 250_000}
+                return FileListResult(files=[{**video, "is_directory": False}], available=True)
+            return FileListResult(files=[], available=True)
+
+        with (
+            patch("backend.app.api.routes.archives.list_files_result_async", new=AsyncMock(side_effect=fake_list)),
+            patch("backend.app.api.routes.archives.ftps_handshake_blocked", return_value=False),
+        ):
+            response = await async_client.get(f"/api/v1/archives/{archive.id}/printer-media")
+
+        assert response.status_code == 200
+        timelapses = [item for item in response.json()["remote_files"] if item["kind"] == "timelapse"]
+        assert [item["name"] for item in timelapses] == ["video_1.avi"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_archive_printer_media_requires_printer_files_permission(
         self,
         async_client: AsyncClient,

@@ -94,6 +94,7 @@ class PrintLogEntry(Base):
     timelapse_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
     timelapse_baseline: Mapped[list | None] = mapped_column(JSON, nullable=True)
     timelapse_baseline_unread: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    timelapse_baseline_sizes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     bambuddy_forced_timelapse: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)

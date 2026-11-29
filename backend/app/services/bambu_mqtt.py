@@ -467,6 +467,20 @@ def slot_presence_changes(
     return current, changes
 
 
+def _hex_mask(value: object) -> int | None:
+    """A ``tray_*_bits`` mask as an int: hex string on the wire, int tolerated, None if unreadable."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            return int(value, 16)
+        except ValueError:
+            return None
+    return None
+
+
 def apply_tray_exist_bits(
     units: list,
     tray_exist_bits_str: str | int | None,
@@ -1395,6 +1409,13 @@ class PrinterState:
     nozzle_rack_tar_id: int | None = None
     # Timestamp of last AMS data update (for RFID refresh detection)
     last_ams_update: float = 0.0
+    # The AMS's tray_exist_bits / tray_read_done_bits / tray_reading_bits, as
+    # ints (the same bit per slot as ``tray_flag_bit``), None until reported. A
+    # spool loaded during a print is present but not read until a re-read
+    # (#3131). Kept from the last push that carried them.
+    tray_exist_bits: int | None = None
+    tray_read_done_bits: int | None = None
+    tray_reading_bits: int | None = None
     # Printable objects for skip object functionality: {identify_id: object_name}
     printable_objects: dict = field(default_factory=dict)
     # Objects that have been skipped during the current print
@@ -3800,6 +3821,12 @@ class BambuMQTTClient:
                             _tk,
                             _val,
                         )
+
+            # The slot bitmasks (#3131): which slots hold a spool, which the AMS
+            # has read and which it is reading. Hex strings on the wire.
+            for _bk in ("tray_exist_bits", "tray_read_done_bits", "tray_reading_bits"):
+                if _bk in ams_data:
+                    setattr(self.state, _bk, _hex_mask(ams_data[_bk]))
 
             # Parse tray_now from AMS dict - this is the currently loaded tray global ID
             # Note: tray_tar is also available but on H2D it's just slot number (0-3), not global ID

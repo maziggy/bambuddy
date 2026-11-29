@@ -58,6 +58,7 @@ from backend.app.services import (
     slicer_ams_pick,
     stock_forecast,
 )
+from backend.app.services.ams_rfid_reread import MAX_SLOTS as _RFID_MAX_SLOTS, reread_slots, unread_slots
 from backend.app.services.bambu_ftp import (
     BambuFTPClient,
     FtpFailureKind,
@@ -479,6 +480,28 @@ _UPLOAD_REQUEUE_KINDS: frozenset[FtpFailureKind] = frozenset(
         FtpFailureKind.AUTH,
     }
 )
+
+
+def _rfid_read_hold_reason(printer_label: str) -> str:
+    """The queue row's wording while the AMS reads spools before the job (#3131).
+
+    Busy-shaped: the job starts by itself when the read is over.
+    """
+    return f"Busy: {printer_label} (reading AMS spools)"
+
+
+def _scheduled_later(item: PrintQueueItem, now: datetime) -> bool:
+    """Whether ``item`` is scheduled for later than ``now`` (stored as UTC)."""
+    sched = item.scheduled_time
+    if sched is None:
+        return False
+    if sched.tzinfo is None:
+        sched = sched.replace(tzinfo=timezone.utc)
+    return sched > now
+
+
+def _hex(mask: int | None) -> str:
+    return "-" if mask is None else f"{mask:x}"
 
 
 def _refused_upload_hold_reason(printer_label: str, kind: FtpFailureKind | None) -> str:
@@ -1742,6 +1765,18 @@ class PrintScheduler:
         # event-loop thread, so this dict needs no lock.
         # item_id -> (task, printer_id)
         self._inflight: dict[int, tuple[asyncio.Task, int | None]] = {}
+        # Pre-dispatch reads of AMS spools loaded during a print (#3131),
+        # printer_id -> task while one runs; the printer is busy meanwhile.
+        # Same threading as `_inflight`.
+        self._rfid_reads: dict[int, asyncio.Task] = {}
+        # The slots each printer has been asked to read and that are still
+        # unread, so a slot that does not read is not tried before every pass.
+        # A slot is forgotten once it reads or empties, and a printer's slots
+        # once it prints again: spools loaded during that print are new.
+        self._rfid_tried: dict[int, set[tuple[int, int]]] = {}
+        # Set when a read ends, so the loop runs the next pass straight away
+        # instead of sleeping out its interval.
+        self._wake = asyncio.Event()
         # The archive each dispatch in flight prints into, held in
         # services/archive_work so a merge leaves it alone until the dispatch
         # ends: item_id -> archive_id. Same threading as above.
@@ -1863,7 +1898,7 @@ class PrintScheduler:
 
             # Re-check quickly after a productive pass so a draining batch does
             # not stall behind the idle interval; otherwise sleep normally (#2555).
-            await asyncio.sleep(self._fast_check_interval if dispatched else self._check_interval)
+            await self._sleep_or_wake(self._fast_check_interval if dispatched else self._check_interval)
 
     async def _close_stranded_printing_items(self) -> None:
         """Close a ``printing`` row the completion event never closed (#2829).
@@ -2029,10 +2064,12 @@ class PrintScheduler:
 
         A printer whose file service stopped answering is often fixed by a
         restart, but its upload backoff ran on for up to an hour, and nothing
-        but the timer ended it. A reconnect ends the window. The refusal count
-        and the notified text stay: a printer that still refuses gets the next,
-        longer window and no second "job waiting", and a successful upload
-        resets them as before.
+        but the timer ended it. A reconnect ends the window and starts the
+        refusal count again: a restarted printer often refuses the first file
+        while its storage mounts (553), and counting on from before the restart
+        gave that the full hour (#3790). The notified text stays, so a printer
+        that still refuses sends no second "job waiting"; a successful upload
+        resets it as before.
 
         The FTP client's handshake cool-off for the printer goes too. It dates
         from before the reconnect, and inside it the first retry would fail
@@ -2040,6 +2077,7 @@ class PrintScheduler:
         """
         if self._upload_backoff.pop(printer_id, None) is not None:
             logger.info("Printer %s reconnected; retrying uploads to it without waiting for the backoff", printer_id)
+        self._upload_refusals.pop(printer_id, None)
         if ip_address:
             BambuFTPClient.clear_handshake_cooloff(ip_address)
 
@@ -2302,7 +2340,12 @@ class PrintScheduler:
                 # deleted would keep its bed at target until the max-duration
                 # timeout expired.
                 self._sweep_keep_warm(active_candidates=set(), dispatched=set())
+                # No job to read for, but a print seen now still resets what was
+                # tried (#3131).
+                await self._start_rfid_reads(db, [], set(), require_plate_clear)
                 inflight_printers = {pid for (_task, pid) in self._inflight.values() if pid is not None}
+                # A pre-dispatch RFID read still running has the AMS moving (#3131).
+                inflight_printers |= set(self._rfid_reads)
                 await self._check_auto_drying(db, [], inflight_printers)
                 await self._check_filament_low(db)
                 await self._check_stock_forecast(db)
@@ -2501,6 +2544,18 @@ class PrintScheduler:
             for _task, inflight_pid in self._inflight.values():
                 if inflight_pid is not None:
                     mark_busy(inflight_pid, "an upload to it is still in flight")
+
+            # A pre-dispatch RFID read (#3131) is the start of a job: the
+            # printer is held like one, and the AMS is moving.
+            # Started here, before any job is matched, on every idle printer a
+            # waiting job could take: a job's filament may be in a slot the
+            # printer cannot name yet, and the matcher would turn the printer
+            # down for it. Before the snapshot below, so auto-drying leaves
+            # these printers alone too.
+            await self._start_rfid_reads(db, items, busy_printers, require_plate_clear)
+            for reading_pid in self._rfid_reads:
+                mark_busy(reading_pid, "reading the AMS spools loaded during a print")
+                item_hold_reasons.setdefault(reading_pid, _rfid_read_hold_reason(printer_label(reading_pid)))
 
             # Snapshot taken here, before the item loop adds anything (#2801).
             #
@@ -3647,6 +3702,128 @@ class PrintScheduler:
             # spawn_background_task already logs any uncaught exception; this
             # only reclaims the pool slot (fires on success, failure, or cancel).
             task.add_done_callback(lambda _t, iid=item_id: self._inflight.pop(iid, None))
+
+    async def _start_rfid_reads(
+        self, db: AsyncSession, items: list[PrintQueueItem], busy: set[int], require_plate_clear: bool
+    ) -> None:
+        """Read the AMS spools loaded during a print, before a job is matched (#3131).
+
+        With ``queue_reread_unidentified_spools`` on: on every idle, connected
+        printer a waiting job could take (pinned to it, or "Any <model>" of its
+        model), the slots the AMS reports as holding a spool it has not read are
+        read in the background. The printer is busy while that runs, and the
+        jobs are matched against the read slots afterwards. With filament
+        loaded the AMS can't read: nothing is tried and the queue goes on.
+        """
+        if not await self._get_bool_setting(db, "queue_reread_unidentified_spools"):
+            self._rfid_tried.clear()
+            return
+        now = datetime.now(timezone.utc)
+        waiting = [it for it in items if not it.manual_start and not _scheduled_later(it, now)]
+        rows = (await db.execute(select(Printer.id, Printer.model).where(Printer.is_active.is_(True)))).all()
+        for printer_id, model in rows:
+            client = printer_manager.get_client(printer_id)
+            if client is None or not client.state.connected:
+                continue
+            state = client.state
+            tried = self._rfid_tried.setdefault(printer_id, set())
+            if state.state in _ACTIVE_PRINT_STATES:
+                tried.clear()
+                continue
+            unread = unread_slots(state)
+            # Forget the slots that have read or emptied since they were tried.
+            tried &= set(unread)
+            slots = [slot for slot in unread if slot not in tried]
+            if (
+                not slots
+                or printer_id in busy
+                or printer_id in self._rfid_reads
+                # A drying AMS is left alone; it is read once the cycle ends.
+                or (self._drying_in_progress.get(printer_id) and not self._drying_is_only_parked(printer_id))
+                or not any(_could_take_printer(it, printer_id, model) for it in waiting)
+                or not self._is_printer_idle(printer_id, require_plate_clear)
+            ):
+                continue
+            logger.info(
+                "AMS check on printer %s before the queue uses it: exist=%s read_done=%s reading=%s "
+                "tray_now=%s, unread slots %s",
+                printer_id,
+                _hex(state.tray_exist_bits),
+                _hex(state.tray_read_done_bits),
+                _hex(state.tray_reading_bits),
+                state.tray_now,
+                slots,
+            )
+            if state.tray_now != 255:
+                logger.info("Printer %s has filament loaded, the AMS can't read now; not reading", printer_id)
+                continue
+            if len(slots) > _RFID_MAX_SLOTS:
+                logger.info(
+                    "Printer %s: reading the first %d of %d unread slots, not %s",
+                    printer_id,
+                    _RFID_MAX_SLOTS,
+                    len(slots),
+                    slots[_RFID_MAX_SLOTS:],
+                )
+                slots = slots[:_RFID_MAX_SLOTS]
+            # Tried from now on: a slot that does not read is not read again
+            # before every pass. The read gives back the ones it never got to.
+            tried.update(slots)
+            task = spawn_background_task(
+                self._run_rfid_reread(printer_id, slots),
+                name=f"queue-rfid-read-{printer_id}",
+            )
+            self._rfid_reads[printer_id] = task
+            task.add_done_callback(lambda _t, pid=printer_id: self._end_rfid_read(pid))
+
+    async def _sleep_or_wake(self, seconds: float) -> None:
+        """Sleep ``seconds``, or less if ``self._wake`` is set meanwhile (a read ended, #3131)."""
+        if not self._wake.is_set():
+            waiter = asyncio.ensure_future(self._wake.wait())
+            sleeper = asyncio.ensure_future(asyncio.sleep(seconds))
+            try:
+                await asyncio.wait({waiter, sleeper}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                waiter.cancel()
+                sleeper.cancel()
+        self._wake.clear()
+
+    def _end_rfid_read(self, printer_id: int) -> None:
+        self._rfid_reads.pop(printer_id, None)
+        self._wake.set()
+
+    async def _run_rfid_reread(self, printer_id: int, slots: list[tuple[int, int]]) -> None:
+        """Read ``slots`` on ``printer_id``, then re-apply each read slot's K-profile as Re-read RFID does."""
+        client = printer_manager.get_client(printer_id)
+        if client is None:
+            return
+        from backend.app.api.routes.printers import _apply_pa_after_refresh
+
+        read: list[tuple[int, int]] = []
+        result = await reread_slots(
+            client,
+            slots,
+            is_printing=lambda: client.state.state in _ACTIVE_PRINT_STATES,
+            on_read=lambda ams_id, slot: read.append((ams_id, slot)),
+        )
+        # Awaited, not spawned as Re-read RFID does: the printer stays held
+        # until each read slot has its K-profile, so the job cannot start
+        # before it is applied.
+        # A slot the printer was never asked to read (refused, stopped, out of
+        # time) is tried again on a later pass.
+        tried = self._rfid_tried.get(printer_id)
+        if tried is not None:
+            tried.difference_update(set(slots) - set(result.sent))
+        if read:
+            await asyncio.gather(*(_apply_pa_after_refresh(printer_id, a, s) for a, s in read))
+        logger.info(
+            "AMS read on printer %s done: %d read, %d timed out%s%s",
+            printer_id,
+            result.read,
+            result.timed_out,
+            f", refused: {result.refused}" if result.refused else "",
+            f", stopped: {result.stopped}" if result.stopped else "",
+        )
 
     async def _dispatch_one(self, item_id: int, selected_printer_id: int | None = None) -> None:
         """Upload + start one queue item in its own session (pool worker, #2602).
@@ -8646,7 +8823,9 @@ class PrintScheduler:
             ) or row.printer_id in running_printer_ids:
                 row.waiting_reason = "already_drying"
                 continue
-            if not self._is_printer_idle(row.printer_id, ignore_plate_clear=True):
+            # A pre-dispatch RFID read is moving the AMS (#3131); it is over in
+            # about two minutes, and the drying starts on a later pass.
+            if row.printer_id in self._rfid_reads or not self._is_printer_idle(row.printer_id, ignore_plate_clear=True):
                 row.waiting_reason = "printer_busy"
                 continue
 
@@ -11626,6 +11805,9 @@ class PrintScheduler:
                         max_retries=ftp_retry_count,
                         retry_delay=ftp_retry_delay,
                         operation_name=f"Upload print to {printer.name}",
+                        # The scheduler tries again after its backoff, so a
+                        # hung file service gets one attempt a round (#3790).
+                        stall_ip=printer.ip_address,
                     )
                 else:
                     uploaded = await upload_file_async(

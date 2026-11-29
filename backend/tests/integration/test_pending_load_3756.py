@@ -443,6 +443,142 @@ class TestEnding:
         assert (await async_client.get(f"{API}/{device}/pending-load")).json()["state"] == "expired"
 
 
+class TestDuringTheAssign:
+    """Once the checks pass the assignment can't be stopped half way: the slot may already be written."""
+
+    @pytest.fixture
+    def held_push(self):
+        """A connected printer whose MQTT push waits until released, after the slot is committed."""
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def push(**_kwargs):
+            entered.set()
+            await release.wait()
+            return True
+
+        with (
+            patch(
+                "backend.app.services.printer_manager.printer_manager.get_client", MagicMock(return_value=MagicMock())
+            ),
+            patch("backend.app.api.routes.inventory.apply_spool_to_slot_via_mqtt", push),
+        ):
+            yield SimpleNamespace(entered=entered, release=release)
+
+    @staticmethod
+    def _events(broadcast, kind):
+        return [c.args[0] for c in broadcast.await_args_list if c.args[0]["type"] == kind]
+
+    async def _assigning(self, async_client, db_session, device, printer, printer_state, held_push):
+        spool = await _spool(db_session)
+        await _arm(async_client, device, spool.id, printer.id)
+        await _load(printer_state, printer.id, 0, 2)
+        load = pending_loads.get(device)
+        assert load is not None
+        await asyncio.wait_for(held_push.entered.wait(), 5)
+        assert load.assigning
+        return spool, load
+
+    async def _finish(self, held_push, load):
+        held_push.release.set()
+        await asyncio.wait_for(asyncio.shield(load.settle_task), 5)
+
+    def _assert_assigned(self, load, broadcast, spool, printer):
+        assert (load.state, load.ams_id, load.tray_id, load.configured) == ("assigned", 0, 2, True)
+        assert {"type": "spool_assignment_changed", "printer_id": printer.id, "ams_id": 0, "tray_id": 2} in (
+            self._events(broadcast, "spool_assignment_changed")
+        )
+        assert [e["spool_id"] for e in self._events(broadcast, "spool_auto_assigned")] == [spool.id]
+
+    async def test_a_delete_returns_it_still_pending_and_it_ends_assigned(
+        self, async_client, db_session, device, printer, printer_state, broadcast, held_push
+    ):
+        spool, load = await self._assigning(async_client, db_session, device, printer, printer_state, held_push)
+
+        body = (await async_client.delete(f"{API}/{device}/pending-load")).json()
+        assert (body["state"], body["ams_id"], body["tray_id"]) == ("pending", 0, 2)
+        await self._finish(held_push, load)
+
+        assert (await async_client.get(f"{API}/{device}/pending-load")).json()["state"] == "assigned"
+        self._assert_assigned(load, broadcast, spool, printer)
+        assert await _assignments(db_session) == {(spool.id, printer.id, 0, 2)}
+
+    async def test_the_devices_next_post_lets_it_finish(
+        self, async_client, db_session, device, printer, printer_state, broadcast, held_push
+    ):
+        spool, load = await self._assigning(async_client, db_session, device, printer, printer_state, held_push)
+        other = await _spool(db_session)
+
+        assert (await _arm(async_client, device, other.id, printer.id)).json()["state"] == "pending"
+        await self._finish(held_push, load)
+
+        self._assert_assigned(load, broadcast, spool, printer)
+        assert await _assignments(db_session) == {(spool.id, printer.id, 0, 2)}
+        # The new one is what the device sees now.
+        body = (await async_client.get(f"{API}/{device}/pending-load")).json()
+        assert (body["state"], body["spool_id"]) == ("pending", other.id)
+
+    async def test_another_slot_loading_is_ignored(
+        self, async_client, db_session, device, printer, printer_state, broadcast, held_push
+    ):
+        printer_state.set_tray(0, 3, exists=False)
+        spool, load = await self._assigning(async_client, db_session, device, printer, printer_state, held_push)
+        load.candidates.add((0, 3))
+
+        await _load(printer_state, printer.id, 0, 3)
+        await self._finish(held_push, load)
+
+        self._assert_assigned(load, broadcast, spool, printer)
+
+    async def test_the_slot_being_pulled_is_ignored(
+        self, async_client, db_session, device, printer, printer_state, broadcast, held_push
+    ):
+        spool, load = await self._assigning(async_client, db_session, device, printer, printer_state, held_push)
+
+        printer_state.set_tray(0, 2, exists=False)
+        await pending_loads.on_presence_change(printer.id, 0, 2, False)
+        await self._finish(held_push, load)
+
+        self._assert_assigned(load, broadcast, spool, printer)
+
+    async def test_raising_after_the_slot_is_written_ends_assigned(
+        self, async_client, db_session, device, printer, printer_state, broadcast
+    ):
+        spool = await _spool(db_session)
+        await _arm(async_client, device, spool.id, printer.id)
+
+        with patch(
+            "backend.app.services.slot_assignment._announce_slots", AsyncMock(side_effect=RuntimeError("ws down"))
+        ):
+            await _load(printer_state, printer.id, 0, 2)
+            await _settled(device)
+
+        body = (await async_client.get(f"{API}/{device}/pending-load")).json()
+        assert (body["state"], body["ams_id"], body["tray_id"], body["configured"]) == ("assigned", 0, 2, False)
+        assert await _assignments(db_session) == {(spool.id, printer.id, 0, 2)}
+        assert {"type": "spool_assignment_changed", "printer_id": printer.id, "ams_id": 0, "tray_id": 2} in (
+            self._events(broadcast, "spool_assignment_changed")
+        )
+        assert [e["spool_id"] for e in self._events(broadcast, "spool_auto_assigned")] == [spool.id]
+
+    async def test_raising_before_the_slot_is_written_ends_failed(
+        self, async_client, db_session, device, printer, printer_state, broadcast
+    ):
+        spool = await _spool(db_session)
+        await _arm(async_client, device, spool.id, printer.id)
+
+        with patch(
+            "backend.app.services.slot_assignment.spool_swaps.record_assignment",
+            AsyncMock(side_effect=RuntimeError("db down")),
+        ):
+            await _load(printer_state, printer.id, 0, 2)
+            await _settled(device)
+
+        body = (await async_client.get(f"{API}/{device}/pending-load")).json()
+        assert (body["state"], body["reason"]) == ("failed", "error")
+        assert await _assignments(db_session) == set()
+        assert self._events(broadcast, "spool_auto_assigned") == []
+
+
 class TestSpoolmanMode:
     @pytest.fixture
     async def spoolman(self, db_session):

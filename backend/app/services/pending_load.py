@@ -24,6 +24,10 @@ How a load is matched:
   assignment is never replaced. An AMS that is drying doesn't feed, so a
   slot that hasn't settled while its unit dries waits until the pending load
   expires and then ends ``failed``.
+* Once those checks pass, the load is assigning and can no longer end any
+  other way: a DELETE, the device's next POST, another slot loading or this
+  one being pulled leave it alone, so the assignment, its push and its
+  announcements always finish and the load records what was done.
 * Otherwise the spool is assigned through ``services.slot_assignment``, with
   ``move`` so it leaves any other slot, and the slot gets the spool's own
   settings, as ``POST /inventory/assignments`` gives it: the filament the
@@ -109,6 +113,9 @@ class PendingLoad:
     # Candidate slots whose presence bit went to present.
     loaded: set[Slot] = field(default_factory=set)
     settle_task: asyncio.Task | None = None
+    # Set once the checks have passed and the spool is being assigned. The
+    # load then ends only when the assignment does, as assigned or failed.
+    assigning: bool = False
 
     @property
     def active(self) -> bool:
@@ -201,8 +208,10 @@ class PendingLoads:
             if other.active and other.printer_id == printer_id and other.device_id != device_id:
                 raise PendingLoadConflict(other.device_id)
         old = self._by_device.get(device_id)
-        if old is not None and old.active:
+        if old is not None and old.active and not old.assigning:
             self._end(old, CANCELLED, "replaced")
+        # One being assigned finishes on its own and announces it; only its
+        # result is no longer kept for GET.
         load = PendingLoad(
             device_id=device_id,
             printer_id=printer_id,
@@ -236,8 +245,9 @@ class PendingLoads:
         return load
 
     def cancel(self, device_id: str) -> PendingLoad | None:
+        """End the device's pending load. One being assigned is returned as it is."""
         load = self.get(device_id)
-        if load is not None and load.active:
+        if load is not None and load.active and not load.assigning:
             self._end(load, CANCELLED)
         return load
 
@@ -256,7 +266,7 @@ class PendingLoads:
         if load is None:
             return
         self._expire_if_due(load, now)
-        if not load.active:
+        if not load.active or load.assigning:
             return
         slot = (ams_id, tray_id)
         if not present:
@@ -299,7 +309,9 @@ class PendingLoads:
         load.reason = reason
         load.ended_at = self.clock()
         task = load.settle_task
-        if task is not None and task is not asyncio.current_task():
+        # The assigning task ends the load itself and must not be stopped
+        # half way: the slot may already be written.
+        if task is not None and task is not asyncio.current_task() and not load.assigning:
             task.cancel()
 
     async def _settle_and_assign(self, load: PendingLoad, ams_id: int, tray_id: int) -> None:
@@ -328,6 +340,7 @@ class PendingLoads:
         try:
             await self._assign(load, ams_id, tray_id)
         except Exception:
+            # Raised before the spool was assigned; _assign handles the rest.
             logger.exception("Pending load of device %s: assigning failed", load.device_id)
             if load.active:
                 self._end(load, FAILED, "error")
@@ -364,14 +377,24 @@ class PendingLoads:
                         skip,
                     )
                     return
+                load.assigning = True
             try:
                 configured, printer_offline = await self._assign_spool(db, load, ams_id, tray_id)
             except HTTPException as exc:
+                # The assign routes refuse before they write anything.
                 self._end(load, FAILED, str(exc.detail))
                 logger.info("Pending load of device %s: assigning refused: %s", load.device_id, exc.detail)
                 return
-        if not load.active:
-            return
+            except Exception:
+                logger.exception("Pending load of device %s: assigning raised", load.device_id)
+                if not await self._spool_in_slot(load, ams_id, tray_id):
+                    self._end(load, FAILED, "error")
+                    return
+                # The slot was written before it raised, so the load is
+                # assigned, and the slot is announced here in case the
+                # service's own announcement was what failed.
+                configured, printer_offline = False, False
+                await self._announce_slot(load, ams_id, tray_id)
         load.ams_id, load.tray_id = ams_id, tray_id
         load.configured, load.printer_offline = configured, printer_offline
         self._end(load, ASSIGNED)
@@ -396,6 +419,48 @@ class PendingLoads:
                 "source": "pending_load",
             }
         )
+
+    @staticmethod
+    async def _spool_in_slot(load: PendingLoad, ams_id: int, tray_id: int) -> bool:
+        """Whether the slot is assigned to the load's spool, read in a session of its own."""
+        from backend.app.core.database import async_session  # noqa: PLC0415
+
+        if load.spoolman:
+            query = select(SpoolmanSlotAssignment.printer_id).where(
+                SpoolmanSlotAssignment.printer_id == load.printer_id,
+                SpoolmanSlotAssignment.ams_id == ams_id,
+                SpoolmanSlotAssignment.tray_id == tray_id,
+                SpoolmanSlotAssignment.spoolman_spool_id == load.spool_id,
+            )
+        else:
+            query = select(SpoolAssignment.printer_id).where(
+                SpoolAssignment.printer_id == load.printer_id,
+                SpoolAssignment.ams_id == ams_id,
+                SpoolAssignment.tray_id == tray_id,
+                SpoolAssignment.spool_id == load.spool_id,
+            )
+        try:
+            async with async_session() as db:
+                return (await db.execute(query)).first() is not None
+        except Exception:
+            logger.exception("Pending load of device %s: could not read the slot back", load.device_id)
+            return False
+
+    @staticmethod
+    async def _announce_slot(load: PendingLoad, ams_id: int, tray_id: int) -> None:
+        from backend.app.core.websocket import ws_manager  # noqa: PLC0415
+
+        try:
+            await ws_manager.broadcast(
+                {
+                    "type": "spool_assignment_changed",
+                    "printer_id": load.printer_id,
+                    "ams_id": ams_id,
+                    "tray_id": tray_id,
+                }
+            )
+        except Exception:
+            logger.exception("Pending load of device %s: could not announce the slot", load.device_id)
 
     @staticmethod
     async def _slot_assigned(db, load: PendingLoad, ams_id: int, tray_id: int) -> bool:

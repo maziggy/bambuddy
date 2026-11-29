@@ -16,6 +16,7 @@ import pytest
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.services.filament_deficit import FilamentDeficit
 from backend.app.services.print_scheduler import PrintScheduler
+from backend.app.services.printer_manager import printer_manager
 
 
 @pytest.fixture
@@ -232,6 +233,23 @@ async def test_notification_reason_names_ht_and_external_slots(scheduler, db_ses
 
     assert "PLA in HT-A (5 g left, needs 40 g)" in reason
     assert "PETG in Ext-R (8 g left, needs 40 g)" in reason
+
+
+@pytest.mark.asyncio
+async def test_notification_reason_names_a_rack_printers_external_input(scheduler, db_session, queue_item):
+    """A P3C's external input (255, 1) is its hotend's "Ext-1", as the other alerts name it, not "Ext-R".
+
+    The layout comes from the printer's model: with no AMS data at hand, a P3C
+    still numbers its external inputs per hotend.
+    """
+    item = await queue_item()
+    with (
+        patch.object(printer_manager, "get_model", return_value="P3C"),
+        patch.object(printer_manager, "get_status", return_value=None),
+    ):
+        reason = await _waiting_reason_sent(scheduler, db_session, item, [_deficit(255, 1, 8.0, material="PETG")])
+
+    assert reason == "Not enough filament on Test Printer: PETG in Ext-1 (8 g left, needs 40 g)"
 
 
 def test_describe_deficit_for_notification_without_slot_or_printer():

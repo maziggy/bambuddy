@@ -51,6 +51,7 @@ def _forget_baselines():
     yield
     main._timelapse_baselines.clear()
     main._timelapse_baselines_unread.clear()
+    main._timelapse_baseline_sizes.clear()
 
 
 async def _seed(engine, *, baseline: list[str] | None = None, unread: bool = False):

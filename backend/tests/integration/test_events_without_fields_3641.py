@@ -21,12 +21,13 @@ PLATE_CHANGER_BODY = (
 )
 OUT_OF_STOCK_BODY = "Benchy waits for PLA (Earth Brown), and none is left in the inventory."
 
-# event, the provider's toggle, the call, the shipped title and body, an edited body and what it renders
+# event, the provider's toggle, the call (service, db, the id of a printer that exists),
+# the shipped title and body, an edited body and what it renders
 EVENTS = [
     pytest.param(
         "plate_changer_empty",
         {},
-        lambda service, db: service.on_plate_changer_empty(1, "Swap A1", 5, db),
+        lambda service, db, printer_id: service.on_plate_changer_empty(printer_id, "Swap A1", 5, db),
         ("Plate Changer Empty", PLATE_CHANGER_BODY),
         ("{printer} is out of plates ({capacity})", "Swap A1 is out of plates (5)"),
         id="plate_changer_empty",
@@ -34,12 +35,18 @@ EVENTS = [
     pytest.param(
         "filament_out_of_stock",
         {"on_filament_out_of_stock": True},
-        lambda service, db: service.on_filament_out_of_stock("Benchy", "X1C", "PLA (Earth Brown)", db),
+        lambda service, db, printer_id: service.on_filament_out_of_stock("Benchy", "X1C", "PLA (Earth Brown)", db),
         ("Filament Out of Stock", OUT_OF_STOCK_BODY),
         ("Order {filament} for {job_name}", "Order PLA (Earth Brown) for Benchy"),
         id="filament_out_of_stock",
     ),
 ]
+
+
+@pytest.fixture
+async def printer_id(printer_factory):
+    # The notification log row references the printer: PostgreSQL refuses one for a printer that doesn't exist.
+    return (await printer_factory(name="Swap A1")).id
 
 
 @pytest.fixture
@@ -79,35 +86,35 @@ class TestDiscordPayload:
         )
 
     async def test_shipped_template_has_no_fields(
-        self, service, db_session, notification_provider_factory, event_type, toggle, call, shipped, edited
+        self, service, db_session, printer_id, notification_provider_factory, event_type, toggle, call, shipped, edited
     ):
         await _seed(db_session, event_type)
         await self._discord(notification_provider_factory, toggle)
 
-        payload = await _payload(service, call(service, db_session))
+        payload = await _payload(service, call(service, db_session, printer_id))
 
         title, body = shipped
         assert payload == {"embeds": [{"title": title, "description": body, "color": DEFAULT_EMBED_COLOR}]}
 
     async def test_edited_template_is_sent_as_written(
-        self, service, db_session, notification_provider_factory, event_type, toggle, call, shipped, edited
+        self, service, db_session, printer_id, notification_provider_factory, event_type, toggle, call, shipped, edited
     ):
         template, rendered = edited
         await _seed(db_session, event_type, body_template=template)
         await self._discord(notification_provider_factory, toggle)
 
-        payload = await _payload(service, call(service, db_session))
+        payload = await _payload(service, call(service, db_session, printer_id))
 
         assert payload == {"embeds": [{"title": shipped[0], "description": rendered, "color": DEFAULT_EMBED_COLOR}]}
 
     async def test_no_presentation_is_handed_on(
-        self, service, db_session, notification_provider_factory, event_type, toggle, call, shipped, edited
+        self, service, db_session, printer_id, notification_provider_factory, event_type, toggle, call, shipped, edited
     ):
         await _seed(db_session, event_type)
         await self._discord(notification_provider_factory, toggle)
 
         with patch.object(service, "_send_to_provider", AsyncMock(return_value=(True, None))) as send:
-            await call(service, db_session)
+            await call(service, db_session, printer_id)
 
         send.assert_awaited_once()
         assert send.await_args.kwargs["presentation"] is None

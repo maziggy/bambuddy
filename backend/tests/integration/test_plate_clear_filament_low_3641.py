@@ -39,6 +39,12 @@ def seed_template(db_session):
 
 
 @pytest.fixture
+async def printer(printer_factory):
+    # The notification log row references the printer: PostgreSQL refuses one for a printer that doesn't exist.
+    return await printer_factory(name="Sol P1s links")
+
+
+@pytest.fixture
 def discord(notification_provider_factory):
     return lambda **kw: notification_provider_factory(
         provider_type="discord", config={"webhook_url": "https://discord.com/api/webhooks/1/a"}, **kw
@@ -56,13 +62,15 @@ async def _embed(service, call):
 class TestPlateClear:
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_discord_shows_printer_and_finished_job(self, service, db_session, seed_template, discord):
+    async def test_discord_shows_printer_and_finished_job(self, service, db_session, printer, seed_template, discord):
         await seed_template("plate_clear_required")
         await discord(on_plate_clear_required=True)
 
         embed = await _embed(
             service,
-            service.on_plate_clear_required(1, "Sol P1s links", db_session, job_name="Blanket_Coaster_4x.gcode.3mf"),
+            service.on_plate_clear_required(
+                printer.id, "Sol P1s links", db_session, job_name="Blanket_Coaster_4x.gcode.3mf"
+            ),
         )
 
         # The words are the default's, unchanged.
@@ -76,18 +84,20 @@ class TestPlateClear:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_without_a_known_job_there_is_only_the_printer(self, service, db_session, seed_template, discord):
+    async def test_without_a_known_job_there_is_only_the_printer(
+        self, service, db_session, printer, seed_template, discord
+    ):
         await seed_template("plate_clear_required")
         await discord(on_plate_clear_required=True)
 
-        embed = await _embed(service, service.on_plate_clear_required(1, "Sol P1s links", db_session))
+        embed = await _embed(service, service.on_plate_clear_required(printer.id, "Sol P1s links", db_session))
 
         assert [f["name"] for f in embed["fields"]] == ["Printer"]
 
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_job_name_is_a_variable_for_other_channels(
-        self, service, db_session, seed_template, notification_provider_factory
+        self, service, db_session, printer, seed_template, notification_provider_factory
     ):
         await seed_template("plate_clear_required", body_template="{printer}: {job_name} finished")
         await notification_provider_factory(
@@ -96,17 +106,21 @@ class TestPlateClear:
         send = AsyncMock(return_value=(True, "ok"))
 
         with patch.object(service, "_send_ntfy", send):
-            await service.on_plate_clear_required(1, "Sol P1s links", db_session, job_name="Coaster_4x.gcode.3mf")
+            await service.on_plate_clear_required(
+                printer.id, "Sol P1s links", db_session, job_name="Coaster_4x.gcode.3mf"
+            )
 
         assert send.await_args.args[2] == "Sol P1s links: Coaster_4x finished"
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_edited_template_is_sent_as_before(self, service, db_session, seed_template, discord):
+    async def test_edited_template_is_sent_as_before(self, service, db_session, printer, seed_template, discord):
         await seed_template("plate_clear_required", body_template="{printer}: clear the bed")
         await discord(on_plate_clear_required=True)
 
-        embed = await _embed(service, service.on_plate_clear_required(1, "Sol", db_session, job_name="Coaster"))
+        embed = await _embed(
+            service, service.on_plate_clear_required(printer.id, "Sol", db_session, job_name="Coaster")
+        )
 
         assert embed == {"title": "Plate Clear Required", "description": "Sol: clear the bed", "color": 0x00AE42}
 
@@ -189,14 +203,16 @@ class TestFilamentLow:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_discord_shows_the_spool_and_takes_its_colour(self, service, db_session, seed_template, discord):
+    async def test_discord_shows_the_spool_and_takes_its_colour(
+        self, service, db_session, printer, seed_template, discord
+    ):
         await seed_template("filament_low")
         await discord(on_filament_low=True)
 
         embed = await _embed(
             service,
             service.on_filament_low(
-                1, "Sol P1s links", "A1", 12, db_session, color="Lavender Purple", filament=self.FILAMENT
+                printer.id, "Sol P1s links", "A1", 12, db_session, color="Lavender Purple", filament=self.FILAMENT
             ),
         )
 
@@ -212,12 +228,12 @@ class TestFilamentLow:
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_without_a_spool_the_fields_have_no_filament_and_the_green_stays(
-        self, service, db_session, seed_template, discord
+        self, service, db_session, printer, seed_template, discord
     ):
         await seed_template("filament_low")
         await discord(on_filament_low=True)
 
-        embed = await _embed(service, service.on_filament_low(1, "Sol", "A1", 12, db_session))
+        embed = await _embed(service, service.on_filament_low(printer.id, "Sol", "A1", 12, db_session))
 
         assert [f["name"] for f in embed["fields"]] == ["Printer", "Slot", "Remaining"]
         assert embed["color"] == 0x00AE42
@@ -225,7 +241,7 @@ class TestFilamentLow:
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_colour_variables_for_other_channels_and_the_old_ones_unchanged(
-        self, service, db_session, seed_template, notification_provider_factory
+        self, service, db_session, printer, seed_template, notification_provider_factory
     ):
         await seed_template(
             "filament_low", body_template="{printer} {slot} {remaining_percent}% {color}: {filament} {color_hex}"
@@ -237,7 +253,7 @@ class TestFilamentLow:
 
         with patch.object(service, "_send_ntfy", send):
             await service.on_filament_low(
-                1, "Sol", "A1", 12, db_session, color="Lavender Purple", filament=self.FILAMENT
+                printer.id, "Sol", "A1", 12, db_session, color="Lavender Purple", filament=self.FILAMENT
             )
 
         assert send.await_args.args[2] == "Sol A1 12% Lavender Purple: \U0001f7e3 PLA Lavender Purple (#B39DDB) #B39DDB"

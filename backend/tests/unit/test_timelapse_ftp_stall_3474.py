@@ -377,14 +377,14 @@ class _Reread:
         self.main = main
         self.sleeps: list[float] = []
         self.status = SimpleNamespace(connected=True, state="RUNNING", timelapse=timelapse)
-        self.read = AsyncMock(side_effect=reads) if reads is not None else AsyncMock(return_value=(set(), False))
+        self.read = AsyncMock(side_effect=reads) if reads is not None else AsyncMock(return_value=({}, False))
         self.names: set[str] = set()
 
         async def _sleep(seconds):
             self.sleeps.append(seconds)
 
         monkeypatch.setattr(main.asyncio, "sleep", _sleep)
-        monkeypatch.setattr(main, "_read_timelapse_baseline", self.read)
+        monkeypatch.setattr(main, "_read_timelapse_card", self.read)
         monkeypatch.setattr(main, "async_session", _session)
         monkeypatch.setattr(main.printer_manager, "get_status", lambda _pid: self.status)
         monkeypatch.setattr(main, "_TIMELAPSE_BASELINE_REREAD_MAX_ATTEMPTS", 40)
@@ -443,7 +443,7 @@ class TestTheReread:
     async def test_a_reading_after_failures_still_becomes_the_baseline(self, monkeypatch):
         from backend.app import main
 
-        reread = _Reread(main, monkeypatch, reads=[(set(), False), (set(), False), ({"video_1.avi"}, True)])
+        reread = _Reread(main, monkeypatch, reads=[({}, False), ({}, False), ({"video_1.avi": 1024}, True)])
         names = reread.names
         await reread.run()
 

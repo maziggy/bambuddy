@@ -7465,12 +7465,18 @@ _BASELINE_REREAD_STATES = _ACTIVE_PRINT_STATES | {"PREPARE", "SLICING"}
 
 
 def _schedule_timelapse_scan(
-    archive_id: int, printer_id: int, *, plate_id: int | None, run_id: int | None = None
+    archive_id: int,
+    printer_id: int,
+    *,
+    plate_id: int | None,
+    run_id: int | None = None,
+    keep_on_printer: bool = False,
 ) -> None:
     """Start the completion scan with the print-start baseline: the names, and
     whether they were taken off a card that could not be read. Taking them
     ends any re-read still running for it. ``run_id`` is the print that
-    ended, whose video it looks for."""
+    ended, whose video it looks for. ``keep_on_printer`` leaves the video on
+    the printer after archiving it (a layer timelapse will replace it, #3787)."""
     unread = printer_id in _timelapse_baselines_unread
     _timelapse_baselines_unread.discard(printer_id)
     baseline = _timelapse_baselines.pop(printer_id, None)
@@ -7489,6 +7495,7 @@ def _schedule_timelapse_scan(
                 baseline_unread=unread,
                 run_id=run_id,
                 baseline_sizes=sizes,
+                keep_on_printer=keep_on_printer,
             ),
         ),
         name=f"scan-timelapse-{archive_id}",
@@ -7641,6 +7648,7 @@ async def _scan_for_timelapse_with_retries(
     baseline_unread: bool = False,
     run_id: int | None = None,
     baseline_sizes: dict[str, int] | None = None,
+    keep_on_printer: bool = False,
 ):
     """Poll the printer for this print's timelapse and attach it.
 
@@ -7658,7 +7666,10 @@ async def _scan_for_timelapse_with_retries(
     is all that is available for a print that began before Bambuddy started.
 
     On success the video is deleted from the printer, which keeps ``/timelapse``
-    down to the unclaimed files and makes the next diff unambiguous.
+    down to the unclaimed files and makes the next diff unambiguous. Not with
+    ``keep_on_printer``: a layer timelapse is being recorded for this run and
+    replaces the video on the archive, so the printer's copy is the only one
+    left (#3787).
 
     ``baseline_unread`` marks the caller's baseline as taken off a card that
     could not be read; a stored one carries the same mark on the archive.
@@ -7848,6 +7859,7 @@ async def _scan_for_timelapse_with_retries(
                     plate_id=plate_id,
                     run_started_at=run_started_at,
                     run_id=run_id,
+                    keep_on_printer=keep_on_printer,
                 )
                 if attached:
                     return
@@ -7957,6 +7969,7 @@ async def _attach_first_unclaimed_timelapse(
     plate_id: int | None = None,
     run_started_at: datetime | None | object = _ANY_RUN,
     run_id: int | None = None,
+    keep_on_printer: bool = False,
 ) -> bool:
     """Download and attach the one video that belongs to this print.
 
@@ -7968,7 +7981,8 @@ async def _attach_first_unclaimed_timelapse(
     the printer's unsynced clock.
 
     Returns True once a video is attached. The printer's copy is deleted only
-    after the attach succeeds on bytes whose length matched the listing.
+    after the attach succeeds on bytes whose length matched the listing, and
+    not at all with ``keep_on_printer`` (#3787).
 
     ``quiet`` downgrades the "nothing yet" lines to DEBUG when the caller has
     already seen this exact listing — the poll runs for many rounds and only the
@@ -8089,6 +8103,17 @@ async def _attach_first_unclaimed_timelapse(
         return False
 
     logger.info("[TIMELAPSE] Successfully attached timelapse to archive %s", archive_id)
+
+    if keep_on_printer:
+        # The layer timelapse replaces this video on the archive and removes
+        # the downloaded file, so the printer's copy is the one that survives.
+        logger.info(
+            "[TIMELAPSE] Keeping %s on printer %s: a layer timelapse replaces it on archive %s",
+            remote_path,
+            printer.name,
+            archive_id,
+        )
+        return True
 
     await delete_archived_timelapse(
         printer.ip_address,
@@ -11447,6 +11472,18 @@ async def _close_out_print(printer_id: int, data: dict):
     # Stitch external camera layer timelapse if session was active
     print_status = data.get("status", "completed")
 
+    # Decided now, while the session is still there: the stitch below takes it
+    # out of _active_sessions long before the printer's video is downloaded.
+    # A completed print with captured frames gets a layer timelapse that
+    # replaces the printer's video on the archive, so the printer keeps its
+    # own copy instead of losing it everywhere (#3787).
+    from backend.app.services.layer_timelapse import get_session as get_layer_timelapse_session
+
+    layer_session = get_layer_timelapse_session(printer_id)
+    keep_timelapse_on_printer = (
+        print_status == "completed" and layer_session is not None and layer_session.frame_count > 0
+    )
+
     async def _background_layer_timelapse():
         """Stitch layer timelapse and attach to archive."""
         from backend.app.services.layer_timelapse import cancel_session, on_print_complete as tl_complete
@@ -11506,7 +11543,13 @@ async def _close_out_print(printer_id: int, data: dict):
         logger.info("[TIMELAPSE] Timelapse was active during print, scheduling auto-scan for archive %s", archive_id)
         # Schedule timelapse scan as background task with retries
         # The printer needs time to encode the video after print completion
-        _schedule_timelapse_scan(archive_id, printer_id, plate_id=notify_plate_id, run_id=completed_run_id)
+        _schedule_timelapse_scan(
+            archive_id,
+            printer_id,
+            plate_id=notify_plate_id,
+            run_id=completed_run_id,
+            keep_on_printer=keep_timelapse_on_printer,
+        )
         log_timing("Timelapse scan scheduled")
 
     logger.info("[CALLBACK] on_print_complete finished for printer %s, archive %s", printer_id, archive_id)

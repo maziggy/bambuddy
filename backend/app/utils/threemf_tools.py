@@ -1978,6 +1978,13 @@ def process_slots_in_config(cfg: dict[str, object]) -> set[int]:
 
 
 _PAINT_COLOR_ATTR_RE = re.compile(rb'paint_color="([0-9A-Fa-f]+)"')
+# The tags and attributes Pass 2 of extract_plate_extruder_set_from_3mf reads
+# out of 3D/3dmodel.model, with or without a namespace prefix (``p:path``).
+# ``component\b`` leaves ``<components>`` alone.
+_MODEL_OBJECT_TAG_RE = re.compile(rb"<(?:[\w.-]+:)?object\b([^>]*)>")
+_MODEL_COMPONENT_TAG_RE = re.compile(rb"<(?:[\w.-]+:)?component\b([^>]*)>")
+_MODEL_ID_ATTR_RE = re.compile(rb'\sid="([^"]+)"')
+_MODEL_PATH_ATTR_RE = re.compile(rb'\s(?:[\w.-]+:)?path="([^"]+)"')
 
 
 def _painted_states(paint_color: bytes) -> set[int]:
@@ -2040,6 +2047,8 @@ def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> s
     3. ``3D/Objects/object_*.model`` — ``paint_color`` attributes on
        individual ``<triangle>`` elements (used when the user "painted" a
        face with a different filament), decoded by :func:`_painted_states`.
+       An object whose mesh is inline in ``3D/3dmodel.model`` keeps them
+       there instead (#3792).
        Every painted leaf counts, however small: the slicer prints it with
        that filament, so the slot is used.
 
@@ -2086,34 +2095,41 @@ def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> s
         object_extruders[obj_id] = extruders
 
     # Pass 2: 3dmodel.model maps each <object id="N"> to its component
-    # .model file path(s). Bambu wraps object IDs that match
+    # .model file path(s): Bambu wraps object IDs that match
     # model_settings.config IDs around <components><component
     # path="/3D/Objects/object_K.model" objectid="..." /></components>.
-    # Strip xmlns prefixes on attributes so ElementTree can find them
-    # without namespace gymnastics — `p:path` becomes `path` etc.
+    # An object can carry its <mesh> inline here instead, and then its
+    # paint is here too (#3792). Read as bytes with the same kind of
+    # regex as Pass 3, never as a tree: for an inline mesh this entry is
+    # the whole model, and decoding it and building an ElementTree took
+    # about 18 times its size (1.9 GB for a 104 MB mesh).
+    object_inline_paint: dict[str, set[int]] = {}
     if "3D/3dmodel.model" in zf.namelist():
         try:
-            raw = zf.read("3D/3dmodel.model").decode()
-            stripped = re.sub(r'xmlns:?\w*="[^"]*"', "", raw)
-            stripped = re.sub(r"<(/?)\w+:", r"<\1", stripped)
-            stripped = re.sub(r" \w+:(\w+=)", r" \1", stripped)
-            model_root = ET.fromstring(stripped)
-            for obj_elem in model_root.findall(".//object"):
-                oid = obj_elem.get("id")
-                if not oid:
-                    continue
-                comps = obj_elem.find("components")
-                if comps is None:
-                    continue
-                paths = []
-                for c in comps.findall("component"):
-                    p = c.get("path")
-                    if p:
-                        paths.append(p.lstrip("/"))
-                if paths:
-                    object_model_paths[oid] = paths
-        except (ET.ParseError, OSError):
-            pass  # No 3dmodel — paint scan just won't apply
+            data = zf.read("3D/3dmodel.model")
+        except OSError:
+            data = b""  # No 3dmodel — paint scan just won't apply
+        objects = list(_MODEL_OBJECT_TAG_RE.finditer(data))
+        for index, obj_match in enumerate(objects):
+            id_match = _MODEL_ID_ATTR_RE.search(obj_match.group(1))
+            if not id_match:
+                continue
+            oid = id_match.group(1).decode(errors="ignore")
+            # Objects are not nested in a 3MF: this one runs to the next.
+            body_end = objects[index + 1].start() if index + 1 < len(objects) else len(data)
+            paths = []
+            for comp in _MODEL_COMPONENT_TAG_RE.finditer(data, obj_match.end(), body_end):
+                path_match = _MODEL_PATH_ATTR_RE.search(comp.group(1))
+                if path_match:
+                    paths.append(path_match.group(1).decode(errors="ignore").lstrip("/"))
+            if paths:
+                object_model_paths[oid] = paths
+            painted: set[int] = set()
+            # Whole-triangle paints repeat: decode each string once.
+            for paint in {m.group(1) for m in _PAINT_COLOR_ATTR_RE.finditer(data, obj_match.end(), body_end)}:
+                painted |= _painted_states(paint)
+            if painted:
+                object_inline_paint[oid] = painted
 
     # Pass 3: scan paint_color attrs in each per-object .model file. Cache
     # by file path because two objects often share the same component tree.
@@ -2158,6 +2174,7 @@ def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> s
                 if not obj_id:
                     continue
                 used.update(object_extruders.get(obj_id, set()))
+                used.update(object_inline_paint.get(obj_id, set()))
                 for path in object_model_paths.get(obj_id, []):
                     used.update(_scan_paint(path))
         break

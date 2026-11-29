@@ -6290,6 +6290,12 @@ async def _run_migrations(conn):
                 )
             )
 
+    # Migration: each video's size in a timelapse baseline read during the
+    # print (#3788). Nullable, no default: every existing baseline was read at
+    # print start or not at all.
+    for _table in ("print_archives", "print_log_entries"):
+        await _safe_execute(conn, f"ALTER TABLE {_table} ADD COLUMN timelapse_baseline_sizes JSON")
+
     await _backfill_archive_run_photos(conn)
     await _migrate_h3c_queue_tray_ids(conn)
 

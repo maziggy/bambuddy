@@ -2029,10 +2029,12 @@ class PrintScheduler:
 
         A printer whose file service stopped answering is often fixed by a
         restart, but its upload backoff ran on for up to an hour, and nothing
-        but the timer ended it. A reconnect ends the window. The refusal count
-        and the notified text stay: a printer that still refuses gets the next,
-        longer window and no second "job waiting", and a successful upload
-        resets them as before.
+        but the timer ended it. A reconnect ends the window and starts the
+        refusal count again: a restarted printer often refuses the first file
+        while its storage mounts (553), and counting on from before the restart
+        gave that the full hour (#3790). The notified text stays, so a printer
+        that still refuses sends no second "job waiting"; a successful upload
+        resets it as before.
 
         The FTP client's handshake cool-off for the printer goes too. It dates
         from before the reconnect, and inside it the first retry would fail
@@ -2040,6 +2042,7 @@ class PrintScheduler:
         """
         if self._upload_backoff.pop(printer_id, None) is not None:
             logger.info("Printer %s reconnected; retrying uploads to it without waiting for the backoff", printer_id)
+        self._upload_refusals.pop(printer_id, None)
         if ip_address:
             BambuFTPClient.clear_handshake_cooloff(ip_address)
 
@@ -11626,6 +11629,9 @@ class PrintScheduler:
                         max_retries=ftp_retry_count,
                         retry_delay=ftp_retry_delay,
                         operation_name=f"Upload print to {printer.name}",
+                        # The scheduler tries again after its backoff, so a
+                        # hung file service gets one attempt a round (#3790).
+                        stall_ip=printer.ip_address,
                     )
                 else:
                     uploaded = await upload_file_async(

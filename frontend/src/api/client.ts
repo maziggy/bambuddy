@@ -4840,12 +4840,16 @@ export interface UpdateStatus {
 }
 
 // Maintenance types
+// "hours" = print hours, "days" = calendar days, "prints" = number of prints,
+// "grams" = grams of filament printed (#3086).
+export type MaintenanceIntervalType = 'hours' | 'days' | 'prints' | 'grams';
+
 export interface MaintenanceType {
   id: number;
   name: string;
   description: string | null;
   default_interval_hours: number;
-  interval_type: 'hours' | 'days';  // "hours" = print hours, "days" = calendar days
+  interval_type: MaintenanceIntervalType;  // "hours" = print hours, "days" = calendar days
   icon: string | null;
   wiki_url: string | null;  // Documentation link
   is_system: boolean;
@@ -4856,7 +4860,7 @@ export interface MaintenanceTypeCreate {
   name: string;
   description?: string | null;
   default_interval_hours?: number;
-  interval_type?: 'hours' | 'days';
+  interval_type?: MaintenanceIntervalType;
   icon?: string | null;
   wiki_url?: string | null;
 }
@@ -4872,12 +4876,16 @@ export interface MaintenanceStatus {
   maintenance_type_wiki_url: string | null;  // Custom wiki URL from type
   enabled: boolean;
   interval_hours: number;  // For hours type: print hours; for days type: number of days
-  interval_type: 'hours' | 'days';
+  interval_type: MaintenanceIntervalType;
   current_hours: number;
   hours_since_maintenance: number;
   hours_until_due: number;
   days_since_maintenance: number | null;  // For days type
   days_until_due: number | null;  // For days type
+  // For the counted types (#3086): prints, or grams of filament, since the
+  // task was last done, and what is left of the interval.
+  count_since_maintenance?: number | null;
+  count_until_due?: number | null;
   is_due: boolean;
   is_warning: boolean;
   last_performed_at: string | null;
@@ -8235,7 +8243,7 @@ export const api = {
   restoreDefaultMaintenanceTypes: () =>
     request<{ restored: number }>(`/maintenance/types/restore-defaults`, { method: 'POST' }),
   getMaintenanceOverview: () => request<PrinterMaintenanceOverview[]>('/maintenance/overview'),
-  updateMaintenanceItem: (itemId: number, data: { custom_interval_hours?: number | null; custom_interval_type?: 'hours' | 'days' | null; enabled?: boolean }) =>
+  updateMaintenanceItem: (itemId: number, data: { custom_interval_hours?: number | null; custom_interval_type?: MaintenanceIntervalType | null; enabled?: boolean }) =>
     request<MaintenanceStatus>(`/maintenance/items/${itemId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),

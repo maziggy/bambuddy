@@ -2204,6 +2204,13 @@ export default {
     exampleName: 'bijv. HEPA-filter vervangen',
     viewDocumentation: 'Documentatie bekijken',
     timeBasedInterval: 'Tijdsgebaseerd interval',
+    numberOfPrints: 'Aantal prints',
+    filamentGrams: 'Filament (g)',
+    print: '1 print',
+    prints: '{{count}} prints',
+    printsUnit: 'prints',
+    printCountInterval: 'Geteld in prints',
+    filamentInterval: 'Geteld in gram filament',
     // Interval overrides
     intervalOverrides: 'Intervaloverschrijvingen',
     intervalOverridesDescription: 'Intervallen aanpassen voor specifieke printers',

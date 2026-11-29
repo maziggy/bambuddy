@@ -34,6 +34,12 @@ class Printer(Base):
     last_runtime_update: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True
     )  # Last time runtime was updated
+    # Prints that ran on this printer and the grams of filament they used,
+    # counted up as each one ends, whatever its outcome (#3086). Maintenance
+    # counts from them like print hours from runtime_seconds: deleting print
+    # log rows does not take a print back.
+    print_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    filament_grams_total: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0")
     # External camera configuration
     external_camera_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     external_camera_type: Mapped[str | None] = mapped_column(String(20), nullable=True)  # mjpeg, rtsp, snapshot

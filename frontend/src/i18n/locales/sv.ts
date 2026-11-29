@@ -2203,6 +2203,13 @@ export default {
     exampleName: 't.ex. Byt HEPA-filter',
     viewDocumentation: 'Visa dokumentation',
     timeBasedInterval: 'Tidsbaserat intervall',
+    numberOfPrints: 'Antal utskrifter',
+    filamentGrams: 'Filament (g)',
+    print: '1 utskrift',
+    prints: '{{count}} utskrifter',
+    printsUnit: 'utskrifter',
+    printCountInterval: 'Räknas i utskrifter',
+    filamentInterval: 'Räknas i gram filament',
     // Interval overrides
     intervalOverrides: 'Intervall-överskridningar',
     intervalOverridesDescription: 'Anpassa intervall för specifika skrivare',

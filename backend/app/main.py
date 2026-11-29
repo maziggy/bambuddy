@@ -9818,6 +9818,12 @@ async def on_print_complete(printer_id: int, data: dict):
         clear_count_pending(printer_id)
 
 
+# After which prints the maintenance check runs: every print that ran counts
+# towards a print or filament interval and adds print hours, whatever its
+# outcome (#3086).
+MAINTENANCE_CHECK_STATUSES = frozenset({"completed", "failed", "stopped", "aborted", "cancelled"})
+
+
 async def _close_out_print(printer_id: int, data: dict):
     import time
 
@@ -10403,6 +10409,16 @@ async def _close_out_print(printer_id: int, data: dict):
             return
 
         logger.warning("Could not find archive for print complete: filename=%s, subtask=%s", filename, subtask_name)
+
+        # It still ran on the printer: maintenance counted in prints sees it (#3086).
+        try:
+            from backend.app.services.print_log import count_print_without_run
+
+            async with async_session() as db:
+                await count_print_without_run(db, printer_id, data.get("status", "completed"))
+                await db.commit()
+        except Exception as e:
+            logger.warning("Could not count the print on printer %s: %s", printer_id, e)
 
         # Still send print-complete/failed/stopped notifications even without an archive.
         # Try to enrich with queue/library-file data so user-specific emails work too.
@@ -11479,7 +11495,7 @@ async def _close_out_print(printer_id: int, data: dict):
 
     async def _background_maintenance_check():
         """Check for maintenance due in background."""
-        if print_status != "completed":
+        if print_status not in MAINTENANCE_CHECK_STATUSES:
             return
         try:
             logger.info("[MAINT-BG] Starting maintenance check for printer %s", printer_id)

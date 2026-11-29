@@ -988,8 +988,9 @@ class MQTTRelayService:
     ):
         """Publish that a maintenance item is due or nearly due.
 
-        current_value is the hours (or days) since it was last done, threshold
-        its interval, and unit says which: "hours" or "days".
+        current_value is how much has passed since it was last done, threshold
+        its interval, and unit says in what: "hours", "days", "prints" or "g"
+        (grams of filament, #3086).
         """
         if not self.enabled or not self.connected:
             return

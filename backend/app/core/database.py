@@ -6296,6 +6296,19 @@ async def _run_migrations(conn):
     for _table in ("print_archives", "print_log_entries"):
         await _safe_execute(conn, f"ALTER TABLE {_table} ADD COLUMN timelapse_baseline_sizes JSON")
 
+    # Migration: print and filament counters for maintenance (#3086), on the
+    # printer and, as of the last reset, on each task. NOT NULL with the
+    # models' server default; no backfill: they count from the upgrade on.
+    float_type = "REAL" if is_sqlite() else "DOUBLE PRECISION"
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN print_count INTEGER NOT NULL DEFAULT 0")
+    await _safe_execute(conn, f"ALTER TABLE printers ADD COLUMN filament_grams_total {float_type} NOT NULL DEFAULT '0'")
+    await _safe_execute(
+        conn, "ALTER TABLE printer_maintenance ADD COLUMN last_performed_prints INTEGER NOT NULL DEFAULT 0"
+    )
+    await _safe_execute(
+        conn, f"ALTER TABLE printer_maintenance ADD COLUMN last_performed_grams {float_type} NOT NULL DEFAULT '0'"
+    )
+
     await _backfill_archive_run_photos(conn)
     await _migrate_h3c_queue_tray_ids(conn)
 

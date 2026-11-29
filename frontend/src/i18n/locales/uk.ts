@@ -2202,6 +2202,13 @@ export default {
     exampleName: "наприклад, Замінити HEPA-фільтр",
     viewDocumentation: "Переглянути документацію",
     timeBasedInterval: "Часовий інтервал",
+    numberOfPrints: 'Кількість друків',
+    filamentGrams: 'Філамент (г)',
+    print: '1 друк',
+    prints: '{{count}} друків',
+    printsUnit: 'друки',
+    printCountInterval: 'Рахується в друках',
+    filamentInterval: 'Рахується в грамах філаменту',
     // Interval overrides
     intervalOverrides: "Перевизначення інтервалів",
     intervalOverridesDescription: "Налаштувати інтервали для конкретних принтерів",

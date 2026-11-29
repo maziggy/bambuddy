@@ -2185,6 +2185,13 @@ export default {
     exampleName: '例: HEPAフィルター交換',
     viewDocumentation: 'ドキュメントを表示',
     timeBasedInterval: '時間ベースのインターバル',
+    numberOfPrints: '印刷回数',
+    filamentGrams: 'フィラメント (g)',
+    print: '1 回',
+    prints: '{{count}} 回',
+    printsUnit: '回',
+    printCountInterval: '印刷回数でカウント',
+    filamentInterval: 'フィラメントのグラム数でカウント',
     // Interval overrides
     intervalOverrides: 'インターバルのオーバーライド',
     intervalOverridesDescription: '特定のプリンターの間隔をカスタマイズ',

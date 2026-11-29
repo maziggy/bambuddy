@@ -2187,6 +2187,13 @@ export default {
     exampleName: 'p. ej., Reemplazar filtro HEPA',
     viewDocumentation: 'Ver documentación',
     timeBasedInterval: 'Intervalo basado en el tiempo',
+    numberOfPrints: 'Número de impresiones',
+    filamentGrams: 'Filamento (g)',
+    print: '1 impresión',
+    prints: '{{count}} impresiones',
+    printsUnit: 'impresiones',
+    printCountInterval: 'Contado en impresiones',
+    filamentInterval: 'Contado en gramos de filamento',
     // Interval overrides
     intervalOverrides: 'Anulaciones de intervalo',
     intervalOverridesDescription: 'Personalizar intervalos para impresoras concretas',

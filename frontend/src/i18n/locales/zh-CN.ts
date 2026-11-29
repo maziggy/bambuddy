@@ -2185,6 +2185,13 @@ export default {
     exampleName: '例如：更换 HEPA 过滤器',
     viewDocumentation: '查看文档',
     timeBasedInterval: '基于时间的间隔',
+    numberOfPrints: '打印次数',
+    filamentGrams: '耗材 (g)',
+    print: '1 次打印',
+    prints: '{{count}} 次打印',
+    printsUnit: '次打印',
+    printCountInterval: '按打印次数计算',
+    filamentInterval: '按耗材克数计算',
     // Interval overrides
     intervalOverrides: '间隔覆盖',
     intervalOverridesDescription: '为特定打印机自定义间隔',

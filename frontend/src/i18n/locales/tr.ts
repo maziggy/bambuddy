@@ -2187,6 +2187,13 @@ export default {
     exampleName: 'örn., HEPA Filtresini Değiştir',
     viewDocumentation: 'Dokümantasyonu görüntüle',
     timeBasedInterval: 'Zaman tabanlı aralık',
+    numberOfPrints: 'Baskı sayısı',
+    filamentGrams: 'Filament (g)',
+    print: '1 baskı',
+    prints: '{{count}} baskı',
+    printsUnit: 'baskı',
+    printCountInterval: 'Baskı sayısıyla sayılır',
+    filamentInterval: 'Gram filamentle sayılır',
     // Aralık geçersiz kılma
     intervalOverrides: 'Aralık Geçersiz Kılmaları',
     intervalOverridesDescription: 'Belirli yazıcılar için aralıkları özelleştir',

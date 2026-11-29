@@ -358,6 +358,11 @@ _FAMILY_EMOJI = {
 _MULTICOLOR_EMOJI = "\U0001f308"  # rainbow
 
 
+def is_multicolor(extra_colors: str | None) -> bool:
+    """True when ``extra_colors`` (the other stops of a gradient or multi-colour spool) names any."""
+    return bool(extra_colors and extra_colors.replace(",", "").strip())
+
+
 def color_emoji(hex_value: str | None, extra_colors: str | None = None) -> str:
     """The coloured dot for a spool colour, or "" when there is nothing to show.
 
@@ -365,7 +370,7 @@ def color_emoji(hex_value: str | None, extra_colors: str | None = None) -> str:
     multi-colour spool) get a rainbow. Clear is a white dot; a translucent colour
     is shown by its RGB. An unreadable value gets no dot rather than a wrong one.
     """
-    if extra_colors and extra_colors.replace(",", "").strip():
+    if is_multicolor(extra_colors):
         return _MULTICOLOR_EMOJI
     family = color_family(hex_value)
     if family is None:

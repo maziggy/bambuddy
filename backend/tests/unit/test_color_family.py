@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.app.utils.color_utils import color_emoji, color_family, color_note
+from backend.app.utils.color_utils import color_emoji, color_family, color_note, is_multicolor
 
 # The Inventory page's copy of these rules (``colorFamily`` in
 # ``frontend/src/utils/colors.ts``) reads the same file, so they can't disagree.
@@ -52,6 +52,14 @@ def test_several_colours_are_a_rainbow():
     assert color_emoji("FF0000FF", "00ff00,0000ff") == "\U0001f308"
     assert color_emoji("FF0000FF", "") == "\U0001f534"
     assert color_emoji("FF0000FF", " , ") == "\U0001f534"
+
+
+@pytest.mark.parametrize(
+    ("extra_colors", "expected"),
+    [("00ff00,0000ff", True), ("00ff00", True), (None, False), ("", False), (" , ", False)],
+)
+def test_multicolor_means_other_stops_are_named(extra_colors, expected):
+    assert is_multicolor(extra_colors) is expected
 
 
 def test_note_names_clear_and_translucent():

@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from backend.app.models.notification_template import DEFAULT_TEMPLATES
-from backend.app.utils.color_utils import _MULTICOLOR_EMOJI, color_emoji, color_family, color_note
+from backend.app.utils.color_utils import color_emoji, color_family, color_note, is_multicolor
 
 # Discord's embed limits (https://discord.com/developers/docs/resources/message#embed-object-embed-limits)
 DISCORD_MAX_FIELDS = 25
@@ -156,7 +156,7 @@ def embed_color(filaments: Sequence[NotificationFilament]) -> int | None:
     None (the green) for several filaments, a multi-colour spool, or one whose colour is unreadable,
     clear, or so light that a bar of it would vanish on Discord's light theme.
     """
-    if len(filaments) != 1 or filaments[0].emoji == _MULTICOLOR_EMOJI:
+    if len(filaments) != 1 or is_multicolor(filaments[0].extra_colors):
         return None
     rgb = filaments[0].hex
     if not rgb or color_family(rgb) == "White":

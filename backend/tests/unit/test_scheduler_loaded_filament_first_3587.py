@@ -1780,14 +1780,14 @@ class TestMissingForceColours:
         raw = self._raw(("PLA", "FF0000FF"))
 
         assert scheduler._get_missing_force_color_slots(1, [self.RED, self.BLUE], raw) == ["PLA (Blue)"]
-        assert scheduler._missing_force_color_overrides(1, [self.RED, self.BLUE], raw) == [self.BLUE]
+        assert [o for _, o in scheduler._missing_force_color_pairs(1, [self.RED, self.BLUE], raw)] == [self.BLUE]
 
     def test_nothing_missing_is_empty(self):
         scheduler = PrintScheduler()
         raw = self._raw(("PLA", "FF0000FF"), ("PLA", "0000FFFF"))
 
         assert scheduler._get_missing_force_color_slots(1, [self.RED, self.BLUE], raw) == []
-        assert scheduler._missing_force_color_overrides(1, [self.RED, self.BLUE], raw) == []
+        assert [o for _, o in scheduler._missing_force_color_pairs(1, [self.RED, self.BLUE], raw)] == []
 
     @pytest.mark.asyncio
     async def test_the_matcher_collects_what_it_names(self, ctx):

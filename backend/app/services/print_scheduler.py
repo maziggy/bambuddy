@@ -4963,13 +4963,6 @@ class PrintScheduler:
                 missing.append((f"{o_type} ({color_label})", o))
         return missing
 
-    def _missing_force_color_overrides(
-        self, printer_id: int, force_overrides: list[dict], raw_data: dict | None = None
-    ) -> list[dict]:
-        """The overrides of ``_missing_force_color_pairs``: what
-        ``_get_missing_force_color_slots`` words, as the override dicts (#3641)."""
-        return [override for _, override in self._missing_force_color_pairs(printer_id, force_overrides, raw_data)]
-
     def _get_missing_filament_types(
         self, printer_id: int, required_types: list[str], raw_data: dict | None = None
     ) -> list[str]:

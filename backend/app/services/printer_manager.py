@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.models.archive import PrintArchive
 from backend.app.models.printer import Printer
 from backend.app.services.bambu_mqtt import (
     STAGE_NAMES,
@@ -615,35 +614,25 @@ class PrinterManager:
     async def _finished_job_name(self, db: AsyncSession, printer_id: int, state: PrinterState | None) -> str | None:
         """The job that just ended on a printer, for the plate-clear notification (#3641).
 
-        Named as Bambuddy has it, the way the queue and the other notifications
-        do: the printer's newest archive, else the queue item that last ran
-        there. Only without either, the printer's own subtask name, which can
-        differ (a ``.P1s_gcode`` suffix, underscores). Left for the notification
-        to tidy (extension, folder). None when nothing is known.
+        The archive of that print as ``running_print_archive`` finds it (#3327),
+        named by its file the way the other notifications are. A print with no
+        archive (archiving off for the printer or globally) is named by the
+        printer's own subtask name, never by an older archive or queue item.
+        Left for the notification to tidy (extension, folder). None when
+        nothing is known.
         """
+        if state is None:
+            return None
         try:
-            filename = await db.scalar(
-                select(PrintArchive.filename)
-                .where(PrintArchive.printer_id == printer_id)
-                .order_by(PrintArchive.id.desc())
-                .limit(1)
-            )
-            if isinstance(filename, str) and filename.strip():
-                return filename
-            from backend.app.models.library import LibraryFile
-            from backend.app.models.print_queue import PrintQueueItem
+            from backend.app.main import running_print_archive
 
-            filename = await db.scalar(
-                select(LibraryFile.filename)
-                .join(PrintQueueItem, PrintQueueItem.library_file_id == LibraryFile.id)
-                .where(PrintQueueItem.printer_id == printer_id, PrintQueueItem.completed_at.isnot(None))
-                .order_by(PrintQueueItem.completed_at.desc(), PrintQueueItem.id.desc())
-                .limit(1)
-            )
+            # The print has ended: its archive need no longer be printing.
+            archive = await running_print_archive(db, printer_id, state, printing_only=False, by_name=True)
+            filename = getattr(archive, "filename", None)
             if isinstance(filename, str) and filename.strip():
                 return filename
         except Exception as e:
-            logger.debug("Could not look up the last job of printer %d: %s", printer_id, e)
+            logger.debug("Could not look up the archive of the print that ended on printer %d: %s", printer_id, e)
         subtask = getattr(state, "subtask_name", None)
         if isinstance(subtask, str) and subtask.strip():
             return subtask.strip()

@@ -7,6 +7,7 @@ import pytest
 
 from backend.app.models.archive import PrintArchive
 from backend.app.models.notification_template import DEFAULT_TEMPLATES, NotificationTemplate
+from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.notification_content import NotificationFilament
 from backend.app.services.notification_service import NotificationService
 from backend.app.services.printer_manager import PrinterManager
@@ -126,16 +127,26 @@ class TestPlateClear:
 
 
 class TestFinishedJobName:
+    """The job is the print that just ended: its archive, else the name the printer reports."""
+
+    @staticmethod
+    async def _archive(db, printer_id, name, **fields):
+        archive = PrintArchive(
+            printer_id=printer_id, filename=name, file_path=f"a/{name}", file_size=1, status="completed", **fields
+        )
+        db.add(archive)
+        await db.commit()
+        return archive
+
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_the_archive_names_it_even_when_the_printer_reports_another_subtask(
+    async def test_the_archive_of_the_print_names_it_even_when_the_printer_reports_another_subtask(
         self, db_session, printer_factory
     ):
         printer = await printer_factory()
         name = "Blanket_Coaster_4x_p1s.gcode.3mf"
-        db_session.add(PrintArchive(printer_id=printer.id, filename=name, file_path=f"a/{name}", file_size=1))
-        await db_session.commit()
-        state = SimpleNamespace(subtask_name="Blanket_Coaster_4x.P1s_gcode")
+        await self._archive(db_session, printer.id, name, subtask_id="555")
+        state = PrinterState(subtask_id="555", subtask_name="Blanket_Coaster_4x.P1s_gcode")
 
         found = await PrinterManager()._finished_job_name(db_session, printer.id, state)
 
@@ -144,28 +155,32 @@ class TestFinishedJobName:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_the_newest_archive_of_the_printer(self, db_session, printer_factory):
+    async def test_a_newer_archive_of_another_print_does_not_name_it(self, db_session, printer_factory):
         printer = await printer_factory()
         other = await printer_factory()
-        for printer_id, name in ((printer.id, "old.gcode.3mf"), (printer.id, "newest.gcode.3mf"), (other.id, "x.3mf")):
-            db_session.add(PrintArchive(printer_id=printer_id, filename=name, file_path=f"a/{name}", file_size=1))
-            await db_session.commit()
+        await self._archive(db_session, printer.id, "ended.gcode.3mf", subtask_id="555")
+        await self._archive(db_session, printer.id, "later.gcode.3mf", subtask_id="556")
+        await self._archive(db_session, other.id, "elsewhere.gcode.3mf", subtask_id="555")
 
-        manager = PrinterManager()
-        assert await manager._finished_job_name(db_session, printer.id, None) == "newest.gcode.3mf"
-        assert await manager._finished_job_name(db_session, printer.id, SimpleNamespace(subtask_name="")) == (
-            "newest.gcode.3mf"
+        found = await PrinterManager()._finished_job_name(
+            db_session, printer.id, PrinterState(subtask_id="555", subtask_name="ended")
         )
+
+        assert found == "ended.gcode.3mf"
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_without_an_archive_the_queue_item_that_ran_there(self, db_session, printer_factory):
+    async def test_archiving_off_names_the_subtask_not_an_older_archive_or_queue_item(
+        self, db_session, printer_factory
+    ):
         from datetime import datetime
 
         from backend.app.models.library import LibraryFile
         from backend.app.models.print_queue import PrintQueueItem
 
-        printer = await printer_factory()
+        printer = await printer_factory(auto_archive=False)
+        # What the printer ran before, archived and from the queue; the print that just ended has no archive.
+        await self._archive(db_session, printer.id, "Older_Job.gcode.3mf", subtask_id="554")
         lib = LibraryFile(filename="Lamp_5x.gcode.3mf", file_path="l/Lamp_5x.gcode.3mf", file_type="3mf", file_size=1)
         db_session.add(lib)
         await db_session.commit()
@@ -177,25 +192,35 @@ class TestFinishedJobName:
         await db_session.commit()
 
         found = await PrinterManager()._finished_job_name(
-            db_session, printer.id, SimpleNamespace(subtask_name="Lamp_5x.P1s_gcode")
+            db_session, printer.id, PrinterState(subtask_id="555", subtask_name=" Coaster_4x.gcode ")
         )
 
-        assert found == "Lamp_5x.gcode.3mf"
-
-    @pytest.mark.asyncio
-    @pytest.mark.integration
-    async def test_without_archive_or_queue_item_the_printers_own_subtask_name(self, db_session, printer_factory):
-        printer = await printer_factory()
-        state = SimpleNamespace(subtask_name=" Coaster_4x.gcode ")
-        found = await PrinterManager()._finished_job_name(db_session, printer.id, state)
         assert found == "Coaster_4x.gcode"
         assert NotificationService()._clean_filename(found) == "Coaster_4x"
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_a_lan_print_is_named_by_the_archive_bound_to_it(self, db_session, printer_factory):
+        from backend.app import main
+
+        printer = await printer_factory()
+        archive = await self._archive(db_session, printer.id, "Lan_Job.gcode.3mf")
+        key = (printer.id, "Lan_Job")
+        with patch.dict(main._active_prints, {key: archive.id}):
+            found = await PrinterManager()._finished_job_name(
+                db_session, printer.id, PrinterState(subtask_id="0", subtask_name="Lan_Job")
+            )
+
+        assert found == "Lan_Job.gcode.3mf"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_nothing_known_is_none(self, db_session, printer_factory):
         printer = await printer_factory()
-        assert await PrinterManager()._finished_job_name(db_session, printer.id, None) is None
+        await self._archive(db_session, printer.id, "Older_Job.gcode.3mf", subtask_id="554")
+        manager = PrinterManager()
+        assert await manager._finished_job_name(db_session, printer.id, None) is None
+        assert await manager._finished_job_name(db_session, printer.id, PrinterState(subtask_name="")) is None
 
 
 class TestFilamentLow:

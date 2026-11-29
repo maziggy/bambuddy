@@ -578,6 +578,23 @@ class TestDuringTheAssign:
         assert await _assignments(db_session) == set()
         assert self._events(broadcast, "spool_auto_assigned") == []
 
+    async def test_a_refusal_ends_failed_with_its_reason(
+        self, async_client, db_session, device, printer, printer_state, broadcast
+    ):
+        spool = await _spool(db_session)
+        await _arm(async_client, device, spool.id, printer.id)
+        from datetime import datetime, timezone
+
+        spool.archived_at = datetime.now(timezone.utc)
+        await db_session.commit()
+
+        await _load(printer_state, printer.id, 0, 2)
+        await _settled(device)
+
+        body = (await async_client.get(f"{API}/{device}/pending-load")).json()
+        assert (body["state"], body["reason"]) == ("failed", "Cannot assign an archived spool")
+        assert await _assignments(db_session) == set()
+
 
 class TestSpoolmanMode:
     @pytest.fixture

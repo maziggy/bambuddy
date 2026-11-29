@@ -340,7 +340,7 @@ class PendingLoads:
         try:
             await self._assign(load, ams_id, tray_id)
         except Exception:
-            # Raised before the spool was assigned; _assign handles the rest.
+            # Raised by the checks, before assigning started; _assign handles the rest.
             logger.exception("Pending load of device %s: assigning failed", load.device_id)
             if load.active:
                 self._end(load, FAILED, "error")
@@ -378,23 +378,27 @@ class PendingLoads:
                     )
                     return
                 load.assigning = True
+            failure: Exception | None = None
+            configured = printer_offline = False
             try:
                 configured, printer_offline = await self._assign_spool(db, load, ams_id, tray_id)
-            except HTTPException as exc:
-                # The assign routes refuse before they write anything.
-                self._end(load, FAILED, str(exc.detail))
-                logger.info("Pending load of device %s: assigning refused: %s", load.device_id, exc.detail)
+            except Exception as exc:
+                failure = exc
+        # The session has been closed, and rolled back if it raised. Whatever
+        # raised, the slot may already have been written, so it is read back.
+        if failure is not None:
+            if isinstance(failure, HTTPException):
+                reason = str(failure.detail)
+                logger.info("Pending load of device %s: assigning refused: %s", load.device_id, reason)
+            else:
+                reason = "error"
+                logger.error("Pending load of device %s: assigning raised", load.device_id, exc_info=failure)
+            if not await self._spool_in_slot(load, ams_id, tray_id):
+                self._end(load, FAILED, reason)
                 return
-            except Exception:
-                logger.exception("Pending load of device %s: assigning raised", load.device_id)
-                if not await self._spool_in_slot(load, ams_id, tray_id):
-                    self._end(load, FAILED, "error")
-                    return
-                # The slot was written before it raised, so the load is
-                # assigned, and the slot is announced here in case the
-                # service's own announcement was what failed.
-                configured, printer_offline = False, False
-                await self._announce_slot(load, ams_id, tray_id)
+            # Assigned before it raised: configured stays False. The slot is
+            # announced here in case the service's own announcement failed.
+            await self._announce_slot(load, ams_id, tray_id)
         load.ams_id, load.tray_id = ams_id, tray_id
         load.configured, load.printer_offline = configured, printer_offline
         self._end(load, ASSIGNED)

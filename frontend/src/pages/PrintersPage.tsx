@@ -165,7 +165,7 @@ import {
 import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
 
 // Aliased: lucide-react already exports a `Link` icon into this module.
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api, discoveryApi, firmwareApi, withMediaToken, ApiError } from '../api/client';
 import { formatDateOnly, formatDateTime, formatETA, formatDuration, formatDurationFromHours, parseUTCDate } from '../utils/date';
 import type { Printer, PrinterCreate, PrinterStatus, PandaBreathCommand, PandaBreathMode, PandaBreathState, AMSUnit, AMSTray, DiscoveredPrinter, FirmwareUpdateInfo, FirmwareUploadStatus, LinkedSpoolInfo, SpoolAssignment, HMSError, InventorySpool, SmartPlug, PrinterDiagnosticResult } from '../api/client';
@@ -203,7 +203,7 @@ import { PrintModal } from '../components/PrintModal';
 import { PrinterInfoModal } from '../components/PrinterInfoModal';
 import { FeedDirectionModal } from '../components/FeedDirectionModal';
 import { plateCheckFailureText } from '../utils/plateCheck';
-import { ams3hDryerGridColumns, ams3hHasLoadedSlot, ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, rackExternalLabel, amsHasLoadedTray, getAmsLabel, getEmptySlotKind, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, installedNozzleDiameters, inventoryFillOverAms, isAmsHtUnit, isBambuLabSpool, trayForSlot, resolveSlotNozzleDiameter, resolveSlotExtruder, formatSlotLabel, slotPresetDescribesTray, FTS_INLET_SIDE } from '../utils/amsHelpers';
+import { ams3hDryerGridColumns, ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, isAms3pUnit, rackHasLoadedSlot, rackExternalLabel, amsHasLoadedTray, getAmsLabel, getEmptySlotKind, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, installedNozzleDiameters, inventoryFillOverAms, isAmsHtUnit, isBambuLabSpool, trayForSlot, resolveSlotNozzleDiameter, resolveSlotExtruder, formatSlotLabel, slotPresetDescribesTray, FTS_INLET_SIDE } from '../utils/amsHelpers';
 import { RACK_SLOT_COUNT, externalHotend, isRackAms, rackSlotCount, externalSlotIndex, isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../utils/trayIds';
 import { MAX_CHAMBER_TEMP_C, PANDA_BREATH_MAX_TARGET_C, getPrinterImage, getWifiStrength, filterCompatibleQueueItems, isPrinterCurrentlyDispatchable, IDLE_PRINTER_STATES } from '../utils/printer';
 import { FilamentSlotCircle } from '../components/FilamentSlotCircle';
@@ -2312,7 +2312,8 @@ function PrinterCard({
   const [showFileManager, setShowFileManager] = useState(false);
   const [showMQTTDebug, setShowMQTTDebug] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
-  const [showUnloadAllConfirm, setShowUnloadAllConfirm] = useState(false);
+  // The rack AMS ("AMS 3H" / "AMS 3P") whose Unload all awaits confirmation, else null.
+  const [unloadAllUnit, setUnloadAllUnit] = useState<string | null>(null);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
   const [haToggleConfirm, setHaToggleConfirm] = useState<SmartPlug | null>(null);
   const [showHMSModal, setShowHMSModal] = useState(false);
@@ -3553,10 +3554,11 @@ function PrinterCard({
     },
   });
 
-  // H3C: every loaded AMS 3H slot in one command (#3531).
-  const unloadAllAmsMutation = useMutation({
+  // H3C / P3C: every loaded rack AMS slot in one command (#3531, #3737).
+  // The variable is the unit's name, for the toast only.
+  const unloadAllAmsMutation = useMutation<Awaited<ReturnType<typeof api.unloadAllAms>>, Error, string>({
     mutationFn: () => api.unloadAllAms(printer.id),
-    onSuccess: () => showToast(t('printers.toast.unloadAllAms3h'), 'warning'),
+    onSuccess: (_data, unit) => showToast(t('printers.toast.unloadAllAms3h', { unit }), 'warning'),
     onError: (error: Error) => {
       showToast(error.message || t('printers.toast.failedToUnload'), 'error');
     },
@@ -5904,11 +5906,11 @@ function PrinterCard({
                                       <Flame className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
                                     </button>
                                   )}
-                                  {/* H3C Unload all (#3531): only while a slot's filament is in its hotend. */}
-                                  {cardAms3h && ams3hHasLoadedSlot(ams) && hasPermission('printers:control') && (
+                                  {/* Rack AMS Unload all (H3C #3531, P3C #3737): only while a slot's filament is in its hotend. */}
+                                  {(cardAms3h || isAms3pUnit(ams)) && rackHasLoadedSlot(ams) && hasPermission('printers:control') && (
                                     <button
                                       disabled={status.state === 'RUNNING' || unloadAllAmsMutation.isPending}
-                                      onClick={() => setShowUnloadAllConfirm(true)}
+                                      onClick={() => setUnloadAllUnit(getAmsLabel(ams.id, ams.ams_type))}
                                       className={`ml-1 flex items-center gap-0.5 px-1 py-0.5 rounded text-[length:var(--pc-t9,9px)] transition-colors ${
                                         status.state === 'RUNNING'
                                           ? 'bg-bambu-dark text-bambu-gray/50 cursor-not-allowed'
@@ -7676,17 +7678,17 @@ function PrinterCard({
         </div>
       )}
 
-      {showUnloadAllConfirm && (
+      {unloadAllUnit && (
         <ConfirmModal
           title={t('printers.ams.unloadAllTitle')}
-          message={t('printers.ams.unloadAllMessage')}
+          message={t('printers.ams.unloadAllMessage', { unit: unloadAllUnit })}
           confirmText={t('printers.ams.unloadAll')}
           variant="default"
           onConfirm={() => {
-            unloadAllAmsMutation.mutate();
-            setShowUnloadAllConfirm(false);
+            unloadAllAmsMutation.mutate(unloadAllUnit);
+            setUnloadAllUnit(null);
           }}
-          onCancel={() => setShowUnloadAllConfirm(false)}
+          onCancel={() => setUnloadAllUnit(null)}
         />
       )}
 
@@ -9694,6 +9696,27 @@ export function PrintersPage() {
     queryKey: ['printers'],
     queryFn: api.getPrinters,
   });
+
+  // /printers#printer-card-<id> (the queue "To do" list, #3615): once the
+  // printers are loaded, bring that card into view; in S mode open it.
+  // Keyed on the navigation (location.key), so following the same link again
+  // scrolls again; marked handled only once the card was there to act on, so
+  // printers still loading or a filter hiding it retry when those change.
+  const { hash: locationHash, key: locationKey } = useLocation();
+  const handledCardNav = useRef<string | null>(null);
+  useEffect(() => {
+    const match = /^#printer-card-(\d+)$/.exec(locationHash);
+    if (!match || !printers || handledCardNav.current === locationKey) return;
+    const id = Number(match[1]);
+    if (!printers.some((p) => p.id === id)) return;
+    if (viewMode === 'compact') {
+      handledCardNav.current = locationKey;
+      openCompactCard(id);
+    } else if (document.getElementById(`printer-card-${id}`)) {
+      handledCardNav.current = locationKey;
+      scrollPrinterIntoView(id);
+    }
+  }, [locationHash, locationKey, printers, statusFilter, locationFilter, viewMode, openCompactCard, scrollPrinterIntoView]);
 
   // Fetch the UI-rendering subset of settings. Uses /ui-preferences (not /settings)
   // so users with printers:read but no settings:read still get the values needed

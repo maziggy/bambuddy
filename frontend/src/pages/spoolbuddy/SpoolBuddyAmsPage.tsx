@@ -927,6 +927,9 @@ export function SpoolBuddyAmsPage() {
           trayId={assignSpoolModal.trayId}
           trayInfo={assignSpoolModal.trayInfo}
           spoolmanEnabled={!!spoolmanEnabled}
+          // The kiosk's on-screen keyboard opens on any focus, so the search
+          // box must not take it on open, whatever pointer the panel reports.
+          autoFocusSearch={false}
         />
       )}
 

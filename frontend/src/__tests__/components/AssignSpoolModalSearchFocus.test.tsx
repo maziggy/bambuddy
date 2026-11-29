@@ -3,7 +3,8 @@
  *
  * Searching is what the dialog is usually opened for, so it should not take
  * a click into the box first. Only with a fine pointer (mouse, trackpad): on a
- * touch screen focusing it would pop the on-screen keyboard unasked.
+ * touch screen focusing it would pop the on-screen keyboard unasked. A caller
+ * can turn it off with autoFocusSearch={false} (SpoolBuddy's kiosk).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen } from '@testing-library/react';
@@ -64,6 +65,12 @@ describe('AssignSpoolModal search focus', () => {
   it('leaves the search box unfocused on a touch screen', () => {
     stubPointer(false);
     render(<AssignSpoolModal {...props} />);
+    expect(screen.getByPlaceholderText(/search/i)).not.toHaveFocus();
+  });
+
+  it('leaves the search box unfocused with autoFocusSearch={false}, even with a mouse', () => {
+    stubPointer(true);
+    render(<AssignSpoolModal {...props} autoFocusSearch={false} />);
     expect(screen.getByPlaceholderText(/search/i)).not.toHaveFocus();
   });
 });

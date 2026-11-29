@@ -85,6 +85,7 @@ from backend.app.utils.threemf_tools import (
     names_carry_gcode,
     select_plate_gcode_name,
 )
+from backend.app.utils.timelapse_baseline import baseline_names_now
 
 logger = logging.getLogger(__name__)
 
@@ -3276,7 +3277,7 @@ async def get_archive_printer_media(
         if not any_timelapse_directory_available:
             response["warnings"].append("timelapse_unavailable")
         if videos:
-            baseline = set(archive.timelapse_baseline or [])
+            baseline = baseline_names_now(archive.timelapse_baseline or [], archive.timelapse_baseline_sizes, videos)
             eligible = [
                 file
                 for file in videos
@@ -3572,7 +3573,7 @@ async def scan_timelapse(
         claimed = await _claimed_timelapse_stems(db, archive.printer_id, archive_id)
     video_files = [f for f in video_files if Path(f.get("name", "")).stem not in claimed]
     if used_baseline:
-        baseline = set(archive.timelapse_baseline)
+        baseline = baseline_names_now(archive.timelapse_baseline or [], archive.timelapse_baseline_sizes, video_files)
         candidates = [f for f in video_files if f.get("name", "") not in baseline]
         if len(candidates) == 1:
             matching_file = candidates[0]

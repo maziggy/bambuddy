@@ -43,6 +43,7 @@ from backend.app.services.print_scheduler import (
     _is_filament_wait,
     _override_filaments,
 )
+from backend.app.services.queue_todo import ShortTray, TodoFilament
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, TrayLayout, external_tray_id
 
 _DEFICIT = [
@@ -1826,6 +1827,88 @@ class TestWaitingNotificationFilaments:
         assert embed_color(filaments) == int(wanted[:6], 16)
 
 
+class TestEveryFilamentWaitNamesItsFilaments:
+    """A reason that names a filament comes with it as data, whichever check found it (#3641)."""
+
+    _SHORT_PLA = TodoFilament(
+        type="PLA",
+        color="#B39DDB",
+        short=True,
+        short_trays=(ShortTray(0, 0, 40.0),),
+        required_grams=120.0,
+    )
+
+    @pytest.mark.asyncio
+    async def test_the_matcher_unmapped_wait(self, ctx):
+        await _mode(ctx, on=False)
+        item_id = await _add_item(ctx)
+        scheduler = PrintScheduler()
+        # The scheduler's own _unmatched_on, over the brown requirement the fake finder returns.
+        real_unmatched_on = patch.object(scheduler, "_unmatched_on", PrintScheduler._unmatched_on.__get__(scheduler))
+
+        result = await _run(ctx, scheduler, unmatched_items={item_id}, extra_patches=[real_unmatched_on])
+
+        kwargs = result.waiting.await_args.kwargs
+        assert kwargs["waiting_reason"] == "Waiting for filament: " + "; ".join(
+            f"X1C-{i} (needs {_BROWN_TEXT})" for i in (1, 2, 3)
+        )
+        assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="Earth Brown")]
+
+    @pytest.mark.asyncio
+    async def test_the_offline_cached_shortfall_wait(self, ctx):
+        await _mode(ctx, on=False)
+        await _add_item(ctx, filament_overrides=json.dumps([{**_LAVENDER, "force_color_match": True}]))
+        scheduler = PrintScheduler()
+        red_loaded = {"ams": [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "FF0000FF"}]}]}
+        cache = patch.object(scheduler, "_tray_reading", MagicMock(return_value=red_loaded))
+
+        result = await _run(ctx, scheduler, connected=lambda pid: False, extra_patches=[cache])
+
+        kwargs = result.waiting.await_args.kwargs
+        assert kwargs["waiting_reason"] == "No matching material/color. Waiting on PLA (Lavender Purple)"
+        assert kwargs["filaments"] == [
+            NotificationFilament(type="PLA", color_hex="#B39DDB", color_name="Lavender Purple")
+        ]
+
+    @pytest.mark.asyncio
+    async def test_the_short_only_wait(self, ctx):
+        await _mode(ctx, hours="None")
+        await _add_item(ctx)
+        scheduler = PrintScheduler()
+        status = SimpleNamespace(
+            raw_data={"ams": [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "B39DDBFF"}]}]},
+            state="IDLE",
+        )
+        patches = [
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=status)),
+            patch.object(scheduler, "_short_filaments_on", AsyncMock(return_value=[self._SHORT_PLA])),
+        ]
+
+        result = await _run(ctx, scheduler, short={1, 2, 3}, extra_patches=patches)
+
+        kwargs = result.waiting.await_args.kwargs
+        assert kwargs["waiting_reason"] == "Waiting for filament: " + "; ".join(
+            f"X1C-{i} (needs more filament)" for i in (1, 2, 3)
+        )
+        # The three printers' A1 spools read the same: named once, as the pinned short wait names it.
+        assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="B39DDBFF", slot="A1")]
+
+    @pytest.mark.asyncio
+    async def test_the_pinned_wake_declined_wait(self, ctx):
+        await _mode(ctx, hours="None")
+        await _add_item(ctx, printer_id=1, required_filament_types=json.dumps(["PETG"]))
+        scheduler = PrintScheduler()
+        power_on, patches = TestSmartPlugWake()._real_patches(scheduler, {1: ["PLA"]})
+
+        result = await _run(ctx, scheduler, connected=lambda pid: pid != 1, extra_patches=patches)
+
+        power_on.assert_not_awaited()
+        kwargs = result.waiting.await_args.kwargs
+        assert kwargs["waiting_reason"] == "Waiting for filament: PETG"
+        assert kwargs["printer_id"] == 1
+        assert kwargs["filaments"] == [NotificationFilament(type="PETG")]
+
+
 class TestMissingForceColours:
     """The data behind "PLA (Red)": the same slots, as the override dicts."""
 
@@ -1854,7 +1937,7 @@ class TestMissingForceColours:
 
     @pytest.mark.asyncio
     async def test_the_matcher_collects_what_it_names(self, ctx):
-        collected: list[dict] = []
+        collected: dict[int, list[NotificationFilament]] = {}
         scheduler = PrintScheduler()
 
         def missing_slots(pid, overrides, raw=None):
@@ -1867,17 +1950,18 @@ class TestMissingForceColours:
         ):
             async with ctx.session_maker() as db:
                 printer_id, reason = await scheduler._find_idle_printer_for_model(
-                    db, "X1C", set(), filament_overrides=[self.RED], missing_overrides=collected
+                    db, "X1C", set(), filament_overrides=[self.RED], missing_filaments=collected
                 )
 
         assert printer_id is None
         assert reason == "No matching material/color. Waiting on PLA (Red)"
-        assert collected == [self.RED, self.RED, self.RED]  # one per printer; the caller names each once
+        red = NotificationFilament(type="PLA", color_hex="#FF0000", color_name="Red")
+        assert collected == {1: [red], 2: [red], 3: [red]}  # by printer; the caller names each once
 
     @pytest.mark.asyncio
     async def test_the_matcher_collects_a_preferred_colour_no_printer_has(self, ctx):
         preferred = {"slot_id": 1, "type": "PLA", "color": "#B39DDB", "color_name": "Lavender Purple"}
-        collected: list[dict] = []
+        collected: dict[int, list[NotificationFilament]] = {}
         scheduler = PrintScheduler()
 
         with (
@@ -1887,9 +1971,10 @@ class TestMissingForceColours:
         ):
             async with ctx.session_maker() as db:
                 printer_id, reason = await scheduler._find_idle_printer_for_model(
-                    db, "X1C", set(), filament_overrides=[preferred], missing_overrides=collected
+                    db, "X1C", set(), filament_overrides=[preferred], missing_filaments=collected
                 )
 
         assert printer_id is None
         assert reason == "Waiting for filament: " + "; ".join(f"X1C-{i} (needs PLA (#B39DDB))" for i in (1, 2, 3))
-        assert collected == [preferred, preferred, preferred]
+        lavender = NotificationFilament(type="PLA", color_hex="#B39DDB", color_name="Lavender Purple")
+        assert collected == {1: [lavender], 2: [lavender], 3: [lavender]}

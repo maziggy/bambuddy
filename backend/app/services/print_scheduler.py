@@ -6624,6 +6624,9 @@ class PrintScheduler:
                             # `color` reads a missing colour as #808080; this
                             # says whether the printer reported one at all.
                             "color_known": bool(tray_color),
+                            # As reported, alpha included: a clear spool's colour
+                            # is in its alpha, which `color` cuts off (#3641).
+                            "raw_color": tray_color,
                             "tray_info_idx": tray_info_idx,
                             "ams_id": ams_id,
                             "tray_id": tray_id,
@@ -6645,6 +6648,7 @@ class PrintScheduler:
                         "type": vt["tray_type"],
                         "color": color,
                         "color_known": bool(vt.get("tray_color")),
+                        "raw_color": vt.get("tray_color", ""),
                         "tray_info_idx": vt.get("tray_info_idx", ""),
                         "ams_id": -1,
                         "tray_id": idx,
@@ -10815,7 +10819,8 @@ class PrintScheduler:
         """The short slots as notification filaments: type, slot label, and the colour of the spool in it.
 
         A deficit has no colour of its own; the loaded tray it names has one when
-        the printer reports it.
+        the printer reports it. Taken as reported, with its alpha: a clear spool
+        (``00000000``) cut to six digits would read as black.
         """
         loaded: dict[tuple[int, int], dict] = {}
         layout = None
@@ -10831,8 +10836,8 @@ class PrintScheduler:
             if d.ams_id is not None and d.tray_id is not None:
                 slot = _ams_slot_label(d.ams_id, d.tray_id, layout)
                 tray = loaded.get((d.ams_id, d.tray_id))
-                if tray and tray.get("color_known"):
-                    color = tray.get("color")
+                if tray and tray.get("raw_color"):
+                    color = tray["raw_color"]
             filaments.append(NotificationFilament(type=d.filament_type or None, color_hex=color, slot=slot))
         return filaments
 

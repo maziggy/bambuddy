@@ -33,7 +33,7 @@ from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
 from backend.app.services import plate_clear
 from backend.app.services.filament_deficit import FilamentDeficit
-from backend.app.services.notification_content import NotificationFilament
+from backend.app.services.notification_content import NotificationFilament, embed_color, filament_variables
 from backend.app.services.print_scheduler import (
     FilamentScopeHold,
     PrintScheduler,
@@ -1759,10 +1759,31 @@ class TestWaitingNotificationFilaments:
             filaments = PrintScheduler()._deficit_filaments(1, deficits)
 
         assert filaments == [
-            NotificationFilament(type="PLA", color_hex="#B39DDB", slot=_ams_slot_label(0, 0)),
+            NotificationFilament(type="PLA", color_hex="B39DDBFF", slot=_ams_slot_label(0, 0)),
             NotificationFilament(type="PETG", slot=_ams_slot_label(0, 1)),
         ]
+        assert filaments[0].hex == "#B39DDB"
         assert (filaments[1].emoji, filaments[1].hex) == ("", "")
+
+    def test_a_short_clear_spool_reads_as_clear_not_black(self):
+        # Clear is all in the alpha: cut to six digits, 00000000 is black.
+        status = MagicMock(
+            raw_data={"ams": [{"id": 0, "tray": [{"id": 0, "tray_type": "PETG", "tray_color": "00000000"}]}]}
+        )
+
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", return_value=status),
+            patch("backend.app.services.print_scheduler.printer_tray_layout", return_value=None),
+        ):
+            filaments = PrintScheduler()._deficit_filaments(1, [FilamentDeficit(1, 0, 0, "PETG", 80.0, 10.0)])
+
+        assert filaments == [NotificationFilament(type="PETG", color_hex="00000000", slot=_ams_slot_label(0, 0))]
+        variables = filament_variables(filaments)
+        assert variables["color_emoji"] == "⚪"
+        assert variables["color_hex"] == ""
+        assert variables["filament"] == "⚪ PETG clear"
+        # No black bar on the Discord embed: the default green.
+        assert embed_color(filaments) is None
 
 
 class TestMissingForceColours:

@@ -4398,7 +4398,7 @@ export default {
         codeLabel: 'Ihr Kopplungscode',
         openButton: 'Orca Cloud-Genehmigungsseite öffnen',
         manualHint: 'Oder gehen Sie zu {{url}} und geben Sie den obigen Code ein.',
-        waiting: 'Warten auf Ihre Bestätigung…',
+        waiting: 'Warten auf Ihre Genehmigung…',
         cancel: 'Abbrechen',
       },
       profiles: {

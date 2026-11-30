@@ -1946,8 +1946,10 @@ export default {
         today: '今天',
       },
       window: {
-        back12h: '後退 12 小時',
-        forward12h: '前進 12 小時',
+        back: '後退 {{duration}}',
+        forward: '前進 {{duration}}',
+        zoom: '時間範圍',
+        hours: '{{count}} 小時',
         now: '現在',
       },
       printerColumnHeader: '印表機',

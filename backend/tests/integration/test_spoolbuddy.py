@@ -1261,6 +1261,42 @@ class TestScaleEndpoints:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_a_decimal_reading_keeps_the_inventory_list_working(self, async_client: AsyncClient, spool_factory):
+        """#3799: an API client sent the raw reading, 577.4. Stored as is, SQLite
+        kept it as a REAL in the INTEGER column, and every inventory list
+        then failed validation of the int field with a 500."""
+        spool = await spool_factory(label_weight=1000, core_weight=250, weight_used=0)
+
+        resp = await async_client.post(
+            f"{API}/scale/update-spool-weight",
+            json={"spool_id": spool.id, "weight_grams": 577.4},
+        )
+        assert resp.status_code == 200
+        # The used weight still comes from the exact reading.
+        assert resp.json()["weight_used"] == pytest.approx(672.6)
+
+        listed = await async_client.get("/api/v1/inventory/spools")
+        assert listed.status_code == 200, listed.text
+        (row,) = [s for s in listed.json() if s["id"] == spool.id]
+        assert row["last_scale_weight"] == 577
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_reading_on_the_half_gram_rounds_up(self, async_client: AsyncClient, spool_factory):
+        """As the SpoolBuddy screens' Math.round; Python's round() gives 576."""
+        spool = await spool_factory(label_weight=1000, core_weight=250, weight_used=0)
+
+        resp = await async_client.post(
+            f"{API}/scale/update-spool-weight",
+            json={"spool_id": spool.id, "weight_grams": 576.5},
+        )
+        assert resp.status_code == 200
+
+        spool_resp = await async_client.get(f"/api/v1/inventory/spools/{spool.id}")
+        assert spool_resp.json()["last_scale_weight"] == 577
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_update_spool_weight_missing_spool_404(self, async_client: AsyncClient):
         resp = await async_client.post(
             f"{API}/scale/update-spool-weight",

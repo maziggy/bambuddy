@@ -73,7 +73,7 @@ from backend.app.services.bambu_ftp import (
     with_ftp_retry,
 )
 from backend.app.services.bambu_mqtt import _RACK_NOZZLE_IDS, HMS_MQTT_VERIFY_FAILED, resolve_rack_plan_mapping
-from backend.app.services.filament_deficit import FilamentDeficit, compute_deficit_for_queue_item
+from backend.app.services.filament_deficit import FilamentDeficit, _live_trays, compute_deficit_for_queue_item
 from backend.app.services.finance_budget import (
     create_budget_reservation,
     is_billing_enabled,
@@ -6624,9 +6624,6 @@ class PrintScheduler:
                             # `color` reads a missing colour as #808080; this
                             # says whether the printer reported one at all.
                             "color_known": bool(tray_color),
-                            # As reported, alpha included: a clear spool's colour
-                            # is in its alpha, which `color` cuts off (#3641).
-                            "raw_color": tray_color,
                             "tray_info_idx": tray_info_idx,
                             "ams_id": ams_id,
                             "tray_id": tray_id,
@@ -6648,7 +6645,6 @@ class PrintScheduler:
                         "type": vt["tray_type"],
                         "color": color,
                         "color_known": bool(vt.get("tray_color")),
-                        "raw_color": vt.get("tray_color", ""),
                         "tray_info_idx": vt.get("tray_info_idx", ""),
                         "ams_id": -1,
                         "tray_id": idx,
@@ -10821,23 +10817,25 @@ class PrintScheduler:
         A deficit has no colour of its own; the loaded tray it names has one when
         the printer reports it. Taken as reported, with its alpha: a clear spool
         (``00000000``) cut to six digits would read as black.
+
+        Looked up by global tray id, as the deficit check reads the trays: the
+        deficit stores an external spool as ``(255, n)``, which no AMS-keyed
+        lookup finds.
         """
-        loaded: dict[tuple[int, int], dict] = {}
+        trays: dict[int, dict] = {}
         layout = None
         if printer_id is not None:
             layout = printer_tray_layout(printer_id, printer_manager)
-            status = printer_manager.get_status(printer_id)
-            if status is not None:
-                loaded = {(f["ams_id"], f["tray_id"]): f for f in self._build_loaded_filaments(status)}
+            trays = _live_trays(printer_id)
         filaments = []
         for d in deficits:
             slot = None
             color = None
             if d.ams_id is not None and d.tray_id is not None:
                 slot = _ams_slot_label(d.ams_id, d.tray_id, layout)
-                tray = loaded.get((d.ams_id, d.tray_id))
-                if tray and tray.get("raw_color"):
-                    color = tray["raw_color"]
+                tray = trays.get(_global_tray_from_assignment(d.ams_id, d.tray_id, layout))
+                if tray and tray.get("tray_color"):
+                    color = str(tray["tray_color"])
             filaments.append(NotificationFilament(type=d.filament_type or None, color_hex=color, slot=slot))
         return filaments
 

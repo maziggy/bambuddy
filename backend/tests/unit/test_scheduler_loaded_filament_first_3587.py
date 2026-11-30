@@ -43,6 +43,7 @@ from backend.app.services.print_scheduler import (
     _is_filament_wait,
     _override_filaments,
 )
+from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, TrayLayout, external_tray_id
 
 _DEFICIT = [
     FilamentDeficit(
@@ -1784,6 +1785,45 @@ class TestWaitingNotificationFilaments:
         assert variables["filament"] == "⚪ PETG clear"
         # No black bar on the Discord embed: the default green.
         assert embed_color(filaments) is None
+
+    @pytest.mark.parametrize(
+        ("vt_ids", "slot_index", "layout"),
+        [
+            pytest.param(["254"], 0, TrayLayout(), id="single-external"),
+            pytest.param(["254", "255"], 1, TrayLayout(), id="dual-nozzle-right"),
+            pytest.param(["254", "255"], 0, TrayLayout(), id="dual-nozzle-left"),
+            pytest.param(["247", "248"], 2, TrayLayout.ams3h(), id="rack-hotend-input"),
+        ],
+    )
+    def test_a_short_external_spool_gets_its_colour(self, vt_ids, slot_index, layout):
+        # The deficit names an external spool (255, n); the colour is that of the spool on that input.
+        colours = ["FF0000FF", "0000FFFF"]
+        status = MagicMock(
+            raw_data={
+                "ams": [],
+                "vt_tray": [
+                    {"id": vt_id, "tray_type": "PLA", "tray_color": colours[i]} for i, vt_id in enumerate(vt_ids)
+                ],
+            }
+        )
+        wanted = colours[vt_ids.index(str(external_tray_id(slot_index)))]
+
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", return_value=status),
+            patch("backend.app.services.print_scheduler.printer_tray_layout", return_value=layout),
+        ):
+            filaments = PrintScheduler()._deficit_filaments(
+                1, [FilamentDeficit(1, EXTERNAL_AMS_ID, slot_index, "PLA", 80.0, 10.0)]
+            )
+
+        assert filaments == [
+            NotificationFilament(
+                type="PLA", color_hex=wanted, slot=_ams_slot_label(EXTERNAL_AMS_ID, slot_index, layout)
+            )
+        ]
+        assert filaments[0].emoji
+        assert filaments[0].hex == f"#{wanted[:6]}"
+        assert embed_color(filaments) == int(wanted[:6], 16)
 
 
 class TestMissingForceColours:

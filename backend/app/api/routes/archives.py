@@ -5683,16 +5683,26 @@ async def get_filament_requirements(
                 project_filaments = extract_project_filaments_from_3mf(zf)
                 used_slot_ids: set[int] = set()
                 if project_filaments and plate_id is not None:
-                    preview = await _try_preview_slice_filaments(
-                        db,
-                        kind="archive",
-                        source_id=archive_id,
-                        plate_id=plate_id,
-                        file_path=file_path,
-                        request_id=request_id,
-                    )
-                    if preview is not None:
-                        used_slot_ids = {f["slot_id"] for f in preview}
+                    # The slots the slice job keeps when the file names them:
+                    # it copies the lowest of these over every other slot, so
+                    # the modal must offer exactly these. A preview slice on
+                    # the file's own settings can disagree, and then the slot
+                    # the job printed with was the one the modal greyed out
+                    # (#3797). The preview only answers files that don't say.
+                    from backend.app.services.slicer_3mf_convert import plate_used_slots
+
+                    used_slot_ids = plate_used_slots(file_path.read_bytes(), plate_id) or set()
+                    if not used_slot_ids:
+                        preview = await _try_preview_slice_filaments(
+                            db,
+                            kind="archive",
+                            source_id=archive_id,
+                            plate_id=plate_id,
+                            file_path=file_path,
+                            request_id=request_id,
+                        )
+                        if preview is not None:
+                            used_slot_ids = {f["slot_id"] for f in preview}
                 fallback_all_used = not used_slot_ids
                 for f in project_filaments:
                     f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids

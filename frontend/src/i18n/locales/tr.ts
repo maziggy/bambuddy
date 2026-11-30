@@ -1946,8 +1946,10 @@ export default {
         today: 'Bugün',
       },
       window: {
-        back12h: '12 saat geri',
-        forward12h: '12 saat ileri',
+        back: '{{duration}} geri',
+        forward: '{{duration}} ileri',
+        zoom: 'Zaman aralığı',
+        hours: '{{count}} sa',
         now: 'Şimdi',
       },
       printerColumnHeader: 'Yazıcı',

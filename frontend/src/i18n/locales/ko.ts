@@ -1856,8 +1856,10 @@ export default {
         today: '오늘'
       },
       window: {
-        back12h: '12시간 이전',
-        forward12h: '12시간 이후',
+        back: '{{duration}} 이전',
+        forward: '{{duration}} 이후',
+        zoom: '표시 범위',
+        hours: '{{count}}시간',
         now: '지금',
       },
       printerColumnHeader: '프린터',

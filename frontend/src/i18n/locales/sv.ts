@@ -1963,8 +1963,10 @@ export default {
       },
       // Rolling-24h Gantt window
       window: {
-        back12h: 'Bakåt 12 timmar',
-        forward12h: 'Framåt 12 timmar',
+        back: 'Bakåt {{duration}}',
+        forward: 'Framåt {{duration}}',
+        zoom: 'Intervall',
+        hours: '{{count}} tim',
         now: 'Nu',
       },
       printerColumnHeader: 'Skrivare',

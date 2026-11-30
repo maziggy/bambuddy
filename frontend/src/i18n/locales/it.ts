@@ -1946,8 +1946,10 @@ export default {
         today: 'Oggi',
       },
       window: {
-        back12h: 'Indietro di 12 ore',
-        forward12h: 'Avanti di 12 ore',
+        back: 'Indietro di {{duration}}',
+        forward: 'Avanti di {{duration}}',
+        zoom: 'Intervallo',
+        hours: '{{count}} h',
         now: 'Adesso',
       },
       printerColumnHeader: 'Stampante',

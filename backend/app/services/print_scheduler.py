@@ -10,7 +10,7 @@ import time
 import uuid
 import zipfile
 from collections import deque
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -4663,9 +4663,12 @@ class PrintScheduler:
                               is treated like one missing the filament: named in the
                               reason and never returned as the fallback, so the job
                               waits for a refill instead of being staged there.
-            missing_filaments: A dict the caller owns. What each printer passed over for
-                               filament lacks, by printer id, as notification filaments:
-                               the data behind the filaments the reason names (#3641).
+            missing_filaments: A dict the caller owns. What each printer the reason names
+                               for filament lacks, by printer id, as notification
+                               filaments (#3641). Filled where ``holds_out`` is: a
+                               printer passed over for filament that the reason
+                               leaves out (a colour mismatch behind a "Busy") is not
+                               in it.
             short_filaments: The structured form of what ``is_short`` finds short on a
                              printer, read only for a printer that is (#3587, #3615).
             out_of_stock: Out parameter (#3590). Receives the bare text of each forced
@@ -4709,6 +4712,14 @@ class PrintScheduler:
         # Printers that are only short on filament (#3587): in the list as well (#3615).
         short_ids: set[int] = set()
 
+        # What each printer passed over for filament lacks, as notification
+        # filaments; handed out only for the printers the reason names (#3641).
+        missing_notice: dict[int, list[NotificationFilament]] = {}
+
+        def publish_notice(printer_ids: Iterable[int]) -> None:
+            if missing_filaments is not None:
+                missing_filaments.update({pid: missing_notice[pid] for pid in printer_ids if pid in missing_notice})
+
         # Forced override(s) behind each missing-colour text, so the no-stock
         # suffix lands on the exact entry of the exact override (#3590).
         entry_overrides: dict[str, list[dict]] = {}
@@ -4719,9 +4730,7 @@ class PrintScheduler:
                 known.append(override)
 
         def note_missing(printer_id: int, filaments: list[NotificationFilament]) -> None:
-            # What a printer lacks, as data for the notification (#3641).
-            if missing_filaments is not None:
-                missing_filaments[printer_id] = filaments
+            missing_notice[printer_id] = filaments
 
         def force_misses(printer_id: int) -> tuple[list[str], list[TodoFilament]]:
             pairs = self._missing_force_color_pairs(printer_id, force_overrides)
@@ -4980,6 +4989,7 @@ class PrintScheduler:
                         flag_no_stock({n for n, _ in colour_missing}, marked_todo)
                         if holds_out is not None:
                             holds_out.update(missing_todo)
+                        publish_notice(missing_todo)
                         no_match = f"No matching material/color. Waiting on {', '.join(all_missing)}"
                         if short_only:
                             no_match += f" | {_waiting_clause(short_only)}"
@@ -5004,10 +5014,12 @@ class PrintScheduler:
                 reasons.append(_waiting_clause(printers_missing_filament))
                 if holds_out is not None:
                     holds_out.update(missing_todo)
+                publish_notice(missing_todo)
         if holds_out is not None and short_ids:
             # A printer that is only short is a filament wait too, whichever
             # clause words it above (#3587, #3615).
             holds_out.update({pid: todo for pid, todo in missing_todo.items() if pid in short_ids})
+        publish_notice(short_ids)
         reasons.extend(printers_refused)
         if printers_plate_empty:
             # Needs a person to refill the plate changer, so it never reads as "Busy".

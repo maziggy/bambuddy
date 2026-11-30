@@ -1909,6 +1909,45 @@ class TestEveryFilamentWaitNamesItsFilaments:
         assert kwargs["filaments"] == [NotificationFilament(type="PETG")]
 
 
+class TestOnlyTheNamedPrintersFilaments:
+    """The notification's filaments come from the printers its reason names, not from every printer checked (#3641)."""
+
+    _RED = {"slot_id": 1, "type": "PLA", "color": "#FF0000", "color_name": "Red", "force_color_match": True}
+
+    @pytest.mark.asyncio
+    async def test_a_colour_mismatch_behind_busy_does_not_join_the_refill(self, ctx):
+        # X1C-1 prints with blue loaded, X1C-2 prints with the red, X1C-3 is idle with the red but short.
+        await _mode(ctx, hours="None")
+        await _add_item(ctx, filament_overrides=json.dumps([self._RED]))
+        scheduler = PrintScheduler()
+        loaded = {1: "0000FFFF", 2: "FF0000FF", 3: "FF0000FF"}
+
+        def status(pid):
+            tray = {"id": 0, "tray_type": "PLA", "tray_color": loaded.get(pid, "FFFFFFFF")}
+            return SimpleNamespace(raw_data={"ams": [{"id": 0, "tray": [tray]}]}, state="IDLE")
+
+        short_red = TodoFilament(
+            type="PLA",
+            color="#FF0000",
+            color_name="Red",
+            short=True,
+            short_trays=(ShortTray(0, 0, 40.0),),
+            required_grams=120.0,
+        )
+        patches = [
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(side_effect=status)),
+            patch.object(scheduler, "_short_filaments_on", AsyncMock(return_value=[short_red])),
+        ]
+
+        result = await _run(ctx, scheduler, short={3}, idle=lambda pid: pid == 3, extra_patches=patches)
+
+        kwargs = result.waiting.await_args.kwargs
+        assert kwargs["waiting_reason"] == "Waiting for filament: X1C-3 (needs more filament) | Busy: X1C-2"
+        # The refill on X1C-3, not the red X1C-1 lacks: that printer is not in the reason.
+        assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="FF0000FF", slot="A1")]
+        assert filament_variables(kwargs["filaments"])["color_name"] == ""
+
+
 class TestMissingForceColours:
     """The data behind "PLA (Red)": the same slots, as the override dicts."""
 

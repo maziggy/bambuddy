@@ -1,7 +1,7 @@
 """A slot's remaining weight on the printer, from the inventory (``set_filament_weight``).
 
 Bambu Studio sets it from a slot's material dialog on the models whose printer
-profile declares ``support_filament_remain_edit`` (so far only the H3C): a total
+profile declares ``support_filament_remain_edit`` (so far the H3C and P3C): a total
 and a remaining weight in grams, which the printer then reports as the tray's
 ``remain`` percentage. Bambuddy sends a spool's figures the same way when it is
 assigned to a slot, from the built-in inventory or from Spoolman, instead of

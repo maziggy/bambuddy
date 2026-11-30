@@ -435,10 +435,10 @@ _RACK_AMS_BY_MODEL = {
 
 # Models that take a slot's remaining weight in grams (set_filament_weight):
 # those whose Bambu Studio printer profile declares support_filament_remain_edit
-# (N10.json, the H3C).
-FILAMENT_REMAIN_EDIT_MODELS = frozenset(["H3C", "N10"])
+# (N10.json, the H3C, and N11.json, the P3C).
+FILAMENT_REMAIN_EDIT_MODELS = frozenset(["H3C", "N10", "P3C", "N11"])
 # ...and also for a Bambu Lab RFID spool (support_filament_remain_edit_rfid).
-FILAMENT_REMAIN_EDIT_RFID_MODELS = frozenset(["H3C", "N10"])
+FILAMENT_REMAIN_EDIT_RFID_MODELS = frozenset(["H3C", "N10", "P3C", "N11"])
 
 
 def progress_includes_start_sequence(model: str | None) -> bool:
@@ -452,12 +452,12 @@ def model_rack_ams(model: str | None) -> AmsType | None:
 
 
 def supports_filament_remain_edit(model: str | None) -> bool:
-    """True for a model that takes a slot's remaining weight via set_filament_weight (H3C)."""
+    """True for a model that takes a slot's remaining weight via set_filament_weight (H3C, P3C)."""
     return _model_key(model) in FILAMENT_REMAIN_EDIT_MODELS
 
 
 def supports_filament_remain_edit_rfid(model: str | None) -> bool:
-    """True for a model that also takes a Bambu Lab RFID spool's remaining weight (H3C)."""
+    """True for a model that also takes a Bambu Lab RFID spool's remaining weight (H3C, P3C)."""
     return _model_key(model) in FILAMENT_REMAIN_EDIT_RFID_MODELS
 
 

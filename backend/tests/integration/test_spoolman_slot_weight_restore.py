@@ -75,8 +75,13 @@ async def _push(printer_id: int, ams_data: list, *, printing: bool = False) -> N
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_an_untagged_spool_back_without_a_weight_gets_it_once(async_client: AsyncClient, assigned, printer_side):
+@pytest.mark.parametrize("model", ["H3C", "P3C"])
+async def test_an_untagged_spool_back_without_a_weight_gets_it_once(
+    async_client: AsyncClient, assigned, printer_side, model
+):
+    """The P3C's Bambu Studio profile (N11) allows editing the weight too."""
     mqtt, _ = printer_side
+    mqtt.model = model
 
     await _push(assigned.id, _ams(remain=-1))
     mqtt.ams_set_filament_weight.assert_called_once_with(32, 4, FilamentWeight(1000, 965))

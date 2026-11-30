@@ -5,6 +5,7 @@
  * introduced by Phase 13:
  * - P13-1d:  SlotActionPicker shows Local-Assign action on empty slots (local mode)
  * - P13-4:   AssignSpoolModal receives spoolmanEnabled prop from parent
+ * - #3093:   AssignSpoolModal is opened with autoFocusSearch=false (kiosk keyboard)
  * - P13-5:   unlinkSpoolMutation invalidates all 5 dependent query keys
  * - P13-6a:  spoolmanSlotAssignmentsAll + spoolmanInventorySpoolsCache queries fire when spoolmanEnabled
  * - P13-6b:  Slot-assigned-only Spoolman spool produces a fill bar
@@ -252,6 +253,21 @@ describe('SpoolBuddyAmsPage Phase 13', () => {
       });
       const lastCall = assignSpoolModalCalls[assignSpoolModalCalls.length - 1];
       expect(lastCall.spoolmanEnabled).toBe(false);
+    });
+
+    it('opens the dialog without focusing its search box (#3093)', async () => {
+      // The kiosk's on-screen keyboard opens on any focus, so the search box
+      // must not take it on open, whatever pointer the panel reports.
+      spoolmanStatusValue = { enabled: false, connected: false };
+      renderPage();
+
+      fireEvent.click(await findAmsSlot(2));
+      fireEvent.click(await screen.findByText('Track a spool from your inventory'));
+
+      await waitFor(() => {
+        expect(assignSpoolModalCalls.length).toBeGreaterThan(0);
+      });
+      expect(assignSpoolModalCalls[assignSpoolModalCalls.length - 1].autoFocusSearch).toBe(false);
     });
 
     it('passes spoolmanEnabled=true in spoolman mode', async () => {

@@ -85,9 +85,9 @@ else
 fi
 
 if [ "$1" = "--full" ]; then
-../venv/bin/python3 -m pytest tests/ -v -n 30 || exit 1
+../venv/bin/python3 -m pytest tests/ -n 30 || exit 1
 else
-../venv/bin/python3 -m pytest tests/ -v -n 30 --ignore=tests/unit/services/test_bambu_ftp.py || exit 1
+../venv/bin/python3 -m pytest tests/ -n 30 --ignore=tests/unit/services/test_bambu_ftp.py || exit 1
 fi
 
 # The SpoolBuddy daemon's tests. It runs on the Raspberry Pi, not in the
@@ -120,6 +120,6 @@ else
         exit 1
     fi
     TEST_POSTGRES_URL="postgresql+asyncpg://postgres:tests@127.0.0.1:$port/postgres" \
-        ../venv/bin/python3 -m pytest tests/ -v -n 30
+        ../venv/bin/python3 -m pytest tests/ -n 30
 ) || exit 1
 fi

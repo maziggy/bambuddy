@@ -34,13 +34,19 @@ interface AssignSpoolModalProps {
     emptyKind?: 'physical' | 'reset' | null;
   };
   spoolmanEnabled?: boolean;
+  /**
+   * Focus the search box when the dialog opens (#3093). Only takes effect with
+   * a fine pointer. SpoolBuddy's kiosk passes false: its on-screen keyboard
+   * opens on any focus, and its panel may not report a coarse pointer.
+   */
+  autoFocusSearch?: boolean;
 }
 
 function spoolSummary(spool: InventorySpool): string {
   return [spool.brand, spool.material, spool.subtype].filter(Boolean).join(' ');
 }
 
-export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, trayInfo, spoolmanEnabled }: AssignSpoolModalProps) {
+export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, trayInfo, spoolmanEnabled, autoFocusSearch = true }: AssignSpoolModalProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -217,6 +223,13 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
   });
 
   if (!isOpen) return null;
+
+  // Searching is what the dialog is usually opened for, so the search box
+  // takes focus on open (#3093). Only with a mouse or trackpad: on a touch
+  // screen (a phone, a tablet) focusing it would pop the on-screen keyboard
+  // over the spool list before the user asked to type. A caller can turn it
+  // off outright (SpoolBuddy's kiosk).
+  const focusSearchOnOpen = autoFocusSearch && window.matchMedia('(pointer: fine)').matches;
 
   // Filter out spools already assigned to other slots
   const assignedSpoolIds = new Set(
@@ -466,6 +479,7 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder={t('inventory.searchSpools')}
+                autoFocus={focusSearchOnOpen}
                 className="w-full pl-9 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder:text-bambu-gray focus:outline-none focus:border-bambu-green"
               />
             </div>

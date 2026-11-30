@@ -3816,6 +3816,18 @@ async def _run_migrations(conn):
     # Migration: Add SpoolBuddy scale weight tracking columns to spool table
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_scale_weight INTEGER")
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_weighed_at DATETIME")
+    # Cleanup: update-spool-weight stored a decimal scale reading as is, and
+    # SQLite keeps 577.4 in an INTEGER column as a REAL, which the int response
+    # field then rejected: every inventory list returned 500 (#3799). Rounded
+    # half up, as the route now does. Postgres could never store such a value.
+    if is_sqlite():
+        async with conn.begin_nested():
+            await conn.execute(
+                text(
+                    "UPDATE spool SET last_scale_weight = CAST(ROUND(last_scale_weight) AS INTEGER) "
+                    "WHERE typeof(last_scale_weight) = 'real'"
+                )
+            )
 
     # Migration: Add cost tracking fields to spool table
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN cost_per_kg REAL")

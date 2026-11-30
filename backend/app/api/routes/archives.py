@@ -85,6 +85,7 @@ from backend.app.utils.threemf_tools import (
     names_carry_gcode,
     select_plate_gcode_name,
 )
+from backend.app.utils.timelapse_baseline import baseline_names_now
 
 logger = logging.getLogger(__name__)
 
@@ -3276,7 +3277,7 @@ async def get_archive_printer_media(
         if not any_timelapse_directory_available:
             response["warnings"].append("timelapse_unavailable")
         if videos:
-            baseline = set(archive.timelapse_baseline or [])
+            baseline = baseline_names_now(archive.timelapse_baseline or [], archive.timelapse_baseline_sizes, videos)
             eligible = [
                 file
                 for file in videos
@@ -3572,7 +3573,7 @@ async def scan_timelapse(
         claimed = await _claimed_timelapse_stems(db, archive.printer_id, archive_id)
     video_files = [f for f in video_files if Path(f.get("name", "")).stem not in claimed]
     if used_baseline:
-        baseline = set(archive.timelapse_baseline)
+        baseline = baseline_names_now(archive.timelapse_baseline or [], archive.timelapse_baseline_sizes, video_files)
         candidates = [f for f in video_files if f.get("name", "") not in baseline]
         if len(candidates) == 1:
             matching_file = candidates[0]
@@ -5682,16 +5683,26 @@ async def get_filament_requirements(
                 project_filaments = extract_project_filaments_from_3mf(zf)
                 used_slot_ids: set[int] = set()
                 if project_filaments and plate_id is not None:
-                    preview = await _try_preview_slice_filaments(
-                        db,
-                        kind="archive",
-                        source_id=archive_id,
-                        plate_id=plate_id,
-                        file_path=file_path,
-                        request_id=request_id,
-                    )
-                    if preview is not None:
-                        used_slot_ids = {f["slot_id"] for f in preview}
+                    # The slots the slice job keeps when the file names them:
+                    # it copies the lowest of these over every other slot, so
+                    # the modal must offer exactly these. A preview slice on
+                    # the file's own settings can disagree, and then the slot
+                    # the job printed with was the one the modal greyed out
+                    # (#3797). The preview only answers files that don't say.
+                    from backend.app.services.slicer_3mf_convert import plate_used_slots
+
+                    used_slot_ids = plate_used_slots(file_path.read_bytes(), plate_id) or set()
+                    if not used_slot_ids:
+                        preview = await _try_preview_slice_filaments(
+                            db,
+                            kind="archive",
+                            source_id=archive_id,
+                            plate_id=plate_id,
+                            file_path=file_path,
+                            request_id=request_id,
+                        )
+                        if preview is not None:
+                            used_slot_ids = {f["slot_id"] for f in preview}
                 fallback_all_used = not used_slot_ids
                 for f in project_filaments:
                     f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids

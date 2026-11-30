@@ -569,6 +569,7 @@ export interface AMSTray {
   drying_time: number | null;      // RFID-recommended drying time (hours)
   state: number | null;            // AMS tray state: 9=empty, 10=spool present not loaded, 11=loaded
   exists?: boolean | null;         // Firmware tray_exist_bits: spool physically present (non-RFID → "?" not "Empty", #2527)
+  in_hotend?: boolean | null;      // Rack AMS (AMS 3H/3P): this slot's filament is in its hotend; null elsewhere (#3737)
 }
 
 export interface AMSUnit {
@@ -638,6 +639,7 @@ export interface NozzleRackSlot {
   filament_id: string;
   filament_type: string;  // Material type (e.g. "PLA", "PETG")
   addr_id?: number | null;  // H3C: home rack position 0-8 (the mounted hotend reports id 0)
+  snow?: number | null;  // The slot whose filament it holds, (ams_id << 8) | slot (#3737)
 }
 
 export interface PrintOptions {
@@ -1322,10 +1324,15 @@ export interface ProjectAttachment {
   uploaded_at: string;
 }
 
-// Completed-run count for one library file inside a project (#1897)
+// Print status of one library file inside a project (#1897). The counters
+// after completed_count are optional: an older backend sends only that one.
 export interface ProjectFileProgress {
   file_id: number;
-  completed_count: number;
+  completed_count: number; // completed runs, rejected ones excluded
+  queued_count?: number; // pending queue items
+  printing_count?: number; // queue items printing now
+  failed_count?: number; // failed / aborted / cancelled / stopped runs
+  rejected_count?: number; // completed runs the user rejected
 }
 
 export interface ArchivePreview {
@@ -1733,6 +1740,8 @@ export interface AppSettings {
   // after queue_max_wait_hours (null = no limit) a skipped job gets priority.
   queue_loaded_filament_first: boolean;
   queue_max_wait_hours: number | null;
+  // Read the AMS spools loaded during a print before a queued job starts (#3131).
+  queue_reread_unidentified_spools: boolean;
   // Preheat / heat-soak before queued prints (#1468). Master toggle is the
   // default for new queue items; per-item PrintQueueItem.preheat_override can
   // flip the decision per print. Chamber target derives from the loaded AMS
@@ -4756,6 +4765,7 @@ export interface SpoolAssignment {
   spool?: InventorySpool | null;
   configured: boolean;
   pending_config?: boolean;  // Slot was empty at assign time; will configure on insert
+  printer_offline?: boolean;  // Printer not connected; the slot is configured once it is back (#3771)
   created_at: string;
   ams_label?: string | null;  // User-defined friendly name for the AMS unit
   printer_model?: string | null;  // names a rack printer's external inputs "Ext-n" (utils/trayIds)
@@ -4830,12 +4840,16 @@ export interface UpdateStatus {
 }
 
 // Maintenance types
+// "hours" = print hours, "days" = calendar days, "prints" = number of prints,
+// "grams" = grams of filament printed (#3086).
+export type MaintenanceIntervalType = 'hours' | 'days' | 'prints' | 'grams';
+
 export interface MaintenanceType {
   id: number;
   name: string;
   description: string | null;
   default_interval_hours: number;
-  interval_type: 'hours' | 'days';  // "hours" = print hours, "days" = calendar days
+  interval_type: MaintenanceIntervalType;  // "hours" = print hours, "days" = calendar days
   icon: string | null;
   wiki_url: string | null;  // Documentation link
   is_system: boolean;
@@ -4846,7 +4860,7 @@ export interface MaintenanceTypeCreate {
   name: string;
   description?: string | null;
   default_interval_hours?: number;
-  interval_type?: 'hours' | 'days';
+  interval_type?: MaintenanceIntervalType;
   icon?: string | null;
   wiki_url?: string | null;
 }
@@ -4862,12 +4876,16 @@ export interface MaintenanceStatus {
   maintenance_type_wiki_url: string | null;  // Custom wiki URL from type
   enabled: boolean;
   interval_hours: number;  // For hours type: print hours; for days type: number of days
-  interval_type: 'hours' | 'days';
+  interval_type: MaintenanceIntervalType;
   current_hours: number;
   hours_since_maintenance: number;
   hours_until_due: number;
   days_since_maintenance: number | null;  // For days type
   days_until_due: number | null;  // For days type
+  // For the counted types (#3086): prints, or grams of filament, since the
+  // task was last done, and what is left of the interval.
+  count_since_maintenance?: number | null;
+  count_until_due?: number | null;
   is_due: boolean;
   is_warning: boolean;
   last_performed_at: string | null;
@@ -8158,8 +8176,10 @@ export const api = {
       body: JSON.stringify({ weight_grams: weightGrams }),
     }),
   // move: as assignSpool's (#1574).
+  // The spool, plus whether its slot was configured; an offline printer's is
+  // configured once it is back (#3771).
   assignSpoolmanSlot: (data: { spoolman_spool_id: number; printer_id: number; ams_id: number; tray_id: number; move?: boolean }) =>
-    request<InventorySpool>('/spoolman/inventory/slot-assignments', {
+    request<InventorySpool & { configured?: boolean; pending_config?: boolean; printer_offline?: boolean }>('/spoolman/inventory/slot-assignments', {
       method: 'POST',
       body: JSON.stringify(data),
     }),
@@ -8223,7 +8243,7 @@ export const api = {
   restoreDefaultMaintenanceTypes: () =>
     request<{ restored: number }>(`/maintenance/types/restore-defaults`, { method: 'POST' }),
   getMaintenanceOverview: () => request<PrinterMaintenanceOverview[]>('/maintenance/overview'),
-  updateMaintenanceItem: (itemId: number, data: { custom_interval_hours?: number | null; custom_interval_type?: 'hours' | 'days' | null; enabled?: boolean }) =>
+  updateMaintenanceItem: (itemId: number, data: { custom_interval_hours?: number | null; custom_interval_type?: MaintenanceIntervalType | null; enabled?: boolean }) =>
     request<MaintenanceStatus>(`/maintenance/items/${itemId}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
@@ -8479,7 +8499,7 @@ export const api = {
     request<{ message: string }>(`/projects/${id}`, { method: 'DELETE' }),
   getProjectArchives: (id: number, limit = 100, offset = 0) =>
     request<Archive[]>(`/projects/${id}/archives?limit=${limit}&offset=${offset}`),
-  // Completed-run counts per library file (#1897); files with 0 runs are omitted
+  // Per-file print status (#1897); files with every counter at 0 are omitted
   getProjectFileProgress: (id: number) =>
     request<ProjectFileProgress[]>(`/projects/${id}/file-progress`),
   addArchivesToProject: (projectId: number, archiveIds: number[]) =>
@@ -10295,7 +10315,7 @@ export const spoolbuddyApi = {
     request<{ public_key: string }>('/spoolbuddy/ssh/public-key'),
 
   writeTag: (deviceId: string, spoolId: number) =>
-    request<{ status: string; warnings?: string[] }>('/spoolbuddy/nfc/write-tag', {
+    request<{ status: string; expires_in?: number; warnings?: string[] }>('/spoolbuddy/nfc/write-tag', {
       method: 'POST',
       body: JSON.stringify({ device_id: deviceId, spool_id: spoolId }),
     }),

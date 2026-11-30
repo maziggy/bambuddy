@@ -591,6 +591,13 @@ class AppSettings(BaseModel):
             "so jobs behind it that fit can run first (#3587)"
         ),
     )
+    queue_reread_unidentified_spools: bool = Field(
+        default=False,
+        description=(
+            "Before a queued job starts, have the AMS read the spools it holds but has not read, "
+            "such as ones loaded during a print (#3131)"
+        ),
+    )
     queue_max_wait_hours: int | None = Field(
         default=QUEUE_MAX_WAIT_HOURS_DEFAULT,
         ge=QUEUE_MAX_WAIT_HOURS_MIN,
@@ -1003,6 +1010,7 @@ class AppSettingsUpdate(BaseModel):
     require_plate_clear: bool | None = None
     queue_shortest_first: bool | None = None
     queue_loaded_filament_first: bool | None = None
+    queue_reread_unidentified_spools: bool | None = None
     queue_max_wait_hours: int | None = Field(default=None, ge=QUEUE_MAX_WAIT_HOURS_MIN, le=QUEUE_MAX_WAIT_HOURS_MAX)
     filament_override_inventory: bool | None = None
     queue_max_concurrent_uploads: int | None = Field(default=None, ge=1, le=16)

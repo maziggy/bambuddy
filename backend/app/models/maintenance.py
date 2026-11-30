@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -51,6 +51,10 @@ class PrinterMaintenance(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     last_performed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_performed_hours: Mapped[float] = mapped_column(Float, default=0.0)  # Hours at last reset
+    # The printer's print_count and filament_grams_total at the last reset, or
+    # when the task was set up (#3086).
+    last_performed_prints: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    last_performed_grams: Mapped[float] = mapped_column(Float, nullable=False, default=0.0, server_default="0")
 
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())

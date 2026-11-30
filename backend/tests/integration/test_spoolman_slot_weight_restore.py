@@ -8,7 +8,9 @@ spool, or reporting no weight, once per fill. A tray with an RFID tag gets it
 only when the tag is the assigned spool's.
 """
 
+import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -208,6 +210,81 @@ async def test_spoolman_unreachable_tries_again_on_the_next_push(async_client: A
 
     await _push(assigned.id, _ams(remain=-1))
     mqtt.ams_set_filament_weight.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_spool_deleted_in_spoolman_is_not_asked_for_again(
+    async_client: AsyncClient, assigned, printer_side, caplog
+):
+    """A 404 is Spoolman's answer, not an outage: the slot is done for this fill."""
+    from backend.app.services.spoolman import SpoolmanNotFoundError
+
+    mqtt, spoolman = printer_side
+    spoolman.get_spool = AsyncMock(side_effect=SpoolmanNotFoundError("Spool 10 not found in Spoolman"))
+    caplog.set_level("INFO", logger="backend.app.main")
+
+    await _push(assigned.id, _ams(remain=-1))
+    await _push(assigned.id, _ams(remain=-1))
+
+    assert spoolman.get_spool.await_count == 1
+    mqtt.ams_set_filament_weight.assert_not_called()
+    assert "not sending its weight, the spool is not in Spoolman" in caplog.text
+    assert not [r for r in caplog.records if r.levelname == "WARNING" and r.name == "backend.app.main"]
+
+
+def _current(ams_data: list, state: str = "IDLE"):
+    """The printer's status as _rerun_slot_weights reads it."""
+    return patch(
+        "backend.app.main.printer_manager.get_status",
+        return_value=SimpleNamespace(connected=True, raw_data={"ams": ams_data}, state=state),
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_weight_held_back_during_a_print_goes_out_when_it_is_over(
+    async_client: AsyncClient, assigned, printer_side
+):
+    """Not on a later AMS change: a tray at remain -1 has none to give."""
+    from backend.app.main import on_print_complete
+
+    mqtt, _ = printer_side
+    await _push(assigned.id, EMPTY, printing=True)
+    await _push(assigned.id, _ams(remain=-1), printing=True)
+    mqtt.ams_set_filament_weight.assert_not_called()
+
+    with _current(_ams(remain=-1), state="FINISH"), patch("backend.app.main._close_out_print", AsyncMock()):
+        await on_print_complete(assigned.id, {})
+
+    mqtt.ams_set_filament_weight.assert_called_once_with(32, 4, FilamentWeight(1000, 965))
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_weight_waiting_for_spoolman_goes_out_when_it_answers(
+    async_client: AsyncClient, assigned, printer_side, monkeypatch
+):
+    """Without another AMS change: Spoolman is asked again, quietly, until it answers."""
+    from backend.app.services import slot_filament_weight as weights
+    from backend.app.services.spoolman import SpoolmanUnavailableError
+
+    monkeypatch.setattr(weights, "RETRY_DELAYS", (0.01,))
+    mqtt, spoolman = printer_side
+    spoolman.get_spool = AsyncMock(side_effect=[SpoolmanUnavailableError("down"), SPOOL])
+    spoolman.health_check = AsyncMock(side_effect=[False, True])
+
+    with _current(_ams(remain=-1)):
+        await _push(assigned.id, _ams(remain=-1))
+        mqtt.ams_set_filament_weight.assert_not_called()
+        for _ in range(200):
+            if mqtt.ams_set_filament_weight.called:
+                break
+            await asyncio.sleep(0.01)
+
+    mqtt.ams_set_filament_weight.assert_called_once_with(32, 4, FilamentWeight(1000, 965))
+    assert spoolman.health_check.await_count == 2
+    assert all(c.kwargs == {"log_failure": False} for c in spoolman.health_check.await_args_list)
 
 
 @pytest.mark.asyncio

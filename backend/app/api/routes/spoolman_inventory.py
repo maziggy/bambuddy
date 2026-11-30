@@ -2215,7 +2215,7 @@ async def apply_spoolman_spool_to_slot(
         )
         return False
     # This fill has its weight; the AMS sync doesn't send it again.
-    weight_handled((printer_id, ams_id, tray_id), (SPOOLMAN, spoolman_spool_id))
+    weight_handled((printer_id, ams_id, tray_id), (SPOOLMAN, spoolman_spool_id), then_weight)
 
     if matching_kp and matching_kp.cali_idx is not None:
         # Use printer-reported filament_id when available, otherwise

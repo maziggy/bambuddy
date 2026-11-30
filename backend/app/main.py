@@ -109,7 +109,13 @@ from backend.app.core.database import async_session, engine, init_db
 from backend.app.core.static_assets import AssetStaticFiles
 from backend.app.core.tasks import spawn_background_task
 from backend.app.core.websocket import ws_manager
-from backend.app.services import kprofile_drift, pause_eta, print_dispatch_context, slot_unlink_grace
+from backend.app.services import (
+    kprofile_drift,
+    pause_eta,
+    print_dispatch_context,
+    slot_filament_weight,
+    slot_unlink_grace,
+)
 from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
 from backend.app.services.archive import ArchiveService, peek_plate_index_in_3mf, swap_plate_suffix
 from backend.app.services.archive_cost_estimate import (
@@ -3702,8 +3708,22 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 except (TypeError, ValueError):
                                     remain_val = -1
                                 if 1 <= remain_val <= 100:
+                                    from backend.app.services import slot_filament_weight as slot_weights
                                     from backend.app.services.slot_filament_weight import is_rfid_tray, reads_as
+                                    from backend.app.utils.printer_models import supports_filament_remain_edit
 
+                                    # A slot whose weight is due, or was sent and has not
+                                    # shown yet, reports the printer's own estimate or the
+                                    # spool before, not this spool: the pass after this
+                                    # sends the inventory's weight instead.
+                                    if supports_filament_remain_edit(
+                                        printer_manager.get_model(printer_id)
+                                    ) and not slot_weights.reads_spool(
+                                        (printer_id, ams_id, tray_id),
+                                        (slot_weights.INVENTORY, existing_assignment.spool_id),
+                                        tray,
+                                    ):
+                                        continue
                                     lw = existing_assignment.spool.label_weight or 1000
                                     new_used = round(lw * (100 - remain_val) / 100.0, 1)
                                     current_used = existing_assignment.spool.weight_used or 0
@@ -4155,12 +4175,13 @@ async def _sync_slot_weights(printer_id: int, ams_data: list, printing: bool) ->
     the AMS sync, gets its spool's weight on its next fill, and so does one
     reporting no weight at all (services/slot_filament_weight). Only on a model
     that takes it, only once per fill, and never while a print runs or is
-    still being charged: the empty slot is noted then, and the weight goes out
-    on the first push after it. A tray with an RFID tag gets it only when the
-    tag is the assigned spool's: a slot keeps its spool after it reads empty,
-    for a while and for the rest of a print, so the spool back in it may be
-    another one. The built-in inventory's spools are read from the database,
-    Spoolman's from Spoolman.
+    still being charged: the empty slot is noted then, and the pass runs again
+    once the print's completion has charged it (on_print_complete). When
+    Spoolman can't be read, the weight goes out once it answers again. A tray with
+    an RFID tag gets it only when the tag is the assigned spool's: a slot keeps
+    its spool after it reads empty, for a while and for the rest of a print,
+    so the spool back in it may be another one. The built-in inventory's spools
+    are read from the database, Spoolman's from Spoolman.
     """
     logger = logging.getLogger(__name__)
     try:
@@ -4168,7 +4189,7 @@ async def _sync_slot_weights(printer_id: int, ams_data: list, printing: bool) ->
         from backend.app.services import slot_filament_weight as weights
         from backend.app.services.ams_slot_presence import spool_present
         from backend.app.services.inventory_mode import spoolman_owns_assignments
-        from backend.app.services.spoolman import SpoolmanUnavailableError
+        from backend.app.services.spoolman import SpoolmanNotFoundError, SpoolmanUnavailableError
         from backend.app.utils.printer_models import supports_filament_remain_edit
 
         mqtt_client = printer_manager.get_client(printer_id)
@@ -4190,6 +4211,8 @@ async def _sync_slot_weights(printer_id: int, ams_data: list, printing: bool) ->
                 # follows a filament setting.
                 elif (tray.get("tray_type") or "").strip():
                     filled[(ams_id, tray_id)] = tray
+        if printing and filled:
+            weights.held_for_print(printer_id)
         if printing or not filled:
             return
 
@@ -4231,21 +4254,36 @@ async def _sync_slot_weights(printer_id: int, ams_data: list, printing: bool) ->
 
         for ams_id, tray_id, spool_id in due:
             slot = (printer_id, ams_id, tray_id)
+            key = (weights.SPOOLMAN, spool_id)
             tray = filled[(ams_id, tray_id)]
             try:
                 spool = await client.get_spool(spool_id)
             except SpoolmanUnavailableError as e:
-                # Not marked: the next push tries again. The other slots wait
-                # too, and an outage is logged once, not per slot and push.
-                if weights.spoolman_failed():
+                # Not marked: the pass runs again once Spoolman answers. The
+                # other slots wait too, and an outage is logged once, not per
+                # slot and push.
+                if weights.spoolman_failed(printer_id):
                     logger.warning("Spoolman is unreachable, slot weights wait until it answers: %s", e)
                 break
+            except SpoolmanNotFoundError:
+                spool = None
             except Exception as e:
                 # Not marked: the next push tries again.
                 logger.warning("Could not read Spoolman spool %s for its slot weight: %s", spool_id, e)
                 continue
-            if weights.spoolman_answered():
+            if weights.spoolman_answered(printer_id):
                 logger.info("Spoolman answers again, sending the slot weights that waited")
+            if spool is None:
+                # Deleted in Spoolman: asking again on every AMS change gets the same answer.
+                logger.info(
+                    "Spoolman spool %d in printer %d AMS%d-T%d: not sending its weight, the spool is not in Spoolman",
+                    spool_id,
+                    printer_id,
+                    ams_id,
+                    tray_id,
+                )
+                weights.weight_handled(slot, key)
+                continue
             weight = weights.filament_weight(
                 spoolman_net_weight(spool), spool.get("remaining_weight"), rfid=weights.is_rfid_tray(tray)
             )
@@ -4337,6 +4375,7 @@ def _send_slot_weight(
     from backend.app.services import slot_filament_weight as weights
 
     printer_id, ams_id, tray_id = slot
+    sent = None
     if weight is not None and weights.tray_remain(tray) != weight.percent:
         logging.getLogger(__name__).info(
             "%s %d in printer %d AMS%d-T%d: sending its weight, %d of %d g",
@@ -4350,7 +4389,51 @@ def _send_slot_weight(
         )
         if not mqtt_client.ams_set_filament_weight(ams_id, tray_id, weight) and not mqtt_client.state.connected:
             return  # Not marked: tried again once the printer is back.
-    weights.weight_handled(slot, spool)
+        sent = weight
+    weights.weight_handled(slot, spool, sent)
+
+
+async def _rerun_slot_weights(printer_id: int) -> None:
+    """Run the slot-weight pass against the printer's current AMS state.
+
+    The pass runs on AMS changes. A weight it held back while a print ran, or
+    while Spoolman didn't answer, would wait for an unrelated change (a tray
+    at remain -1 never changes), so slot_filament_weight re-runs it when the
+    print is over or Spoolman answers again.
+    """
+    from backend.app.services.usage_tracker import printer_is_charging
+
+    status = printer_manager.get_status(printer_id)
+    # A disconnected printer's state is its last report; its next push after
+    # reconnecting runs the pass.
+    if status is None or not getattr(status, "connected", False):
+        return
+    raw = status.raw_data if isinstance(status.raw_data, dict) else {}
+    ams_raw = raw.get("ams")
+    ams_data = ams_raw.get("ams", []) if isinstance(ams_raw, dict) else ams_raw if isinstance(ams_raw, list) else []
+    printing = printer_is_charging(printer_id) or (getattr(status, "state", "") or "").upper() in ("RUNNING", "PAUSE")
+    await _sync_slot_weights(printer_id, ams_data, printing)
+
+
+async def _spoolman_answers() -> bool:
+    """Whether Spoolman answers, asked quietly: the slot-weight pass logs the outage itself."""
+    from backend.app.api.routes.settings import get_setting
+    from backend.app.services.inventory_mode import spoolman_owns_assignments
+
+    async with async_session() as db:
+        # Nothing waits for Spoolman once it is no longer the inventory.
+        if not await spoolman_owns_assignments(db):
+            return True
+        client = await get_spoolman_client()
+        if client is None:
+            spoolman_url = await get_setting(db, "spoolman_url")
+            if not spoolman_url:
+                return True
+            client = await init_spoolman_client(spoolman_url)
+    return await client.health_check(log_failure=False)
+
+
+slot_filament_weight.set_rerun(_rerun_slot_weights, _spoolman_answers)
 
 
 # Largest finish photo attached to a notification; a bigger one is still linked.
@@ -10038,6 +10121,13 @@ async def on_print_complete(printer_id: int, data: dict):
     finally:
         done_completing(printer_id)
         clear_count_pending(printer_id)
+        # Slot weights held back while the print ran go out now, not on an
+        # unrelated AMS change (slot_filament_weight).
+        if slot_filament_weight.print_over(printer_id):
+            try:
+                await _rerun_slot_weights(printer_id)
+            except Exception:
+                logging.getLogger(__name__).exception("Slot weight re-run failed for printer %s", printer_id)
 
 
 # After which prints the maintenance check runs: every print that ran counts
@@ -13638,6 +13728,7 @@ async def lifespan(app: FastAPI):
     await timelapse_jobs.cancel_all()
     printer_manager.disconnect_all()
     slot_unlink_grace.reset()
+    slot_filament_weight.reset()
     await close_spoolman_client()
 
     # Stop all virtual printer services

@@ -67,6 +67,29 @@ class TestWhenASlotNeedsItsWeight:
         assert weights.needs_weight(SLOT, SPOOL_7, {"remain": -1})
 
 
+class TestReadsSpool:
+    """Whether the inventory may follow a tray's percentage for the spool assigned to it."""
+
+    def test_not_while_its_weight_is_due(self):
+        weights.mark_pending(SLOT)
+        assert not weights.reads_spool(SLOT, SPOOL_7, {"remain": 80})
+
+    def test_a_sent_weight_is_waited_for_until_the_tray_shows_it(self, monkeypatch):
+        clock = [100.0]
+        monkeypatch.setattr(weights, "_now", lambda: clock[0])
+        weights.weight_handled(SLOT, SPOOL_7, FilamentWeight(1000, 965))
+        assert not weights.reads_spool(SLOT, SPOOL_7, {"remain": 80})
+        assert weights.reads_spool(SLOT, SPOOL_7, {"remain": 96})
+
+    def test_a_weight_that_never_shows_is_waited_for_a_while_only(self, monkeypatch):
+        """A refused or lost weight must not keep the AMS update off the slot for good."""
+        clock = [100.0]
+        monkeypatch.setattr(weights, "_now", lambda: clock[0])
+        weights.weight_handled(SLOT, SPOOL_7, FilamentWeight(1000, 965))
+        clock[0] += weights.SHOW_SECONDS + 1
+        assert weights.reads_spool(SLOT, SPOOL_7, {"remain": 80})
+
+
 class TestReadsAs:
     @pytest.mark.parametrize(
         ("remaining", "remain_pct", "rfid"),

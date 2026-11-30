@@ -1308,3 +1308,36 @@ class TestAssignSendsTheSpoolsWeight:
         assert response.status_code == 200
         then_weight = mqtt_mock.ams_set_filament_setting.call_args[1]["then_weight"]
         assert then_weight == FilamentWeight(total=1000, remain=800, rfid=True)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_link_the_printer_refuses_leaves_the_weight_due(
+        self, async_client: AsyncClient, slot_settings, test_printer, mock_spoolman_client
+    ):
+        """A printer that is switched off refuses the setting, and its weight with it:
+        the slot is still due, so the pass sends it once the printer is back."""
+        from backend.app.services import slot_filament_weight as weights
+
+        mock_spoolman_client.has_tag_api = AsyncMock(return_value=False)
+        mqtt_mock = MagicMock()
+        mqtt_mock.ams_set_filament_setting.return_value = False
+        state = MagicMock()
+        state.raw_data = {
+            "ams": [{"id": 32, "tray": [{"id": 4, "tray_type": "PLA", "tray_uuid": self.BAMBU_TRAY_UUID}]}]
+        }
+        state.kprofiles = []
+        weights.weight_handled((test_printer.id, 32, 4), (weights.SPOOLMAN, 10))
+        with (
+            patch("backend.app.api.routes.spoolman.get_spoolman_client", AsyncMock(return_value=mock_spoolman_client)),
+            patch("backend.app.api.routes.spoolman.printer_manager") as pm_mock,
+        ):
+            pm_mock.get_client = MagicMock(return_value=mqtt_mock)
+            pm_mock.get_status = MagicMock(return_value=state)
+            pm_mock.get_model = MagicMock(return_value="H3C")
+            response = await async_client.post(
+                "/api/v1/spoolman/spools/10/link",
+                json={"tray_uuid": self.BAMBU_TRAY_UUID, "printer_id": test_printer.id, "ams_id": 32, "tray_id": 4},
+            )
+
+        assert response.status_code == 200
+        assert weights.needs_weight((test_printer.id, 32, 4), (weights.SPOOLMAN, 10), {"remain": 80})

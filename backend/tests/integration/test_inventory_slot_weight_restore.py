@@ -3,10 +3,11 @@
 The same pass as with Spoolman (``_sync_slot_weights``), with the spool's
 weight and tags read from the database: a reloaded spool gets its weight once
 per fill, a Bambu Lab spool only with its own tag, and a spool the RFID pass
-links to a slot gets it in the same pass.
+links to a slot gets it in the same pass. Until the slot shows the weight, the
+AMS weight update leaves the spool alone.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
@@ -132,3 +133,65 @@ async def test_a_spool_the_rfid_pass_links_gets_its_weight(
     await _push(printer.id, ams_data)
 
     mqtt.ams_set_filament_weight.assert_called_once_with(32, 4, FilamentWeight(1000, 965, rfid=True))
+
+
+async def _ams_change(printer_id: int, ams_data: list, mqtt) -> None:
+    """One AMS change through on_ams_change, the printer an idle H3C."""
+    from backend.app.main import on_ams_change
+
+    status = MagicMock(raw_data={"ams": ams_data, "vt_tray": []}, state="IDLE", connected=True)
+    ws = MagicMock(broadcast=AsyncMock(), send_printer_status=AsyncMock())
+    with (
+        patch("backend.app.main.printer_manager") as pm,
+        patch("backend.app.services.printer_manager.printer_manager") as pm_inv,
+        patch("backend.app.main.mqtt_relay") as relay,
+        patch("backend.app.main.ws_manager", ws),
+    ):
+        pm.get_status.return_value = status
+        pm.get_client.return_value = mqtt
+        pm.get_model.return_value = "H3C"
+        pm_inv.get_status.return_value = status
+        relay.on_ams_change = AsyncMock()
+        await on_ams_change(printer_id, ams_data)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_bambu_spool_back_at_the_printers_own_estimate_keeps_its_weight(
+    async_client: AsyncClient, printer_factory, db_session: AsyncSession
+):
+    """965 g of 1000 g back in its slot, the printer showing its own 80 %: the
+    AMS weight update must not take that as 200 g used before the pass has
+    sent 965 g, nor on a push before the tray shows it."""
+    printer = await printer_factory(name="H3C", model="H3C")
+    spool = Spool(material="PLA", label_weight=1000, weight_used=34.6, tray_uuid=BAMBU_TRAY_UUID, rgba="FF0000FF")
+    db_session.add(spool)
+    await db_session.flush()
+    spool_id = spool.id
+    db_session.add(
+        SpoolAssignment(
+            spool_id=spool_id,
+            printer_id=printer.id,
+            ams_id=32,
+            tray_id=4,
+            fingerprint_color="FF0000FF",
+            fingerprint_type="PLA",
+        )
+    )
+    await db_session.commit()
+    mqtt = MagicMock()
+    mqtt.model = "H3C"
+    mqtt.ams_set_filament_weight = MagicMock(return_value=True)
+
+    def tray(remain: int) -> list:
+        return _ams(tray_uuid=BAMBU_TRAY_UUID, tray_color="FF0000FF", remain=remain, state=11)
+
+    await _ams_change(printer.id, EMPTY, mqtt)
+    await _ams_change(printer.id, tray(80), mqtt)
+    mqtt.ams_set_filament_weight.assert_called_once_with(32, 4, FilamentWeight(1000, 965, rfid=True))
+    await _ams_change(printer.id, tray(80), mqtt)  # another change before the tray shows it
+    await _ams_change(printer.id, tray(96), mqtt)
+
+    db_session.expire_all()
+    assert (await db_session.get(Spool, spool_id)).weight_used == 34.6
+    assert mqtt.ams_set_filament_weight.call_count == 1

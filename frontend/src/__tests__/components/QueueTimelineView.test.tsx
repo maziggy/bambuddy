@@ -7,10 +7,11 @@
  * the timeline drawing the pre-SJF queue forever (#3043).
  */
 
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { QueueTimelineView } from '../../components/QueueTimelineView';
 import type { PrintQueueItem, Printer } from '../../api/client';
+import { assignBarRows } from '../../utils/timelineRows';
 
 const HOUR = 3600;
 
@@ -169,5 +170,156 @@ describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
       expect(barsLeftToRight()).toEqual(['Running now']);
       unmount();
     }
+  });
+});
+
+describe('QueueTimelineView short jobs and zoom (#3796)', () => {
+  /** jsdom lays nothing out, so the track is given a width here: 480px for a
+   *  24h window, about what the reporter's screenshot shows. */
+  const TRACK_PX = 480;
+  let clientWidth: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => TRACK_PX });
+  });
+
+  afterEach(() => {
+    if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth);
+    // setup.ts stubs localStorage with bare vi.fn()s.
+    vi.mocked(localStorage.getItem).mockReset();
+    vi.mocked(localStorage.setItem).mockReset();
+  });
+
+  // Five-minute jobs back to back: each is 1.7px of a 24h window but drawn 32px.
+  const shortJobs = [
+    running,
+    pending(1, 'Short A', 1, 5 * 60),
+    pending(2, 'Short B', 2, 5 * 60),
+    pending(3, 'Short C', 3, 5 * 60),
+  ];
+
+  function renderItems(items: PrintQueueItem[], remainingMinutes = 30) {
+    return render(
+      <QueueTimelineView
+        queueItems={items}
+        printers={printers}
+        printerStatuses={{ 1: { progress: 50, remaining_time: remainingMinutes, state: 'RUNNING' } }}
+        sjfEnabled={false}
+        onItemClick={() => {}}
+        t={(key: string, options?: Record<string, unknown>) => {
+          if (key === 'queue.timeline.window.hours') return `${options?.count}h`;
+          return options?.duration ? `${key}:${options.duration}` : key;
+        }}
+      />,
+    );
+  }
+
+  /** [left px, right px, top] of each bar as drawn, keyed by name. */
+  function drawnBars(): Record<string, { left: number; right: number; top: number }> {
+    const out: Record<string, { left: number; right: number; top: number }> = {};
+    for (const el of screen.getAllByRole('button').filter(b => b.style.left.endsWith('%'))) {
+      const left = (parseFloat(el.style.left) / 100) * TRACK_PX;
+      const pct = /max\(32px, ([\d.e-]+)%\)/.exec(el.style.width);
+      const right = left + Math.max(32, pct ? (parseFloat(pct[1]) / 100) * TRACK_PX : 0);
+      out[(el.getAttribute('title') ?? '').split(' \u00b7 ')[0]] = { left, right, top: parseFloat(el.style.top) };
+    }
+    return out;
+  }
+
+  function overlapping(bars: Record<string, { left: number; right: number; top: number }>): string[][] {
+    const names = Object.keys(bars);
+    const hits: string[][] = [];
+    for (const a of names) {
+      for (const b of names) {
+        const x = bars[a];
+        const y = bars[b];
+        if (a < b && x.top === y.top && x.left < y.right - 0.5 && y.left < x.right - 0.5) hits.push([a, b]);
+      }
+    }
+    return hits;
+  }
+
+  it('draws no short job over another', () => {
+    renderItems(shortJobs);
+    const bars = drawnBars();
+    expect(Object.keys(bars).sort()).toEqual(['Running now', 'Short A', 'Short B', 'Short C']);
+    expect(overlapping(bars)).toEqual([]);
+    // They had to move to rows of their own to get there.
+    expect(new Set(Object.values(bars).map(b => b.top)).size).toBeGreaterThan(1);
+  });
+
+  it('keeps jobs that do not touch on one row', () => {
+    // Each bar at least 2h, so 40px of the 480px day: wider than the minimum.
+    renderItems([running, pending(1, 'Long job', 1, 2 * HOUR), pending(2, 'Longer job', 2, 3 * HOUR)], 180);
+    expect(new Set(Object.values(drawnBars()).map(b => b.top))).toEqual(new Set([8]));
+  });
+
+  it('zooms in to a shorter window and remembers it', () => {
+    const { unmount } = renderItems(shortJobs);
+    expect(screen.getByRole('button', { name: '24h' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTitle('queue.timeline.window.back:12h')).toBeInTheDocument();
+    const gap = (bars: ReturnType<typeof drawnBars>) => bars['Short C'].left - bars['Short A'].left;
+    const wideGap = gap(drawnBars());
+
+    fireEvent.click(screen.getByRole('button', { name: '2h' }));
+    expect(screen.getByRole('button', { name: '2h' })).toHaveAttribute('aria-pressed', 'true');
+    // The arrows step half the window.
+    expect(screen.getByTitle('queue.timeline.window.forward:1h')).toBeInTheDocument();
+    // Ten minutes between A and C now take 12 times the pixels.
+    expect(gap(drawnBars())).toBeCloseTo(wideGap * 12, 3);
+    expect(localStorage.setItem).toHaveBeenCalledWith('queue.timelineRangeHours', '2');
+    unmount();
+
+    vi.mocked(localStorage.getItem).mockImplementation(key => (key === 'queue.timelineRangeHours' ? '2' : null));
+    renderItems(shortJobs);
+    expect(screen.getByRole('button', { name: '2h' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('steps a zoomed window by half its width', () => {
+    renderItems(shortJobs);
+    fireEvent.click(screen.getByRole('button', { name: '2h' }));
+    const before = parseFloat(screen.getByTitle(/^Short A/).style.left);
+    fireEvent.click(screen.getByTitle('queue.timeline.window.back:1h'));
+    // One hour back in a two-hour window moves every bar half the track right.
+    expect(parseFloat(screen.getByTitle(/^Short A/).style.left)).toBeCloseTo(before + 50, 3);
+  });
+
+  it('starts a new zoom at now', () => {
+    renderItems(shortJobs);
+    // Twelve hours back at 24h; kept, it would show a 2h window ending 10h ago.
+    fireEvent.click(screen.getByTitle('queue.timeline.window.back:12h'));
+    fireEvent.click(screen.getByRole('button', { name: '2h' }));
+    expect(screen.getByTitle(/^Short A/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'queue.timeline.window.now' })).not.toBeInTheDocument();
+  });
+});
+
+describe('assignBarRows', () => {
+  it('stacks a bar that starts under the minimum width of the one before', () => {
+    // 1% of 400px is 4px; the first bar is drawn 32px wide.
+    expect(assignBarRows([{ leftPct: 0, widthPct: 1 }, { leftPct: 1, widthPct: 1 }], 400, 32)).toEqual([0, 1]);
+  });
+
+  it('reuses a row once the bar on it has ended as drawn', () => {
+    expect(
+      assignBarRows(
+        [
+          { leftPct: 0, widthPct: 1 },
+          { leftPct: 1, widthPct: 1 },
+          { leftPct: 8, widthPct: 1 },
+        ],
+        400,
+        32,
+      ),
+    ).toEqual([0, 1, 0]);
+  });
+
+  it('keeps back-to-back bars wider than the minimum on one row', () => {
+    expect(assignBarRows([{ leftPct: 0, widthPct: 25 }, { leftPct: 25, widthPct: 25 }], 400, 32)).toEqual([0, 0]);
+  });
+
+  it('leaves every bar on row 0 before the track is measured', () => {
+    expect(assignBarRows([{ leftPct: 0, widthPct: 1 }, { leftPct: 1, widthPct: 1 }], 0, 32)).toEqual([0, 0]);
   });
 });

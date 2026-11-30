@@ -1880,8 +1880,10 @@ export default {
         today: "Сегодня",
       },
       window: {
-        back12h: "Назад на 12 часов",
-        forward12h: "Вперёд на 12 часов",
+        back: "Назад на {{duration}}",
+        forward: "Вперёд на {{duration}}",
+        zoom: "Диапазон",
+        hours: "{{count}} ч",
         now: "Сейчас",
       },
       printerColumnHeader: "Принтер",

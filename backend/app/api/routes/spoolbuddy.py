@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -1474,7 +1475,11 @@ async def update_spool_weight(
 
         net_filament = max(0, req.weight_grams - spool.core_weight)
         spool.weight_used = max(0, spool.label_weight - net_filament)
-        spool.last_scale_weight = req.weight_grams
+        # The column and the response field are whole grams. Stored as sent,
+        # a decimal reading made every inventory list fail on SQLite (#3799).
+        # Half up, as the SpoolBuddy screens' Math.round; round() would go to
+        # the even neighbour.
+        spool.last_scale_weight = math.floor(req.weight_grams + 0.5)
         spool.last_weighed_at = datetime.now(timezone.utc)
         # A measured figure, which the AMS remain% sync must not overwrite
         # (as a hand-set one, see update_spool).

@@ -1962,8 +1962,10 @@ export default {
       },
       // Rolling-24h Gantt window
       window: {
-        back12h: "Назад 12 годин",
-        forward12h: "Уперед на 12 годин",
+        back: "Назад на {{duration}}",
+        forward: "Уперед на {{duration}}",
+        zoom: "Діапазон",
+        hours: "{{count}} год",
         now: "Зараз",
       },
       printerColumnHeader: "Принтер",

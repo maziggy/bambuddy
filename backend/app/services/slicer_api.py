@@ -793,7 +793,8 @@ def _log_slice_request(filename: str, model_bytes: bytes, *, plate: int | None, 
         "Slicing %s (%.1f MB) plate=%s with %d profile(s)",
         filename,
         len(model_bytes) / (1024 * 1024),
-        "all" if plate is None else plate,
+        # No plate: the sidecar slices plate 1 (``--slice 1``), not all (#3797).
+        "default (1)" if plate is None else plate,
         profiles,
     )
 

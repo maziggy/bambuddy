@@ -1192,14 +1192,6 @@
                     "endColumn": 38,
                     "lineCount": 1
                 }
-            },
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 34,
-                    "endColumn": 50,
-                    "lineCount": 1
-                }
             }
         ],
         "./backend/app/api/routes/spoolman.py": [

@@ -1965,8 +1965,10 @@ export default {
       },
       // Rolling-24h Gantt window
       window: {
-        back12h: '12 godzin wstecz',
-        forward12h: '12 godzin naprzód',
+        back: '{{duration}} wstecz',
+        forward: '{{duration}} naprzód',
+        zoom: 'Zakres czasu',
+        hours: '{{count}} godz.',
         now: 'Teraz',
       },
       printerColumnHeader: 'Drukarka',

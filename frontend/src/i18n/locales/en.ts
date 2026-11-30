@@ -1965,8 +1965,10 @@ export default {
       },
       // Rolling-24h Gantt window
       window: {
-        back12h: 'Back 12 hours',
-        forward12h: 'Forward 12 hours',
+        back: 'Back {{duration}}',
+        forward: 'Forward {{duration}}',
+        zoom: 'Time range',
+        hours: '{{count}}h',
         now: 'Now',
       },
       printerColumnHeader: 'Printer',

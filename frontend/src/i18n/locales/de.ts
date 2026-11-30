@@ -1946,8 +1946,10 @@ export default {
         today: 'Heute',
       },
       window: {
-        back12h: '12 Stunden zurück',
-        forward12h: '12 Stunden vor',
+        back: '{{duration}} zurück',
+        forward: '{{duration}} vor',
+        zoom: 'Zeitraum',
+        hours: '{{count}} Std.',
         now: 'Jetzt',
       },
       printerColumnHeader: 'Drucker',

@@ -1963,8 +1963,10 @@ export default {
       },
       // Rolling-24h Gantt window
       window: {
-        back12h: '12 uur terug',
-        forward12h: '12 uur vooruit',
+        back: '{{duration}} terug',
+        forward: '{{duration}} vooruit',
+        zoom: 'Bereik',
+        hours: '{{count}} uur',
         now: 'Nu',
       },
       printerColumnHeader: 'Printer',

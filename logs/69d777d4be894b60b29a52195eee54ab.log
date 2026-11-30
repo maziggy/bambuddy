@@ -1,0 +1,200 @@
+2026-11-30 22:51:42,255 INFO [backend.app.services.virtual_printer.mqtt_server] [e70adb95] Stopping simple MQTT server
+2026-11-30 22:51:42,255 INFO [backend.app.services.virtual_printer.tcp_proxy] [3a62386f] Stopping Camera-6000 proxy
+2026-11-30 22:51:42,256 INFO [backend.app.services.virtual_printer.ftp_server] [3a62386f] Stopping FTP server
+2026-11-30 22:51:42,256 INFO [backend.app.services.virtual_printer.mqtt_server] [3a62386f] Periodic status push task stopped
+2026-11-30 22:51:42,256 INFO [backend.app.services.virtual_printer.bind_server] [e70adb95] Stopping bind server
+2026-11-30 22:51:42,256 INFO [backend.app.services.virtual_printer.ssdp_server] [e70adb95] Stopping SSDP server
+2026-11-30 22:51:42,257 INFO [backend.app.services.virtual_printer.mqtt_server] [3a62386f] Stopping simple MQTT server
+2026-11-30 22:51:42,257 INFO [backend.app.services.virtual_printer.bind_server] [3a62386f] Stopping bind server
+2026-11-30 22:51:42,257 INFO [backend.app.services.virtual_printer.manager] [e70adb95] Removed VP instance: BambuLab A1 VIrtual
+2026-11-30 22:51:42,258 INFO [backend.app.services.virtual_printer.manager] [e70adb95] [VP BambuLab A1 VIrtual] Starting server-mode services on [IP]
+2026-11-30 22:51:42,259 INFO [backend.app.services.virtual_printer.certificate] [e70adb95] Deleted printer certificate (CA preserved)
+2026-11-30 22:51:42,259 INFO [backend.app.services.virtual_printer.certificate] [e70adb95] Generating certificates for virtual printer (serial: [SERIAL])...
+2026-11-30 22:51:42,295 INFO [backend.app.services.virtual_printer.certificate] [e70adb95] Using existing CA certificate (expires in 7295 days)
+2026-11-30 22:51:42,322 INFO [backend.app.services.virtual_printer.certificate] [e70adb95] Generating printer certificate with CN=[SERIAL], local IP: [IP]
+2026-11-30 22:51:42,324 INFO [backend.app.services.virtual_printer.certificate] [e70adb95] Generated certificate chain at C:\ProgramData\Bambuddy\data\virtual_printer\certs\1
+2026-11-30 22:51:42,325 INFO [backend.app.services.virtual_printer.certificate] [e70adb95]   CA: CN=Virtual Printer CA 847749BD
+2026-11-30 22:51:42,325 INFO [backend.app.services.virtual_printer.certificate] [e70adb95]   Printer: CN=[SERIAL]
+2026-11-30 22:51:42,325 INFO [backend.app.services.virtual_printer.mqtt_bridge] [e70adb95] [BambuLab A1 VIrtual] MQTT bridge IP encoding armed: target=[IP] vp=[IP] (bind_address)
+2026-11-30 22:51:42,325 INFO [backend.app.services.virtual_printer.mqtt_bridge] [e70adb95] [BambuLab A1 VIrtual] MQTT bridge bound to printer 1 (serial=[SERIAL])
+2026-11-30 22:51:42,326 INFO [backend.app.services.virtual_printer.ftp_server] [e70adb95] [BambuLab A1 VIrtual] Starting virtual printer implicit FTPS on [IP]:990
+2026-11-30 22:51:42,341 INFO [backend.app.services.virtual_printer.ftp_server] [e70adb95] FTP SSL context created with standard settings
+2026-11-30 22:51:42,341 INFO [backend.app.services.virtual_printer.mqtt_server] [e70adb95] Starting simple MQTT server on port 8883
+2026-11-30 22:51:42,345 INFO [backend.app.services.virtual_printer.mqtt_server] [e70adb95] MQTT SSL context: TLS 1.2+, cert=C:\ProgramData\Bambuddy\data\virtual_printer\certs\1\virtual_printer.crt
+2026-11-30 22:51:42,345 INFO [backend.app.services.virtual_printer.tcp_proxy] [e70adb95] Starting Camera-6000 TCP proxy: [IP]:6000 → [IP]:6000
+2026-11-30 22:51:42,347 INFO [backend.app.services.virtual_printer.bind_server] [e70adb95] Starting bind server on ports [3000, 3002] (serial=[SERIAL], model=N2S, tls=True)
+2026-11-30 22:51:42,348 INFO [backend.app.services.virtual_printer.ssdp_server] [e70adb95] Starting virtual printer SSDP server: BambuLab A1 VIrtual ([SERIAL])
+2026-11-30 22:51:42,348 INFO [backend.app.services.virtual_printer.ssdp_server] [e70adb95] SSDP server listening on port 2021, advertising IP: [IP]
+2026-11-30 22:51:42,348 INFO [backend.app.services.virtual_printer.ssdp_server] [e70adb95] Virtual printer: BambuLab A1 VIrtual ([SERIAL]) model=N2S
+2026-11-30 22:51:42,348 INFO [backend.app.services.virtual_printer.ssdp_server] [e70adb95] SSDP server also listening on [IP]:2021
+2026-11-30 22:51:42,349 INFO [backend.app.services.virtual_printer.ssdp_server] [e70adb95] Sent initial SSDP NOTIFY announcement
+2026-11-30 22:51:42,350 INFO [backend.app.services.virtual_printer.ftp_server] [e70adb95] Implicit FTPS server started on port 990
+2026-11-30 22:51:42,350 INFO [backend.app.services.virtual_printer.ftp_server] [e70adb95] FTP passive data port range: 50000-50009
+2026-11-30 22:51:42,351 INFO [backend.app.services.virtual_printer.mqtt_server] [e70adb95] Simple MQTT server listening on port 8883
+2026-11-30 22:51:42,351 INFO [backend.app.services.virtual_printer.tcp_proxy] [e70adb95] Camera-6000 TCP proxy listening on port 6000
+2026-11-30 22:51:42,351 INFO [backend.app.services.virtual_printer.bind_server] [e70adb95] Bind server listening on [IP]:3000 (plain)
+2026-11-30 22:51:42,351 INFO [backend.app.services.virtual_printer.mqtt_server] [e70adb95] Starting periodic status push task
+2026-11-30 22:51:42,352 INFO [backend.app.services.virtual_printer.bind_server] [e70adb95] Bind server listening on [IP]:3002 (TLS)
+2026-11-30 22:51:42,352 INFO [backend.app.services.virtual_printer.manager] [e70adb95] [VP BambuLab A1 VIrtual] Server-mode services started on [IP]
+2026-11-30 22:51:42,352 INFO [backend.app.services.virtual_printer.manager] [e70adb95] Started server-mode VP: BambuLab A1 VIrtual on [IP]
+2026-11-30 22:51:42,353 INFO [uvicorn.access] [-] [IP]:49314 - "PUT /api/v1/virtual-printers/1 HTTP/1.1" 200
+2026-11-30 22:51:46,250 INFO [backend.app.api.routes.virtual_printers] [8535090c] Updated virtual printer: BambuLab A1 VIrtual (id=1)
+2026-11-30 22:51:46,252 INFO [backend.app.services.virtual_printer.manager] [8535090c] VP BambuLab A1 VIrtual config changed (mode: archive→review), restarting
+2026-11-30 22:51:46,252 INFO [backend.app.services.virtual_printer.mqtt_bridge] [8535090c] [BambuLab A1 VIrtual] MQTT bridge unbound from printer 1
+2026-11-30 22:51:46,252 INFO [backend.app.services.virtual_printer.tcp_proxy] [8535090c] Stopping Camera-6000 proxy
+2026-11-30 22:51:46,252 INFO [backend.app.services.virtual_printer.ftp_server] [8535090c] Stopping FTP server
+2026-11-30 22:51:46,252 INFO [backend.app.services.virtual_printer.mqtt_server] [8535090c] Stopping simple MQTT server
+2026-11-30 22:51:46,253 INFO [backend.app.services.virtual_printer.tcp_proxy] [e70adb95] Stopping Camera-6000 proxy
+2026-11-30 22:51:46,253 INFO [backend.app.services.virtual_printer.ftp_server] [e70adb95] Stopping FTP server
+2026-11-30 22:51:46,253 INFO [backend.app.services.virtual_printer.mqtt_server] [e70adb95] Periodic status push task stopped
+2026-11-30 22:51:46,253 INFO [backend.app.services.virtual_printer.bind_server] [8535090c] Stopping bind server
+2026-11-30 22:51:46,253 INFO [backend.app.services.virtual_printer.ssdp_server] [8535090c] Stopping SSDP server
+2026-11-30 22:51:46,254 INFO [backend.app.services.virtual_printer.mqtt_server] [e70adb95] Stopping simple MQTT server
+2026-11-30 22:51:46,254 INFO [backend.app.services.virtual_printer.bind_server] [e70adb95] Stopping bind server
+2026-11-30 22:51:46,254 INFO [backend.app.services.virtual_printer.manager] [8535090c] Removed VP instance: BambuLab A1 VIrtual
+2026-11-30 22:51:46,255 INFO [backend.app.services.virtual_printer.manager] [8535090c] [VP BambuLab A1 VIrtual] Starting server-mode services on [IP]
+2026-11-30 22:51:46,256 INFO [backend.app.services.virtual_printer.certificate] [8535090c] Deleted printer certificate (CA preserved)
+2026-11-30 22:51:46,256 INFO [backend.app.services.virtual_printer.certificate] [8535090c] Generating certificates for virtual printer (serial: [SERIAL])...
+2026-11-30 22:51:46,293 INFO [backend.app.services.virtual_printer.certificate] [8535090c] Using existing CA certificate (expires in 7295 days)
+2026-11-30 22:51:46,341 INFO [backend.app.services.virtual_printer.certificate] [8535090c] Generating printer certificate with CN=[SERIAL], local IP: [IP]
+2026-11-30 22:51:46,344 INFO [backend.app.services.virtual_printer.certificate] [8535090c] Generated certificate chain at C:\ProgramData\Bambuddy\data\virtual_printer\certs\1
+2026-11-30 22:51:46,344 INFO [backend.app.services.virtual_printer.certificate] [8535090c]   CA: CN=Virtual Printer CA 847749BD
+2026-11-30 22:51:46,344 INFO [backend.app.services.virtual_printer.certificate] [8535090c]   Printer: CN=[SERIAL]
+2026-11-30 22:51:46,345 INFO [backend.app.services.virtual_printer.mqtt_bridge] [8535090c] [BambuLab A1 VIrtual] MQTT bridge IP encoding armed: target=[IP] vp=[IP] (bind_address)
+2026-11-30 22:51:46,345 INFO [backend.app.services.virtual_printer.mqtt_bridge] [8535090c] [BambuLab A1 VIrtual] MQTT bridge bound to printer 1 (serial=[SERIAL])
+2026-11-30 22:51:46,345 INFO [backend.app.services.virtual_printer.ftp_server] [8535090c] [BambuLab A1 VIrtual] Starting virtual printer implicit FTPS on [IP]:990
+2026-11-30 22:51:46,360 INFO [backend.app.services.virtual_printer.ftp_server] [8535090c] FTP SSL context created with standard settings
+2026-11-30 22:51:46,360 INFO [backend.app.services.virtual_printer.mqtt_server] [8535090c] Starting simple MQTT server on port 8883
+2026-11-30 22:51:46,364 INFO [backend.app.services.virtual_printer.mqtt_server] [8535090c] MQTT SSL context: TLS 1.2+, cert=C:\ProgramData\Bambuddy\data\virtual_printer\certs\1\virtual_printer.crt
+2026-11-30 22:51:46,364 INFO [backend.app.services.virtual_printer.tcp_proxy] [8535090c] Starting Camera-6000 TCP proxy: [IP]:6000 → [IP]:6000
+2026-11-30 22:51:46,367 INFO [backend.app.services.virtual_printer.bind_server] [8535090c] Starting bind server on ports [3000, 3002] (serial=[SERIAL], model=N2S, tls=True)
+2026-11-30 22:51:46,367 INFO [backend.app.services.virtual_printer.ssdp_server] [8535090c] Starting virtual printer SSDP server: BambuLab A1 VIrtual ([SERIAL])
+2026-11-30 22:51:46,367 INFO [backend.app.services.virtual_printer.ssdp_server] [8535090c] SSDP server listening on port 2021, advertising IP: [IP]
+2026-11-30 22:51:46,367 INFO [backend.app.services.virtual_printer.ssdp_server] [8535090c] Virtual printer: BambuLab A1 VIrtual ([SERIAL]) model=N2S
+2026-11-30 22:51:46,367 INFO [backend.app.services.virtual_printer.ssdp_server] [8535090c] SSDP server also listening on [IP]:2021
+2026-11-30 22:51:46,368 INFO [backend.app.services.virtual_printer.ssdp_server] [8535090c] Sent initial SSDP NOTIFY announcement
+2026-11-30 22:51:46,369 INFO [backend.app.services.virtual_printer.ftp_server] [8535090c] Implicit FTPS server started on port 990
+2026-11-30 22:51:46,370 INFO [backend.app.services.virtual_printer.ftp_server] [8535090c] FTP passive data port range: 50000-50009
+2026-11-30 22:51:46,370 INFO [backend.app.services.virtual_printer.mqtt_server] [8535090c] Simple MQTT server listening on port 8883
+2026-11-30 22:51:46,370 INFO [backend.app.services.virtual_printer.tcp_proxy] [8535090c] Camera-6000 TCP proxy listening on port 6000
+2026-11-30 22:51:46,371 INFO [backend.app.services.virtual_printer.bind_server] [8535090c] Bind server listening on [IP]:3000 (plain)
+2026-11-30 22:51:46,371 INFO [backend.app.services.virtual_printer.mqtt_server] [8535090c] Starting periodic status push task
+2026-11-30 22:51:46,371 INFO [backend.app.services.virtual_printer.bind_server] [8535090c] Bind server listening on [IP]:3002 (TLS)
+2026-11-30 22:51:46,371 INFO [backend.app.services.virtual_printer.manager] [8535090c] [VP BambuLab A1 VIrtual] Server-mode services started on [IP]
+2026-11-30 22:51:46,372 INFO [backend.app.services.virtual_printer.manager] [8535090c] Started server-mode VP: BambuLab A1 VIrtual on [IP]
+2026-11-30 22:51:46,373 INFO [uvicorn.access] [-] [IP]:60442 - "PUT /api/v1/virtual-printers/1 HTTP/1.1" 200
+2026-11-30 22:51:50,219 INFO [backend.app.api.routes.virtual_printers] [152a556f] Updated virtual printer: BambuLab A1 VIrtual (id=1)
+2026-11-30 22:51:50,222 INFO [uvicorn.access] [-] [IP]:60442 - "PUT /api/v1/virtual-printers/1 HTTP/1.1" 200
+2026-11-30 22:53:20,403 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-11-30 22:53:32,334 INFO [backend.app.api.routes.virtual_printers] [17e80011] Updated virtual printer: BambuLab A1 VIrtual (id=1)
+2026-11-30 22:53:32,336 INFO [backend.app.services.virtual_printer.mqtt_bridge] [17e80011] [BambuLab A1 VIrtual] MQTT bridge unbound from printer 1
+2026-11-30 22:53:32,336 INFO [backend.app.services.virtual_printer.tcp_proxy] [17e80011] Stopping Camera-6000 proxy
+2026-11-30 22:53:32,336 INFO [backend.app.services.virtual_printer.ftp_server] [17e80011] Stopping FTP server
+2026-11-30 22:53:32,336 INFO [backend.app.services.virtual_printer.mqtt_server] [17e80011] Stopping simple MQTT server
+2026-11-30 22:53:32,337 INFO [backend.app.services.virtual_printer.tcp_proxy] [8535090c] Stopping Camera-6000 proxy
+2026-11-30 22:53:32,337 INFO [backend.app.services.virtual_printer.ftp_server] [8535090c] Stopping FTP server
+2026-11-30 22:53:32,337 INFO [backend.app.services.virtual_printer.mqtt_server] [8535090c] Periodic status push task stopped
+2026-11-30 22:53:32,337 INFO [backend.app.services.virtual_printer.bind_server] [17e80011] Stopping bind server
+2026-11-30 22:53:32,337 INFO [backend.app.services.virtual_printer.ssdp_server] [17e80011] Stopping SSDP server
+2026-11-30 22:53:32,338 INFO [backend.app.services.virtual_printer.mqtt_server] [8535090c] Stopping simple MQTT server
+2026-11-30 22:53:32,338 INFO [backend.app.services.virtual_printer.bind_server] [8535090c] Stopping bind server
+2026-11-30 22:53:32,338 INFO [backend.app.services.virtual_printer.manager] [17e80011] Removed VP instance: BambuLab A1 VIrtual
+2026-11-30 22:53:32,340 INFO [uvicorn.access] [-] [IP]:60167 - "PUT /api/v1/virtual-printers/1 HTTP/1.1" 200
+2026-11-30 22:53:52,777 INFO [backend.app.api.routes.support] [6129135d] Log level changed to DEBUG
+2026-11-30 22:53:52,777 INFO [backend.app.api.routes.bug_report] [6129135d] Bug report: enabled debug logging
+2026-11-30 22:53:52,778 DEBUG [backend.app.services.bambu_mqtt] [6129135d] [[SERIAL]] Requesting status update (pushall)
+2026-11-30 22:53:52,778 INFO [uvicorn.access] [-] [IP]:64471 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-11-30 22:53:52,877 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'buildplate_marker_detector': True}
+2026-11-30 22:53:52,877 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['buildplate_marker_detector']
+2026-11-30 22:53:52,877 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: FINISH, gcode_file: , subtask_name: snowflakes2_PLA_3h1m
+2026-11-30 22:53:52,877 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '1', 'tray_exist_bits': 'f', 'tray_is_bbl_bits': 'f', 'tray_tar': '255', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': 'f', 'tray_reading_bits': '0', 'version': 14, 'insert_flag': True, 'power_on_flag': True}
+2026-11-30 22:53:52,878 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 255
+2026-11-30 22:53:52,878 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2026-11-30 22:53:52,878 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 info=0x1002 -> extruder 0
+2026-11-30 22:53:52,878 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-11-30 22:53:52,878 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 0 (main=0, sub=0)
+2026-11-30 22:53:52,878 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:53:52,878 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-11-30 22:53:52,878 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-11-30 22:53:52,879 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=5.0, heating=False, respect_local=False
+2026-11-30 22:53:52,879 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 5.0, target: 0.0, heating: False
+2026-11-30 22:53:52,879 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-11-30 22:53:52,879 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'ipcam_dev': '1', 'ipcam_record': 'enable', 'timelapse': 'disable', 'resolution': '1080p', 'tutk_server': 'disable', 'mode_bits': 3, 'cfg': '0'}
+2026-11-30 22:53:52,879 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -42dBm
+2026-11-30 22:53:52,879 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'off'}]
+2026-11-30 22:53:52,879 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: FINISH -> FINISH, file: , subtask: snowflakes2_PLA_3h1m
+2026-11-30 22:53:54,941 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:53:54,941 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -45dBm
+2026-11-30 22:53:54,966 DEBUG [backend.app.api.routes.virtual_printers] [5f010730] Update VP 1: body={'enabled': True}, current state: mode=review, enabled=False, access_code_set=True, bind_ip=[IP], target=1
+2026-11-30 22:53:54,972 INFO [backend.app.api.routes.virtual_printers] [5f010730] Updated virtual printer: BambuLab A1 VIrtual (id=1)
+2026-11-30 22:53:54,974 INFO [backend.app.services.virtual_printer.manager] [5f010730] [VP BambuLab A1 VIrtual] Starting server-mode services on [IP]
+2026-11-30 22:53:54,975 INFO [backend.app.services.virtual_printer.certificate] [5f010730] Deleted printer certificate (CA preserved)
+2026-11-30 22:53:54,975 INFO [backend.app.services.virtual_printer.certificate] [5f010730] Generating certificates for virtual printer (serial: [SERIAL])...
+2026-11-30 22:53:55,009 INFO [backend.app.services.virtual_printer.certificate] [5f010730] Using existing CA certificate (expires in 7295 days)
+2026-11-30 22:53:55,094 INFO [backend.app.services.virtual_printer.certificate] [5f010730] Generating printer certificate with CN=[SERIAL], local IP: [IP]
+2026-11-30 22:53:55,097 INFO [backend.app.services.virtual_printer.certificate] [5f010730] Generated certificate chain at C:\ProgramData\Bambuddy\data\virtual_printer\certs\1
+2026-11-30 22:53:55,097 INFO [backend.app.services.virtual_printer.certificate] [5f010730]   CA: CN=Virtual Printer CA 847749BD
+2026-11-30 22:53:55,097 INFO [backend.app.services.virtual_printer.certificate] [5f010730]   Printer: CN=[SERIAL]
+2026-11-30 22:53:55,098 INFO [backend.app.services.virtual_printer.mqtt_bridge] [5f010730] [BambuLab A1 VIrtual] MQTT bridge IP encoding armed: target=[IP] vp=[IP] (bind_address)
+2026-11-30 22:53:55,098 INFO [backend.app.services.virtual_printer.mqtt_bridge] [5f010730] [BambuLab A1 VIrtual] MQTT bridge bound to printer 1 (serial=[SERIAL])
+2026-11-30 22:53:55,098 DEBUG [backend.app.services.bambu_mqtt] [5f010730] [[SERIAL]] Requesting firmware version info
+2026-11-30 22:53:55,098 DEBUG [backend.app.services.bambu_mqtt] [5f010730] [[SERIAL]] Requesting status update (pushall)
+2026-11-30 22:53:55,099 INFO [backend.app.services.virtual_printer.ftp_server] [5f010730] [BambuLab A1 VIrtual] Starting virtual printer implicit FTPS on [IP]:990
+2026-11-30 22:53:55,116 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 firmware: 00.00.08.15
+2026-11-30 22:53:55,118 INFO [backend.app.services.virtual_printer.ftp_server] [5f010730] FTP SSL context created with standard settings
+2026-11-30 22:53:55,118 INFO [backend.app.services.virtual_printer.mqtt_server] [5f010730] Starting simple MQTT server on port 8883
+2026-11-30 22:53:55,123 INFO [backend.app.services.virtual_printer.mqtt_server] [5f010730] MQTT SSL context: TLS 1.2+, cert=C:\ProgramData\Bambuddy\data\virtual_printer\certs\1\virtual_printer.crt
+2026-11-30 22:53:55,123 INFO [backend.app.services.virtual_printer.tcp_proxy] [5f010730] Starting Camera-6000 TCP proxy: [IP]:6000 → [IP]:6000
+2026-11-30 22:53:55,126 INFO [backend.app.services.virtual_printer.bind_server] [5f010730] Starting bind server on ports [3000, 3002] (serial=[SERIAL], model=N2S, tls=True)
+2026-11-30 22:53:55,126 INFO [backend.app.services.virtual_printer.ssdp_server] [5f010730] Starting virtual printer SSDP server: BambuLab A1 VIrtual ([SERIAL])
+2026-11-30 22:53:55,126 INFO [backend.app.services.virtual_printer.ssdp_server] [5f010730] SSDP server listening on port 2021, advertising IP: [IP]
+2026-11-30 22:53:55,126 INFO [backend.app.services.virtual_printer.ssdp_server] [5f010730] Virtual printer: BambuLab A1 VIrtual ([SERIAL]) model=N2S
+2026-11-30 22:53:55,127 INFO [backend.app.services.virtual_printer.ssdp_server] [5f010730] SSDP server also listening on [IP]:2021
+2026-11-30 22:53:55,127 DEBUG [backend.app.services.virtual_printer.ssdp_server] [5f010730] Sent SSDP NOTIFY for BambuLab A1 VIrtual (Location=[IP], USN=[SERIAL], bind=[IP])
+2026-11-30 22:53:55,128 INFO [backend.app.services.virtual_printer.ssdp_server] [5f010730] Sent initial SSDP NOTIFY announcement
+2026-11-30 22:53:55,132 INFO [backend.app.services.virtual_printer.ftp_server] [5f010730] Implicit FTPS server started on port 990
+2026-11-30 22:53:55,132 INFO [backend.app.services.virtual_printer.ftp_server] [5f010730] FTP passive data port range: 50000-50009
+2026-11-30 22:53:55,133 INFO [backend.app.services.virtual_printer.mqtt_server] [5f010730] Simple MQTT server listening on port 8883
+2026-11-30 22:53:55,133 INFO [backend.app.services.virtual_printer.tcp_proxy] [5f010730] Camera-6000 TCP proxy listening on port 6000
+2026-11-30 22:53:55,133 INFO [backend.app.services.virtual_printer.bind_server] [5f010730] Bind server listening on [IP]:3000 (plain)
+2026-11-30 22:53:55,133 INFO [backend.app.services.virtual_printer.mqtt_server] [5f010730] Starting periodic status push task
+2026-11-30 22:53:55,134 INFO [backend.app.services.virtual_printer.bind_server] [5f010730] Bind server listening on [IP]:3002 (TLS)
+2026-11-30 22:53:55,135 INFO [backend.app.services.virtual_printer.manager] [5f010730] [VP BambuLab A1 VIrtual] Server-mode services started on [IP]
+2026-11-30 22:53:55,135 INFO [backend.app.services.virtual_printer.manager] [5f010730] Started server-mode VP: BambuLab A1 VIrtual on [IP]
+2026-11-30 22:53:55,140 INFO [uvicorn.access] [-] [IP]:64471 - "PUT /api/v1/virtual-printers/1 HTTP/1.1" 200
+2026-11-30 22:53:56,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'buildplate_marker_detector': True}
+2026-11-30 22:53:56,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['buildplate_marker_detector']
+2026-11-30 22:53:56,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: FINISH, gcode_file: , subtask_name: snowflakes2_PLA_3h1m
+2026-11-30 22:53:56,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-11-30 22:53:56,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:53:56,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-11-30 22:53:56,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-11-30 22:53:56,062 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-11-30 22:53:56,062 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'off'}]
+2026-11-30 22:53:56,062 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: FINISH -> FINISH, file: , subtask: snowflakes2_PLA_3h1m
+2026-11-30 22:53:58,196 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:00,293 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:00,293 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -44dBm
+2026-11-30 22:54:02,413 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:02,414 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -47dBm
+2026-11-30 22:54:04,570 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:04,571 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -43dBm
+2026-11-30 22:54:06,719 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:08,842 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:08,842 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -45dBm
+2026-11-30 22:54:10,725 DEBUG [backend.app.services.network_utils] [6ecd0fd5] ip command unavailable on this platform, enumerating via psutil
+2026-11-30 22:54:10,946 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:12,979 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:12,979 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -40dBm
+2026-11-30 22:54:15,015 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:15,015 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -42dBm
+2026-11-30 22:54:17,043 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:17,043 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -44dBm
+2026-11-30 22:54:19,092 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:19,092 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -43dBm
+2026-11-30 22:54:21,119 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:23,143 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:23,143 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -48dBm
+2026-11-30 22:54:25,224 DEBUG [backend.app.services.virtual_printer.ssdp_server] [5f010730] Sent SSDP NOTIFY for BambuLab A1 VIrtual (Location=[IP], USN=[SERIAL], bind=[IP])
+2026-11-30 22:54:27,195 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-11-30 22:54:27,195 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -43dBm

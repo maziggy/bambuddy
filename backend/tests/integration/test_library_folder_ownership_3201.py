@@ -400,6 +400,36 @@ class TestFolderOwnership(TestOwnershipPermissionsSetup):
         own = await default_import_folder(db_session, "MakerWorld", op2)
         assert own.id != first.id and own.created_by_id == op2.id and own.shared is False
 
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_show_hidden_takes_the_permission_linking_takes(
+        self, async_client: AsyncClient, auth_setup, folder, tmp_path
+    ):
+        """Owning a mount, or library:update_all, is not enough (#3142)."""
+        mount = await folder(
+            name="Mount",
+            created_by_id=auth_setup["operator_user"]["id"],
+            shared=True,
+            is_external=True,
+            external_path=str(tmp_path),
+        )
+        url = f"/api/v1/library/folders/{mount.id}/external"
+        link = {"name": "Again", "external_path": str(tmp_path)}
+
+        for path, method in ((url, "PATCH"), ("/api/v1/library/folders/external", "POST")):
+            body = {"show_hidden": True} if method == "PATCH" else link
+            refused = await async_client.request(method, path, json=body, headers=_h(auth_setup["operator_token"]))
+            assert refused.status_code == 403, refused.text
+        assert (await async_client.patch(url, json={"show_hidden": True})).status_code == 401
+
+        allowed = await async_client.patch(url, json={"show_hidden": True}, headers=_h(auth_setup["admin_token"]))
+        assert allowed.status_code == 200, allowed.text
+        assert allowed.json()["external_show_hidden"] is True
+
+        presets = "/api/v1/library/hidden-file-presets"
+        assert (await async_client.get(presets)).status_code == 401
+        assert (await async_client.get(presets, headers=_h(auth_setup["admin_token"]))).status_code == 200
+
 
 class TestFolderOwnerBackfill:
     @pytest.mark.asyncio

@@ -28,6 +28,20 @@ class ExternalFolderCreate(BaseModel):
     parent_id: int | None = None
 
 
+class ExternalFolderUpdate(BaseModel):
+    """Schema for changing a linked external folder (root only)."""
+
+    show_hidden: bool
+
+
+class HiddenPresetResponse(BaseModel):
+    """A platform's system files an external folder scan can hide."""
+
+    id: str
+    label: str
+    patterns: list[str]
+
+
 class FolderUpdate(IgnoresNullForRequiredColumns):
     """Schema for updating a folder."""
 
@@ -103,6 +117,10 @@ class FolderTreeItem(BaseModel):
     is_external: bool = False
     external_path: str | None = None
     external_readonly: bool = False
+    external_show_hidden: bool = False
+    # Linked by a user, not a subfolder a scan created. Only the root's
+    # external_show_hidden can be changed.
+    is_external_root: bool = False
     file_count: int = 0
     # See FolderResponse.latest_activity_at — #1770 folder sort source.
     latest_activity_at: datetime | None = None

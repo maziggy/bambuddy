@@ -71,6 +71,7 @@ from backend.app.schemas.library import (
     ClientThumbnailResponse,
     CombineFilesRequest,
     ExternalFolderCreate,
+    ExternalFolderUpdate,
     FileDuplicate,
     FileListResponse,
     FileMoveRequest,
@@ -82,6 +83,7 @@ from backend.app.schemas.library import (
     FolderResponse,
     FolderTreeItem,
     FolderUpdate,
+    HiddenPresetResponse,
     TagSummary,
     ZipExtractError,
     ZipExtractResponse,
@@ -127,6 +129,12 @@ from backend.app.utils.filename import (
     InvalidFilenameError,
     safe_path_component,
     validate_print_filename,
+)
+from backend.app.utils.hidden_files import (
+    HIDDEN_PATTERNS_KEY,
+    HIDDEN_PRESETS,
+    HIDDEN_PRESETS_KEY,
+    HiddenNames,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
 from backend.app.utils.printer_models import is_gcode_compatible
@@ -242,6 +250,50 @@ def _folder_access_fields(index: FolderIndex, folder: LibraryFolder, user: User 
         "can_rename": can_rename_folder(folder, user),
         "can_delete": folder_delete_blocker(index, folder, user) is None,
     }
+
+
+def _is_external_root(folder: LibraryFolder, parent: LibraryFolder | None) -> bool:
+    """Whether ``folder`` is a linked external folder, not one a scan created.
+
+    A scan creates each subfolder one path component below its parent row. Any
+    other external row was linked, also when it sits inside another mount.
+    """
+    if not folder.is_external or not folder.external_path:
+        return False
+    return (
+        parent is None
+        or not parent.is_external
+        or not parent.external_path
+        or os.path.dirname(folder.external_path) != parent.external_path
+    )
+
+
+async def _external_root_folder(db: AsyncSession, folder: LibraryFolder) -> LibraryFolder:
+    """The linked root of the external tree ``folder`` belongs to."""
+    current = folder
+    seen = {folder.id}
+    while current.parent_id is not None:
+        parent = await db.get(LibraryFolder, current.parent_id)
+        if parent is None or parent.id in seen or _is_external_root(current, parent):
+            break
+        seen.add(parent.id)
+        current = parent
+    return current
+
+
+def _same_mount_ids(folder: LibraryFolder, children: dict[int, list[LibraryFolder]]) -> set[int]:
+    """``folder`` and the scan-created folders below it, without folders linked
+    separately inside the tree. ``children`` maps a parent id to its external
+    subfolders."""
+    ids = {folder.id}
+    stack = [folder]
+    while stack:
+        parent = stack.pop()
+        for child in children.get(parent.id, []):
+            if child.id not in ids and not _is_external_root(child, parent):
+                ids.add(child.id)
+                stack.append(child)
+    return ids
 
 
 def get_library_dir() -> Path:
@@ -1152,6 +1204,7 @@ async def list_folders(
     folder_map = {}
     root_folders = []
 
+    folders_by_id = {row[0].id: row[0] for row in rows}
     for folder, project_name in rows:
         own_activity = folder.fs_modified_at or folder.updated_at
         latest_file = latest_file_activity.get(folder.id)
@@ -1167,6 +1220,10 @@ async def list_folders(
             is_external=folder.is_external,
             external_path=folder.external_path,
             external_readonly=folder.external_readonly,
+            external_show_hidden=bool(folder.external_show_hidden),
+            is_external_root=_is_external_root(
+                folder, folders_by_id.get(folder.parent_id) if folder.parent_id is not None else None
+            ),
             file_count=file_counts.get(folder.id, 0),
             latest_activity_at=own_activity,
             **_folder_access_fields(index, folder, user),
@@ -1840,6 +1897,9 @@ def _path_within(child: Path, parent: Path) -> bool:
     return True
 
 
+# Rows a scan removes per statement; SQLite binds at most 32766 values in one.
+_SCAN_REMOVAL_BATCH = 10_000
+
 # Supported file extensions for external folder scanning
 _SCANNABLE_EXTENSIONS = {
     ".3mf",
@@ -2004,6 +2064,53 @@ def _mtime_to_datetime(mtime: float) -> datetime:
     return datetime.fromtimestamp(mtime, tz=timezone.utc).replace(tzinfo=None)
 
 
+@router.get("/hidden-file-presets", response_model=list[HiddenPresetResponse])
+async def list_hidden_file_presets(
+    _: User | None = Depends(require_permission_if_auth_enabled(Permission.SETTINGS_READ)),
+):
+    """Platform presets of system files an external folder scan can hide."""
+    return [
+        HiddenPresetResponse(id=preset.id, label=preset.label, patterns=list(preset.patterns))
+        for preset in HIDDEN_PRESETS.values()
+    ]
+
+
+@router.patch("/folders/{folder_id}/external")
+async def update_external_folder(
+    folder_id: int,
+    data: ExternalFolderUpdate,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    # Same gate as linking the folder, where the option is first set.
+    _: User | None = Depends(require_permission_if_auth_enabled(Permission.SETTINGS_UPDATE)),
+    actor: User | ApiKeyActor | None = RequestActor,
+):
+    """Change whether a linked external folder shows hidden and system files.
+
+    Applies on the next scan. Set on the linked root for its whole tree.
+    """
+    folder = await get_visible_folder(db, folder_id, actor)
+    if not folder.is_external or (await _external_root_folder(db, folder)).id != folder.id:
+        raise HTTPException(
+            status_code=400,
+            detail="Hidden files can only be shown or hidden on a linked external folder, not on its subfolders",
+        )
+
+    external_result = await db.execute(select(LibraryFolder).where(LibraryFolder.is_external.is_(True)))
+    external_folders = external_result.scalars().all()
+    children: dict[int, list[LibraryFolder]] = {}
+    for row in external_folders:
+        if row.parent_id is not None:
+            children.setdefault(row.parent_id, []).append(row)
+    # The scan reads the root's flag; the rows below keep a copy for the API.
+    mount_ids = _same_mount_ids(folder, children)
+    for row in external_folders:
+        if row.id in mount_ids:
+            row.external_show_hidden = data.show_hidden
+    await db.commit()
+
+    return {"status": "success", "external_show_hidden": data.show_hidden}
+
+
 @router.post("/folders/{folder_id}/scan")
 async def scan_external_folder(
     folder_id: int,
@@ -2013,8 +2120,8 @@ async def scan_external_folder(
 ):
     """Scan an external folder and sync files to the database.
 
-    Discovers new files, removes DB entries for deleted files.
-    Does not copy files — stores the external path directly.
+    Discovers new files, removes DB entries for deleted files and for files
+    that are hidden now. Does not copy files — stores the external path directly.
     """
     # A mount the user can't see is 404, like a missing one (#3201).
     folder = await get_visible_folder(db, folder_id, actor)
@@ -2024,6 +2131,27 @@ async def scan_external_folder(
     ext_path = Path(folder.external_path)
     if not ext_path.exists() or not ext_path.is_dir():
         raise HTTPException(status_code=400, detail=f"External path is not accessible: {folder.external_path}")
+
+    # Hidden files follow the linked root, also when a subfolder is rescanned:
+    # dotfiles, the enabled presets and the custom patterns, matched against
+    # every name below the root.
+    from backend.app.api.routes.settings import get_setting
+
+    root_folder = await _external_root_folder(db, folder)
+    root_path = Path(root_folder.external_path or folder.external_path)
+    hidden: HiddenNames | None = None
+    if not root_folder.external_show_hidden:
+        hidden = HiddenNames.from_settings(
+            await get_setting(db, HIDDEN_PRESETS_KEY), await get_setting(db, HIDDEN_PATTERNS_KEY)
+        )
+
+    def _is_hidden_path(path: Path) -> bool:
+        if hidden is None:
+            return False
+        try:
+            return hidden.matches_any(path.relative_to(root_path).parts)
+        except ValueError:
+            return False
 
     # Collect all existing child external subfolder IDs (single query)
     all_folder_ids = [folder_id]
@@ -2046,6 +2174,7 @@ async def scan_external_folder(
         for child in parent_to_children.get(pid, []):
             all_folder_ids.append(child.id)
             queue.append(child.id)
+    mount_ids = _same_mount_ids(folder, parent_to_children)
 
     # Get existing DB files across root and all subfolders
     existing_result = await db.execute(
@@ -2080,10 +2209,12 @@ async def scan_external_folder(
     # Real on-disk mtime per visited folder id (#2680), applied after the walk.
     folder_mtimes: dict[int, datetime] = {}
 
-    for dirpath, dirnames, filenames in os.walk(ext_path):
+    # A subfolder that is hidden itself has nothing to index.
+    walk = () if _is_hidden_path(ext_path) else os.walk(ext_path)
+    for dirpath, dirnames, filenames in walk:
         # Filter hidden directories unless configured
-        if not folder.external_show_hidden:
-            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        if hidden is not None:
+            dirnames[:] = [d for d in dirnames if not hidden.matches(d)]
 
         rel_dir = str(Path(dirpath).relative_to(ext_path))
         if rel_dir == ".":
@@ -2119,7 +2250,7 @@ async def scan_external_folder(
                                 ext_path / current_path
                             ),  # SEC-PATH-OK: current_path built from Path(rel_dir).parts of an os.walk descent under ext_path
                             external_readonly=folder.external_readonly,
-                            external_show_hidden=folder.external_show_hidden,
+                            external_show_hidden=root_folder.external_show_hidden,
                             # A scanned subfolder belongs with the mount (#3201).
                             created_by_id=folder.created_by_id,
                             shared=folder.shared,
@@ -2142,7 +2273,7 @@ async def scan_external_folder(
 
         for filename in filenames:
             # Skip hidden files unless configured
-            if not folder.external_show_hidden and filename.startswith("."):
+            if hidden is not None and hidden.matches(filename):
                 continue
 
             filepath = (
@@ -2278,9 +2409,16 @@ async def scan_external_folder(
     # every scan even though the file is still there. os.path.exists keeps
     # such records; genuinely-deleted files (absent from disk) are still
     # cleaned up. External file_path is the absolute on-disk path.
+    #
+    # Files that are hidden now leave the library the same way: the setting,
+    # the folder's flag or an update may have hidden what an earlier scan
+    # indexed. Not those of a folder linked separately inside this one.
     vanished_ids: list[int] = []
     for path_str, db_file in existing_files.items():
-        if path_str not in found_paths and not os.path.exists(path_str):
+        if path_str in found_paths:
+            continue
+        now_hidden = db_file.folder_id in mount_ids and _is_hidden_path(Path(path_str))
+        if now_hidden or not os.path.exists(path_str):
             # Clean up thumbnail if we generated one
             if db_file.thumbnail_path:
                 try:
@@ -2295,14 +2433,17 @@ async def scan_external_folder(
             remove_library_photos_dir(db_file.id)
             vanished_ids.append(db_file.id)
     if vanished_ids:
-        # Same clean-up as every other hard delete of library rows, once for
-        # all of them: a share that lost thousands of files must not run it
-        # per file while holding the SQLite write lock.
+        # Same clean-up as every other hard delete of library rows, in large
+        # batches: a share that lost thousands of files must not run it per
+        # file while holding the SQLite write lock, and hiding a NAS's
+        # thumbnail folders can remove more ids than one statement may bind.
         from backend.app.services.library_trash import delete_dependent_variants, release_queue_references
 
-        await delete_dependent_variants(db, vanished_ids)
-        await release_queue_references(db, vanished_ids)
-        await db.execute(delete(LibraryFile).where(LibraryFile.id.in_(vanished_ids)))
+        for start in range(0, len(vanished_ids), _SCAN_REMOVAL_BATCH):
+            batch = vanished_ids[start : start + _SCAN_REMOVAL_BATCH]
+            await delete_dependent_variants(db, batch)
+            await release_queue_references(db, batch)
+            await db.execute(delete(LibraryFile).where(LibraryFile.id.in_(batch)))
         removed += len(vanished_ids)
 
     # Remove empty subfolders whose directories no longer exist on disk

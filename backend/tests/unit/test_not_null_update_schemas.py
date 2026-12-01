@@ -24,6 +24,7 @@ NOT_A_ROW_UPDATE = {
     "LinkTagRequest": "links a tag through its own rules",
     "ThreeDfpSpoolLinkBody": "null deletes the 3DFP link row (#2981); no column is ever set to null",
     "ShoppingListItemStatusUpdate": "one required field",
+    "ExternalFolderUpdate": "one required field",
     "ExternalLinkReorder": "a list of ids",
     "ExternalLinkBadgeSet": "an app's count for its links, every field required",
     "SlicerSettingUpdate": "a Bambu Cloud setting, not a database row",

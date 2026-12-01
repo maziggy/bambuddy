@@ -1233,3 +1233,266 @@ class TestCrossBoundaryMove:
         body = response.json()
         assert "skipped_reasons" in body
         assert body["skipped_reasons"] == []
+
+
+class TestHiddenSystemFiles:
+    """Hidden system files: global presets and patterns, per-folder show hidden (#3142)."""
+
+    @pytest.fixture
+    def nas_dir(self, tmp_path):
+        """A Synology-style share: real folders with housekeeping next to them."""
+        # A dotted parent: only names below the linked root may hide anything.
+        root = tmp_path / ".volume" / "toys"
+        (root / "#recycle").mkdir(parents=True)
+        (root / "#recycle" / "deleted.stl").write_bytes(b"old")
+        banana = root / "Banana"
+        (banana / "@eaDir" / "part.stl").mkdir(parents=True)
+        (banana / "@eaDir" / "part.stl" / "thumb.stl").write_bytes(b"stl")
+        (banana / "banana.stl").write_bytes(b"stl")
+        (root / ".cache").mkdir()
+        (root / ".cache" / "cached.stl").write_bytes(b"stl")
+        (root / ".dot.stl").write_bytes(b"stl")
+        (root / "old_part.stl").write_bytes(b"stl")
+        (root / "part.stl").write_bytes(b"stl")
+        return root
+
+    async def _link(self, client: AsyncClient, path: Path, **extra) -> dict:
+        data = {"name": "Toys", "external_path": str(path), "readonly": True, "show_hidden": False, **extra}
+        response = await client.post("/api/v1/library/folders/external", json=data)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    async def _scan(self, client: AsyncClient, folder_id: int) -> dict:
+        response = await client.post(f"/api/v1/library/folders/{folder_id}/scan")
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    async def _settings(self, client: AsyncClient, **values) -> dict:
+        response = await client.put("/api/v1/settings/", json=values)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    async def _show_hidden(self, client: AsyncClient, folder_id: int, show: bool):
+        return await client.patch(f"/api/v1/library/folders/{folder_id}/external", json={"show_hidden": show})
+
+    async def _tree(self, client: AsyncClient) -> list:
+        return (await client.get("/api/v1/library/folders")).json()
+
+    async def _folder_names(self, client: AsyncClient) -> set[str]:
+        return set(collect_folder_names(await self._tree(client)))
+
+    async def _filenames(self, client: AsyncClient, folder_id: int) -> set[str]:
+        files = (await client.get(f"/api/v1/library/files?folder_id={folder_id}&recursive=true")).json()
+        return {f["filename"] for f in files}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_presets_endpoint(self, async_client: AsyncClient, db_session):
+        response = await async_client.get("/api/v1/library/hidden-file-presets")
+        assert response.status_code == 200
+        presets = {p["id"]: p for p in response.json()}
+        assert set(presets) == {"synology", "qnap", "truenas", "unraid", "windows", "macos"}
+        assert "@eaDir" in presets["synology"]["patterns"]
+        assert presets["synology"]["label"] == "Synology DSM"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_system_files_are_hidden_by_default(self, async_client: AsyncClient, db_session, nas_dir):
+        root = await self._link(async_client, nas_dir)
+        result = await self._scan(async_client, root["id"])
+
+        assert result["added"] == 3
+        assert await self._filenames(async_client, root["id"]) == {"banana.stl", "old_part.stl", "part.stl"}
+        assert await self._folder_names(async_client) == {"Toys", "Banana"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_show_hidden_indexes_everything(self, async_client: AsyncClient, db_session, nas_dir):
+        await self._settings(async_client, library_hidden_patterns='["old_*"]')
+        root = await self._link(async_client, nas_dir, show_hidden=True)
+        result = await self._scan(async_client, root["id"])
+
+        assert result["added"] == 7
+        assert {"@eaDir", "#recycle", ".cache"} <= await self._folder_names(async_client)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_custom_pattern_and_disabled_presets(self, async_client: AsyncClient, db_session, nas_dir):
+        saved = await self._settings(
+            async_client, library_hidden_presets="[]", library_hidden_patterns='["OLD_*", "banana"]'
+        )
+        assert saved["library_hidden_presets"] == "[]"
+        assert saved["library_hidden_patterns"] == '["OLD_*", "banana"]'
+
+        root = await self._link(async_client, nas_dir)
+        await self._scan(async_client, root["id"])
+
+        # Banana is pruned as a directory; dotfiles stay hidden without presets.
+        assert await self._filenames(async_client, root["id"]) == {"deleted.stl", "part.stl"}
+        assert await self._folder_names(async_client) == {"Toys", "#recycle"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_rescan_removes_what_the_settings_now_hide(self, async_client: AsyncClient, db_session, nas_dir):
+        await self._settings(async_client, library_hidden_presets="[]")
+        root = await self._link(async_client, nas_dir)
+        await self._scan(async_client, root["id"])
+        assert "thumb.stl" in await self._filenames(async_client, root["id"])
+
+        await self._settings(async_client, library_hidden_presets='["synology"]', library_hidden_patterns='["old_*"]')
+        result = await self._scan(async_client, root["id"])
+
+        assert result == {"status": "success", "added": 0, "removed": 3}
+        assert await self._filenames(async_client, root["id"]) == {"banana.stl", "part.stl"}
+        assert await self._folder_names(async_client) == {"Toys", "Banana"}
+        # Only the library forgets them.
+        assert (nas_dir / "Banana" / "@eaDir" / "part.stl" / "thumb.stl").exists()
+
+        await self._settings(async_client, library_hidden_presets="[]", library_hidden_patterns="")
+        assert (await self._scan(async_client, root["id"]))["added"] == 3
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_removal_in_batches(self, async_client: AsyncClient, db_session, nas_dir, monkeypatch):
+        from backend.app.api.routes import library
+
+        root = await self._link(async_client, nas_dir, show_hidden=True)
+        await self._scan(async_client, root["id"])
+        await self._show_hidden(async_client, root["id"], False)
+
+        monkeypatch.setattr(library, "_SCAN_REMOVAL_BATCH", 3)
+        assert (await self._scan(async_client, root["id"]))["removed"] == 4
+        assert await self._filenames(async_client, root["id"]) == {"banana.stl", "old_part.stl", "part.stl"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_hiding_keeps_what_referenced_the_file(
+        self, async_client: AsyncClient, db_session, printer_factory, archive_factory, nas_dir
+    ):
+        """As for a file that is gone from disk: archives and queue rows stay."""
+        from backend.app.models.archive import PrintArchive
+        from backend.app.models.print_queue import PrintQueueItem
+
+        root = await self._link(async_client, nas_dir)
+        await self._scan(async_client, root["id"])
+        files = (await async_client.get(f"/api/v1/library/files?folder_id={root['id']}")).json()
+        file_id = next(f["id"] for f in files if f["filename"] == "old_part.stl")
+        printer = await printer_factory()
+        archive = await archive_factory(printer.id, library_file_id=file_id, with_run=False)
+        item = PrintQueueItem(printer_id=printer.id, library_file_id=file_id, position=1, status="pending")
+        db_session.add(item)
+        await db_session.commit()
+        archive_id, item_id = archive.id, item.id
+
+        await self._settings(async_client, library_hidden_patterns='["old_*"]')
+        assert (await self._scan(async_client, root["id"]))["removed"] == 1
+
+        db_session.expire_all()
+        assert (await db_session.get(PrintArchive, archive_id)).library_file_id is None
+        kept = await db_session.get(PrintQueueItem, item_id)
+        assert kept.library_file_id is None
+        assert kept.status == "cancelled"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_toggle_show_hidden_after_linking(self, async_client: AsyncClient, db_session, nas_dir):
+        root = await self._link(async_client, nas_dir)
+        await self._scan(async_client, root["id"])
+
+        response = await self._show_hidden(async_client, root["id"], True)
+        assert response.status_code == 200, response.text
+        tree = await self._tree(async_client)
+        assert find_folder_in_tree(tree, "Toys")["external_show_hidden"] is True
+        assert find_folder_in_tree(tree, "Banana")["external_show_hidden"] is True
+        assert (await self._scan(async_client, root["id"]))["added"] == 4
+
+        # Off again: dotfiles an earlier scan indexed go too.
+        assert (await self._show_hidden(async_client, root["id"], False)).status_code == 200
+        assert (await self._scan(async_client, root["id"]))["removed"] == 4
+        assert await self._filenames(async_client, root["id"]) == {"banana.stl", "old_part.stl", "part.stl"}
+        assert await self._folder_names(async_client) == {"Toys", "Banana"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_subfolder_rescan_follows_the_root(self, async_client: AsyncClient, db_session, nas_dir):
+        from sqlalchemy import update
+
+        from backend.app.models.library import LibraryFolder
+
+        root = await self._link(async_client, nas_dir)
+        await self._scan(async_client, root["id"])
+        banana = find_folder_in_tree(await self._tree(async_client), "Banana")
+        await self._show_hidden(async_client, root["id"], True)
+        # A copy on the subfolder that disagrees with the root does not count.
+        await db_session.execute(
+            update(LibraryFolder).where(LibraryFolder.id == banana["id"]).values(external_show_hidden=False)
+        )
+        await db_session.commit()
+        assert (await self._scan(async_client, banana["id"]))["added"] == 1
+
+        # A subfolder that is hidden itself is emptied, not indexed.
+        ea_dir = find_folder_in_tree(await self._tree(async_client), "@eaDir")
+        await self._show_hidden(async_client, root["id"], False)
+        assert await self._scan(async_client, ea_dir["id"]) == {"status": "success", "added": 0, "removed": 1}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_folder_linked_inside_a_mount_is_its_own_root(
+        self, async_client: AsyncClient, db_session, nas_dir, tmp_path
+    ):
+        other = tmp_path / "other"
+        other.mkdir()
+        (other / ".secret.stl").write_bytes(b"stl")
+        root = await self._link(async_client, nas_dir)
+        nested = await self._link(async_client, other, name="Nested", parent_id=root["id"], show_hidden=True)
+        await self._scan(async_client, root["id"])
+        assert (await self._scan(async_client, nested["id"]))["added"] == 1
+
+        tree = await self._tree(async_client)
+        assert find_folder_in_tree(tree, "Toys")["is_external_root"] is True
+        assert find_folder_in_tree(tree, "Nested")["is_external_root"] is True
+        assert find_folder_in_tree(tree, "Banana")["is_external_root"] is False
+
+        # Neither the outer folder's scan nor its toggle reaches into it.
+        await self._scan(async_client, root["id"])
+        await self._show_hidden(async_client, root["id"], False)
+        assert await self._filenames(async_client, nested["id"]) == {".secret.stl"}
+        nested = find_folder_in_tree(await self._tree(async_client), "Nested")
+        assert nested["external_show_hidden"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_toggle_is_refused_below_the_root(self, async_client: AsyncClient, db_session, nas_dir):
+        root = await self._link(async_client, nas_dir)
+        await self._scan(async_client, root["id"])
+        banana = find_folder_in_tree(await self._tree(async_client), "Banana")
+        managed = (await async_client.post("/api/v1/library/folders", json={"name": "Managed"})).json()
+
+        assert (await self._show_hidden(async_client, banana["id"], True)).status_code == 400
+        assert (await self._show_hidden(async_client, managed["id"], True)).status_code == 400
+        assert (await self._show_hidden(async_client, 999999, True)).status_code == 404
+        response = await async_client.patch(f"/api/v1/library/folders/{root['id']}/external", json={})
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"library_hidden_presets": '["amiga"]'},
+            {"library_hidden_presets": "synology"},
+            {"library_hidden_patterns": '["archive/old"]'},
+            {"library_hidden_patterns": '["' + "x" * 256 + '"]'},
+        ],
+    )
+    async def test_bad_settings_are_refused(self, async_client: AsyncClient, db_session, values):
+        response = await async_client.put("/api/v1/settings/", json=values)
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_null_settings_reset_to_the_defaults(self, async_client: AsyncClient, db_session):
+        await self._settings(async_client, library_hidden_presets="[]", library_hidden_patterns='["*.bak"]')
+        saved = await self._settings(async_client, library_hidden_presets=None, library_hidden_patterns=None)
+        assert saved["library_hidden_presets"] == ""
+        assert saved["library_hidden_patterns"] == ""

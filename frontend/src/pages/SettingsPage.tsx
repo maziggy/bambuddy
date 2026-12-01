@@ -73,6 +73,8 @@ import { registerSettingsSearch, getSettingsSearchEntries } from '../lib/setting
 import type { UsersSubTab } from '../lib/settingsSearch';
 import { availableEngines, hasEngineChoice, resolveEngine, type SliceEngineId } from '../lib/sliceEngines';
 import { NumberInput } from '../components/NumberInput';
+import { HiddenSystemFilesSettings } from '../components/HiddenSystemFilesSettings';
+import { sameHiddenList } from '../utils/hiddenFiles';
 import { PrinterSearchPicker } from '../components/PrinterSearchPicker';
 import { UsbCameraDevicePicker } from '../components/UsbCameraDevicePicker';
 import { ScrollableModalOverlay } from '../components/ScrollableModalOverlay';
@@ -1393,6 +1395,8 @@ export function SettingsPage() {
       baseline.ha_url !== localSettings.ha_url ||
       secretChanged('ha_token') ||
       Number(baseline.library_disk_warning_gb ?? 5) !== Number(localSettings.library_disk_warning_gb ?? 5) ||
+      !sameHiddenList(baseline.library_hidden_presets, localSettings.library_hidden_presets) ||
+      !sameHiddenList(baseline.library_hidden_patterns, localSettings.library_hidden_patterns) ||
       (baseline.camera_light_mode ?? 'off') !== (localSettings.camera_light_mode ?? 'off') ||
       Number(baseline.camera_light_delay ?? 2) !== Number(localSettings.camera_light_delay ?? 2) ||
       (baseline.preferred_slicer ?? 'bambu_studio') !== (localSettings.preferred_slicer ?? 'bambu_studio') ||
@@ -1543,6 +1547,8 @@ export function SettingsPage() {
         ha_url: localSettings.ha_url,
         ha_token: localSettings.ha_token,
         library_disk_warning_gb: localSettings.library_disk_warning_gb,
+        library_hidden_presets: localSettings.library_hidden_presets ?? '',
+        library_hidden_patterns: localSettings.library_hidden_patterns ?? '',
         camera_light_mode: localSettings.camera_light_mode,
         camera_light_delay: localSettings.camera_light_delay,
         preferred_slicer: localSettings.preferred_slicer,
@@ -2779,6 +2785,13 @@ export function SettingsPage() {
                   {t('settings.lowDiskSpaceDescription')}
                 </p>
               </div>
+
+              <HiddenSystemFilesSettings
+                presets={localSettings.library_hidden_presets}
+                patterns={localSettings.library_hidden_patterns}
+                onPresetsChange={(v) => updateSetting('library_hidden_presets', v)}
+                onPatternsChange={(v) => updateSetting('library_hidden_patterns', v)}
+              />
 
               {/* Auto-purge (#1008). Admin-only — users without library:purge
                   don't see this section since they can't trigger a bulk purge

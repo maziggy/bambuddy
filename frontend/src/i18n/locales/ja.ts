@@ -3322,6 +3322,16 @@ export default {
     fileManager: 'ファイルマネージャー',
     lowDiskSpaceWarning: 'ディスク容量不足の警告',
     lowDiskSpaceDescription: '空きディスク容量がこのしきい値を下回った場合に警告を表示',
+    hiddenFiles: {
+      title: '非表示のシステムファイル',
+      help: 'フォルダーで隠しファイルを表示していない限り、外部フォルダーのスキャンはこれらとすべてのドットファイルをスキップします。変更は各フォルダーの次回スキャン時に適用されます。',
+      customPatterns: 'カスタムパターン ({{number}})',
+      patternsLabel: 'カスタムパターン',
+      patternsHelp: '1 行に 1 パターン (例: *.bak)。すべての階層のファイル名とフォルダー名に一致し、大文字と小文字は区別しません。',
+      patternHasSlash: 'パターンはパスではなく名前に一致します。{{pattern}} から / を削除してください。',
+      patternTooLong: 'パターンは最大 {{max}} 文字です: {{pattern}}',
+      tooManyPatterns: 'パターンは最大 {{max}} 個までです。',
+    },
     // Updates
     printerFirmware: 'プリンターファームウェア',
     checkFirmwareDescription: 'Bambu Labのプリンターファームウェア更新を確認',
@@ -5004,7 +5014,9 @@ export default {
     externalPathHelp: 'Dockerホスト上のディレクトリの絶対パス。コンテナにバインドマウントされている必要があります。',
     readOnly: '読み取り専用',
     readOnlyHelp: 'アップロードと削除を防止',
-    showHiddenFiles: '隠しファイルを表示（ドットファイル）',
+    showHiddenFiles: '隠しファイルとシステムファイルを表示',
+    showHiddenFilesHelp: 'ドットファイルと、設定 → ファイルマネージャーに記載のシステムファイル',
+    hideHiddenFiles: '隠しファイルとシステムファイルを非表示',
     externalFolder: '外部フォルダ',
     scanFolder: 'スキャン',
     toast: {

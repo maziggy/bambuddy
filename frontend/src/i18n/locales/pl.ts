@@ -3345,6 +3345,16 @@ export default {
     fileManager: 'Menedżer plików',
     lowDiskSpaceWarning: 'Ostrzeżenie o małej ilości miejsca na dysku',
     lowDiskSpaceDescription: 'Pokazuj ostrzeżenie, gdy wolne miejsce na dysku spadnie poniżej tego progu',
+    hiddenFiles: {
+      title: 'Ukryte pliki systemowe',
+      help: 'Skanowanie folderów zewnętrznych pomija te pliki i wszystkie pliki z kropką, chyba że folder pokazuje ukryte pliki. Zmiany zaczną obowiązywać przy następnym skanowaniu każdego folderu.',
+      customPatterns: 'Własne wzorce ({{number}})',
+      patternsLabel: 'Własne wzorce',
+      patternsHelp: 'Jeden wzorzec na wiersz, np. *.bak. Pasuje do nazw plików i folderów na dowolnej głębokości, bez względu na wielkość liter.',
+      patternHasSlash: 'Wzorzec pasuje do nazwy, a nie do ścieżki. Usuń / z {{pattern}}.',
+      patternTooLong: 'Wzorzec może mieć najwyżej {{max}} znaków: {{pattern}}',
+      tooManyPatterns: 'Dozwolonych jest najwyżej {{max}} wzorców.',
+    },
     // Updates
     printerFirmware: 'Firmware drukarek',
     checkFirmwareDescription: 'Sprawdzaj aktualizacje firmware drukarek od Bambu Lab',
@@ -5036,7 +5046,9 @@ export default {
     externalPathHelp: 'Bezwzględna ścieżka do katalogu na hoście Docker. Musi być zamontowana (bind mount) w kontenerze.',
     readOnly: 'Tylko do odczytu',
     readOnlyHelp: 'blokuje przesyłanie i usuwanie',
-    showHiddenFiles: 'Pokaż ukryte pliki (dotfiles)',
+    showHiddenFiles: 'Pokaż pliki ukryte i systemowe',
+    showHiddenFilesHelp: 'Pliki z kropką i pliki systemowe wymienione w Ustawienia → Menedżer plików',
+    hideHiddenFiles: 'Nie pokazuj plików ukrytych i systemowych',
     externalFolder: 'Folder zewnętrzny',
     scanFolder: 'Skanuj',
     toast: {

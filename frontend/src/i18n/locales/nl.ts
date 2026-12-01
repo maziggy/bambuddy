@@ -3343,6 +3343,16 @@ export default {
     fileManager: 'Bestandsbeheer',
     lowDiskSpaceWarning: 'Waarschuwing weinig schijfruimte',
     lowDiskSpaceDescription: 'Waarschuwing tonen wanneer vrije schijfruimte onder deze drempel komt',
+    hiddenFiles: {
+      title: 'Verborgen systeembestanden',
+      help: 'Scans van externe mappen slaan deze en alle dotfiles over, tenzij de map verborgen bestanden toont. Wijzigingen gelden vanaf de volgende scan van elke map.',
+      customPatterns: 'Eigen patronen ({{number}})',
+      patternsLabel: 'Eigen patronen',
+      patternsHelp: 'Eén patroon per regel, zoals *.bak. Het komt overeen met bestands- en mapnamen op elke diepte, in hoofdletters of kleine letters.',
+      patternHasSlash: 'Een patroon komt overeen met een naam, niet met een pad. Verwijder de / uit {{pattern}}.',
+      patternTooLong: 'Een patroon mag maximaal {{max}} tekens hebben: {{pattern}}',
+      tooManyPatterns: 'Maximaal {{max}} patronen zijn toegestaan.',
+    },
     // Updates
     printerFirmware: 'Printerfirmware',
     checkFirmwareDescription: 'Controleren op printerfirmware-updates van Bambu Lab',
@@ -5034,7 +5044,9 @@ export default {
     externalPathHelp: 'Absoluut pad naar de map op de Docker-host. Moet als bind-mount in de container zijn gekoppeld.',
     readOnly: 'Alleen-lezen',
     readOnlyHelp: 'voorkomt uploads en verwijderingen',
-    showHiddenFiles: 'Verborgen bestanden tonen (dotfiles)',
+    showHiddenFiles: 'Verborgen en systeembestanden tonen',
+    showHiddenFilesHelp: 'Dotfiles en de systeembestanden uit Instellingen → Bestandsbeheer',
+    hideHiddenFiles: 'Verborgen en systeembestanden verbergen',
     externalFolder: 'Externe map',
     scanFolder: 'Scannen',
     toast: {

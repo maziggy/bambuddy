@@ -3345,6 +3345,16 @@ export default {
     fileManager: 'File Manager',
     lowDiskSpaceWarning: 'Low Disk Space Warning',
     lowDiskSpaceDescription: 'Show warning when free disk space falls below this threshold',
+    hiddenFiles: {
+      title: 'Hidden system files',
+      help: 'Scans of external folders skip these and all dotfiles, unless the folder shows hidden files. Changes apply on the next scan of each folder.',
+      customPatterns: 'Custom patterns ({{number}})',
+      patternsLabel: 'Custom patterns',
+      patternsHelp: 'One pattern per line, such as *.bak. It matches file and folder names at any depth, in upper or lower case.',
+      patternHasSlash: 'A pattern matches a name, not a path. Remove the / from {{pattern}}.',
+      patternTooLong: 'A pattern can have at most {{max}} characters: {{pattern}}',
+      tooManyPatterns: 'At most {{max}} patterns are allowed.',
+    },
     // Updates
     printerFirmware: 'Printer Firmware',
     checkFirmwareDescription: 'Check for printer firmware updates from Bambu Lab',
@@ -5036,7 +5046,9 @@ export default {
     externalPathHelp: 'Absolute path to the directory on the Docker host. Must be bind-mounted into the container.',
     readOnly: 'Read Only',
     readOnlyHelp: 'prevents uploads and deletions',
-    showHiddenFiles: 'Show hidden files (dotfiles)',
+    showHiddenFiles: 'Show hidden and system files',
+    showHiddenFilesHelp: 'Dotfiles and the system files listed in Settings → File Manager',
+    hideHiddenFiles: 'Hide hidden and system files',
     externalFolder: 'External Folder',
     scanFolder: 'Scan',
     toast: {

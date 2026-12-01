@@ -3325,6 +3325,16 @@ export default {
     fileManager: 'Gestor de archivos',
     lowDiskSpaceWarning: 'Advertencia de poco espacio en disco',
     lowDiskSpaceDescription: 'Mostrar una advertencia cuando el espacio libre en disco caiga por debajo de este umbral',
+    hiddenFiles: {
+      title: 'Archivos de sistema ocultos',
+      help: 'Los escaneos de carpetas externas omiten estos archivos y todos los archivos con punto, salvo que la carpeta muestre los archivos ocultos. Los cambios se aplican en el siguiente escaneo de cada carpeta.',
+      customPatterns: 'Patrones personalizados ({{number}})',
+      patternsLabel: 'Patrones personalizados',
+      patternsHelp: 'Un patrón por línea, como *.bak. Coincide con nombres de archivos y carpetas a cualquier profundidad, en mayúsculas o minúsculas.',
+      patternHasSlash: 'Un patrón coincide con un nombre, no con una ruta. Quite la / de {{pattern}}.',
+      patternTooLong: 'Un patrón puede tener como máximo {{max}} caracteres: {{pattern}}',
+      tooManyPatterns: 'Se permiten como máximo {{max}} patrones.',
+    },
     // Updates
     printerFirmware: 'Firmware de la impresora',
     checkFirmwareDescription: 'Buscar actualizaciones de firmware de la impresora de Bambu Lab',
@@ -5006,7 +5016,9 @@ export default {
     externalPathHelp: 'Ruta absoluta al directorio en el host de Docker. Debe estar montado por enlace en el contenedor.',
     readOnly: 'Solo lectura',
     readOnlyHelp: 'impide las subidas y eliminaciones',
-    showHiddenFiles: 'Mostrar archivos ocultos (con punto)',
+    showHiddenFiles: 'Mostrar archivos ocultos y de sistema',
+    showHiddenFilesHelp: 'Archivos con punto y los archivos de sistema indicados en Ajustes → Gestor de archivos',
+    hideHiddenFiles: 'No mostrar archivos ocultos y de sistema',
     externalFolder: 'Carpeta externa',
     scanFolder: 'Escanear',
     toast: {

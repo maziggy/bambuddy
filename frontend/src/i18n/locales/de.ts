@@ -3323,6 +3323,16 @@ export default {
     fileManager: 'Dateimanager',
     lowDiskSpaceWarning: 'Warnung bei wenig Speicherplatz',
     lowDiskSpaceDescription: 'Warnung anzeigen, wenn freier Speicherplatz unter diesen Schwellenwert fällt',
+    hiddenFiles: {
+      title: 'Versteckte Systemdateien',
+      help: 'Scans externer Ordner überspringen diese und alle Punkt-Dateien, außer der Ordner zeigt versteckte Dateien an. Änderungen gelten ab dem nächsten Scan des jeweiligen Ordners.',
+      customPatterns: 'Eigene Muster ({{number}})',
+      patternsLabel: 'Eigene Muster',
+      patternsHelp: 'Ein Muster pro Zeile, zum Beispiel *.bak. Es passt auf Datei- und Ordnernamen in jeder Tiefe, unabhängig von Groß- und Kleinschreibung.',
+      patternHasSlash: 'Ein Muster passt auf einen Namen, nicht auf einen Pfad. Entfernen Sie den / aus {{pattern}}.',
+      patternTooLong: 'Ein Muster darf höchstens {{max}} Zeichen lang sein: {{pattern}}',
+      tooManyPatterns: 'Höchstens {{max}} Muster sind erlaubt.',
+    },
     // Updates
     printerFirmware: 'Drucker-Firmware',
     checkFirmwareDescription: 'Nach Firmware-Updates von Bambu Lab suchen',
@@ -5004,7 +5014,9 @@ export default {
     externalPathHelp: 'Absoluter Pfad zum Verzeichnis auf dem Docker-Host. Muss als Bind-Mount in den Container eingebunden sein.',
     readOnly: 'Nur Lesen',
     readOnlyHelp: 'verhindert Uploads und Löschungen',
-    showHiddenFiles: 'Versteckte Dateien anzeigen (Punkt-Dateien)',
+    showHiddenFiles: 'Versteckte und Systemdateien anzeigen',
+    showHiddenFilesHelp: 'Punkt-Dateien und die Systemdateien aus Einstellungen → Dateimanager',
+    hideHiddenFiles: 'Versteckte und Systemdateien ausblenden',
     externalFolder: 'Externer Ordner',
     scanFolder: 'Scannen',
     toast: {

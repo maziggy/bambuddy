@@ -3326,6 +3326,16 @@ export default {
     fileManager: 'Dosya Yöneticisi',
     lowDiskSpaceWarning: 'Düşük Disk Alanı Uyarısı',
     lowDiskSpaceDescription: 'Boş disk alanı bu eşiğin altına düştüğünde uyarı göster',
+    hiddenFiles: {
+      title: 'Gizli sistem dosyaları',
+      help: 'Klasör gizli dosyaları göstermiyorsa harici klasör taramaları bunları ve tüm nokta dosyalarını atlar. Değişiklikler her klasörün bir sonraki taramasında uygulanır.',
+      customPatterns: 'Özel kalıplar ({{number}})',
+      patternsLabel: 'Özel kalıplar',
+      patternsHelp: 'Her satıra bir kalıp, örneğin *.bak. Her derinlikteki dosya ve klasör adlarıyla, büyük/küçük harf ayrımı olmadan eşleşir.',
+      patternHasSlash: 'Kalıp bir yolla değil, bir adla eşleşir. {{pattern}} içindeki / karakterini kaldırın.',
+      patternTooLong: 'Bir kalıp en fazla {{max}} karakter olabilir: {{pattern}}',
+      tooManyPatterns: 'En fazla {{max}} kalıba izin verilir.',
+    },
     // Güncellemeler
     printerFirmware: 'Yazıcı Firmware',
     checkFirmwareDescription: "Bambu Lab'dan yazıcı firmware güncellemelerini kontrol et",
@@ -4999,7 +5009,9 @@ export default {
     externalPathHelp: 'Docker ana bilgisayarındaki dizinin mutlak yolu. Konteynere bind-mount edilmiş olmalıdır.',
     readOnly: 'Salt Okunur',
     readOnlyHelp: 'yüklemeleri ve silmeleri engeller',
-    showHiddenFiles: 'Gizli dosyaları göster (nokta dosyaları)',
+    showHiddenFiles: 'Gizli dosyaları ve sistem dosyalarını göster',
+    showHiddenFilesHelp: 'Nokta dosyaları ve Ayarlar → Dosya Yöneticisi bölümünde listelenen sistem dosyaları',
+    hideHiddenFiles: 'Gizli dosyaları ve sistem dosyalarını gizle',
     externalFolder: 'Harici Klasör',
     scanFolder: 'Tara',
     toast: {

@@ -3375,6 +3375,16 @@ export default {
     fileManager: 'Filhanterare',
     lowDiskSpaceWarning: 'Varning för lågt diskutrymme',
     lowDiskSpaceDescription: 'Visa en varning när tillgängligt diskutrymme är under detta tröskelvärde',
+    hiddenFiles: {
+      title: 'Dolda systemfiler',
+      help: 'Sökningar i externa mappar hoppar över dessa och alla punktfiler, om inte mappen visar dolda filer. Ändringar gäller från nästa sökning i varje mapp.',
+      customPatterns: 'Egna mönster ({{number}})',
+      patternsLabel: 'Egna mönster',
+      patternsHelp: 'Ett mönster per rad, till exempel *.bak. Det matchar fil- och mappnamn på alla nivåer, oavsett stora eller små bokstäver.',
+      patternHasSlash: 'Ett mönster matchar ett namn, inte en sökväg. Ta bort / från {{pattern}}.',
+      patternTooLong: 'Ett mönster får ha högst {{max}} tecken: {{pattern}}',
+      tooManyPatterns: 'Högst {{max}} mönster är tillåtna.',
+    },
     // Updates
     printerFirmware: 'Skrivarens firmware',
     checkFirmwareDescription: 'Kontrollera om det finns firmwareuppdateringar för skrivaren från Bambu Lab',
@@ -5066,7 +5076,9 @@ errors: {
     externalPathHelp: 'Absolut sökväg till katalogen på Docker-värden. Måste vara bind-monterad i containern.',
     readOnly: 'Skrivskyddad',
     readOnlyHelp: 'förhindrar uppladdningar och borttagningar',
-    showHiddenFiles: 'Visa dolda filer (doldfiler)',
+    showHiddenFiles: 'Visa dolda filer och systemfiler',
+    showHiddenFilesHelp: 'Punktfiler och systemfilerna som anges i Inställningar → Filhanterare',
+    hideHiddenFiles: 'Dölj dolda filer och systemfiler',
     externalFolder: 'Extern mapp',
     scanFolder: 'Sök',
     toast: {

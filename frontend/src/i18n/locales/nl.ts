@@ -1674,6 +1674,8 @@ export default {
     },
     addedBy: 'Toegevoegd door {{name}}',
     nextInQueue: 'Volgende in wachtrij',
+    alternative: 'Alternatief',
+    alternativeHint: 'Eerste keus is {{model}}; deze printer neemt de taak over als er geen {{model}} vrij is.',
     clearPlateSuccess: 'Plaat vrijgegeven — klaar voor volgende afdruk',
     plateNumber: 'Plaat {{index}}',
     // Batch / quantity

@@ -1676,6 +1676,8 @@ export default {
     },
     addedBy: 'Dodane przez {{name}}',
     nextInQueue: 'Następny w kolejce',
+    alternative: 'Alternatywa',
+    alternativeHint: 'Pierwszy wybór to {{model}}; ta drukarka przejmie zadanie, gdy żadna {{model}} nie będzie wolna.',
     clearPlateSuccess: 'Płyta wyczyszczona — gotowa do następnego wydruku',
     plateNumber: 'Płyta {{index}}',
     // Batch / quantity

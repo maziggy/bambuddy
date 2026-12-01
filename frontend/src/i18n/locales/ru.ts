@@ -1612,6 +1612,8 @@ export default {
     },
     addedBy: "Добавил: {{name}}",
     nextInQueue: "Следующее в очереди",
+    alternative: "Альтернатива",
+    alternativeHint: "Первый выбор — {{model}}; этот принтер возьмёт задание, если ни один {{model}} не свободен.",
     clearPlateSuccess: "Пластина очищена — можно запускать следующую печать",
     plateNumber: "Пластина {{index}}",
     quantity: "Количество",

@@ -254,6 +254,34 @@ class TestTheSummary:
         assert notify.await_args.kwargs["job_name"] == "5 jobs (part0, part1, part2, …)"
         assert notify.await_args.kwargs["target"] == "Unassigned"
 
+    async def test_a_job_with_alternatives_names_each_model_3815(self, db_session, announced):
+        from backend.app.models.library import LibraryFile
+        from backend.app.models.print_queue import PrintQueueVariant
+        from backend.app.services.queue_announcements import announce_queue_jobs_added
+
+        notify, _ = announced
+        files = [
+            LibraryFile(
+                filename=f"part_{m}.gcode.3mf", file_path=f"/t/part_{m}.gcode.3mf", file_size=1, file_type="gcode.3mf"
+            )
+            for m in ("H3C", "H2D")
+        ]
+        db_session.add_all(files)
+        await db_session.flush()
+        item = PrintQueueItem(library_file_id=files[0].id, target_model="H3C", status="pending", position=1)
+        item.variants.extend(
+            [
+                PrintQueueVariant(position=0, library_file_id=files[0].id, target_model="H3C"),
+                PrintQueueVariant(position=1, library_file_id=files[1].id, target_model="H2D"),
+            ]
+        )
+        db_session.add(item)
+        await db_session.commit()
+
+        await announce_queue_jobs_added(db_session, [item.id])
+
+        assert notify.await_args.kwargs["target"] == "Any H3C / H2D"
+
     async def test_nothing_added_says_nothing(self, db_session, announced):
         from backend.app.services.queue_announcements import announce_queue_jobs_added
 

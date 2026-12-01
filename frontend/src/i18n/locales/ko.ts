@@ -1588,6 +1588,8 @@ export default {
     },
     addedBy: '{{name}}님이 추가함',
     nextInQueue: '다음 대기',
+    alternative: '대안',
+    alternativeHint: '첫 번째 선택은 {{model}}입니다. 사용 가능한 {{model}}이(가) 없으면 이 프린터가 작업을 맡습니다.',
     clearPlateSuccess: '플레이트 비워짐 — 다음 인쇄 준비 완료',
     plateNumber: '플레이트 {{index}}',
     quantity: '수량',

@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import { formatRelativeTime } from '../utils/date';
-import { filterCompatibleQueueItems } from '../utils/printer';
+import { filterCompatibleQueueItems, queueAlternativeFor } from '../utils/printer';
 import { queueItemDisplayName } from '../utils/queueItemName';
 
 interface PrinterQueueWidgetProps {
@@ -27,7 +27,9 @@ export function PrinterQueueWidget({ printerId, printerModel, loadedFilamentType
   });
 
   // Filter queue to items this printer can actually print (filament type + color check)
-  const compatibleQueue = queue ? filterCompatibleQueueItems(queue, loadedFilamentTypes, loadedFilaments, loadedVariants) : undefined;
+  const compatibleQueue = queue
+    ? filterCompatibleQueueItems(queue, loadedFilamentTypes, loadedFilaments, loadedVariants, printerModel)
+    : undefined;
   const totalPending = compatibleQueue?.length || 0;
 
   if (totalPending === 0) {
@@ -35,6 +37,11 @@ export function PrinterQueueWidget({ printerId, printerModel, loadedFilamentType
   }
 
   const nextItem = compatibleQueue?.[0];
+  // A job with alternatives whose first choice is another model (#3815): this
+  // printer takes it only if that model's printers are all busy.
+  const alternative = nextItem ? queueAlternativeFor(nextItem, printerModel) : undefined;
+  const firstChoice = nextItem?.variants?.[0]?.target_model;
+  const isAlternative = alternative != null && alternative.position !== nextItem?.variants?.[0]?.position;
 
   // Passive next-in-queue preview. Plate-clear acknowledgment is handled by the
   // card-level "Mark plate as cleared" button (PrintersPage.tsx). Having a
@@ -54,7 +61,17 @@ export function PrinterQueueWidget({ printerId, printerModel, loadedFilamentType
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <Calendar className="w-5 h-5 text-yellow-600 dark:text-yellow-400 flex-shrink-0" />
           <div className="min-w-0 flex-1">
-            <p className="text-xs text-bambu-gray">{t('queue.nextInQueue')}</p>
+            <p className="text-xs text-bambu-gray">
+              {t('queue.nextInQueue')}
+              {isAlternative && (
+                <span
+                  className="ml-1.5 px-1.5 py-0.5 rounded bg-bambu-dark-tertiary text-bambu-gray-light"
+                  title={t('queue.alternativeHint', { model: firstChoice })}
+                >
+                  {t('queue.alternative')}
+                </span>
+              )}
+            </p>
             <p className="text-sm text-white truncate">
               {nextItem ? queueItemDisplayName(nextItem) : ''}
             </p>

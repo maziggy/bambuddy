@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: '由 {{name}} 添加',
     nextInQueue: '队列中的下一个',
+    alternative: '备选',
+    alternativeHint: '首选是 {{model}}；没有空闲的 {{model}} 时，这台打印机接手此任务。',
     clearPlateSuccess: '打印板已清理 — 准备进行下一个打印',
     plateNumber: '板 {{index}}',
     // Batch / quantity

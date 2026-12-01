@@ -1673,6 +1673,8 @@ export default {
     },
     addedBy: "Додав {{name}}",
     nextInQueue: "Наступний у черзі",
+    alternative: "Альтернатива",
+    alternativeHint: "Перший вибір — {{model}}; цей принтер візьме завдання, якщо жоден {{model}} не вільний.",
     clearPlateSuccess: "Пластина очищена — готова до наступного друку",
     plateNumber: "Пластина {{index}}",
     // Batch / quantity

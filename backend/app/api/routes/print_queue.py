@@ -112,6 +112,50 @@ router = APIRouter(prefix="/queue", tags=["queue"])
 _AWAITING_REVIEW = "This job waits for review: someone who can manage all queue jobs has to start it"
 
 
+def _json_list(raw: str | None) -> list | None:
+    """A JSON list column, or None when empty or unreadable."""
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, list) else None
+
+
+def queued_for_model(model: str):
+    """The clause for an "Any <model>" job that ``model`` may print (#3815).
+
+    A job with alternatives names only its first candidate's model on the row;
+    the others are in ``print_queue_variants``, and the scheduler offers the job
+    to each of them whose file is still in the library, not in the trash
+    (``_candidates_for``), so a printer of any of those models lists it too.
+    """
+    model = model.lower()
+    return or_(
+        and_(~PrintQueueItem.variants.any(), func.lower(PrintQueueItem.target_model) == model),
+        PrintQueueItem.variants.any(
+            and_(
+                func.lower(PrintQueueVariant.target_model) == model,
+                PrintQueueVariant.library_file.has(LibraryFile.deleted_at.is_(None)),
+            )
+        ),
+    )
+
+
+def offered_to_model(item: PrintQueueItem, model: str) -> bool:
+    """``queued_for_model`` for a loaded item: the models the scheduler offers it to."""
+    model = model.lower()
+    if not item.variants:
+        return bool(item.target_model) and item.target_model.lower() == model
+    return any(
+        variant.target_model.lower() == model
+        and variant.library_file is not None
+        and variant.library_file.deleted_at is None
+        for variant in item.variants
+    )
+
+
 def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
     """Cross-model candidates for display (#671), or [] if they weren't loaded.
 
@@ -129,6 +173,8 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             target_model=v.target_model,
             position=v.position,
             clears_plate=bool(v.clears_plate),
+            required_filament_types=_json_list(v.required_filament_types),
+            filament_overrides=_json_list(v.filament_overrides),
         )
         for v in item.variants
     ]
@@ -911,14 +957,14 @@ async def list_queue(
                         PrintQueueItem.printer_id == printer_id,
                         and_(
                             PrintQueueItem.printer_id.is_(None),
-                            func.lower(PrintQueueItem.target_model) == effective_model.lower(),
+                            queued_for_model(effective_model),
                         ),
                     )
                 )
             else:
                 query = query.where(PrintQueueItem.printer_id == printer_id)
     elif target_model:
-        query = query.where(func.lower(PrintQueueItem.target_model) == target_model.lower())
+        query = query.where(queued_for_model(target_model))
     if status:
         # Several statuses, comma-separated (?status=pending,printing).
         statuses = [part.strip() for part in status.split(",") if part.strip()]

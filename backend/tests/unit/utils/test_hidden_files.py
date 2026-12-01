@@ -1,0 +1,130 @@
+"""Tests for the names an external folder scan hides (#3142)."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from backend.app.schemas.settings import AppSettings, AppSettingsUpdate
+from backend.app.utils.hidden_files import (
+    HIDDEN_PRESETS,
+    MAX_HIDDEN_PATTERN_LENGTH,
+    MAX_HIDDEN_PATTERNS,
+    HiddenNames,
+    normalize_hidden_patterns,
+    normalize_hidden_presets,
+    read_hidden_patterns,
+    read_hidden_presets,
+)
+
+
+class TestHiddenNames:
+    def test_dotfiles_are_hidden_without_any_list(self):
+        hidden = HiddenNames()
+        assert hidden.matches(".DS_Store")
+        assert hidden.matches(".anything")
+        assert not hidden.matches("@eaDir")
+
+    def test_preset_names(self):
+        hidden = HiddenNames(presets=["synology"])
+        assert hidden.matches("@eaDir")
+        assert hidden.matches("#recycle")
+        assert not hidden.matches("$RECYCLE.BIN")
+        assert not hidden.matches("Banana")
+
+    def test_matching_ignores_case(self):
+        hidden = HiddenNames(presets=["windows"], patterns=["*.BAK"])
+        assert hidden.matches("$Recycle.Bin")
+        assert hidden.matches("thumbs.DB")
+        assert hidden.matches("model.3mf.bak")
+
+    def test_glob_matches_the_whole_name(self):
+        hidden = HiddenNames(patterns=["old_*", "draft"])
+        assert hidden.matches("old_versions")
+        assert not hidden.matches("bold_part.stl")
+        assert not hidden.matches("drafts")
+        assert not hidden.matches("my draft")
+
+    def test_glob_special_characters(self):
+        hidden = HiddenNames(patterns=["v[0-9]", "a?c", "broken["])
+        assert hidden.matches("v1")
+        assert hidden.matches("abc")
+        assert hidden.matches("broken[")
+        assert not hidden.matches("vx")
+
+    def test_matches_any_component(self):
+        hidden = HiddenNames(presets=["synology"])
+        assert hidden.matches_any(("toys", "@eaDir", "banana.3mf"))
+        assert not hidden.matches_any(("toys", "Banana", "banana.3mf"))
+        assert not hidden.matches_any(())
+
+    def test_presets_do_not_hide_ordinary_names(self):
+        hidden = HiddenNames(presets=HIDDEN_PRESETS)
+        for name in ("models", "Recycle", "tmp", "snapshot", "thumbs", "benchy.3mf", "desktop"):
+            assert not hidden.matches(name), name
+
+    def test_unset_settings_enable_every_preset(self):
+        hidden = HiddenNames.from_settings(None, None)
+        for preset in HIDDEN_PRESETS.values():
+            for pattern in preset.patterns:
+                assert hidden.matches(pattern.replace("*", "x")), pattern
+
+    def test_empty_array_disables_every_preset(self):
+        hidden = HiddenNames.from_settings("[]", None)
+        assert not hidden.matches("@eaDir")
+        assert hidden.matches(".zfs")  # still a dotfile
+
+
+class TestStoredValues:
+    def test_presets_round_trip_and_dedupe(self):
+        assert normalize_hidden_presets('["Synology", "macos", "synology"]') == '["synology", "macos"]'
+        assert normalize_hidden_presets("[]") == "[]"
+        assert normalize_hidden_presets("") == ""
+
+    @pytest.mark.parametrize("value", ['["amiga"]', "synology", '{"a": 1}', "[1]"])
+    def test_bad_presets_rejected(self, value):
+        with pytest.raises(ValueError):
+            normalize_hidden_presets(value)
+
+    def test_patterns_stripped_and_deduped(self):
+        assert json.loads(normalize_hidden_patterns('["  *.bak ", "", "   ", "*.bak", "old"]')) == ["*.bak", "old"]
+        assert normalize_hidden_patterns("[]") == ""
+        assert normalize_hidden_patterns("") == ""
+
+    @pytest.mark.parametrize(
+        ("patterns", "message"),
+        [
+            (["archive/old"], "cannot contain"),
+            (["/drafts"], "cannot contain"),
+            (["x" * (MAX_HIDDEN_PATTERN_LENGTH + 1)], "longer than"),
+            ([f"p{i}" for i in range(MAX_HIDDEN_PATTERNS + 1)], "At most"),
+        ],
+    )
+    def test_bad_patterns_rejected(self, patterns, message):
+        with pytest.raises(ValueError, match=message):
+            normalize_hidden_patterns(json.dumps(patterns))
+
+    def test_limit_counts_distinct_patterns(self):
+        patterns = [f"p{i}" for i in range(MAX_HIDDEN_PATTERNS)] * 2
+        assert len(json.loads(normalize_hidden_patterns(json.dumps(patterns)))) == MAX_HIDDEN_PATTERNS
+
+    @pytest.mark.parametrize("raw", [None, "", "None", "not json", "{}"])
+    def test_unreadable_values_read_as_the_defaults(self, raw):
+        assert read_hidden_presets(raw) == list(HIDDEN_PRESETS)
+        assert read_hidden_patterns(raw) == []
+
+    def test_stored_values_a_save_would_refuse_are_dropped_on_read(self):
+        assert read_hidden_presets('["gone", "macos"]') == ["macos"]
+        assert read_hidden_patterns('["a/b", "*.bak", " "]') == ["*.bak"]
+
+    @pytest.mark.parametrize("presets", ["", "None", "broken", '["gone", "macos"]'])
+    @pytest.mark.parametrize("patterns", ["", "None", "broken", '["a/b", "*.bak"]'])
+    def test_what_is_read_back_can_be_saved_again(self, presets, patterns):
+        # The settings page sends every field on each save.
+        read = AppSettings(library_hidden_presets=presets, library_hidden_patterns=patterns)
+        saved = AppSettingsUpdate(
+            library_hidden_presets=read.library_hidden_presets, library_hidden_patterns=read.library_hidden_patterns
+        )
+        assert saved.library_hidden_presets == read.library_hidden_presets
+        assert saved.library_hidden_patterns == read.library_hidden_patterns

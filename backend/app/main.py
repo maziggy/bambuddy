@@ -3042,6 +3042,21 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                                 assignment.ams_id,
                                 assignment.tray_id,
                             )
+                        # Reloaded: the tag set its own profile again. A spool
+                        # with a preset of its own gets that back (#3514).
+                        if not (printing_now and _slot_feeds_print(printer_id, assignment.ams_id, assignment.tray_id)):
+                            from backend.app.services.tag_preset import apply_internal_spool_preset
+
+                            await apply_internal_spool_preset(
+                                db,
+                                printer_id=printer_id,
+                                ams_id=assignment.ams_id,
+                                tray_id=assignment.tray_id,
+                                spool=spool,
+                                current_tray=current_tray,
+                                new_load=False,
+                                assigned_by_user_id=assignment.assigned_by_user_id,
+                            )
                         continue
                     # Different BL spool or unrecognized — unlink so auto-assign can match
                     logger.info(
@@ -3593,6 +3608,11 @@ async def on_ams_change(printer_id: int, ams_data: list):
     # session registers none for the print that is running.
     _print_active = _print_active or printing_now
 
+    # A slot that reports empty starts a new load for the preset-over-tag check (#3514).
+    from backend.app.services.tag_preset import forget_empty_slots
+
+    forget_empty_slots(printer_id, ams_data)
+
     # MQTT relay - publish AMS change
     try:
         printer_info = printer_manager.get_printer(printer_id)
@@ -3804,6 +3824,20 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 tray_info_idx=tray_info_idx,
                             )
                             await db.commit()
+                            # The tag set its own profile; a spool with a preset of
+                            # its own gets that one, as on a manual assign (#3514).
+                            if not (printing_now and _slot_feeds_print(printer_id, ams_id, tray_id)):
+                                from backend.app.services.tag_preset import apply_internal_spool_preset
+
+                                await apply_internal_spool_preset(
+                                    db,
+                                    printer_id=printer_id,
+                                    ams_id=ams_id,
+                                    tray_id=tray_id,
+                                    spool=spool,
+                                    current_tray=tray,
+                                    new_load=True,
+                                )
                             if known_by_tag:
                                 rfid_assigned.append((spool.id, (printer_id, ams_id, tray_id)))
                             await ws_manager.broadcast(
@@ -4097,6 +4131,23 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                     ams_id=ams_id,
                                     tray_id=tray.tray_id,
                                 )
+                                # A tag read: the spool's own preset over the
+                                # tag's profile, once per load (#3514).
+                                if spool_tag and not (
+                                    printing_now and _slot_feeds_print(printer_id, ams_id, tray.tray_id)
+                                ):
+                                    from backend.app.services.tag_preset import apply_spoolman_spool_preset
+
+                                    await apply_spoolman_spool_preset(
+                                        db,
+                                        printer_id=printer_id,
+                                        ams_id=ams_id,
+                                        tray_id=tray.tray_id,
+                                        spoolman_spool=result,
+                                        current_tray_info_idx=tray.tray_info_idx or "",
+                                        # A spool new to this slot was just loaded.
+                                        new_load=spoolman_slot_map.get((ams_id, tray.tray_id)) != result["id"],
+                                    )
                     except Exception as e:
                         logger.error("Error syncing AMS %s tray %s: %s", ams_id, tray.tray_id, e)
 

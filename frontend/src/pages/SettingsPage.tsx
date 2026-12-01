@@ -248,6 +248,11 @@ function settingsSecretDestinations(settings: { ha_token_from_env?: boolean }): 
   };
 }
 
+// The write-only secrets this page saves: the server answers each with the
+// placeholder once it is set (#3809).
+const PAGE_SECRETS = ['mqtt_password', 'ha_token', 'prometheus_token'] as const;
+type PageSecret = (typeof PAGE_SECRETS)[number];
+
 /** Under a secret input showing the placeholder: kept, or to be entered again. */
 function SecretHint({ name, value, reenter }: { name: string; value: unknown; reenter: string[] }) {
   const { t } = useTranslation();
@@ -1184,6 +1189,10 @@ export function SettingsPage() {
   // any of the ~30 other observers of the key -- indistinguishable from an edit,
   // and reverted it a few hundred ms later with no user interaction at all.
   const serverBaselineRef = useRef<AppSettings | null>(null);
+  // #3809: for each secret the server now holds, the value typed for it here.
+  // The server only ever answers the placeholder, so this is what tells the
+  // field's text apart from an unsaved change.
+  const savedSecretsRef = useRef<Partial<Record<PageSecret, string>>>({});
 
   // Sync local state when settings load
   useEffect(() => {
@@ -1230,13 +1239,24 @@ export function SettingsPage() {
 
   const updateMutation = useMutation({
     mutationFn: api.updateSettings,
-    onSuccess: (data) => {
+    onSuccess: (data, sent) => {
       // #2716: the row we just saved becomes the snapshot to diff against.
       // The setQueryData below would normally get the effect above to do this,
       // but only if react-query hands back a new object; setting it here means
       // the baseline never lags behind a save regardless.
       serverBaselineRef.current = data;
       queryClient.setQueryData(['settings'], data);
+      // A saved secret comes back as the placeholder, never as what was typed
+      // (#3809): remember what it stands for, so the typed value still in the
+      // field doesn't read as a change and get saved again every second. The
+      // field itself is left alone -- it may still have focus, and swapping in
+      // the placeholder there would turn the next keystroke into "********x".
+      for (const key of PAGE_SECRETS) {
+        const value = sent[key];
+        if (data[key] === SECRET_PLACEHOLDER && typeof value === 'string' && value !== SECRET_PLACEHOLDER) {
+          savedSecretsRef.current[key] = value;
+        }
+      }
       // Choosing a price sensor reads it on save; show that price (#1251).
       if (data.energy_price_source === 'homeassistant') {
         setLocalSettings(prev => (prev ? { ...prev, energy_cost_per_kwh: data.energy_cost_per_kwh } : prev));
@@ -1307,6 +1327,12 @@ export function SettingsPage() {
       return;
     }
 
+    // A secret field holding the text it was saved with is not a change, though
+    // the server shows it as the placeholder (#3809).
+    const secretChanged = (key: PageSecret) =>
+      baseline[key] !== localSettings[key] &&
+      !(baseline[key] === SECRET_PLACEHOLDER && localSettings[key] === savedSecretsRef.current[key]);
+
     // Check if there are actual changes
     const hasChanges =
       baseline.auto_archive !== localSettings.auto_archive ||
@@ -1357,7 +1383,7 @@ export function SettingsPage() {
       baseline.mqtt_broker !== localSettings.mqtt_broker ||
       baseline.mqtt_port !== localSettings.mqtt_port ||
       baseline.mqtt_username !== localSettings.mqtt_username ||
-      baseline.mqtt_password !== localSettings.mqtt_password ||
+      secretChanged('mqtt_password') ||
       baseline.mqtt_topic_prefix !== localSettings.mqtt_topic_prefix ||
       baseline.mqtt_use_tls !== localSettings.mqtt_use_tls ||
       baseline.mqtt_ha_discovery_enabled !== localSettings.mqtt_ha_discovery_enabled ||
@@ -1366,7 +1392,7 @@ export function SettingsPage() {
       baseline.external_url !== localSettings.external_url ||
       baseline.ha_enabled !== localSettings.ha_enabled ||
       baseline.ha_url !== localSettings.ha_url ||
-      baseline.ha_token !== localSettings.ha_token ||
+      secretChanged('ha_token') ||
       Number(baseline.library_disk_warning_gb ?? 5) !== Number(localSettings.library_disk_warning_gb ?? 5) ||
       (baseline.camera_light_mode ?? 'off') !== (localSettings.camera_light_mode ?? 'off') ||
       Number(baseline.camera_light_delay ?? 2) !== Number(localSettings.camera_light_delay ?? 2) ||
@@ -1378,7 +1404,7 @@ export function SettingsPage() {
       (baseline.slicer_stall_timeout_minutes ?? 15) !== (localSettings.slicer_stall_timeout_minutes ?? 15) ||
       (baseline.bambu_studio_api_url ?? '') !== (localSettings.bambu_studio_api_url ?? '') ||
       baseline.prometheus_enabled !== localSettings.prometheus_enabled ||
-      baseline.prometheus_token !== localSettings.prometheus_token ||
+      secretChanged('prometheus_token') ||
       (baseline.mcp_enabled ?? false) !== (localSettings.mcp_enabled ?? false) ||
       (baseline.user_notifications_enabled ?? true) !== (localSettings.user_notifications_enabled ?? true) ||
       (baseline.notification_submitter_email_enabled ?? false) !== (localSettings.notification_submitter_email_enabled ?? false) ||

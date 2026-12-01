@@ -2,6 +2,8 @@
 // arrays in a string; limits mirror backend/app/utils/hidden_files.py.
 const MAX_PATTERNS = 100;
 const MAX_PATTERN_LENGTH = 255;
+// Only wildcards with at least one '*' ('*', '?*', '**'): matches every name.
+const MATCH_ALL = /^[*?]*\*[*?]*$/;
 
 function parseList(raw: string | undefined): string[] | null {
   if (!raw) return null;
@@ -35,7 +37,7 @@ export function sameHiddenList(a: string | undefined, b: string | undefined): bo
 }
 
 export type HiddenPatternsError =
-  | { key: 'patternHasSlash' | 'patternTooLong'; pattern: string; max: number }
+  | { key: 'patternHasSlash' | 'patternMatchesAll' | 'patternTooLong'; pattern: string; max: number }
   | { key: 'tooManyPatterns'; max: number };
 
 /** The textarea as its stored form, or why the backend would refuse it. */
@@ -43,6 +45,7 @@ export function serializeHiddenPatterns(text: string): { value: string } | { err
   const patterns = [...new Set(text.split('\n').map((line) => line.trim()).filter(Boolean))];
   for (const pattern of patterns) {
     if (pattern.includes('/')) return { error: { key: 'patternHasSlash', pattern, max: MAX_PATTERN_LENGTH } };
+    if (MATCH_ALL.test(pattern)) return { error: { key: 'patternMatchesAll', pattern, max: MAX_PATTERN_LENGTH } };
     // Code points, as the backend counts.
     if ([...pattern].length > MAX_PATTERN_LENGTH) {
       return { error: { key: 'patternTooLong', pattern: `${pattern.slice(0, 40)}…`, max: MAX_PATTERN_LENGTH } };

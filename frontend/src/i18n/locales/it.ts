@@ -3279,6 +3279,7 @@ export default {
       patternsLabel: 'Pattern personalizzati',
       patternsHelp: 'Un pattern per riga, ad esempio *.bak. Corrisponde ai nomi di file e cartelle a qualsiasi profondità, in maiuscolo o minuscolo.',
       patternHasSlash: 'Un pattern corrisponde a un nome, non a un percorso. Rimuovi la / da {{pattern}}.',
+      patternMatchesAll: '{{pattern}} nasconderebbe tutti i file. Aggiungi parte di un nome, ad esempio *.bak.',
       patternTooLong: 'Un pattern può avere al massimo {{max}} caratteri: {{pattern}}',
       tooManyPatterns: 'Sono consentiti al massimo {{max}} pattern.',
     },

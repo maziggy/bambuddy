@@ -136,6 +136,7 @@ describe('SettingsPage - hidden system files (#3142)', () => {
 
   it.each([
     ['archive/old', 'A pattern matches a name, not a path. Remove the / from archive/old.'],
+    ['*.bak\n*', '* would hide every file. Add part of a name, such as *.bak.'],
     ['x'.repeat(256), `A pattern can have at most 255 characters: ${'x'.repeat(40)}…`],
     [Array.from({ length: 101 }, (_, i) => `p${i}`).join('\n'), 'At most 100 patterns are allowed.'],
   ])('refuses patterns the server would refuse (%#)', async (text, message) => {

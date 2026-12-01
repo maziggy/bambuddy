@@ -3280,6 +3280,7 @@ export default {
       patternsLabel: 'Motifs personnalisés',
       patternsHelp: 'Un motif par ligne, par exemple *.bak. Il correspond aux noms de fichiers et de dossiers à n\'importe quelle profondeur, en majuscules ou en minuscules.',
       patternHasSlash: 'Un motif correspond à un nom, pas à un chemin. Retirez le / de {{pattern}}.',
+      patternMatchesAll: '{{pattern}} masquerait tous les fichiers. Ajoutez une partie de nom, par exemple *.bak.',
       patternTooLong: 'Un motif peut contenir au plus {{max}} caractères : {{pattern}}',
       tooManyPatterns: '{{max}} motifs au maximum sont autorisés.',
     },

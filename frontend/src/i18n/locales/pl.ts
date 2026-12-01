@@ -3352,6 +3352,7 @@ export default {
       patternsLabel: 'Własne wzorce',
       patternsHelp: 'Jeden wzorzec na wiersz, np. *.bak. Pasuje do nazw plików i folderów na dowolnej głębokości, bez względu na wielkość liter.',
       patternHasSlash: 'Wzorzec pasuje do nazwy, a nie do ścieżki. Usuń / z {{pattern}}.',
+      patternMatchesAll: '{{pattern}} ukryłby każdy plik. Dodaj część nazwy, np. *.bak.',
       patternTooLong: 'Wzorzec może mieć najwyżej {{max}} znaków: {{pattern}}',
       tooManyPatterns: 'Dozwolonych jest najwyżej {{max}} wzorców.',
     },

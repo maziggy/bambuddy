@@ -30,6 +30,10 @@ HIDDEN_PATTERNS_KEY = "library_hidden_patterns"
 MAX_HIDDEN_PATTERNS = 100
 MAX_HIDDEN_PATTERN_LENGTH = 255
 
+# Only wildcards with at least one ``*`` (``*``, ``?*``, ``**``): matches every
+# name, so one typo would hide every file of every external folder.
+_MATCH_ALL = re.compile(r"[*?]*\*[*?]*")
+
 
 @dataclass(frozen=True)
 class HiddenPreset:
@@ -111,6 +115,8 @@ def _pattern_error(pattern: str) -> str | None:
         return f"Hidden file pattern longer than {MAX_HIDDEN_PATTERN_LENGTH} characters: {pattern[:40]!r}…"
     if "/" in pattern:
         return f"A hidden file pattern matches a name, not a path, so it cannot contain '/': {pattern!r}"
+    if _MATCH_ALL.fullmatch(pattern):
+        return f"A hidden file pattern cannot match every name: {pattern!r}"
     return None
 
 
@@ -133,7 +139,8 @@ def normalize_hidden_patterns(raw: str) -> str:
     """Validate the stored form of the patterns setting for a save.
 
     Strips, drops blanks and dedupes. Raises ``ValueError`` for a pattern that
-    is too long or contains ``/``, and for too many patterns.
+    is too long, contains ``/`` or matches every name, and for too many
+    patterns.
     """
     if not raw.strip():
         return ""

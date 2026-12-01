@@ -3324,6 +3324,7 @@ export default {
       patternsLabel: '自定义模式',
       patternsHelp: '每行一个模式，例如 *.bak。匹配任意深度的文件名和文件夹名，不区分大小写。',
       patternHasSlash: '模式匹配的是名称而不是路径。请删除 {{pattern}} 中的 /。',
+      patternMatchesAll: '{{pattern}} 会隐藏所有文件。请加入名称的一部分，例如 *.bak。',
       patternTooLong: '模式最多 {{max}} 个字符：{{pattern}}',
       tooManyPatterns: '最多允许 {{max}} 个模式。',
     },

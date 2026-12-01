@@ -3333,6 +3333,7 @@ export default {
       patternsLabel: 'Özel kalıplar',
       patternsHelp: 'Her satıra bir kalıp, örneğin *.bak. Her derinlikteki dosya ve klasör adlarıyla, büyük/küçük harf ayrımı olmadan eşleşir.',
       patternHasSlash: 'Kalıp bir yolla değil, bir adla eşleşir. {{pattern}} içindeki / karakterini kaldırın.',
+      patternMatchesAll: '{{pattern}} tüm dosyaları gizler. Adın bir kısmını ekleyin, örneğin *.bak.',
       patternTooLong: 'Bir kalıp en fazla {{max}} karakter olabilir: {{pattern}}',
       tooManyPatterns: 'En fazla {{max}} kalıba izin verilir.',
     },

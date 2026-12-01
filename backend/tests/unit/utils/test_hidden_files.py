@@ -97,6 +97,9 @@ class TestStoredValues:
         [
             (["archive/old"], "cannot contain"),
             (["/drafts"], "cannot contain"),
+            (["*"], "every name"),
+            (["**"], "every name"),
+            (["?*"], "every name"),
             (["x" * (MAX_HIDDEN_PATTERN_LENGTH + 1)], "longer than"),
             ([f"p{i}" for i in range(MAX_HIDDEN_PATTERNS + 1)], "At most"),
         ],
@@ -104,6 +107,10 @@ class TestStoredValues:
     def test_bad_patterns_rejected(self, patterns, message):
         with pytest.raises(ValueError, match=message):
             normalize_hidden_patterns(json.dumps(patterns))
+
+    @pytest.mark.parametrize("pattern", ["?", "??", "*.bak", "a*", "*?.3mf"])
+    def test_wildcards_with_a_literal_or_without_star_accepted(self, pattern):
+        assert json.loads(normalize_hidden_patterns(json.dumps([pattern]))) == [pattern]
 
     def test_limit_counts_distinct_patterns(self):
         patterns = [f"p{i}" for i in range(MAX_HIDDEN_PATTERNS)] * 2
@@ -116,7 +123,7 @@ class TestStoredValues:
 
     def test_stored_values_a_save_would_refuse_are_dropped_on_read(self):
         assert read_hidden_presets('["gone", "macos"]') == ["macos"]
-        assert read_hidden_patterns('["a/b", "*.bak", " "]') == ["*.bak"]
+        assert read_hidden_patterns('["a/b", "*.bak", " ", "*"]') == ["*.bak"]
 
     @pytest.mark.parametrize("presets", ["", "None", "broken", '["gone", "macos"]'])
     @pytest.mark.parametrize("patterns", ["", "None", "broken", '["a/b", "*.bak"]'])

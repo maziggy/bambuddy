@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: 'Hinzugefügt von {{name}}',
     nextInQueue: 'Nächster in der Warteschlange',
+    alternative: 'Alternative',
+    alternativeHint: 'Erste Wahl ist {{model}}; dieser Drucker übernimmt den Auftrag, wenn kein {{model}} frei ist.',
     clearPlateSuccess: 'Druckplatte freigegeben — bereit für nächsten Druck',
     plateNumber: 'Platte {{index}}',
     // Batch / quantity

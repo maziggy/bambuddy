@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: '由 {{name}} 新增',
     nextInQueue: '佇列中的下一個',
+    alternative: '備選',
+    alternativeHint: '首選是 {{model}}；沒有空閒的 {{model}} 時，這台印表機接手此工作。',
     clearPlateSuccess: '列印板已清理 — 準備進行下一個列印',
     plateNumber: '板 {{index}}',
     // Batch / quantity

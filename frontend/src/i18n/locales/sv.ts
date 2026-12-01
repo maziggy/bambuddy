@@ -1674,6 +1674,8 @@ export default {
     },
     addedBy: 'Tillagd av {{name}}',
     nextInQueue: 'Nästa i kön',
+    alternative: 'Alternativ',
+    alternativeHint: 'Förstahandsval är {{model}}; den här skrivaren tar jobbet när ingen {{model}} är ledig.',
     clearPlateSuccess: 'Platta rensad — redo för nästa utskrift',
     plateNumber: 'Platta {{index}}',
     // Batch / quantity

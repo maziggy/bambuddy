@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: 'Añadido por {{name}}',
     nextInQueue: 'Siguiente en la cola',
+    alternative: 'Alternativa',
+    alternativeHint: 'La primera opción es {{model}}; esta impresora toma el trabajo cuando no hay ninguna {{model}} libre.',
     clearPlateSuccess: 'Cama despejada — lista para la próxima impresión',
     plateNumber: 'Cama {{index}}',
     // Batch / quantity

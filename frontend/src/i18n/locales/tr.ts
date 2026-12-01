@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: '{{name}} tarafından eklendi',
     nextInQueue: 'Kuyrukta sıradaki',
+    alternative: 'Alternatif',
+    alternativeHint: 'İlk tercih {{model}}; boşta {{model}} olmadığında bu yazıcı işi alır.',
     clearPlateSuccess: 'Plaka temizlendi — sonraki baskıya hazır',
     plateNumber: 'Plaka {{index}}',
     // Toplu / miktar

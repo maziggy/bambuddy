@@ -16,13 +16,18 @@ take them for an id.
 """
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.firmware import FirmwareUpdateInfo, _checks_enabled, _not_checked, _printer_update_info
 from backend.app.api.routes.ha_sensors import _card_sensors, _reading
 from backend.app.api.routes.library import _folders_by_archive
-from backend.app.api.routes.print_queue import _QUEUE_ITEM_LOADS, _enrich_response
+from backend.app.api.routes.print_queue import (
+    _QUEUE_ITEM_LOADS,
+    _enrich_response,
+    offered_to_model,
+    queued_for_model,
+)
 from backend.app.api.routes.printers import _ams_labels, _printer_status, _slot_presets_by_key
 from backend.app.api.routes.smart_plugs import (
     CallerEditsPlugs,
@@ -223,7 +228,8 @@ async def list_queue_by_printers(
                 PrintQueueItem.printer_id.in_(wanted),
                 and_(
                     PrintQueueItem.printer_id.is_(None),
-                    func.lower(PrintQueueItem.target_model).in_(set(models.values())),
+                    # A job with alternatives lists under each of its models (#3815).
+                    or_(false(), *(queued_for_model(model) for model in set(models.values()))),
                 ),
             )
         )
@@ -245,7 +251,7 @@ async def list_queue_by_printers(
         if item.printer_id is not None:
             return item.printer_id == printer_id
         model = models.get(printer_id)
-        return bool(model and item.target_model and item.target_model.lower() == model)
+        return bool(model) and offered_to_model(item, model)
 
     return {printer_id: [responses[item.id] for item in items if belongs(item, printer_id)] for printer_id in wanted}
 

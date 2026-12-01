@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: 'Adicionado por {{name}}',
     nextInQueue: 'Próximo na fila',
+    alternative: 'Alternativa',
+    alternativeHint: 'A primeira escolha é {{model}}; esta impressora assume o trabalho quando nenhuma {{model}} estiver livre.',
     clearPlateSuccess: 'Placa limpa — pronta para a próxima impressão',
     plateNumber: 'Placa {{index}}',
     // Batch / quantity

@@ -1663,6 +1663,8 @@ export default {
     },
     addedBy: '{{name}} が追加',
     nextInQueue: '次のキュー',
+    alternative: '代替',
+    alternativeHint: '第一候補は {{model}} です。空いている {{model}} がないとき、このプリンターがジョブを引き受けます。',
     clearPlateSuccess: 'プレートをクリアしました — 次の印刷の準備完了',
     plateNumber: 'プレート {{index}}',
     // Batch / quantity

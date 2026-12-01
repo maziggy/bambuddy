@@ -3088,6 +3088,9 @@ export interface PrintQueueItem {
     position: number;
     // This alternative's slice clears its own plate (#3576)
     clears_plate: boolean;
+    // This alternative's own filament needs, checked for its model (#3815)
+    required_filament_types?: string[] | null;
+    filament_overrides?: PrintQueueItem['filament_overrides'];
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;

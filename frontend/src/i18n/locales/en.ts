@@ -1676,6 +1676,8 @@ export default {
     },
     addedBy: 'Added by {{name}}',
     nextInQueue: 'Next in queue',
+    alternative: 'Alternative',
+    alternativeHint: 'First choice is {{model}}; this printer takes the job when no {{model}} is free.',
     clearPlateSuccess: 'Plate cleared — ready for next print',
     plateNumber: 'Plate {{index}}',
     // Batch / quantity

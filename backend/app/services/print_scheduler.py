@@ -1251,20 +1251,28 @@ def _nozzle_info_by_id(status) -> dict[int, dict]:
     return by_id
 
 
-# What the firmware puts in a nozzle's serial number when the carriage or dock
-# is empty. Measured on an H2C at idle, where the rack-side hotend had parked
-# its nozzle back in the rack (#2885).
+# What the firmware puts in a nozzle's serial number when it has none to report:
+# an empty carriage or dock, and also a nozzle without a chip. The H2C's fixed
+# left hotend (id 1) has no chip and reads "N/A" with max_temp 0 whatever is
+# fitted (#3803), so this alone never means "empty" there.
 _EMPTY_NOZZLE_SERIAL = "N/A"
+
+# On a rack machine, the hotend on the tool-changer carriage: the only one that
+# can hand its nozzle back to the rack and stand empty. Physical id 0 on the
+# H2C; the fixed hotend is id 1 (bambu_mqtt._FIXED_NOZZLE_ID).
+_RACK_HOTEND_ID = 0
 
 
 def _nozzle_is_mounted(entry: dict | None) -> bool:
-    """Whether a ``nozzle_info`` entry describes hardware that is actually there.
+    """Whether the rack carriage's ``nozzle_info`` entry describes a nozzle that is there.
 
-    A hotend entry is reported whether or not a nozzle is mounted, and an empty
-    carriage keeps the *last* nozzle's diameter — measured on an H2C at idle,
-    where id 1 read ``diameter "0.4"`` with ``max_temp 0``, ``serial_number
-    "N/A"`` and ``wear 0`` because that hotend had parked its nozzle back in
-    the dock. So the diameter is not a presence signal (#2885).
+    Only asked about the tool-changer carriage of a rack machine (see
+    :func:`_installed_nozzle_diameters`): a hotend entry is reported whether or
+    not a nozzle is mounted, and a carriage that has parked its nozzle in the
+    rack may keep the *last* nozzle's diameter, so the diameter alone is not a
+    presence signal (#2885). It is not asked about the H2C's fixed hotend: that
+    one has no chip and reads ``serial_number "N/A"`` with ``max_temp 0`` with
+    a nozzle fitted, which #2885 first misread as an empty carriage (#3803).
 
     Emptiness has to be stated, not merely unstated. The serial must be the
     firmware's explicit ``"N/A"`` marker *and* the temperature rating must be
@@ -1294,12 +1302,16 @@ def _installed_nozzle_diameters(status) -> list[float]:
     told us its nozzle hardware" — callers must treat that as unknown, not as a
     mismatch, so we never block a print on missing data.
 
-    A hotend whose ``nozzle_info`` entry says nothing is mounted is skipped even
-    though ``nozzles`` still carries a diameter for it: that value is stale, and
-    counting it would let a slice match a nozzle the machine does not have
-    (#2885). Printers that report no ``nozzle_info`` at all are unaffected.
+    On a rack machine, the carriage hotend is skipped when its ``nozzle_info``
+    entry says nothing is mounted, even though ``nozzles`` still carries a
+    diameter for it: that value may be stale, and counting it would let a slice
+    match a nozzle the machine does not have (#2885). Every other hotend counts
+    whenever it reports a diameter: the H2C's fixed hotend and all hotends of a
+    machine without a rack can't park their nozzle, and a nozzle without a chip
+    reads like an empty one there (#3803).
     """
     info = _nozzle_info_by_id(status)
+    has_rack = any(nozzle_id in _RACK_NOZZLE_IDS for nozzle_id in info)
     diameters: list[float] = []
     for index, nozzle in enumerate(getattr(status, "nozzles", None) or []):
         raw = getattr(nozzle, "nozzle_diameter", "") or ""
@@ -1307,8 +1319,11 @@ def _installed_nozzle_diameters(status) -> list[float]:
             value = float(raw)
         except (TypeError, ValueError):
             continue
-        if value > 0 and _nozzle_is_mounted(info.get(index)):
-            diameters.append(value)
+        if value <= 0:
+            continue
+        if has_rack and index == _RACK_HOTEND_ID and not _nozzle_is_mounted(info.get(index)):
+            continue
+        diameters.append(value)
     return diameters
 
 

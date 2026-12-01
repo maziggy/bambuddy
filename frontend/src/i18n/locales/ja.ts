@@ -3391,6 +3391,14 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheusメトリクス',
+    mcp: {
+      title: 'MCPサーバー（AIアシスタント）',
+      description: 'ClaudeやChatGPTなどのAIアシスタントがModel Context Protocol経由でBambuddyを利用できるようにします。各アシスタントはAPIキーで接続し、そのキーの権限で閲覧・操作できる範囲が決まります。',
+      enable: 'MCPエンドポイントを有効化',
+      enableHint: 'デフォルトはオフです。',
+      urlLabel: 'サーバーURL',
+      keyHint: 'APIキーは "Authorization: Bearer <key>" またはX-API-Keyヘッダーで送信します。プリンターの開始・停止・加熱・移動を行うツールには、プリンター制御権限のあるキーが必要です。',
+    },
     prometheusEndpointDescription: 'Prometheus/Grafanaモニタリング用に<code>/api/v1/metrics</code>でプリンターメトリクスを公開。',
     bearerTokenOptional: 'Bearerトークン（オプション）',
     bearerTokenHint: '設定時、リクエストに<code>Authorization: Bearer <token></code>が必要',

@@ -3412,6 +3412,14 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus-metrics',
+    mcp: {
+      title: 'MCP-server (AI-assistenten)',
+      description: 'Laat AI-assistenten zoals Claude of ChatGPT Bambuddy gebruiken via het Model Context Protocol. Elke assistent verbindt met een API-sleutel, en de rechten van die sleutel bepalen wat hij kan zien en doen.',
+      enable: 'MCP-endpoint inschakelen',
+      enableHint: 'Standaard uit.',
+      urlLabel: 'Server-URL',
+      keyHint: 'Stuur een API-sleutel als "Authorization: Bearer <key>" of in de header X-API-Key. Tools die een printer starten, stoppen, verwarmen of bewegen hebben een sleutel met printerbediening nodig.',
+    },
     prometheusEndpointDescription: 'Printermetrics beschikbaar stellen op <code>/api/v1/metrics</code> voor bewaking met Prometheus/Grafana.',
     bearerTokenOptional: 'Bearer-token (optioneel)',
     bearerTokenHint: 'Indien ingesteld moeten verzoeken <code>Authorization: Bearer <token></code> bevatten',

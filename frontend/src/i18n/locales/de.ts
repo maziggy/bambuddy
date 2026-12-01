@@ -3392,6 +3392,14 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus-Metriken',
+    mcp: {
+      title: 'MCP-Server (KI-Assistenten)',
+      description: 'Ermöglicht KI-Assistenten wie Claude oder ChatGPT, Bambuddy über das Model Context Protocol zu nutzen. Jeder Assistent verbindet sich mit einem API-Schlüssel, dessen Berechtigungen bestimmen, was er sehen und tun darf.',
+      enable: 'MCP-Endpunkt aktivieren',
+      enableHint: 'Standardmäßig aus.',
+      urlLabel: 'Server-URL',
+      keyHint: 'API-Schlüssel als "Authorization: Bearer <key>" oder im Header X-API-Key senden. Werkzeuge, die einen Drucker starten, stoppen, heizen oder bewegen, brauchen einen Schlüssel mit Druckersteuerung.',
+    },
     prometheusEndpointDescription: 'Druckermetriken unter <code>/api/v1/metrics</code> für Prometheus/Grafana-Überwachung bereitstellen.',
     bearerTokenOptional: 'Bearer-Token (optional)',
     bearerTokenHint: 'Wenn gesetzt, müssen Anfragen <code>Authorization: Bearer <token></code> enthalten',

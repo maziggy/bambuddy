@@ -3395,6 +3395,14 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus Metrikleri',
+    mcp: {
+      title: 'MCP sunucusu (yapay zekâ asistanları)',
+      description: 'Claude veya ChatGPT gibi yapay zekâ asistanlarının Bambuddy\'yi Model Context Protocol üzerinden kullanmasını sağlar. Her asistan bir API anahtarıyla bağlanır ve anahtarın izinleri neyi görüp yapabileceğini belirler.',
+      enable: 'MCP uç noktasını etkinleştir',
+      enableHint: 'Varsayılan olarak kapalı.',
+      urlLabel: 'Sunucu URL\'si',
+      keyHint: 'API anahtarını "Authorization: Bearer <key>" olarak veya X-API-Key başlığında gönderin. Bir yazıcıyı başlatan, durduran, ısıtan veya hareket ettiren araçlar yazıcı kontrolü olan bir anahtar gerektirir.',
+    },
     prometheusEndpointDescription: 'Prometheus/Grafana izleme için yazıcı metriklerini <code>/api/v1/metrics</code> adresinde sun.',
     bearerTokenOptional: 'Bearer Belirteci (isteğe bağlı)',
     bearerTokenHint: 'Ayarlandıysa, isteklerin <code>Authorization: Bearer <token></code> içermesi gerekir',

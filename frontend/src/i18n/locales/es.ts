@@ -3394,6 +3394,14 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Métricas de Prometheus',
+    mcp: {
+      title: 'Servidor MCP (asistentes de IA)',
+      description: 'Permite que asistentes de IA como Claude o ChatGPT usen Bambuddy mediante el Model Context Protocol. Cada asistente se conecta con una clave API, y los permisos de la clave deciden lo que puede ver y hacer.',
+      enable: 'Activar endpoint MCP',
+      enableHint: 'Desactivado por defecto.',
+      urlLabel: 'URL del servidor',
+      keyHint: 'Envía una clave API como "Authorization: Bearer <key>" o en la cabecera X-API-Key. Las herramientas que inician, detienen, calientan o mueven una impresora necesitan una clave con control de impresora.',
+    },
     prometheusEndpointDescription: 'Exponer las métricas de la impresora en <code>/api/v1/metrics</code> para la supervisión con Prometheus/Grafana.',
     bearerTokenOptional: 'Bearer Token (opcional)',
     bearerTokenHint: 'Si se establece, las solicitudes deben incluir <code>Authorization: Bearer <token></code>',

@@ -1,5 +1,5 @@
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Receipt, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Cylinder, Wifi, Home, Video, Users, Lock, Unlock, ChevronDown, Save, Mail, Flame, Layers, ListOrdered, Nfc, Code, Search, Scale, Settings as SettingsIcon, ScanEye, Cog, QrCode, Heart, Briefcase, Workflow, UploadCloud, MonitorPlay, Info, Lightbulb } from 'lucide-react';
+import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Receipt, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Cylinder, Wifi, Home, Video, Users, Lock, Unlock, ChevronDown, Save, Mail, Flame, Layers, ListOrdered, Nfc, Code, Search, Scale, Settings as SettingsIcon, ScanEye, Cog, QrCode, Heart, Briefcase, Workflow, UploadCloud, MonitorPlay, Info, Lightbulb, Bot } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -120,6 +120,7 @@ registerSettingsSearch({ labelKey: 'settings.homeAssistant', tab: 'network', key
 registerSettingsSearch({ labelKey: 'settings.mqttPublishing', tab: 'network', keywords: 'mqtt publish broker topic', anchor: 'card-mqtt' });
 registerSettingsSearch({ labelKey: 'settings.prometheusMetrics', tab: 'network', keywords: 'prometheus metrics grafana monitoring bearer token', anchor: 'card-prometheus' });
 registerSettingsSearch({ labelKey: 'settings.createNewApiKey', tab: 'apikeys', keywords: 'api key create permission scope', anchor: 'card-createapi' });
+registerSettingsSearch({ labelKey: 'settings.mcp.title', tab: 'apikeys', keywords: 'mcp model context protocol ai assistant claude chatgpt llm agent', anchor: 'card-mcp' });
 registerSettingsSearch({ labelKey: 'settings.webhookEndpoints', tab: 'apikeys', keywords: 'webhook endpoint post http', anchor: 'card-webhooks' });
 registerSettingsSearch({ labelKey: 'settings.apiBrowser', tab: 'apikeys', keywords: 'api browser endpoint documentation test', anchor: 'card-apibrowser' });
 registerSettingsSearch({ labelKey: 'connectedApps.title', tab: 'apikeys', keywords: 'connected app sign in single sign-on sso oauth login orders', anchor: 'card-connected-apps' });
@@ -1378,6 +1379,7 @@ export function SettingsPage() {
       (baseline.bambu_studio_api_url ?? '') !== (localSettings.bambu_studio_api_url ?? '') ||
       baseline.prometheus_enabled !== localSettings.prometheus_enabled ||
       baseline.prometheus_token !== localSettings.prometheus_token ||
+      (baseline.mcp_enabled ?? false) !== (localSettings.mcp_enabled ?? false) ||
       (baseline.user_notifications_enabled ?? true) !== (localSettings.user_notifications_enabled ?? true) ||
       (baseline.notification_submitter_email_enabled ?? false) !== (localSettings.notification_submitter_email_enabled ?? false) ||
       (baseline.default_bed_levelling ?? 'auto') !== (localSettings.default_bed_levelling ?? 'auto') ||
@@ -1528,6 +1530,7 @@ export function SettingsPage() {
         bambu_studio_api_url: localSettings.bambu_studio_api_url,
         prometheus_enabled: localSettings.prometheus_enabled,
         prometheus_token: localSettings.prometheus_token,
+        mcp_enabled: localSettings.mcp_enabled,
         user_notifications_enabled: localSettings.user_notifications_enabled,
         notification_submitter_email_enabled: localSettings.notification_submitter_email_enabled,
         default_bed_levelling: localSettings.default_bed_levelling,
@@ -5383,6 +5386,52 @@ export function SettingsPage() {
                     <span className="text-bambu-gray"> - {t('settings.webhook.queueStatus')}</span>
                   </div>
                 </div>
+              </CardContent>
+            </Card>
+
+            {/* MCP endpoint for AI assistants (#3818). Off by default; the
+                assistant signs in with one of the API keys above. */}
+            <Card className="mt-6">
+              <CardHeader>
+                <h3 className="text-base font-semibold text-white flex items-center gap-2" id="card-mcp">
+                  <Bot className="w-4 h-4 text-bambu-green" />
+                  {t('settings.mcp.title')}
+                </h3>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <p className="text-bambu-gray">{t('settings.mcp.description')}</p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-white">{t('settings.mcp.enable')}</p>
+                    <p className="text-xs text-bambu-gray">{t('settings.mcp.enableHint')}</p>
+                    {!isAdmin && (
+                      <p id="mcp-admin-only" className="text-xs text-bambu-gray mt-1">
+                        {t('settings.adminOnlySetting')}
+                      </p>
+                    )}
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={localSettings?.mcp_enabled ?? false}
+                      onChange={(e) => updateSetting('mcp_enabled', e.target.checked)}
+                      disabled={!isAdmin}
+                      aria-label={t('settings.mcp.enable')}
+                      aria-describedby={!isAdmin ? 'mcp-admin-only' : undefined}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                  </label>
+                </div>
+                {localSettings?.mcp_enabled && (
+                  <div className="space-y-2 pt-2 border-t border-bambu-dark-tertiary">
+                    <p className="text-bambu-gray">{t('settings.mcp.urlLabel')}</p>
+                    <div className="p-2 bg-bambu-dark rounded font-mono text-xs text-white break-all">
+                      {`${window.location.origin}/mcp`}
+                    </div>
+                    <p className="text-xs text-bambu-gray">{t('settings.mcp.keyHint')}</p>
+                  </div>
+                )}
               </CardContent>
             </Card>
             </>}

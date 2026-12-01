@@ -1,0 +1,200 @@
+2026-12-01 08:35:55,449 WARNING [backend.app.utils.local_time] [78745493] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:01,280 WARNING [backend.app.utils.local_time] [b6920e40] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:01,280 WARNING [backend.app.utils.local_time] [b6920e40] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:01,309 WARNING [backend.app.utils.local_time] [13db5a2f] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:01,309 WARNING [backend.app.utils.local_time] [13db5a2f] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:05,509 WARNING [backend.app.utils.local_time] [abf16812] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:05,509 WARNING [backend.app.utils.local_time] [abf16812] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:05,511 WARNING [backend.app.utils.local_time] [d23b99bf] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:05,512 WARNING [backend.app.utils.local_time] [d23b99bf] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:15,577 WARNING [backend.app.utils.local_time] [924ae1ec] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:15,577 WARNING [backend.app.utils.local_time] [924ae1ec] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:15,580 WARNING [backend.app.utils.local_time] [891f84a5] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:15,580 WARNING [backend.app.utils.local_time] [891f84a5] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:19,531 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Tray change during print: tray=1 at layer=151
+2026-12-01 08:36:25,646 WARNING [backend.app.utils.local_time] [ac2e6d9d] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:25,647 WARNING [backend.app.utils.local_time] [ac2e6d9d] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:25,649 WARNING [backend.app.utils.local_time] [a4b34b37] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:25,649 WARNING [backend.app.utils.local_time] [a4b34b37] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:31,316 WARNING [backend.app.utils.local_time] [329da1b8] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:31,317 WARNING [backend.app.utils.local_time] [329da1b8] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:31,355 WARNING [backend.app.utils.local_time] [85fadf33] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:31,356 WARNING [backend.app.utils.local_time] [85fadf33] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:35,714 WARNING [backend.app.utils.local_time] [f7aee721] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:35,714 WARNING [backend.app.utils.local_time] [f7aee721] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:35,716 WARNING [backend.app.utils.local_time] [71248415] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:35,717 WARNING [backend.app.utils.local_time] [71248415] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:43,497 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-01 08:36:45,774 WARNING [backend.app.utils.local_time] [6ddbcae9] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:45,774 WARNING [backend.app.utils.local_time] [6ddbcae9] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:45,776 WARNING [backend.app.utils.local_time] [8ab1ed6d] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:45,776 WARNING [backend.app.utils.local_time] [8ab1ed6d] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:50,844 INFO [backend.app.api.routes.smart_plugs] [3dc39a7b] Updated smart plug '3D Drucker Luftfilter'
+2026-12-01 08:36:50,845 INFO [uvicorn.access] [-] [IP]:56357 - "PATCH /api/v1/smart-plugs/2 HTTP/1.1" 200
+2026-12-01 08:36:55,830 WARNING [backend.app.utils.local_time] [858b3c47] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:55,831 WARNING [backend.app.utils.local_time] [858b3c47] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:55,833 WARNING [backend.app.utils.local_time] [d6f77657] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:55,833 WARNING [backend.app.utils.local_time] [d6f77657] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:36:56,549 INFO [backend.app.api.routes.support] [045b8f4a] Log level changed to DEBUG
+2026-12-01 08:36:56,549 INFO [backend.app.api.routes.bug_report] [045b8f4a] Bug report: enabled debug logging
+2026-12-01 08:36:56,549 DEBUG [backend.app.services.bambu_mqtt] [045b8f4a] [[SERIAL]] Requesting status update (pushall)
+2026-12-01 08:36:56,550 INFO [uvicorn.access] [-] [IP]:56357 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-01 08:36:57,708 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:36:57,708 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '1', 'ams_exist_bits_raw': '1', 'cali_id': 255, 'cali_stat': 0, 'cfs': [], 'insert_flag': True, 'power_on_flag': False, 'tray_exist_bits': 'f', 'tray_hall_out_bits': '2', 'tray_is_bbl_bits': 'f', 'tray_now': '1', 'tray_pre': '1', 'tray_read_done_bits': 'f', 'tray_reading_bits': '0', 'tray_tar': '1', 'unbind_ams_stat': 0, 'version': 2656}
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 1
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 info=0x10001003 -> extruder 0
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 258 (main=1, sub=2)
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] device.extruder.state=524289 (switch_state bits 12-14: 0)
+2026-12-01 08:36:57,709 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp direct: 25°C (heater OFF)
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ctc_info keys: ['temp']
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=25.0, heating=False, respect_local=False
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 25.0, target: 0.0, heating: False
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 113638144, 'tl_external_total_kb': 244427584, 'tl_internal_free_kb': 956188, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -57dBm
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:36:57,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:36:58,847 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:36:58,847 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:36:58,847 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:36:58,847 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:36:58,848 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:36:58,848 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:36:58,848 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:36:58,848 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 113637632, 'tl_external_total_kb': 244427584, 'tl_internal_free_kb': 956188, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-01 08:36:58,848 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:36:58,848 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:36:58,848 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:00,084 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:00,084 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:00,084 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:00,084 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:00,084 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:00,085 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:00,085 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:00,085 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:00,085 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:00,085 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:00,272 INFO [backend.app.api.routes.smart_plugs] [91a2f227] Updated smart plug '3D Drucker'
+2026-12-01 08:37:00,272 INFO [uvicorn.access] [-] [IP]:56357 - "PATCH /api/v1/smart-plugs/1 HTTP/1.1" 200
+2026-12-01 08:37:01,040 INFO [backend.app.api.routes.smart_plugs] [886e99df] Updated smart plug '3D Drucker'
+2026-12-01 08:37:01,040 INFO [uvicorn.access] [-] [IP]:56357 - "PATCH /api/v1/smart-plugs/1 HTTP/1.1" 200
+2026-12-01 08:37:01,170 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:01,170 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:01,170 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:01,170 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:01,170 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:01,170 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:01,170 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:01,171 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 113637376, 'tl_external_total_kb': 244427584, 'tl_internal_free_kb': 956188, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-01 08:37:01,171 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:01,171 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:01,171 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:01,364 WARNING [backend.app.utils.local_time] [f77d0b00] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:37:01,364 WARNING [backend.app.utils.local_time] [f77d0b00] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:37:01,395 WARNING [backend.app.utils.local_time] [a5a47c52] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:37:01,395 WARNING [backend.app.utils.local_time] [a5a47c52] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:37:02,310 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:02,311 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:02,311 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:02,311 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:02,311 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:02,311 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:02,311 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:02,311 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 113636864, 'tl_external_total_kb': 244427584, 'tl_internal_free_kb': 956188, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-01 08:37:02,312 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:02,312 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:02,312 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:02,475 INFO [backend.app.api.routes.smart_plugs] [7a49ea6b] Updated smart plug '3D Drucker'
+2026-12-01 08:37:02,476 INFO [uvicorn.access] [-] [IP]:56357 - "PATCH /api/v1/smart-plugs/1 HTTP/1.1" 200
+2026-12-01 08:37:03,092 INFO [backend.app.api.routes.smart_plugs] [ac8c2841] Updated smart plug '3D Drucker'
+2026-12-01 08:37:03,093 INFO [uvicorn.access] [-] [IP]:53594 - "PATCH /api/v1/smart-plugs/1 HTTP/1.1" 200
+2026-12-01 08:37:03,432 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:03,432 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:03,432 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:03,432 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:03,433 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:03,433 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:03,433 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:03,433 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:03,433 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:03,433 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:04,491 DEBUG [backend.app.main] [-] Recorded 3 printer sensor history entries
+2026-12-01 08:37:04,524 INFO [backend.app.api.routes.smart_plugs] [7eef03e1] Updated smart plug '3D Drucker Luftfilter'
+2026-12-01 08:37:04,524 INFO [uvicorn.access] [-] [IP]:56357 - "PATCH /api/v1/smart-plugs/2 HTTP/1.1" 200
+2026-12-01 08:37:04,662 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:04,662 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:04,662 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:04,662 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:04,662 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:04,662 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:04,663 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:04,663 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 113636608, 'tl_external_total_kb': 244427584, 'tl_internal_free_kb': 956188, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-01 08:37:04,663 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:04,663 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:04,663 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:05,262 DEBUG [backend.app.main] [-] [[PRINTER]] Runtime tracking: added 30s, total=2561101s (711.42h)
+2026-12-01 08:37:05,264 DEBUG [backend.app.main] [-] Updated runtime for 1 printer(s)
+2026-12-01 08:37:05,801 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:05,801 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:05,801 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:05,801 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:05,801 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:05,801 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:05,802 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:05,802 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:05,802 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:05,802 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:05,895 WARNING [backend.app.utils.local_time] [644595af] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:37:05,895 WARNING [backend.app.utils.local_time] [644595af] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:37:05,899 WARNING [backend.app.utils.local_time] [7a133bcd] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:37:05,899 WARNING [backend.app.utils.local_time] [7a133bcd] Unrecognised TZ env value 'Berlin/Europe', falling back to UTC
+2026-12-01 08:37:06,130 INFO [backend.app.api.routes.smart_plugs] [7e246a3a] Updated smart plug '3D Drucker Luftfilter'
+2026-12-01 08:37:06,131 INFO [uvicorn.access] [-] [IP]:56357 - "PATCH /api/v1/smart-plugs/2 HTTP/1.1" 200
+2026-12-01 08:37:06,995 INFO [backend.app.api.routes.smart_plugs] [1090e20a] Updated smart plug '3D Drucker Luftfilter'
+2026-12-01 08:37:06,996 INFO [uvicorn.access] [-] [IP]:56357 - "PATCH /api/v1/smart-plugs/2 HTTP/1.1" 200
+2026-12-01 08:37:07,040 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:07,041 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:07,041 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:07,041 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:07,041 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:07,041 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:07,041 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:07,041 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 113636096, 'tl_external_total_kb': 244427584, 'tl_internal_free_kb': 956188, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-01 08:37:07,041 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:07,042 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:07,042 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:07,651 INFO [backend.app.api.routes.smart_plugs] [535050fe] Updated smart plug '3D Drucker Luftfilter'
+2026-12-01 08:37:07,651 INFO [uvicorn.access] [-] [IP]:56357 - "PATCH /api/v1/smart-plugs/2 HTTP/1.1" 200
+2026-12-01 08:37:08,145 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:08,146 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:08,146 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:08,146 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:08,146 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:08,146 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:08,146 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:08,146 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:08,147 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:08,147 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:08,212 INFO [backend.app.api.routes.smart_plugs] [f7ca794a] Updated smart plug '3D Drucker Luftfilter'
+2026-12-01 08:37:08,213 INFO [uvicorn.access] [-] [IP]:53594 - "PATCH /api/v1/smart-plugs/2 HTTP/1.1" 200
+2026-12-01 08:37:08,637 INFO [backend.app.api.routes.smart_plugs] [b0658536] Updated smart plug '3D Drucker Luftfilter'
+2026-12-01 08:37:08,637 INFO [uvicorn.access] [-] [IP]:53594 - "PATCH /api/v1/smart-plugs/2 HTTP/1.1" 200
+2026-12-01 08:37:09,283 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': False, 'cfg': 8088999, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-01 08:37:09,283 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-01 08:37:09,283 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8088999 (binary: 0b11110110110110110100111)
+2026-12-01 08:37:09,283 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Axolotl – Moonleaf Guardian
+2026-12-01 08:37:09,283 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-01 08:37:09,283 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-01 08:37:09,283 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 83952640, 'code': 196610, 'ts_boot': 15616, 'ts_unix': '20261103213521'}, {'attr': 83887616, 'code': 131184, 'ts_boot': 32144, 'ts_unix': '20261103213537'}]
+2026-12-01 08:37:09,284 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_external_free_kb': 113635840, 'tl_external_total_kb': 244427584, 'tl_internal_free_kb': 956188, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-01 08:37:09,284 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-01 08:37:09,284 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [1, 0]
+2026-12-01 08:37:09,284 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Axolotl – Moonleaf Guardian

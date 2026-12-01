@@ -439,6 +439,9 @@ async def apply_spool_to_slot_via_mqtt(
         tray_type=tray_type,
         setting_id=setting_id,
         configured_tray_info_idx=effective_tray_info_idx,
+        # The preset sent, which a per-model one makes other than the spool's.
+        slicer_filament=slot_slicer_filament,
+        slicer_filament_name=slot_slicer_filament_name,
     )
 
     logger.info(

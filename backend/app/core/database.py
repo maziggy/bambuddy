@@ -705,6 +705,7 @@ async def init_db():
         settings,
         shopping_list,
         slicer_pipeline,
+        slicer_preset_resolution,
         slot_preset,
         smart_plug,
         smart_plug_energy_snapshot,

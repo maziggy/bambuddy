@@ -59,10 +59,15 @@ def forget_empty_slots(printer_id: int, ams_data: list) -> None:
             if not isinstance(tray, dict) or tray.get("tray_type"):
                 continue
             try:
-                seen = _seen.get((printer_id, ams_id, int(tray.get("id", 0))))
+                key = (printer_id, ams_id, int(tray.get("id", 0)))
             except (TypeError, ValueError):
                 continue
-            if seen is not None:
+            seen = _seen.get(key)
+            if seen is None:
+                # Empty since Bambuddy started: whatever is loaded next is a load,
+                # also a spool whose assignment outlived the restart (unlink grace).
+                _seen[key] = _Seen("", "")
+            else:
                 seen.tray_info_idx = ""
                 seen.awaiting_answer = False
 
@@ -71,8 +76,9 @@ def _should_decide(key: tuple[int, int, int], spool_key: str, tray_info_idx: str
     """Record what the slot reports; True when the spool's preset is to be weighed now."""
     seen = _seen.get(key)
     if seen is None or seen.spool_key != spool_key:
+        loaded_after_empty = seen is not None and seen.tray_info_idx == ""
         _seen[key] = _Seen(spool_key, tray_info_idx)
-        return new_load
+        return new_load or loaded_after_empty
     if seen.awaiting_answer:
         seen.tray_info_idx = tray_info_idx
         seen.awaiting_answer = False
@@ -118,13 +124,20 @@ async def _differs(
     material: str | None,
     current_tray_info_idx: str,
 ) -> bool:
-    """Whether the spool's own preset is a different filament than the slot reports."""
+    """Whether the spool's own preset is not what the tag set.
+
+    Either another filament than the slot reports, or the same filament under
+    another preset than Bambu's own for it: a tuned copy of Bambu PLA Matte
+    ("PFUS…") keeps the filament id GFA01 that the tag sets with GFSA01. The
+    printer reports no setting id for a slot, so the preset is told apart by
+    its own id. Only asked on a load or a tag read again, never per report.
+    """
     from backend.app.services.slicer_filament_resolver import resolve_slicer_filament
 
     slicer_filament, slicer_filament_name = preset
     if not slicer_filament:
         return False  # no preset of its own: the tag's profile stays
-    tray_info_idx, _setting_id, _sub_brand, _type = await resolve_slicer_filament(
+    tray_info_idx, setting_id, _sub_brand, _type = await resolve_slicer_filament(
         db=db,
         current_user=user,
         slicer_filament=slicer_filament,
@@ -133,7 +146,15 @@ async def _differs(
     )
     # Unresolved (no sign-in for a cloud preset, say): sending would only put a
     # generic profile over the tag's real one, so the tag's stays.
-    return bool(tray_info_idx) and tray_info_idx.strip().upper() != current_tray_info_idx.strip().upper()
+    if not tray_info_idx:
+        return False
+    if tray_info_idx.strip().upper() != current_tray_info_idx.strip().upper():
+        return True
+    # Same filament: only a user's own preset is another profile. Bambu's
+    # official ones do not all follow the GFxxx -> GFSxxx naming ("Bambu PLA
+    # Basic @BBL P1P" is GFSA04_10 for GFA00, #3387), so the id's form is no
+    # test; the PFUS / PFCN prefix of a user's or shared preset is.
+    return setting_id.upper().startswith(("PFUS", "PFCN"))
 
 
 def _slot_nozzle(printer_id: int, ams_id: int, tray_id: int):
@@ -143,6 +164,25 @@ def _slot_nozzle(printer_id: int, ams_id: int, tray_id: int):
     return resolve_slot_nozzle(
         printer_manager.get_status(printer_id), ams_id, tray_id, printer_manager.get_model(printer_id)
     )
+
+
+async def _announce(db: AsyncSession, printer_id: int, ams_id: int, tray_id: int) -> None:
+    """Commit the slot's new preset row and tell the pages to read it again.
+
+    The slot card names the slot's preset from its row. An auto-assign already
+    announced the slot before the preset was sent, and a page that read the
+    row then, before this commit, kept the tag's preset name; a slot that kept
+    its assignment announces nothing at all. Never raises.
+    """
+    try:
+        await db.commit()
+        from backend.app.core.websocket import ws_manager
+
+        await ws_manager.broadcast(
+            {"type": "spool_assignment_changed", "printer_id": printer_id, "ams_id": ams_id, "tray_id": tray_id}
+        )
+    except Exception as exc:
+        logger.warning("Slot AMS%d-T%d preset change not announced: %s", ams_id, tray_id, exc)
 
 
 async def apply_internal_spool_preset(
@@ -200,6 +240,7 @@ async def apply_internal_spool_preset(
         return False
     _sent(key, bool(sent))
     if sent:
+        await _announce(db, printer_id, ams_id, tray_id)
         logger.info(
             "Spool %d: its own preset %s applied over the tag's profile on printer %d AMS%d-T%d",
             spool.id,
@@ -269,6 +310,7 @@ async def apply_spoolman_spool_preset(
         return False
     _sent(key, bool(sent))
     if sent:
+        await _announce(db, printer_id, ams_id, tray_id)
         logger.info(
             "Spoolman spool %s: its own preset %s applied over the tag's profile on printer %d AMS%d-T%d",
             spool_id,

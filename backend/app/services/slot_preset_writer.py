@@ -98,18 +98,30 @@ async def upsert_slot_preset_for_spool(
     tray_type: str = "",
     setting_id: str = "",
     configured_tray_info_idx: str | None = None,
+    slicer_filament: str | None = None,
+    slicer_filament_name: str | None = None,
 ) -> None:
     """Convenience wrapper for internal-mode call sites — derives the
     (preset_id, preset_name, preset_source) triple from a ``Spool`` ORM object,
     then defers to ``upsert_slot_preset``.
 
+    ``slicer_filament`` / ``slicer_filament_name``: the preset the slot was
+    actually configured with, when that is not the spool's own -- a per-model
+    preset (``resolve_spool_preset``). Without them the slot card named the
+    spool's base preset ("Bambu PLA Matte") over the per-model one sent to the
+    printer ("Bambu PLA Matte @BBL H2C 0.4 nozzle (Custom)").
+
     Local numeric ``spool.slicer_filament`` (e.g. ``"50"``) → ``local_50``;
     cloud-form ids (GFS… / GFA… via ``filament_id_to_setting_id`` on the
     tray's ``tray_info_idx``) → standard setting_id form.
     """
-    preset_name = spool.slicer_filament_name or tray_sub_brands or tray_type
+    if slicer_filament is not None:
+        sf = slicer_filament or ""
+        preset_name = slicer_filament_name or tray_sub_brands or tray_type
+    else:
+        sf = spool.slicer_filament or ""
+        preset_name = spool.slicer_filament_name or tray_sub_brands or tray_type
     preset_source = "cloud"
-    sf = spool.slicer_filament or ""
     if sf:
         base_sf_mapping = sf.split("_")[0] if "_" in sf else sf
         try:
@@ -117,7 +129,13 @@ async def upsert_slot_preset_for_spool(
             preset_id = f"local_{base_sf_mapping}"
             preset_source = "local"
         except (ValueError, TypeError):
-            preset_id = filament_id_to_setting_id(tray_info_idx) if tray_info_idx else setting_id
+            # A cloud user preset ("PFUS…") is recorded as itself: a tuned copy
+            # of a Bambu filament shares that filament's id, which would name
+            # Bambu's own preset (GFA01 -> GFSA01) instead (#3514).
+            if setting_id.startswith(("PFUS", "PFCN")):
+                preset_id = setting_id
+            else:
+                preset_id = filament_id_to_setting_id(tray_info_idx) if tray_info_idx else setting_id
     else:
         preset_id = filament_id_to_setting_id(tray_info_idx) if tray_info_idx else ""
 

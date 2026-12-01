@@ -153,6 +153,8 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         ("slicer_pipelines", "created_by"),
         # A new user given the id would have their cloud sign-in used for the
         # slot's preset (#3519).
+        # A preset owned by a deleted user must not pass to the next user given the id (#3514).
+        ("slicer_preset_resolutions", "user_id"),
         ("spool_assignment", "assigned_by_user_id"),
         ("spoolman_slot_assignments", "assigned_by_user_id"),
         ("sponsor_toast_state", "user_id"),

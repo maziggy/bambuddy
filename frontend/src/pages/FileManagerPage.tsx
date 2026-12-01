@@ -54,6 +54,7 @@ import {
   StickyNote,
   Camera,
   Eye,
+  EyeOff,
   Combine,
   Columns,
   ChevronRight as ChevronRightIcon,
@@ -394,6 +395,7 @@ function ExternalFolderModal({ onClose, onSave, isLoading, t }: ExternalFolderMo
               />
               <span className="text-sm text-white">{t('fileManager.showHiddenFiles')}</span>
             </label>
+            <p className="text-xs text-bambu-gray pl-6">{t('fileManager.showHiddenFilesHelp')}</p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={onClose}>
@@ -916,6 +918,7 @@ interface FolderTreeItemProps {
   onRename: (folder: LibraryFolderTree) => void;
   onMove?: (folder: LibraryFolderTree) => void;
   onToggleShared?: (folder: LibraryFolderTree) => void;
+  onToggleShowHidden?: (folder: LibraryFolderTree) => void;
   folderDrag?: FolderDragProps;
   depth?: number;
   wrapNames?: boolean;
@@ -939,6 +942,9 @@ interface FolderActionsMenuProps {
   onMove?: (folder: LibraryFolderTree) => void;
   // Share with every library:read_own user, or stop (#3201). library:update_all only.
   onToggleShared?: (folder: LibraryFolderTree) => void;
+  // Show or hide dotfiles and system files (#3142). Linked external root only,
+  // with the permission linking takes.
+  onToggleShowHidden?: (folder: LibraryFolderTree) => void;
   hasPermission: (permission: Permission) => boolean;
   // Hide the kebab until its `group` row is hovered or focused — only for
   // pointers that can hover (#2865). The menu is a DOM descendant, so the
@@ -949,7 +955,7 @@ interface FolderActionsMenuProps {
   t: TFunction;
 }
 
-function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggleShared, hasPermission, revealOnHover = false, tabIndex, t }: FolderActionsMenuProps) {
+function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggleShared, onToggleShowHidden, hasPermission, revealOnHover = false, tabIndex, t }: FolderActionsMenuProps) {
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -1017,6 +1023,16 @@ function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggl
           },
         ]
       : []),
+    ...(onToggleShowHidden && folder.is_external_root && hasPermission('settings:update')
+      ? [
+          {
+            label: folder.external_show_hidden ? t('fileManager.hideHiddenFiles') : t('fileManager.showHiddenFiles'),
+            icon: folder.external_show_hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />,
+            onClick: () => onToggleShowHidden(folder),
+            title: t('fileManager.showHiddenFilesHelp'),
+          },
+        ]
+      : []),
     {
       label: t('common.delete'),
       icon: <Trash2 className="w-3.5 h-3.5" />,
@@ -1064,7 +1080,7 @@ function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggl
   );
 }
 
-function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, onRename, onMove, onToggleShared, folderDrag, depth = 0, wrapNames = false, defaultExpanded = true, showModified = false, hasPermission, t }: FolderTreeItemProps) {
+function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, onRename, onMove, onToggleShared, onToggleShowHidden, folderDrag, depth = 0, wrapNames = false, defaultExpanded = true, showModified = false, hasPermission, t }: FolderTreeItemProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const hasChildren = folder.children.length > 0;
   const isLinked = folder.project_id || folder.archive_id;
@@ -1167,6 +1183,7 @@ function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, 
           onRename={onRename}
           onMove={onMove}
           onToggleShared={onToggleShared}
+          onToggleShowHidden={onToggleShowHidden}
           hasPermission={hasPermission}
           revealOnHover={!wrapNames}
           t={t}
@@ -1185,6 +1202,7 @@ function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, 
               onRename={onRename}
               onMove={onMove}
               onToggleShared={onToggleShared}
+              onToggleShowHidden={onToggleShowHidden}
               folderDrag={folderDrag}
               depth={depth + 1}
               wrapNames={wrapNames}
@@ -2244,6 +2262,19 @@ export function FileManagerPage() {
     },
     onError: (error: Error) => showToast(error.message, 'error'),
   });
+
+  const showHiddenMutation = useMutation({
+    mutationFn: ({ id, showHidden }: { id: number; showHidden: boolean }) =>
+      api.updateExternalFolder(id, { show_hidden: showHidden }),
+    onSuccess: (_, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['library-folders'] });
+      // The scan applies it, and reports what it added or removed.
+      scanExternalFolderMutation.mutate(id);
+    },
+    onError: (error: Error) => showToast(error.message, 'error'),
+  });
+  const toggleFolderShowHidden = (folder: LibraryFolderTree) =>
+    showHiddenMutation.mutate({ id: folder.id, showHidden: !folder.external_show_hidden });
 
   const deleteFolderMutation = useMutation({
     mutationFn: (id: number) => api.deleteLibraryFolder(id),
@@ -3616,6 +3647,7 @@ export function FileManagerPage() {
                 onRename={(f) => setRenameItem({ type: 'folder', id: f.id, name: f.name })}
                 onMove={setMoveFolder}
                 onToggleShared={toggleFolderShared}
+                onToggleShowHidden={toggleFolderShowHidden}
                 folderDrag={folderDrag}
                 wrapNames={wrapFolderNames}
                 defaultExpanded={!collapseFoldersByDefault}
@@ -4064,6 +4096,7 @@ export function FileManagerPage() {
                             onRename={(f) => setRenameItem({ type: 'folder', id: f.id, name: f.name })}
                             onMove={setMoveFolder}
                             onToggleShared={toggleFolderShared}
+                            onToggleShowHidden={toggleFolderShowHidden}
                             hasPermission={hasPermission}
                             revealOnHover={!isSelectedFolder}
                             tabIndex={isSelectedFolder ? 0 : -1}

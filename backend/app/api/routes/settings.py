@@ -488,6 +488,11 @@ async def update_settings(
         if key in update_data and str(update_data[key]) != (await get_setting(db, key) or ""):
             price_source_changed = True
 
+    local_backup_schedule_changed = any(
+        key in update_data and _as_stored_setting(update_data[key]) != _as_stored_setting(stored.get(key))
+        for key in ("local_backup_enabled", "local_backup_schedule", "local_backup_time")
+    )
+
     for key, value in update_data.items():
         # Convert value to string for storage
         await set_setting(db, key, _as_stored_setting(value))
@@ -507,6 +512,10 @@ async def update_settings(
 
     if {"camera_light_mode", "camera_light_delay"} & set(update_data.keys()):
         camera_light.invalidate_settings()
+    if local_backup_schedule_changed:
+        from backend.app.services.local_backup import local_backup_service
+
+        await local_backup_service.refresh_schedule()
     if "require_plate_clear" in update_data:
         from backend.app.services.wled import wled_manager
 

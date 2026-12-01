@@ -1,5 +1,6 @@
 """Unit tests for scheduled local backup service (#884)."""
 
+import os
 import tempfile
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -401,3 +402,181 @@ class TestCheckPath:
         assert result["writable"] is False
         assert result["code"] == "sandboxed"
         assert str(tmp_path) in result["remedy"]
+
+
+class TestPersistedSchedule:
+    """Persisted local backup schedule survives restarts (#3810)."""
+
+    @staticmethod
+    async def _make_session_factory():
+        from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+        from backend.app.models.settings import Settings
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+        async with engine.begin() as conn:
+            await conn.run_sync(lambda sync_conn: Settings.__table__.create(sync_conn, checkfirst=True))
+        return engine, async_sessionmaker(engine, expire_on_commit=False)
+
+    @pytest.mark.asyncio
+    async def test_seed_restores_persisted_weekly_next_run_across_restarts(self, tmp_path, monkeypatch):
+        from backend.app.models.settings import Settings
+        from backend.app.services import local_backup as local_backup_module
+
+        engine, session_factory = await self._make_session_factory()
+        try:
+            monkeypatch.setattr(local_backup_module, "async_session", session_factory)
+            monkeypatch.setenv("TZ", "UTC")
+
+            target_next_run = datetime.now(timezone.utc) + timedelta(days=2)
+            async with session_factory() as db:
+                db.add_all(
+                    [
+                        Settings(key="local_backup_enabled", value="true"),
+                        Settings(key="local_backup_schedule", value="weekly"),
+                        Settings(key="local_backup_time", value="03:00"),
+                        Settings(key="local_backup_path", value=str(tmp_path)),
+                        Settings(key=local_backup_module.LOCAL_BACKUP_NEXT_RUN_KEY, value=target_next_run.isoformat()),
+                    ]
+                )
+                await db.commit()
+
+            restarted_service = LocalBackupService()
+            await restarted_service._seed_next_run()
+
+            assert restarted_service._next_run == target_next_run
+        finally:
+            await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_overdue_persisted_next_run_executes_and_advances(self, tmp_path, monkeypatch):
+        from sqlalchemy import select
+
+        from backend.app.models.settings import Settings
+        from backend.app.services import local_backup as local_backup_module
+
+        engine, session_factory = await self._make_session_factory()
+        try:
+            monkeypatch.setattr(local_backup_module, "async_session", session_factory)
+            monkeypatch.setenv("TZ", "UTC")
+
+            overdue_next_run = datetime.now(timezone.utc) - timedelta(hours=3)
+            async with session_factory() as db:
+                db.add_all(
+                    [
+                        Settings(key="local_backup_enabled", value="true"),
+                        Settings(key="local_backup_schedule", value="weekly"),
+                        Settings(key="local_backup_time", value="03:00"),
+                        Settings(key="local_backup_path", value=str(tmp_path)),
+                        Settings(key=local_backup_module.LOCAL_BACKUP_NEXT_RUN_KEY, value=overdue_next_run.isoformat()),
+                    ]
+                )
+                await db.commit()
+
+            service = LocalBackupService()
+            run_mock = AsyncMock(return_value={"success": True})
+            monkeypatch.setattr(service, "run_backup", run_mock)
+
+            await service._seed_next_run()
+            assert service._next_run == overdue_next_run
+
+            await service._check_scheduled_backup()
+
+            run_mock.assert_awaited_once()
+            assert service._next_run is not None
+            assert service._next_run > datetime.now(timezone.utc)
+
+            async with session_factory() as db:
+                row = (
+                    await db.execute(
+                        select(Settings).where(Settings.key == local_backup_module.LOCAL_BACKUP_NEXT_RUN_KEY)
+                    )
+                ).scalar_one()
+                assert datetime.fromisoformat(row.value) == service._next_run
+        finally:
+            await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_upgrade_without_persisted_next_run_seeds_from_stale_backup_on_disk(self, tmp_path, monkeypatch):
+        from backend.app.models.settings import Settings
+        from backend.app.services import local_backup as local_backup_module
+
+        engine, session_factory = await self._make_session_factory()
+        try:
+            monkeypatch.setattr(local_backup_module, "async_session", session_factory)
+            monkeypatch.setenv("TZ", "UTC")
+
+            stale_zip = tmp_path / "bambuddy-backup-20260401-030000.zip"
+            stale_zip.write_bytes(b"zip")
+            ten_days_ago = (datetime.now(timezone.utc) - timedelta(days=10)).timestamp()
+            os.utime(stale_zip, (ten_days_ago, ten_days_ago))
+
+            async with session_factory() as db:
+                db.add_all(
+                    [
+                        Settings(key="local_backup_enabled", value="true"),
+                        Settings(key="local_backup_schedule", value="weekly"),
+                        Settings(key="local_backup_time", value="03:00"),
+                        Settings(key="local_backup_path", value=str(tmp_path)),
+                    ]
+                )
+                await db.commit()
+
+            service = LocalBackupService()
+            await service._seed_next_run()
+
+            assert service._next_run is not None
+            assert service._next_run <= datetime.now(timezone.utc)
+            assert service._last_backup_at is not None
+        finally:
+            await engine.dispose()
+
+    @pytest.mark.asyncio
+    async def test_refresh_schedule_updates_and_clears_persisted_next_run(self, tmp_path, monkeypatch):
+        from sqlalchemy import select
+
+        from backend.app.models.settings import Settings
+        from backend.app.services import local_backup as local_backup_module
+
+        engine, session_factory = await self._make_session_factory()
+        try:
+            monkeypatch.setattr(local_backup_module, "async_session", session_factory)
+            monkeypatch.setenv("TZ", "UTC")
+
+            async with session_factory() as db:
+                db.add_all(
+                    [
+                        Settings(key="local_backup_enabled", value="true"),
+                        Settings(key="local_backup_schedule", value="daily"),
+                        Settings(key="local_backup_time", value="04:30"),
+                        Settings(key="local_backup_path", value=str(tmp_path)),
+                    ]
+                )
+                await db.commit()
+
+            service = LocalBackupService()
+            await service.refresh_schedule()
+
+            assert service._next_run is not None
+            assert service._next_run.hour == 4
+            assert service._next_run.minute == 30
+
+            async with session_factory() as db:
+                enabled_row = (
+                    await db.execute(select(Settings).where(Settings.key == "local_backup_enabled"))
+                ).scalar_one()
+                enabled_row.value = "false"
+                await db.commit()
+
+            await service.refresh_schedule()
+            assert service._next_run is None
+
+            async with session_factory() as db:
+                persisted = (
+                    await db.execute(
+                        select(Settings).where(Settings.key == local_backup_module.LOCAL_BACKUP_NEXT_RUN_KEY)
+                    )
+                ).scalar_one_or_none()
+                assert persisted is None
+        finally:
+            await engine.dispose()

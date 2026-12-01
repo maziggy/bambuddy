@@ -23,6 +23,8 @@ from backend.app.utils.local_time import local_zone as _local_zone
 
 logger = logging.getLogger(__name__)
 
+LOCAL_BACKUP_NEXT_RUN_KEY = "local_backup_next_run"
+
 SCHEDULE_INTERVALS = {
     "hourly": 3600,
     "daily": 86400,
@@ -75,16 +77,101 @@ class LocalBackupService:
                 await asyncio.sleep(60)
 
     async def _seed_next_run(self):
-        """Load settings and calculate initial next_run."""
+        """Load persisted schedule state or initialize next_run from settings."""
         try:
             settings = await self._load_settings()
-            if settings.get("enabled"):
-                self._next_run = self._calculate_next_run(
-                    settings.get("schedule", "daily"),
-                    settings.get("time", "03:00"),
-                )
+            if not settings.get("enabled"):
+                self._next_run = None
+                return
+            if self._last_backup_at is None:
+                latest_mtime = self._latest_backup_mtime(settings.get("path", ""))
+                if latest_mtime is not None:
+                    self._last_backup_at = latest_mtime.isoformat()
+            self._next_run = await self._resolve_or_compute_next_run(settings)
         except Exception as e:
             logger.debug("Could not seed local backup next_run: %s", e)
+
+    async def refresh_schedule(self):
+        """Recalculate and persist next_run when backup schedule settings change."""
+        settings = await self._load_settings()
+        if not settings.get("enabled"):
+            self._next_run = None
+            await self._save_next_run(None)
+            return
+        self._next_run = self._calculate_next_run(
+            settings.get("schedule", "daily"),
+            settings.get("time", "03:00"),
+        )
+        await self._save_next_run(self._next_run)
+
+    @staticmethod
+    def _parse_next_run(raw: str | None) -> datetime | None:
+        """Parse an ISO-8601 next_run timestamp into a UTC-aware datetime."""
+        if not raw:
+            return None
+        try:
+            parsed = datetime.fromisoformat(raw)
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+
+    async def _save_next_run(self, next_run: datetime | None) -> None:
+        """Persist or clear local_backup_next_run in the settings table."""
+        try:
+            async with async_session() as db:
+                result = await db.execute(select(Settings).where(Settings.key == LOCAL_BACKUP_NEXT_RUN_KEY))
+                existing = result.scalar_one_or_none()
+                if next_run is None:
+                    if existing is None:
+                        return
+                    await db.delete(existing)
+                else:
+                    normalized = (
+                        next_run.replace(tzinfo=timezone.utc)
+                        if next_run.tzinfo is None
+                        else next_run.astimezone(timezone.utc)
+                    ).isoformat()
+                    if existing is not None:
+                        existing.value = normalized
+                    else:
+                        db.add(Settings(key=LOCAL_BACKUP_NEXT_RUN_KEY, value=normalized))
+                await db.commit()
+        except Exception as e:
+            logger.debug("Could not persist local backup next_run: %s", e)
+
+    def _latest_backup_mtime(self, path_setting: str) -> datetime | None:
+        """Return the modification time of the newest backup archive on disk, if any."""
+        backup_dir = self._resolve_backup_dir(path_setting)
+        if not backup_dir.exists():
+            return None
+        latest: float | None = None
+        for entry in backup_dir.glob("bambuddy-backup-*.zip"):
+            try:
+                mtime = entry.stat().st_mtime
+            except OSError:
+                continue
+            if latest is None or mtime > latest:
+                latest = mtime
+        if latest is None:
+            return None
+        return datetime.fromtimestamp(latest, tz=timezone.utc)
+
+    async def _resolve_or_compute_next_run(self, settings: dict) -> datetime:
+        """Return persisted next_run or compute it from backup history / current time."""
+        persisted = settings.get("next_run")
+        if persisted is not None:
+            return persisted
+
+        latest_mtime = self._latest_backup_mtime(settings.get("path", ""))
+        next_run = self._calculate_next_run(
+            settings.get("schedule", "daily"),
+            settings.get("time", "03:00"),
+            from_time=latest_mtime,
+        )
+        await self._save_next_run(next_run)
+        return next_run
 
     async def _load_settings(self) -> dict:
         """Read local backup settings from the DB."""
@@ -95,6 +182,7 @@ class LocalBackupService:
                 "local_backup_time",
                 "local_backup_retention",
                 "local_backup_path",
+                LOCAL_BACKUP_NEXT_RUN_KEY,
             ]
             result = await db.execute(select(Settings).where(Settings.key.in_(keys)))
             rows = {r.key: r.value for r in result.scalars().all()}
@@ -104,28 +192,38 @@ class LocalBackupService:
             "time": rows.get("local_backup_time", "03:00"),
             "retention": int(rows.get("local_backup_retention", "5")),
             "path": rows.get("local_backup_path", ""),
+            "next_run": self._parse_next_run(rows.get(LOCAL_BACKUP_NEXT_RUN_KEY)),
         }
 
     async def _check_scheduled_backup(self):
         """Check if a scheduled backup is due and run it."""
         settings = await self._load_settings()
         if not settings["enabled"]:
-            self._next_run = None
+            if self._next_run is not None or settings.get("next_run") is not None:
+                self._next_run = None
+                await self._save_next_run(None)
             return
 
         now = datetime.now(timezone.utc)
 
-        # If no next_run set, schedule one
+        # If no next_run set, restore persisted value or compute one
         if self._next_run is None:
-            self._next_run = self._calculate_next_run(settings["schedule"], settings["time"])
-            return
+            self._next_run = await self._resolve_or_compute_next_run(settings)
+            if self._next_run > now:
+                return
 
         if self._next_run <= now:
             logger.info("Running scheduled local backup")
             await self.run_backup(settings)
             self._next_run = self._calculate_next_run(settings["schedule"], settings["time"])
+            await self._save_next_run(self._next_run)
 
-    def _calculate_next_run(self, schedule_type: str, time_str: str = "03:00") -> datetime:
+    def _calculate_next_run(
+        self,
+        schedule_type: str,
+        time_str: str = "03:00",
+        from_time: datetime | None = None,
+    ) -> datetime:
         """Calculate the next scheduled run time.
 
         For hourly: next full hour (timezone-agnostic).
@@ -133,7 +231,12 @@ class LocalBackupService:
         in the container's local timezone (TZ env var, UTC fallback). Returns
         a UTC-aware datetime for storage / comparison against ``now``.
         """
-        now_utc = datetime.now(timezone.utc)
+        if from_time is None:
+            now_utc = datetime.now(timezone.utc)
+        elif from_time.tzinfo is None:
+            now_utc = from_time.replace(tzinfo=timezone.utc)
+        else:
+            now_utc = from_time.astimezone(timezone.utc)
 
         if schedule_type == "hourly":
             # Next full hour

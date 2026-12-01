@@ -211,6 +211,7 @@ _BOOL_SETTING_KEYS = frozenset(
         "ha_enabled",
         "per_printer_mapping_expanded",
         "prometheus_enabled",
+        "mcp_enabled",
         "user_notifications_enabled",
         "notification_submitter_email_enabled",
         "queue_drying_enabled",

@@ -2244,7 +2244,14 @@ export interface SliceRequest {
   // One flow per slicer extruder (#3136); omitted, the backend reads it from
   // the printers, and slices for Standard when none says.
   nozzle_volume_type?: ('Standard' | 'High Flow')[];
+  // Dual-nozzle printers (#3814): the side each filament prints from, one per
+  // filament_presets entry: 1 left, 2 right, 0 Bambuddy picks. Omitted, it
+  // picks every one.
+  filament_map?: NozzleSide[];
 }
+
+// A filament_map entry: 1 left nozzle, 2 right nozzle, 0 Bambuddy's pick (#3814).
+export type NozzleSide = 0 | 1 | 2;
 
 // GET /api/v1/slicer/presets — unified listing across cloud / local / standard.
 export type SlicerCloudStatus = 'ok' | 'not_authenticated' | 'expired' | 'unreachable';
@@ -2311,6 +2318,10 @@ export interface LoadedSpoolPrinter {
   // Slice dialog's nozzle flow default (#3136). flow is null when the printer
   // reports a material (X1 / P1) or nothing. Absent from an older backend.
   nozzles?: { extruder_id: number; diameter: string | null; flow: string | null }[];
+  // A nozzle rack's (H2C) nozzles, carriage and dock, all extruder 0: the
+  // carriage prints with whichever a part needs, so its flow is the one they
+  // share at the profile's size. Empty or absent elsewhere.
+  rack?: { extruder_id: number; diameter: string | null; flow: string | null }[];
 }
 export interface LoadedSpoolsResponse {
   printers: LoadedSpoolPrinter[];
@@ -2342,6 +2353,8 @@ export interface SlicerPipeline {
   process_preset: PresetRef;
   filament_presets: PresetRef[];
   bed_type: string | null;
+  // The nozzle side per filament (#3814); null: Bambuddy picks them all.
+  filament_map?: NozzleSide[] | null;
   target_kind: 'specific_printer' | 'printer_class';
   target_printer_id: number | null;
   target_model_class: string | null;
@@ -2357,6 +2370,7 @@ export interface SlicerPipelineCreateRequest {
   process_preset: PresetRef;
   filament_presets: PresetRef[];
   bed_type?: string | null;
+  filament_map?: NozzleSide[] | null;
 }
 export type SlicerPipelineUpdateRequest = Partial<SlicerPipelineCreateRequest> & {
   target_kind?: 'specific_printer' | 'printer_class';
@@ -6204,6 +6218,8 @@ export const api = {
         }>;
       }>;
       is_multi_plate: boolean;
+      // The bed the file was prepared for (#3813); null when it does not say.
+      build_volume?: { x: number; y: number; z: number } | null;
     }>(`/printers/${printerId}/files/plates?path=${encodeURIComponent(path)}`),
   getPrinterFilePlateThumbnail: (printerId: number, plateIndex: number, path: string) =>
     withMediaToken(`${API_BASE}/printers/${printerId}/files/plate-thumbnail/${plateIndex}?path=${encodeURIComponent(path)}`),

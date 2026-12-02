@@ -1,20 +1,22 @@
 """Hidden entries of external folders, decided in the database (#3142).
 
 Rows are inserted directly, not scanned from disk, so names keep their exact
-characters (a filesystem may normalise the Kelvin sign to ``K``).
+characters (a filesystem may normalise the Kelvin sign to ``K``) and Windows
+paths can be tested on any host.
 """
 
 from __future__ import annotations
 
 import json
+from pathlib import PurePosixPath, PureWindowsPath
 
 import pytest
 from sqlalchemy import select
 
 from backend.app.api.routes.settings import set_setting
 from backend.app.models.library import LibraryFile, LibraryFolder
-from backend.app.services.library_hidden import folder_file_activity, load_hidden_entries
-from backend.app.utils.hidden_files import HIDDEN_PATTERNS_KEY
+from backend.app.services.library_hidden import folder_file_activity, hidden_below, load_hidden_entries
+from backend.app.utils.hidden_files import HIDDEN_PATTERNS_KEY, HiddenNames
 
 KELVIN = "\u212a"
 
@@ -33,7 +35,7 @@ async def _folder(db, name: str, path: str, parent: LibraryFolder | None = None)
     return folder
 
 
-async def _files(db, folder: LibraryFolder, paths: list[str], sep: str = "/") -> None:
+async def _files(db, folder: LibraryFolder, paths: list[str], sep: str) -> None:
     for path in paths:
         db.add(
             LibraryFile(
@@ -82,3 +84,51 @@ async def test_name_candidates_match_in_sql(db_session):
     assert counts[root.id][0] == 3
     rows = await entries.hidden_file_rows(db_session, (LibraryFile.filename,))
     assert {row[0] for row in rows} == hidden
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_windows_paths_hide_entries(db_session):
+    """Paths stored by a scan on Windows, read as Windows paths."""
+    await set_setting(db_session, HIDDEN_PATTERNS_KEY, json.dumps(["old_*"]))
+    root = await _folder(db_session, "Toys", r"C:\NAS\toys")
+    ea_dir = await _folder(db_session, "@eaDir", r"C:\NAS\toys\@eaDir", root)
+    await _files(db_session, ea_dir, [r"C:\NAS\toys\@eaDir\thumb.stl"], "\\")
+    await _files(
+        db_session,
+        root,
+        [r"C:\NAS\toys\Thumbs.db", r"C:\NAS\toys\old_part.stl", r"C:\NAS\toys\oldXpart.stl", r"C:\NAS\toys\part.stl"],
+        "\\",
+    )
+    await db_session.commit()
+
+    entries = await load_hidden_entries(db_session, PureWindowsPath)
+    assert entries.hidden_folder_ids == {ea_dir.id}
+    assert await _candidates(db_session, entries) == {"Thumbs.db", "old_part.stl"}
+    counts = await folder_file_activity(db_session, entries)
+    assert counts[root.id][0] == 2
+    files = (await db_session.execute(select(LibraryFile))).scalars().all()
+    assert {f.filename for f in entries.visible_files(files)} == {"oldXpart.stl", "part.stl"}
+    rows = await entries.hidden_file_rows(db_session, (LibraryFile.filename,))
+    assert {row[0] for row in rows} == {"thumb.stl", "Thumbs.db", "old_part.stl"}
+
+    # Read as POSIX paths, as before the fix, nothing below the root is hidden.
+    posix = await load_hidden_entries(db_session, PurePosixPath)
+    assert posix.hidden_folder_ids == frozenset()
+    assert posix.visible_files(files) == list(files)
+
+
+@pytest.mark.parametrize(
+    ("root", "path", "hidden"),
+    [
+        (PureWindowsPath(r"C:\NAS"), r"C:\NAS\@eaDir\x.stl", True),
+        (PureWindowsPath(r"C:\NAS"), r"c:\nas\Banana\Thumbs.db", True),
+        (PureWindowsPath(r"C:\NAS"), r"C:\NAS\Banana\part.stl", False),
+        (PureWindowsPath(r"C:\.hidden\NAS"), r"C:\.hidden\NAS\part.stl", False),
+        (PureWindowsPath(r"C:\NAS"), r"D:\NAS\@eaDir\x.stl", False),
+        (PurePosixPath("/nas"), "/nas/@eaDir/x.stl", True),
+        (PurePosixPath("/nas"), r"C:\NAS\@eaDir\x.stl", False),
+    ],
+)
+def test_hidden_below_parses_paths_in_the_flavour_of_the_root(root, path, hidden):
+    assert hidden_below(HiddenNames(presets=["synology", "windows"]), root, path) is hidden

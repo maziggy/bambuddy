@@ -14,11 +14,12 @@ files.
 
 from __future__ import annotations
 
-import os
+import ntpath
+import posixpath
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import PurePosixPath
+from pathlib import PurePath, PureWindowsPath
 from typing import Any
 
 from sqlalchemy import ColumnElement, false, func, or_, select
@@ -30,19 +31,28 @@ from backend.app.utils.hidden_files import HIDDEN_PATTERNS_KEY, HIDDEN_PRESETS_K
 # Folder ids per statement; SQLite binds at most 32766 values in one.
 _ID_BATCH = 10_000
 
+# The flavour of the stored paths: the scan stores ``str(Path)`` of the host,
+# so ``C:\NAS\@eaDir\x.stl`` on Windows.
+NATIVE_PATH: type[PurePath] = type(PurePath())
 
-def is_mount_subfolder(external_path: str, parent: LibraryFolder | None) -> bool:
+
+def is_mount_subfolder(
+    external_path: str, parent: LibraryFolder | None, path_type: type[PurePath] = NATIVE_PATH
+) -> bool:
     """Whether ``parent`` is an external folder and ``external_path`` a directory
     directly in it, as for every subfolder a scan creates."""
+    dirname = ntpath.dirname if issubclass(path_type, PureWindowsPath) else posixpath.dirname
     return (
         parent is not None
         and parent.is_external
         and bool(parent.external_path)
-        and os.path.dirname(external_path) == parent.external_path
+        and dirname(external_path) == parent.external_path
     )
 
 
-def is_external_root(folder: LibraryFolder, parent: LibraryFolder | None) -> bool:
+def is_external_root(
+    folder: LibraryFolder, parent: LibraryFolder | None, path_type: type[PurePath] = NATIVE_PATH
+) -> bool:
     """Whether ``folder`` is the root of its external tree.
 
     True for a linked folder, also one linked inside another mount: linking
@@ -52,14 +62,16 @@ def is_external_root(folder: LibraryFolder, parent: LibraryFolder | None) -> boo
     """
     if not folder.is_external or not folder.external_path:
         return False
-    return not is_mount_subfolder(folder.external_path, parent)
+    return not is_mount_subfolder(folder.external_path, parent, path_type)
 
 
-def _hidden_below(names: HiddenNames, root: PurePosixPath, path: str | None) -> bool:
+def hidden_below(names: HiddenNames, root: PurePath, path: str | PurePath | None) -> bool:
+    """Whether ``path`` has a hidden part below ``root``, parsed in the flavour
+    of ``root``. False for a path outside it."""
     if not path:
         return False
     try:
-        return names.matches_any(PurePosixPath(path).relative_to(root).parts)
+        return names.matches_any(type(root)(path).relative_to(root).parts)
     except ValueError:
         return False
 
@@ -74,8 +86,9 @@ class HiddenEntries:
 
     names: HiddenNames | None = None
     # External folder id -> its root's path, for folders whose root hides.
-    _root_paths: dict[int, PurePosixPath] = field(default_factory=dict)
+    _root_paths: dict[int, PurePath] = field(default_factory=dict)
     hidden_folder_ids: frozenset[int] = frozenset()
+    path_type: type[PurePath] = NATIVE_PATH
 
     @property
     def active(self) -> bool:
@@ -90,7 +103,7 @@ class HiddenEntries:
         root = self._root_paths.get(folder_id)
         if root is None:
             return False
-        return folder_id in self.hidden_folder_ids or _hidden_below(self.names, root, file_path)
+        return folder_id in self.hidden_folder_ids or hidden_below(self.names, root, file_path)
 
     def visible_files(self, files: Sequence[LibraryFile]) -> list[LibraryFile]:
         if self.names is None:
@@ -104,8 +117,14 @@ class HiddenEntries:
         if self.names is None:
             return false()
         lowered = func.lower(func.coalesce(LibraryFile.file_path, ""))
+        # A name follows a separator; Windows paths may hold either.
+        separators = ["/", "\\\\"] if issubclass(self.path_type, PureWindowsPath) else ["/"]
         return LibraryFile.is_external.is_(True) & or_(
-            *(lowered.like("%/" + pattern, escape="\\") for pattern in self.names.name_like_patterns())
+            *(
+                lowered.like("%" + separator + pattern, escape="\\")
+                for pattern in self.names.name_like_patterns()
+                for separator in separators
+            )
         )
 
     async def hidden_file_rows(
@@ -137,9 +156,13 @@ class HiddenEntries:
         return rows
 
 
-async def load_hidden_entries(db: AsyncSession) -> HiddenEntries:
+async def load_hidden_entries(db: AsyncSession, path_type: type[PurePath] = NATIVE_PATH) -> HiddenEntries:
     """What the listings leave out now: one query for the external folders,
-    and the settings only when a linked folder hides hidden files."""
+    and the settings only when a linked folder hides hidden files.
+
+    Stored paths are read as ``path_type``, the host's flavour, as the scan
+    wrote them.
+    """
     folders = (await db.execute(select(LibraryFolder).where(LibraryFolder.is_external.is_(True)))).scalars().all()
     by_id = {folder.id: folder for folder in folders}
 
@@ -151,7 +174,7 @@ async def load_hidden_entries(db: AsyncSession) -> HiddenEntries:
         while current.id not in roots:
             chain.append(current)
             parent = by_id.get(current.parent_id) if current.parent_id is not None else None
-            if parent is None or parent in chain or is_external_root(current, parent):
+            if parent is None or parent in chain or is_external_root(current, parent, path_type):
                 roots[current.id] = current
                 break
             current = parent
@@ -162,23 +185,23 @@ async def load_hidden_entries(db: AsyncSession) -> HiddenEntries:
 
     hiding = {folder.id: root for folder in folders if not (root := root_of(folder)).external_show_hidden}
     if not hiding:
-        return HiddenEntries()
+        return HiddenEntries(path_type=path_type)
 
     from backend.app.api.routes.settings import get_setting
 
     names = HiddenNames.from_settings(
         await get_setting(db, HIDDEN_PRESETS_KEY), await get_setting(db, HIDDEN_PATTERNS_KEY)
     )
-    root_paths: dict[int, PurePosixPath] = {}
+    root_paths: dict[int, PurePath] = {}
     hidden: set[int] = set()
     for folder_id, root in hiding.items():
         if not root.external_path:
             continue
-        root_path = PurePosixPath(root.external_path)
+        root_path = path_type(root.external_path)
         root_paths[folder_id] = root_path
-        if _hidden_below(names, root_path, by_id[folder_id].external_path):
+        if hidden_below(names, root_path, by_id[folder_id].external_path):
             hidden.add(folder_id)
-    return HiddenEntries(names=names, _root_paths=root_paths, hidden_folder_ids=frozenset(hidden))
+    return HiddenEntries(names=names, _root_paths=root_paths, hidden_folder_ids=frozenset(hidden), path_type=path_type)
 
 
 async def folder_file_activity(

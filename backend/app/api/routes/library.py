@@ -113,6 +113,7 @@ from backend.app.services.library_folder_access import (
 )
 from backend.app.services.library_hidden import (
     folder_file_activity,
+    hidden_below,
     is_external_root,
     is_mount_subfolder,
     load_hidden_entries,
@@ -2135,12 +2136,8 @@ async def scan_external_folder(
         )
 
     def _is_hidden_path(path: Path) -> bool:
-        if hidden is None:
-            return False
-        try:
-            return hidden.matches_any(path.relative_to(root_path).parts)
-        except ValueError:
-            return False
+        # The same check as the listings (library_hidden), on native paths.
+        return hidden is not None and hidden_below(hidden, root_path, path)
 
     # Collect all existing child external subfolder IDs (single query)
     all_folder_ids = [folder_id]

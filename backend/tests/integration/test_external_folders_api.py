@@ -1291,7 +1291,7 @@ class TestHiddenSystemFiles:
         response = await async_client.get("/api/v1/library/hidden-file-presets")
         assert response.status_code == 200
         presets = {p["id"]: p for p in response.json()}
-        assert set(presets) == {"synology", "qnap", "truenas", "unraid", "windows", "macos"}
+        assert set(presets) == {"synology", "qnap", "windows", "macos"}
         assert "@eaDir" in presets["synology"]["patterns"]
         assert presets["synology"]["label"] == "Synology DSM"
 

@@ -27,7 +27,7 @@ const settings: Record<string, unknown> = {
 const presets = [
   { id: 'synology', label: 'Synology DSM', patterns: ['@eaDir', '#recycle'] },
   { id: 'windows', label: 'Windows', patterns: ['Thumbs.db'] },
-  { id: 'macos', label: 'macOS', patterns: ['.DS_Store', '._*'] },
+  { id: 'macos', label: 'macOS', patterns: ['__MACOSX'] },
 ];
 
 let saved: Array<Record<string, unknown>>;

@@ -64,6 +64,12 @@ class TestHiddenNames:
         for name in ("models", "Recycle", "tmp", "snapshot", "thumbs", "benchy.3mf", "desktop"):
             assert not hidden.matches(name), name
 
+    def test_no_preset_lists_a_dotfile(self):
+        # Dotfiles are hidden whatever the presets say.
+        for preset in HIDDEN_PRESETS.values():
+            for pattern in preset.patterns:
+                assert not pattern.startswith("."), (preset.id, pattern)
+
     def test_unset_settings_enable_every_preset(self):
         hidden = HiddenNames.from_settings(None, None)
         for preset in HIDDEN_PRESETS.values():
@@ -73,6 +79,7 @@ class TestHiddenNames:
     def test_empty_array_disables_every_preset(self):
         hidden = HiddenNames.from_settings("[]", None)
         assert not hidden.matches("@eaDir")
+        assert not hidden.matches("__MACOSX")
         assert hidden.matches(".zfs")  # still a dotfile
 
 
@@ -123,6 +130,9 @@ class TestStoredValues:
 
     def test_stored_values_a_save_would_refuse_are_dropped_on_read(self):
         assert read_hidden_presets('["gone", "macos"]') == ["macos"]
+        # Retired presets (#3142 review): TrueNAS and Unraid listed dotfiles only.
+        assert read_hidden_presets('["truenas", "unraid"]') == []
+        assert read_hidden_presets('["truenas", "synology"]') == ["synology"]
         assert read_hidden_patterns('["a/b", "*.bak", " ", "*"]') == ["*.bak"]
 
     @pytest.mark.parametrize("presets", ["", "None", "broken", '["gone", "macos"]'])

@@ -15,7 +15,7 @@ import {
 registerSettingsSearch({
   labelKey: 'settings.hiddenFiles.title',
   tab: 'general',
-  keywords: 'hidden system files external folder nas eadir recycle ds_store thumbs dotfiles exclude ignore pattern glob synology qnap truenas unraid windows macos',
+  keywords: 'hidden system files external folder nas eadir recycle ds_store thumbs dotfiles exclude ignore pattern glob synology qnap windows macos macosx',
   anchor: 'hidden-system-files',
 });
 

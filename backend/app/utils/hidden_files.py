@@ -44,7 +44,8 @@ class HiddenPreset:
 
 # Names each platform creates on its own inside a share. Only names that are
 # unambiguously system-owned: the presets are on by default and must not hide a
-# user's own folder.
+# user's own folder. Dotfiles are hidden anyway, so no preset lists one: TrueNAS
+# (.zfs, .recycle), Unraid (.Recycle.Bin) and most of macOS need none.
 HIDDEN_PRESETS: dict[str, HiddenPreset] = {
     preset.id: preset
     for preset in (
@@ -60,21 +61,8 @@ HIDDEN_PRESETS: dict[str, HiddenPreset] = {
             id="qnap",
             label="QNAP QTS",
             # @Recycle / @Recently-Snapshot: network recycle bin and snapshot
-            # folder; .@__thumb / @__thumb: thumbnail caches.
-            patterns=("@Recycle", "@Recently-Snapshot", ".@__thumb", "@__thumb"),
-        ),
-        HiddenPreset(
-            id="truenas",
-            label="TrueNAS",
-            # .zfs: ZFS snapshot directory (when made visible); .recycle:
-            # Samba vfs_recycle bin.
-            patterns=(".zfs", ".recycle"),
-        ),
-        HiddenPreset(
-            id="unraid",
-            label="Unraid",
-            # Recycle Bin plugin folder.
-            patterns=(".Recycle.Bin",),
+            # folder; @__thumb: thumbnail cache.
+            patterns=("@Recycle", "@Recently-Snapshot", "@__thumb"),
         ),
         HiddenPreset(
             id="windows",
@@ -84,17 +72,8 @@ HIDDEN_PRESETS: dict[str, HiddenPreset] = {
         HiddenPreset(
             id="macos",
             label="macOS",
-            # ._*: AppleDouble resource forks written to non-HFS volumes;
-            # __MACOSX: the same, left behind by extracted Finder zips.
-            patterns=(
-                ".DS_Store",
-                "._*",
-                ".Spotlight-V100",
-                ".Trashes",
-                ".fseventsd",
-                ".TemporaryItems",
-                "__MACOSX",
-            ),
+            # AppleDouble resource forks left behind by extracted Finder zips.
+            patterns=("__MACOSX",),
         ),
     )
 }

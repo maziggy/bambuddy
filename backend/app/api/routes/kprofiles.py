@@ -21,7 +21,7 @@ from backend.app.schemas.kprofile import (
     KProfileNoteResponse,
     KProfilesResponse,
 )
-from backend.app.services.bambu_mqtt import CALI_ACK_UNCONFIRMED, KProfileReadError
+from backend.app.services.bambu_mqtt import CALI_ACK_UNCONFIRMED, KProfileReadError, kprofile_nozzle_pos
 from backend.app.services.printer_manager import printer_manager
 
 logger = logging.getLogger(__name__)
@@ -241,13 +241,15 @@ def _is_saved_profile(stored, profile: KProfileCreate) -> bool:
         same_k = abs(float(stored.k_value) - float(profile.k_value)) < 1e-6
     except (TypeError, ValueError):
         return False
+    # -1 is "no nozzle" too, and was sent as none.
+    wanted_pos = kprofile_nozzle_pos(profile.nozzle_pos)
     return (
         same_k
         and stored.name == profile.name
         and stored.filament_id == profile.filament_id
         and stored.extruder_id == profile.extruder_id
         # Two rack nozzles can hold the same name and K; unset on other printers.
-        and (profile.nozzle_pos is None or stored.nozzle_pos == profile.nozzle_pos)
+        and (wanted_pos is None or stored.nozzle_pos == wanted_pos)
     )
 
 

@@ -941,7 +941,9 @@ export function ConfigureAmsSlotModal({
     [printerStatus, slotInfo.amsId, slotInfo.trayId],
   );
   const fittedFlow = useMemo(() => {
-    if (slotHotend?.nozzle) return normaliseFlow(slotHotend.nozzle.nozzle_type);
+    // A rack slot's hotend that the printer has not listed has an unknown
+    // flow (which matches any profile), not the toolhead nozzle's.
+    if (slotHotend) return normaliseFlow(slotHotend.nozzle?.nozzle_type);
     const nozzles = printerStatus?.nozzles ?? [];
     const extruder = slotInfo.extruderId ?? 0;
     return normaliseFlow(nozzles[extruder]?.nozzle_type) ?? normaliseFlow(nozzles[0]?.nozzle_type);

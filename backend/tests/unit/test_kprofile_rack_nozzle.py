@@ -219,7 +219,11 @@ class TestARackSlotsOwnHotend:
         state = _h3c(H3C_RACK)
 
         assert rack_hotend_for_slot(state, 32, 5) is None
-        assert resolve_slot_nozzle(state, 32, 5, "H3C").diameter == "0.4"
+        resolved = resolve_slot_nozzle(state, 32, 5, "H3C")
+        assert resolved.diameter == "0.4"
+        # The mounted nozzle's flow is not this hotend's: unknown, which matches any.
+        assert resolved.flow is None
+        assert resolved.flow_matches("HH00-0.4")
 
     def test_a_listed_hotend_without_a_diameter_falls_back(self):
         state = _h3c([_hotend(0, "0.4", "HS01", addr_id=0), _hotend(19, "", "")])

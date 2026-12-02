@@ -206,20 +206,28 @@ def nozzle_diameter_for_extruder(state, extruder: int | None, model: str | None 
     return DEFAULT_NOZZLE_DIAMETER
 
 
-def rack_hotend_for_slot(state, ams_id: int, tray_id: int) -> dict | None:
-    """The hotend a slot feeds on a printer with a hotend rack, as its ``nozzle_rack`` entry.
+def rack_position_for_slot(state, ams_id: int, tray_id: int) -> int | None:
+    """The rack position (0-based) of the hotend a slot feeds on a printer with a hotend rack.
 
-    None on every other printer, for a slot that is not a rack AMS's or an
-    external input, and while the printer has not listed that hotend.
+    None on every other printer and for a slot that is neither a rack AMS's
+    nor an external input.
     """
     layout = TrayLayout.from_state(state)
     if ams_id == EXTERNAL_AMS_ID:
-        if not layout.rack:
-            return None
-        position = external_hotend(external_tray_id(tray_id))
-    elif is_rack_ams(layout.ams_type(ams_id)):
-        position = tray_id
-    else:
+        return external_hotend(external_tray_id(tray_id)) if layout.rack else None
+    if is_rack_ams(layout.ams_type(ams_id)):
+        return tray_id
+    return None
+
+
+def rack_hotend_for_slot(state, ams_id: int, tray_id: int) -> dict | None:
+    """The hotend a slot feeds on a printer with a hotend rack, as its ``nozzle_rack`` entry.
+
+    None where ``rack_position_for_slot`` is, and while the printer has not
+    listed that hotend.
+    """
+    position = rack_position_for_slot(state, ams_id, tray_id)
+    if position is None:
         return None
 
     for entry in getattr(state, "nozzle_rack", None) or []:
@@ -248,10 +256,15 @@ def resolve_slot_nozzle(state, ams_id: int, tray_id: int, model: str | None = No
         getattr(state, "ams_extruder_map", None),
         getattr(state, "ams_switch_inlet", None),
     )
-    hotend = rack_hotend_for_slot(state, ams_id, tray_id)
-    hotend_diameter = str(hotend.get("diameter") or "").strip() if hotend else ""
-    if hotend is not None and hotend_diameter:
-        return SlotNozzle(extruder=extruder, diameter=hotend_diameter, flow=normalise_flow(hotend.get("type")))
+    if rack_position_for_slot(state, ams_id, tray_id) is not None:
+        hotend = rack_hotend_for_slot(state, ams_id, tray_id)
+        hotend_diameter = str(hotend.get("diameter") or "").strip() if hotend else ""
+        if hotend is not None and hotend_diameter:
+            return SlotNozzle(extruder=extruder, diameter=hotend_diameter, flow=normalise_flow(hotend.get("type")))
+        # The slot's hotend is not listed (yet). The toolhead nozzle's size is
+        # the best guess left; its flow says nothing about another hotend, so
+        # it is left unknown, which matches any profile.
+        return SlotNozzle(extruder=extruder, diameter=nozzle_diameter_for_extruder(state, extruder, model))
     return SlotNozzle(
         extruder=extruder,
         diameter=nozzle_diameter_for_extruder(state, extruder, model),

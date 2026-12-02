@@ -511,4 +511,38 @@ describe('KProfilesView on a hotend rack printer', () => {
       slot_id: 0,
     });
   });
+
+  it('an import keeps a rack nozzle only when its serial is one of this printer\'s hotends', async () => {
+    let fileInput: HTMLInputElement | null = null;
+    const realCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string, options?: ElementCreationOptions) => {
+      const el = realCreate(tag, options);
+      if (tag === 'input') {
+        fileInput = el as HTMLInputElement;
+        vi.spyOn(el, 'click').mockImplementation(() => undefined);
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    const user = await renderRack();
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    const base = { k_value: '0.02', filament_id: 'GFG99', nozzle_id: 'HS00-0.4', nozzle_diameter: '0.4', extruder_id: 0 };
+    const data = {
+      version: 1,
+      profiles: [
+        // This printer's hotend 3, exported while it sat in holder 2.
+        { ...base, name: 'Own hotend', nozzle_pos: 17, nozzle_sn: 'SN-HOTEND-3' },
+        { ...base, name: 'Other printer', nozzle_pos: 18, nozzle_sn: 'SN-ELSEWHERE' },
+      ],
+    };
+    const file = { name: 'kprofiles.json', text: async () => JSON.stringify(data) };
+    const input = fileInput as unknown as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [file] });
+    await (input.onchange as unknown as (e: { target: HTMLInputElement }) => Promise<void>)({ target: input });
+
+    await waitFor(() => expect(writes()).toHaveLength(2), { timeout: 3000 });
+    expect(writes()[0].body).toMatchObject({ name: 'Own hotend', nozzle_pos: 18, nozzle_sn: 'SN-HOTEND-3' });
+    expect(writes()[1].body).not.toHaveProperty('nozzle_pos');
+    expect(writes()[1].body).not.toHaveProperty('nozzle_sn');
+  });
 });

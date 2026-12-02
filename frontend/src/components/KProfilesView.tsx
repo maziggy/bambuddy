@@ -1129,6 +1129,16 @@ export function KProfilesView() {
   });
   const printerRackHotends = React.useMemo(() => rackHotends(selectedPrinterStatus), [selectedPrinterStatus]);
 
+  // An imported profile's rack nozzle: kept only when the file's serial is one
+  // of this printer's hotends, at the position that hotend is in now. A file
+  // from another printer names serials this one does not have.
+  const importedNozzle = useCallback((serial: unknown) => {
+    const own = typeof serial === 'string' && serial
+      ? printerRackHotends.find(h => h.nozzle.serial_number === serial)
+      : undefined;
+    return own ? { nozzle_pos: RACK_NOZZLE_ID_BASE + own.position, nozzle_sn: own.nozzle.serial_number } : {};
+  }, [printerRackHotends]);
+
   // Whether this printer model is sold with both Standard and High Flow
   // nozzles. Comes from the model, not from whether the payload happened to
   // carry a nozzle_id — most printers omit that field entirely (#1748) while
@@ -1241,8 +1251,7 @@ export function KProfilesView() {
               nozzle_id: p.nozzle_id || `${STANDARD_FLOW}-${nozzleDiameter}`,
               nozzle_diameter: p.nozzle_diameter || nozzleDiameter,
               extruder_id: p.extruder_id ?? 0,
-              nozzle_pos: typeof p.nozzle_pos === 'number' ? p.nozzle_pos : undefined,
-              nozzle_sn: typeof p.nozzle_sn === 'string' ? p.nozzle_sn : undefined,
+              ...importedNozzle(p.nozzle_sn),
               slot_id: 0, // Always create new
             });
             imported++;
@@ -1263,7 +1272,7 @@ export function KProfilesView() {
       }
     };
     input.click();
-  }, [selectedPrinter, nozzleDiameter, showToast, refetchProfiles, t]);
+  }, [selectedPrinter, nozzleDiameter, showToast, refetchProfiles, t, importedNozzle]);
 
   // Toggle profile selection using composite key
   const toggleProfileSelection = useCallback((profileKey: string) => {

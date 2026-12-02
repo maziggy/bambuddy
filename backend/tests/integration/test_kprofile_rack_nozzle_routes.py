@@ -126,6 +126,16 @@ async def test_an_edit_that_landed_on_another_nozzle_is_not_confirmed(async_clie
     assert response.status_code == 502
 
 
+async def test_an_edit_sent_with_minus_one_is_read_back_as_no_nozzle(async_client, printer_factory):
+    """-1 is Studio's "no nozzle"; the profile comes back with none."""
+    edit = {**N3, "slot_id": 1, "k_value": "0.017000", "nozzle_pos": -1, "nozzle_sn": ""}
+    client = _client(table=[_stored(slot_id=2, k_value="0.017000", nozzle_pos=None, nozzle_sn=None)])
+
+    response = await _call(async_client, printer_factory, client, body=edit)
+
+    assert response.status_code == 200
+
+
 async def test_a_delete_names_the_nozzle(async_client, printer_factory):
     client = _client()
     body = {**{key: N3[key] for key in ("extruder_id", "nozzle_id", "nozzle_diameter", "filament_id")}, "slot_id": 1}

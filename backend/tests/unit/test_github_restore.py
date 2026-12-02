@@ -2236,6 +2236,32 @@ class TestRestoreKprofiles:
         assert (profiles[0]["nozzle_pos"], profiles[0]["nozzle_sn"]) == (20, "SN3")
 
     @pytest.mark.asyncio
+    async def test_each_hotends_entry_goes_to_that_hotends_profile(self, db_session, printer_factory):
+        """One preset calibrated on two hotends: same filament, extruder and
+        setting_id. Matched without the nozzle, hotend 1's K went to hotend 3."""
+        await printer_factory(serial_number="00M09A123456789")
+        payload = self._payload()
+        entries = payload["kprofiles/00M09A123456789/0.4.json"]["profiles"]
+        entries[0].update(k_value="0.016000", nozzle_pos=16, nozzle_sn="SN1")
+        entries.append({**entries[0], "k_value": "0.015000", "nozzle_pos": 18, "nozzle_sn": "SN3"})
+        hotend3, hotend1 = self._live(slot_id=7), self._live(slot_id=9)
+        hotend3.nozzle_pos, hotend3.nozzle_sn = 18, "SN3"
+        # Hotend 1 now sits in holder 2: its serial still finds it.
+        hotend1.nozzle_pos, hotend1.nozzle_sn = 17, "SN1"
+        client = self._client(live=[hotend3, hotend1])
+        tally = _CategoryTally()
+
+        with patch("backend.app.services.github_restore.printer_manager") as manager:
+            manager.get_client = MagicMock(return_value=client)
+            await _service()._restore_kprofiles(db_session, payload, tally)
+
+        profiles, _ = client.set_kprofiles_batch.call_args.args
+        assert [(p["k_value"], p["cali_idx"], p["nozzle_pos"]) for p in profiles] == [
+            ("0.016000", 9, 17),
+            ("0.015000", 7, 18),
+        ]
+
+    @pytest.mark.asyncio
     async def test_a_backup_without_a_rack_nozzle_sends_none(self, db_session, printer_factory):
         await printer_factory(serial_number="00M09A123456789")
         client = self._client(live=[self._live(slot_id=4606)])

@@ -171,6 +171,19 @@ describe('ConfigureAmsSlotModal on a hotend rack printer', () => {
     expect(matches()).toEqual(['[S] Polymaker PETG unfiled (K=0.020)']);
   });
 
+  it("does not judge a slot by the toolhead nozzle's flow when its own hotend is not listed", async () => {
+    // Slot 6's hotend is missing from the list; a standard nozzle is mounted.
+    (api.getKProfiles as ReturnType<typeof vi.fn>).mockResolvedValue({
+      profiles: [{ ...petg('Polymaker PETG HF N6', 4, '0.012', 21), nozzle_id: 'HH00-0.4' }],
+    });
+    render(<ConfigureAmsSlotModal {...props} slotInfo={slot(5)} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('option', { name: /Polymaker PETG HF N6/ })).toBeInTheDocument();
+    });
+    expect(matches()).toEqual(['[HF] Polymaker PETG HF N6 (K=0.012) \u00b7 Nozzle 6']);
+  });
+
   it('shows no hotend on a printer without a rack', async () => {
     (api.getPrinterStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
       nozzles: [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }],

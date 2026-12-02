@@ -3323,6 +3323,7 @@ export default {
       customPatterns: '自訂模式（{{number}}）',
       patternsLabel: '自訂模式',
       patternsHelp: '每行一個模式，例如 *.bak。比對任意深度的檔案名稱和資料夾名稱，不區分大小寫。',
+      patternHasControlCharacter: '{{pattern}} 包含控制字元，例如定位字元。請移除它。',
       patternHasSlash: '模式比對的是名稱而不是路徑。請移除 {{pattern}} 中的 /。',
       patternMatchesAll: '{{pattern}} 會隱藏 model.3mf 這類一般檔案。請加入名稱的一部分，例如 *.bak。',
       patternTooLong: '模式最多 {{max}} 個字元：{{pattern}}',

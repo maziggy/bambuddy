@@ -3381,6 +3381,7 @@ export default {
       customPatterns: 'Egna mönster ({{number}})',
       patternsLabel: 'Egna mönster',
       patternsHelp: 'Ett mönster per rad, till exempel *.bak. Det matchar fil- och mappnamn på alla nivåer, oavsett stora eller små bokstäver.',
+      patternHasControlCharacter: '{{pattern}} innehåller ett styrtecken, till exempel en tabb. Ta bort det.',
       patternHasSlash: 'Ett mönster matchar ett namn, inte en sökväg. Ta bort / från {{pattern}}.',
       patternMatchesAll: '{{pattern}} skulle dölja vanliga filer som model.3mf. Lägg till en del av ett namn, till exempel *.bak.',
       patternTooLong: 'Ett mönster får ha högst {{max}} tecken: {{pattern}}',

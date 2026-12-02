@@ -3346,6 +3346,7 @@ export default {
       customPatterns: "Власні шаблони ({{number}})",
       patternsLabel: "Власні шаблони",
       patternsHelp: "Один шаблон на рядок, наприклад *.bak. Він порівнюється з іменами файлів і папок на будь-якій глибині без урахування регістру.",
+      patternHasControlCharacter: 'У {{pattern}} є керівний символ, наприклад табуляція. Приберіть його.',
       patternHasSlash: "Шаблон порівнюється з іменем, а не зі шляхом. Приберіть / із {{pattern}}.",
       patternMatchesAll: "{{pattern}} приховає звичайні файли, такі як model.3mf. Додайте частину імені, наприклад *.bak.",
       patternTooLong: "Довжина шаблону — не більше {{max}} символів: {{pattern}}",

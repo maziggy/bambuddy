@@ -3190,6 +3190,7 @@ export default {
       customPatterns: '사용자 지정 패턴 ({{number}})',
       patternsLabel: '사용자 지정 패턴',
       patternsHelp: '한 줄에 패턴 하나(예: *.bak). 모든 깊이의 파일 및 폴더 이름과 일치하며 대소문자를 구분하지 않습니다.',
+      patternHasControlCharacter: '{{pattern}}에 탭 같은 제어 문자가 있습니다. 제거하세요.',
       patternHasSlash: '패턴은 경로가 아니라 이름과 일치합니다. {{pattern}}에서 /를 제거하세요.',
       patternMatchesAll: '{{pattern}}은(는) model.3mf 같은 일반 파일도 숨깁니다. *.bak처럼 이름의 일부를 추가하세요.',
       patternTooLong: '패턴은 최대 {{max}}자까지 가능합니다: {{pattern}}',

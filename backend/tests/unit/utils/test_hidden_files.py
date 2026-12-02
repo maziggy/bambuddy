@@ -210,6 +210,10 @@ class TestStoredValues:
         [
             (["archive/old"], "cannot contain"),
             (["/drafts"], "cannot contain"),
+            (["old\x00.stl"], "control characters"),
+            (["old\t.stl"], "control characters"),
+            (["old\x1f.stl"], "control characters"),
+            (["old\x7f.stl"], "control characters"),
             (["*"], "ordinary files"),
             (["x" * (MAX_HIDDEN_PATTERN_LENGTH + 1)], "longer than"),
             ([f"p{i}" for i in range(MAX_HIDDEN_PATTERNS + 1)], "At most"),
@@ -273,6 +277,7 @@ class TestStoredValues:
         assert read_hidden_presets('["truenas", "unraid"]') == []
         assert read_hidden_presets('["truenas", "synology"]') == ["synology"]
         assert read_hidden_patterns('["a/b", "*.bak", " ", "*"]') == ["*.bak"]
+        assert read_hidden_patterns('["old\\u0000.stl", "a\\tb", "*.bak"]') == ["*.bak"]
         # Saved before the sample-name rule: no longer read.
         assert read_hidden_patterns('["*.*", "[!.]*", "F*"]') == ["F*"]
 

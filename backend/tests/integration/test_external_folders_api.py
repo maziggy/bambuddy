@@ -1670,6 +1670,8 @@ class TestHiddenSystemFiles:
             {"library_hidden_presets": "synology"},
             {"library_hidden_patterns": '["archive/old"]'},
             {"library_hidden_patterns": '["' + "x" * 256 + '"]'},
+            {"library_hidden_patterns": '["old\\u0000.stl"]'},
+            {"library_hidden_patterns": '["old\\t.stl"]'},
         ],
     )
     async def test_bad_settings_are_refused(self, async_client: AsyncClient, db_session, values):

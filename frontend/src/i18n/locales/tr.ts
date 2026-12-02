@@ -3332,6 +3332,7 @@ export default {
       customPatterns: 'Özel kalıplar ({{number}})',
       patternsLabel: 'Özel kalıplar',
       patternsHelp: 'Her satıra bir kalıp, örneğin *.bak. Her derinlikteki dosya ve klasör adlarıyla, büyük/küçük harf ayrımı olmadan eşleşir.',
+      patternHasControlCharacter: '{{pattern}} bir denetim karakteri içeriyor, örneğin sekme. Kaldırın.',
       patternHasSlash: 'Kalıp bir yolla değil, bir adla eşleşir. {{pattern}} içindeki / karakterini kaldırın.',
       patternMatchesAll: '{{pattern}}, model.3mf gibi sıradan dosyaları da gizler. Adın bir kısmını ekleyin, örneğin *.bak.',
       patternTooLong: 'Bir kalıp en fazla {{max}} karakter olabilir: {{pattern}}',

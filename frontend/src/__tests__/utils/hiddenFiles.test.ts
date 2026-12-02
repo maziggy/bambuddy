@@ -57,4 +57,13 @@ describe('hidden file patterns (#3142)', () => {
       expect(result).toEqual({ value: JSON.stringify([pattern]) });
     }
   });
+
+  it.each(['old\u0000.stl', 'old\t.stl', 'a\u001fb', 'old\u007f.stl'])(
+    'refuses a pattern with a control character: %j',
+    (pattern) => {
+      expect(serializeHiddenPatterns(pattern)).toEqual({
+        error: { key: 'patternHasControlCharacter', pattern, max: 255 },
+      });
+    },
+  );
 });

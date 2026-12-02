@@ -3351,6 +3351,7 @@ export default {
       customPatterns: 'Własne wzorce ({{number}})',
       patternsLabel: 'Własne wzorce',
       patternsHelp: 'Jeden wzorzec na wiersz, np. *.bak. Pasuje do nazw plików i folderów na dowolnej głębokości, bez względu na wielkość liter.',
+      patternHasControlCharacter: '{{pattern}} zawiera znak sterujący, na przykład tabulator. Usuń go.',
       patternHasSlash: 'Wzorzec pasuje do nazwy, a nie do ścieżki. Usuń / z {{pattern}}.',
       patternMatchesAll: '{{pattern}} ukryłby zwykłe pliki, takie jak model.3mf. Dodaj część nazwy, np. *.bak.',
       patternTooLong: 'Wzorzec może mieć najwyżej {{max}} znaków: {{pattern}}',

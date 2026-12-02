@@ -3278,6 +3278,7 @@ export default {
       customPatterns: 'Pattern personalizzati ({{number}})',
       patternsLabel: 'Pattern personalizzati',
       patternsHelp: 'Un pattern per riga, ad esempio *.bak. Corrisponde ai nomi di file e cartelle a qualsiasi profondità, in maiuscolo o minuscolo.',
+      patternHasControlCharacter: '{{pattern}} contiene un carattere di controllo, ad esempio una tabulazione. Rimuovilo.',
       patternHasSlash: 'Un pattern corrisponde a un nome, non a un percorso. Rimuovi la / da {{pattern}}.',
       patternMatchesAll: '{{pattern}} nasconderebbe file normali come model.3mf. Aggiungi parte di un nome, ad esempio *.bak.',
       patternTooLong: 'Un pattern può avere al massimo {{max}} caratteri: {{pattern}}',

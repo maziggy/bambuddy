@@ -3349,6 +3349,7 @@ export default {
       customPatterns: 'Eigen patronen ({{number}})',
       patternsLabel: 'Eigen patronen',
       patternsHelp: 'Eén patroon per regel, zoals *.bak. Het komt overeen met bestands- en mapnamen op elke diepte, in hoofdletters of kleine letters.',
+      patternHasControlCharacter: '{{pattern}} bevat een stuurteken, zoals een tab. Verwijder het.',
       patternHasSlash: 'Een patroon komt overeen met een naam, niet met een pad. Verwijder de / uit {{pattern}}.',
       patternMatchesAll: '{{pattern}} zou gewone bestanden zoals model.3mf verbergen. Voeg een deel van een naam toe, bijvoorbeeld *.bak.',
       patternTooLong: 'Een patroon mag maximaal {{max}} tekens hebben: {{pattern}}',

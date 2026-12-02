@@ -117,6 +117,10 @@ def _class_end(glob: str, start: int) -> int:
 # the list against all of Unicode.
 _FOLDED_FROM_NON_ASCII = frozenset("ik")
 
+# Control characters, refused in a pattern: a NUL cannot be bound as text on
+# PostgreSQL, and no file name the user types holds one.
+_CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")
+
 
 def _like_superset(glob: str) -> str:
     """A lower-case SQL ``LIKE`` pattern (escape ``\\``) that matches at least
@@ -150,6 +154,8 @@ def _like_superset(glob: str) -> str:
 def _pattern_error(pattern: str) -> str | None:
     if len(pattern) > MAX_HIDDEN_PATTERN_LENGTH:
         return f"Hidden file pattern longer than {MAX_HIDDEN_PATTERN_LENGTH} characters: {pattern[:40]!r}…"
+    if _CONTROL_CHARACTERS.search(pattern):
+        return f"A hidden file pattern cannot contain control characters: {pattern!r}"
     if "/" in pattern:
         return f"A hidden file pattern matches a name, not a path, so it cannot contain '/': {pattern!r}"
     if _hides_ordinary_names(pattern):
@@ -176,8 +182,8 @@ def normalize_hidden_patterns(raw: str) -> str:
     """Validate the stored form of the patterns setting for a save.
 
     Strips, drops blanks and dedupes. Raises ``ValueError`` for a pattern that
-    is too long, contains ``/`` or would hide ordinary files, and for too many
-    patterns.
+    is too long, contains ``/`` or a control character or would hide ordinary
+    files, and for too many patterns.
     """
     if not raw.strip():
         return ""

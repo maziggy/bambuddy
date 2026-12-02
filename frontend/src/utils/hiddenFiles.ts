@@ -108,13 +108,29 @@ export function sameHiddenList(a: string | undefined, b: string | undefined): bo
 }
 
 export type HiddenPatternsError =
-  | { key: 'patternHasSlash' | 'patternMatchesAll' | 'patternTooLong'; pattern: string; max: number }
+  | {
+      key: 'patternHasControlCharacter' | 'patternHasSlash' | 'patternMatchesAll' | 'patternTooLong';
+      pattern: string;
+      max: number;
+    }
   | { key: 'tooManyPatterns'; max: number };
+
+// U+0000-U+001F and U+007F, refused by the backend too: a NUL cannot be bound
+// as text on PostgreSQL, and no file name the user types holds one.
+function hasControlCharacter(pattern: string): boolean {
+  return [...pattern].some((char) => {
+    const code = char.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f;
+  });
+}
 
 /** The textarea as its stored form, or why the backend would refuse it. */
 export function serializeHiddenPatterns(text: string): { value: string } | { error: HiddenPatternsError } {
   const patterns = [...new Set(text.split('\n').map((line) => line.trim()).filter(Boolean))];
   for (const pattern of patterns) {
+    if (hasControlCharacter(pattern)) {
+      return { error: { key: 'patternHasControlCharacter', pattern, max: MAX_PATTERN_LENGTH } };
+    }
     if (pattern.includes('/')) return { error: { key: 'patternHasSlash', pattern, max: MAX_PATTERN_LENGTH } };
     if (hidesOrdinaryNames(pattern)) return { error: { key: 'patternMatchesAll', pattern, max: MAX_PATTERN_LENGTH } };
     // Code points, as the backend counts.

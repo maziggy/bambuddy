@@ -118,6 +118,21 @@ async def test_windows_paths_hide_entries(db_session):
     assert posix.visible_files(files) == list(files)
 
 
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_stored_pattern_with_a_nul_is_not_used(db_session):
+    """Saved before control characters were refused: dropped on read, so no
+    NUL reaches a LIKE parameter (PostgreSQL refuses one in text)."""
+    await set_setting(db_session, HIDDEN_PATTERNS_KEY, json.dumps(["old\x00.stl", "old_*"]))
+    root = await _folder(db_session, "Toys", "/nas/toys")
+    await _files(db_session, root, ["/nas/toys/old_part.stl", "/nas/toys/part.stl"], "/")
+    await db_session.commit()
+
+    entries = await load_hidden_entries(db_session)
+    assert await _candidates(db_session, entries) == {"old_part.stl"}
+    assert (await folder_file_activity(db_session, entries))[root.id][0] == 1
+
+
 @pytest.mark.parametrize(
     ("root", "path", "hidden"),
     [

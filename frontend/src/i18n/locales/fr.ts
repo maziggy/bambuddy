@@ -3279,6 +3279,7 @@ export default {
       customPatterns: 'Motifs personnalisés ({{number}})',
       patternsLabel: 'Motifs personnalisés',
       patternsHelp: 'Un motif par ligne, par exemple *.bak. Il correspond aux noms de fichiers et de dossiers à n\'importe quelle profondeur, en majuscules ou en minuscules.',
+      patternHasControlCharacter: '{{pattern}} contient un caractère de contrôle, par exemple une tabulation. Retirez-le.',
       patternHasSlash: 'Un motif correspond à un nom, pas à un chemin. Retirez le / de {{pattern}}.',
       patternMatchesAll: '{{pattern}} masquerait des fichiers ordinaires comme model.3mf. Ajoutez une partie de nom, par exemple *.bak.',
       patternTooLong: 'Un motif peut contenir au plus {{max}} caractères : {{pattern}}',

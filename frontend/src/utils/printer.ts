@@ -103,19 +103,41 @@ export function isPrinterCurrentlyDispatchable(status: PrinterStatus | undefined
  *   than the data available.
  * @returns Array of compatible queue items
  */
+/**
+ * The alternative of a queue job that a printer of ``printerModel`` would print
+ * (#3815), or undefined for a job without alternatives or an unknown model.
+ */
+export function queueAlternativeFor(item: PrintQueueItem, printerModel?: string | null) {
+  const model = printerModel?.toLowerCase();
+  if (!model || !item.variants?.length) return undefined;
+  return item.variants.find((v) => v.target_model.toLowerCase() === model);
+}
+
 export function filterCompatibleQueueItems(
   items: PrintQueueItem[],
   loadedFilamentTypes?: Set<string>,
   loadedFilaments?: Set<string>,
-  loadedVariants?: Set<string>
+  loadedVariants?: Set<string>,
+  printerModel?: string | null,
 ): PrintQueueItem[] {
-  return items.filter(item => {
+  return items.filter(job => {
     // A job bound to one printer has no printer left to choose, and the backend
     // never gates it on filament: the scheduler maps its trays at dispatch. Such
     // a job can carry overrides — one moved from "Any P2S" to a specific P2S
     // keeps its colour (#3133) — and filtering on them would hide a job that is
     // going to run from the card of the printer it is going to run on.
-    if (item.printer_id != null) return true;
+    if (job.printer_id != null) return true;
+
+    // A job with alternatives is checked against the one for this printer's
+    // model, as the scheduler does: each slice has its own filament needs (#3815).
+    const alternative = queueAlternativeFor(job, printerModel);
+    const item = alternative
+      ? {
+          ...job,
+          required_filament_types: alternative.required_filament_types ?? null,
+          filament_overrides: alternative.filament_overrides ?? null,
+        }
+      : job;
 
     // Type check: all required filament types must be loaded
     if (item.required_filament_types && item.required_filament_types.length > 0 && loadedFilamentTypes !== undefined) {

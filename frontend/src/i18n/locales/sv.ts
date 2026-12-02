@@ -1674,6 +1674,8 @@ export default {
     },
     addedBy: 'Tillagd av {{name}}',
     nextInQueue: 'Nästa i kön',
+    alternative: 'Alternativ',
+    alternativeHint: 'Förstahandsval är {{model}}; den här skrivaren tar jobbet när ingen {{model}} är ledig.',
     clearPlateSuccess: 'Platta rensad — redo för nästa utskrift',
     plateNumber: 'Platta {{index}}',
     // Batch / quantity
@@ -5583,6 +5585,13 @@ errors: {
       right: "Höger",
       fromPrinter: "Som monterat i {{name}}",
       unknown: "Ingen skrivare av den här modellen som är online rapporterar munstyckets flöde i den här storleken. Välj flödet för munstycket du skriver ut med.",
+    },
+    nozzleSide: {
+      label: "Munstycke",
+      auto: "Automatiskt",
+      autoTo: "Automatiskt: {{side}}",
+      hint: "Automatiskt skriver ut med munstycket i skrivarprofilens storlek. En sida som väljs här ersätter tilldelningen som sparats i projektet.",
+      wrongSize: "{{side}}: {{printer}} har ett munstycke på {{size}} mm där, skrivarprofilen är för {{profile}} mm.",
     },
     autoOrient: 'Auto-orientera objekt',
     autoOrientHint: 'Låt slicern vända varje objekt till dess bästa utskriftssida först. Åsidosätter det sätt modellen lades ner i filen.',

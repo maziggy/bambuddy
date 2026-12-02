@@ -156,3 +156,54 @@ class TestSlicerPipelinesAPI:
         # Filter to the three we just made (DB may have other rows from other tests)
         ours = [p for p in listing if p["id"] in {first["id"], second["id"], third["id"]}]
         assert [p["name"] for p in ours] == ["Third", "Second", "First"]
+
+
+class TestPipelineNozzleSides:
+    """#3814: a pipeline keeps the nozzle side picked per filament."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_create_keeps_the_sides(self, async_client: AsyncClient):
+        resp = await async_client.post("/api/v1/slicer-pipelines/", json=_payload(filament_map=[2, 0]))
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["filament_map"] == [2, 0]
+        got = await async_client.get(f"/api/v1/slicer-pipelines/{resp.json()['id']}")
+        assert got.json()["filament_map"] == [2, 0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_all_auto_or_none_is_stored_as_none(self, async_client: AsyncClient):
+        for value in (None, [0, 0]):
+            resp = await async_client.post("/api/v1/slicer-pipelines/", json=_payload(filament_map=value))
+            assert resp.status_code == 201, resp.text
+            assert resp.json()["filament_map"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_map_of_another_length_is_refused(self, async_client: AsyncClient):
+        resp = await async_client.post("/api/v1/slicer-pipelines/", json=_payload(filament_map=[1]))
+        assert resp.status_code == 422
+        created = (await async_client.post("/api/v1/slicer-pipelines/", json=_payload())).json()
+        resp = await async_client.put(f"/api/v1/slicer-pipelines/{created['id']}", json={"filament_map": [1, 2, 1]})
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_update_sets_keeps_and_clears(self, async_client: AsyncClient):
+        created = (await async_client.post("/api/v1/slicer-pipelines/", json=_payload())).json()
+        url = f"/api/v1/slicer-pipelines/{created['id']}"
+        assert (await async_client.put(url, json={"filament_map": [1, 2]})).json()["filament_map"] == [1, 2]
+        assert (await async_client.put(url, json={"name": "Renamed"})).json()["filament_map"] == [1, 2]
+        assert (await async_client.put(url, json={"filament_map": None})).json()["filament_map"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_new_filament_list_it_no_longer_fits_clears_it(self, async_client: AsyncClient):
+        created = (await async_client.post("/api/v1/slicer-pipelines/", json=_payload(filament_map=[1, 2]))).json()
+        url = f"/api/v1/slicer-pipelines/{created['id']}"
+        one = [_preset_ref("local", "11")]
+        assert (await async_client.put(url, json={"filament_presets": one})).json()["filament_map"] is None
+        # Back to two filaments: the old sides were for other filaments.
+        assert (await async_client.put(url, json={"filament_presets": one + one})).json()["filament_map"] is None
+        resp = await async_client.put(url, json={"filament_presets": one + one, "filament_map": [0, 2]})
+        assert resp.json()["filament_map"] == [0, 2]

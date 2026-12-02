@@ -119,10 +119,9 @@ def test_adjacent_sizes_are_distinguished():
 # Tool-changer rack (#2885)
 #
 # H2C-1's live telemetry, captured while it was sitting in the state that
-# reproduces the bug: both hotends read 0.4, R2 (id 17) is an empty dock and so
-# absent from the payload, and id 1 is a hotend whose nozzle is parked back in
-# the rack -- it still reports diameter "0.4", but max_temp 0 / serial "N/A"
-# say nothing is mounted.
+# reproduces the bug: both hotends read 0.4 and R2 (id 17) is an empty dock and
+# so absent from the payload. id 1 is the fixed left hotend: it has no chip, so
+# it always reads max_temp 0 / serial "N/A" with a nozzle fitted (#3803).
 # ---------------------------------------------------------------------------
 
 H2C_NOZZLE_INFO = [
@@ -180,9 +179,61 @@ def test_rack_accepts_the_serialised_key_name():
     assert _rack_nozzle_diameters(status) == [0.2]
 
 
-def test_installed_drops_a_hotend_with_no_nozzle_mounted():
-    # id 1's "0.4" is stale -- the carriage is empty (max_temp 0, serial N/A).
-    assert _installed_nozzle_diameters(_h2c_state()) == [0.4]
+# A dock entry: what makes a machine a rack machine.
+_DOCK = {"id": 16, "diameter": "0.4", "max_temp": 350, "serial_number": "20D06A630222856"}
+
+
+def test_installed_keeps_the_h2c_fixed_hotend_without_a_chip():
+    # id 1 reads max_temp 0 / serial "N/A" with a nozzle fitted: it can't park
+    # its nozzle, so its diameter is real (#3803).
+    assert _installed_nozzle_diameters(_h2c_state()) == [0.4, 0.4]
+
+
+def test_h2c_left_only_diameter_dispatches_3803():
+    # The report: 0.6 HF on the fixed left hotend, 0.4 on the right, only 0.4 in
+    # the rack. A 0.6 slice was refused because the left nozzle was skipped.
+    status = SimpleNamespace(
+        nozzles=[SimpleNamespace(nozzle_diameter="0.4"), SimpleNamespace(nozzle_diameter="0.6")],
+        nozzle_rack=[
+            {"id": 0, "diameter": "0.4", "max_temp": 350, "serial_number": "20D06A611826266"},
+            {"id": 1, "diameter": "0.6", "max_temp": 0, "serial_number": "N/A"},
+            {"id": 17, "diameter": "0.0", "max_temp": 0, "serial_number": "N/A"},
+            *({"id": i, "diameter": "0.4", "max_temp": 350, "serial_number": f"SN{i}"} for i in range(18, 22)),
+        ],
+    )
+    installed = _installed_nozzle_diameters(status)
+    rack = _rack_nozzle_diameters(status)
+    assert installed == [0.4, 0.6]
+    assert _nozzle_mismatch_message(0.6, installed, rack) is None
+    # ...and a size the machine really lacks is still refused.
+    assert _nozzle_mismatch_message(0.8, installed, rack) is not None
+
+
+def test_installed_drops_an_empty_rack_carriage():
+    # The carriage hotend (id 0) can hand its nozzle back to the rack; with both
+    # signals saying empty, its leftover diameter doesn't count.
+    status = SimpleNamespace(
+        nozzles=[SimpleNamespace(nozzle_diameter="0.4"), SimpleNamespace(nozzle_diameter="0.6")],
+        nozzle_rack=[
+            {"id": 0, "diameter": "0.4", "max_temp": 0, "serial_number": "N/A"},
+            {"id": 1, "diameter": "0.6", "max_temp": 0, "serial_number": "N/A"},
+            _DOCK,
+        ],
+    )
+    assert _installed_nozzle_diameters(status) == [0.6]
+
+
+def test_installed_keeps_chipless_hotends_without_a_rack():
+    # No dock ids: no hotend can park its nozzle, so "N/A" + 0 is a chipless
+    # nozzle, not an empty one -- dropping both would switch the guard off.
+    status = SimpleNamespace(
+        nozzles=[SimpleNamespace(nozzle_diameter="0.4"), SimpleNamespace(nozzle_diameter="0.6")],
+        nozzle_rack=[
+            {"id": 0, "diameter": "0.4", "max_temp": 0, "serial_number": "N/A"},
+            {"id": 1, "diameter": "0.6", "max_temp": 0, "serial_number": "N/A"},
+        ],
+    )
+    assert _installed_nozzle_diameters(status) == [0.4, 0.6]
 
 
 def test_installed_keeps_hotends_when_no_nozzle_info_is_reported():
@@ -196,11 +247,11 @@ def test_installed_keeps_a_hotend_when_only_one_signal_says_empty():
     # payload can never invent a mismatch.
     only_serial_says_empty = SimpleNamespace(
         nozzles=[SimpleNamespace(nozzle_diameter="0.4")],
-        nozzle_rack=[{"id": 0, "diameter": "0.4", "max_temp": 350, "serial_number": "N/A"}],
+        nozzle_rack=[{"id": 0, "diameter": "0.4", "max_temp": 350, "serial_number": "N/A"}, _DOCK],
     )
     only_temp_says_empty = SimpleNamespace(
         nozzles=[SimpleNamespace(nozzle_diameter="0.4")],
-        nozzle_rack=[{"id": 0, "diameter": "0.4", "max_temp": 0, "serial_number": "SN123"}],
+        nozzle_rack=[{"id": 0, "diameter": "0.4", "max_temp": 0, "serial_number": "SN123"}, _DOCK],
     )
     assert _installed_nozzle_diameters(only_serial_says_empty) == [0.4]
     assert _installed_nozzle_diameters(only_temp_says_empty) == [0.4]
@@ -215,6 +266,7 @@ def test_installed_keeps_a_hotend_when_the_firmware_reports_neither_field():
         nozzle_rack=[
             {"id": 0, "diameter": "0.4", "max_temp": 0, "serial_number": ""},
             {"id": 1, "diameter": "0.6", "max_temp": 0, "serial_number": ""},
+            _DOCK,
         ],
     )
     assert _installed_nozzle_diameters(quiet) == [0.4, 0.6]
@@ -225,7 +277,7 @@ def test_installed_keeps_a_hotend_when_the_firmware_reports_neither_field():
 def test_installed_tolerates_a_non_numeric_max_temp():
     odd = SimpleNamespace(
         nozzles=[SimpleNamespace(nozzle_diameter="0.4")],
-        nozzle_rack=[{"id": 0, "diameter": "0.4", "max_temp": "hot", "serial_number": "N/A"}],
+        nozzle_rack=[{"id": 0, "diameter": "0.4", "max_temp": "hot", "serial_number": "N/A"}, _DOCK],
     )
     assert _installed_nozzle_diameters(odd) == [0.4]
 

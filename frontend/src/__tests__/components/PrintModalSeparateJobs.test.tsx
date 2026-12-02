@@ -188,6 +188,19 @@ describe('PrintModal with several selected files (#3462)', () => {
     }
   });
 
+  it('sends scheduled separate jobs that wait for a manual start (#3819)', async () => {
+    const user = userEvent.setup();
+    renderModal([PART_A, PART_B], { separateJobsAllowed: true });
+
+    await pickPrinterAndWait(user, 'A1 Test');
+    await user.click(screen.getByRole('button', { name: /^schedule$/i }));
+    await user.click(screen.getByLabelText(/require manual start/i));
+    await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+
+    await waitFor(() => expect(posted).toHaveLength(2));
+    for (const body of posted) expect(body.manual_start).toBe(true);
+  });
+
   it('counts the items of every listed file in the quantity hint', async () => {
     // Each file is posted with the quantity, so 2 files x 2 make 4 items.
     renderModal([PART_A, PART_B], { separateJobsAllowed: true });

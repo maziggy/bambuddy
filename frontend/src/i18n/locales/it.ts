@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: 'Aggiunto da {{name}}',
     nextInQueue: 'Prossimo in coda',
+    alternative: 'Alternativa',
+    alternativeHint: 'La prima scelta è {{model}}; questa stampante prende il lavoro quando nessuna {{model}} è libera.',
     clearPlateSuccess: 'Piatto liberato — pronto per la prossima stampa',
     plateNumber: 'Piatto {{index}}',
     // Batch / quantity
@@ -5503,6 +5505,13 @@ export default {
       right: "Destro",
       fromPrinter: "Come montato su {{name}}",
       unknown: "Nessuna stampante online di questo modello indica il flusso del suo ugello in questa misura. Scegli il flusso dell'ugello con cui stampi.",
+    },
+    nozzleSide: {
+      label: "Ugello",
+      auto: "Automatico",
+      autoTo: "Automatico: {{side}}",
+      hint: "Automatico stampa con l'ugello della misura del profilo stampante. Un lato scelto qui sostituisce l'assegnazione salvata nel progetto.",
+      wrongSize: "{{side}}: {{printer}} ha lì un ugello da {{size}} mm, il profilo stampante è per {{profile}} mm.",
     },
     autoOrient: 'Orienta automaticamente gli oggetti',
     autoOrientHint: "Lo slicer ruota ogni oggetto sul lato che si stampa meglio prima di affettare. Sostituisce l'orientamento salvato nel file.",

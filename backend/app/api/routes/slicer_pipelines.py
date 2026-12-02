@@ -33,6 +33,30 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/slicer-pipelines", tags=["Slicer Pipelines"])
 
 
+def stored_filament_map(row: SlicerPipeline, filament_count: int) -> list[int] | None:
+    """The pipeline's nozzle side per filament (#3814), or None.
+
+    None too for a value that is not one entry per filament, 0 to 2 each: a
+    row edited by hand slices with Bambuddy's pick rather than failing.
+    """
+    try:
+        value = json.loads(row.filament_map_json) if row.filament_map_json else None
+    except (json.JSONDecodeError, TypeError):
+        value = None
+    if (
+        not isinstance(value, list)
+        or len(value) != filament_count
+        or not all(isinstance(e, int) and not isinstance(e, bool) and 0 <= e <= 2 for e in value)
+    ):
+        return None
+    return value
+
+
+def _map_json(filament_map: list[int] | None) -> str | None:
+    """Stored form: NULL when every filament is left to Bambuddy."""
+    return json.dumps(filament_map) if filament_map and any(filament_map) else None
+
+
 def _to_response(row: SlicerPipeline) -> SlicerPipelineResponse:
     """Materialise the JSON filament list back into PresetRef objects so the
     response shape matches the create/update input shape exactly."""
@@ -53,6 +77,7 @@ def _to_response(row: SlicerPipeline) -> SlicerPipelineResponse:
         process_preset=PresetRef(source=row.process_preset_source, id=row.process_preset_id),
         filament_presets=filament_presets,
         bed_type=row.bed_type,
+        filament_map=stored_filament_map(row, len(filament_presets)),
         target_kind=row.target_kind,  # type: ignore[arg-type]
         target_printer_id=row.target_printer_id,
         target_model_class=row.target_model_class,
@@ -92,6 +117,7 @@ async def create_pipeline(
         process_preset_id=data.process_preset.id,
         filament_presets_json=json.dumps([f.model_dump() for f in data.filament_presets]),
         bed_type=data.bed_type,
+        filament_map_json=_map_json(data.filament_map),
         created_by=current_user.id if current_user else None,
     )
     db.add(row)
@@ -151,6 +177,18 @@ async def update_pipeline(
         row.filament_presets_json = json.dumps([f.model_dump() for f in data.filament_presets])
     if data.bed_type is not None:
         row.bed_type = data.bed_type
+    # Sent (a null included) replaces it. A new filament list it no longer
+    # fits clears it, so its sides are not read against other filaments.
+    if "filament_map" in data.model_fields_set:
+        if data.filament_map is not None and data.filament_presets is None:
+            count = len(_to_response(row).filament_presets)
+            if len(data.filament_map) != count:
+                raise HTTPException(
+                    422, f"filament_map has {len(data.filament_map)} entries but the pipeline has {count} filaments"
+                )
+        row.filament_map_json = _map_json(data.filament_map)
+    elif data.filament_presets is not None and stored_filament_map(row, len(data.filament_presets)) is None:
+        row.filament_map_json = None
 
     # PR B target binding. The schema accepts ``target_kind=specific_printer``
     # without ``target_printer_id`` (operator may be saving the kind first),

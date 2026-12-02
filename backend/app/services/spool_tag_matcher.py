@@ -688,7 +688,9 @@ async def auto_assign_spool(
     For BL spools (RFID-detected), only K-profile commands are sent.
     ams_set_filament_setting is NOT sent because the firmware already has
     filament configuration from the RFID tag, and sending it would destroy
-    the RFID-detected state (eye → pen icon in BambuStudio).
+    the RFID-detected state (eye → pen icon in BambuStudio). A spool with a
+    preset of its own gets that preset afterwards from the caller
+    (``services.tag_preset``, #3514); this function never sends one.
 
     ``live_tray`` is the tray a caller already read and checked for this slot
     (the link-tag and from-slot routes, which also cover the external slot);

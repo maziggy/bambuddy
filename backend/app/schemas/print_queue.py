@@ -208,6 +208,10 @@ class QueueVariantSummary(BaseModel):
     target_model: str
     position: int
     clears_plate: bool = False
+    # This candidate's own filament needs, which the scheduler checks for its
+    # model; a printer card checks them the same way (#3815).
+    required_filament_types: list[str] | None = None
+    filament_overrides: list[dict] | None = None
 
 
 class ColorSubstitution(BaseModel):

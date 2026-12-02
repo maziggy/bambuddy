@@ -8,12 +8,22 @@ opaque defaults — they come alive in PR B (single-target dispatch) and PR C
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 from backend.app.schemas.slicer import PresetRef, canonical_bed_type, checked_bed_type
+
+# The slicer extruder a filament prints from: 1 left, 2 right, 0 Bambuddy's pick (#3814).
+NozzleSide = Annotated[int, Field(ge=0, le=2)]
+
+
+def _check_map_length(filament_map: list[int] | None, filament_presets: list[PresetRef] | None) -> None:
+    if filament_map is not None and filament_presets is not None and len(filament_map) != len(filament_presets):
+        raise ValueError(
+            f"filament_map has {len(filament_map)} entries but there are {len(filament_presets)} filament presets"
+        )
 
 
 class SlicerPipelineBase(BaseModel):
@@ -30,12 +40,25 @@ class SlicerPipelineBase(BaseModel):
         description="One PresetRef per AMS slot. Order matches the source plate's filament-slot order.",
     )
     bed_type: str | None = Field(default=None, max_length=64)
+    filament_map: list[NozzleSide] | None = Field(
+        default=None,
+        description=(
+            "Dual-nozzle printers: the nozzle each filament prints from, one entry "
+            "per ``filament_presets`` entry: 1 (left), 2 (right) or 0 (Bambuddy "
+            "picks). ``None`` lets Bambuddy pick for every filament (#3814)."
+        ),
+    )
 
     @field_validator("bed_type")
     @classmethod
     def slicer_bed_type(cls, value: str | None) -> str | None:
         # A row saved with an old name reads back as the slicer's name (#3359).
         return canonical_bed_type(value)
+
+    @model_validator(mode="after")
+    def map_per_filament(self):
+        _check_map_length(self.filament_map, self.filament_presets)
+        return self
 
 
 class SlicerPipelineCreate(SlicerPipelineBase):
@@ -60,11 +83,18 @@ class SlicerPipelineUpdate(IgnoresNullForRequiredColumns):
     process_preset: PresetRef | None = None
     filament_presets: list[PresetRef] | None = Field(default=None, min_length=1)
     bed_type: str | None = Field(default=None, max_length=64)
+    # Present and null clears it; left out keeps it (see the update route).
+    filament_map: list[NozzleSide] | None = None
 
     @field_validator("bed_type")
     @classmethod
     def slicer_bed_type(cls, value: str | None) -> str | None:
         return checked_bed_type(value)
+
+    @model_validator(mode="after")
+    def map_per_filament(self):
+        _check_map_length(self.filament_map, self.filament_presets)
+        return self
 
     # PR B target binding. ``target_kind='specific_printer'`` requires
     # ``target_printer_id`` to be set OR cleared in the same payload (route

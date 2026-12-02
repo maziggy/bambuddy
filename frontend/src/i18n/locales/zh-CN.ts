@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: '由 {{name}} 添加',
     nextInQueue: '队列中的下一个',
+    alternative: '备选',
+    alternativeHint: '首选是 {{model}}；没有空闲的 {{model}} 时，这台打印机接手此任务。',
     clearPlateSuccess: '打印板已清理 — 准备进行下一个打印',
     plateNumber: '板 {{index}}',
     // Batch / quantity
@@ -5503,6 +5505,13 @@ export default {
       right: "右",
       fromPrinter: "与 {{name}} 上安装的一致",
       unknown: "此型号没有在线打印机报告该尺寸喷嘴的流量。请选择您打印所用喷嘴的流量。",
+    },
+    nozzleSide: {
+      label: "喷嘴",
+      auto: "自动",
+      autoTo: "自动：{{side}}",
+      hint: "自动会使用与打印机配置尺寸相同的喷嘴打印。此处选择的一侧会替换项目中保存的分配。",
+      wrongSize: "{{side}}：{{printer}} 这一侧是 {{size}} mm 喷嘴，而打印机配置适用于 {{profile}} mm。",
     },
     autoOrient: '自动摆正模型',
     autoOrientHint: '切片前由切片器把每个模型转到最适合打印的一面，会覆盖文件中保存的朝向。',

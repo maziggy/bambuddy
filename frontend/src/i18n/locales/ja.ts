@@ -1663,6 +1663,8 @@ export default {
     },
     addedBy: '{{name}} が追加',
     nextInQueue: '次のキュー',
+    alternative: '代替',
+    alternativeHint: '第一候補は {{model}} です。空いている {{model}} がないとき、このプリンターがジョブを引き受けます。',
     clearPlateSuccess: 'プレートをクリアしました — 次の印刷の準備完了',
     plateNumber: 'プレート {{index}}',
     // Batch / quantity
@@ -5516,6 +5518,13 @@ export default {
       right: "右",
       fromPrinter: "{{name}} に装着されたもの",
       unknown: "この径のノズル流量を報告しているこのモデルのオンラインプリンターがありません。印刷に使うノズルの流量を選択してください。",
+    },
+    nozzleSide: {
+      label: "ノズル",
+      auto: "自動",
+      autoTo: "自動: {{side}}",
+      hint: "自動では、プリンタープロファイルの径のノズルで印刷します。ここで選んだ側は、プロジェクトに保存された割り当てを置き換えます。",
+      wrongSize: "{{side}}: {{printer}} のこの側のノズルは {{size}} mm ですが、プリンタープロファイルは {{profile}} mm 用です。",
     },
     autoOrient: 'オブジェクトの向きを自動で調整',
     autoOrientHint: 'スライスする前に、各オブジェクトを印刷に適した面へ自動で回転させます。ファイルに保存された向きは上書きされます。',

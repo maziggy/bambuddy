@@ -24,6 +24,7 @@ import { Loader2, FileWarning } from 'lucide-react';
 
 import { getAuthToken } from '../api/client';
 import {
+  bedFromGcode,
   parseGcodeToolpath,
   layersByFilament,
   filterLayersByType,
@@ -110,7 +111,7 @@ function formatScale(value: number): string {
 
 export function GcodeToolpathViewer({
   gcodeUrl,
-  buildVolume = { x: 256, y: 256, z: 256 },
+  buildVolume,
   filamentColors,
   className = '',
 }: GcodeToolpathViewerProps) {
@@ -121,6 +122,12 @@ export function GcodeToolpathViewer({
   const [error, setError] = useState<string | null>(null);
   const [notSliced, setNotSliced] = useState(false);
   const [parsed, setParsed] = useState<ParsedToolpath | null>(null);
+  // The bed the G-code states in its own config comments (#3813), which wins
+  // over the one passed in: it is the exact bed of this toolpath, and a plain
+  // .gcode file has nothing else to say it.
+  const [fileBed, setFileBed] = useState<{ x: number; y: number; z: number; minX: number; minY: number } | null>(
+    null,
+  );
 
   const hasFilamentColors = (filamentColors?.length ?? 0) > 0;
   const [viewMode, setViewMode] = useState<ViewMode>(hasFilamentColors ? 'filament' : 'feature');
@@ -178,17 +185,25 @@ export function GcodeToolpathViewer({
   // the view back from wherever the user had put it.
   const framedRef = useRef(false);
 
-  // `buildVolume` defaults to an object literal, so without this every render
-  // produced a new identity. That identity was a dependency of the scene
-  // effect, which therefore tore down and rebuilt the WebGL renderer on every
-  // render -- and browsers cap live WebGL contexts at around sixteen, dropping
-  // the oldest, which is why the canvas went blank after a few interactions.
-  const volumeKey = `${buildVolume.x}x${buildVolume.y}x${buildVolume.z}`;
+  // A stable bed, keyed by its values: the bed is built from an object
+  // literal, so its identity changes on every render. When that identity was a
+  // dependency of the scene effect, the WebGL renderer was torn down and
+  // rebuilt on every render -- and browsers cap live WebGL contexts at around
+  // sixteen, dropping the oldest, which is why the canvas went blank after a
+  // few interactions. Only the bed effect depends on it now.
+  const bed = fileBed ?? { ...(buildVolume ?? { x: 256, y: 256, z: 256 }), minX: 0, minY: 0 };
+  const volumeKey = `${bed.x}x${bed.y}x${bed.z}@${bed.minX},${bed.minY}`;
   const volume = useMemo(
-    () => ({ x: buildVolume.x, y: buildVolume.y, z: buildVolume.z }),
+    () => ({ x: bed.x, y: bed.y, z: bed.z, minX: bed.minX, minY: bed.minY }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [volumeKey],
   );
+  // Read by the toolpath effect for a print without bounds; a bed that
+  // changes later must not rebuild the toolpath or move the camera.
+  const volumeRef = useRef(volume);
+  useEffect(() => {
+    volumeRef.current = volume;
+  }, [volume]);
 
   // --- Fetch and parse -----------------------------------------------------
   useEffect(() => {
@@ -197,6 +212,7 @@ export function GcodeToolpathViewer({
     setError(null);
     setNotSliced(false);
     setParsed(null);
+    setFileBed(null);
 
     const headers: HeadersInit = {};
     const token = getAuthToken();
@@ -220,6 +236,7 @@ export function GcodeToolpathViewer({
         if (cancelled) return;
         framedRef.current = false;
         const result = parseGcodeToolpath(gcode);
+        setFileBed(bedFromGcode(gcode));
         setParsed(result);
         setLayerRange([0, Math.max(0, result.layers.length - 1)]);
         setLoading(false);
@@ -276,21 +293,6 @@ export function GcodeToolpathViewer({
     controls.dampingFactor = 0.05;
     controlsRef.current = controls;
 
-    // The bed. The toolpath shader lights itself (libvgcode carries its own
-    // light directions), so the scene needs no lights at all.
-    const grid = new THREE.GridHelper(
-      Math.max(volume.x, volume.y),
-      Math.ceil(Math.max(volume.x, volume.y) / 16),
-      0x444444,
-      0x333333,
-    );
-    // The toolpath group is rotated -90 degrees about X to take the slicer's
-    // Z-up space into three's Y-up, which maps (x, y, z) to (x, z, -y) -- so
-    // the bed's +Y runs along world -Z. Placing the grid at +Z left the print
-    // sitting beside its own plate rather than on it.
-    grid.position.set(volume.x / 2, 0, -volume.y / 2);
-    scene.add(grid);
-
     let frame = 0;
     const animate = () => {
       frame = requestAnimationFrame(animate);
@@ -315,13 +317,34 @@ export function GcodeToolpathViewer({
       observer.disconnect();
       cancelAnimationFrame(frame);
       controls.dispose();
-      grid.geometry.dispose();
-      (grid.material as THREE.Material).dispose();
       renderer.dispose();
       container.removeChild(renderer.domElement);
       sceneRef.current = null;
       cameraRef.current = null;
       controlsRef.current = null;
+    };
+  }, []);
+
+  // --- The bed: replaced on its own when the bed is known or changes --------
+  // The toolpath shader lights itself (libvgcode carries its own light
+  // directions), so the scene needs no lights at all. Kept out of the scene
+  // effect: a bed that arrives after the toolpath (#3813) must not rebuild
+  // the renderer or reset the camera.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const size = Math.max(volume.x, volume.y);
+    const grid = new THREE.GridHelper(size, Math.ceil(size / 16), 0x444444, 0x333333);
+    // The toolpath group is rotated -90 degrees about X to take the slicer's
+    // Z-up space into three's Y-up, which maps (x, y, z) to (x, z, -y) -- so
+    // the bed's +Y runs along world -Z. Placing the grid at +Z left the print
+    // sitting beside its own plate rather than on it.
+    grid.position.set(volume.minX + volume.x / 2, 0, -(volume.minY + volume.y / 2));
+    scene.add(grid);
+    return () => {
+      scene.remove(grid);
+      grid.geometry.dispose();
+      (grid.material as THREE.Material).dispose();
     };
   }, [volume]);
 
@@ -365,7 +388,14 @@ export function GcodeToolpathViewer({
             new THREE.Vector3(b.min[0], b.min[2], -b.max[1]),
             new THREE.Vector3(b.max[0], b.max[2], -b.min[1]),
           )
-        : new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(volume.x, 1, -volume.y));
+        : new THREE.Box3(
+            new THREE.Vector3(volumeRef.current.minX, 0, -volumeRef.current.minY),
+            new THREE.Vector3(
+              volumeRef.current.minX + volumeRef.current.x,
+              1,
+              -(volumeRef.current.minY + volumeRef.current.y),
+            ),
+          );
       const center = box.getCenter(new THREE.Vector3());
       const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.001);
       const vFov = THREE.MathUtils.degToRad(camera.fov);
@@ -389,7 +419,7 @@ export function GcodeToolpathViewer({
     };
     // hiddenKey rather than the Set, whose identity changes on every toggle.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [parsed, filamentView, volume, hiddenKey]);
+  }, [parsed, filamentView, hiddenKey]);
 
   // --- Controls drive the existing handle rather than rebuilding it ---------
   useEffect(() => {

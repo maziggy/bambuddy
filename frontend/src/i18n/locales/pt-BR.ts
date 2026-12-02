@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: 'Adicionado por {{name}}',
     nextInQueue: 'Próximo na fila',
+    alternative: 'Alternativa',
+    alternativeHint: 'A primeira escolha é {{model}}; esta impressora assume o trabalho quando nenhuma {{model}} estiver livre.',
     clearPlateSuccess: 'Placa limpa — pronta para a próxima impressão',
     plateNumber: 'Placa {{index}}',
     // Batch / quantity
@@ -5503,6 +5505,13 @@ export default {
       right: "Direito",
       fromPrinter: "Como instalado em {{name}}",
       unknown: "Nenhuma impressora deste modelo online informa o fluxo do bico neste tamanho. Escolha o fluxo do bico com que você imprime.",
+    },
+    nozzleSide: {
+      label: "Bico",
+      auto: "Automático",
+      autoTo: "Automático: {{side}}",
+      hint: "Automático imprime com o bico do tamanho do perfil da impressora. Um lado escolhido aqui substitui a atribuição salva no projeto.",
+      wrongSize: "{{side}}: {{printer}} tem ali um bico de {{size}} mm, o perfil da impressora é para {{profile}} mm.",
     },
     autoOrient: 'Orientar os objetos automaticamente',
     autoOrientHint: 'O fatiador gira cada objeto para o lado que imprime melhor antes de fatiar. Substitui a orientação salva no arquivo.',

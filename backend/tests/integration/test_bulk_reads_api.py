@@ -367,6 +367,114 @@ class TestPrinterQueues:
         assert [i["printer_id"] for i in pending[str(x1_b.id)]] == [None]
         assert [i["printer_id"] for i in pending[str(p1.id)]] == [p1.id]
 
+    async def test_a_job_with_alternatives_lists_under_every_model_3815(
+        self, async_client, db_session, printer_factory
+    ):
+        """A job queued with several versions names only its first model on the row;
+        the printer of the second model listed nothing, though the scheduler offers
+        the job to it."""
+        from backend.app.models.library import LibraryFile
+        from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
+
+        h3c = await printer_factory(model="H3C")
+        h2d = await printer_factory(model="H2D")
+        other = await printer_factory(model="P1S")
+        files = []
+        for model in ("H3C", "H2D"):
+            row = LibraryFile(
+                filename=f"part_{model}.gcode.3mf",
+                file_path=f"/test/part_{model}.gcode.3mf",
+                file_size=100,
+                file_type="gcode.3mf",
+                file_metadata={"sliced_for_model": model},
+            )
+            db_session.add(row)
+            files.append(row)
+        await db_session.flush()
+        item = PrintQueueItem(
+            library_file_id=files[0].id,
+            target_model="H3C",
+            required_filament_types='["PLA"]',
+            status="pending",
+            position=1,
+        )
+        item.variants.extend(
+            [
+                PrintQueueVariant(position=0, library_file_id=files[0].id, target_model="H3C"),
+                PrintQueueVariant(
+                    position=1,
+                    library_file_id=files[1].id,
+                    target_model="H2D",
+                    required_filament_types='["PETG"]',
+                    filament_overrides='[{"slot_id": 1, "type": "PETG", "color": "#FF0000"}]',
+                ),
+            ]
+        )
+        db_session.add(item)
+        await db_session.commit()
+        ids = [h3c.id, h2d.id, other.id]
+
+        bulk = await _get(
+            async_client, f"{BULK}/printer-queues", params={"ids": ",".join(map(str, ids)), "status": "pending"}
+        )
+        assert [i["id"] for i in bulk[str(h3c.id)]] == [item.id]
+        assert [i["id"] for i in bulk[str(h2d.id)]] == [item.id]
+        assert bulk[str(other.id)] == []
+        for printer_id in ids:
+            single = await _get(async_client, "/api/v1/queue/", params={"printer_id": printer_id, "status": "pending"})
+            assert bulk[str(printer_id)] == single, printer_id
+        # The model filter on its own finds it by the second model too.
+        by_model = await _get(async_client, "/api/v1/queue/", params={"target_model": "h2d", "status": "pending"})
+        assert [i["id"] for i in by_model] == [item.id]
+
+        # Each candidate carries its own filament needs for the card's check.
+        variants = bulk[str(h2d.id)][0]["variants"]
+        assert variants[1]["target_model"] == "H2D"
+        assert variants[1]["required_filament_types"] == ["PETG"]
+        assert variants[1]["filament_overrides"] == [{"slot_id": 1, "type": "PETG", "color": "#FF0000"}]
+        assert variants[0]["required_filament_types"] is None
+
+    async def test_a_trashed_alternative_lists_nowhere_3815(self, async_client, db_session, printer_factory):
+        """The scheduler skips a candidate whose file is in the trash, so the
+        cards of its model don't list the job either."""
+        from datetime import datetime, timezone
+
+        from backend.app.models.library import LibraryFile
+        from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
+
+        h3c = await printer_factory(model="H3C")
+        h2d = await printer_factory(model="H2D")
+        kept = LibraryFile(filename="k.gcode.3mf", file_path="/t/k.gcode.3mf", file_size=1, file_type="gcode.3mf")
+        trashed = LibraryFile(
+            filename="t.gcode.3mf",
+            file_path="/t/t.gcode.3mf",
+            file_size=1,
+            file_type="gcode.3mf",
+            deleted_at=datetime.now(timezone.utc),
+        )
+        db_session.add_all([kept, trashed])
+        await db_session.flush()
+        # The first choice's file is the one in the trash.
+        item = PrintQueueItem(library_file_id=trashed.id, target_model="H3C", status="pending", position=1)
+        item.variants.extend(
+            [
+                PrintQueueVariant(position=0, library_file_id=trashed.id, target_model="H3C"),
+                PrintQueueVariant(position=1, library_file_id=kept.id, target_model="H2D"),
+            ]
+        )
+        db_session.add(item)
+        await db_session.commit()
+        ids = [h3c.id, h2d.id]
+
+        bulk = await _get(
+            async_client, f"{BULK}/printer-queues", params={"ids": ",".join(map(str, ids)), "status": "pending"}
+        )
+        assert bulk[str(h3c.id)] == []
+        assert [i["id"] for i in bulk[str(h2d.id)]] == [item.id]
+        for printer_id in ids:
+            single = await _get(async_client, "/api/v1/queue/", params={"printer_id": printer_id, "status": "pending"})
+            assert bulk[str(printer_id)] == single, printer_id
+
     async def test_read_own_sees_only_own_jobs(self, async_client, db_session, printer_factory, archive_factory):
         from backend.app.models.print_queue import PrintQueueItem
 

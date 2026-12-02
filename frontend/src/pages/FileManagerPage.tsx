@@ -1834,6 +1834,9 @@ export function FileManagerPage() {
   // (not one flag per target) so a column can never stay lit after a row
   // inside it took the drag or the drop (#3305 review).
   const [folderDropTarget, setFolderDropTarget] = useState<string | null>(null);
+  // A linked folder about to hide its hidden files again (#3142): its rescan
+  // removes those entries with their notes, photos and tags, so ask first.
+  const [hideConfirm, setHideConfirm] = useState<LibraryFolderTree | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'file' | 'folder' | 'bulk'; id: number; count?: number } | null>(null);
   const [printFile, setPrintFile] = useState<LibraryFileListItem | null>(null);
   // A separate-jobs run (#3462) that was partly queued: what is in the queue,
@@ -2285,7 +2288,9 @@ export function FileManagerPage() {
     showHiddenMutation.isPending || scanExternalFolderMutation.isPending
       ? undefined
       : (folder: LibraryFolderTree) =>
-          showHiddenMutation.mutate({ id: folder.id, showHidden: !folder.external_show_hidden });
+          folder.external_show_hidden
+            ? setHideConfirm(folder)
+            : showHiddenMutation.mutate({ id: folder.id, showHidden: true });
 
   const deleteFolderMutation = useMutation({
     mutationFn: (id: number) => api.deleteLibraryFolder(id),
@@ -4509,6 +4514,20 @@ export function FileManagerPage() {
           onLink={(data) => updateFolderMutation.mutate({ id: linkFolder.id, data })}
           isLoading={updateFolderMutation.isPending}
           t={t}
+        />
+      )}
+
+      {hideConfirm && (
+        <ConfirmModal
+          title={`${t('fileManager.hideHiddenFiles')}: ${hideConfirm.name}`}
+          message={t('fileManager.hideHiddenFilesHelp')}
+          confirmText={t('fileManager.hideHiddenFiles')}
+          variant="danger"
+          onConfirm={() => {
+            showHiddenMutation.mutate({ id: hideConfirm.id, showHidden: false });
+            setHideConfirm(null);
+          }}
+          onCancel={() => setHideConfirm(null)}
         />
       )}
 

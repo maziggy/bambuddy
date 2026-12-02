@@ -117,7 +117,28 @@ describe('FileManagerPage - hidden and system files', () => {
     expect(item).toHaveAttribute('title', HIDE_HINT);
     await user.click(item);
 
+    // Hiding removes library entries, so it asks first and sends nothing yet.
+    const dialog = await screen.findByText(`${HIDE}: ShownRoot`);
+    expect(screen.getByText(HIDE_HINT)).toBeInTheDocument();
+    expect(calls).toEqual([]);
+    await user.click(screen.getByRole('button', { name: HIDE }));
+
     await waitFor(() => expect(calls).toEqual([['patch', 3, { show_hidden: false }], ['scan', 3, null]]));
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  it('sends nothing when hiding is cancelled', async () => {
+    const user = userEvent.setup();
+    render(<FileManagerPage />);
+
+    const row = await openFolderMenu(user, 'ShownRoot');
+    await user.click(within(row).getByRole('button', { name: HIDE }));
+    await screen.findByText(`${HIDE}: ShownRoot`);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByText(`${HIDE}: ShownRoot`)).not.toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(calls).toEqual([]);
   });
 
   it('does not scan when the change is refused', async () => {

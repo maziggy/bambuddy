@@ -98,6 +98,22 @@ describe('direct label printing in the labels dialog (#3612)', () => {
     expect(screen.getByTestId('label-direct-print-button')).toBeEnabled();
   });
 
+  it('uses the fixed die-cut length for spool previews', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ ...CONFIGURED, label_printer_tape: '29x90' } as never);
+    openModal();
+    await screen.findByTestId('label-direct-print-button');
+    pickTemplate('roll');
+    expect(screen.getByTestId('label-roll-tape')).toHaveValue('29x90');
+    expect(screen.getByTestId('label-roll-length')).toHaveValue(90);
+    expect(screen.getByTestId('label-roll-length')).toBeDisabled();
+    await waitFor(() =>
+      expect(api.previewSpoolLabel).toHaveBeenCalledWith(
+        expect.objectContaining({ template: 'roll', roll: { tape: '29x90', length_mm: 90 } }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it('disables Print when the roll tape differs from the printer tape', async () => {
     openModal();
     await screen.findByTestId('label-direct-print-button');
@@ -351,6 +367,21 @@ describe('direct printing of a project label (#3612)', () => {
       ),
     );
     expect(screen.getByTestId('label-monochrome')).toBeDisabled();
+  });
+
+  it('uses the fixed die-cut length for project previews', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ ...CONFIGURED, label_printer_tape: '29x90' } as never);
+    openProject();
+    await screen.findByTestId('label-direct-print-button');
+    pickTemplate('roll');
+    expect(screen.getByTestId('label-roll-length')).toHaveValue(90);
+    expect(screen.getByTestId('label-roll-length')).toBeDisabled();
+    await waitFor(() =>
+      expect(api.previewProjectLabel).toHaveBeenCalledWith(
+        expect.objectContaining({ project_id: 7, roll: { tape: '29x90', length_mm: 90 } }),
+        expect.anything(),
+      ),
+    );
   });
 
   it('prints one item per label as a monochrome roll and toasts the count', async () => {

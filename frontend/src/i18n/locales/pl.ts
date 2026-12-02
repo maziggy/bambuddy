@@ -2817,6 +2817,7 @@ export default {
       model: 'Model drukarki',
       tape: 'Założona taśma',
       tapeOption: 'Taśma ciągła {{width}} mm ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm wykrawane ({{part}})',
       test: 'Wydruk testowy',
       testSent: 'Wysłano etykietę testową.',
       testAnswered: 'Wysłano etykietę testową. Drukarka odpowiedziała: taśma {{media}} {{width}} mm',
@@ -5803,6 +5804,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolka (taśma drukarki etykiet)',
+        dieCutHint: 'Etykiety wykrawane o stałej długości.',
+        mediaSize: 'Rozmiar nośnika',
         hint: 'Taśma ciągła przycięta do wybranej długości, dla drukarek etykiet.',
         tape: 'Szerokość taśmy',
         length: 'Długość (mm)',

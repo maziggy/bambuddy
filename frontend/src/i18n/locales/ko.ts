@@ -2672,6 +2672,7 @@ export default {
       model: '모델',
       tape: '장착된 테이프',
       tapeOption: '{{width}} mm 연속 테이프({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 다이컷 ({{part}})',
       test: '테스트 인쇄',
       testSent: '테스트 라벨을 보냈습니다.',
       testAnswered: '테스트 라벨을 보냈습니다. 프린터 응답: {{width}} mm {{media}} 테이프',
@@ -5553,6 +5554,8 @@ export default {
     labels: {
       roll: {
         option: '롤(라벨 프린터 테이프)',
+        dieCutHint: '길이가 고정된 다이컷 라벨입니다.',
+        mediaSize: '용지 크기',
         hint: '선택한 길이로 잘라 쓰는 연속 테이프로, 라벨 프린터용입니다.',
         tape: '테이프 너비',
         length: '길이(mm)',

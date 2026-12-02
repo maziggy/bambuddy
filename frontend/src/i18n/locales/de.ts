@@ -2795,6 +2795,7 @@ export default {
       model: 'Modell',
       tape: 'Eingelegtes Band',
       tapeOption: '{{width}} mm Endlosband ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm vorgestanzt ({{part}})',
       test: 'Testdruck',
       testSent: 'Testetikett gesendet.',
       testAnswered: 'Testetikett gesendet. Der Drucker meldet: {{width}} mm {{media}}-Band',
@@ -5765,6 +5766,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolle (Etikettendrucker-Band)',
+        dieCutHint: 'Vorgestanzte Etiketten mit fester Länge.',
+        mediaSize: 'Mediengröße',
         hint: 'Endlosband, auf die gewählte Länge zugeschnitten, für Etikettendrucker.',
         tape: 'Bandbreite',
         length: 'Länge (mm)',

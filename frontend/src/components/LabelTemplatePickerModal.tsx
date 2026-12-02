@@ -9,6 +9,7 @@ import {
   DEFAULT_ROLL_LENGTH_MM,
   DEFAULT_SPOOL_LABEL_FIELDS,
   LABEL_PRINTER_TAPES,
+  LABEL_PRINTER_DIE_CUT,
   ROLL_MAX_LENGTH_MM,
   MAX_PRINT_LABELS_PER_REQUEST,
   MAX_PRINT_TAPE_MM,
@@ -610,12 +611,14 @@ export function LabelTemplatePickerModal({
   // preview shows that and the option is locked on; downloads keep the choice.
   const printLocked = printerConfigured && isRoll && tapeFits;
   const monochrome = prefs.monochrome || printLocked;
-  const rollLengthValue = Number(rollLengthInput);
+  const dieCut = LABEL_PRINTER_DIE_CUT[rollTape];
+  const rollLengthValue = dieCut?.length ?? Number(rollLengthInput);
   const rollLengthValid =
-    rollLengthInput.trim() !== '' &&
-    Number.isFinite(rollLengthValue) &&
-    rollLengthValue >= ROLL_MIN_LENGTH_MM &&
-    rollLengthValue <= ROLL_MAX_LENGTH_MM;
+    dieCut !== undefined ||
+    (rollLengthInput.trim() !== '' &&
+      Number.isFinite(rollLengthValue) &&
+      rollLengthValue >= ROLL_MIN_LENGTH_MM &&
+      rollLengthValue <= ROLL_MAX_LENGTH_MM);
   const roll: LabelRollSpec | null = isRoll && rollLengthValid ? { tape: rollTape, length_mm: rollLengthValue } : null;
   const rollKey = roll ? JSON.stringify(roll) : '';
   // Waiting for the saved list, or a layout that can't print: nothing to send.
@@ -745,14 +748,16 @@ export function LabelTemplatePickerModal({
     sheetCapacity === undefined ||
     (Number.isInteger(startingPosition) && startingPosition >= 1 && startingPosition <= sheetCapacity);
   const templateOption = TEMPLATE_OPTIONS.find((o) => o.value === template) ?? TEMPLATE_OPTIONS[0];
-  const directHint = printerTape
+  const directHint = printerTape && !LABEL_PRINTER_DIE_CUT[printerTape]
     ? t('inventory.labels.direct.hint', 'The label printer takes the roll format with {{tape}} mm tape.', { tape: printerTape })
     : t('inventory.labels.direct.hintAnyTape', 'The label printer takes the roll format.');
   let templateHint;
   if (template === 'custom') {
     templateHint = t('inventory.labels.custom.hint', 'Describe your own label sheet below.');
   } else if (isRoll) {
-    templateHint = t('inventory.labels.roll.hint', 'Continuous tape cut to the length you choose, for label printers.');
+    templateHint = dieCut
+      ? t('inventory.labels.roll.dieCutHint')
+      : t('inventory.labels.roll.hint', 'Continuous tape cut to the length you choose, for label printers.');
   } else if (savedId !== null) {
     templateHint = savedTemplate ? layoutSummary(savedTemplate.layout) : null;
   } else if (project && sheetCapacity === undefined) {
@@ -1267,18 +1272,21 @@ export function LabelTemplatePickerModal({
             {isRoll && (
               <div className="flex flex-wrap items-end gap-3">
                 <label className="space-y-0.5 block">
-                  <span className="text-xs text-bambu-gray">{t('inventory.labels.roll.tape', 'Tape width')}</span>
+                  <span className="text-xs text-bambu-gray">{t('inventory.labels.roll.mediaSize')}</span>
                   <select
                     data-testid="label-roll-tape"
                     value={rollTape}
                     onChange={(e) => updatePrefs({ rollTape: e.target.value })}
                     className="block px-2 py-1 bg-bambu-dark border border-bambu-dark-tertiary rounded text-white text-sm focus:outline-none focus:border-bambu-green"
                   >
-                    {LABEL_PRINTER_TAPES.map((tape) => (
-                      <option key={tape} value={tape}>
-                        {tape} mm
-                      </option>
-                    ))}
+                    {LABEL_PRINTER_TAPES.map((tape) => {
+                      const fixed = LABEL_PRINTER_DIE_CUT[tape];
+                      return (
+                        <option key={tape} value={tape}>
+                          {fixed ? t('settings.labelPrinter.dieCutTapeOption', fixed) : `${tape} mm`}
+                        </option>
+                      );
+                    })}
                   </select>
                 </label>
                 <label className="space-y-0.5 block">
@@ -1289,7 +1297,8 @@ export function LabelTemplatePickerModal({
                     min={ROLL_MIN_LENGTH_MM}
                     max={ROLL_MAX_LENGTH_MM}
                     step={1}
-                    value={rollLengthInput}
+                    value={dieCut ? dieCut.length : rollLengthInput}
+                    disabled={dieCut !== undefined}
                     onChange={(e) => {
                       setRollLengthInput(e.target.value);
                       const n = Number(e.target.value);

@@ -2817,6 +2817,7 @@ export default {
       model: 'Model',
       tape: 'Loaded tape',
       tapeOption: '{{width}} mm continuous ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm die-cut ({{part}})',
       test: 'Test print',
       testSent: 'Test label sent.',
       testAnswered: 'Test label sent. Printer answered: {{width}} mm {{media}} tape',
@@ -5803,6 +5804,8 @@ export default {
     labels: {
       roll: {
         option: 'Roll (label printer tape)',
+        dieCutHint: 'Die-cut labels, fixed length.',
+        mediaSize: 'Media size',
         hint: 'Continuous tape cut to the length you choose, for label printers.',
         tape: 'Tape width',
         length: 'Length (mm)',

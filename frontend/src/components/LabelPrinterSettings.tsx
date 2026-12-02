@@ -6,6 +6,7 @@ import {
   api,
   LABEL_PRINTER_MODELS,
   LABEL_PRINTER_TAPES,
+  LABEL_PRINTER_DIE_CUT,
   type LabelPrinterModel,
   type LabelPrinterTape,
   type LabelPrinterTestResult,
@@ -16,8 +17,8 @@ import { useToast } from '../contexts/ToastContext';
 import { Card, CardContent, CardHeader } from './Card';
 import { Button } from './Button';
 
-// Brother DK continuous tape part numbers, for the tape dropdown.
-const TAPE_PARTS: Record<LabelPrinterTape, string> = {
+// Brother DK tape part numbers, for the tape dropdown.
+const TAPE_PARTS: Partial<Record<LabelPrinterTape, string>> = {
   '12': 'DK-22214',
   '29': 'DK-22210',
   '38': 'DK-22225',
@@ -219,14 +220,19 @@ export function LabelPrinterSettings() {
                 onChange={(e) => update({ tape: e.target.value as LabelPrinterTape })}
                 className={inputClass}
               >
-                {LABEL_PRINTER_TAPES.map((tape) => (
-                  <option key={tape} value={tape}>
-                    {t('settings.labelPrinter.tapeOption', '{{width}} mm continuous ({{part}})', {
-                      width: tape,
-                      part: TAPE_PARTS[tape],
-                    })}
-                  </option>
-                ))}
+                {LABEL_PRINTER_TAPES.map((tape) => {
+                  const dieCut = LABEL_PRINTER_DIE_CUT[tape];
+                  return (
+                    <option key={tape} value={tape}>
+                      {dieCut
+                        ? t('settings.labelPrinter.dieCutTapeOption', dieCut)
+                        : t('settings.labelPrinter.tapeOption', '{{width}} mm continuous ({{part}})', {
+                            width: tape,
+                            part: TAPE_PARTS[tape],
+                          })}
+                    </option>
+                  );
+                })}
               </select>
             </label>
           </div>

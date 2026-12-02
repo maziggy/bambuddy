@@ -30,9 +30,7 @@ from backend.app.services.label_printers.base import (
 )
 from backend.app.services.label_printers.brother_ql_media import (
     BYTES_PER_LINE,
-    FEED_MARGIN_DOTS,
     HEAD_PINS,
-    MEDIA_TYPE_CONTINUOUS,
     MODELS_WITHOUT_COMPRESSION,
     TapeSpec,
     tape_spec,
@@ -147,9 +145,18 @@ def packbits(data: bytes) -> bytes:
 
 
 def fit_to_tape(image: Image.Image, tape: str) -> Image.Image:
-    """Pad or crop a pixel or two of width so the image is exactly the tape's
-    printable width; anything further off is a caller bug."""
+    """Fit die-cut media to its fixed printable area. For continuous tape,
+    pad or crop a pixel or two of width; anything further off is a caller bug."""
     spec = tape_spec(tape)
+    if spec.printable_length_dots is not None:
+        size = (spec.printable_dots, spec.printable_length_dots)
+        if image.size == size:
+            return image
+        fitted = image.convert("L")
+        fitted.thumbnail(size, Image.Resampling.LANCZOS)
+        canvas = Image.new("L", size, 255)
+        canvas.paste(fitted, ((size[0] - fitted.width) // 2, (size[1] - fitted.height) // 2))
+        return canvas
     diff = spec.printable_dots - image.width
     if diff == 0:
         return image
@@ -180,16 +187,16 @@ def rasterize(image: Image.Image, tape: str) -> list[bytes]:
 def _page_header(spec: TapeSpec, line_count: int, *, cut: bool, compress: bool) -> bytes:
     header = bytearray()
     # ESC i z: valid flags (kind, width, length, quality, recover), media type,
-    # width in mm, length 0 (continuous), raster lines, page byte 0. brother_ql
+    # width and length in mm (length 0 for continuous), raster lines, page byte 0. brother_ql
     # sends 0 on every page and ends every page with 0x1A, so each page is a
     # complete job of its own (no form feed).
-    header += b"\x1biz" + bytes([0xCE, MEDIA_TYPE_CONTINUOUS, spec.media_width_byte, 0])
+    header += b"\x1biz" + bytes([0xCE, spec.media_type, spec.media_width_byte, spec.media_length_mm])
     header += struct.pack("<L", line_count) + b"\x00\x00"
     header += b"\x1biM" + bytes([0x40 if cut else 0x00])  # auto cut
     if cut:
         header += b"\x1biA\x01"  # cut every label
     header += b"\x1biK" + bytes([0x08 if cut else 0x00])  # expanded mode: cut at end
-    header += b"\x1bid" + struct.pack("<H", FEED_MARGIN_DOTS)
+    header += b"\x1bid" + struct.pack("<H", spec.feed_margin_dots)
     if compress:
         header += b"M\x02"  # TIFF (PackBits) compression
     return bytes(header)
@@ -198,6 +205,8 @@ def _page_header(spec: TapeSpec, line_count: int, *, cut: bool, compress: bool) 
 def build_page(image: Image.Image, tape: str, *, cut: bool = True, compress: bool = True) -> tuple[bytes, int]:
     """One label as the bytes brother_ql sends per image, and its raster line count."""
     spec = tape_spec(tape)
+    if spec.printable_length_dots is not None:
+        image = fit_to_tape(image, tape)
     lines = rasterize(image, tape)
     page = bytearray(_page_header(spec, len(lines), cut=cut, compress=compress))
     for line in lines:
@@ -241,6 +250,7 @@ def parse_status(data: bytes) -> PrinterStatus:
     status_type = data[18]
     return PrinterStatus(
         media_width_mm=data[10],
+        media_length_mm=data[17],
         media_type=_MEDIA_TYPES.get(data[11], f"unknown ({data[11]:#04x})"),
         errors=errors,
         status_type=_STATUS_TYPES.get(status_type, f"unknown ({status_type:#04x})"),
@@ -314,10 +324,16 @@ def _check_status(status: PrinterStatus, spec: TapeSpec) -> None:
         raise PrinterReportedError(_unnamed_error(status))
     if status.media_type == "none" or status.media_width_mm == 0:
         raise PrinterReportedError(["no tape loaded"])
-    if status.media_type != "continuous":
-        raise WrongMedia(f"{spec.tape_mm} mm", f"{status.media_width_mm} mm {status.media_type}")
+    expected_type = _MEDIA_TYPES[spec.media_type]
+    expected = f"{spec.tape_mm} mm"
+    if spec.media_length_mm:
+        expected = f"{spec.tape_mm} × {spec.media_length_mm} mm"
+    if status.media_type != expected_type:
+        raise WrongMedia(expected, f"{status.media_width_mm} mm {status.media_type}")
     if status.media_width_mm != spec.tape_mm:
-        raise WrongMedia(f"{spec.tape_mm} mm", f"{status.media_width_mm} mm")
+        raise WrongMedia(expected, f"{status.media_width_mm} mm")
+    if spec.media_length_mm and status.media_length_mm != spec.media_length_mm:
+        raise WrongMedia(expected, f"{status.media_width_mm} × {status.media_length_mm} mm")
 
 
 def _unnamed_error(status: PrinterStatus) -> list[str]:
@@ -608,7 +624,7 @@ def _font(path: Path, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont
 def _test_image(config: LabelPrinterConfig) -> Image.Image:
     """A small landscape test label, rotated so its width is the tape's."""
     spec = tape_spec(config.tape)
-    width, length = spec.printable_dots, 400
+    width, length = spec.printable_dots, spec.printable_length_dots or 400
     image = Image.new("L", (length, width), 255)
     draw = ImageDraw.Draw(image)
     size = max(12, min(40, width // 5))

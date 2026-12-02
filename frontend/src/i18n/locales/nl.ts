@@ -2815,6 +2815,7 @@ export default {
       model: 'Printermodel',
       tape: 'Geplaatste tape',
       tapeOption: '{{width}} mm doorlopend ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm voorgesneden ({{part}})',
       test: 'Testafdruk',
       testSent: 'Testlabel verzonden.',
       testAnswered: 'Testlabel verzonden. De printer antwoordde: {{width}} mm {{media}}-tape',
@@ -5801,6 +5802,8 @@ export default {
     labels: {
       roll: {
         option: 'Rol (tape van de labelprinter)',
+        dieCutHint: 'Voorgesneden etiketten met een vaste lengte.',
+        mediaSize: 'Mediaformaat',
         hint: 'Doorlopende tape op de gekozen lengte afgesneden, voor labelprinters.',
         tape: 'Tapebreedte',
         length: 'Lengte (mm)',

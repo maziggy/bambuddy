@@ -2750,6 +2750,7 @@ export default {
       model: 'Modèle',
       tape: 'Ruban installé',
       tapeOption: 'Ruban continu de {{width}} mm ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm prédécoupé ({{part}})',
       test: 'Impression de test',
       testSent: 'Étiquette de test envoyée.',
       testAnswered: 'Étiquette de test envoyée. L\'imprimante a répondu : ruban {{media}} de {{width}} mm',
@@ -5753,6 +5754,8 @@ export default {
     labels: {
       roll: {
         option: 'Rouleau (ruban d\'imprimante d\'étiquettes)',
+        dieCutHint: 'Étiquettes prédécoupées de longueur fixe.',
+        mediaSize: 'Taille du support',
         hint: 'Ruban continu coupé à la longueur choisie, pour imprimantes d\'étiquettes.',
         tape: 'Largeur du ruban',
         length: 'Longueur (mm)',

@@ -80,6 +80,7 @@ class PrinterStatus:
     status_type: str = "reply"
     phase: str = "waiting"
     cooling: bool = False
+    media_length_mm: int = 0
 
     def to_dict(self) -> dict:
         return {

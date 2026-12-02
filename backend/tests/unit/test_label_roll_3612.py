@@ -67,7 +67,7 @@ def test_every_tape_renders_at_exact_dots(tape):
     assert len(images) == 2
     # Landscape: width = length, height = printable dots (rendering may be a pixel off).
     assert abs(images[0].height - TAPES[tape].printable_dots) <= 1
-    assert abs(images[0].width - round(80 / 25.4 * 300)) <= 1
+    assert abs(images[0].width - round(layout.length_mm / 25.4 * 300)) <= 1
 
 
 def test_no_sheet_capacity():

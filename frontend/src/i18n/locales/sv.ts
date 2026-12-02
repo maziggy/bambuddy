@@ -2847,6 +2847,7 @@ export default {
       model: 'Modell',
       tape: 'Isatt tejp',
       tapeOption: '{{width}} mm kontinuerlig ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm stansade ({{part}})',
       test: 'Testutskrift',
       testSent: 'Testetikett skickad.',
       testAnswered: 'Testetikett skickad. Skrivaren svarade: {{width}} mm {{media}}-tejp',
@@ -5833,6 +5834,8 @@ errors: {
     labels: {
       roll: {
         option: 'Rulle (etikettskrivarens tejp)',
+        dieCutHint: 'Stansade etiketter med fast längd.',
+        mediaSize: 'Mediestorlek',
         hint: 'Kontinuerlig tejp som klipps till vald längd, för etikettskrivare.',
         tape: 'Tejpbredd',
         length: 'Längd (mm)',

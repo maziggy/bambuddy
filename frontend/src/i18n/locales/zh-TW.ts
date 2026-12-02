@@ -2795,6 +2795,7 @@ export default {
       model: '型號',
       tape: '已裝入的標籤帶',
       tapeOption: '{{width}} mm 連續標籤帶({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 模切標籤 ({{part}})',
       test: '測試列印',
       testSent: '測試標籤已送出。',
       testAnswered: '測試標籤已送出。印表機回應：{{width}} mm {{media}}標籤帶',
@@ -5752,6 +5753,8 @@ export default {
     labels: {
       roll: {
         option: '捲筒(標籤印表機標籤帶)',
+        dieCutHint: '固定長度的模切標籤。',
+        mediaSize: '媒體尺寸',
         hint: '依所選長度裁切的連續標籤帶，適用於標籤印表機。',
         tape: '標籤帶寬度',
         length: '長度(mm)',

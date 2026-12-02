@@ -2750,6 +2750,7 @@ export default {
       model: 'Modelo',
       tape: 'Fita carregada',
       tapeOption: '{{width}} mm contínua ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm pré-cortadas ({{part}})',
       test: 'Impressão de teste',
       testSent: 'Etiqueta de teste enviada.',
       testAnswered: 'Etiqueta de teste enviada. A impressora respondeu: fita {{media}} de {{width}} mm',
@@ -5752,6 +5753,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolo (fita da impressora de etiquetas)',
+        dieCutHint: 'Etiquetas pré-cortadas de comprimento fixo.',
+        mediaSize: 'Tamanho da mídia',
         hint: 'Fita contínua cortada no comprimento escolhido, para impressoras de etiquetas.',
         tape: 'Largura da fita',
         length: 'Comprimento (mm)',

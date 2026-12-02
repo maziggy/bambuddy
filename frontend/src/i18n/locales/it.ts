@@ -2750,6 +2750,7 @@ export default {
       model: 'Modello',
       tape: 'Nastro inserito',
       tapeOption: '{{width}} mm continuo ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm fustellate ({{part}})',
       test: 'Stampa di prova',
       testSent: 'Etichetta di prova inviata.',
       testAnswered: 'Etichetta di prova inviata. La stampante ha risposto: nastro {{media}} da {{width}} mm',
@@ -5752,6 +5753,8 @@ export default {
     labels: {
       roll: {
         option: 'Rotolo (nastro della stampante di etichette)',
+        dieCutHint: 'Etichette fustellate di lunghezza fissa.',
+        mediaSize: 'Dimensioni del supporto',
         hint: 'Nastro continuo tagliato alla lunghezza scelta, per stampanti di etichette.',
         tape: 'Larghezza del nastro',
         length: 'Lunghezza (mm)',

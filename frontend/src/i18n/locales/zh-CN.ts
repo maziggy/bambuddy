@@ -2795,6 +2795,7 @@ export default {
       model: '型号',
       tape: '已装入的标签带',
       tapeOption: '{{width}} mm 连续标签带({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 模切标签 ({{part}})',
       test: '测试打印',
       testSent: '测试标签已发送。',
       testAnswered: '测试标签已发送。打印机应答：{{width}} mm {{media}}标签带',
@@ -5752,6 +5753,8 @@ export default {
     labels: {
       roll: {
         option: '卷筒(标签打印机标签带)',
+        dieCutHint: '固定长度的模切标签。',
+        mediaSize: '介质尺寸',
         hint: '按所选长度裁切的连续标签带，适用于标签打印机。',
         tape: '标签带宽度',
         length: '长度(mm)',

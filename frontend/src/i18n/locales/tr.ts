@@ -2799,6 +2799,7 @@ export default {
       model: 'Yazıcı modeli',
       tape: 'Takılı bant',
       tapeOption: '{{width}} mm sürekli ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm kesilmiş ({{part}})',
       test: 'Test baskısı',
       testSent: 'Test etiketi gönderildi.',
       testAnswered: 'Test etiketi gönderildi. Yazıcının yanıtı: {{width}} mm {{media}} bant',
@@ -5754,6 +5755,8 @@ export default {
     labels: {
       roll: {
         option: 'Rulo (etiket yazıcısı bandı)',
+        dieCutHint: 'Sabit uzunluklu kesilmiş etiketler.',
+        mediaSize: 'Medya boyutu',
         hint: 'Seçtiğiniz uzunlukta kesilen sürekli bant, etiket yazıcıları için.',
         tape: 'Bant genişliği',
         length: 'Uzunluk (mm)',

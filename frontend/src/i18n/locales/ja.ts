@@ -2794,6 +2794,7 @@ export default {
       model: 'モデル',
       tape: 'セット済みのテープ',
       tapeOption: '{{width}} mm 連続テープ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm カット済みラベル ({{part}})',
       test: 'テスト印刷',
       testSent: 'テストラベルを送信しました。',
       testAnswered: 'テストラベルを送信しました。プリンターの応答: {{width}} mm {{media}} テープ',
@@ -5765,6 +5766,8 @@ export default {
     labels: {
       roll: {
         option: 'ロール(ラベルプリンターのテープ)',
+        dieCutHint: '定型長のカット済みラベル。',
+        mediaSize: '用紙サイズ',
         hint: '選んだ長さにカットする連続テープ。ラベルプリンター用です。',
         tape: 'テープ幅',
         length: '長さ(mm)',

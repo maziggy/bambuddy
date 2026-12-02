@@ -1809,8 +1809,13 @@ export interface AppSettings {
 export type LabelPrinterType = '' | 'brother_ql';
 export const LABEL_PRINTER_MODELS = ['QL-800', 'QL-810W', 'QL-820NWB'] as const;
 export type LabelPrinterModel = (typeof LABEL_PRINTER_MODELS)[number];
-export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62'] as const;
+export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62', '29x90'] as const;
 export type LabelPrinterTape = (typeof LABEL_PRINTER_TAPES)[number];
+
+// Nominal fixed media dimensions; the backend determines the printable area.
+export const LABEL_PRINTER_DIE_CUT: Readonly<Partial<Record<string, { width: number; length: number; part: string }>>> = {
+  '29x90': { width: 29, length: 90, part: 'DK-11201' },
+};
 
 export type AppSettingsUpdate = Partial<Omit<AppSettings, 'octoeverywhere_api_key_configured'>>;
 

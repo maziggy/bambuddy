@@ -455,7 +455,7 @@ class TestPrintEndpoint:
     @pytest.mark.parametrize(
         ("key", "value", "text"),
         [
-            ("label_printer_tape", "99", "tape"),
+            ("label_printer_tape", "99", "media size"),
             ("label_printer_model", "QL-1", "model"),
             ("label_printer_type", "dymo", "type"),
             ("label_printer_host", "169.254.169.254", "Label printer address"),

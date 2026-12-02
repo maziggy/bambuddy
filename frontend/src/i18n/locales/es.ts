@@ -2798,6 +2798,7 @@ export default {
       model: 'Modelo',
       tape: 'Cinta cargada',
       tapeOption: '{{width}} mm continua ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm troqueladas ({{part}})',
       test: 'Impresión de prueba',
       testSent: 'Etiqueta de prueba enviada.',
       testAnswered: 'Etiqueta de prueba enviada. La impresora respondió: cinta {{media}} de {{width}} mm',
@@ -5767,6 +5768,8 @@ export default {
     labels: {
       roll: {
         option: 'Rollo (cinta de impresora de etiquetas)',
+        dieCutHint: 'Etiquetas precortadas de longitud fija.',
+        mediaSize: 'Tamaño del soporte',
         hint: 'Cinta continua cortada a la longitud que elijas, para impresoras de etiquetas.',
         tape: 'Ancho de cinta',
         length: 'Longitud (mm)',

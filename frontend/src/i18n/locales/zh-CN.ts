@@ -3319,7 +3319,7 @@ export default {
     lowDiskSpaceDescription: '当可用磁盘空间低于此阈值时显示警告',
     hiddenFiles: {
       title: '隐藏的系统文件',
-      help: '除非文件夹设置为显示隐藏文件，否则扫描外部文件夹时会跳过这些文件和所有点文件。更改将在每个文件夹下次扫描时生效。',
+      help: '除非文件夹设置为显示隐藏文件，否则扫描外部文件夹时会跳过这些文件和所有点文件。更改将在每个文件夹下次扫描时生效。被隐藏的条目会连同其备注、照片和标签一起从库中移除；磁盘上的文件不受影响。',
       customPatterns: '自定义模式（{{number}}）',
       patternsLabel: '自定义模式',
       patternsHelp: '每行一个模式，例如 *.bak。匹配任意深度的文件名和文件夹名，不区分大小写。',
@@ -5005,6 +5005,7 @@ export default {
     showHiddenFiles: '显示隐藏文件和系统文件',
     showHiddenFilesHelp: '点文件以及“设置 → 文件管理器”中列出的系统文件',
     hideHiddenFiles: '不显示隐藏文件和系统文件',
+    hideHiddenFilesHelp: '重新扫描文件夹。被隐藏的条目会连同其备注、照片和标签一起从库中移除；磁盘上的文件不受影响。',
     externalFolder: '外部文件夹',
     scanFolder: '扫描',
     toast: {

@@ -3186,7 +3186,7 @@ export default {
     lowDiskSpaceDescription: '여유 디스크 공간이 이 임계값 아래로 떨어지면 경고 표시',
     hiddenFiles: {
       title: '숨겨진 시스템 파일',
-      help: '폴더에서 숨김 파일을 표시하지 않는 한 외부 폴더 스캔은 이 파일들과 점으로 시작하는 모든 파일을 건너뜁니다. 변경 사항은 각 폴더의 다음 스캔부터 적용됩니다.',
+      help: '폴더에서 숨김 파일을 표시하지 않는 한 외부 폴더 스캔은 이 파일들과 점으로 시작하는 모든 파일을 건너뜁니다. 변경 사항은 각 폴더의 다음 스캔부터 적용됩니다. 숨겨진 항목은 메모, 사진, 태그와 함께 라이브러리에서 제거됩니다. 디스크의 파일은 그대로 유지됩니다.',
       customPatterns: '사용자 지정 패턴 ({{number}})',
       patternsLabel: '사용자 지정 패턴',
       patternsHelp: '한 줄에 패턴 하나(예: *.bak). 모든 깊이의 파일 및 폴더 이름과 일치하며 대소문자를 구분하지 않습니다.',
@@ -4828,6 +4828,7 @@ export default {
     showHiddenFiles: '숨김 및 시스템 파일 표시',
     showHiddenFilesHelp: '점으로 시작하는 파일과 설정 → 파일 관리자에 있는 시스템 파일',
     hideHiddenFiles: '숨김 및 시스템 파일 숨기기',
+    hideHiddenFilesHelp: '폴더를 다시 스캔합니다. 숨겨진 항목은 메모, 사진, 태그와 함께 라이브러리에서 제거됩니다. 디스크의 파일은 그대로 유지됩니다.',
     externalFolder: '외부 폴더',
     scanFolder: '스캔',
     toast: {

@@ -3319,7 +3319,7 @@ export default {
     lowDiskSpaceDescription: '當可用磁碟空間低於此閾值時顯示警告',
     hiddenFiles: {
       title: '隱藏的系統檔案',
-      help: '除非資料夾設定為顯示隱藏檔案，否則掃描外部資料夾時會略過這些檔案和所有點檔案。變更會在每個資料夾下次掃描時生效。',
+      help: '除非資料夾設定為顯示隱藏檔案，否則掃描外部資料夾時會略過這些檔案和所有點檔案。變更會在每個資料夾下次掃描時生效。被隱藏的項目會連同其備註、照片和標籤一起從資料庫中移除；磁碟上的檔案不受影響。',
       customPatterns: '自訂模式（{{number}}）',
       patternsLabel: '自訂模式',
       patternsHelp: '每行一個模式，例如 *.bak。比對任意深度的檔案名稱和資料夾名稱，不區分大小寫。',
@@ -5005,6 +5005,7 @@ export default {
     showHiddenFiles: '顯示隱藏檔案和系統檔案',
     showHiddenFilesHelp: '點檔案以及「設定 → 檔案管理器」中列出的系統檔案',
     hideHiddenFiles: '不顯示隱藏檔案和系統檔案',
+    hideHiddenFilesHelp: '重新掃描資料夾。被隱藏的項目會連同其備註、照片和標籤一起從資料庫中移除；磁碟上的檔案不受影響。',
     externalFolder: '外部資料夾',
     scanFolder: '掃描',
     toast: {

@@ -3345,7 +3345,7 @@ export default {
     lowDiskSpaceDescription: 'Waarschuwing tonen wanneer vrije schijfruimte onder deze drempel komt',
     hiddenFiles: {
       title: 'Verborgen systeembestanden',
-      help: 'Scans van externe mappen slaan deze en alle dotfiles over, tenzij de map verborgen bestanden toont. Wijzigingen gelden vanaf de volgende scan van elke map.',
+      help: 'Scans van externe mappen slaan deze en alle dotfiles over, tenzij de map verborgen bestanden toont. Wijzigingen gelden vanaf de volgende scan van elke map. Verborgen items verdwijnen uit de bibliotheek met hun notities, foto\'s en tags; de bestanden op schijf blijven ongemoeid.',
       customPatterns: 'Eigen patronen ({{number}})',
       patternsLabel: 'Eigen patronen',
       patternsHelp: 'Eén patroon per regel, zoals *.bak. Het komt overeen met bestands- en mapnamen op elke diepte, in hoofdletters of kleine letters.',
@@ -5048,6 +5048,7 @@ export default {
     showHiddenFiles: 'Verborgen en systeembestanden tonen',
     showHiddenFilesHelp: 'Dotfiles en de systeembestanden uit Instellingen → Bestandsbeheer',
     hideHiddenFiles: 'Verborgen en systeembestanden verbergen',
+    hideHiddenFilesHelp: 'Scant de map opnieuw. Verborgen items verdwijnen uit de bibliotheek met hun notities, foto\'s en tags; de bestanden op schijf blijven ongemoeid.',
     externalFolder: 'Externe map',
     scanFolder: 'Scannen',
     toast: {

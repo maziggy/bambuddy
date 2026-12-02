@@ -3328,7 +3328,7 @@ export default {
     lowDiskSpaceDescription: 'Boş disk alanı bu eşiğin altına düştüğünde uyarı göster',
     hiddenFiles: {
       title: 'Gizli sistem dosyaları',
-      help: 'Klasör gizli dosyaları göstermiyorsa harici klasör taramaları bunları ve tüm nokta dosyalarını atlar. Değişiklikler her klasörün bir sonraki taramasında uygulanır.',
+      help: 'Klasör gizli dosyaları göstermiyorsa harici klasör taramaları bunları ve tüm nokta dosyalarını atlar. Değişiklikler her klasörün bir sonraki taramasında uygulanır. Gizlenen kayıtlar notları, fotoğrafları ve etiketleriyle birlikte kitaplıktan kaldırılır; diskteki dosyalara dokunulmaz.',
       customPatterns: 'Özel kalıplar ({{number}})',
       patternsLabel: 'Özel kalıplar',
       patternsHelp: 'Her satıra bir kalıp, örneğin *.bak. Her derinlikteki dosya ve klasör adlarıyla, büyük/küçük harf ayrımı olmadan eşleşir.',
@@ -5013,6 +5013,7 @@ export default {
     showHiddenFiles: 'Gizli dosyaları ve sistem dosyalarını göster',
     showHiddenFilesHelp: 'Nokta dosyaları ve Ayarlar → Dosya Yöneticisi bölümünde listelenen sistem dosyaları',
     hideHiddenFiles: 'Gizli dosyaları ve sistem dosyalarını gizle',
+    hideHiddenFilesHelp: 'Klasörü yeniden tarar. Gizlenen kayıtlar notları, fotoğrafları ve etiketleriyle birlikte kitaplıktan kaldırılır; diskteki dosyalara dokunulmaz.',
     externalFolder: 'Harici Klasör',
     scanFolder: 'Tara',
     toast: {

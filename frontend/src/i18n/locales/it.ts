@@ -3274,7 +3274,7 @@ export default {
     lowDiskSpaceDescription: 'Mostra avviso quando lo spazio disco scende sotto questa soglia',
     hiddenFiles: {
       title: 'File di sistema nascosti',
-      help: 'Le scansioni delle cartelle esterne ignorano questi file e tutti i file punto, a meno che la cartella non mostri i file nascosti. Le modifiche si applicano alla scansione successiva di ogni cartella.',
+      help: 'Le scansioni delle cartelle esterne ignorano questi file e tutti i file punto, a meno che la cartella non mostri i file nascosti. Le modifiche si applicano alla scansione successiva di ogni cartella. Le voci nascoste escono dalla libreria con note, foto e tag; i file sul disco non vengono toccati.',
       customPatterns: 'Pattern personalizzati ({{number}})',
       patternsLabel: 'Pattern personalizzati',
       patternsHelp: 'Un pattern per riga, ad esempio *.bak. Corrisponde ai nomi di file e cartelle a qualsiasi profondità, in maiuscolo o minuscolo.',
@@ -5005,6 +5005,7 @@ export default {
     showHiddenFiles: 'Mostra file nascosti e di sistema',
     showHiddenFilesHelp: 'File punto e file di sistema elencati in Impostazioni → Gestore file',
     hideHiddenFiles: 'Nascondi file nascosti e di sistema',
+    hideHiddenFilesHelp: 'Esegue di nuovo la scansione della cartella. Le voci nascoste escono dalla libreria con note, foto e tag; i file sul disco non vengono toccati.',
     externalFolder: 'Cartella esterna',
     scanFolder: 'Scansiona',
     toast: {

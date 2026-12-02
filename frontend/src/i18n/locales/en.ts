@@ -3347,7 +3347,7 @@ export default {
     lowDiskSpaceDescription: 'Show warning when free disk space falls below this threshold',
     hiddenFiles: {
       title: 'Hidden system files',
-      help: 'Scans of external folders skip these and all dotfiles, unless the folder shows hidden files. Changes apply on the next scan of each folder.',
+      help: 'Scans of external folders skip these and all dotfiles, unless the folder shows hidden files. Changes apply on the next scan of each folder. Hidden entries leave the library with their notes, photos and tags; the files on disk are not touched.',
       customPatterns: 'Custom patterns ({{number}})',
       patternsLabel: 'Custom patterns',
       patternsHelp: 'One pattern per line, such as *.bak. It matches file and folder names at any depth, in upper or lower case.',
@@ -5050,6 +5050,7 @@ export default {
     showHiddenFiles: 'Show hidden and system files',
     showHiddenFilesHelp: 'Dotfiles and the system files listed in Settings → File Manager',
     hideHiddenFiles: 'Hide hidden and system files',
+    hideHiddenFilesHelp: 'Rescans the folder. Hidden entries leave the library with their notes, photos and tags; the files on disk are not touched.',
     externalFolder: 'External Folder',
     scanFolder: 'Scan',
     toast: {

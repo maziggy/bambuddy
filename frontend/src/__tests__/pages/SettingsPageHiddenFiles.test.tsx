@@ -86,6 +86,7 @@ describe('SettingsPage - hidden system files (#3142)', () => {
 
     expect(pressed()).toEqual([true, true, true]);
     expect(screen.getByRole('button', { name: 'Synology DSM' })).toHaveAttribute('title', '@eaDir, #recycle');
+    expect(screen.getByText(/Hidden entries leave the library with their notes, photos and tags/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Custom patterns (0)' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByLabelText('Custom patterns')).not.toBeInTheDocument();
     await settle(800);

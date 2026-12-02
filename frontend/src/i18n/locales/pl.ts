@@ -3347,7 +3347,7 @@ export default {
     lowDiskSpaceDescription: 'Pokazuj ostrzeżenie, gdy wolne miejsce na dysku spadnie poniżej tego progu',
     hiddenFiles: {
       title: 'Ukryte pliki systemowe',
-      help: 'Skanowanie folderów zewnętrznych pomija te pliki i wszystkie pliki z kropką, chyba że folder pokazuje ukryte pliki. Zmiany zaczną obowiązywać przy następnym skanowaniu każdego folderu.',
+      help: 'Skanowanie folderów zewnętrznych pomija te pliki i wszystkie pliki z kropką, chyba że folder pokazuje ukryte pliki. Zmiany zaczną obowiązywać przy następnym skanowaniu każdego folderu. Ukryte wpisy znikają z biblioteki razem z notatkami, zdjęciami i tagami; pliki na dysku pozostają nietknięte.',
       customPatterns: 'Własne wzorce ({{number}})',
       patternsLabel: 'Własne wzorce',
       patternsHelp: 'Jeden wzorzec na wiersz, np. *.bak. Pasuje do nazw plików i folderów na dowolnej głębokości, bez względu na wielkość liter.',
@@ -5050,6 +5050,7 @@ export default {
     showHiddenFiles: 'Pokaż pliki ukryte i systemowe',
     showHiddenFilesHelp: 'Pliki z kropką i pliki systemowe wymienione w Ustawienia → Menedżer plików',
     hideHiddenFiles: 'Nie pokazuj plików ukrytych i systemowych',
+    hideHiddenFilesHelp: 'Ponownie skanuje folder. Ukryte wpisy znikają z biblioteki razem z notatkami, zdjęciami i tagami; pliki na dysku pozostają nietknięte.',
     externalFolder: 'Folder zewnętrzny',
     scanFolder: 'Skanuj',
     toast: {

@@ -3275,7 +3275,7 @@ export default {
     lowDiskSpaceDescription: 'Afficher un avertissement lorsque l\'espace disque libre descend sous ce seuil',
     hiddenFiles: {
       title: 'Fichiers système cachés',
-      help: 'Les analyses des dossiers externes ignorent ces fichiers et tous les fichiers point, sauf si le dossier affiche les fichiers cachés. Les modifications s\'appliquent à la prochaine analyse de chaque dossier.',
+      help: 'Les analyses des dossiers externes ignorent ces fichiers et tous les fichiers point, sauf si le dossier affiche les fichiers cachés. Les modifications s\'appliquent à la prochaine analyse de chaque dossier. Les entrées masquées quittent la bibliothèque avec leurs notes, photos et étiquettes ; les fichiers sur le disque ne sont pas modifiés.',
       customPatterns: 'Motifs personnalisés ({{number}})',
       patternsLabel: 'Motifs personnalisés',
       patternsHelp: 'Un motif par ligne, par exemple *.bak. Il correspond aux noms de fichiers et de dossiers à n\'importe quelle profondeur, en majuscules ou en minuscules.',
@@ -5006,6 +5006,7 @@ export default {
     showHiddenFiles: 'Afficher les fichiers cachés et système',
     showHiddenFilesHelp: 'Fichiers point et fichiers système indiqués dans Paramètres → Gestionnaire de fichiers',
     hideHiddenFiles: 'Masquer les fichiers cachés et système',
+    hideHiddenFilesHelp: 'Relance l\'analyse du dossier. Les entrées masquées quittent la bibliothèque avec leurs notes, photos et étiquettes ; les fichiers sur le disque ne sont pas modifiés.',
     externalFolder: 'Dossier externe',
     scanFolder: 'Scanner',
     toast: {

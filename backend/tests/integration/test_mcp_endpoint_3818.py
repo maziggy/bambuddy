@@ -7,11 +7,15 @@ REST route, so the key's scope flags and printer_ids hold as they do over HTTP.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from backend.app.core.auth import generate_api_key
 from backend.app.models.api_key import APIKey
@@ -108,10 +112,70 @@ class TestGate:
         tools = await _tools(async_client, {"Authorization": f"Bearer {key['X-API-Key']}"})
         assert "printer_overview" in tools
 
+    async def test_a_database_error_in_the_gate_is_503(self, async_client, monkeypatch):
+        """#10: like the REST API's key check, not a 500 or a 401."""
+        from backend.app.core import database
+
+        class Broken:
+            async def __aenter__(self):
+                raise OperationalError("SELECT value FROM settings", {}, Exception("database is locked"))
+
+            async def __aexit__(self, *exc):
+                return False
+
+        monkeypatch.setattr(database, "async_session", Broken)
+        response = await _rpc(async_client, "tools/list")
+        assert response.status_code == 503
+        assert "SELECT" not in response.text
+
     async def test_open_without_a_key_when_auth_is_off(self, async_client, db_session):
         await _set(db_session, "mcp_enabled", "true")
         tools = await _tools(async_client)
         assert {"printer_overview", "queue_overview", "list_printers", "stop_print"} <= tools.keys()
+
+
+class TestTransport:
+    async def test_get_is_405_in_stateless_json_mode(self, async_client, db_session, auth_on):
+        """#8: no idle SSE stream for a GET."""
+        key = await _key(db_session)
+        response = await async_client.get("/mcp", headers={"Accept": "text/event-stream", **key})
+        assert response.status_code == 405
+        assert "POST" in response.headers["allow"]
+
+    async def test_get_still_needs_the_endpoint_enabled(self, async_client):
+        assert (await async_client.get("/mcp", headers={"Accept": "text/event-stream"})).status_code == 404
+
+
+class TestOrigin:
+    """#9: a request with an Origin header must come from the external URL."""
+
+    @pytest.fixture
+    async def external_url(self, db_session, auth_on):
+        await _set(db_session, "external_url", "https://bambuddy.example.com/")
+
+    async def test_a_foreign_origin_is_refused(self, async_client, db_session, external_url):
+        key = await _key(db_session)
+        response = await _rpc(async_client, "tools/list", headers={**key, "Origin": "https://evil.example"})
+        assert response.status_code == 403
+
+    async def test_the_external_url_is_allowed(self, async_client, db_session, external_url):
+        key = await _key(db_session)
+        response = await _rpc(async_client, "tools/list", headers={**key, "Origin": "https://bambuddy.example.com"})
+        assert response.status_code == 200
+
+    async def test_no_origin_is_allowed(self, async_client, db_session, external_url):
+        assert "printer_overview" in await _tools(async_client, await _key(db_session))
+
+    async def test_without_an_external_url_every_origin_is_refused(self, async_client, db_session):
+        await _set(db_session, "mcp_enabled", "true")
+        response = await _rpc(async_client, "tools/list", headers={"Origin": "http://localhost:8000"})
+        assert response.status_code == 403
+        assert (await _rpc(async_client, "tools/list")).status_code == 200
+
+    async def test_the_origin_is_checked_before_the_key(self, async_client, external_url):
+        # A page on a foreign origin learns nothing, not even whether a key is needed.
+        response = await _rpc(async_client, "tools/list", headers={"Origin": "http://attacker.example"})
+        assert response.status_code == 403
 
 
 class TestListing:
@@ -181,6 +245,67 @@ class TestCalls:
     async def test_queue_overview_rejects_an_unknown_status(self, async_client, db_session, auth_on):
         result = await _call(async_client, "queue_overview", {"status": ["lost"]}, await _key(db_session))
         assert result["isError"] is True
+
+    @pytest.mark.parametrize("limit", ["ten", 0, 501, -1, 2.5, True])
+    async def test_queue_overview_checks_its_limit(self, async_client, db_session, auth_on, limit):
+        result = await _call(async_client, "queue_overview", {"limit": limit}, await _key(db_session))
+        assert result["isError"] is True
+        assert result["content"][0]["text"].startswith("Invalid arguments: limit:")
+
+    @pytest.mark.parametrize("printer_id", ["1", 0, 1.5, None, [1]])
+    async def test_printer_overview_checks_its_printer_id(self, async_client, db_session, auth_on, printer_id):
+        result = await _call(async_client, "printer_overview", {"printer_id": printer_id}, await _key(db_session))
+        assert result["isError"] is True
+        assert result["content"][0]["text"].startswith("Invalid arguments: printer_id:")
+
+    async def test_a_route_error_reaches_the_client_as_a_generic_error(
+        self, async_client, db_session, auth_on, printers, monkeypatch, caplog
+    ):
+        """#1: the exception text (SQL, parameters) stays in the server log."""
+        from backend.app.api.routes import printers as printer_routes
+
+        def fail(*args, **kwargs):
+            raise OperationalError("SELECT access_code FROM printers WHERE id = ?", {"id": 1}, Exception("locked"))
+
+        monkeypatch.setattr(printer_routes, "_serialize_printer", fail)
+        result = await _call(async_client, "list_printers", {}, await _key(db_session))
+        assert result["isError"] is True
+        text = result["content"][0]["text"]
+        assert text == "Internal server error. The details are in the Bambuddy log."
+        assert "SELECT" not in text and "access_code" not in text
+        assert "SELECT access_code" in caplog.text
+
+    async def test_a_route_value_error_is_not_shown_as_invalid_arguments(
+        self, async_client, db_session, auth_on, printers, monkeypatch
+    ):
+        from backend.app.api.routes import printers as printer_routes
+
+        def fail(*args, **kwargs):
+            raise ValueError("secret detail")
+
+        monkeypatch.setattr(printer_routes, "_serialize_printer", fail)
+        result = await _call(async_client, "list_printers", {}, await _key(db_session))
+        assert result["content"][0]["text"] == "Internal server error. The details are in the Bambuddy log."
+
+    async def test_a_slow_call_is_stopped_at_the_timeout(self, async_client, db_session, auth_on, monkeypatch):
+        """#5: the in-process transport ignores httpx timeouts; the endpoint enforces its own."""
+        from backend.app.mcp_server import endpoint
+
+        key = await _key(db_session)
+        original = httpx.ASGITransport.handle_async_request
+
+        async def slow(self, request):
+            if request.url.path.startswith("/api/v1/printers"):
+                await asyncio.sleep(30)
+            return await original(self, request)
+
+        monkeypatch.setattr(endpoint, "_CALL_TIMEOUT", 0.3)
+        monkeypatch.setattr(httpx.ASGITransport, "handle_async_request", slow)
+        started = time.monotonic()
+        result = await _call(async_client, "list_printers", {}, key)
+        assert time.monotonic() - started < 5
+        assert result["isError"] is True
+        assert "did not finish within 0.3 seconds" in result["content"][0]["text"]
 
 
 class TestSetting:

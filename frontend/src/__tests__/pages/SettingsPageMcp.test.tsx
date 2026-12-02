@@ -91,4 +91,42 @@ describe('SettingsPage: MCP endpoint', () => {
 
     expect(screen.getByText(`${window.location.origin}/mcp`)).toBeInTheDocument();
   });
+
+  describe('settings search', () => {
+    const signInWith = (permissions: string[]) => {
+      server.use(
+        http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+        http.get('/api/v1/auth/me', () => HttpResponse.json({
+          id: 2, username: 'operator', role: 'user', is_active: true, is_admin: false,
+          groups: [{ id: 2, name: 'Operators' }], permissions, created_at: '2026-01-01T00:00:00Z',
+        })),
+      );
+      setAuthToken('test-token');
+    };
+
+    async function search(text: string) {
+      render(<SettingsPage />);
+      await screen.findByRole('heading', { name: 'Settings' });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await userEvent.type(screen.getByPlaceholderText(/Search settings/), text);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    it('finds the card for a user who can see it', async () => {
+      serve(false);
+      signInWith(['settings:read', 'settings:update', 'api_keys:read']);
+      await search('model context');
+
+      expect(await screen.findByText('MCP server (AI assistants)', { selector: 'button *, button' })).toBeInTheDocument();
+    });
+
+    it('does not lead a user without api_keys:read to a card that is not there', async () => {
+      // settings:update shows the API Keys tab, but not the cards on it that need api_keys:read.
+      serve(false);
+      signInWith(['settings:read', 'settings:update']);
+      await search('model context');
+
+      expect(screen.queryByText('MCP server (AI assistants)')).toBeNull();
+    });
+  });
 });

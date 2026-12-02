@@ -1736,11 +1736,13 @@ export function SettingsPage() {
 
   // Cross-tab search is powered by the module-level registry in lib/settingsSearch.
   // Resolve i18n labels here so language changes take effect without re-registering.
-  // The inventory-colours card is not rendered in Spoolman mode (#3590), so its
-  // entry must not lead there either.
+  // The inventory-colours card is not rendered in Spoolman mode (#3590), and
+  // the MCP card only for users with api_keys:read (#3818), so their entries
+  // must not lead there either.
   const searchIndex = getSettingsSearchEntries()
     .filter(e => e.tab !== 'wled' || canManageWled)
     .filter(e => e.anchor !== 'card-inventory-colours' || !localSettings?.spoolman_enabled)
+    .filter(e => e.anchor !== 'card-mcp' || hasPermission('api_keys:read'))
     .map(e => ({
     ...e,
     label: t(e.labelKey, e.labelFallback ?? e.labelKey),

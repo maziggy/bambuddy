@@ -9,10 +9,13 @@ What is decided here:
 
 * which routes become tools: only those guarded by at least one permission an
   API key can hold. Administrative routes, sign-in and key management, the
-  webhook and device protocols, token links, streams and file uploads stay out.
+  webhook and device protocols, token links, streams, file uploads, routes
+  that return files, and GET aliases of write routes stay out.
 * the MCP annotations every tool carries, so a client can tell a status read
   from a print cancel: reads are ``readOnlyHint``; anything that moves, heats
-  or starts the printer, or that may dispatch a print, is destructive.
+  or starts the printer, or that may dispatch a print, is destructive. A POST
+  named like a create counts as additive only when it neither reaches a
+  printer nor changes rows that already exist.
 """
 
 from __future__ import annotations
@@ -26,7 +29,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from mcp_types import ToolAnnotations
-from starlette.responses import StreamingResponse
+from starlette.responses import FileResponse, StreamingResponse
 
 from backend.app.core.auth import _required_apikey_scopes
 from backend.app.core.config import settings as app_settings
@@ -113,7 +116,49 @@ _ADDITIVE_NAME = re.compile(
     r"^(create|add|upload|import|duplicate|preview|render|calculate|check|test|resolve|diagnose)_"
 )
 
+# POST routes named like an add that still change rows which already exist:
+# they move archives or queue items into a project, or library files into a
+# variant group. The ``*_ids`` rule in ``_changes_existing_rows`` finds the
+# first two as well; the variant group routes take their files in nested
+# objects, so they are named here.
+_CHANGES_EXISTING_ROWS = frozenset(
+    {
+        "add_archives_to_project",
+        "add_queue_items_to_project",
+        "add_variant_group_member",
+        "create_variant_group",
+    }
+)
+
+# Code that talks to a printer goes through the connection manager. Reading
+# its cached state (get_status, get_model, is_...) does not reach the printer;
+# anything else, get_client (the MQTT client that sends commands) above all,
+# may.
+_PRINTER_CALL = re.compile(
+    r"\bprinter_manager\.(?!(?:get_status|get_all_statuses|get_model|get_printer|get_current_print_user"
+    r"|get_drying_targets|get_logs|get_ca_certificate_info|is_\w+|ACTIVE_PRINT_STATES)\b)\w+"
+)
+
+# A file in the response: FileResponse / StreamingResponse (also as an alias
+# such as FastAPIFileResponse), or a plain Response built with a media type.
+_FILE_RESPONSE = re.compile(
+    r"\b\w*(?:FileResponse|StreamingResponse)\(|\bResponse\((?:[^()]|\([^()]*\))*?media_type\s*=",
+    re.DOTALL,
+)
+
+# Routes that return files whose code does not show it (it comes from another
+# package). The generic checks in ``_returns_file`` find every other one.
+_FILE_ROUTE_NAME = re.compile(r"^(download|export)_")
+
+# A path segment that hands out a token or a signed link (slicer and media
+# download tokens, a Bambu Cloud token): never something to give a model.
+_TOKEN_SEGMENT = re.compile(r"^(token|.+-token|\{token\})$")
+
 _MAX_DESCRIPTION = 1200
+
+
+class InvalidArguments(Exception):
+    """The arguments do not fit the tool; the message is for the caller."""
 
 
 @dataclass(frozen=True)
@@ -124,11 +169,13 @@ class RouteTool:
     title: str
     description: str
     method: str
-    path: str
+    path: str  # route.path_format: "{name}" placeholders, converters removed
     input_schema: dict[str, Any]
     annotations: ToolAnnotations
     permissions: frozenset[str]
     path_params: tuple[str, ...] = ()
+    # Path parameters declared as "{name:path}", whose value may hold "/".
+    slash_params: tuple[str, ...] = ()
     query_params: tuple[str, ...] = ()
     body_arg: str | None = None
     body_required: bool = False
@@ -187,13 +234,23 @@ def _api_key_usable(permissions: Iterable[str]) -> frozenset[str]:
     return frozenset(p for p in permissions if _required_apikey_scopes(p))
 
 
-def annotate(route: APIRoute, method: str, permissions: frozenset[str], title: str) -> ToolAnnotations:
+def annotate(
+    route: APIRoute,
+    method: str,
+    permissions: frozenset[str],
+    title: str,
+    arguments: Iterable[str] = (),
+    body_fields: Iterable[str] = (),
+) -> ToolAnnotations:
     """MCP annotations for one route.
 
     Reads are read-only and say nothing about idempotence (the hint only means
     something for tools that change state). Printer effects are destructive and
     never idempotent; deletes and PUTs are destructive and idempotent; other
-    writes are destructive unless their name says they only add something.
+    writes are destructive unless their name says they only add something and
+    they neither reach a printer nor change rows that already exist.
+    ``arguments`` are the route's path and query parameters, ``body_fields``
+    the top-level fields of its JSON body.
     """
     segment = _segment(route.path)
     open_world = segment in OPEN_WORLD_SEGMENTS or "filamentcolors" in route.path
@@ -204,7 +261,12 @@ def annotate(route: APIRoute, method: str, permissions: frozenset[str], title: s
         destructive, idempotent = True, False
     elif method in ("DELETE", "PUT"):
         destructive, idempotent = True, True
-    elif method == "POST" and _ADDITIVE_NAME.match(route.name):
+    elif (
+        method == "POST"
+        and _ADDITIVE_NAME.match(route.name)
+        and not _reaches_printer(route, [*arguments, *body_fields])
+        and not _changes_existing_rows(route, body_fields)
+    ):
         destructive, idempotent = False, False
     else:
         destructive, idempotent = True, False
@@ -214,6 +276,85 @@ def annotate(route: APIRoute, method: str, permissions: frozenset[str], title: s
         destructive_hint=destructive,
         idempotent_hint=idempotent,
         open_world_hint=open_world,
+    )
+
+
+def _reaches_printer(route: APIRoute, fields: Iterable[str]) -> bool:
+    """Whether a route may act on a printer: it names one, or its code calls one.
+
+    ``create_spool_from_slot`` is the case in point: a create by name, it also
+    rebinds the AMS slot and sends the printer a calibration selection.
+    """
+    if "printer_id" in fields or "printer_ids" in fields:
+        return True
+    return any(_PRINTER_CALL.search(source) for source in _sources(route.endpoint))
+
+
+def _changes_existing_rows(route: APIRoute, body_fields: Iterable[str]) -> bool:
+    """Whether an add changes rows that exist already rather than only adding.
+
+    A body listing existing rows by id (``archive_ids``, ``queue_item_ids``)
+    is a request to do something to those rows.
+    """
+    return route.name in _CHANGES_EXISTING_ROWS or any(f.endswith("_ids") for f in body_fields)
+
+
+def _sources(fn: Any, depth: int = 0, seen: set[int] | None = None) -> Iterable[str]:
+    """The source of ``fn`` and of the Bambuddy functions it calls, two levels deep.
+
+    Used to see what a route does where its name and permissions do not say
+    it: whether it talks to a printer, and whether it answers with a file.
+    """
+    seen = set() if seen is None else seen
+    fn = inspect.unwrap(fn)
+    if depth > 2 or id(fn) in seen or not inspect.isfunction(fn):
+        return
+    seen.add(id(fn))
+    try:
+        source = inspect.getsource(fn)
+    except (OSError, TypeError):
+        return
+    yield source
+    namespace = fn.__globals__
+    for name in sorted(set(re.findall(r"\b([A-Za-z_]\w*)\(", source))):
+        callee = namespace.get(name)
+        if inspect.isfunction(callee) and (
+            callee.__module__ == fn.__module__ or callee.__module__.startswith("backend.app.")
+        ):
+            yield from _sources(callee, depth + 1, seen)
+
+
+def _returns_file(route: APIRoute, operation: dict[str, Any]) -> bool:
+    """Whether a route answers with a file (a download, an export, an image).
+
+    The in-process call buffers the whole body, so a timelapse would cost its
+    size in memory twice over, to tell the model only "N bytes of video/mp4".
+    Checked from the response class, the media types in the OpenAPI document,
+    the route's code, and its name.
+    """
+    response_class = getattr(route.response_class, "value", route.response_class)
+    if inspect.isclass(response_class) and issubclass(response_class, FileResponse | StreamingResponse):
+        return True
+    for code, response in operation.get("responses", {}).items():
+        if str(code).startswith("2") and set(response.get("content", {})) - {"application/json"}:
+            return True
+    if _FILE_ROUTE_NAME.match(route.name):
+        return True
+    return any(_FILE_RESPONSE.search(source) for source in _sources(route.endpoint))
+
+
+def _is_write_alias(route: APIRoute, app: FastAPI) -> bool:
+    """Whether a GET route is the same endpoint as a write on the same path.
+
+    The camera stop route also answers GET (for ``navigator.sendBeacon``);
+    as a read-only tool it would stop camera streams without a confirmation.
+    """
+    return any(
+        isinstance(other, APIRoute)
+        and other.endpoint is route.endpoint
+        and other.path_format == route.path_format
+        and bool(other.methods - {"GET", "HEAD", "OPTIONS"})
+        for other in app.routes
     )
 
 
@@ -255,6 +396,14 @@ def _rewrite_refs(node: Any, refs: set[str]) -> Any:
     return node
 
 
+def _resolve(schema: dict[str, Any], components: dict[str, Any]) -> dict[str, Any]:
+    """``schema`` itself, or the component schema its ``$ref`` points at."""
+    ref = schema.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+        return components.get(ref.rsplit("/", 1)[1], {})
+    return schema
+
+
 def _defs_for(refs: set[str], components: dict[str, Any]) -> dict[str, Any]:
     """Every component schema in ``refs``, and those they refer to in turn."""
     defs: dict[str, Any] = {}
@@ -270,11 +419,16 @@ def _defs_for(refs: set[str], components: dict[str, Any]) -> dict[str, Any]:
 
 
 def _build_tool(
-    route: APIRoute, method: str, operation: dict[str, Any], components: dict[str, Any], name: str
+    app: FastAPI, route: APIRoute, method: str, operation: dict[str, Any], components: dict[str, Any], name: str
 ) -> RouteTool | None:
     permissions, admin = route_permissions(route)
     usable = _api_key_usable(permissions)
     if admin or not usable:
+        return None
+
+    if _returns_file(route, operation):
+        return None
+    if method == "GET" and _is_write_alias(route, app):
         return None
 
     refs: set[str] = set()
@@ -296,13 +450,16 @@ def _build_tool(
 
     body_arg: str | None = None
     body_required = False
+    body_fields: list[str] = []
     request_body = operation.get("requestBody")
     if request_body:
         content = request_body.get("content", {})
         if "application/json" not in content:
             return None  # file uploads and forms cannot be passed as tool arguments
         body_arg = "body" if "body" not in properties else "request_body"
-        body_schema = _rewrite_refs(dict(content["application/json"].get("schema", {})), refs)
+        raw_body_schema = content["application/json"].get("schema", {})
+        body_fields = list(_resolve(raw_body_schema, components).get("properties", {}))
+        body_schema = _rewrite_refs(dict(raw_body_schema), refs)
         body_schema.setdefault("description", "JSON request body")
         properties[body_arg] = body_schema
         body_required = bool(request_body.get("required"))
@@ -322,11 +479,12 @@ def _build_tool(
         title=title,
         description=_description(route, method),
         method=method,
-        path=route.path,
+        path=route.path_format,
         input_schema=input_schema,
-        annotations=annotate(route, method, permissions, title),
+        annotations=annotate(route, method, permissions, title, [*path_params, *query_params], body_fields),
         permissions=usable,
         path_params=tuple(path_params),
+        slash_params=tuple(re.findall(r"\{(\w+):path\}", route.path)),
         query_params=tuple(query_params),
         body_arg=body_arg,
         body_required=body_required,
@@ -338,10 +496,9 @@ def _exposable(route: APIRoute) -> bool:
         return False
     if _segment(route.path) in EXCLUDED_SEGMENTS:
         return False
-    if "{token}" in route.path or "/stream" in route.path or "/dl/" in route.path:
+    if "/stream" in route.path or "/dl/" in route.path or "token" in route.name:
         return False
-    response_class = getattr(route.response_class, "value", route.response_class)
-    return not (inspect.isclass(response_class) and issubclass(response_class, StreamingResponse))
+    return not any(_TOKEN_SEGMENT.match(part) for part in route.path.split("/"))
 
 
 def _tool_name(route: APIRoute, method: str, taken: set[str]) -> str:
@@ -374,7 +531,7 @@ def build_route_tools(app: FastAPI, reserved: Iterable[str] = ()) -> list[RouteT
             if operation is None or key in seen:
                 continue
             seen.add(key)
-            tool = _build_tool(route, method, operation, components, _tool_name(route, method, taken))
+            tool = _build_tool(app, route, method, operation, components, _tool_name(route, method, taken))
             if tool is not None:
                 taken.add(tool.name)
                 tools.append(tool)

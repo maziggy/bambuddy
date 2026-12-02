@@ -12,14 +12,22 @@ import re
 
 import httpx
 import pytest
+from fastapi import Depends, FastAPI
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.routing import APIRoute
+from starlette.responses import Response
 
 from backend.app.core.auth import _required_apikey_scopes
 from backend.app.core.permissions import Permission
 from backend.app.main import app
-from backend.app.mcp_server.endpoint import to_tool_result
+from backend.app.mcp_server.endpoint import RestCaller, origin_allowed, to_tool_result
 from backend.app.mcp_server.summaries import SUMMARY_TOOLS
-from backend.app.mcp_server.tools import EXCLUDED_SEGMENTS, build_route_tools, route_permissions
+from backend.app.mcp_server.tools import (
+    EXCLUDED_SEGMENTS,
+    InvalidArguments,
+    build_route_tools,
+    route_permissions,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -183,3 +191,238 @@ class TestToolResult:
 
     def test_empty_success(self):
         assert to_tool_result(httpx.Response(204)).content[0].text == "Done (HTTP 204)."
+
+
+# -- a small app for the rules that the real routes cannot pin down ---------
+
+
+def _needs(permission: Permission):
+    """A dependency that names its permission in a closure, as core.auth's do."""
+
+    def check() -> str:
+        return permission.value
+
+    return Depends(check)
+
+
+def _png_response() -> Response:
+    return Response(content=b"\x89PNG", media_type="image/png")
+
+
+def _small_app() -> FastAPI:
+    small = FastAPI()
+    read = _needs(Permission.ARCHIVES_READ_ALL)
+
+    @small.get("/api/v1/archives/{archive_id}/meta")
+    async def get_meta(archive_id: int, _: str = read) -> dict:
+        return {"id": archive_id}
+
+    @small.get("/api/v1/archives/{archive_id}/file")
+    async def send_file(archive_id: int, _: str = read):
+        return FileResponse(__file__)
+
+    @small.get("/api/v1/archives/{archive_id}/stream", response_class=StreamingResponse)
+    async def send_stream(archive_id: int, _: str = read):
+        return StreamingResponse(iter([b"x"]))
+
+    @small.get("/api/v1/archives/{archive_id}/csv", responses={200: {"content": {"text/csv": {}}}})
+    async def send_csv(archive_id: int, _: str = read):
+        return {"declared": "text/csv"}
+
+    @small.get("/api/v1/archives/{archive_id}/picture")
+    async def send_picture(archive_id: int, _: str = read):
+        return _png_response()  # the file comes from a helper
+
+    @small.get("/api/v1/archives/{archive_id}/image/{image_path:path}")
+    async def get_image_info(archive_id: int, image_path: str, _: str = read) -> dict:
+        return {"image_path": image_path}
+
+    @small.get("/api/v1/archives/{archive_id}/off")
+    @small.post("/api/v1/archives/{archive_id}/off")
+    async def switch_off(archive_id: int, _: str = read) -> dict:
+        return {"off": archive_id}
+
+    return small
+
+
+SMALL = _small_app()
+SMALL_TOOLS = {tool.name: tool for tool in build_route_tools(SMALL)}
+
+
+class TestRouteErrors:
+    """#1: a route's exception text never reaches the client (see the endpoint test)."""
+
+    def test_invalid_arguments_is_not_a_value_error(self):
+        # Route code raising ValueError must not pass as the caller's mistake,
+        # which is reported with its text.
+        assert not issubclass(InvalidArguments, ValueError)
+
+
+class TestAdditiveNames:
+    """#2: a create/add name makes a write additive only if it touches nothing else."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "create_spool_from_slot",
+            "add_archives_to_project",
+            "add_queue_items_to_project",
+            "add_variant_group_member",
+            "create_variant_group",
+            "diagnose_camera_route",
+            "test_external_camera",
+        ],
+    )
+    def test_routes_that_reach_a_printer_or_change_rows_are_destructive(self, name):
+        annotations = BY_NAME[name].annotations
+        assert annotations.read_only_hint is False
+        assert annotations.destructive_hint is True
+        assert annotations.idempotent_hint is False
+
+    def test_no_additive_tool_names_a_printer_or_a_list_of_rows(self):
+        additive = [t for t in TOOLS if t.annotations.read_only_hint is False and not t.annotations.destructive_hint]
+        assert additive
+        for tool in additive:
+            arguments = set(tool.input_schema["properties"])
+            assert "printer_id" not in arguments, tool.name
+            body = tool.input_schema["properties"].get(tool.body_arg or "", {})
+            ref = body.get("$ref", "").rsplit("/", 1)[-1]
+            fields = tool.input_schema.get("$defs", {}).get(ref, body).get("properties", {})
+            assert not [f for f in fields if f.endswith("_ids") or f == "printer_id"], tool.name
+
+    def test_plain_creates_stay_additive(self):
+        for name in ("create_project", "create_location", "create_tag"):
+            assert BY_NAME[name].annotations.destructive_hint is False, name
+
+
+class TestFileRoutes:
+    """#3: routes that answer with a file are not tools."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "get_timelapse",
+            "get_run_timelapse",
+            "download_archive",
+            "download_archive_with_filename",
+            "download_source_3mf",
+            "download_f3d",
+            "download_file",
+            "download_printer_file",
+            "download_printer_files_as_zip",
+            "export_archives",
+            "export_stats",
+            "export_spools_csv",
+            "export_project",
+            "export_maintenance_log",
+            "export_printer_maintenance_log",
+            "get_thumbnail",
+            "render_local_inventory_labels",
+            "render_project_labels",
+            "get_project_image",
+        ],
+    )
+    def test_known_file_routes_are_left_out(self, name):
+        routes = [r for r in app.routes if isinstance(r, APIRoute) and r.name == name]
+        assert routes, name
+        for route in routes:
+            assert not [t for t in TOOLS if t.path == route.path_format and t.method in route.methods], name
+
+    @pytest.mark.parametrize("name", ["send_file", "send_stream", "send_csv", "send_picture"])
+    def test_files_are_found_by_response_class_media_type_and_code(self, name):
+        assert name not in SMALL_TOOLS
+        assert "get_meta" in SMALL_TOOLS
+
+
+class TestTokenLinks:
+    """#4: routes that hand out a token or a signed link are not tools."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "create_archive_slicer_token",
+            "create_archive_media_download_token",
+            "create_source_slicer_token",
+            "create_library_slicer_token",
+            "set_token",
+        ],
+    )
+    def test_token_routes_are_left_out(self, name):
+        assert any(isinstance(r, APIRoute) and r.name == name for r in app.routes), name
+        assert name not in BY_NAME
+
+    def test_no_tool_is_a_token_route(self):
+        for tool in TOOLS:
+            assert "token" not in tool.name, tool.name
+            assert not any(part == "token" or part.endswith("-token") for part in tool.path.split("/")), tool.name
+
+
+class TestWriteAliases:
+    """#6: a GET that is the same endpoint as a write is not a read-only tool."""
+
+    def test_the_camera_stop_get_alias_is_left_out(self):
+        stops = [t for t in TOOLS if t.path.endswith("/camera/stop")]
+        assert [t.method for t in stops] == ["POST"]
+        assert stops[0].annotations.read_only_hint is False
+
+    def test_no_read_only_tool_shares_its_endpoint_with_a_write(self):
+        api_routes = [r for r in app.routes if isinstance(r, APIRoute)]
+        for tool in TOOLS:
+            if not tool.annotations.read_only_hint:
+                continue
+            for route in [r for r in api_routes if r.path_format == tool.path and "GET" in r.methods]:
+                same = [o for o in api_routes if o.endpoint is route.endpoint and o.path_format == tool.path]
+                assert all(not o.methods - {"GET", "HEAD", "OPTIONS"} for o in same), tool.name
+
+    def test_found_in_any_app(self):
+        assert [t.method for t in SMALL_TOOLS.values() if t.path.endswith("/off")] == ["POST"]
+
+
+class TestPathConverters:
+    """#7: paths come from route.path_format, so "{name:path}" routes work."""
+
+    def test_the_path_has_no_converter(self):
+        tool = SMALL_TOOLS["get_image_info"]
+        assert tool.path == "/api/v1/archives/{archive_id}/image/{image_path}"
+        assert tool.slash_params == ("image_path",)
+
+    async def test_a_path_value_keeps_its_slashes(self):
+        tool = SMALL_TOOLS["get_image_info"]
+        caller = RestCaller(SMALL, {}, ("127.0.0.1", 0))
+        result = await caller.call_tool(tool, {"archive_id": 3, "image_path": "Auxiliaries/Model Pictures/a.png"})
+        assert not result.is_error
+        assert json.loads(result.content[0].text) == {"image_path": "Auxiliaries/Model Pictures/a.png"}
+
+    @pytest.mark.parametrize("value", ["..", "a/../../off", "./x"])
+    async def test_dot_segments_cannot_reach_another_route(self, value):
+        tool = SMALL_TOOLS["get_image_info"]
+        caller = RestCaller(SMALL, {}, ("127.0.0.1", 0))
+        with pytest.raises(InvalidArguments):
+            await caller.call_tool(tool, {"archive_id": 3, "image_path": value})
+
+    async def test_dot_segments_are_refused_in_plain_path_parameters_too(self):
+        caller = RestCaller(SMALL, {}, ("127.0.0.1", 0))
+        with pytest.raises(InvalidArguments):
+            await caller.call_tool(SMALL_TOOLS["get_meta"], {"archive_id": ".."})
+
+
+class TestOrigin:
+    """#9: only the configured external URL is a trusted browser origin."""
+
+    @pytest.mark.parametrize(
+        ("origin", "external_url", "allowed"),
+        [
+            ("https://bambuddy.example.com", "https://bambuddy.example.com/", True),
+            ("https://Bambuddy.Example.com", "https://bambuddy.example.com", True),
+            ("https://bambuddy.example.com:443", "https://bambuddy.example.com", True),
+            ("http://192.0.2.5:8000", "http://192.0.2.5:8000/bambuddy", True),
+            ("https://evil.example", "https://bambuddy.example.com", False),
+            ("http://bambuddy.example.com", "https://bambuddy.example.com", False),
+            ("https://bambuddy.example.com:8443", "https://bambuddy.example.com", False),
+            ("null", "https://bambuddy.example.com", False),
+            ("https://bambuddy.example.com", "", False),
+            ("https://bambuddy.example.com", None, False),
+        ],
+    )
+    def test_origin_allowed(self, origin, external_url, allowed):
+        assert origin_allowed(origin, external_url) is allowed

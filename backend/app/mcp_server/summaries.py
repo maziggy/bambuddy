@@ -17,9 +17,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import mcp_types as types
+from jsonschema import Draft202012Validator
 
 from backend.app.core.config import settings as app_settings
 from backend.app.core.permissions import Permission
+from backend.app.mcp_server.tools import InvalidArguments
 
 if TYPE_CHECKING:
     from backend.app.mcp_server.endpoint import RestCaller
@@ -47,9 +49,12 @@ class SummaryTool:
         return permissions is None or bool(self.permissions & permissions)
 
     async def run(self, caller: RestCaller, arguments: dict[str, Any]) -> types.CallToolResult:
-        unknown = set(arguments) - set(self.input_schema["properties"])
-        if unknown:
-            raise ValueError(f"unexpected argument(s): {', '.join(sorted(unknown))}")
+        # The SDK does not check arguments against the input schema, and these
+        # values reach the handlers directly (no route validates them first).
+        errors = sorted(Draft202012Validator(self.input_schema).iter_errors(arguments), key=lambda e: list(e.path))
+        if errors:
+            where = ".".join(str(part) for part in errors[0].path)
+            raise InvalidArguments(f"{where}: {errors[0].message}" if where else errors[0].message)
         result = await self.handler(caller, arguments)
         text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
         return types.CallToolResult(content=[types.TextContent(text=text)], structured_content=result)
@@ -163,14 +168,11 @@ def _queue_item(item: dict[str, Any]) -> dict[str, Any]:
 
 async def _queue_overview(caller: RestCaller, arguments: dict[str, Any]) -> dict[str, Any]:
     statuses = arguments.get("status") or ["pending", "printing"]
-    bad = [s for s in statuses if s not in _QUEUE_STATUSES]
-    if bad:
-        raise ValueError(f"unknown status {', '.join(bad)}; use {', '.join(_QUEUE_STATUSES)}")
     params: dict[str, Any] = {"status": ",".join(statuses)}
     if arguments.get("printer_id") is not None:
-        params["printer_id"] = arguments["printer_id"]
+        params["printer_id"] = int(arguments["printer_id"])
     items = await caller.get_json(f"{_API}/queue/", params=params)
-    limit = int(arguments.get("limit") or 50)
+    limit = int(arguments.get("limit") or 50)  # the schema allows 3.0 as an integer
     return {
         "total": len(items),
         "by_status": dict(Counter(item.get("status") for item in items)),
@@ -189,7 +191,7 @@ SUMMARY_TOOLS: tuple[SummaryTool, ...] = (
         ),
         input_schema={
             "type": "object",
-            "properties": {"printer_id": {"type": "integer", "description": "Only this printer"}},
+            "properties": {"printer_id": {"type": "integer", "minimum": 1, "description": "Only this printer"}},
             "additionalProperties": False,
         },
         permissions=frozenset({Permission.PRINTERS_READ.value}),

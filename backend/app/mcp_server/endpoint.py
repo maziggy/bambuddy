@@ -1,8 +1,11 @@
 """The ``/mcp`` streamable HTTP endpoint (#3818).
 
-Requests are refused with 404 until the ``mcp_enabled`` setting is on. With
-auth enabled, the caller must present a Bambuddy API key, as ``X-API-Key`` or
-``Authorization: Bearer bb_...``, the same two ways the REST API accepts one.
+Requests are refused with 404 until the ``mcp_enabled`` setting is on. A
+request that carries an ``Origin`` header is refused unless it is the
+configured external URL (the MCP transport rules; with auth off it is what
+stops DNS rebinding). With auth enabled, the caller must present a Bambuddy
+API key, as ``X-API-Key`` or ``Authorization: Bearer bb_...``, the same two
+ways the REST API accepts one.
 
 A tool call is not run in here: it becomes a request to the matching REST
 route, made in-process with the caller's own credentials. The route's
@@ -16,8 +19,9 @@ import base64
 import json
 import logging
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
+import anyio
 import httpx
 import mcp_types as types
 from fastapi import FastAPI, HTTPException
@@ -39,7 +43,7 @@ from backend.app.core.auth import (
 )
 from backend.app.core.config import APP_VERSION
 from backend.app.mcp_server.summaries import SUMMARY_TOOLS, SummaryTool
-from backend.app.mcp_server.tools import RouteTool, build_route_tools
+from backend.app.mcp_server.tools import InvalidArguments, RouteTool, build_route_tools
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +55,8 @@ _STATE_KEY = "bambuddy_mcp_permissions"
 # Request headers passed on to the REST route a tool calls.
 _FORWARDED_HEADERS = ("authorization", "x-api-key", "host", "x-forwarded-proto", "x-forwarded-host", "accept-language")
 
+# The longest one tool call may take. httpx's own timeouts do not apply to an
+# in-process ASGITransport call, so it is enforced around the call instead.
 _CALL_TIMEOUT = 120.0
 _MAX_TEXT = 100_000
 _MAX_IMAGE = 5 * 1024 * 1024
@@ -63,6 +69,9 @@ INSTRUCTIONS = (
     "act on a physical printer (start, stop, pause, heat, move, G-code) or change or delete data: "
     "confirm with the user before calling them."
 )
+
+
+_INTERNAL_ERROR = "Internal server error. The details are in the Bambuddy log."
 
 
 class _Unavailable(Exception):
@@ -96,6 +105,14 @@ class MCPEndpoint:
             response = JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
             await response(scope, receive, send)
             return
+        if scope["method"] == "GET":
+            # Stateless JSON mode has no server-to-client stream to offer; the
+            # transport rules say so with a 405 rather than an idle SSE stream.
+            response = JSONResponse(
+                {"detail": "Method Not Allowed"}, status_code=405, headers={"Allow": "POST, DELETE"}
+            )
+            await response(scope, receive, send)
+            return
         scope.setdefault("state", {})[_STATE_KEY] = permissions
         # Stateless and JSON-only: each request is complete in itself, so there
         # is no session to keep and nothing has to run between requests.
@@ -106,15 +123,28 @@ class MCPEndpoint:
     async def _authorize(self, headers: Headers) -> frozenset[str] | None:
         """The caller's API-key permissions; ``None`` when auth is off.
 
-        Raises 404 while the endpoint is disabled, and 401/403/503 as the REST
-        API would for a missing, invalid or unusable key.
+        Raises 404 while the endpoint is disabled, 403 for a foreign Origin,
+        401/403 as the REST API would for a missing, invalid or unusable key,
+        and 503 when the database cannot be read.
         """
+        try:
+            return await self._check(headers)
+        except HTTPException:
+            raise
+        except Exception as exc:  # SEC-AUTH-EXC: the gate could not run -> 503, request refused
+            logger.error("MCP request refused: the gate could not be checked: %s", exc, exc_info=exc)
+            raise HTTPException(status_code=503, detail="Service temporarily unavailable") from exc
+
+    async def _check(self, headers: Headers) -> frozenset[str] | None:
         async with database.async_session() as db:
             from backend.app.api.routes.settings import get_setting
 
             enabled = (await get_setting(db, SETTING_KEY) or "false").lower() == "true"
             if not enabled:
                 raise HTTPException(status_code=404, detail="MCP endpoint not enabled")
+            origin = headers.get("origin")
+            if origin is not None and not origin_allowed(origin, await get_setting(db, "external_url")):
+                raise HTTPException(status_code=403, detail="Origin not allowed")
             if not await is_auth_enabled(db):
                 return None
             credentials, x_api_key = _api_key_credentials(headers)
@@ -164,21 +194,29 @@ class MCPEndpoint:
     ) -> types.CallToolResult:
         permissions = _permissions(ctx)
         arguments = params.arguments or {}
-        headers = _forwarded_headers(ctx)
-        client = _client_address(ctx)
+        caller = RestCaller(self._app, _forwarded_headers(ctx), _client_address(ctx))
         try:
-            summary = self._summaries.get(params.name)
-            if summary is not None and summary.visible_to(permissions):
-                caller = RestCaller(self._app, headers, client)
-                return await summary.run(caller, arguments)
-            tool = self.route_tools().get(params.name)
-            if tool is None or not tool.visible_to(permissions):
-                return _error(f"Unknown tool: {params.name}")
-            return await RestCaller(self._app, headers, client).call_tool(tool, arguments)
+            with anyio.fail_after(_CALL_TIMEOUT):
+                summary = self._summaries.get(params.name)
+                if summary is not None and summary.visible_to(permissions):
+                    return await summary.run(caller, arguments)
+                tool = self.route_tools().get(params.name)
+                if tool is None or not tool.visible_to(permissions):
+                    return _error(f"Unknown tool: {params.name}")
+                return await caller.call_tool(tool, arguments)
         except _Unavailable as exc:
             return _error(str(exc))
-        except ValueError as exc:
+        except InvalidArguments as exc:
             return _error(f"Invalid arguments: {exc}")
+        except TimeoutError:
+            logger.warning("MCP tool %s stopped after %s seconds", params.name, _CALL_TIMEOUT)
+            return _error(f"The call did not finish within {_CALL_TIMEOUT:g} seconds and was stopped.")
+        except Exception:
+            # A route that raises (a database error, a bug) must not hand its
+            # text to the client: it can hold SQL and its parameters. The REST
+            # API answers such a request with a bare 500; this is the same.
+            logger.exception("MCP tool %s failed", params.name)
+            return _error(_INTERNAL_ERROR)
 
 
 def _api_key_credentials(headers: Headers) -> tuple[HTTPAuthorizationCredentials | None, str | None]:
@@ -215,6 +253,32 @@ def _client_address(ctx: ServerRequestContext[Any]) -> tuple[str, int]:
     return (client[0], client[1]) if client else ("127.0.0.1", 0)
 
 
+def origin_allowed(origin: str, external_url: str | None) -> bool:
+    """Whether a request's ``Origin`` is the configured external URL's origin.
+
+    Without an external URL no browser origin is trusted. Requests made by
+    servers (an MCP gateway, a desktop client) send no Origin and are not
+    checked here.
+    """
+    allowed = _origin_of(external_url or "")
+    return allowed is not None and _origin_of(origin) == allowed
+
+
+def _origin_of(url: str) -> str | None:
+    """``scheme://host[:port]`` of ``url``, lower-cased, default port left out."""
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    host = parts.hostname if ":" not in parts.hostname else f"[{parts.hostname}]"
+    if port is not None and port != {"http": 80, "https": 443}[parts.scheme]:
+        host = f"{host}:{port}"
+    return f"{parts.scheme}://{host}"
+
+
 def _error(message: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(text=message)], is_error=True)
 
@@ -230,9 +294,8 @@ class RestCaller:
     async def request(self, method: str, path: str, *, params: Any = None, json_body: Any = None) -> httpx.Response:
         transport = httpx.ASGITransport(app=self._app, client=self._client)
         host = self._headers.get("host", "bambuddy")
-        async with httpx.AsyncClient(
-            transport=transport, base_url=f"http://{host}", headers=self._headers, timeout=_CALL_TIMEOUT
-        ) as client:
+        # No timeout here: ASGITransport ignores it. _call_tool bounds the call.
+        async with httpx.AsyncClient(transport=transport, base_url=f"http://{host}", headers=self._headers) as client:
             try:
                 kwargs: dict[str, Any] = {"params": params}
                 if json_body is not None:
@@ -251,12 +314,18 @@ class RestCaller:
     async def call_tool(self, tool: RouteTool, arguments: dict[str, Any]) -> types.CallToolResult:
         unknown = set(arguments) - set(tool.input_schema["properties"])
         if unknown:
-            raise ValueError(f"unexpected argument(s): {', '.join(sorted(unknown))}")
+            raise InvalidArguments(f"unexpected argument(s): {', '.join(sorted(unknown))}")
         path = tool.path
         for name in tool.path_params:
             if name not in arguments or arguments[name] is None:
-                raise ValueError(f"missing path parameter '{name}'")
-            path = path.replace("{" + name + "}", quote(str(arguments[name]), safe=""))
+                raise InvalidArguments(f"missing path parameter '{name}'")
+            value = str(arguments[name])
+            # "." and ".." segments would be resolved away by the URL and so
+            # reach a different route than the tool's own.
+            if any(part in (".", "..") for part in value.split("/")):
+                raise InvalidArguments(f"path parameter '{name}' may not contain '.' or '..' segments")
+            safe = "/" if name in tool.slash_params else ""
+            path = path.replace("{" + name + "}", quote(value, safe=safe))
         params = []
         for name in tool.query_params:
             value = arguments.get(name)
@@ -266,7 +335,7 @@ class RestCaller:
             params.extend((name, _query_value(v)) for v in values)
         body = arguments.get(tool.body_arg) if tool.body_arg else None
         if tool.body_required and body is None:
-            raise ValueError(f"missing '{tool.body_arg}'")
+            raise InvalidArguments(f"missing '{tool.body_arg}'")
         response = await self.request(tool.method, path, params=params, json_body=body)
         return to_tool_result(response)
 
@@ -324,4 +393,13 @@ def install_mcp_endpoint(app: FastAPI) -> MCPEndpoint:
     return endpoint
 
 
-__all__ = ["MCP_PATH", "SETTING_KEY", "MCPEndpoint", "RestCaller", "install_mcp_endpoint", "to_tool_result"]
+__all__ = [
+    "MCP_PATH",
+    "SETTING_KEY",
+    "InvalidArguments",
+    "MCPEndpoint",
+    "RestCaller",
+    "install_mcp_endpoint",
+    "origin_allowed",
+    "to_tool_result",
+]

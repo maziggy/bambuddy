@@ -3228,6 +3228,8 @@ export interface PrintQueueItem {
     filament_overrides?: PrintQueueItem['filament_overrides'];
     // The plate this alternative prints (#3846)
     plate_id?: number | null;
+    // This alternative's own time, of its chosen plate (#3823)
+    print_time_seconds?: number | null;
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;

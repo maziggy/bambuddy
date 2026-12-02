@@ -1819,6 +1819,7 @@ export default {
       byName: "По названию",
       byPrinter: "По принтеру",
       bySchedule: "По времени запуска",
+      byPrintTime: "По времени печати",
       byDate: "По дате",
       ascendingOldest: "По возрастанию (сначала старые)",
       descendingNewest: "По убыванию (сначала новые)",
@@ -1842,6 +1843,8 @@ export default {
     },
     time: {
       etaIfStartedNow: "Время завершения, если запустить это задание сейчас",
+      upTo: "до {{duration}}",
+      perModel: "Время печати для каждой модели принтера",
       whenFree: "Когда принтер освободится",
       overdue: "Просрочено",
       now: "Сейчас",

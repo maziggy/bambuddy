@@ -1876,6 +1876,7 @@ export default {
       byName: '名前で並べ替え',
       byPrinter: 'プリンターで並べ替え',
       bySchedule: 'スケジュールで並べ替え',
+      byPrintTime: '印刷時間で並べ替え',
       byDate: '日付で並べ替え',
       ascendingOldest: '昇順（古い順）',
       descendingNewest: '降順（新しい順）',
@@ -1902,6 +1903,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'このジョブを今開始した場合の完了予定時刻',
+      upTo: '最大 {{duration}}',
+      perModel: 'プリンターモデルごとの印刷時間',
       whenFree: 'プリンターが空き次第',
       overdue: '期限超過',
       now: '今すぐ',

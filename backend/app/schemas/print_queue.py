@@ -227,6 +227,9 @@ class QueueVariantSummary(BaseModel):
     filament_overrides: list[dict] | None = None
     # The plate this candidate prints, so the card can name it (#3846).
     plate_id: int | None = None
+    # This candidate's own estimate, of its chosen plate (#3823); the queue shows
+    # the longest of them as the job's time until a printer picks one.
+    print_time_seconds: int | None = None
 
 
 class ColorSubstitution(BaseModel):

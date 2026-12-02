@@ -1893,6 +1893,7 @@ export default {
       byName: 'Sortera efter namn',
       byPrinter: 'Sortera efter skrivare',
       bySchedule: 'Sortera efter schema',
+      byPrintTime: 'Sortera efter utskriftstid',
       byDate: 'Sortera efter datum',
       ascendingOldest: 'Stigande (äldst först)',
       descendingNewest: 'Fallande (nyast först)',
@@ -1919,6 +1920,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'Färdigställningstid om detta jobb startar nu',
+      upTo: 'upp till {{duration}}',
+      perModel: 'Utskriftstid per skrivarmodell',
       whenFree: 'När en skrivare är ledig',
       overdue: 'Försenad',
       now: 'Nu',

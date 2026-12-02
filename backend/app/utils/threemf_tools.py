@@ -928,6 +928,56 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
         return None
 
 
+def extract_build_volume_from_3mf(zf: zipfile.ZipFile) -> dict[str, float] | None:
+    """The printer's bed as the 3MF was prepared for it, or None (#3813).
+
+    ``{"x", "y", "z"}`` in mm, from ``project_settings.config``: the size of
+    ``printable_area`` (a list like ``["0x0", "350x0", "350x320", "0x320"]``,
+    corners that may carry decimals or start below 0) and
+    ``printable_height``. A side the file does not state is 256, the viewers'
+    default; None when it states neither, so a viewer keeps its own. Never
+    raises.
+    """
+    try:
+        data = json.loads(zf.read("Metadata/project_settings.config").decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    xs: list[float] = []
+    ys: list[float] = []
+    area = data.get("printable_area")
+    for corner in area if isinstance(area, list) else []:
+        parts = corner.split("x") if isinstance(corner, str) else []
+        if len(parts) != 2:
+            continue
+        try:
+            x, y = float(parts[0]), float(parts[1])
+        except ValueError:
+            continue
+        if math.isfinite(x) and math.isfinite(y):
+            xs.append(x)
+            ys.append(y)
+    width = max(xs) - min(xs) if xs else 0.0
+    depth = max(ys) - min(ys) if ys else 0.0
+    has_area = width > 0 and depth > 0
+    height = data.get("printable_height")
+    if isinstance(height, list):
+        height = height[0] if height else None
+    try:
+        z = float(str(height))
+    except (TypeError, ValueError):
+        z = 0.0
+    has_height = math.isfinite(z) and z > 0
+    if not has_area and not has_height:
+        return None
+    return {
+        "x": width if has_area else 256.0,
+        "y": depth if has_area else 256.0,
+        "z": z if has_height else 256.0,
+    }
+
+
 def extract_extruder_nozzles_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, float] | None:
     """The nozzle size each extruder the plate prints with was sliced for (#3814).
 

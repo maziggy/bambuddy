@@ -1904,6 +1904,8 @@ async def get_printer_file_plates(
 
     import defusedxml.ElementTree as ET
 
+    from backend.app.utils.threemf_tools import extract_build_volume_from_3mf
+
     printer = await _load_printer_or_404(printer_id)
 
     filename = path.split("/")[-1]
@@ -1914,15 +1916,19 @@ async def get_printer_file_plates(
             "filename": filename,
             "plates": [],
             "is_multi_plate": False,
+            "build_volume": None,
         }
 
     data = await _download_printer_file_bytes(printer, path)
 
     plates = []
+    # The bed the file was prepared for, for the preview grid (#3813).
+    build_volume: dict[str, float] | None = None
 
     try:
         with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
             namelist = zf.namelist()
+            build_volume = extract_build_volume_from_3mf(zf)
 
             # Find all plate gcode files to determine available plates
             gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
@@ -1968,6 +1974,7 @@ async def get_printer_file_plates(
                     "filename": filename,
                     "plates": [],
                     "is_multi_plate": False,
+                    "build_volume": build_volume,
                 }
 
             plate_indices.sort()
@@ -2128,6 +2135,7 @@ async def get_printer_file_plates(
         "filename": filename,
         "plates": plates,
         "is_multi_plate": len(plates) > 1,
+        "build_volume": build_volume,
     }
 
 

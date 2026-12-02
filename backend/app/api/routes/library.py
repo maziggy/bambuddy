@@ -138,6 +138,7 @@ from backend.app.utils.threemf_tools import (
     carries_gcode,
     default_plate_gcode_name,
     expand_to_project_slots,
+    extract_build_volume_from_3mf,
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
@@ -3637,9 +3638,17 @@ async def get_library_file_plates(
 
     # Only 3MF files have plates
     if not lib_file.filename.lower().endswith(".3mf"):
-        return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+        return {
+            "file_id": file_id,
+            "filename": lib_file.filename,
+            "plates": [],
+            "is_multi_plate": False,
+            "build_volume": None,
+        }
 
     plates = []
+    # The bed the file was prepared for, for the preview grid (#3813).
+    build_volume: dict[str, float] | None = None
     # Printer / process preset names the 3MF was prepared with — used by the
     # SliceModal to default its dropdowns (#1325). Initialised here so the
     # final return never raises NameError when the file isn't a valid zip.
@@ -3652,6 +3661,7 @@ async def get_library_file_plates(
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
+            build_volume = extract_build_volume_from_3mf(zf)
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             if _PROJECT_SETTINGS_PATH in namelist:
                 try:
@@ -3702,7 +3712,13 @@ async def get_library_file_plates(
 
             if not plate_indices:
                 # No plate metadata found
-                return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+                return {
+                    "file_id": file_id,
+                    "filename": lib_file.filename,
+                    "plates": [],
+                    "is_multi_plate": False,
+                    "build_volume": build_volume,
+                }
 
             plate_indices.sort()
 
@@ -3892,6 +3908,7 @@ async def get_library_file_plates(
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         "design_overrides": design_overrides,
+        "build_volume": build_volume,
     }
 
 

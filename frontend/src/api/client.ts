@@ -368,23 +368,36 @@ export interface LongLivedCameraToken {
   token: string | null;
 }
 
+// "confidential": a server that keeps a client secret. "native": an app on a
+// phone or desktop, without one (#3293).
+export type ConnectedAppClientType = 'confidential' | 'native';
+
 // An external application that signs users in with their Bambuddy account.
-// `client_secret` is present only in the create / rotate responses.
+// `client_secret` is present only in the create / rotate responses, and is
+// null for a native app.
 export interface ConnectedApp {
   id: number;
   name: string;
   client_id: string;
   redirect_uri: string;
   enabled: boolean;
+  client_type: ConnectedAppClientType;
+  // A confidential app also gets a login token for the user who signs in.
+  can_act_as_user: boolean;
+  // Seeded by Bambuddy (the mobile app): can be disabled, not edited or deleted.
+  builtin: boolean;
   created_at: string;
   last_used_at: string | null;
-  client_secret?: string;
+  client_secret?: string | null;
 }
 
 export interface ConnectAuthorizeInfo {
   app_name: string;
   username: string;
   already_granted: boolean;
+  client_type: ConnectedAppClientType;
+  // The app gets a login token for the user, not only who they are.
+  acts_as_user: boolean;
 }
 
 // One row of the token-authenticated Cam Wall feed (#2531). Deliberately
@@ -8502,9 +8515,17 @@ export const api = {
 
   // Connected apps: sign-in to external applications with Bambuddy
   listConnectedApps: () => request<ConnectedApp[]>('/connect/apps'),
-  createConnectedApp: (payload: { name: string; redirect_uri: string }) =>
+  createConnectedApp: (payload: {
+    name: string;
+    redirect_uri: string;
+    client_type?: ConnectedAppClientType;
+    can_act_as_user?: boolean;
+  }) =>
     request<ConnectedApp>('/connect/apps', { method: 'POST', body: JSON.stringify(payload) }),
-  updateConnectedApp: (id: number, payload: { name?: string; redirect_uri?: string; enabled?: boolean }) =>
+  updateConnectedApp: (
+    id: number,
+    payload: { name?: string; redirect_uri?: string; enabled?: boolean; can_act_as_user?: boolean },
+  ) =>
     request<ConnectedApp>(`/connect/apps/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   rotateConnectedAppSecret: (id: number) =>
     request<ConnectedApp>(`/connect/apps/${id}/rotate-secret`, { method: 'POST' }),

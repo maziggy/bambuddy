@@ -601,6 +601,42 @@ async def _drop_ephemeral_tokens_of_missing_owners(conn) -> None:
     )
 
 
+async def _seed_builtin_connected_apps(conn) -> None:
+    """Add the Bambuddy mobile app as a native connected app, once (#3293).
+
+    Seeded disabled: it hands the app a login token, which no connected app
+    got before, so an admin turns it on. Not re-added once it exists, so a
+    rename or a disable sticks; an admin can't delete it.
+    """
+    from sqlalchemy import func, insert, select
+
+    from backend.app.models.connected_app import (
+        BUILTIN_MOBILE_CLIENT_ID,
+        BUILTIN_MOBILE_NAME,
+        BUILTIN_MOBILE_REDIRECT_URI,
+        CLIENT_TYPE_NATIVE,
+        ConnectedApp,
+    )
+
+    exists = await conn.execute(
+        select(func.count()).select_from(ConnectedApp).where(ConnectedApp.client_id == BUILTIN_MOBILE_CLIENT_ID)
+    )
+    if exists.scalar_one():
+        return
+    async with conn.begin_nested():
+        await conn.execute(
+            insert(ConnectedApp).values(
+                name=BUILTIN_MOBILE_NAME,
+                client_id=BUILTIN_MOBILE_CLIENT_ID,
+                client_secret_hash="",
+                redirect_uri=BUILTIN_MOBILE_REDIRECT_URI,
+                enabled=False,
+                client_type=CLIENT_TYPE_NATIVE,
+                can_act_as_user=False,
+            )
+        )
+
+
 async def _repair_sqlite_orphans(conn) -> None:
     """Repair rows that earlier deletes left pointing at a row that is gone (SQLite only).
 
@@ -6340,6 +6376,19 @@ async def _run_migrations(conn):
     # Migration: a pipeline's nozzle side per filament (#3814). Nullable TEXT
     # (JSON), no default: a pipeline without one lets Bambuddy pick, as before.
     await _safe_execute(conn, "ALTER TABLE slicer_pipelines ADD COLUMN filament_map_json TEXT")
+
+    # Migration: native (public) connected apps and apps that act as the user
+    # (#3293). Every existing app is a confidential one that only learns who
+    # signed in, as before. The code rows record the consenting session's
+    # sign-in time and expiry, which cap a login token minted from them.
+    await _safe_execute(
+        conn, "ALTER TABLE connected_apps ADD COLUMN client_type VARCHAR(20) DEFAULT 'confidential' NOT NULL"
+    )
+    await _safe_execute(conn, "ALTER TABLE connected_apps ADD COLUMN can_act_as_user BOOLEAN DEFAULT FALSE NOT NULL")
+    datetime_type = "DATETIME" if is_sqlite() else "TIMESTAMP"
+    await _safe_execute(conn, f"ALTER TABLE auth_ephemeral_tokens ADD COLUMN auth_time {datetime_type}")
+    await _safe_execute(conn, f"ALTER TABLE auth_ephemeral_tokens ADD COLUMN session_expires_at {datetime_type}")
+    await _seed_builtin_connected_apps(conn)
 
     await _backfill_archive_run_photos(conn)
     await _migrate_h3c_queue_tray_ids(conn)

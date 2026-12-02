@@ -7,14 +7,26 @@ A minimal OAuth 2.0 authorization-code flow with PKCE (S256 only):
    ``GET /connect/authorize/info`` to show who is asking and, after consent,
    ``POST /connect/authorize`` for a code. It then sends the browser back to
    the app's registered callback URL with that code.
-2. The app's server calls ``POST /connect/token`` with the code, its client
-   secret and the PKCE verifier, and receives the user's identity and
-   permissions.
+2. The app calls ``POST /connect/token`` with the code, the PKCE verifier and,
+   for a confidential app, its client secret, and receives the user's
+   identity and permissions.
 
-What the app never gets is the user's Bambuddy login token. What a code is
-worth is deliberately small: single use, 60 seconds, bound to one app, its
-exact callback URL and the PKCE challenge, and only redeemable with the app's
-secret.
+A confidential app (a server, with a secret) does not get the user's Bambuddy
+login token, unless an admin lets it act as the user (``can_act_as_user``). A
+native app (installed on a phone or desktop, no secret) always gets one: it is
+the user's own client, signing them in the way the web UI does. Because any
+app on a phone can claim a native app's callback scheme, the user confirms
+every native sign-in; no consent is remembered for it.
+
+A login token handed to an app follows the rules of the session it came from:
+it carries that session's ``auth_time``, expires no later than it, and stops
+working on a password change or when the user is disabled, like any login
+token. It is also revoked when the app is disabled or deleted, or loses
+``can_act_as_user``.
+
+What a code is worth is deliberately small: single use, 60 seconds, bound to
+one app, its exact callback URL and the PKCE challenge, and for a confidential
+app only redeemable with its secret.
 
 Sign-in through an app only exists while Bambuddy authentication is enabled.
 With it disabled there are no users to sign in, and both authorize and token
@@ -31,6 +43,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
+import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import delete, select
@@ -38,12 +51,17 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import (
+    ALGORITHM,
+    SECRET_KEY,
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    create_access_token,
     get_current_user,
     get_password_hash,
     get_user_by_username,
     is_auth_enabled,
+    minting_session_limits,
+    resolve_session_max_minutes,
     security,
     session_dated,
     token_outlived_its_session,
@@ -52,7 +70,7 @@ from backend.app.core.auth import (
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, EventType, TokenType
-from backend.app.models.connected_app import ConnectedApp, ConnectedAppGrant
+from backend.app.models.connected_app import CLIENT_TYPE_NATIVE, ConnectedApp, ConnectedAppGrant
 from backend.app.models.user import User
 from backend.app.schemas.connected_app import (
     ConnectAuthorizeInfo,
@@ -62,9 +80,11 @@ from backend.app.schemas.connected_app import (
     ConnectedAppResponse,
     ConnectedAppSecretResponse,
     ConnectedAppUpdate,
+    ConnectedClientInfo,
     ConnectedUser,
     ConnectTokenRequest,
     ConnectTokenResponse,
+    validate_redirect_uri_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -101,7 +121,7 @@ def _new_client_credentials() -> tuple[str, str]:
     return f"bba_{secrets.token_hex(12)}", f"bbs_{secrets.token_urlsafe(32)}"
 
 
-def _with_secret(app: ConnectedApp, client_secret: str) -> ConnectedAppSecretResponse:
+def _with_secret(app: ConnectedApp, client_secret: str | None) -> ConnectedAppSecretResponse:
     return ConnectedAppSecretResponse(
         **ConnectedAppResponse.model_validate(app).model_dump(), client_secret=client_secret
     )
@@ -112,6 +132,64 @@ async def _get_app_or_404(db: AsyncSession, app_id: int) -> ConnectedApp:
     if app is None:
         raise HTTPException(404, "Connected app not found")
     return app
+
+
+async def _revoke_app_tokens(db: AsyncSession, app_id: int) -> int:
+    """Revoke every login token handed to an app, through the logout list.
+
+    Login tokens are stateless JWTs; what stops one early is its jti on the
+    revoked list, which every route checks. Expired ones need nothing. The
+    caller commits.
+    """
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    issued = (
+        await db.execute(
+            delete(AuthEphemeralToken)
+            .where(
+                AuthEphemeralToken.token_type == TokenType.CONNECT_ACCESS,
+                AuthEphemeralToken.provider_id == app_id,
+            )
+            .returning(AuthEphemeralToken.nonce, AuthEphemeralToken.username, AuthEphemeralToken.expires_at)
+        )
+    ).all()
+    live = {jti: (username, expires_at) for jti, username, expires_at in issued if jti and expires_at > now}
+    if not live:
+        return 0
+    # A token its holder already signed out with is on the list.
+    listed = set(
+        (
+            await db.execute(
+                select(AuthEphemeralToken.token).where(
+                    AuthEphemeralToken.token_type == TokenType.REVOKED_JTI,
+                    AuthEphemeralToken.token.in_(live),
+                )
+            )
+        ).scalars()
+    )
+    for jti, (username, expires_at) in live.items():
+        if jti not in listed:
+            db.add(
+                AuthEphemeralToken(
+                    token=jti, token_type=TokenType.REVOKED_JTI, username=username, expires_at=expires_at
+                )
+            )
+    return len(live)
+
+
+async def _forget_consent(db: AsyncSession, app_id: int) -> None:
+    """Drop the app's grants and pending codes: everyone is asked again. The caller commits."""
+    await db.execute(delete(ConnectedAppGrant).where(ConnectedAppGrant.app_id == app_id))
+    await db.execute(
+        delete(AuthEphemeralToken).where(
+            AuthEphemeralToken.token_type == TokenType.CONNECT_CODE,
+            AuthEphemeralToken.provider_id == app_id,
+        )
+    )
+
+
+def _refuse_builtin(app: ConnectedApp) -> None:
+    if app.builtin:
+        raise HTTPException(400, "A built-in app can only be enabled or disabled")
 
 
 # --------------------------------------------------------------------------
@@ -135,25 +213,30 @@ async def create_connected_app(
     _admin: User | None = RequireAdminIfAuthEnabled(),
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ):
-    """Register an app. The client secret is in this response and nowhere else."""
+    """Register an app. The client secret is in this response and nowhere else.
+    A native app gets none."""
     if not await is_auth_enabled(db):
         # Nobody could sign in through it, and an admin who set one up would
         # reasonably assume the app is now protected by Bambuddy's login.
         raise HTTPException(400, "Connected apps require authentication to be enabled")
     client_id, client_secret = _new_client_credentials()
+    native = data.client_type == CLIENT_TYPE_NATIVE
     app = ConnectedApp(
         name=data.name.strip(),
         client_id=client_id,
-        client_secret_hash=get_password_hash(client_secret),
+        # A native app has no secret: nothing is ever checked against this.
+        client_secret_hash="" if native else get_password_hash(client_secret),
         redirect_uri=data.redirect_uri,
         enabled=True,
+        client_type=data.client_type,
+        can_act_as_user=data.can_act_as_user,
         created_by_id=current_user.id if current_user else None,
     )
     db.add(app)
     await db.commit()
     await db.refresh(app)
-    logger.info("Connected app %s '%s' registered", app.id, app.name)
-    return _with_secret(app, client_secret)
+    logger.info("Connected app %s '%s' (%s) registered", app.id, app.name, app.client_type)
+    return _with_secret(app, None if native else client_secret)
 
 
 @router.patch("/apps/{app_id}", response_model=ConnectedAppResponse)
@@ -164,13 +247,31 @@ async def update_connected_app(
     _admin: User | None = RequireAdminIfAuthEnabled(),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ):
+    """Change an app. Disabling it, or taking away can_act_as_user, revokes
+    the login tokens it was given; allowing it to act as the user asks everyone
+    for consent again, since they agreed only to share who they are."""
     app = await _get_app_or_404(db, app_id)
+    if app.builtin and (data.name is not None or data.redirect_uri is not None or data.can_act_as_user is not None):
+        _refuse_builtin(app)
+    if data.can_act_as_user is not None and app.is_native:
+        raise HTTPException(400, "Native apps always act as the user")
     if data.name is not None:
         app.name = data.name.strip()
     if data.redirect_uri is not None:
-        app.redirect_uri = data.redirect_uri
+        try:
+            app.redirect_uri = validate_redirect_uri_for(app.client_type, data.redirect_uri)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     if data.enabled is not None:
+        if app.enabled and not data.enabled:
+            await _revoke_app_tokens(db, app.id)
         app.enabled = data.enabled
+    if data.can_act_as_user is not None and data.can_act_as_user != app.can_act_as_user:
+        if data.can_act_as_user:
+            await _forget_consent(db, app.id)
+        else:
+            await _revoke_app_tokens(db, app.id)
+        app.can_act_as_user = data.can_act_as_user
     await db.commit()
     await db.refresh(app)
     return app
@@ -185,6 +286,8 @@ async def rotate_connected_app_secret(
 ):
     """Replace the client secret. The old one stops working immediately."""
     app = await _get_app_or_404(db, app_id)
+    if app.is_native:
+        raise HTTPException(400, "A native app has no secret")
     _, client_secret = _new_client_credentials()
     app.client_secret_hash = get_password_hash(client_secret)
     await db.commit()
@@ -201,18 +304,32 @@ async def delete_connected_app(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
 ):
     app = await _get_app_or_404(db, app_id)
-    await db.execute(delete(ConnectedAppGrant).where(ConnectedAppGrant.app_id == app.id))
+    _refuse_builtin(app)
     # Outstanding codes would fail anyway (their app is gone); drop them now.
-    await db.execute(
-        delete(AuthEphemeralToken).where(
-            AuthEphemeralToken.token_type == TokenType.CONNECT_CODE,
-            AuthEphemeralToken.provider_id == app.id,
-        )
-    )
+    await _forget_consent(db, app.id)
+    await _revoke_app_tokens(db, app.id)
     await db.delete(app)
     await db.commit()
     logger.info("Connected app %s deleted", app_id)
     return {"message": "Connected app deleted"}
+
+
+@router.get("/clients/{client_id}", response_model=ConnectedClientInfo)
+async def native_client_info(
+    client_id: str,
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Public: whether a native app may sign in here, so it knows whether to
+    offer "Sign in in browser". Confidential apps are not listed."""
+    result = await db.execute(
+        select(ConnectedApp).where(ConnectedApp.client_id == client_id, ConnectedApp.client_type == CLIENT_TYPE_NATIVE)
+    )
+    app = result.scalar_one_or_none()
+    if app is None:
+        raise HTTPException(404, "Unknown app")
+    return ConnectedClientInfo(
+        client_id=app.client_id, name=app.name, enabled=app.enabled and await is_auth_enabled(db)
+    )
 
 
 # --------------------------------------------------------------------------
@@ -258,7 +375,12 @@ async def authorize_info(
         select(ConnectedAppGrant.id).where(ConnectedAppGrant.app_id == app.id, ConnectedAppGrant.user_id == user.id)
     )
     return ConnectAuthorizeInfo(
-        app_name=app.name, username=user.username, already_granted=granted.scalar_one_or_none() is not None
+        app_name=app.name,
+        username=user.username,
+        # A native app asks every time (see ConnectedAppGrant).
+        already_granted=not app.is_native and granted.scalar_one_or_none() is not None,
+        client_type=app.client_type,
+        acts_as_user=app.acts_as_user,
     )
 
 
@@ -280,11 +402,16 @@ async def authorize(
         )
     )
 
-    granted = await db.execute(
-        select(ConnectedAppGrant.id).where(ConnectedAppGrant.app_id == app.id, ConnectedAppGrant.user_id == user.id)
-    )
-    if granted.scalar_one_or_none() is None:
-        db.add(ConnectedAppGrant(app_id=app.id, user_id=user.id))
+    if not app.is_native:
+        granted = await db.execute(
+            select(ConnectedAppGrant.id).where(ConnectedAppGrant.app_id == app.id, ConnectedAppGrant.user_id == user.id)
+        )
+        if granted.scalar_one_or_none() is None:
+            db.add(ConnectedAppGrant(app_id=app.id, user_id=user.id))
+
+    # Caps a login token minted from this code (point 5 of #3293)
+    limits = minting_session_limits()
+    auth_time, session_expires_at = limits if limits is not None else (None, None)
 
     code = secrets.token_urlsafe(32)
     # Read before the commit: a rollback below expires what this session loaded,
@@ -298,6 +425,8 @@ async def authorize(
             app_id=app_id,
             code_challenge=data.code_challenge,
             expires_at=now + CODE_TTL,
+            auth_time=auth_time,
+            session_expires_at=session_expires_at,
             # When the session that consents began (core/auth.session_dated)
             **session_dated(username),
         )
@@ -324,13 +453,49 @@ def _token_error(status_code: int, error: str) -> HTTPException:
     return HTTPException(status_code, {"error": error})
 
 
-@router.post("/token", response_model=ConnectTokenResponse)
+async def _mint_login_token(
+    db: AsyncSession, app: ConnectedApp, username: str, auth_time: datetime, session_expires_at: datetime
+) -> tuple[str, datetime] | None:
+    """A login token for the user, capped by the session that consented.
+
+    exp = min(now + the session lifetime setting, that session's exp), and
+    auth_time is that session's, so a token minted from a token is never worth
+    more than the one it came from. None if that session has already ended.
+    """
+    now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+    expires_at = min(now + timedelta(minutes=await resolve_session_max_minutes(db)), session_expires_at)
+    if expires_at <= now:
+        return None
+    token = create_access_token(
+        data={
+            "sub": username,
+            "auth_time": int(auth_time.replace(tzinfo=timezone.utc).timestamp()),
+            # Which app holds it, for whoever reads the token
+            "azp": app.client_id,
+        },
+        expires_delta=expires_at - now,
+    )
+    claims = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    expires_at = datetime.fromtimestamp(claims["exp"], tz=timezone.utc).replace(tzinfo=None)
+    # Expired records are junk: their tokens fail on their own.
+    await db.execute(
+        delete(AuthEphemeralToken).where(
+            AuthEphemeralToken.token_type == TokenType.CONNECT_ACCESS,
+            AuthEphemeralToken.expires_at < now,
+        )
+    )
+    db.add(AuthEphemeralToken.new_connect_access(claims["jti"], username, app.id, expires_at))
+    return token, expires_at
+
+
+@router.post("/token", response_model=ConnectTokenResponse, response_model_exclude_unset=True)
 async def exchange_code(
     request: Request,
     data: ConnectTokenRequest,
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    """Swap a code for the user's identity and permissions.
+    """Swap a code for the user's identity and permissions, and for an app
+    that acts as the user, a login token.
 
     Every failure after the rate-limit check counts against both the client and
     the caller's IP. The response says only ``invalid_client`` (who is asking
@@ -358,9 +523,20 @@ async def exchange_code(
 
     result = await db.execute(select(ConnectedApp).where(ConnectedApp.client_id == data.client_id))
     app = result.scalar_one_or_none()
-    secret_ok = verify_password(data.client_secret, app.client_secret_hash if app else _dummy_secret_hash())
-    if app is None or not secret_ok:
-        raise await fail(401, "invalid_client", "unknown client or wrong secret")
+    if app is not None and app.is_native:
+        # No secret to check, and one that is sent means the caller is confused
+        # about what it is talking to.
+        if data.client_secret is not None:
+            raise await fail(401, "invalid_client", "secret sent for a native app")
+    else:
+        secret_ok = data.client_secret is not None and verify_password(
+            data.client_secret, app.client_secret_hash if app else _dummy_secret_hash()
+        )
+        if data.client_secret is None:
+            # The same bcrypt round as a wrong secret, so the two look alike.
+            verify_password("", _dummy_secret_hash())
+        if app is None or not secret_ok:
+            raise await fail(401, "invalid_client", "unknown client or wrong secret")
     if not app.enabled:
         raise await fail(401, "invalid_client", "app disabled")
 
@@ -376,13 +552,19 @@ async def exchange_code(
             AuthEphemeralToken.provider_id == app.id,
             AuthEphemeralToken.expires_at > now,
         )
-        .returning(AuthEphemeralToken.username, AuthEphemeralToken.nonce, AuthEphemeralToken.created_at)
+        .returning(
+            AuthEphemeralToken.username,
+            AuthEphemeralToken.nonce,
+            AuthEphemeralToken.created_at,
+            AuthEphemeralToken.auth_time,
+            AuthEphemeralToken.session_expires_at,
+        )
     )
     row = consumed.one_or_none()
     await db.commit()
     if row is None:
         raise await fail(400, "invalid_grant", "unknown, expired, reused or foreign code")
-    username, code_challenge, minted_at = row
+    username, code_challenge, minted_at, auth_time, session_expires_at = row
     if await token_outlived_its_session(db, username, minted_at):
         raise await fail(400, "invalid_grant", "code from before the user's current session")
 
@@ -395,12 +577,30 @@ async def exchange_code(
     if user is None or not user.is_active:
         raise await fail(400, "invalid_grant", "user gone or disabled")
 
+    login = None
+    if app.acts_as_user:
+        if auth_time is None or session_expires_at is None:
+            raise await fail(400, "invalid_grant", "code without a session to cap a login token")
+        login = await _mint_login_token(db, app, user.username, auth_time, session_expires_at)
+        if login is None:
+            raise await fail(400, "invalid_grant", "the consenting session has ended")
+
     app.last_used_at = now.replace(tzinfo=None)
     await clear_failed_attempts(db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT)
     await db.commit()
 
-    logger.info("Connected app %s: user %s signed in", app.id, user.id)
+    logger.info("Connected app %s: user %s signed in%s", app.id, user.id, " with a login token" if login else "")
+    extra = {}
+    if login is not None:
+        access_token, expires_at = login
+        extra = {
+            "access_token": access_token,
+            "token_type": "bearer",
+            "expires_in": max(0, int((expires_at - now.replace(tzinfo=None)).total_seconds())),
+            "expires_at": expires_at.replace(tzinfo=timezone.utc),
+        }
     return ConnectTokenResponse(
+        **extra,
         user=ConnectedUser(
             id=user.id,
             username=user.username,

@@ -43,6 +43,10 @@ class TokenType(str, Enum):
     EMAIL_OTP_SETUP = "email_otp_setup"
     SLICER_DOWNLOAD = "slicer_download"
     CONNECT_CODE = "connect_code"
+    # A login token handed to a connected app: its jti (in ``nonce``) and app
+    # (``provider_id``), so disabling or deleting the app can revoke it. A
+    # record, not a credential.
+    CONNECT_ACCESS = "connect_access"
     # Written as bare strings where they are used; listed here so every kind is
     # known (see test_token_outlived_session).
     WEBSOCKET = "websocket"
@@ -97,6 +101,11 @@ class AuthEphemeralToken(Base):
     # (XSS can read JS memory but cannot read HttpOnly cookies).
     challenge_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
+    # connect_code: when the consenting session signed in, and when it
+    # expires, so a login token minted from the code never outlives it
+    auth_time: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    session_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime,
@@ -118,12 +127,16 @@ class AuthEphemeralToken(Base):
         code_challenge: str,
         expires_at: datetime,
         created_at: datetime | None = None,
+        auth_time: datetime | None = None,
+        session_expires_at: datetime | None = None,
     ) -> AuthEphemeralToken:
         """Create a connected-app authorization code.
 
         Only the SHA-256 of the code is stored (``token``), so a database read
         does not yield a usable code. Field reuse: ``provider_id`` holds the
         connected app's id and ``nonce`` the PKCE S256 challenge.
+        ``auth_time`` and ``session_expires_at`` come from the consenting
+        session; a login token minted from the code is capped by them.
         """
         return cls(
             token=code_hash,
@@ -132,8 +145,27 @@ class AuthEphemeralToken(Base):
             provider_id=app_id,
             nonce=code_challenge,
             expires_at=expires_at,
+            auth_time=auth_time,
+            session_expires_at=session_expires_at,
             # When the minting session began (core/auth.session_dated), if given
             **({"created_at": created_at} if created_at is not None else {}),
+        )
+
+    @classmethod
+    def new_connect_access(cls, jti: str, username: str, app_id: int, expires_at: datetime) -> AuthEphemeralToken:
+        """Record a login token handed to a connected app, so it can be revoked.
+
+        ``nonce`` holds the token's jti and ``provider_id`` the app. ``token``
+        is the jti with a prefix: the logout list (revoked_jti) stores the bare
+        jti in the same unique column, and must still be able to.
+        """
+        return cls(
+            token=f"ca_{jti}",
+            token_type=TokenType.CONNECT_ACCESS,
+            username=username,
+            provider_id=app_id,
+            nonce=jti,
+            expires_at=expires_at,
         )
 
 

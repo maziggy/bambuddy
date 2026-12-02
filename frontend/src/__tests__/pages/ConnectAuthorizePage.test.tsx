@@ -66,6 +66,8 @@ describe('ConnectAuthorizePage', () => {
       app_name: 'Order Desk',
       username: 'martin',
       already_granted: false,
+      client_type: 'confidential',
+      acts_as_user: false,
     });
     const authorize = vi
       .spyOn(api, 'connectAuthorize')
@@ -93,6 +95,8 @@ describe('ConnectAuthorizePage', () => {
       app_name: 'Order Desk',
       username: 'martin',
       already_granted: true,
+      client_type: 'confidential',
+      acts_as_user: false,
     });
     vi.spyOn(api, 'connectAuthorize').mockResolvedValue({ code: 'c0de', redirect_uri: CALLBACK });
 
@@ -107,6 +111,8 @@ describe('ConnectAuthorizePage', () => {
       app_name: 'Order Desk',
       username: 'martin',
       already_granted: false,
+      client_type: 'confidential',
+      acts_as_user: false,
     });
     const authorize = vi.spyOn(api, 'connectAuthorize');
 
@@ -115,6 +121,61 @@ describe('ConnectAuthorizePage', () => {
 
     expect(replace).toHaveBeenCalledWith(`${CALLBACK}?error=access_denied&state=st4te`);
     expect(authorize).not.toHaveBeenCalled();
+  });
+
+  it('says what a server app gets when it only learns who you are', async () => {
+    vi.spyOn(api, 'getConnectAuthorizeInfo').mockResolvedValue({
+      app_name: 'Order Desk',
+      username: 'martin',
+      already_granted: false,
+      client_type: 'confidential',
+      acts_as_user: false,
+    });
+
+    renderAt(query());
+
+    expect(await screen.findByText(/doesn't get your password or your Bambuddy session/)).toBeInTheDocument();
+    expect(screen.queryByText(/will be able to act as/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/did not just start signing in/)).not.toBeInTheDocument();
+  });
+
+  it('says so when a server app will act as you', async () => {
+    vi.spyOn(api, 'getConnectAuthorizeInfo').mockResolvedValue({
+      app_name: 'Assistant',
+      username: 'martin',
+      already_granted: false,
+      client_type: 'confidential',
+      acts_as_user: true,
+    });
+
+    renderAt(query());
+
+    expect(await screen.findByText(/Assistant will be able to act as martin/)).toBeInTheDocument();
+    expect(screen.queryByText(/doesn't get your password or your Bambuddy session/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/did not just start signing in/)).not.toBeInTheDocument();
+  });
+
+  it('asks a native app every time, warns, and returns to its own scheme', async () => {
+    const native = 'bambuddy://oauth';
+    vi.spyOn(api, 'getConnectAuthorizeInfo').mockResolvedValue({
+      app_name: 'Bambuddy mobile app',
+      username: 'martin',
+      already_granted: false,
+      client_type: 'native',
+      acts_as_user: true,
+    });
+    vi.spyOn(api, 'connectAuthorize').mockResolvedValue({ code: 'c0de', redirect_uri: native });
+
+    renderAt(query({ client_id: 'bambuddy-mobile', redirect_uri: native }));
+
+    expect(await screen.findByText(/Bambuddy mobile app will be able to act as martin/)).toBeInTheDocument();
+    expect(
+      screen.getByText('If you did not just start signing in from this app, choose Cancel.'),
+    ).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(`${native}?code=c0de&state=st4te`));
   });
 
   it('shows an error and never redirects when the backend rejects the request', async () => {

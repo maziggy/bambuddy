@@ -4,12 +4,16 @@
  * Registers external applications that sign users in with their Bambuddy
  * account ("Sign in with Bambuddy"). The client secret is shown exactly once,
  * at creation or rotation; the list only ever shows the client ID.
+ *
+ * A server app keeps a secret and learns who signed in; an admin can also let
+ * it act as the user. A mobile or desktop app has no secret, always acts as
+ * the user, and the user confirms every sign-in (#3293).
  */
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Copy, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { api, type ConnectedApp } from '../api/client';
+import { api, type ConnectedApp, type ConnectedAppClientType } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { parseUTCDate } from '../utils/date';
@@ -146,6 +150,9 @@ export function ConnectedAppsSection() {
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [redirectUri, setRedirectUri] = useState('');
+  const [clientType, setClientType] = useState<ConnectedAppClientType>('confidential');
+  const [actsAsUser, setActsAsUser] = useState(false);
+  const native = clientType === 'native';
   const [shownSecret, setShownSecret] = useState<ConnectedApp | null>(null);
   const [confirm, setConfirm] = useState<{ app: ConnectedApp; action: 'rotate' | 'delete' } | null>(null);
 
@@ -160,11 +167,19 @@ export function ConnectedAppsSection() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY });
 
   const create = useMutation({
-    mutationFn: () => api.createConnectedApp({ name: name.trim(), redirect_uri: redirectUri.trim() }),
+    mutationFn: () =>
+      api.createConnectedApp({
+        name: name.trim(),
+        redirect_uri: redirectUri.trim(),
+        client_type: clientType,
+        can_act_as_user: !native && actsAsUser,
+      }),
     onSuccess: (app) => {
       setName('');
       setRedirectUri('');
-      setShownSecret(app);
+      setActsAsUser(false);
+      // A native app has no secret to show.
+      if (app.client_secret) setShownSecret(app);
       showToast(t('connectedApps.toast.created'));
       refresh();
     },
@@ -175,6 +190,15 @@ export function ConnectedAppsSection() {
     mutationFn: (app: ConnectedApp) => api.updateConnectedApp(app.id, { enabled: !app.enabled }),
     onSuccess: (app) => {
       showToast(app.enabled ? t('connectedApps.toast.enabled') : t('connectedApps.toast.disabled'));
+      refresh();
+    },
+    onError,
+  });
+
+  const setActsAs = useMutation({
+    mutationFn: (app: ConnectedApp) => api.updateConnectedApp(app.id, { can_act_as_user: !app.can_act_as_user }),
+    onSuccess: () => {
+      showToast(t('connectedApps.toast.updated'));
       refresh();
     },
     onError,
@@ -228,12 +252,13 @@ export function ConnectedAppsSection() {
           className={inputClass}
         />
         <input
-          type="url"
+          // A native app's callback (bambuddy://oauth) is no "url" to the browser's check
+          type={native ? 'text' : 'url'}
           maxLength={500}
           required
           value={redirectUri}
           onChange={(e) => setRedirectUri(e.target.value)}
-          placeholder="http://orders.local:8090/auth/callback"
+          placeholder={native ? 'bambuddy://oauth' : 'http://orders.local:8090/auth/callback'}
           aria-label={t('connectedApps.callbackUrl')}
           className={inputClass}
         />
@@ -245,8 +270,35 @@ export function ConnectedAppsSection() {
           <Plus className="w-4 h-4" />
           {t('connectedApps.add')}
         </button>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 md:col-span-3">
+          <label className="flex items-center gap-2 text-sm text-bambu-gray">
+            {t('connectedApps.type')}
+            <select
+              value={clientType}
+              onChange={(e) => setClientType(e.target.value as ConnectedAppClientType)}
+              className={inputClass}
+            >
+              <option value="confidential">{t('connectedApps.typeConfidential')}</option>
+              <option value="native">{t('connectedApps.typeNative')}</option>
+            </select>
+          </label>
+          {!native && (
+            <label className="flex items-center gap-2 text-sm text-white">
+              <input
+                type="checkbox"
+                checked={actsAsUser}
+                onChange={(e) => setActsAsUser(e.target.checked)}
+                className="accent-bambu-green"
+              />
+              {t('connectedApps.actsAsUser')}
+            </label>
+          )}
+        </div>
       </form>
-      <p className="text-xs text-bambu-gray">{t('connectedApps.callbackHint')}</p>
+      <p className="text-xs text-bambu-gray">
+        {native ? t('connectedApps.nativeCallbackHint') : t('connectedApps.callbackHint')}
+      </p>
+      {!native && actsAsUser && <p className="text-xs text-bambu-gray">{t('connectedApps.actsAsUserHint')}</p>}
 
       {isLoading ? null : apps.length === 0 ? (
         <p className="text-sm text-bambu-gray">{t('connectedApps.empty')}</p>
@@ -256,8 +308,12 @@ export function ConnectedAppsSection() {
             <thead>
               <tr className="text-left text-bambu-gray border-b border-bambu-dark-tertiary">
                 <th className="py-2 px-3 font-medium">{t('connectedApps.name')}</th>
+                <th className="py-2 px-3 font-medium">{t('connectedApps.type')}</th>
                 <th className="py-2 px-3 font-medium">{t('connectedApps.clientId')}</th>
                 <th className="py-2 px-3 font-medium">{t('connectedApps.callbackUrl')}</th>
+                <th className="py-2 px-3 font-medium" title={t('connectedApps.actsAsUserHint')}>
+                  {t('connectedApps.actsAsUser')}
+                </th>
                 <th className="py-2 px-3 font-medium">{t('connectedApps.lastUsed')}</th>
                 <th className="py-2 px-3" />
               </tr>
@@ -272,9 +328,34 @@ export function ConnectedAppsSection() {
                         {t('connectedApps.disabledBadge')}
                       </span>
                     )}
+                    {app.builtin && (
+                      <span className="ml-2 px-2 py-0.5 text-xs rounded bg-bambu-green/20 text-bambu-green">
+                        {t('connectedApps.builtinBadge')}
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3 px-3 text-bambu-gray">
+                    {app.client_type === 'native'
+                      ? t('connectedApps.typeNativeShort')
+                      : t('connectedApps.typeConfidentialShort')}
                   </td>
                   <td className="py-3 px-3 text-bambu-gray font-mono text-xs">{app.client_id}</td>
                   <td className="py-3 px-3 text-bambu-gray text-xs break-all">{app.redirect_uri}</td>
+                  <td className="py-3 px-3 text-bambu-gray">
+                    {app.client_type === 'native' ? (
+                      t('connectedApps.actsAsUserAlways')
+                    ) : (
+                      <input
+                        type="checkbox"
+                        checked={app.can_act_as_user}
+                        disabled={setActsAs.isPending}
+                        onChange={() => setActsAs.mutate(app)}
+                        aria-label={`${t('connectedApps.actsAsUser')}: ${app.name}`}
+                        title={t('connectedApps.actsAsUserHint')}
+                        className="accent-bambu-green"
+                      />
+                    )}
+                  </td>
                   <td className="py-3 px-3 text-bambu-gray">{formatDate(app.last_used_at)}</td>
                   <td className="py-3 px-3">
                     <div className="flex justify-end gap-3 whitespace-nowrap">
@@ -285,22 +366,26 @@ export function ConnectedAppsSection() {
                       >
                         {app.enabled ? t('connectedApps.disable') : t('connectedApps.enable')}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirm({ app, action: 'rotate' })}
-                        className="inline-flex items-center gap-1 text-sm text-bambu-gray hover:text-white"
-                      >
-                        <RefreshCw className="w-4 h-4" />
-                        {t('connectedApps.rotate')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirm({ app, action: 'delete' })}
-                        className="inline-flex items-center gap-1 text-sm text-red-700 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        {t('connectedApps.delete')}
-                      </button>
+                      {app.client_type !== 'native' && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirm({ app, action: 'rotate' })}
+                          className="inline-flex items-center gap-1 text-sm text-bambu-gray hover:text-white"
+                        >
+                          <RefreshCw className="w-4 h-4" />
+                          {t('connectedApps.rotate')}
+                        </button>
+                      )}
+                      {!app.builtin && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirm({ app, action: 'delete' })}
+                          className="inline-flex items-center gap-1 text-sm text-red-700 dark:text-red-400 hover:text-red-900 dark:hover:text-red-300"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                          {t('connectedApps.delete')}
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

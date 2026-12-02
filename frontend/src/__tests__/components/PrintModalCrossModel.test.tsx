@@ -220,6 +220,19 @@ describe('PrintModal cross-model mode on a multi-plate file', () => {
     expect(await screen.findByLabelText('Quantity')).toBeInTheDocument();
   });
 
+  it('sends a scheduled job that waits for a manual start (#3819)', async () => {
+    const user = userEvent.setup();
+    renderCrossModel();
+    await screen.findByText('x1c.gcode.3mf');
+
+    await user.click(screen.getByRole('button', { name: /^schedule$/i }));
+    await user.click(screen.getByLabelText(/require manual start/i));
+    await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted!.manual_start).toBe(true);
+  });
+
   it('queues the number of copies the user asked for', async () => {
     const user = userEvent.setup();
     renderCrossModel();

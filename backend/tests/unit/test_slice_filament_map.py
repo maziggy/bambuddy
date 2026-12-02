@@ -271,9 +271,13 @@ class TestSliceRequestFilamentMap:
         with pytest.raises(ValidationError):
             self._request(filament_map=[1])
 
-    def test_rejects_extruder_zero(self):
+    def test_accepts_zero_as_bambuddys_pick(self):
+        # #3814: 0 leaves that filament's side to Bambuddy, the other is kept.
+        assert self._request(filament_map=[0, 1]).filament_map == [0, 1]
+
+    def test_rejects_a_negative_extruder(self):
         with pytest.raises(ValidationError):
-            self._request(filament_map=[0, 1])
+            self._request(filament_map=[-1, 1])
 
     def test_rejects_an_extruder_the_printer_does_not_have(self):
         # Dual-nozzle printers have two extruders; the sidecar would pass a 3

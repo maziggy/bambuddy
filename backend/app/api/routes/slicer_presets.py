@@ -60,7 +60,7 @@ from backend.app.services.bambu_cloud import (
     BambuCloudService,
 )
 from backend.app.services.bambu_cloud_credentials import get_stored_token
-from backend.app.services.nozzle_volume_type import fitted_nozzles
+from backend.app.services.nozzle_volume_type import fitted_nozzles, rack_nozzles
 from backend.app.services.orca_cloud import (
     OrcaCloudAuthError,
     OrcaCloudError,
@@ -74,6 +74,7 @@ from backend.app.services.slicer_api import (
 )
 from backend.app.utils.printer_models import (
     PRINTER_MODEL_MAP,
+    is_nozzle_rack_model,
     normalize_printer_model,
     normalize_printer_model_id,
 )
@@ -942,6 +943,10 @@ async def list_loaded_spools(
                 nozzles=[
                     LoadedSpoolNozzle(extruder_id=n.extruder_id, diameter=n.diameter, flow=n.flow)
                     for n in fitted_nozzles(states[printer.id], printer.nozzle_count)
+                ],
+                rack=[
+                    LoadedSpoolNozzle(extruder_id=n.extruder_id, diameter=n.diameter, flow=n.flow)
+                    for n in (rack_nozzles(states[printer.id]) if is_nozzle_rack_model(printer.model) else [])
                 ],
             )
         )

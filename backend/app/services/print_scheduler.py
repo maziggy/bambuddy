@@ -8,7 +8,7 @@ import re
 import time
 import uuid
 import zipfile
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -125,6 +125,7 @@ from backend.app.utils.printer_models import (
 )
 from backend.app.utils.threemf_tools import (
     default_plate_number,
+    extract_extruder_nozzles_from_3mf,
     extract_rack_plan_from_3mf,
     extract_slot_extruders_from_3mf,
     plate_bed_temperature,
@@ -577,6 +578,8 @@ class _ModelCandidate:
     variant: "PrintQueueVariant | None" = None
     # Nozzle diameter (mm) the file was sliced for, None when unknown (#3536).
     sliced_nozzle: float | None = None
+    # Size per MQTT extruder the plate prints with, None when unknown (#3814).
+    extruder_nozzles: dict[int, float] | None = None
 
 
 def _sliced_for_model(archive, library_file) -> str | None:
@@ -606,6 +609,41 @@ def _sliced_nozzle(archive, library_file) -> float | None:
     except (TypeError, ValueError):
         return None
     return value if value > 0 else None
+
+
+# (path, mtime_ns, size, plate) -> extract_extruder_nozzles_from_3mf's answer.
+# Candidates are rebuilt on every scheduler pass, the file rarely changes.
+_EXTRUDER_NOZZLES_CACHE: "OrderedDict[tuple, dict[int, float] | None]" = OrderedDict()
+_EXTRUDER_NOZZLES_CACHE_MAX = 256
+
+
+def _file_extruder_nozzles(archive, library_file, plate_id: int | None) -> dict[int, float] | None:
+    """Nozzle size per MQTT extruder a queued file's plate prints with (#3814).
+
+    None when unknown, which never holds a printer back: no file, a file that
+    cannot be read, or a single-nozzle one (see
+    ``extract_extruder_nozzles_from_3mf``). Never raises.
+    """
+    try:
+        if archive is not None:
+            path = settings.base_dir / archive.file_path
+        elif library_file is not None:
+            lib_path = Path(library_file.file_path)
+            path = lib_path if lib_path.is_absolute() else settings.base_dir / library_file.file_path
+        else:
+            return None
+        stat = path.stat()
+        key = (str(path), stat.st_mtime_ns, stat.st_size, plate_id)
+        if key in _EXTRUDER_NOZZLES_CACHE:
+            _EXTRUDER_NOZZLES_CACHE.move_to_end(key)
+            return _EXTRUDER_NOZZLES_CACHE[key]
+        needed = extract_extruder_nozzles_from_3mf(path, plate_id=_effective_plate_id(plate_id, path))
+    except Exception:
+        return None
+    _EXTRUDER_NOZZLES_CACHE[key] = needed
+    while len(_EXTRUDER_NOZZLES_CACHE) > _EXTRUDER_NOZZLES_CACHE_MAX:
+        _EXTRUDER_NOZZLES_CACHE.popitem(last=False)
+    return needed
 
 
 def _filament_constraints(candidate: _ModelCandidate) -> tuple[list[str] | None, list[dict] | None]:
@@ -695,6 +733,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
                 required_filament_types=item.required_filament_types,
                 filament_overrides=item.filament_overrides,
                 sliced_nozzle=_sliced_nozzle(item.archive, item.library_file),
+                extruder_nozzles=_file_extruder_nozzles(item.archive, item.library_file, item.plate_id),
             )
         ]
 
@@ -714,6 +753,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
             filament_overrides=v.filament_overrides,
             variant=v,
             sliced_nozzle=_sliced_nozzle(None, v.library_file),
+            extruder_nozzles=_file_extruder_nozzles(None, v.library_file, v.plate_id),
         )
         for v in ordered
     ]
@@ -1400,7 +1440,66 @@ def _nozzle_mismatch_message(
     )
 
 
-def _wrong_nozzle_label(printer_name: str, status, sliced_nozzle: float | None) -> str | None:
+# The side each MQTT extruder id is on, on every Bambu dual-nozzle printer.
+_EXTRUDER_SIDE = {0: "right", 1: "left"}
+
+
+def _extruder_nozzle_misses(status, extruder_nozzles: dict[int, float] | None) -> list[tuple[int, float, float]]:
+    """``(MQTT extruder id, size sliced for, size fitted)`` per extruder whose
+    fitted nozzle is not the size the file prints with there (#3814).
+
+    #1899 passes a dual-nozzle printer when either nozzle is the file's size,
+    so an H2D with 0.2 on the left and 0.4 on the right took a 0.4 file that
+    prints on the left. Only a POSITIVE mismatch counts: an extruder the
+    printer reports no size for, an unknown file, and a nozzle-rack machine
+    (H2C, which fetches the nozzle a part needs) give none.
+    """
+    if status is None or not extruder_nozzles:
+        return []
+    if any(nozzle_id in _RACK_NOZZLE_IDS for nozzle_id in _nozzle_info_by_id(status)):
+        return []
+    nozzles = getattr(status, "nozzles", None) or []
+    misses: list[tuple[int, float, float]] = []
+    for extruder_id, needed in sorted(extruder_nozzles.items(), reverse=True):
+        if not 0 <= extruder_id < len(nozzles):
+            continue
+        try:
+            fitted = float(getattr(nozzles[extruder_id], "nozzle_diameter", "") or 0)
+        except (TypeError, ValueError):
+            continue
+        if fitted > 0 and abs(fitted - needed) >= 0.05:
+            misses.append((extruder_id, needed, fitted))
+    return misses
+
+
+def _side(extruder_id: int) -> str:
+    return _EXTRUDER_SIDE.get(extruder_id, f"extruder {extruder_id}")
+
+
+def _extruder_mismatch_message(status, extruder_nozzles: dict[int, float] | None) -> str | None:
+    """The start guard's message for ``_extruder_nozzle_misses``, else None."""
+    misses = _extruder_nozzle_misses(status, extruder_nozzles)
+    if not misses:
+        return None
+    sliced = ", ".join(f"the {_side(e)} nozzle for {needed:g}mm" for e, needed, _ in misses)
+    fitted = ", ".join(f"{have:g}mm on the {_side(e)}" for e, _, have in misses)
+    return (
+        f"File sliced to print with {sliced}, but the printer has {fitted}. "
+        f"Re-slice it for the side that has the nozzle, or fit the matching nozzle before printing."
+    )
+
+
+def describe_extruder_nozzles(extruder_nozzles: dict[int, float]) -> str:
+    """``{1: 0.4}`` -> ``"left 0.4mm"``, left first."""
+    return ", ".join(f"{_side(e)} {d:g}mm" for e, d in sorted(extruder_nozzles.items(), reverse=True))
+
+
+def _wrong_nozzle_label(
+    printer_name: str,
+    status,
+    sliced_nozzle: float | None,
+    extruder_nozzles: dict[int, float] | None = None,
+) -> str | None:
     """Label of a printer that cannot print a *sliced_nozzle* file, else None (#3536).
 
     Used by the "Any <model>" pick, which before #3536 ignored the nozzle and
@@ -1409,13 +1508,17 @@ def _wrong_nozzle_label(printer_name: str, status, sliced_nozzle: float | None) 
     nozzles), so a printer is only ever skipped on a POSITIVE mismatch. The
     decision stays in ``_nozzle_mismatch_message`` (same tolerance, same rack
     rule as the start guard); this only formats the name for the wait reason.
+    ``extruder_nozzles`` adds the start guard's per-side check (#3814).
     """
     if status is None:
         return None
     installed = _installed_nozzle_diameters(status)
     rack = _rack_nozzle_diameters(status)
     if _nozzle_mismatch_message(sliced_nozzle, installed, rack) is None:
-        return None
+        misses = _extruder_nozzle_misses(status, extruder_nozzles)
+        if not misses:
+            return None
+        return f"{printer_name} ({', '.join(f'{_side(e)} {have:g}mm' for e, _, have in misses)})"
     where = _format_diameters(installed) if installed else "no nozzle mounted"
     if rack:
         where += f", rack {_format_diameters(rack)}"
@@ -3253,6 +3356,7 @@ class PrintScheduler:
                                 unmatched_on=unmatched_on,
                                 refused_uploads={pid: self._upload_refusal_kind.get(pid) for pid in backoff_printers},
                                 sliced_nozzle=candidate.sliced_nozzle,
+                                extruder_nozzles=candidate.extruder_nozzles,
                                 holds_out=call_holds,
                                 unmatched_todo=lambda pid, item=item: self._unmatched_todo_memo.get(
                                     self._unmatched_key(item, pid), []
@@ -4498,7 +4602,10 @@ class PrintScheduler:
                 # the nozzle is readable here. Fail-safe: no status or no reported
                 # nozzle means "fits" (None) and the printer is woken as before.
                 label = _wrong_nozzle_label(
-                    printer.name, printer_manager.get_status(printer.id), candidate.sliced_nozzle
+                    printer.name,
+                    printer_manager.get_status(printer.id),
+                    candidate.sliced_nozzle,
+                    candidate.extruder_nozzles,
                 )
                 if label:
                     logger.info(
@@ -4574,6 +4681,7 @@ class PrintScheduler:
         unmatched_on: Callable[[int], Awaitable[list[str]]] | None = None,
         refused_uploads: Mapping[int, FtpFailureKind | None] | None = None,
         sliced_nozzle: float | None = None,
+        extruder_nozzles: dict[int, float] | None = None,
         holds_out: dict[int, list[TodoFilament]] | None = None,
         unmatched_todo: Callable[[int], list[TodoFilament]] | None = None,
         short_is_missing: bool = False,
@@ -4614,6 +4722,9 @@ class PrintScheduler:
             sliced_nozzle: Nozzle diameter the file was sliced for (#3536). A printer
                            without that nozzle is passed over; None (unknown) passes
                            every printer, as before.
+            extruder_nozzles: The size per MQTT extruder the plate prints with (#3814).
+                              A printer whose nozzle on such a side is another size
+                              is passed over too; None passes every printer.
             holds_out: Filled with the filaments each printer lacks, by printer id, when
                        the answer is a filament wait (#3615). Nothing else changes.
             unmatched_todo: The structured form of what ``unmatched_on`` names (#3615).
@@ -4695,7 +4806,9 @@ class PrintScheduler:
             # fits (_wrong_nozzle_label returns None). Checked first on purpose: a
             # wrong-nozzle printer that is busy, excluded or offline must not read as
             # "Busy"/"Offline", which would hold the job silently forever.
-            wrong_nozzle = _wrong_nozzle_label(printer.name, printer_manager.get_status(printer.id), sliced_nozzle)
+            wrong_nozzle = _wrong_nozzle_label(
+                printer.name, printer_manager.get_status(printer.id), sliced_nozzle, extruder_nozzles
+            )
             if wrong_nozzle:
                 printers_wrong_nozzle.append(wrong_nozzle)
                 continue
@@ -4877,6 +4990,13 @@ class PrintScheduler:
             or printers_offline_no_plug
             or printers_missing_filament
         ):
+            if extruder_nozzles:
+                # The file prints from given sides (#3814); naming one size would
+                # read as wrong for a printer that has it on the other side.
+                return None, (
+                    f"No {normalized_model}{location_suffix} has the nozzles the file prints with "
+                    f"({describe_extruder_nozzles(extruder_nozzles)}): {', '.join(printers_wrong_nozzle)}"
+                )
             return None, (
                 f"No {normalized_model}{location_suffix} has a {sliced_nozzle:g}mm nozzle: "
                 f"{', '.join(printers_wrong_nozzle)}"
@@ -8070,7 +8190,10 @@ class PrintScheduler:
             printer_ids |= {
                 pid
                 for pid in cache[key]
-                if _wrong_nozzle_label("", printer_manager.get_status(pid), candidate.sliced_nozzle) is None
+                if _wrong_nozzle_label(
+                    "", printer_manager.get_status(pid), candidate.sliced_nozzle, candidate.extruder_nozzles
+                )
+                is None
             }
         return printer_ids
 
@@ -10560,7 +10683,12 @@ class PrintScheduler:
                     db, item, printer_id=printer.id
                 ):
                     continue
-                if _wrong_nozzle_label(printer.name, printer_manager.get_status(printer.id), candidate.sliced_nozzle):
+                if _wrong_nozzle_label(
+                    printer.name,
+                    printer_manager.get_status(printer.id),
+                    candidate.sliced_nozzle,
+                    candidate.extruder_nozzles,
+                ):
                     continue
                 return printer
         return None
@@ -10636,6 +10764,7 @@ class PrintScheduler:
                 is_short=is_short,
                 unmatched_on=unmatched_on,
                 sliced_nozzle=candidates[0].sliced_nozzle,
+                extruder_nozzles=candidates[0].extruder_nozzles,
             )
             # Every idle printer short comes back as the first of them.
             if match_id is None or await is_short(match_id):
@@ -11663,34 +11792,46 @@ class PrintScheduler:
         # set to test against is "reachable", not "currently mounted". This runs
         # well before the rack picker at the bottom of this method, so without
         # the rack in scope here that picker never got the chance to run.
+        #
+        # A dual-nozzle printer is also checked per side (#3814): the file's
+        # plate prints from given extruders, and a 0.4 file printing on the
+        # left of an H2D with 0.2 left and 0.4 right passed the either-nozzle
+        # check above. Same fail-safe: only sides the file and the printer
+        # both state a size for are compared.
         sliced_nozzle = archive.nozzle_diameter if archive else None
+        nozzle_status = printer_manager.get_status(printer.id)
+        mismatch_msg = None
         if sliced_nozzle:
-            nozzle_status = printer_manager.get_status(item.printer_id)
             installed = _installed_nozzle_diameters(nozzle_status)
             rack = _rack_nozzle_diameters(nozzle_status)
             mismatch_msg = _nozzle_mismatch_message(sliced_nozzle, installed, rack)
-            if mismatch_msg:
-                if not await self._fail_dispatch(db, item, mismatch_msg):
-                    return
-                logger.warning("Queue item %s: nozzle mismatch — %s", item.id, mismatch_msg)
-                await notification_service.on_queue_job_failed(
-                    job_name=filename.replace(".gcode.3mf", "").replace(".3mf", ""),
-                    printer_id=printer.id,
-                    printer_name=printer.name,
-                    reason=mismatch_msg,
-                    db=db,
-                )
-                try:
-                    await ws_manager.send_queue_item_failed(
-                        user_id=item.created_by_id,
-                        queue_item_id=item.id,
-                        printer_id=item.printer_id,
-                        reason="nozzle_mismatch",
-                    )
-                except Exception:
-                    pass
-                await self._power_off_if_needed(db, item)
+        if not mismatch_msg and nozzle_status is not None and reports_two_nozzles(nozzle_status):
+            mismatch_msg = _extruder_mismatch_message(
+                nozzle_status,
+                extract_extruder_nozzles_from_3mf(file_path, plate_id=_effective_plate_id(item.plate_id, file_path)),
+            )
+        if mismatch_msg:
+            if not await self._fail_dispatch(db, item, mismatch_msg):
                 return
+            logger.warning("Queue item %s: nozzle mismatch — %s", item.id, mismatch_msg)
+            await notification_service.on_queue_job_failed(
+                job_name=filename.replace(".gcode.3mf", "").replace(".3mf", ""),
+                printer_id=printer.id,
+                printer_name=printer.name,
+                reason=mismatch_msg,
+                db=db,
+            )
+            try:
+                await ws_manager.send_queue_item_failed(
+                    user_id=item.created_by_id,
+                    queue_item_id=item.id,
+                    printer_id=item.printer_id,
+                    reason="nozzle_mismatch",
+                )
+            except Exception:
+                pass
+            await self._power_off_if_needed(db, item)
+            return
 
         # Preheat / heat-soak (#1468) — fires before upload so the printer's
         # bed (and chamber, if applicable) is at temperature when the firmware

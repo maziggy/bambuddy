@@ -23,6 +23,25 @@ interface OrderableQueueItem {
   print_time_seconds?: number | null;
   position: number;
   id?: number;
+  archive_id?: number | null;
+  library_file_id?: number | null;
+  variants?: Array<{ print_time_seconds?: number | null }>;
+}
+
+/**
+ * The duration Shortest-Job-First orders an item by. For a job with
+ * alternatives that no printer has picked yet, the scheduler stores the
+ * shortest version's time on the row, while the queue shows the longest as
+ * the job's time (#3823): order by the shortest here too, as the scheduler
+ * does. Null when unknown.
+ */
+export function schedulingPrintTime(item: OrderableQueueItem): number | null {
+  const variants = item.variants ?? [];
+  if (variants.length > 1 && item.archive_id == null && item.library_file_id == null) {
+    const known = variants.map((v) => v.print_time_seconds).filter((s): s is number => !!s);
+    return known.length > 0 ? Math.min(...known) : null;
+  }
+  return item.print_time_seconds ?? null;
 }
 
 /**
@@ -62,8 +81,8 @@ export function compareQueueOrder(
 
     // Shortest first, and an item whose duration we don't know yet sorts last
     // rather than winning by looking like a zero-second print (NULLS LAST).
-    const aTime = a.print_time_seconds ?? Infinity;
-    const bTime = b.print_time_seconds ?? Infinity;
+    const aTime = schedulingPrintTime(a) ?? Infinity;
+    const bTime = schedulingPrintTime(b) ?? Infinity;
     if (aTime !== bTime) return aTime - bTime;
   }
 

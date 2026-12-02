@@ -1450,7 +1450,7 @@ class TestHiddenSystemFiles:
     async def test_a_file_added_under_a_hidden_name_is_kept_and_not_listed(
         self, async_client: AsyncClient, db_session, nas_dir
     ):
-        """An upload into a mount under a hidden name keeps its row on the next scan."""
+        """An upload into a mount under a hidden name is not listed and keeps its row on a scan."""
         await self._settings(async_client, library_hidden_patterns='["old_*"]')
         root = await self._link(async_client, nas_dir, readonly=False)
         await self._scan(async_client, root["id"])
@@ -1478,6 +1478,43 @@ class TestHiddenSystemFiles:
 
         await self._settings(async_client, library_hidden_patterns='["old_*"]')
         assert (await async_client.get(f"/api/v1/library/folders/{root['id']}/readme")).status_code == 404
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_project_folders_and_export_leave_hidden_entries_out(
+        self, async_client: AsyncClient, db_session, nas_dir
+    ):
+        from backend.app.models.library import LibraryFolder
+
+        root = await self._link(async_client, nas_dir, show_hidden=True)
+        await self._scan(async_client, root["id"])
+        response = await async_client.post("/api/v1/projects/", json={"name": "Toys project"})
+        assert response.status_code == 200, response.text
+        project_id = response.json()["id"]
+        tree = await self._tree(async_client)
+        for name in ("Toys", "Banana", "#recycle"):
+            (await db_session.get(LibraryFolder, find_folder_in_tree(tree, name)["id"])).project_id = project_id
+        await db_session.commit()
+
+        async def listed() -> tuple[dict[str, int], dict[str, set[str]]]:
+            folders = (await async_client.get(f"/api/v1/library/folders/by-project/{project_id}")).json()
+            response = await async_client.get(f"/api/v1/projects/{project_id}/export?format=json")
+            assert response.status_code == 200, response.text
+            export = response.json()
+            return (
+                {f["name"]: f["file_count"] for f in folders},
+                {f["name"]: {file["filename"] for file in f["files"]} for f in export["linked_folders"]},
+            )
+
+        counts, exported = await listed()
+        assert counts == {"Toys": 3, "Banana": 1, "#recycle": 1}
+        assert exported["Toys"] == {".dot.stl", "old_part.stl", "part.stl"}
+
+        await self._settings(async_client, library_hidden_patterns='["old_*"]')
+        await self._show_hidden(async_client, root["id"], False)
+        counts, exported = await listed()
+        assert counts == {"Toys": 1, "Banana": 1}
+        assert exported == {"Toys": {"part.stl"}, "Banana": {"banana.stl"}}
 
     @pytest.mark.asyncio
     @pytest.mark.integration

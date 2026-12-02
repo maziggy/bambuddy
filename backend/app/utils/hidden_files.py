@@ -3,7 +3,9 @@
 A NAS share linked as an external folder carries the NAS's own housekeeping
 next to the user's files: Synology's ``@eaDir`` and ``#recycle``, QNAP's
 ``@Recycle``, Windows' ``$RECYCLE.BIN`` and so on. Unless the folder shows
-hidden files, the scanner skips dotfiles and these names alike.
+hidden files, the scanner skips dotfiles and these names alike, and the
+listings leave out the rows of such files indexed earlier
+(``backend/app/services/library_hidden.py``).
 
 Two app settings hold the list, each a JSON array in a string:
 

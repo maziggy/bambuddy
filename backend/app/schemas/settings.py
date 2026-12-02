@@ -366,8 +366,9 @@ class AppSettings(BaseModel):
         description="Show warning when free disk space falls below this threshold (GB)",
     )
 
-    # System files an external folder scan hides (#3142), unless the folder
-    # shows hidden files. Dotfiles are hidden regardless.
+    # System files external folders hide (#3142), unless the folder shows
+    # hidden files: a scan skips them and the listings leave them out.
+    # Dotfiles are hidden regardless.
     library_hidden_presets: str = Field(
         default="",
         description="JSON array of platform preset ids whose system files are hidden (empty = all presets)",

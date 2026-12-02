@@ -184,7 +184,7 @@ describe('FileManagerPage - hidden and system files', () => {
     expect(within(row).queryByRole('button', { name: SHOW })).not.toBeInTheDocument();
   });
 
-  it('needs library:upload too, for the scan that applies it', async () => {
+  it('needs library:upload too, for the scan that Show runs', async () => {
     mockAuthUser(['library:read_all', 'library:update_all', 'settings:update']);
     const user = userEvent.setup();
     render(<FileManagerPage />);

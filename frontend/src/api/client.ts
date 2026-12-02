@@ -8679,7 +8679,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
-  // Linked root only; applies on its next scan.
+  // Linked root only. Applies at once to what the library has; a scan adds the rest.
   updateExternalFolder: (folderId: number, data: { show_hidden: boolean }) =>
     request<{ status: string; external_show_hidden: boolean }>(`/library/folders/${folderId}/external`, {
       method: 'PATCH',

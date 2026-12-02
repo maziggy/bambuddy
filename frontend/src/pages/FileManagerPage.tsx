@@ -2279,6 +2279,9 @@ export function FileManagerPage() {
       invalidateLibraryListings(queryClient);
       // Showing also indexes the hidden files that were never added.
       if (showHidden) scanExternalFolderMutation.mutate(id);
+      // Hidden rows stay in the library, so a ticked one would still reach
+      // Delete, Move or Tag without being listed.
+      else setSelectedFiles([]);
     },
     onError: (error: Error) => showToast(error.message, 'error'),
   });

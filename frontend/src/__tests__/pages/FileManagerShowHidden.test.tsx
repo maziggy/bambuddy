@@ -144,6 +144,61 @@ describe('FileManagerPage - hidden and system files', () => {
     expect(calls).toEqual([['patch', 3, { show_hidden: false }]]);
   });
 
+  it('drops the selection when hiding, so Delete cannot reach a file no longer listed', async () => {
+    const file = (id: number, filename: string) => ({
+      id,
+      folder_id: 3,
+      is_external: true,
+      filename,
+      file_type: 'stl',
+      file_size: 1024,
+      thumbnail_path: null,
+      print_count: 0,
+      duplicate_count: 0,
+      created_by_id: null,
+      created_by_username: null,
+      created_at: '2024-01-01T00:00:00Z',
+      fs_modified_at: null,
+      print_name: null,
+      print_time_seconds: null,
+      filament_used_grams: null,
+      sliced_for_model: null,
+      tags: [],
+      variant_group_id: null,
+      variant_count: 0,
+      variant_group_name: null,
+      variant_position: null,
+      variant_elsewhere: false,
+      folder_name: 'ShownRoot',
+    });
+    let hidden = false;
+    server.use(
+      http.get('/api/v1/library/files', () =>
+        HttpResponse.json(hidden ? [file(51, 'part.stl')] : [file(50, '.draft.stl'), file(51, 'part.stl')]),
+      ),
+      http.patch('/api/v1/library/folders/:id/external', async ({ request, params }) => {
+        const body = (await request.json()) as { show_hidden: boolean };
+        calls.push(['patch', Number(params.id), body]);
+        hidden = !body.show_hidden;
+        return HttpResponse.json({ status: 'success', external_show_hidden: body.show_hidden });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<FileManagerPage />);
+    await screen.findByText('.draft.stl');
+    await user.click(screen.getByRole('button', { name: /Select all/i }));
+    expect(await screen.findByText('2 selected')).toBeInTheDocument();
+
+    const row = await openFolderMenu(user, 'ShownRoot');
+    await user.click(within(row).getByRole('button', { name: HIDE }));
+    await screen.findByText(`${HIDE}: ShownRoot`);
+    await user.click(screen.getByRole('button', { name: HIDE }));
+
+    await waitFor(() => expect(screen.queryByText('.draft.stl')).not.toBeInTheDocument());
+    expect(screen.getByText('part.stl')).toBeInTheDocument();
+    expect(screen.queryByText(/ selected$/)).not.toBeInTheDocument();
+  });
+
   it('sends nothing when hiding is cancelled', async () => {
     const user = userEvent.setup();
     render(<FileManagerPage />);

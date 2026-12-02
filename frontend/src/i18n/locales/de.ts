@@ -3330,7 +3330,7 @@ export default {
       patternsLabel: 'Eigene Muster',
       patternsHelp: 'Ein Muster pro Zeile, zum Beispiel *.bak. Es passt auf Datei- und Ordnernamen in jeder Tiefe, unabhängig von Groß- und Kleinschreibung.',
       patternHasSlash: 'Ein Muster passt auf einen Namen, nicht auf einen Pfad. Entfernen Sie den / aus {{pattern}}.',
-      patternMatchesAll: '{{pattern}} würde jede Datei ausblenden. Ergänzen Sie einen Namensteil, z. B. *.bak.',
+      patternMatchesAll: '{{pattern}} würde gewöhnliche Dateien wie model.3mf ausblenden. Ergänzen Sie einen Namensteil, z. B. *.bak.',
       patternTooLong: 'Ein Muster darf höchstens {{max}} Zeichen lang sein: {{pattern}}',
       tooManyPatterns: 'Höchstens {{max}} Muster sind erlaubt.',
     },

@@ -3382,7 +3382,7 @@ export default {
       patternsLabel: 'Egna mönster',
       patternsHelp: 'Ett mönster per rad, till exempel *.bak. Det matchar fil- och mappnamn på alla nivåer, oavsett stora eller små bokstäver.',
       patternHasSlash: 'Ett mönster matchar ett namn, inte en sökväg. Ta bort / från {{pattern}}.',
-      patternMatchesAll: '{{pattern}} skulle dölja alla filer. Lägg till en del av ett namn, till exempel *.bak.',
+      patternMatchesAll: '{{pattern}} skulle dölja vanliga filer som model.3mf. Lägg till en del av ett namn, till exempel *.bak.',
       patternTooLong: 'Ett mönster får ha högst {{max}} tecken: {{pattern}}',
       tooManyPatterns: 'Högst {{max}} mönster är tillåtna.',
     },

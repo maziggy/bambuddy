@@ -30,9 +30,11 @@ HIDDEN_PATTERNS_KEY = "library_hidden_patterns"
 MAX_HIDDEN_PATTERNS = 100
 MAX_HIDDEN_PATTERN_LENGTH = 255
 
-# Only wildcards with at least one ``*`` (``*``, ``?*``, ``**``): matches every
-# name, so one typo would hide every file of every external folder.
-_MATCH_ALL = re.compile(r"[*?]*\*[*?]*")
+# A pattern that hides two or more of these ordinary names would hide most of a
+# library: ``*``, ``*.*`` or ``[!.]*`` after one typo. Tried with the matcher
+# the scan uses, so no spelling of "everything" slips through. The frontend
+# copy in frontend/src/utils/hiddenFiles.ts uses the same names.
+ORDINARY_SAMPLE_NAMES = ("model.3mf", "part.stl", "Folder")
 
 
 @dataclass(frozen=True)
@@ -89,13 +91,18 @@ def _load_string_list(raw: str, field: str) -> list[str]:
     return parsed
 
 
+def _hides_ordinary_names(pattern: str) -> bool:
+    hidden = HiddenNames(patterns=[pattern])
+    return sum(hidden.matches(name) for name in ORDINARY_SAMPLE_NAMES) >= 2
+
+
 def _pattern_error(pattern: str) -> str | None:
     if len(pattern) > MAX_HIDDEN_PATTERN_LENGTH:
         return f"Hidden file pattern longer than {MAX_HIDDEN_PATTERN_LENGTH} characters: {pattern[:40]!r}…"
     if "/" in pattern:
         return f"A hidden file pattern matches a name, not a path, so it cannot contain '/': {pattern!r}"
-    if _MATCH_ALL.fullmatch(pattern):
-        return f"A hidden file pattern cannot match every name: {pattern!r}"
+    if _hides_ordinary_names(pattern):
+        return f"A hidden file pattern would hide ordinary files such as model.3mf: {pattern!r}"
     return None
 
 
@@ -118,7 +125,7 @@ def normalize_hidden_patterns(raw: str) -> str:
     """Validate the stored form of the patterns setting for a save.
 
     Strips, drops blanks and dedupes. Raises ``ValueError`` for a pattern that
-    is too long, contains ``/`` or matches every name, and for too many
+    is too long, contains ``/`` or would hide ordinary files, and for too many
     patterns.
     """
     if not raw.strip():

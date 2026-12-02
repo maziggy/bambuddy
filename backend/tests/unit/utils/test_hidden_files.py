@@ -11,6 +11,7 @@ from backend.app.utils.hidden_files import (
     HIDDEN_PRESETS,
     MAX_HIDDEN_PATTERN_LENGTH,
     MAX_HIDDEN_PATTERNS,
+    ORDINARY_SAMPLE_NAMES,
     HiddenNames,
     normalize_hidden_patterns,
     normalize_hidden_presets,
@@ -104,9 +105,7 @@ class TestStoredValues:
         [
             (["archive/old"], "cannot contain"),
             (["/drafts"], "cannot contain"),
-            (["*"], "every name"),
-            (["**"], "every name"),
-            (["?*"], "every name"),
+            (["*"], "ordinary files"),
             (["x" * (MAX_HIDDEN_PATTERN_LENGTH + 1)], "longer than"),
             ([f"p{i}" for i in range(MAX_HIDDEN_PATTERNS + 1)], "At most"),
         ],
@@ -115,9 +114,44 @@ class TestStoredValues:
         with pytest.raises(ValueError, match=message):
             normalize_hidden_patterns(json.dumps(patterns))
 
-    @pytest.mark.parametrize("pattern", ["?", "??", "*.bak", "a*", "*?.3mf"])
-    def test_wildcards_with_a_literal_or_without_star_accepted(self, pattern):
-        assert json.loads(normalize_hidden_patterns(json.dumps([pattern]))) == [pattern]
+    # The same table as frontend/src/utils/__tests__/hiddenFiles.test.ts: a
+    # pattern is refused when it hides two or more of ORDINARY_SAMPLE_NAMES.
+    @pytest.mark.parametrize(
+        ("pattern", "refused"),
+        [
+            ("*", True),
+            ("**", True),
+            ("?*", True),
+            ("*.*", True),
+            ("[!.]*", True),
+            ("*[a-z]", True),
+            ("*L*", True),
+            ("*.bak", False),
+            ("*.3mf", False),
+            ("F*", False),
+            ("?", False),
+            ("??", False),
+            ("a*", False),
+            ("*?.3mf", False),
+            ("[mp]*", True),
+            ("[!mp]*", False),
+            ("[z-a]*", False),
+            ("[!z-a]*", True),
+            ("[", False),
+            ("[!]", False),
+        ],
+    )
+    def test_patterns_that_hide_ordinary_files_refused(self, pattern, refused):
+        if refused:
+            with pytest.raises(ValueError, match="ordinary files such as model.3mf"):
+                normalize_hidden_patterns(json.dumps([pattern]))
+        else:
+            assert json.loads(normalize_hidden_patterns(json.dumps([pattern]))) == [pattern]
+
+    def test_samples_are_ordinary_names(self):
+        assert ORDINARY_SAMPLE_NAMES == ("model.3mf", "part.stl", "Folder")
+        hidden = HiddenNames(presets=HIDDEN_PRESETS)
+        assert not any(hidden.matches(name) for name in ORDINARY_SAMPLE_NAMES)
 
     def test_limit_counts_distinct_patterns(self):
         patterns = [f"p{i}" for i in range(MAX_HIDDEN_PATTERNS)] * 2
@@ -134,6 +168,8 @@ class TestStoredValues:
         assert read_hidden_presets('["truenas", "unraid"]') == []
         assert read_hidden_presets('["truenas", "synology"]') == ["synology"]
         assert read_hidden_patterns('["a/b", "*.bak", " ", "*"]') == ["*.bak"]
+        # Saved before the sample-name rule: no longer read.
+        assert read_hidden_patterns('["*.*", "[!.]*", "F*"]') == ["F*"]
 
     @pytest.mark.parametrize("presets", ["", "None", "broken", '["gone", "macos"]'])
     @pytest.mark.parametrize("patterns", ["", "None", "broken", '["a/b", "*.bak"]'])

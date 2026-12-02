@@ -3329,7 +3329,7 @@ export default {
       patternsLabel: 'カスタムパターン',
       patternsHelp: '1 行に 1 パターン (例: *.bak)。すべての階層のファイル名とフォルダー名に一致し、大文字と小文字は区別しません。',
       patternHasSlash: 'パターンはパスではなく名前に一致します。{{pattern}} から / を削除してください。',
-      patternMatchesAll: '{{pattern}} ではすべてのファイルが非表示になります。*.bak のように名前の一部を加えてください。',
+      patternMatchesAll: '{{pattern}} では model.3mf のような通常のファイルも非表示になります。*.bak のように名前の一部を加えてください。',
       patternTooLong: 'パターンは最大 {{max}} 文字です: {{pattern}}',
       tooManyPatterns: 'パターンは最大 {{max}} 個までです。',
     },

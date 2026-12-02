@@ -2,8 +2,79 @@
 // arrays in a string; limits mirror backend/app/utils/hidden_files.py.
 const MAX_PATTERNS = 100;
 const MAX_PATTERN_LENGTH = 255;
-// Only wildcards with at least one '*' ('*', '?*', '**'): matches every name.
-const MATCH_ALL = /^[*?]*\*[*?]*$/;
+// A pattern that hides two or more of these ordinary names would hide most of
+// a library ('*', '*.*', '[!.]*'). Same names as ORDINARY_SAMPLE_NAMES in the
+// backend, tried with the same matcher.
+export const ORDINARY_SAMPLE_NAMES = ['model.3mf', 'part.stl', 'Folder'];
+
+function escapeRegex(text: string): string {
+  return text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
+}
+
+// The character class of a glob, from Python's fnmatch.translate: empty
+// ranges such as z-a are dropped, and an empty class never matches.
+function translateClass(pattern: string, start: number, end: number): string {
+  let i = start;
+  const chunks: string[] = [];
+  let k = pattern[i] === '!' ? i + 2 : i + 1;
+  for (;;) {
+    k = pattern.indexOf('-', k);
+    if (k < 0 || k >= end) break;
+    chunks.push(pattern.slice(i, k));
+    i = k + 1;
+    k = k + 3;
+  }
+  const chunk = pattern.slice(i, end);
+  if (chunk) chunks.push(chunk);
+  else chunks[chunks.length - 1] += '-';
+  for (let c = chunks.length - 1; c > 0; c--) {
+    if (chunks[c - 1].slice(-1) > chunks[c][0]) {
+      chunks[c - 1] = chunks[c - 1].slice(0, -1) + chunks[c].slice(1);
+      chunks.splice(c, 1);
+    }
+  }
+  let stuff = chunks.map((part) => part.replace(/\\/g, '\\\\').replace(/-/g, '\\-')).join('-');
+  stuff = stuff.replace(/([&~|\]\[])/g, '\\$1');
+  if (!stuff) return '(?!)';
+  if (stuff === '!') return '.';
+  if (stuff[0] === '!') stuff = `^${stuff.slice(1)}`;
+  else if (stuff[0] === '^') stuff = `\\${stuff}`;
+  return `[${stuff}]`;
+}
+
+/** Whether a hidden-file glob matches a name: Python's fnmatch, ignoring case, as the scan does. */
+export function globMatches(glob: string, name: string): boolean {
+  const pattern = glob.toLowerCase();
+  let regex = '';
+  let i = 0;
+  while (i < pattern.length) {
+    const c = pattern[i++];
+    if (c === '*') {
+      while (pattern[i] === '*') i++;
+      regex += '.*';
+    } else if (c === '?') {
+      regex += '.';
+    } else if (c === '[') {
+      let j = i;
+      if (pattern[j] === '!') j++;
+      if (pattern[j] === ']') j++;
+      while (j < pattern.length && pattern[j] !== ']') j++;
+      if (j >= pattern.length) {
+        regex += '\\[';
+      } else {
+        regex += translateClass(pattern, i, j);
+        i = j + 1;
+      }
+    } else {
+      regex += escapeRegex(c);
+    }
+  }
+  return new RegExp(`^(?:${regex})$`, 's').test(name.toLowerCase());
+}
+
+function hidesOrdinaryNames(pattern: string): boolean {
+  return ORDINARY_SAMPLE_NAMES.filter((name) => globMatches(pattern, name)).length >= 2;
+}
 
 function parseList(raw: string | undefined): string[] | null {
   if (!raw) return null;
@@ -45,7 +116,7 @@ export function serializeHiddenPatterns(text: string): { value: string } | { err
   const patterns = [...new Set(text.split('\n').map((line) => line.trim()).filter(Boolean))];
   for (const pattern of patterns) {
     if (pattern.includes('/')) return { error: { key: 'patternHasSlash', pattern, max: MAX_PATTERN_LENGTH } };
-    if (MATCH_ALL.test(pattern)) return { error: { key: 'patternMatchesAll', pattern, max: MAX_PATTERN_LENGTH } };
+    if (hidesOrdinaryNames(pattern)) return { error: { key: 'patternMatchesAll', pattern, max: MAX_PATTERN_LENGTH } };
     // Code points, as the backend counts.
     if ([...pattern].length > MAX_PATTERN_LENGTH) {
       return { error: { key: 'patternTooLong', pattern: `${pattern.slice(0, 40)}…`, max: MAX_PATTERN_LENGTH } };

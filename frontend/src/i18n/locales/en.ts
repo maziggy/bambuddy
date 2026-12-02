@@ -3352,7 +3352,7 @@ export default {
       patternsLabel: 'Custom patterns',
       patternsHelp: 'One pattern per line, such as *.bak. It matches file and folder names at any depth, in upper or lower case.',
       patternHasSlash: 'A pattern matches a name, not a path. Remove the / from {{pattern}}.',
-      patternMatchesAll: '{{pattern}} would hide every file. Add part of a name, such as *.bak.',
+      patternMatchesAll: '{{pattern}} would hide ordinary files such as model.3mf. Add part of a name, such as *.bak.',
       patternTooLong: 'A pattern can have at most {{max}} characters: {{pattern}}',
       tooManyPatterns: 'At most {{max}} patterns are allowed.',
     },

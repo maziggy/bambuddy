@@ -415,20 +415,44 @@ class TestFolderOwnership(TestOwnershipPermissionsSetup):
         )
         url = f"/api/v1/library/folders/{mount.id}/external"
         link = {"name": "Again", "external_path": str(tmp_path)}
+        admin = _h(auth_setup["admin_token"])
+        group = await async_client.post(
+            "/api/v1/groups/",
+            json={"name": "Librarians", "permissions": ["library:read_all", "library:update_all"]},
+            headers=admin,
+        )
+        assert group.status_code in (200, 201), group.text
+        user = await async_client.post(
+            "/api/v1/users/",
+            json={"username": "librarian1", "password": "Librarian1pass!", "group_ids": [group.json()["id"]]},
+            headers=admin,
+        )
+        assert user.status_code in (200, 201), user.text
+        login = await async_client.post(
+            "/api/v1/auth/login", json={"username": "librarian1", "password": "Librarian1pass!"}
+        )
+        librarian = _h(login.json()["access_token"])
+        # The group works: update_all renames the mount.
+        renamed = await async_client.put(f"/api/v1/library/folders/{mount.id}", json={"name": "M"}, headers=librarian)
+        assert renamed.status_code == 200, renamed.text
 
-        for path, method in ((url, "PATCH"), ("/api/v1/library/folders/external", "POST")):
-            body = {"show_hidden": True} if method == "PATCH" else link
-            refused = await async_client.request(method, path, json=body, headers=_h(auth_setup["operator_token"]))
+        for headers in (_h(auth_setup["operator_token"]), librarian):
+            refused = await async_client.patch(url, json={"show_hidden": True}, headers=headers)
+            assert refused.status_code == 403, refused.text
+            refused = await async_client.post("/api/v1/library/folders/external", json=link, headers=headers)
             assert refused.status_code == 403, refused.text
         assert (await async_client.patch(url, json={"show_hidden": True})).status_code == 401
 
-        allowed = await async_client.patch(url, json={"show_hidden": True}, headers=_h(auth_setup["admin_token"]))
+        allowed = await async_client.patch(url, json={"show_hidden": True}, headers=admin)
         assert allowed.status_code == 200, allowed.text
         assert allowed.json()["external_show_hidden"] is True
 
+        # The preset list is static data on the settings page: settings:read.
         presets = "/api/v1/library/hidden-file-presets"
         assert (await async_client.get(presets)).status_code == 401
-        assert (await async_client.get(presets, headers=_h(auth_setup["admin_token"]))).status_code == 200
+        assert (await async_client.get(presets, headers=librarian)).status_code == 403
+        assert (await async_client.get(presets, headers=_h(auth_setup["viewer_token"]))).status_code == 200
+        assert (await async_client.get(presets, headers=admin)).status_code == 200
 
 
 class TestFolderOwnerBackfill:

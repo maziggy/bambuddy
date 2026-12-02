@@ -1470,6 +1470,17 @@ class TestHiddenSystemFiles:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_a_hidden_readme_is_not_the_folder_description(self, async_client: AsyncClient, db_session, nas_dir):
+        (nas_dir / "old_readme.md").write_text("# Old")
+        root = await self._link(async_client, nas_dir)
+        await self._scan(async_client, root["id"])
+        assert (await async_client.get(f"/api/v1/library/folders/{root['id']}/readme")).status_code == 200
+
+        await self._settings(async_client, library_hidden_patterns='["old_*"]')
+        assert (await async_client.get(f"/api/v1/library/folders/{root['id']}/readme")).status_code == 404
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_counts_and_stats_leave_hidden_entries_out(self, async_client: AsyncClient, db_session, nas_dir):
         root = await self._link(async_client, nas_dir, show_hidden=True)
         await self._scan(async_client, root["id"])

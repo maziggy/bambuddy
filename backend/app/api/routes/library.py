@@ -1553,7 +1553,8 @@ async def get_folder_readme(
     if user is not None and not can_read_all:
         query = query.where(LibraryFile.created_by_id == user.id)
     result = await db.execute(query)
-    candidates = result.scalars().all()
+    # A hidden file is not the folder's description (#3142).
+    candidates = (await load_hidden_entries(db)).visible_files(result.scalars().all())
     if not candidates:
         raise HTTPException(status_code=404, detail="No markdown description in folder")
 

@@ -51,6 +51,7 @@ def _fake_variant(*, vid, position, model, attempts=0, trashed=False, file_missi
         ),
         required_filament_types=None,
         filament_overrides=None,
+        plate_id=None,
     )
 
 
@@ -64,6 +65,7 @@ def _fake_item(variants):
         library_file_id=None,
         required_filament_types=None,
         filament_overrides=None,
+        plate_id=None,
     )
 
 
@@ -79,6 +81,7 @@ def test_no_variants_yields_the_items_own_columns():
         library_file=SimpleNamespace(file_metadata={"sliced_for_model": "H2D"}),
         required_filament_types='["PLA"]',
         filament_overrides=None,
+        plate_id=None,
     )
     candidates = _candidates_for(item)
     assert len(candidates) == 1

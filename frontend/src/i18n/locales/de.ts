@@ -5519,6 +5519,13 @@ export default {
       fromPrinter: "Wie in {{name}} eingebaut",
       unknown: "Kein Drucker dieses Modells ist online und meldet den Durchfluss seiner Düse in dieser Größe. Wählen Sie den Durchfluss der Düse, mit der Sie drucken.",
     },
+    nozzleSide: {
+      label: "Düse",
+      auto: "Automatisch",
+      autoTo: "Automatisch: {{side}}",
+      hint: "Automatisch druckt mit der Düse in der Größe des Druckerprofils. Eine hier gewählte Seite ersetzt die im Projekt gespeicherte Zuordnung.",
+      wrongSize: "{{side}}: {{printer}} hat dort eine {{size}}-mm-Düse, das Druckerprofil ist für {{profile}} mm.",
+    },
     autoOrient: 'Objekte automatisch ausrichten',
     autoOrientHint: 'Der Slicer dreht jedes Objekt zuerst auf die am besten druckbare Seite. Überschreibt die Ausrichtung aus der Datei.',
     autoArrange: 'Automatisch auf dem Druckbett anordnen',

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
@@ -76,12 +77,27 @@ def _same_size(a: object, b: object) -> bool:
         return False
 
 
-def plan_nozzle_volume_type(printer_json: str, nozzles: Sequence[FittedNozzle]) -> list[str] | None:
-    """One flow per slicer extruder for this profile, read from ``nozzles``.
+_NOZZLE_IN_NAME = re.compile(r"(\d+(?:\.\d+)?)\s*nozzle", re.IGNORECASE)
 
-    ``None`` when the profile cannot be read, or when any extruder's nozzle
-    does not report a flow or is not the size the profile is for: a 0.4
-    High Flow nozzle says nothing about a job sliced for 0.6.
+
+def _size_in_name(profile: dict) -> str | None:
+    """The nozzle size a stock preset's name states ("Bambu Lab H2D 0.4 nozzle")."""
+    for key in ("printer_settings_id", "name", "inherits"):
+        value = profile.get(key)
+        match = _NOZZLE_IN_NAME.search(value) if isinstance(value, str) else None
+        if match:
+            return match.group(1)
+    return None
+
+
+def profile_extruders(printer_json: str, model: str | None = None) -> list[tuple[str, int]] | None:
+    """``(nozzle size, MQTT extruder id)`` per slicer extruder, or None.
+
+    A full profile states the sizes in ``nozzle_diameter``. A stock preset
+    reaches the slice route as an ``inherits`` stub the sidecar expands later
+    (``preset_resolver``), so only its name is here: the size is read from it,
+    once per extruder of ``model``, the model the profile is for (#3814).
+    None when neither says.
     """
     try:
         profile = json.loads(printer_json)
@@ -91,24 +107,60 @@ def plan_nozzle_volume_type(printer_json: str, nozzles: Sequence[FittedNozzle]) 
         return None
     sizes = profile.get("nozzle_diameter")
     if not isinstance(sizes, list) or not sizes:
-        return None
+        from backend.app.utils.printer_models import is_dual_nozzle_model
+
+        size = _size_in_name(profile)
+        if size is None:
+            return None
+        sizes = [size, size] if is_dual_nozzle_model(model) else [size]
     if len(sizes) == 1:
         physical: list[object] = ["0"]
     else:
         physical = profile.get("physical_extruder_map") or list(DEFAULT_PHYSICAL_EXTRUDER_MAP)
         if not isinstance(physical, list) or len(physical) != len(sizes):
             return None
-
-    by_id = {n.extruder_id: n for n in nozzles}
-    flows: list[str] = []
+    out: list[tuple[str, int]] = []
     for size, mqtt_id in zip(sizes, physical, strict=True):
         try:
-            nozzle = by_id.get(int(str(mqtt_id)))
+            out.append((str(size), int(str(mqtt_id))))
         except ValueError:
             return None
+    return out
+
+
+def plan_nozzle_volume_type(
+    printer_json: str,
+    nozzles: Sequence[FittedNozzle],
+    used_extruders: set[int] | None = None,
+    model: str | None = None,
+) -> list[str] | None:
+    """One flow per slicer extruder for this profile, read from ``nozzles``.
+
+    ``used_extruders`` are the 1-based slicer extruders the slice prints with,
+    when the caller knows them; ``None`` means every one. ``None`` comes back
+    when the profile cannot be read, or when an extruder the slice uses has a
+    nozzle that does not report a flow or is not the size the profile is for:
+    a 0.4 High Flow nozzle says nothing about a job sliced for 0.6. An
+    extruder the slice does not use gets the flow its nozzle reports, whatever
+    its size, or Standard: an H2D with 0.2 on the left and 0.4 on the right
+    prints a 0.4 job on the right alone, and the left nozzle must not stop the
+    right one's flow from being read (#3814).
+    """
+    extruders = profile_extruders(printer_json, model)
+    if extruders is None:
+        return None
+    by_id = {n.extruder_id: n for n in nozzles}
+    flows: list[str] = []
+    for index, (size, mqtt_id) in enumerate(extruders, start=1):
+        nozzle = by_id.get(mqtt_id)
+        if used_extruders is not None and index not in used_extruders:
+            flows.append(nozzle.flow if nozzle is not None and nozzle.flow else STANDARD)
+            continue
         if nozzle is None or nozzle.flow is None or not _same_size(nozzle.diameter, size):
             return None
         flows.append(nozzle.flow)
+    if used_extruders is not None and not any(i in used_extruders for i in range(1, len(extruders) + 1)):
+        return None
     return flows
 
 
@@ -118,11 +170,13 @@ async def auto_nozzle_volume_type(
     target_model: str | None,
     printer_json: str,
     allows: Callable[[int], bool],
+    used_extruders: set[int] | None = None,
 ) -> list[str] | None:
     """The flows of the first connected printer of the model that states them.
 
     ``allows`` is the caller's printer scope, narrowed to the target printer
-    when the caller names one (#1727). Never raises: anything that stops this
+    when the caller names one (#1727). ``used_extruders`` as in
+    ``plan_nozzle_volume_type``. Never raises: anything that stops this
     leaves the slice as it was, Standard.
     """
     from backend.app.utils.printer_models import (
@@ -153,7 +207,9 @@ async def auto_nozzle_volume_type(
             status = printer_manager.get_status(printer.id)
             if status is None or not status.connected:
                 continue
-            flows = plan_nozzle_volume_type(printer_json, fitted_nozzles(status, printer.nozzle_count))
+            flows = plan_nozzle_volume_type(
+                printer_json, fitted_nozzles(status, printer.nozzle_count), used_extruders, target_model
+            )
             if flows:
                 logger.info("Nozzle flow %s from printer %s", ",".join(flows), printer.id)
                 return flows

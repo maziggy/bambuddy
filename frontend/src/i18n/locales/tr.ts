@@ -5508,6 +5508,13 @@ export default {
       fromPrinter: "{{name}} üzerinde takılı olduğu gibi",
       unknown: "Bu modelin çevrimiçi hiçbir yazıcısı bu boyutta nozul akışını bildirmiyor. Baskıda kullandığınız nozulun akışını seçin.",
     },
+    nozzleSide: {
+      label: "Nozul",
+      auto: "Otomatik",
+      autoTo: "Otomatik: {{side}}",
+      hint: "Otomatik, yazıcı profilinin boyutundaki nozulla basar. Burada seçilen taraf, projede kayıtlı atamanın yerini alır.",
+      wrongSize: "{{side}}: {{printer}} yazıcısında orada {{size}} mm nozul var, yazıcı profili {{profile}} mm için.",
+    },
     autoOrient: 'Nesneleri otomatik yönlendir',
     autoOrientHint: 'Dilimleyici, dilimlemeden önce her nesneyi en iyi basılan yüzüne çevirir. Dosyada kayıtlı yönlendirmenin yerini alır.',
     autoArrange: 'Tablaya otomatik yerleştir',

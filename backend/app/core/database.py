@@ -6322,6 +6322,10 @@ async def _run_migrations(conn):
         conn, f"ALTER TABLE printer_maintenance ADD COLUMN last_performed_grams {float_type} NOT NULL DEFAULT '0'"
     )
 
+    # Migration: a pipeline's nozzle side per filament (#3814). Nullable TEXT
+    # (JSON), no default: a pipeline without one lets Bambuddy pick, as before.
+    await _safe_execute(conn, "ALTER TABLE slicer_pipelines ADD COLUMN filament_map_json TEXT")
+
     await _backfill_archive_run_photos(conn)
     await _migrate_h3c_queue_tray_ids(conn)
 

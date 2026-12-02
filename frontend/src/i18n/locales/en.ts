@@ -5571,6 +5571,13 @@ export default {
       fromPrinter: "As fitted on {{name}}",
       unknown: "No online printer of this model reports its nozzle flow at this size. Pick the flow of the nozzle you print with.",
     },
+    nozzleSide: {
+      label: "Nozzle",
+      auto: "Auto",
+      autoTo: "Auto: {{side}}",
+      hint: "Auto prints on the nozzle of the printer profile's size. A side picked here replaces the map saved in the project.",
+      wrongSize: "{{side}}: {{printer}} has a {{size}} mm nozzle there, the printer profile is for {{profile}} mm.",
+    },
     autoOrient: 'Auto-orient objects',
     autoOrientHint: 'Let the slicer turn each object onto its best printing side first. Overrides the way the model was laid down in the file.',
     autoArrange: 'Auto-arrange on the plate',

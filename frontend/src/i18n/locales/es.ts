@@ -5536,6 +5536,13 @@ export default {
       fromPrinter: "Como la montada en {{name}}",
       unknown: "Ninguna impresora de este modelo en línea indica el flujo de su boquilla en este tamaño. Elige el flujo de la boquilla con la que imprimes.",
     },
+    nozzleSide: {
+      label: "Boquilla",
+      auto: "Automático",
+      autoTo: "Automático: {{side}}",
+      hint: "Automático imprime con la boquilla del tamaño del perfil de impresora. Un lado elegido aquí sustituye la asignación guardada en el proyecto.",
+      wrongSize: "{{side}}: {{printer}} tiene ahí una boquilla de {{size}} mm, el perfil de impresora es para {{profile}} mm.",
+    },
     autoOrient: 'Orientar los objetos automáticamente',
     autoOrientHint: 'El laminador gira cada objeto hacia su mejor cara de impresión antes de laminar. Sustituye la orientación del archivo.',
     autoArrange: 'Organizar automáticamente en la base',

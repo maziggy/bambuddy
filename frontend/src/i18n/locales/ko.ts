@@ -5322,6 +5322,13 @@ export default {
       fromPrinter: "{{name}}에 장착된 노즐",
       unknown: "이 크기의 노즐 유량을 알려 주는 이 모델의 온라인 프린터가 없습니다. 출력에 사용할 노즐의 유량을 선택하세요.",
     },
+    nozzleSide: {
+      label: "노즐",
+      auto: "자동",
+      autoTo: "자동: {{side}}",
+      hint: "자동은 프린터 프로필 크기의 노즐로 출력합니다. 여기서 고른 쪽은 프로젝트에 저장된 지정을 대체합니다.",
+      wrongSize: "{{side}}: {{printer}}의 이쪽 노즐은 {{size}} mm이지만 프린터 프로필은 {{profile}} mm용입니다.",
+    },
     autoOrient: '개체 방향 자동 조정',
     autoOrientHint: '슬라이싱하기 전에 각 개체를 출력하기 좋은 면으로 회전시킵니다. 파일에 저장된 방향을 덮어씁니다.',
     autoArrange: '플레이트에 자동 배치',

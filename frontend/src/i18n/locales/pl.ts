@@ -5571,6 +5571,13 @@ export default {
       fromPrinter: "Jak zamontowana w {{name}}",
       unknown: "Żadna drukarka tego modelu online nie podaje przepływu dyszy w tym rozmiarze. Wybierz przepływ dyszy, której używasz do druku.",
     },
+    nozzleSide: {
+      label: "Dysza",
+      auto: "Automatycznie",
+      autoTo: "Automatycznie: {{side}}",
+      hint: "Automatycznie drukuje dyszą o rozmiarze z profilu drukarki. Wybrana tu strona zastępuje przypisanie zapisane w projekcie.",
+      wrongSize: "{{side}}: {{printer}} ma tam dyszę {{size}} mm, a profil drukarki jest dla {{profile}} mm.",
+    },
     autoOrient: 'Automatyczna orientacja obiektów',
     autoOrientHint: 'Pozwól slicerowi najpierw obrócić każdy obiekt na najlepszą do druku stronę. Zastępuje ułożenie modelu zapisane w pliku.',
     autoArrange: 'Automatyczne rozmieszczenie na płycie',

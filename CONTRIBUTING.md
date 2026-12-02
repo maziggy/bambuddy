@@ -99,7 +99,7 @@ Both docs repos can be edited directly in the browser, no `git clone` required:
 ### Prerequisites
 
 - Python 3.11+
-- Node.js 20+
+- Node.js 22.12+
 - npm
 
 ### Backend Setup

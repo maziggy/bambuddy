@@ -1241,6 +1241,18 @@ export function SettingsPage() {
   const updateMutation = useMutation({
     mutationFn: api.updateSettings,
     onSuccess: (data, sent) => {
+      // The library leaves hidden files out with the settings of the moment
+      // (#3142), so its listings change as soon as these are saved.
+      const before = serverBaselineRef.current;
+      if (
+        !before ||
+        !sameHiddenList(before.library_hidden_presets, data.library_hidden_presets) ||
+        !sameHiddenList(before.library_hidden_patterns, data.library_hidden_patterns)
+      ) {
+        queryClient.invalidateQueries({ queryKey: ['library-folders'] });
+        queryClient.invalidateQueries({ queryKey: ['library-files'] });
+        queryClient.invalidateQueries({ queryKey: ['library-stats'] });
+      }
       // #2716: the row we just saved becomes the snapshot to diff against.
       // The setQueryData below would normally get the effect above to do this,
       // but only if react-query hands back a new object; setting it here means

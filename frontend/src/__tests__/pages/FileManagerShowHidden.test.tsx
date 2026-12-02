@@ -16,7 +16,7 @@ const SHOW = 'Show hidden and system files';
 const HIDE = 'Hide hidden and system files';
 const HINT = 'Dotfiles and the system files listed in Settings → File Manager';
 const HIDE_HINT =
-  'Rescans the folder. Hidden entries leave the library with their notes, photos and tags; the files on disk are not touched.';
+  "This folder's hidden and system files are only hidden, nothing is removed. Shown again, they come back with their notes, photos and tags.";
 
 const folder = (overrides: Record<string, unknown>) => ({
   parent_id: null,
@@ -62,13 +62,18 @@ async function openFolderMenu(user: ReturnType<typeof userEvent.setup>, name: st
 
 describe('FileManagerPage - hidden and system files', () => {
   let calls: Array<[string, number, unknown]>;
+  let fileListings: number;
 
   beforeEach(() => {
     localStorage.clear();
     calls = [];
+    fileListings = 0;
     server.use(
       http.get('/api/v1/library/folders', () => HttpResponse.json(mockFolders)),
-      http.get('/api/v1/library/files', () => HttpResponse.json([])),
+      http.get('/api/v1/library/files', () => {
+        fileListings += 1;
+        return HttpResponse.json([]);
+      }),
       http.get('/api/v1/library/stats', () =>
         HttpResponse.json({ total_files: 0, total_folders: 4, total_size_bytes: 0, disk_free_bytes: 1e12, disk_total_bytes: 1e12 }),
       ),
@@ -107,7 +112,7 @@ describe('FileManagerPage - hidden and system files', () => {
     expect(await screen.findByText(/4 added/)).toBeInTheDocument();
   });
 
-  it('hides them again', async () => {
+  it('hides them again without a rescan, after asking', async () => {
     const user = userEvent.setup();
     render(<FileManagerPage />);
 
@@ -117,14 +122,19 @@ describe('FileManagerPage - hidden and system files', () => {
     expect(item).toHaveAttribute('title', HIDE_HINT);
     await user.click(item);
 
-    // Hiding removes library entries, so it asks first and sends nothing yet.
+    // It asks first, saying nothing is removed, and sends nothing yet.
     const dialog = await screen.findByText(`${HIDE}: ShownRoot`);
     expect(screen.getByText(HIDE_HINT)).toBeInTheDocument();
     expect(calls).toEqual([]);
+    const listed = fileListings;
     await user.click(screen.getByRole('button', { name: HIDE }));
 
-    await waitFor(() => expect(calls).toEqual([['patch', 3, { show_hidden: false }], ['scan', 3, null]]));
+    // The listings apply it at once: the files are fetched again, no scan.
+    await waitFor(() => expect(calls).toEqual([['patch', 3, { show_hidden: false }]]));
+    await waitFor(() => expect(fileListings).toBeGreaterThan(listed));
     expect(dialog).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(calls).toEqual([['patch', 3, { show_hidden: false }]]);
   });
 
   it('sends nothing when hiding is cancelled', async () => {

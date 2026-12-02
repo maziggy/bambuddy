@@ -3377,7 +3377,7 @@ export default {
     lowDiskSpaceDescription: 'Visa en varning när tillgängligt diskutrymme är under detta tröskelvärde',
     hiddenFiles: {
       title: 'Dolda systemfiler',
-      help: 'Sökningar i externa mappar hoppar över dessa och alla punktfiler, om inte mappen visar dolda filer. Ändringar gäller från nästa sökning i varje mapp. Dolda poster tas bort från biblioteket med sina anteckningar, foton och taggar; filerna på disken lämnas orörda.',
+      help: 'Externa mappar döljer dessa och alla punktfiler, om inte mappen visar dolda filer. Ändringar gäller direkt; en sökning lägger till de filer som inte finns i biblioteket än. Poster döljs bara, inget tas bort: visas de igen kommer de tillbaka med sina anteckningar, foton och taggar.',
       customPatterns: 'Egna mönster ({{number}})',
       patternsLabel: 'Egna mönster',
       patternsHelp: 'Ett mönster per rad, till exempel *.bak. Det matchar fil- och mappnamn på alla nivåer, oavsett stora eller små bokstäver.',
@@ -5080,7 +5080,7 @@ errors: {
     showHiddenFiles: 'Visa dolda filer och systemfiler',
     showHiddenFilesHelp: 'Punktfiler och systemfilerna som anges i Inställningar → Filhanterare',
     hideHiddenFiles: 'Dölj dolda filer och systemfiler',
-    hideHiddenFilesHelp: 'Söker igenom mappen igen. Dolda poster tas bort från biblioteket med sina anteckningar, foton och taggar; filerna på disken lämnas orörda.',
+    hideHiddenFilesHelp: 'Mappens dolda filer och systemfiler döljs bara, inget tas bort. Visas de igen kommer de tillbaka med sina anteckningar, foton och taggar.',
     externalFolder: 'Extern mapp',
     scanFolder: 'Sök',
     toast: {

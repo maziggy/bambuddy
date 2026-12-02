@@ -3327,7 +3327,7 @@ export default {
     lowDiskSpaceDescription: 'Mostrar una advertencia cuando el espacio libre en disco caiga por debajo de este umbral',
     hiddenFiles: {
       title: 'Archivos de sistema ocultos',
-      help: 'Los escaneos de carpetas externas omiten estos archivos y todos los archivos con punto, salvo que la carpeta muestre los archivos ocultos. Los cambios se aplican en el siguiente escaneo de cada carpeta. Las entradas ocultas salen de la biblioteca con sus notas, fotos y etiquetas; los archivos del disco no se tocan.',
+      help: 'Las carpetas externas ocultan estos archivos y todos los archivos con punto, salvo que la carpeta muestre los archivos ocultos. Los cambios se aplican al instante; un escaneo añade los archivos que aún no están en la biblioteca. Las entradas solo se ocultan, no se elimina nada: al mostrarlas de nuevo vuelven con sus notas, fotos y etiquetas.',
       customPatterns: 'Patrones personalizados ({{number}})',
       patternsLabel: 'Patrones personalizados',
       patternsHelp: 'Un patrón por línea, como *.bak. Coincide con nombres de archivos y carpetas a cualquier profundidad, en mayúsculas o minúsculas.',
@@ -5020,7 +5020,7 @@ export default {
     showHiddenFiles: 'Mostrar archivos ocultos y de sistema',
     showHiddenFilesHelp: 'Archivos con punto y los archivos de sistema indicados en Ajustes → Gestor de archivos',
     hideHiddenFiles: 'No mostrar archivos ocultos y de sistema',
-    hideHiddenFilesHelp: 'Vuelve a escanear la carpeta. Las entradas ocultas salen de la biblioteca con sus notas, fotos y etiquetas; los archivos del disco no se tocan.',
+    hideHiddenFilesHelp: 'Los archivos ocultos y de sistema de esta carpeta solo se ocultan, no se elimina nada. Al mostrarlos de nuevo vuelven con sus notas, fotos y etiquetas.',
     externalFolder: 'Carpeta externa',
     scanFolder: 'Escanear',
     toast: {

@@ -1023,7 +1023,8 @@ function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggl
           },
         ]
       : []),
-    // The change is applied by a scan, which takes library:upload.
+    // Showing scans the folder, which takes library:upload; hiding asks for
+    // the same, so the entry does not come and go with the folder's state.
     ...(onToggleShowHidden &&
     folder.is_external_root &&
     hasPermission('settings:update') &&
@@ -1834,8 +1835,8 @@ export function FileManagerPage() {
   // (not one flag per target) so a column can never stay lit after a row
   // inside it took the drag or the drop (#3305 review).
   const [folderDropTarget, setFolderDropTarget] = useState<string | null>(null);
-  // A linked folder about to hide its hidden files again (#3142): its rescan
-  // removes those entries with their notes, photos and tags, so ask first.
+  // A linked folder about to hide its hidden files again (#3142): asked first,
+  // saying that the entries are only hidden and come back when shown.
   const [hideConfirm, setHideConfirm] = useState<LibraryFolderTree | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'file' | 'folder' | 'bulk'; id: number; count?: number } | null>(null);
   const [printFile, setPrintFile] = useState<LibraryFileListItem | null>(null);
@@ -2275,10 +2276,13 @@ export function FileManagerPage() {
   const showHiddenMutation = useMutation({
     mutationFn: ({ id, showHidden }: { id: number; showHidden: boolean }) =>
       api.updateExternalFolder(id, { show_hidden: showHidden }),
-    onSuccess: (_, { id }) => {
+    onSuccess: (_, { id, showHidden }) => {
+      // The listings apply it at once to what the library has.
       queryClient.invalidateQueries({ queryKey: ['library-folders'] });
-      // The scan applies it, and reports what it added or removed.
-      scanExternalFolderMutation.mutate(id);
+      queryClient.invalidateQueries({ queryKey: ['library-files'] });
+      queryClient.invalidateQueries({ queryKey: ['library-stats'] });
+      // Showing also indexes the hidden files that were never added.
+      if (showHidden) scanExternalFolderMutation.mutate(id);
     },
     onError: (error: Error) => showToast(error.message, 'error'),
   });
@@ -4522,7 +4526,6 @@ export function FileManagerPage() {
           title={`${t('fileManager.hideHiddenFiles')}: ${hideConfirm.name}`}
           message={t('fileManager.hideHiddenFilesHelp')}
           confirmText={t('fileManager.hideHiddenFiles')}
-          variant="danger"
           onConfirm={() => {
             showHiddenMutation.mutate({ id: hideConfirm.id, showHidden: false });
             setHideConfirm(null);

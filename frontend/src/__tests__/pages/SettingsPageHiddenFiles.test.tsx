@@ -5,6 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import { render } from '../utils';
 import { SettingsPage } from '../../pages/SettingsPage';
 import { http, HttpResponse } from 'msw';
@@ -86,7 +87,7 @@ describe('SettingsPage - hidden system files (#3142)', () => {
 
     expect(pressed()).toEqual([true, true, true]);
     expect(screen.getByRole('button', { name: 'Synology DSM' })).toHaveAttribute('title', '@eaDir, #recycle');
-    expect(screen.getByText(/Hidden entries leave the library with their notes, photos and tags/)).toBeInTheDocument();
+    expect(screen.getByText(/Entries are only hidden, nothing is removed/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Custom patterns (0)' })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByLabelText('Custom patterns')).not.toBeInTheDocument();
     await settle(800);
@@ -107,6 +108,20 @@ describe('SettingsPage - hidden system files (#3142)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Windows' }));
     await waitFor(() => expect(saved.at(-1)?.library_hidden_presets).toBe(''), { timeout: 3000 });
+  });
+
+  it('refreshes the library listings once saved, as they apply it at once', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    serve();
+    await open();
+    invalidate.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Windows' }));
+    await waitFor(() => expect(saved).toHaveLength(1), { timeout: 3000 });
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['library-files'] }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['library-folders'] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['library-stats'] });
+    invalidate.mockRestore();
   });
 
   it('shows no platform when all are off', async () => {

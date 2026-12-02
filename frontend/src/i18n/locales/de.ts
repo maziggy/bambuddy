@@ -3325,7 +3325,7 @@ export default {
     lowDiskSpaceDescription: 'Warnung anzeigen, wenn freier Speicherplatz unter diesen Schwellenwert fällt',
     hiddenFiles: {
       title: 'Versteckte Systemdateien',
-      help: 'Scans externer Ordner überspringen diese und alle Punkt-Dateien, außer der Ordner zeigt versteckte Dateien an. Änderungen gelten ab dem nächsten Scan des jeweiligen Ordners. Ausgeblendete Einträge verlassen die Bibliothek samt Notizen, Fotos und Tags; die Dateien auf dem Datenträger bleiben unverändert.',
+      help: 'Externe Ordner blenden diese und alle Punkt-Dateien aus, außer der Ordner zeigt versteckte Dateien an. Änderungen gelten sofort; ein Scan fügt die Dateien hinzu, die noch nicht in der Bibliothek sind. Einträge werden nur ausgeblendet, nichts wird entfernt: Wieder eingeblendet, kommen sie mit ihren Notizen, Fotos und Tags zurück.',
       customPatterns: 'Eigene Muster ({{number}})',
       patternsLabel: 'Eigene Muster',
       patternsHelp: 'Ein Muster pro Zeile, zum Beispiel *.bak. Es passt auf Datei- und Ordnernamen in jeder Tiefe, unabhängig von Groß- und Kleinschreibung.',
@@ -5018,7 +5018,7 @@ export default {
     showHiddenFiles: 'Versteckte und Systemdateien anzeigen',
     showHiddenFilesHelp: 'Punkt-Dateien und die Systemdateien aus Einstellungen → Dateimanager',
     hideHiddenFiles: 'Versteckte und Systemdateien ausblenden',
-    hideHiddenFilesHelp: 'Scannt den Ordner neu. Ausgeblendete Einträge verlassen die Bibliothek samt Notizen, Fotos und Tags; die Dateien auf dem Datenträger bleiben unverändert.',
+    hideHiddenFilesHelp: 'Die versteckten und Systemdateien dieses Ordners werden nur ausgeblendet, nichts wird entfernt. Wieder eingeblendet, kommen sie mit ihren Notizen, Fotos und Tags zurück.',
     externalFolder: 'Externer Ordner',
     scanFolder: 'Scannen',
     toast: {

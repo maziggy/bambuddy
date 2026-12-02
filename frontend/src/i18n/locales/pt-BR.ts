@@ -3274,7 +3274,7 @@ export default {
     lowDiskSpaceDescription: 'Mostrar aviso quando o espaço livre em disco ficar abaixo deste limite',
     hiddenFiles: {
       title: 'Arquivos de sistema ocultos',
-      help: 'As varreduras de pastas externas ignoram estes arquivos e todos os arquivos ponto, a menos que a pasta mostre arquivos ocultos. As alterações valem a partir da próxima varredura de cada pasta. As entradas ocultas saem da biblioteca com suas notas, fotos e etiquetas; os arquivos no disco não são alterados.',
+      help: 'As pastas externas ocultam estes arquivos e todos os arquivos ponto, a menos que a pasta mostre arquivos ocultos. As alterações valem na hora; uma varredura adiciona os arquivos que ainda não estão na biblioteca. As entradas são apenas ocultadas, nada é removido: ao serem mostradas de novo, voltam com suas notas, fotos e etiquetas.',
       customPatterns: 'Padrões personalizados ({{number}})',
       patternsLabel: 'Padrões personalizados',
       patternsHelp: 'Um padrão por linha, como *.bak. Corresponde a nomes de arquivos e pastas em qualquer profundidade, em maiúsculas ou minúsculas.',
@@ -5005,7 +5005,7 @@ export default {
     showHiddenFiles: 'Mostrar arquivos ocultos e de sistema',
     showHiddenFilesHelp: 'Arquivos ponto e os arquivos de sistema listados em Configurações → Gerenciador de arquivos',
     hideHiddenFiles: 'Não mostrar arquivos ocultos e de sistema',
-    hideHiddenFilesHelp: 'Varre a pasta novamente. As entradas ocultas saem da biblioteca com suas notas, fotos e etiquetas; os arquivos no disco não são alterados.',
+    hideHiddenFilesHelp: 'Os arquivos ocultos e de sistema da pasta são apenas ocultados, nada é removido. Ao serem mostrados de novo, voltam com suas notas, fotos e etiquetas.',
     externalFolder: 'Pasta externa',
     scanFolder: 'Escanear',
     toast: {

@@ -129,7 +129,7 @@ from backend.app.utils.filename import (
     validate_print_filename,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
-from backend.app.utils.printer_models import is_gcode_compatible
+from backend.app.utils.printer_models import is_gcode_compatible, is_nozzle_rack_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.slicer_strings import first_slicer_string
 from backend.app.utils.threemf_tools import (
@@ -4966,8 +4966,11 @@ async def _run_slicer_with_fallback(
                 target_model=profile_model,
                 printer_json=presets["printer"],
                 allows=_allows,
+                # A nozzle rack (H2C) maps no filaments here, so which of its
+                # extruders the slice uses is not known: every one has to say,
+                # as the Slice dialog asks.
                 used_extruders=used_extruders(filament_map or plate_map, len(filament_jsons), used_slots)
-                if not manual_plate_map or plate_map is not None
+                if (not manual_plate_map or plate_map is not None) and not is_nozzle_rack_model(profile_model)
                 else None,
             )
 

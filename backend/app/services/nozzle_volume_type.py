@@ -70,6 +70,70 @@ def fitted_nozzles(status: object, nozzle_count: int) -> list[FittedNozzle]:
     return out
 
 
+# The extruder a nozzle rack's carriage is (H2C): it mounts the nozzle each part
+# needs from the dock, so no one nozzle on it is the job's.
+RACK_EXTRUDER_ID = 0
+
+
+def rack_nozzles(status: object) -> list[FittedNozzle]:
+    """Every nozzle a rack carriage can print with: the one mounted on it, if
+    any, and each one in the dock (#3814 follow-up for the H2C).
+
+    All carry ``extruder_id`` ``RACK_EXTRUDER_ID``. Only meaningful on a
+    nozzle rack model (callers check ``is_nozzle_rack_model``): elsewhere the
+    carriage id is an ordinary hotend. An empty dock is not reported at all,
+    and a carriage that parked its nozzle is left out (``_nozzle_is_mounted``),
+    so a rack whose only nozzle is on the carriage is that one nozzle.
+    """
+    from backend.app.services.bambu_mqtt import _RACK_NOZZLE_IDS
+    from backend.app.services.print_scheduler import _nozzle_is_mounted
+
+    entries = [e for e in getattr(status, "nozzle_rack", None) or [] if isinstance(e, dict)]
+    out: list[FittedNozzle] = []
+    for entry in entries:
+        try:
+            nozzle_id = int(str(entry.get("id")))
+        except ValueError:
+            continue
+        docked = nozzle_id in _RACK_NOZZLE_IDS
+        if docked or (nozzle_id == RACK_EXTRUDER_ID and _nozzle_is_mounted(entry)):
+            diameter = str(entry.get("diameter") or "").strip() or None
+            out.append(FittedNozzle(RACK_EXTRUDER_ID, diameter, flow_of(entry.get("type"))))
+    return out
+
+
+def rack_flow(nozzles: Sequence[FittedNozzle], size: object) -> str | None:
+    """The flow every rack nozzle of ``size`` has, or None.
+
+    None when no nozzle of that size is in the rack, when one does not say
+    its flow, or when Standard and High Flow nozzles of that size are mixed:
+    the slicer then has no one flow for that extruder.
+    """
+    flows = {n.flow for n in nozzles if _same_size(n.diameter, size)}
+    return flows.pop() if len(flows) == 1 and None not in flows else None
+
+
+def flow_nozzles(status: object, nozzle_count: int, printer_json: str, model: str | None) -> list[FittedNozzle]:
+    """The nozzles to read a slice's flows from.
+
+    ``fitted_nozzles`` on most printers. On a nozzle rack (H2C) the carriage
+    stands for its rack: it gets the profile's size and the flow every rack
+    nozzle of that size shares, or no size when there is none, so
+    ``plan_nozzle_volume_type`` answers only when the rack is one flow.
+    """
+    from backend.app.utils.printer_models import is_nozzle_rack_model
+
+    fitted = fitted_nozzles(status, nozzle_count)
+    if not is_nozzle_rack_model(model):
+        return fitted
+    rack = rack_nozzles(status)
+    extruders = profile_extruders(printer_json, model) or []
+    size = next((s for s, mqtt_id in extruders if mqtt_id == RACK_EXTRUDER_ID), None)
+    flow = rack_flow(rack, size) if size is not None else None
+    carriage = FittedNozzle(RACK_EXTRUDER_ID, str(size) if flow else None, flow)
+    return [n for n in fitted if n.extruder_id != RACK_EXTRUDER_ID] + [carriage]
+
+
 def _same_size(a: object, b: object) -> bool:
     try:
         return abs(float(str(a)) - float(str(b))) < 1e-6
@@ -180,7 +244,6 @@ async def auto_nozzle_volume_type(
     leaves the slice as it was, Standard.
     """
     from backend.app.utils.printer_models import (
-        is_nozzle_rack_model,
         normalize_printer_model,
         normalize_printer_model_id,
         supports_nozzle_flow_type,
@@ -188,11 +251,8 @@ async def auto_nozzle_volume_type(
 
     if target_model is None or not supports_nozzle_flow_type(target_model):
         return None
-    # A rack machine (H2C) changes hotends during the print, so the nozzle on
-    # an extruder now is not the one each part prints with.
-    if is_nozzle_rack_model(target_model):
-        return None
-
+    # A rack machine (H2C) changes hotends during the print, so its carriage
+    # is read as its whole rack (``flow_nozzles``).
     try:
         model = normalize_printer_model(target_model) or normalize_printer_model_id(target_model) or target_model
         query = (
@@ -208,7 +268,10 @@ async def auto_nozzle_volume_type(
             if status is None or not status.connected:
                 continue
             flows = plan_nozzle_volume_type(
-                printer_json, fitted_nozzles(status, printer.nozzle_count), used_extruders, target_model
+                printer_json,
+                flow_nozzles(status, printer.nozzle_count, printer_json, target_model),
+                used_extruders,
+                target_model,
             )
             if flows:
                 logger.info("Nozzle flow %s from printer %s", ",".join(flows), printer.id)

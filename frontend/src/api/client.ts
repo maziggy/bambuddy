@@ -2314,6 +2314,10 @@ export interface LoadedSpoolPrinter {
   // Slice dialog's nozzle flow default (#3136). flow is null when the printer
   // reports a material (X1 / P1) or nothing. Absent from an older backend.
   nozzles?: { extruder_id: number; diameter: string | null; flow: string | null }[];
+  // A nozzle rack's (H2C) nozzles, carriage and dock, all extruder 0: the
+  // carriage prints with whichever a part needs, so its flow is the one they
+  // share at the profile's size. Empty or absent elsewhere.
+  rack?: { extruder_id: number; diameter: string | null; flow: string | null }[];
 }
 export interface LoadedSpoolsResponse {
   printers: LoadedSpoolPrinter[];

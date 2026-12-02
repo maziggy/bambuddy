@@ -194,7 +194,17 @@ class TestSliceRoute:
             **kwargs,
         )
 
-    async def _run(self, request, *, fitted=LEFT_02_RIGHT_04, flows=None, slice_effect=None, spools=None, **kwargs):
+    async def _run(
+        self,
+        request,
+        *,
+        fitted=LEFT_02_RIGHT_04,
+        flows=None,
+        slice_effect=None,
+        spools=None,
+        printer_json=H2D_04,
+        **kwargs,
+    ):
         if fitted is None:
             printers = []
         elif fitted and isinstance(fitted[0], tuple):
@@ -209,7 +219,7 @@ class TestSliceRoute:
         )
         service, _ = await self.wiring._run(
             request,
-            printer_json=H2D_04,
+            printer_json=printer_json,
             lookup=spools if spools is not None else AsyncMock(return_value=[]),
             slice_effect=slice_effect,
             extra_patches=patches,
@@ -590,3 +600,87 @@ class TestPlateFilamentMap:
         bad = _two_plate_project(plate1=("Manual", "1 x"), plate2=("Manual", "3"))
         assert plate_filament_map(bad, 1) is PLATE_NOT_FOUND
         assert plate_filament_map(bad, 2) is PLATE_NOT_FOUND
+
+
+# --- The H2C: its carriage is read as its rack -------------------------------
+
+H2C_04 = json.dumps({"name": "Bambu Lab H2C 0.4 nozzle", "inherits": "Bambu Lab H2C 0.4 nozzle"})
+
+
+def _h2c(left=("HH01", "0.4"), carriage=("HH01", "0.4"), docks=(("HH01", "0.4"), ("HH01", "0.4")), connected=True):
+    """H2C state: the fixed left hotend (id 1), the carriage (id 0) and docks 16+."""
+    rack = [
+        {"id": 0, "type": carriage[0], "diameter": carriage[1], "serial_number": "SN0", "max_temp": 320},
+        {"id": 1, "type": left[0], "diameter": left[1], "serial_number": "N/A", "max_temp": 0},
+    ]
+    rack += [
+        {"id": 16 + i, "type": t, "diameter": d, "serial_number": f"SN{16 + i}", "max_temp": 320}
+        for i, (t, d) in enumerate(docks)
+    ]
+    return SimpleNamespace(
+        connected=connected,
+        nozzles=[
+            SimpleNamespace(nozzle_type=carriage[0], nozzle_diameter=carriage[1]),
+            SimpleNamespace(nozzle_type=left[0], nozzle_diameter=left[1]),
+        ],
+        nozzle_rack=rack,
+    )
+
+
+class TestH2cFlow:
+    def test_all_high_flow_reads_high_flow_on_both(self):
+        from backend.app.services.nozzle_volume_type import flow_nozzles
+
+        assert plan_nozzle_volume_type(H2C_04, flow_nozzles(_h2c(), 2, H2C_04, "H2C"), None, "H2C") == [
+            "High Flow",
+            "High Flow",
+        ]
+
+    def test_a_mixed_rack_at_the_size_says_nothing_for_the_carriage(self):
+        from backend.app.services.nozzle_volume_type import flow_nozzles
+
+        status = _h2c(docks=(("HH01", "0.4"), ("HS01", "0.4")))
+        assert plan_nozzle_volume_type(H2C_04, flow_nozzles(status, 2, H2C_04, "H2C"), None, "H2C") is None
+
+    def test_other_sizes_in_the_rack_do_not_count(self):
+        from backend.app.services.nozzle_volume_type import flow_nozzles
+
+        status = _h2c(docks=(("HH01", "0.4"), ("HS01", "0.6")))
+        assert plan_nozzle_volume_type(H2C_04, flow_nozzles(status, 2, H2C_04, "H2C"), None, "H2C") == [
+            "High Flow",
+            "High Flow",
+        ]
+
+    def test_a_parked_carriage_is_read_from_the_dock(self):
+        from backend.app.services.nozzle_volume_type import rack_flow, rack_nozzles
+
+        status = _h2c(carriage=("HS01", "0.4"))
+        status.nozzle_rack[0].update(serial_number="N/A", max_temp=0)  # carriage empty, stale values
+        assert rack_flow(rack_nozzles(status), "0.4") == "High Flow"
+
+    def test_a_rack_whose_only_nozzle_is_on_the_carriage(self):
+        from backend.app.services.nozzle_volume_type import rack_flow, rack_nozzles
+
+        status = _h2c(docks=())
+        assert rack_flow(rack_nozzles(status), "0.4") == "High Flow"
+
+    async def test_the_slice_route_needs_both_h2c_nozzles(self):
+        # The dialog asks both; the route must too, or a mixed rack slices High
+        # Flow on the left while the dialog showed Standard.
+        wiring = TestSliceRoute()
+        service, _, flow = await wiring._run(wiring._request(), fitted=None, printer_json=H2C_04)
+        assert flow.await_args.kwargs["used_extruders"] is None
+
+    async def test_the_backend_default_reads_the_h2c(self, monkeypatch):
+        from backend.app.services import nozzle_volume_type as nvt
+
+        monkeypatch.setattr(nvt.printer_manager, "get_status", lambda pid: _h2c())
+        db = MagicMock()
+        row = Printer(id=1, name="H2C-1", model="H2C", nozzle_count=2, is_active=True)
+
+        async def execute(query):
+            return MagicMock(scalars=lambda: MagicMock(all=lambda: [row]))
+
+        db.execute = execute
+        flows = await nvt.auto_nozzle_volume_type(db, target_model="H2C", printer_json=H2C_04, allows=lambda _p: True)
+        assert flows == ["High Flow", "High Flow"]

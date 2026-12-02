@@ -211,6 +211,41 @@ describe('SliceModal — nozzle side per filament (#3814)', () => {
     expect([...select.options].map((o) => o.textContent)).toEqual(['Auto', 'Left', 'Right']);
   });
 
+  it('presets the H2C flow from its fixed hotend and its whole rack', async () => {
+    const rack = (flow2: string) => [
+      { extruder_id: 0, diameter: '0.4', flow: 'High Flow' },
+      { extruder_id: 0, diameter: '0.4', flow: flow2 },
+      { extruder_id: 0, diameter: '0.6', flow: 'Standard' },
+    ];
+    const h2c = (flow2: string): LoadedSpoolPrinter => ({
+      ...h2d('H2C-1', '0.4', '0.4', 'High Flow', 'Standard'),
+      model: 'H2C',
+      rack: rack(flow2),
+    });
+    setup([h2c('High Flow')], 'Bambu Lab H2C 0.4 nozzle');
+    await waitFor(() => expect(screen.getByText('As fitted on H2C-1')).toBeInTheDocument());
+    expect((await slice()).nozzle_volume_type).toEqual(['High Flow', 'High Flow']);
+  });
+
+  it('presets no H2C flow when its rack mixes flows at the size', async () => {
+    setup(
+      [
+        {
+          ...h2d('H2C-1', '0.4', '0.4', 'High Flow', 'High Flow'),
+          model: 'H2C',
+          rack: [
+            { extruder_id: 0, diameter: '0.4', flow: 'High Flow' },
+            { extruder_id: 0, diameter: '0.4', flow: 'Standard' },
+          ],
+        },
+      ],
+      'Bambu Lab H2C 0.4 nozzle',
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Slice$/ })).toBeEnabled());
+    expect(screen.queryByText('As fitted on H2C-1')).toBeNull();
+    expect(await slice()).not.toHaveProperty('nozzle_volume_type');
+  });
+
   it('offers no side on a nozzle rack', async () => {
     setup([], 'Bambu Lab H2C 0.4 nozzle');
     await waitFor(() => expect(screen.getByRole('button', { name: /^Slice$/ })).toBeEnabled());

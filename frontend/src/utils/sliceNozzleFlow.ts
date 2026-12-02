@@ -25,7 +25,9 @@ const SINGLE_FLOW_MODELS: ReadonlySet<string> = new Set([
 const DUAL_NOZZLE_MODELS: ReadonlySet<string> = new Set([
   'H2D', 'H2DPRO', 'H2C', 'X2D', 'O1D', 'O1E', 'O2D', 'O1C', 'O1C2', 'N6',
 ]);
-// Changes hotends during a print, so no one nozzle's flow is the job's.
+// Changes hotends during a print: no one nozzle on the carriage is the job's,
+// so the carriage is read as its whole rack (`rackAsNozzle`), and there is no
+// side to pick per filament.
 const NOZZLE_RACK_MODELS: ReadonlySet<string> = new Set(['H2C', 'O1C', 'O1C2']);
 
 /** Whether a model is sold with both Standard and High Flow nozzles. */
@@ -118,6 +120,25 @@ export function sideSize(fitted: FittedSides[], side: 1 | 2): string | null {
   return sizes.size === 1 ? [...sizes][0] : null;
 }
 
+// The extruder a nozzle rack's carriage is, by MQTT id (H2C).
+const RACK_EXTRUDER_ID = 0;
+
+type ReportedNozzle = { diameter: string | null; flow: string | null };
+
+/**
+ * A nozzle rack as one nozzle: the profile's size with the flow every rack
+ * nozzle of that size shares, or null when none is that size, one does not
+ * say, or Standard and High Flow are mixed. Mirrors `rack_flow` in
+ * `backend/app/services/nozzle_volume_type.py`.
+ */
+function rackAsNozzle(rack: ReportedNozzle[], diameter: string | null): ReportedNozzle | null {
+  if (diameter == null) return null;
+  const flows = new Set(rack.filter((n) => sameSize(n.diameter, diameter)).map((n) => n.flow));
+  if (flows.size !== 1) return null;
+  const [flow] = [...flows];
+  return flow ? { diameter, flow } : null;
+}
+
 /**
  * The flows the first printer that can tell reports, one per slicer extruder,
  * with the printer's name; null when none can.
@@ -136,12 +157,18 @@ export function defaultNozzleFlows(
   diameter: string | null,
   usedSides: ReadonlySet<number> | null = null,
 ): { flows: NozzleFlowName[]; printerName: string } | null {
-  if (!hasNozzleFlowChoice(model) || (model && NOZZLE_RACK_MODELS.has(normalise(model)))) return null;
+  if (!hasNozzleFlowChoice(model)) return null;
+  const isRack = !!model && NOZZLE_RACK_MODELS.has(normalise(model));
   const mqttIds = extruderCount(model) === 2 ? [1, 0] : [0];
   for (const printer of printers) {
     const flows: NozzleFlowName[] = [];
     for (const [index, id] of mqttIds.entries()) {
-      const nozzle = (printer.nozzles ?? []).find((n) => n.extruder_id === id);
+      // A nozzle rack's carriage (H2C, MQTT 0) prints with whichever rack
+      // nozzle a part needs: it stands for the rack, at the profile's size.
+      const nozzle =
+        isRack && id === RACK_EXTRUDER_ID
+          ? rackAsNozzle(printer.rack ?? [], diameter)
+          : (printer.nozzles ?? []).find((n) => n.extruder_id === id);
       const flow = NOZZLE_FLOWS.find((f) => f === nozzle?.flow) ?? null;
       if (usedSides != null && !usedSides.has(index + 1)) {
         flows.push(flow ?? 'Standard');

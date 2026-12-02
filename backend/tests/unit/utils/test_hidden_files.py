@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 
 import pytest
 
 from backend.app.schemas.settings import AppSettings, AppSettingsUpdate
 from backend.app.utils.hidden_files import (
+    _FOLDED_FROM_NON_ASCII,
     HIDDEN_PRESETS,
     MAX_HIDDEN_PATTERN_LENGTH,
     MAX_HIDDEN_PATTERNS,
@@ -107,8 +109,27 @@ class TestNameLikePatterns:
             i += 1
         return re.fullmatch(regex, value, re.DOTALL) is not None
 
-    def test_superset_of_every_hidden_name(self):
-        globs = ["v[0-9]", "a?c", "broken[", "100%_done", "back\\slash", "Ünï*", "[!x]y", "*.BAK"]
+    @staticmethod
+    def _ascii_lower(value: str) -> str:
+        # SQLite's lower(): ASCII letters only.
+        return "".join(char.lower() if char.isascii() else char for char in value)
+
+    @pytest.mark.parametrize("lower", [str.lower, _ascii_lower.__func__], ids=["unicode-lower", "ascii-lower"])
+    def test_superset_of_every_hidden_name(self, lower):
+        globs = [
+            "v[0-9]",
+            "a?c",
+            "broken[",
+            "100%_done",
+            "back\\slash",
+            "Ünï*",
+            "[!x]y",
+            "*.BAK",
+            "İptal*",
+            "\u212aelvin*",
+            "keep*",
+            "i*.stl",
+        ]
         hidden = HiddenNames(presets=HIDDEN_PRESETS, patterns=globs)
         names = [
             ".dot",
@@ -129,20 +150,43 @@ class TestNameLikePatterns:
             "Folder",
             "v",
             "100x_done",
+            "İptal.stl",
+            "\u212aelvin.stl",
+            "kelvin.stl",
+            "\u212aeep.stl",
+            "\u0130nfo.stl",
+            "desktop.\u0130n\u0130",
+            "des\u212atop.ini",
         ]
         patterns = hidden.name_like_patterns()
         for name in names:
-            narrowed = any(self._like(p, name.lower()) for p in patterns)
+            narrowed = any(self._like(p, lower(name)) for p in patterns)
             if hidden.matches(name):
                 assert narrowed, name
         # Literals stay literal: ordinary names are not candidates.
         for name in ("model.3mf", "Folder"):
-            assert not any(self._like(p, name.lower()) for p in patterns), name
+            assert not any(self._like(p, lower(name)) for p in patterns), name
         assert not any(self._like(p, "100x_done") for p in HiddenNames(patterns=["100%_done"]).name_like_patterns())
 
     def test_escapes_like_wildcards(self):
         assert HiddenNames(patterns=["100%_done"]).name_like_patterns() == [".%", "100\\%\\_done"]
         assert HiddenNames(patterns=["Ünï*", "*.*"]).name_like_patterns() == [".%", "%n%", "%.%"]
+
+    def test_letters_python_folds_from_non_ascii_are_not_literal(self):
+        # A non-ASCII letter of the glob is "%", also when Python lowers it to
+        # ASCII; "i" and "k" match one character, as İ or the Kelvin sign.
+        assert HiddenNames(patterns=["İptal*"]).name_like_patterns() == [".%", "%ptal%"]
+        assert HiddenNames(patterns=["\u212aelvin*"]).name_like_patterns() == [".%", "%elv_n%"]
+        assert HiddenNames(patterns=["Kiosk*"]).name_like_patterns() == [".%", "__os_%"]
+
+    def test_folded_letters_cover_all_of_unicode(self):
+        folded = {
+            char
+            for code in range(128, sys.maxunicode + 1)
+            for char in chr(code).lower()
+            if char.isascii() and char.isalpha()
+        }
+        assert folded == _FOLDED_FROM_NON_ASCII
 
 
 class TestStoredValues:

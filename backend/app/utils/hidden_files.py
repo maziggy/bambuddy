@@ -110,11 +110,20 @@ def _class_end(glob: str, start: int) -> int:
     return end
 
 
+# ASCII letters that Python's ``str.lower`` makes of a non-ASCII character:
+# ``İ`` (U+0130) gives ``i`` plus U+0307, the Kelvin sign (U+212A) ``k``. SQL
+# ``lower()`` on SQLite folds ASCII only and keeps them, so a literal ``i`` or
+# ``k`` in a ``LIKE`` pattern would miss a name Python hides. A unit test checks
+# the list against all of Unicode.
+_FOLDED_FROM_NON_ASCII = frozenset("ik")
+
+
 def _like_superset(glob: str) -> str:
     """A lower-case SQL ``LIKE`` pattern (escape ``\\``) that matches at least
-    every name the glob matches. Only plain ASCII characters stay literal; a
-    wildcard, a character class or any other character becomes ``%``."""
-    glob = glob.lower()
+    every name the glob matches, whether the database lowers non-ASCII letters
+    or not. Only plain ASCII characters stay literal; a wildcard, a character
+    class or any non-ASCII character of the glob becomes ``%``, and ``i``/``k``,
+    which Python also makes of a non-ASCII letter, become ``_``."""
     out: list[str] = []
     i = 0
     while i < len(glob):
@@ -127,7 +136,11 @@ def _like_superset(glob: str) -> str:
             else:
                 i = end
         if literal:
-            out.append("\\" + char if char in "%_\\" else char)
+            char = char.lower()
+            if char in _FOLDED_FROM_NON_ASCII:
+                out.append("_")
+            else:
+                out.append("\\" + char if char in "%_\\" else char)
         elif not out or out[-1] != "%":
             out.append("%")
         i += 1

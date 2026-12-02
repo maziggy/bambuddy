@@ -34,6 +34,7 @@ import { PrinterSelector } from './PrinterSelector';
 import { PrintOptionsPanel } from './PrintOptions';
 import { ScheduleOptionsPanel } from './ScheduleOptions';
 import { VariantCandidates, type VariantCandidate } from './VariantCandidates';
+import { matchingPlates, sharedPlateLayout } from './alternativesPlates';
 import { MultiFileModeToggle } from './MultiFileModeToggle';
 import {
   commonModel,
@@ -48,6 +49,7 @@ import { CostCenterSelect } from './CostCenterSelect';
 import type {
   AssignmentMode,
   FilamentReqsData,
+  PlateInfo,
   PrintModalProps,
   PrintOptions,
   ScheduleOptions,
@@ -197,6 +199,10 @@ export function PrintModal({
   // Before that a quick Print would send plate_id null: the whole file's time
   // and cost, and plate 1 printing.
   const [candidatePlatesReady, setCandidatePlatesReady] = useState(false);
+  // Plates ticked in the shared plate grid of an alternatives job (#3812),
+  // keyed by the reference version's plate index, and how often to run each.
+  const [altPlates, setAltPlates] = useState<Set<number>>(new Set());
+  const [altPlateQuantities, setAltPlateQuantities] = useState<Record<number, number>>({});
 
   type FilamentWarningItem = {
     printerId: number;
@@ -1018,6 +1024,64 @@ export function PrintModal({
     setSelectedPlates((prev) => (prev.size === 1 && prev.has(chosen) ? prev : new Set([chosen])));
   }, [isCrossModel, libraryFileId, candidatePlates]);
 
+  // One plate grid for every version (#3812). When all versions hold the same
+  // plates (same count and names), plate N of one is plate N of the others, so
+  // the dialog offers the single-file grid instead of a dropdown per version:
+  // tick several plates and each becomes its own alternatives job. Versions
+  // whose plates differ keep the dropdowns. The queries share their keys with
+  // the candidate list's, so nothing is fetched twice.
+  const candidatePlateQueries = useQueries({
+    queries: isCrossModel
+      ? candidates.map((c) => ({
+          queryKey: ['library-file-plates', c.id],
+          queryFn: () => api.getLibraryFilePlates(c.id),
+          staleTime: 60_000,
+        }))
+      : [],
+  });
+  const altPlateLayout = useMemo(() => {
+    if (!isCrossModel) return null;
+    const layout = sharedPlateLayout(candidatePlateQueries.map((q) => q.data));
+    if (!layout) return null;
+    const byFile: Record<number, PlateInfo[]> = {};
+    candidates.forEach((c, i) => {
+      byFile[c.id] = layout[i];
+    });
+    return byFile;
+    // Keyed on each query's last update stamp, as `perPlateReqs` above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCrossModel, candidates, candidatePlateQueries.map((q) => q.dataUpdatedAt).join('|')]);
+  // The grid shows the first version as the dialog opened, not the first in the
+  // current order: reordering must not change which plate a tick refers to.
+  const altPlateReferenceId = variantFiles?.[0]?.id ?? null;
+  const altGridPlates =
+    altPlateLayout && altPlateReferenceId != null ? altPlateLayout[altPlateReferenceId] ?? null : null;
+  const useAltPlateGrid = !!altGridPlates;
+  const isAltMultiPlate = useAltPlateGrid && altPlates.size > 1;
+
+  // Start the grid on the plate the versions are already set to (the first
+  // plate unless chosen otherwise), once: unticking everything must stay so.
+  const altPlatesSeeded = useRef(false);
+  useEffect(() => {
+    if (!altGridPlates || altPlatesSeeded.current || altPlateReferenceId == null) return;
+    altPlatesSeeded.current = true;
+    const current = candidatePlates[altPlateReferenceId];
+    const start = altGridPlates.some((p) => p.index === current) ? current! : altGridPlates[0].index;
+    setAltPlates(new Set([start]));
+  }, [altGridPlates, altPlateReferenceId, candidatePlates]);
+
+  // Every version follows the grid: the first ticked plate is the one each
+  // version is set to, so the single-plate path (the filament override panel
+  // and a one-job submit) works on the matching plate of every version.
+  useEffect(() => {
+    if (!altPlateLayout || altPlateReferenceId == null || altPlates.size === 0) return;
+    const first = Math.min(...altPlates);
+    const matched = matchingPlates(altPlateLayout, altPlateReferenceId, first);
+    setCandidatePlates((prev) =>
+      Object.entries(matched).every(([fileId, plate]) => prev[Number(fileId)] === plate) ? prev : { ...prev, ...matched },
+    );
+  }, [altPlateLayout, altPlateReferenceId, altPlates]);
+
   // Auto-select the default printer (Settings), else the only one available.
   // The default is offered once per opening: deselecting it to pick another
   // printer must not bring it back, and neither may settings that arrive after
@@ -1657,35 +1721,62 @@ export function PrintModal({
     // time, so what is expressed here is "this job needs PETG", which is true of
     // every slice of the same job. The AMS mapping is likewise absent — the
     // scheduler computes it against the printer it actually picks.
+    //
+    // Several plates ticked in the shared grid (#3812) make one such job per
+    // plate, each carrying the matching plate of every version and that
+    // plate's own quantity. They go without filament overrides: the panel is
+    // hidden then, as for several plates of one file. The first refused plate
+    // stops the run, and the plates already queued leave the grid, so a second
+    // Print queues only the rest.
     if (isCrossModel) {
+      const gridPlates = useAltPlateGrid ? [...altPlates].sort((a, b) => a - b) : [null];
+      const severalPlates = gridPlates.length > 1;
+      const queuedPlates: number[] = [];
+      setSubmitProgress({ current: 0, total: gridPlates.length });
       try {
-        await api.addToQueue({
-          variants: candidates.map((c) => ({
-            library_file_id: c.id,
-            plate_id: candidatePlates[c.id] ?? null,
-            filament_overrides: filamentOverridesArray,
-            // The displayed value, always explicit: what the checkbox shows is what the backend applies (#3576).
-            clears_plate: candidateClearsPlate[c.id] ?? !!c.clears_plate,
-          })),
-          target_location: targetLocation,
-          require_previous_success: scheduleOptions.requirePreviousSuccess,
-          auto_off_after: scheduleOptions.autoOffAfter,
-          gcode_injection: scheduleOptions.gcodeInjection,
-          label: scheduleOptions.label ?? '',
-          manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
-          scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
-            ? new Date(scheduleOptions.scheduledTime).toISOString()
-            : undefined,
-          quantity,
-          ...printOptions,
-          clears_plate: clearsPlatePayload,
-          project_id: projectId ?? undefined,
-        });
-        showToast(t('printModal.variants.queued', { count: candidates.length }), 'success');
+        for (const gridPlate of gridPlates) {
+          const matched = gridPlate != null && altPlateLayout && altPlateReferenceId != null
+            ? matchingPlates(altPlateLayout, altPlateReferenceId, gridPlate)
+            : null;
+          await api.addToQueue({
+            variants: candidates.map((c) => ({
+              library_file_id: c.id,
+              plate_id: matched?.[c.id] ?? candidatePlates[c.id] ?? null,
+              filament_overrides: severalPlates ? undefined : filamentOverridesArray,
+              // The displayed value, always explicit: what the checkbox shows is what the backend applies (#3576).
+              clears_plate: candidateClearsPlate[c.id] ?? !!c.clears_plate,
+            })),
+            target_location: targetLocation,
+            require_previous_success: scheduleOptions.requirePreviousSuccess,
+            auto_off_after: scheduleOptions.autoOffAfter,
+            gcode_injection: scheduleOptions.gcodeInjection,
+            label: scheduleOptions.label ?? '',
+            manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
+            scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
+              ? new Date(scheduleOptions.scheduledTime).toISOString()
+              : undefined,
+            quantity: gridPlate != null ? Math.max(1, altPlateQuantities[gridPlate] ?? 1) : quantity,
+            ...printOptions,
+            clears_plate: clearsPlatePayload,
+            project_id: projectId ?? undefined,
+          });
+          if (gridPlate != null) queuedPlates.push(gridPlate);
+          setSubmitProgress({ current: queuedPlates.length, total: gridPlates.length });
+        }
+        showToast(
+          severalPlates
+            ? t('queue.itemsQueued', { count: gridPlates.length })
+            : t('printModal.variants.queued', { count: candidates.length }),
+          'success',
+        );
         queryClient.invalidateQueries({ queryKey: ['queue'] });
         onSuccess?.();
         onClose();
       } catch (error) {
+        if (queuedPlates.length > 0) {
+          queryClient.invalidateQueries({ queryKey: ['queue'] });
+          setAltPlates((prev) => new Set([...prev].filter((p) => !queuedPlates.includes(p))));
+        }
         showToast(error instanceof Error ? error.message : String(error), 'error');
       } finally {
         setIsSubmitting(false);
@@ -2210,6 +2301,8 @@ export function PrintModal({
     if (printersIncompatible.length > 0) return false;
     // Each listed file's plate comes from the list, in either mode.
     if (isMultiFile && !candidatePlatesReady) return false;
+    // The shared plate grid of an alternatives job needs a plate ticked (#3812).
+    if (useAltPlateGrid && altPlates.size === 0) return false;
 
     // For multi-plate files, need at least one plate selected. Separate jobs
     // take each file's plate from the candidate list, not from this selection.
@@ -2246,6 +2339,8 @@ export function PrintModal({
     separateJobsIncompatible,
     printersIncompatible,
     candidatePlatesReady,
+    useAltPlateGrid,
+    altPlates.size,
     billingEnabled,
     loadingCostCenters,
     selectedCostCenter,
@@ -2523,6 +2618,32 @@ export function PrintModal({
               />
             )}
 
+            {/* Alternatives whose versions all hold the same plates share one
+                grid (#3812): each ticked plate is one job, with the matching
+                plate of every version and its own quantity. */}
+            {useAltPlateGrid && altGridPlates && (
+              <PlateSelector
+                plates={altGridPlates}
+                isMultiPlate
+                selectedPlates={altPlates}
+                onToggle={(plateIndex) =>
+                  setAltPlates((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(plateIndex)) next.delete(plateIndex);
+                    else next.add(plateIndex);
+                    return next;
+                  })
+                }
+                onSelectAll={() => setAltPlates(new Set(altGridPlates.map((p) => p.index)))}
+                onDeselectAll={() => setAltPlates(new Set())}
+                multiSelect
+                quantities={altPlateQuantities}
+                onQuantityChange={(plateIndex, value) =>
+                  setAltPlateQuantities((prev) => ({ ...prev, [plateIndex]: value }))
+                }
+              />
+            )}
+
             {/* What the marked files become (#3462). Only for a selection made
                 in the File Manager: a version group is one job sliced for
                 different printers, for which only alternatives make sense.
@@ -2547,6 +2668,7 @@ export function PrintModal({
                 candidates={candidates}
                 onReorder={setCandidates}
                 plateByFile={candidatePlates}
+                hidePlatePickers={useAltPlateGrid}
                 onPlateChange={(fileId, plateId) =>
                   setCandidatePlates((prev) => ({ ...prev, [fileId]: plateId }))
                 }
@@ -2620,7 +2742,7 @@ export function PrintModal({
             )}
 
             {/* Filament override - shown in model mode when filament requirements are available */}
-            {showFilamentOverride && !isMultiPlateSelection && effectiveFilamentReqs && (
+            {showFilamentOverride && !isMultiPlateSelection && !isAltMultiPlate && effectiveFilamentReqs && (
               <FilamentOverride
                 filamentReqs={effectiveFilamentReqs}
                 availableFilaments={effectiveAvailableFilaments ?? []}
@@ -2857,7 +2979,7 @@ export function PrintModal({
             {/* Quantity — create multiple copies (batch). Hidden for multi-printer
                 selection, and for multi-plate files where the per-plate steppers
                 in PlateSelector own the number instead (#342). */}
-            {mode !== 'edit-queue-item' && !usePerPlateQuantities
+            {mode !== 'edit-queue-item' && !usePerPlateQuantities && !useAltPlateGrid
               && (assignmentMode === 'model' || selectedPrinters.length <= 1) && (
               <div className="flex items-center gap-3">
                 <label htmlFor="printQuantity" className="text-sm text-bambu-gray whitespace-nowrap">

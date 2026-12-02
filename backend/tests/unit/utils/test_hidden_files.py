@@ -219,7 +219,7 @@ class TestStoredValues:
         with pytest.raises(ValueError, match=message):
             normalize_hidden_patterns(json.dumps(patterns))
 
-    # The same table as frontend/src/utils/__tests__/hiddenFiles.test.ts: a
+    # The same table as frontend/src/__tests__/utils/hiddenFiles.test.ts: a
     # pattern is refused when it hides two or more of ORDINARY_SAMPLE_NAMES.
     @pytest.mark.parametrize(
         ("pattern", "refused"),

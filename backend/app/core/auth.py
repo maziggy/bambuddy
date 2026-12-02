@@ -898,6 +898,30 @@ def _minting_session_start() -> datetime | None:
     return datetime.fromtimestamp(int(iat), tz=timezone.utc).replace(tzinfo=None) + timedelta(microseconds=999999)
 
 
+def minting_session_limits() -> tuple[datetime, datetime] | None:
+    """When the session of the request signed in, and when it expires (naive UTC).
+
+    A login token minted from this session (a connected app's) gets the same
+    auth_time and never a later expiry, so a token can't be stretched by
+    minting a new one from it. A token from before ``auth_time`` existed
+    counts from its iat. None outside a request signed in with a JWT.
+    """
+    cached = _authenticated_user.get()
+    if cached is None:
+        return None
+    try:
+        claims = jwt.decode(cached[0], SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        return None
+    auth_time, exp = claims.get("auth_time", claims.get("iat")), claims.get("exp")
+    if auth_time is None or exp is None:
+        return None
+    return (
+        datetime.fromtimestamp(int(auth_time), tz=timezone.utc).replace(tzinfo=None),
+        datetime.fromtimestamp(int(exp), tz=timezone.utc).replace(tzinfo=None),
+    )
+
+
 def session_dated(username: str | None) -> dict:
     """created_at for a token a signed-in user mints for themself (see
     _minting_session_start); nothing when the request's session is someone
@@ -1441,7 +1465,11 @@ def get_password_hash(password: str) -> str:
 
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
-    """Create a JWT access token with jti (revocation) and iat (freshness) claims."""
+    """Create a JWT access token with jti (revocation) and iat (freshness) claims.
+
+    ``auth_time`` is when the user signed in: now, for a login. A token minted
+    from an existing session (a connected app's) passes the session's own.
+    """
     to_encode = data.copy()
     now = datetime.now(timezone.utc)
     if expires_delta:
@@ -1449,6 +1477,7 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     else:
         expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     jti = secrets.token_hex(16)
+    to_encode.setdefault("auth_time", int(now.timestamp()))
     to_encode.update({"exp": expire, "jti": jti, "iat": now})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt

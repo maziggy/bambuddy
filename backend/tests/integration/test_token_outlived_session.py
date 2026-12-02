@@ -173,6 +173,9 @@ async def test_every_token_kind_named_after_a_user_is_covered():
         TokenType.OIDC_STATE.value,  # before anyone is signed in
         TokenType.SLICER_DOWNLOAD.value,  # bound to a resource, not a user
         TokenType.REVOKED_JTI.value,  # the logout list, not a credential
+        # A record of a login token handed to a connected app, not a credential;
+        # the token is a JWT, refused like any other once its session is over.
+        TokenType.CONNECT_ACCESS.value,
     }
     assert {kind.value for kind in TokenType} - named_by_nobody <= covered
 

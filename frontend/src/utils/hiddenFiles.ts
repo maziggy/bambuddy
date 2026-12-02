@@ -34,7 +34,7 @@ function translateClass(pattern: string, start: number, end: number): string {
     }
   }
   let stuff = chunks.map((part) => part.replace(/\\/g, '\\\\').replace(/-/g, '\\-')).join('-');
-  stuff = stuff.replace(/([&~|\]\[])/g, '\\$1');
+  stuff = stuff.replace(/([&~|[\]])/g, '\\$1');
   if (!stuff) return '(?!)';
   if (stuff === '!') return '.';
   if (stuff[0] === '!') stuff = `^${stuff.slice(1)}`;

@@ -1,0 +1,11 @@
+url_path,views_total,views_unique
+/maziggy/bambuddy,3326,1870
+/maziggy/bambuddy/issues,755,234
+/maziggy/bambuddy/pulls,429,85
+/maziggy/bambuddy/releases,427,261
+/maziggy/bambuddy/releases/tag/v1.3.2,242,191
+/maziggy/bambuddy/releases/tag/v1.3.1,71,57
+/maziggy/bambuddy/blob/main/docker-compose.yml,58,38
+/maziggy/bambuddy/blob/main/docs/images/proxy-mode-diagram.png,55,48
+/maziggy/bambuddy/blob/main/slicer-api/README.md,52,44
+/maziggy/bambuddy/tree/main/slicer-api,50,33

@@ -15,6 +15,8 @@ import { setAuthToken } from '../../api/client';
 const SHOW = 'Show hidden and system files';
 const HIDE = 'Hide hidden and system files';
 const HINT = 'Dotfiles and the system files listed in Settings → File Manager';
+const HIDE_HINT =
+  'Rescans the folder. Hidden entries leave the library with their notes, photos and tags; the files on disk are not touched.';
 
 const folder = (overrides: Record<string, unknown>) => ({
   parent_id: null,
@@ -111,7 +113,9 @@ describe('FileManagerPage - hidden and system files', () => {
 
     const row = await openFolderMenu(user, 'ShownRoot');
     expect(within(row).queryByRole('button', { name: SHOW })).not.toBeInTheDocument();
-    await user.click(within(row).getByRole('button', { name: HIDE }));
+    const item = within(row).getByRole('button', { name: HIDE });
+    expect(item).toHaveAttribute('title', HIDE_HINT);
+    await user.click(item);
 
     await waitFor(() => expect(calls).toEqual([['patch', 3, { show_hidden: false }], ['scan', 3, null]]));
   });
@@ -147,6 +151,45 @@ describe('FileManagerPage - hidden and system files', () => {
     const row = await openFolderMenu(user, 'NasRoot');
     expect(within(row).getByRole('button', { name: 'Rename' })).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: SHOW })).not.toBeInTheDocument();
+  });
+
+  it('needs library:upload too, for the scan that applies it', async () => {
+    mockAuthUser(['library:read_all', 'library:update_all', 'settings:update']);
+    const user = userEvent.setup();
+    render(<FileManagerPage />);
+
+    const row = await openFolderMenu(user, 'NasRoot');
+    expect(within(row).getByRole('button', { name: 'Rename' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: SHOW })).not.toBeInTheDocument();
+  });
+
+  it('is not offered again until the scan is done', async () => {
+    let finishScan: () => void = () => {};
+    server.use(
+      http.post('/api/v1/library/folders/:id/scan', async ({ params }) => {
+        calls.push(['scan', Number(params.id), null]);
+        await new Promise<void>((resolve) => {
+          finishScan = resolve;
+        });
+        return HttpResponse.json({ status: 'success', added: 4, removed: 0 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<FileManagerPage />);
+
+    let row = await openFolderMenu(user, 'NasRoot');
+    await user.click(within(row).getByRole('button', { name: SHOW }));
+    await waitFor(() => expect(calls).toEqual([['patch', 2, { show_hidden: true }], ['scan', 2, null]]));
+
+    row = await openFolderMenu(user, 'ShownRoot');
+    expect(within(row).getByRole('button', { name: 'Rename' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: HIDE })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    finishScan();
+    expect(await screen.findByText(/4 added/)).toBeInTheDocument();
+    row = await openFolderMenu(user, 'ShownRoot');
+    expect(within(row).getByRole('button', { name: HIDE })).toBeInTheDocument();
   });
 
   it('is offered with settings:update', async () => {

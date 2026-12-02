@@ -1023,13 +1023,19 @@ function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggl
           },
         ]
       : []),
-    ...(onToggleShowHidden && folder.is_external_root && hasPermission('settings:update')
+    // The change is applied by a scan, which takes library:upload.
+    ...(onToggleShowHidden &&
+    folder.is_external_root &&
+    hasPermission('settings:update') &&
+    hasPermission('library:upload')
       ? [
           {
             label: folder.external_show_hidden ? t('fileManager.hideHiddenFiles') : t('fileManager.showHiddenFiles'),
             icon: folder.external_show_hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />,
             onClick: () => onToggleShowHidden(folder),
-            title: t('fileManager.showHiddenFilesHelp'),
+            title: folder.external_show_hidden
+              ? t('fileManager.hideHiddenFilesHelp')
+              : t('fileManager.showHiddenFilesHelp'),
           },
         ]
       : []),
@@ -2273,8 +2279,13 @@ export function FileManagerPage() {
     },
     onError: (error: Error) => showToast(error.message, 'error'),
   });
-  const toggleFolderShowHidden = (folder: LibraryFolderTree) =>
-    showHiddenMutation.mutate({ id: folder.id, showHidden: !folder.external_show_hidden });
+  // Not offered again until the change and its scan are done: a second
+  // change during the scan could be overtaken by it.
+  const toggleFolderShowHidden =
+    showHiddenMutation.isPending || scanExternalFolderMutation.isPending
+      ? undefined
+      : (folder: LibraryFolderTree) =>
+          showHiddenMutation.mutate({ id: folder.id, showHidden: !folder.external_show_hidden });
 
   const deleteFolderMutation = useMutation({
     mutationFn: (id: number) => api.deleteLibraryFolder(id),

@@ -9436,7 +9436,7 @@ export interface LibraryFolderTree {
   external_path: string | null;
   external_readonly: boolean;
   external_show_hidden: boolean;
-  // Linked by a user, not a subfolder a scan created.
+  // The root of an external tree, not a subfolder of one.
   is_external_root: boolean;
   file_count: number;
   // max(folder.updated_at, max(immediate-child file.updated_at)). Used by

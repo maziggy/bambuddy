@@ -252,20 +252,28 @@ def _folder_access_fields(index: FolderIndex, folder: LibraryFolder, user: User 
     }
 
 
-def _is_external_root(folder: LibraryFolder, parent: LibraryFolder | None) -> bool:
-    """Whether ``folder`` is a linked external folder, not one a scan created.
+def _is_mount_subfolder(external_path: str, parent: LibraryFolder | None) -> bool:
+    """Whether ``parent`` is an external folder and ``external_path`` a directory
+    directly in it, as for every subfolder a scan creates."""
+    return (
+        parent is not None
+        and parent.is_external
+        and bool(parent.external_path)
+        and os.path.dirname(external_path) == parent.external_path
+    )
 
-    A scan creates each subfolder one path component below its parent row. Any
-    other external row was linked, also when it sits inside another mount.
+
+def _is_external_root(folder: LibraryFolder, parent: LibraryFolder | None) -> bool:
+    """Whether ``folder`` is the root of its external tree.
+
+    True for a linked folder, also one linked inside another mount: linking
+    refuses a path directly in its parent folder, where a scan creates the row.
+    A row linked there before it did counts as a subfolder; nothing stored
+    tells the two apart.
     """
     if not folder.is_external or not folder.external_path:
         return False
-    return (
-        parent is None
-        or not parent.is_external
-        or not parent.external_path
-        or os.path.dirname(folder.external_path) != parent.external_path
-    )
+    return not _is_mount_subfolder(folder.external_path, parent)
 
 
 async def _external_root_folder(db: AsyncSession, folder: LibraryFolder) -> LibraryFolder:
@@ -2016,8 +2024,17 @@ async def create_external_folder(
     # Verify parent exists if specified
     if data.parent_id is not None:
         parent_result = await db.execute(select(LibraryFolder).where(LibraryFolder.id == data.parent_id))
-        if not parent_result.scalar_one_or_none():
+        parent = parent_result.scalar_one_or_none()
+        if not parent:
             raise HTTPException(status_code=404, detail="Parent folder not found")
+        if _is_mount_subfolder(str(resolved), parent):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"This path is directly inside the parent external folder '{parent.name}', "
+                    "which adds it when scanned. Scan that folder instead."
+                ),
+            )
 
     folder = LibraryFolder(
         name=data.name,
@@ -2446,13 +2463,16 @@ async def scan_external_folder(
             await db.execute(delete(LibraryFile).where(LibraryFile.id.in_(batch)))
         removed += len(vanished_ids)
 
-    # Remove empty subfolders whose directories no longer exist on disk
+    # Remove empty subfolders whose directories are gone from disk or hidden
+    # now, but not a folder linked separately inside this one.
     # Process deepest-first by sorting on path depth (descending)
-    subfolder_entries = [(rel, fid) for rel, fid in folder_cache.items() if rel and fid != folder_id]
+    subfolder_entries = [
+        (rel, fid) for rel, fid in folder_cache.items() if rel and fid != folder_id and fid in mount_ids
+    ]
     subfolder_entries.sort(key=lambda x: x[0].count("/"), reverse=True)
     for rel_path, sub_fid in subfolder_entries:
         if rel_path in seen_rel_dirs:
-            continue  # Directory still exists on disk
+            continue  # Directory exists and is not hidden
         # Check if subfolder has any remaining files
         file_count_result = await db.execute(
             select(func.count(LibraryFile.id)).where(

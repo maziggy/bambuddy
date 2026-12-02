@@ -118,7 +118,7 @@ class FolderTreeItem(BaseModel):
     external_path: str | None = None
     external_readonly: bool = False
     external_show_hidden: bool = False
-    # Linked by a user, not a subfolder a scan created. Only the root's
+    # The root of an external tree, not a subfolder of one. Only the root's
     # external_show_hidden can be changed.
     is_external_root: bool = False
     file_count: int = 0

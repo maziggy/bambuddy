@@ -1437,14 +1437,12 @@ class TestHiddenSystemFiles:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_a_folder_linked_inside_a_mount_is_its_own_root(
-        self, async_client: AsyncClient, db_session, nas_dir, tmp_path
-    ):
-        other = tmp_path / "other"
-        other.mkdir()
-        (other / ".secret.stl").write_bytes(b"stl")
+    async def test_a_folder_linked_inside_a_mount_is_its_own_root(self, async_client: AsyncClient, db_session, nas_dir):
+        linked = nas_dir / ".cache" / "linked"
+        linked.mkdir()
+        (linked / ".secret.stl").write_bytes(b"stl")
         root = await self._link(async_client, nas_dir)
-        nested = await self._link(async_client, other, name="Nested", parent_id=root["id"], show_hidden=True)
+        nested = await self._link(async_client, linked, name="Nested", parent_id=root["id"], show_hidden=True)
         await self._scan(async_client, root["id"])
         assert (await self._scan(async_client, nested["id"]))["added"] == 1
 
@@ -1453,12 +1451,53 @@ class TestHiddenSystemFiles:
         assert find_folder_in_tree(tree, "Nested")["is_external_root"] is True
         assert find_folder_in_tree(tree, "Banana")["is_external_root"] is False
 
-        # Neither the outer folder's scan nor its toggle reaches into it.
-        await self._scan(async_client, root["id"])
+        # The outer scan removes none of its files, though the outer folder
+        # hides their path, and the outer toggle leaves its flag alone.
+        assert (await self._scan(async_client, root["id"]))["removed"] == 0
         await self._show_hidden(async_client, root["id"], False)
         assert await self._filenames(async_client, nested["id"]) == {".secret.stl"}
         nested = find_folder_in_tree(await self._tree(async_client), "Nested")
         assert nested["external_show_hidden"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_folder_linked_in_a_hidden_directory_stays_while_empty(
+        self, async_client: AsyncClient, db_session, nas_dir
+    ):
+        (nas_dir / "#recycle" / "keep").mkdir()
+        root = await self._link(async_client, nas_dir)
+        await self._link(async_client, nas_dir / "#recycle" / "keep", name="Keep", parent_id=root["id"])
+
+        await self._scan(async_client, root["id"])
+
+        assert await self._folder_names(async_client) == {"Toys", "Banana", "Keep"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_directory_directly_in_the_parent_mount_cannot_be_linked(
+        self, async_client: AsyncClient, db_session, nas_dir, tmp_path
+    ):
+        """It is the mount's own subfolder, hidden or not scanned yet."""
+        root = await self._link(async_client, nas_dir)
+        data = {"name": "Cache", "external_path": str(nas_dir / ".cache"), "parent_id": root["id"]}
+        response = await async_client.post("/api/v1/library/folders/external", json=data)
+        assert response.status_code == 400
+        assert "directly inside the parent external folder 'Toys'" in response.json()["detail"]
+
+        # The same below a subfolder the scan made.
+        await self._scan(async_client, root["id"])
+        banana = find_folder_in_tree(await self._tree(async_client), "Banana")
+        data = {"name": "Ea", "external_path": str(nas_dir / "Banana" / "@eaDir"), "parent_id": banana["id"]}
+        response = await async_client.post("/api/v1/library/folders/external", json=data)
+        assert response.status_code == 400
+
+        # A path elsewhere, a managed parent or no parent is fine.
+        other = tmp_path / "other"
+        other.mkdir()
+        await self._link(async_client, other, name="Other", parent_id=root["id"])
+        managed = (await async_client.post("/api/v1/library/folders", json={"name": "Managed"})).json()
+        await self._link(async_client, nas_dir / ".cache", name="Cache", parent_id=managed["id"])
+        await self._link(async_client, nas_dir / "#recycle", name="Recycle")
 
     @pytest.mark.asyncio
     @pytest.mark.integration

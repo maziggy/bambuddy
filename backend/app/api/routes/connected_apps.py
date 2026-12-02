@@ -379,7 +379,7 @@ async def authorize_info(
         username=user.username,
         # A native app asks every time (see ConnectedAppGrant).
         already_granted=not app.is_native and granted.scalar_one_or_none() is not None,
-        client_type=app.client_type,
+        client_type="native" if app.is_native else "confidential",
         acts_as_user=app.acts_as_user,
     )
 

@@ -6989,6 +6989,23 @@ export default {
     close: 'Schließen',
   },
 
+  filamentSplit: {
+    title: 'Wohin das Filament geht',
+    model: 'Im Teil',
+    support: 'Stützen',
+    primeTower: 'Reinigungsturm',
+    purges: 'Spülungen',
+    primeLine: 'Anfangslinie',
+    brimSkirt: 'Rand und Schürze',
+    notInPart: 'Nicht im Teil: {{grams}} ({{percent}})',
+    asSliced: 'Wie gesliced, aus dem G-Code gelesen.',
+    chartLabel: 'Filament nach Verwendung: {{summary}}',
+    statsPrints: 'Abgeschlossene Drucke mit Aufteilung: {{count}}',
+    mostWaste: 'Meistes Filament außerhalb des Teils',
+    wasteOf: '{{waste}} von {{total}}',
+    none: 'Noch kein abgeschlossener Druck in diesem Zeitraum hat eine Aufteilung.',
+  },
+
   confirmOutcome: {
     title: 'Wie ist Ihr Druck geworden?',
     good: 'Gut',

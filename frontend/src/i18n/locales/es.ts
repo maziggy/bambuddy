@@ -6996,6 +6996,23 @@ export default {
     close: 'Cerrar',
   },
 
+  filamentSplit: {
+    title: 'A dónde va el filamento',
+    model: 'En la pieza',
+    support: 'Soportes',
+    primeTower: 'Torre de purga',
+    purges: 'Purgas',
+    primeLine: 'Línea de purga inicial',
+    brimSkirt: 'Borde y falda',
+    notInPart: 'Fuera de la pieza: {{grams}} ({{percent}})',
+    asSliced: 'Según el laminado, leído del G-code.',
+    chartLabel: 'Filamento según su destino: {{summary}}',
+    statsPrints: 'Impresiones completadas con desglose: {{count}}',
+    mostWaste: 'Más filamento fuera de la pieza',
+    wasteOf: '{{waste}} de {{total}}',
+    none: 'Ninguna impresión completada en este periodo tiene desglose todavía.',
+  },
+
   confirmOutcome: {
     title: '¿Cómo ha salido su impresión?',
     good: 'Buena',

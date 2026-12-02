@@ -6975,6 +6975,23 @@ export default {
     close: '關閉',
   },
 
+  filamentSplit: {
+    title: '線材去向',
+    model: '模型',
+    support: '支撐',
+    primeTower: '擦拭塔',
+    purges: '沖刷',
+    primeLine: '預擠出線',
+    brimSkirt: '邊緣與裙邊',
+    notInPart: '未用於模型：{{grams}}（{{percent}}）',
+    asSliced: '切片資料，讀取自 G-code。',
+    chartLabel: '依去向劃分的線材：{{summary}}',
+    statsPrints: '有明細的已完成列印：{{count}}',
+    mostWaste: '未用於模型的線材最多',
+    wasteOf: '{{total}} 中的 {{waste}}',
+    none: '此期間內的已完成列印尚無明細。',
+  },
+
   confirmOutcome: {
     title: '這次列印的成品如何？',
     good: '良品',

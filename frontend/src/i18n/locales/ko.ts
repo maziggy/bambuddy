@@ -6742,6 +6742,23 @@ export default {
     close: '닫기',
   },
 
+  filamentSplit: {
+    title: '필라멘트 사용처',
+    model: '출력물',
+    support: '서포트',
+    primeTower: '프라임 타워',
+    purges: '퍼지',
+    primeLine: '프라임 라인',
+    brimSkirt: '브림 및 스커트',
+    notInPart: '출력물 외: {{grams}} ({{percent}})',
+    asSliced: '슬라이스 기준, G-code에서 읽음.',
+    chartLabel: '사용처별 필라멘트: {{summary}}',
+    statsPrints: '내역이 있는 완료된 출력: {{count}}',
+    mostWaste: '출력물 외 필라멘트가 많은 출력',
+    wasteOf: '{{total}} 중 {{waste}}',
+    none: '이 기간의 완료된 출력에는 아직 내역이 없습니다.',
+  },
+
   confirmOutcome: {
     title: '인쇄 결과가 어땠나요?',
     good: '양품',

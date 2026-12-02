@@ -1055,6 +1055,46 @@ export interface Archive {
   total_energy_kwh?: number | null;
   total_energy_cost?: number | null;
   total_wear_cost?: number | null;
+  // Where its filament goes, as sliced (#3781). Null until its file has been
+  // read, and for a file without G-code: no breakdown rather than zeros.
+  filament_breakdown?: FilamentBreakdown | null;
+}
+
+/** Grams of filament by where it goes, as sliced (#3781). */
+export interface FilamentParts {
+  model: number;
+  support: number;
+  prime_tower: number;
+  purges: number;
+  brim_skirt: number;
+  prime_line: number;
+}
+
+export interface FilamentBreakdown {
+  parts: FilamentParts;
+  // Per filament slot, 1-based.
+  filaments: Record<string, FilamentParts>;
+  plate: number | null;
+  total_grams: number;
+  // Everything but `model`: what does not end up in the part.
+  waste_grams: number;
+}
+
+export interface FilamentWastePrint {
+  archive_id: number;
+  print_name: string | null;
+  prints: number;
+  total_grams: number;
+  waste_grams: number;
+}
+
+export interface FilamentBreakdownStats {
+  // Completed prints counted: those whose file has a breakdown.
+  prints: number;
+  parts: FilamentParts;
+  total_grams: number;
+  waste_grams: number;
+  top_waste: FilamentWastePrint[];
 }
 
 export interface ArchiveSlim {
@@ -1142,6 +1182,9 @@ export interface ArchiveStats {
   // snapshot history (e.g. right after upgrade, before hourly snapshots have
   // a baseline). UI should explain why the number may undercount.
   energy_data_warming_up?: boolean;
+  // Where the filament of completed prints went (#3781); null when none in
+  // range has a breakdown.
+  filament_breakdown?: FilamentBreakdownStats | null;
 }
 
 export interface TagInfo {

@@ -5758,6 +5758,10 @@ async def slice_and_persist_as_archive(
     db.add(new_archive)
     await db.commit()
     await db.refresh(new_archive)
+    # Where its filament goes (#3781), read in the background.
+    from backend.app.services import archive_filament_breakdown
+
+    archive_filament_breakdown.request_fill()
 
     return SliceArchiveResponse(
         archive_id=new_archive.id,

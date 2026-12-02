@@ -6963,6 +6963,23 @@ export default {
     close: 'Kapat',
   },
 
+  filamentSplit: {
+    title: 'Filament nereye gidiyor',
+    model: 'Parçada',
+    support: 'Destekler',
+    primeTower: 'Temizleme kulesi',
+    purges: 'Temizlemeler',
+    primeLine: 'Başlangıç çizgisi',
+    brimSkirt: 'Kenar ve etek',
+    notInPart: 'Parçada olmayan: {{grams}} ({{percent}})',
+    asSliced: 'Dilimlendiği gibi, G-code\'dan okundu.',
+    chartLabel: 'Kullanım yerine göre filament: {{summary}}',
+    statsPrints: 'Dökümü olan tamamlanmış baskılar: {{count}}',
+    mostWaste: 'Parçada olmayan filamenti en fazla olan baskılar',
+    wasteOf: '{{total}} içinde {{waste}}',
+    none: 'Bu aralıktaki tamamlanmış baskıların henüz dökümü yok.',
+  },
+
   confirmOutcome: {
     title: 'Baskınız nasıl çıktı?',
     good: 'İyi',

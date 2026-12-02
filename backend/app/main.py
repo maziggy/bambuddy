@@ -12947,6 +12947,13 @@ async def lifespan(app: FastAPI):
     global _gcode_hashes_task
     _gcode_hashes_task = asyncio.create_task(_fill_gcode_hashes())
 
+    # Where each archive's filament goes (#3781), read from the files of
+    # archives made before it was kept: in the background, one file at a
+    # time, starting a minute after startup.
+    from backend.app.services import archive_filament_breakdown
+
+    archive_filament_breakdown.start_fill(async_session)
+
     # Register an app-scoped httpx client for Bambu Cloud services so
     # per-request BambuCloudService instances reuse the same connection pool
     # (important for routes like /cloud/filament-info that chain many
@@ -13460,6 +13467,9 @@ async def lifespan(app: FastAPI):
         _plate_estimates_task.cancel()
     if _gcode_hashes_task is not None and not _gcode_hashes_task.done():
         _gcode_hashes_task.cancel()
+    from backend.app.services import archive_filament_breakdown
+
+    archive_filament_breakdown.stop_fill()
     from backend.app.services import announcements as announcements_service
 
     announcements_service.stop()

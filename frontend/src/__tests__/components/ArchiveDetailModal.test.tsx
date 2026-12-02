@@ -159,6 +159,31 @@ describe('ArchiveDetailModal', () => {
     expect(screen.getByText('planter.gcode.3mf · sliced for X1C · 0.4 mm · Textured PEI Plate')).toBeInTheDocument();
   });
 
+  it('shows where the filament goes after the file section (#3781)', async () => {
+    const parts = { model: 50, support: 0, prime_tower: 10, purges: 18, brim_skirt: 0, prime_line: 2 };
+    server.use(
+      http.get('/api/v1/archives/:id', () =>
+        HttpResponse.json({
+          ...archive,
+          filament_breakdown: { parts, filaments: { '1': parts }, plate: 2, total_grams: 80, waste_grams: 30 },
+        }),
+      ),
+    );
+    render(<ArchiveDetailModal archiveId={Number(routeId)} onClose={onClose} />);
+    await screen.findByTestId('archive-plate-2');
+
+    const headings = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(headings).toEqual(['File', 'Where the filament goes', 'Plates', 'Print history']);
+    expect(screen.getByTestId('filament-not-in-part')).toHaveTextContent('Not in the part: 30.0 g (38%)');
+  });
+
+  it('shows no filament split for a file without one (#3781)', async () => {
+    render(<ArchiveDetailModal archiveId={Number(routeId)} onClose={onClose} />);
+    await screen.findByTestId('archive-plate-2');
+
+    expect(screen.queryByTestId('filament-breakdown')).toBeNull();
+  });
+
   it('counts the prints of each plate and shows only theirs on request', async () => {
     render(<ArchiveDetailModal archiveId={Number(routeId)} onClose={onClose} />);
     const first = await screen.findByTestId('archive-plate-1');

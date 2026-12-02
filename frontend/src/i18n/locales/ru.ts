@@ -6730,6 +6730,23 @@ export default {
     close: 'Закрыть',
   },
 
+  filamentSplit: {
+    title: 'Куда уходит филамент',
+    model: 'В детали',
+    support: 'Поддержки',
+    primeTower: 'Черновая башня',
+    purges: 'Промывка',
+    primeLine: 'Линия очистки сопла',
+    brimSkirt: 'Кайма и юбка',
+    notInPart: 'Не в детали: {{grams}} ({{percent}})',
+    asSliced: 'По данным слайсера, из G-code.',
+    chartLabel: 'Филамент по назначению: {{summary}}',
+    statsPrints: 'Завершённые печати с разбивкой: {{count}}',
+    mostWaste: 'Больше всего филамента вне детали',
+    wasteOf: '{{waste}} из {{total}}',
+    none: 'Ни у одной завершённой печати за этот период пока нет разбивки.',
+  },
+
   confirmOutcome: {
     title: "Как получилась печать?",
     good: "Хорошо",

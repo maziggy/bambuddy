@@ -7039,6 +7039,23 @@ export default {
     close: 'Sluiten',
   },
 
+  filamentSplit: {
+    title: 'Waar het filament heen gaat',
+    model: 'In het onderdeel',
+    support: 'Ondersteuning',
+    primeTower: 'Primetoren',
+    purges: 'Spoelingen',
+    primeLine: 'Startlijn',
+    brimSkirt: 'Rand en skirt',
+    notInPart: 'Niet in het onderdeel: {{grams}} ({{percent}})',
+    asSliced: 'Zoals gesliced, gelezen uit de G-code.',
+    chartLabel: 'Filament per bestemming: {{summary}}',
+    statsPrints: 'Voltooide prints met verdeling: {{count}}',
+    mostWaste: 'Meeste filament niet in het onderdeel',
+    wasteOf: '{{waste}} van {{total}}',
+    none: 'Nog geen voltooide print in deze periode heeft een verdeling.',
+  },
+
   confirmOutcome: {
     title: 'Hoe is je afdruk gelukt?',
     good: 'Goed',

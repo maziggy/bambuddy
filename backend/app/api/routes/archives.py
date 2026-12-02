@@ -41,10 +41,17 @@ from backend.app.models.printer import Printer
 from backend.app.models.project import Project
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.models.user import User
-from backend.app.schemas.archive import ArchiveResponse, ArchiveSlim, ArchiveStats, ArchiveUpdate
+from backend.app.schemas.archive import (
+    ArchiveResponse,
+    ArchiveSlim,
+    ArchiveStats,
+    ArchiveUpdate,
+    FilamentBreakdownStats,
+)
 from backend.app.schemas.print_log import PrintLogResponse
 from backend.app.schemas.slicer import SliceRequest
 from backend.app.services.archive import ArchiveService, printed_on_clause
+from backend.app.services.archive_filament_breakdown import breakdown_for_response, breakdown_stats
 from backend.app.services.archive_scope import (
     ScopedView,
     ensure_whole_archive_in_scope,
@@ -647,6 +654,8 @@ def archive_to_response(
         # User tracking (Issue #206)
         "created_by_id": archive.created_by_id,
         "created_by_username": archive.created_by.username if archive.created_by else None,
+        # Where its filament goes, as sliced (#3781)
+        "filament_breakdown": breakdown_for_response(archive.filament_breakdown),
     }
 
     # Its videos: every print's own, and the archive's when no print holds it
@@ -1943,6 +1952,48 @@ async def get_archive_stats(
         energy_cost_result = await db.execute(select(func.sum(PrintLogEntry.energy_cost)).where(*base_conditions))
         total_energy_cost = energy_cost_result.scalar() or 0
 
+    # Where the filament went (#3781): completed prints only, since the
+    # breakdown is as sliced and a print stopped part way used less.
+    breakdown_rows = await db.execute(
+        select(
+            PrintLogEntry.archive_id,
+            PrintLogEntry.plate_id,
+            PrintArchive.print_name,
+            PrintArchive.filament_breakdown,
+        )
+        .join(PrintArchive, PrintArchive.id == PrintLogEntry.archive_id)
+        .where(
+            PrintLogEntry.status == "completed",
+            PrintArchive.filament_breakdown.is_not(None),
+            *base_conditions,
+        )
+    )
+    breakdown_rows = breakdown_rows.all()
+    # The prints that wasted the most are named, so only archives the caller
+    # may see are listed: Statistics needs stats:read, an archive archives:read.
+    if actor is None or actor.has_permission(Permission.ARCHIVES_READ_ALL.value):
+        reader, read_all = actor, True
+    elif actor.has_permission(Permission.ARCHIVES_READ_OWN.value):
+        reader, read_all = actor, False
+    else:
+        reader = read_all = None
+    named: set[int] = set()
+    if reader is not None or read_all:
+        candidates = {row.archive_id for row in breakdown_rows}
+        if candidates:
+            named = set(
+                (
+                    await db.execute(
+                        select(PrintArchive.id).where(
+                            PrintArchive.id.in_(candidates),
+                            PrintArchive.deleted_at.is_(None),
+                            *_visible_archive_clauses(reader, bool(read_all), printer_scope),
+                        )
+                    )
+                ).scalars()
+            )
+    filament_breakdown = breakdown_stats(breakdown_rows, named=named)
+
     return ArchiveStats(
         total_prints=total_prints,
         successful_prints=successful_prints,
@@ -1960,6 +2011,7 @@ async def get_archive_stats(
         total_energy_cost=round(total_energy_cost, 3),
         total_wear_cost=round(total_wear_cost, 2),
         energy_data_warming_up=energy_data_warming_up,
+        filament_breakdown=FilamentBreakdownStats.model_validate(filament_breakdown) if filament_breakdown else None,
     )
 
 

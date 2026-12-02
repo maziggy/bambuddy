@@ -1567,6 +1567,30 @@ class TestHiddenSystemFiles:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_stats_survive_a_hidden_file_added_between_their_queries(
+        self, async_client: AsyncClient, db_session, plain_nas_dir, monkeypatch
+    ):
+        from backend.app.services.library_hidden import HiddenEntries
+
+        root = await self._link(async_client, plain_nas_dir)
+        await self._scan(async_client, root["id"])
+        real = HiddenEntries.hidden_file_rows
+
+        async def with_late_files(self, db, columns, *filters):
+            # Committed after the totals were read: not counted in them.
+            return [*(await real(self, db, columns, *filters)), ("gcode", 10**9, 9), ("stl", 10**9, 9)]
+
+        monkeypatch.setattr(HiddenEntries, "hidden_file_rows", with_late_files)
+        response = await async_client.get("/api/v1/library/stats")
+        assert response.status_code == 200, response.text
+        stats = response.json()
+        assert "gcode" not in stats["files_by_type"]
+        assert stats["total_files"] == 2
+        assert stats["total_size_bytes"] == 0
+        assert stats["total_prints"] == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_toggle_show_hidden_after_linking(self, async_client: AsyncClient, db_session, nas_dir):
         root = await self._link(async_client, nas_dir)
         await self._scan(async_client, root["id"])

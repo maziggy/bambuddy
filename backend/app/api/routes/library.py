@@ -6895,12 +6895,17 @@ async def get_library_stats(
     hidden = await load_hidden_entries(db)
     if hidden.active:
         total_folders -= len(hidden.hidden_folder_ids if visible is None else hidden.hidden_folder_ids & visible)
+        # Read in later statements than the totals above: a file added in
+        # between may be among them without being counted, so nothing drops
+        # below zero and a type the totals did not see is skipped.
         for file_type, file_size, print_count in await hidden.hidden_file_rows(
             db, (LibraryFile.file_type, LibraryFile.file_size, LibraryFile.print_count), *file_filters
         ):
-            total_files -= 1
-            total_size -= file_size or 0
-            total_prints -= print_count or 0
+            if file_type not in files_by_type:
+                continue
+            total_files = max(total_files - 1, 0)
+            total_size = max(total_size - (file_size or 0), 0)
+            total_prints = max(total_prints - (print_count or 0), 0)
             files_by_type[file_type] -= 1
             if files_by_type[file_type] <= 0:
                 del files_by_type[file_type]

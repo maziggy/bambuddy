@@ -117,6 +117,13 @@ class PrintArchive(Base):
     # fill finds an archive unread again after a restore of its columns.
     plate_estimates: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
 
+    # Where the printed plate's filament goes, as sliced (#3781): grams in the
+    # part, support, prime tower, purges and prime line, in total and per
+    # filament slot (``threemf_tools.parse_gcode_filament_breakdown``). NULL
+    # until the file has been read (``archive_filament_breakdown``); ``{}``
+    # for a file without G-code for the plate, which shows no breakdown.
+    filament_breakdown: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+
     # Extended metadata (JSON blob for flexibility)
     extra_data: Mapped[dict | None] = mapped_column(JSON)
 

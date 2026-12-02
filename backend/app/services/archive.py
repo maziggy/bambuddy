@@ -23,6 +23,7 @@ from backend.app.core.tasks import spawn_background_task
 from backend.app.models.archive import PrintArchive
 from backend.app.models.filament import Filament
 from backend.app.models.printer import Printer
+from backend.app.services import archive_filament_breakdown
 from backend.app.utils.archive_paths import archive_dir as resolve_archive_dir
 from backend.app.utils.ffmpeg_output import NO_FFMPEG_OUTPUT, summarize_ffmpeg_stderr
 from backend.app.utils.filename import clean_display_name
@@ -1638,8 +1639,11 @@ class ArchiveService:
             from backend.app.services.print_cost_estimate import refresh_plate_estimates
 
             refresh_plate_estimates(existing)
+            # Where its filament goes (#3781): the new file's, read in the background.
+            existing.filament_breakdown = None
             await self.db.commit()
             await self.db.refresh(existing)
+            archive_filament_breakdown.request_fill()
             return existing
 
         # Create archive record
@@ -1704,6 +1708,9 @@ class ArchiveService:
                 shutil.rmtree(archive_dir, ignore_errors=True)
             raise
         await self.db.refresh(archive)
+        # Where its filament goes (#3781), read in the background: a large
+        # G-code takes seconds, and a print is starting.
+        archive_filament_breakdown.request_fill()
 
         return archive
 
@@ -1782,8 +1789,11 @@ class ArchiveService:
         from backend.app.services.print_cost_estimate import refresh_plate_estimates
 
         refresh_plate_estimates(archive)
+        # Where its filament goes (#3781): the new file's, read in the background.
+        archive.filament_breakdown = None
         await self.db.commit()
         await self.db.refresh(archive)
+        archive_filament_breakdown.request_fill()
 
         if old_file is not None and old_file != dest_file:
             try:

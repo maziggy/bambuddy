@@ -41,7 +41,7 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.archive_alias import ArchiveAlias
 from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem
-from backend.app.services import archive_work
+from backend.app.services import archive_filament_breakdown, archive_work
 from backend.app.services.archive_gcode_hash import refresh_gcode_hash_async
 from backend.app.services.print_cost_estimate import refresh_plate_estimates
 from backend.app.utils.archive_paths import archive_dir, archive_photos_dir, find_archive_photo
@@ -560,6 +560,8 @@ async def _merge(
             refresh_plate_estimates(survivor)
             # And its G-code, which the missing file could not give (#1634).
             await refresh_gcode_hash_async(survivor)
+            # And where its filament goes (#3781), read in the background.
+            survivor.filament_breakdown = None
         for run in runs[archive.id]:
             if run.photos:
                 run.photos = [photos[p] for p in run.photos if p in photos]
@@ -625,6 +627,7 @@ async def _merge(
         archive.source_3mf_path = archive.f3d_path = None
         archive.photos = None
     await db.commit()
+    archive_filament_breakdown.request_fill()
     return None, leftover
 
 

@@ -650,7 +650,14 @@ def _external_slot_to_merge(pushed: object, existing: object) -> dict | None:
 # low numbers -- index 1 means the rack, physical ID 1 means the fixed hotend.
 # Nothing below may pass a value from one namespace to the other untranslated;
 # doing exactly that is what #2800 was.
-_RACK_NOZZLE_IDS = frozenset(range(16, 22))
+_H2C_RACK_NOZZLE_IDS = frozenset(range(16, 22))
+
+# Every id a nozzle in a rack can report, on any model: 16 + its 0-based
+# position. The H3C has nine positions (ids 16-24) and the P3C seven; a K
+# profile's ``nozzle_pos`` is the same number (#3828). Asks "is this entry a
+# rack nozzle"; the H2C's plan mapping and dispatch below keep to its own six.
+_MAX_RACK_NOZZLES = 9
+_RACK_NOZZLE_IDS = frozenset(range(16, 16 + _MAX_RACK_NOZZLES))
 
 # BambuStudio dispatches a fixed-length nozzle_mapping on rack models: one
 # physical nozzle ID per filament slot, -1 for slots the plate does not print.
@@ -740,7 +747,7 @@ def resolve_rack_nozzle_mapping(
         return None
     if not isinstance(rack_nozzle_id, int) or isinstance(rack_nozzle_id, bool):
         return None
-    if rack_nozzle_id not in _RACK_NOZZLE_IDS:
+    if rack_nozzle_id not in _H2C_RACK_NOZZLE_IDS:
         return None
 
     # Normalise first so the checks below, and the values that reach the wire,
@@ -779,7 +786,7 @@ def resolve_rack_nozzle_mapping(
 # Measured 2026-08-14: a plate dispatched with the operator picking R1 and R2
 # sent 16 and 17, and the same plate picking R1 and R3 sent 16 and 18.
 _RACK_POSITION_BASE = 15
-RACK_POSITIONS = tuple(range(1, len(_RACK_NOZZLE_IDS) + 1))
+RACK_POSITIONS = tuple(range(1, len(_H2C_RACK_NOZZLE_IDS) + 1))
 
 
 def rack_position_to_nozzle_id(position: int) -> int | None:
@@ -7268,7 +7275,7 @@ class BambuMQTTClient:
                 if isinstance(slot_extruders, list):
                     rack_nozzle_id = (
                         self.state.nozzle_rack_tar_id
-                        if self.state.nozzle_rack_tar_id in _RACK_NOZZLE_IDS
+                        if self.state.nozzle_rack_tar_id in _H2C_RACK_NOZZLE_IDS
                         else self.state.nozzle_rack_src_id
                     )
                     resolved = resolve_rack_nozzle_mapping(slot_extruders, rack_nozzle_id)

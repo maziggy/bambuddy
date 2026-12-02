@@ -1667,7 +1667,7 @@ function ArchiveCard({
       {/* Slice Modal */}
       {showSliceModal && (
         <SliceModal
-          source={{ kind: 'archive', id: archive.id, filename: archive.print_name || archive.filename || 'model' }}
+          source={{ kind: 'archive', id: archive.id, filename: archive.print_name || archive.filename || 'model', printerId: archive.printer_id }}
           onClose={() => setShowSliceModal(false)}
         />
       )}
@@ -2813,7 +2813,7 @@ function ArchiveListRow({
       {/* Slice Modal */}
       {showSliceModal && (
         <SliceModal
-          source={{ kind: 'archive', id: archive.id, filename: archive.print_name || archive.filename || 'model' }}
+          source={{ kind: 'archive', id: archive.id, filename: archive.print_name || archive.filename || 'model', printerId: archive.printer_id }}
           onClose={() => setShowSliceModal(false)}
         />
       )}

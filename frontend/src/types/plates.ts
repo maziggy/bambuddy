@@ -37,6 +37,15 @@ export interface PlateMetadata {
 // its project_settings.config. Used by the SliceModal to default its printer
 // and process dropdowns (#1325). Null / absent when the file carries no
 // embedded slicer config (STL, plain model 3MF, parse failure).
+// The bed the 3MF was prepared for, in mm, from its printable_area and
+// printable_height (#3813). Null when the file does not say; viewers then
+// keep their 256 mm default.
+export interface BuildVolume {
+  x: number;
+  y: number;
+  z: number;
+}
+
 interface EmbeddedPresets {
   embedded_printer?: string | null;
   embedded_process?: string | null;
@@ -46,6 +55,7 @@ interface EmbeddedPresets {
   // losing them to the picked process profile. Empty for STL, OrcaSlicer
   // files, and older exports that predate the field.
   design_overrides?: DesignOverride[];
+  build_volume?: BuildVolume | null;
 }
 
 // One process setting the designer deviated on. `printer_coupled` marks the

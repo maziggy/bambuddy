@@ -75,7 +75,8 @@ export function ScheduleOptionsPanel({
     onChange({
       ...options,
       scheduleType,
-      requireManualStart: scheduleType === 'queue' ? options.requireManualStart : false,
+      // A scheduled job can wait for a manual start too (#3819); only "print now" can't.
+      requireManualStart: scheduleType === 'asap' ? false : options.requireManualStart,
     });
   };
 
@@ -237,7 +238,9 @@ export function ScheduleOptionsPanel({
       )}
 
       {/* Manual start */}
-      {!needsReview && options.scheduleType === 'queue' && (
+      {/* Queue and Schedule both: a job that waits for a manual start shows it,
+          so switching it to Schedule can't keep the wait out of sight (#3819). */}
+      {!needsReview && options.scheduleType !== 'asap' && (
         <div className="flex items-center gap-2">
           <input
             type="checkbox"

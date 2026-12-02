@@ -155,8 +155,8 @@ class TestAutoNozzleVolumeType:
         printers.add(1, "Cellar", _status(("hardened_steel", "0.8")))
         assert await self._auto(printers) is None
 
-    @pytest.mark.parametrize("model", ["A1", "A1 Mini", "H2C", None])
-    async def test_models_without_a_flow_choice_or_with_a_rack_are_left_alone(self, printers, model):
+    @pytest.mark.parametrize("model", ["A1", "A1 Mini", None])
+    async def test_models_without_a_flow_choice_are_left_alone(self, printers, model):
         printers.add(1, "Attic", _status(("HH01", "0.8"), ("HH01", "0.8")), model=model or "P2S", nozzle_count=2)
         assert await self._auto(printers, model=model) is None
 

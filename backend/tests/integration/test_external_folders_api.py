@@ -1238,11 +1238,9 @@ class TestCrossBoundaryMove:
 class TestHiddenSystemFiles:
     """Hidden system files: global presets and patterns, per-folder show hidden (#3142)."""
 
-    @pytest.fixture
-    def nas_dir(self, tmp_path):
+    @staticmethod
+    def _make_share(root: Path) -> Path:
         """A Synology-style share: real folders with housekeeping next to them."""
-        # A dotted parent: only names below the linked root may hide anything.
-        root = tmp_path / ".volume" / "toys"
         (root / "#recycle").mkdir(parents=True)
         (root / "#recycle" / "deleted.stl").write_bytes(b"old")
         banana = root / "Banana"
@@ -1254,6 +1252,19 @@ class TestHiddenSystemFiles:
         (root / ".dot.stl").write_bytes(b"stl")
         (root / "old_part.stl").write_bytes(b"stl")
         (root / "part.stl").write_bytes(b"stl")
+        return root
+
+    @pytest.fixture
+    def nas_dir(self, tmp_path):
+        # A dotted parent: only names below the linked root may hide anything.
+        return self._make_share(tmp_path / ".volume" / "toys")
+
+    @pytest.fixture
+    def plain_nas_dir(self, tmp_path):
+        # No dotted part anywhere: the dotfile LIKE does not make every file a
+        # candidate, so each glob's own LIKE decides in SQL.
+        root = self._make_share(tmp_path / "nas" / "toys")
+        assert "/." not in root.as_posix()
         return root
 
     async def _link(self, client: AsyncClient, path: Path, **extra) -> dict:
@@ -1518,8 +1529,11 @@ class TestHiddenSystemFiles:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_counts_and_stats_leave_hidden_entries_out(self, async_client: AsyncClient, db_session, nas_dir):
-        root = await self._link(async_client, nas_dir, show_hidden=True)
+    @pytest.mark.parametrize("share", ["plain_nas_dir", "nas_dir"])
+    async def test_counts_and_stats_leave_hidden_entries_out(
+        self, async_client: AsyncClient, db_session, request, share
+    ):
+        root = await self._link(async_client, request.getfixturevalue(share), show_hidden=True)
         await self._scan(async_client, root["id"])
         stats = (await async_client.get("/api/v1/library/stats")).json()
         assert stats["total_files"] == 7

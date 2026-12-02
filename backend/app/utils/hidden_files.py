@@ -96,6 +96,42 @@ def _hides_ordinary_names(pattern: str) -> bool:
     return sum(hidden.matches(name) for name in ORDINARY_SAMPLE_NAMES) >= 2
 
 
+def _class_end(glob: str, start: int) -> int:
+    """Index of the ``]`` closing the character class that opens at
+    ``glob[start]``, or -1 when it is a literal ``[``, as ``fnmatch`` reads it."""
+    j = start + 1
+    if j < len(glob) and glob[j] == "!":
+        j += 1
+    if j < len(glob) and glob[j] == "]":
+        j += 1
+    end = glob.find("]", j)
+    return end
+
+
+def _like_superset(glob: str) -> str:
+    """A lower-case SQL ``LIKE`` pattern (escape ``\\``) that matches at least
+    every name the glob matches. Only plain ASCII characters stay literal; a
+    wildcard, a character class or any other character becomes ``%``."""
+    glob = glob.lower()
+    out: list[str] = []
+    i = 0
+    while i < len(glob):
+        char = glob[i]
+        literal = char.isascii() and char not in "*?["
+        if char == "[":
+            end = _class_end(glob, i)
+            if end < 0:
+                literal = True
+            else:
+                i = end
+        if literal:
+            out.append("\\" + char if char in "%_\\" else char)
+        elif not out or out[-1] != "%":
+            out.append("%")
+        i += 1
+    return "".join(out)
+
+
 def _pattern_error(pattern: str) -> str | None:
     if len(pattern) > MAX_HIDDEN_PATTERN_LENGTH:
         return f"Hidden file pattern longer than {MAX_HIDDEN_PATTERN_LENGTH} characters: {pattern[:40]!r}…"
@@ -166,6 +202,7 @@ class HiddenNames:
     def __init__(self, presets: Iterable[str] = (), patterns: Iterable[str] = ()):
         globs = [pattern for preset_id in presets for pattern in HIDDEN_PRESETS[preset_id].patterns]
         globs.extend(patterns)
+        self._globs = tuple(globs)
         self._regex = re.compile("|".join(fnmatch.translate(glob.lower()) for glob in globs)) if globs else None
 
     @classmethod
@@ -180,3 +217,13 @@ class HiddenNames:
     def matches_any(self, names: Iterable[str]) -> bool:
         """True when one of a path's components is hidden."""
         return any(self.matches(name) for name in names)
+
+    def name_like_patterns(self) -> list[str]:
+        """Lower-case SQL ``LIKE`` patterns (escape ``\\``), one per glob plus
+        one for dotfiles, that together match at least every hidden name.
+
+        Lets a query narrow rows down to the few that may be hidden before
+        :meth:`matches` decides; never the final word, as a ``LIKE`` cannot
+        express a character class.
+        """
+        return [".%", *dict.fromkeys(_like_superset(glob) for glob in self._globs)]

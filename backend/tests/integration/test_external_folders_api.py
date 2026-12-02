@@ -1285,6 +1285,10 @@ class TestHiddenSystemFiles:
         files = (await client.get(f"/api/v1/library/files?folder_id={folder_id}&recursive=true")).json()
         return {f["filename"] for f in files}
 
+    async def _file_ids(self, client: AsyncClient, folder_id: int) -> dict[str, int]:
+        files = (await client.get(f"/api/v1/library/files?folder_id={folder_id}&recursive=true")).json()
+        return {f["filename"]: f["id"] for f in files}
+
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_presets_endpoint(self, async_client: AsyncClient, db_session):
@@ -1333,65 +1337,153 @@ class TestHiddenSystemFiles:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_rescan_removes_what_the_settings_now_hide(self, async_client: AsyncClient, db_session, nas_dir):
+    async def test_settings_hide_and_show_at_once_without_a_scan(self, async_client: AsyncClient, db_session, nas_dir):
         await self._settings(async_client, library_hidden_presets="[]")
         root = await self._link(async_client, nas_dir)
         await self._scan(async_client, root["id"])
-        assert "thumb.stl" in await self._filenames(async_client, root["id"])
+        before = await self._file_ids(async_client, root["id"])
+        assert {"thumb.stl", "deleted.stl", "old_part.stl"} <= set(before)
+        assert await self._folder_names(async_client) == {"Toys", "Banana", "@eaDir", "part.stl", "#recycle"}
 
         await self._settings(async_client, library_hidden_presets='["synology"]', library_hidden_patterns='["old_*"]')
-        result = await self._scan(async_client, root["id"])
-
-        assert result == {"status": "success", "added": 0, "removed": 3}
         assert await self._filenames(async_client, root["id"]) == {"banana.stl", "part.stl"}
         assert await self._folder_names(async_client) == {"Toys", "Banana"}
-        # Only the library forgets them.
+        # A scan keeps the rows of hidden files still on disk.
+        assert await self._scan(async_client, root["id"]) == {"status": "success", "added": 0, "removed": 0}
         assert (nas_dir / "Banana" / "@eaDir" / "part.stl" / "thumb.stl").exists()
 
         await self._settings(async_client, library_hidden_presets="[]", library_hidden_patterns="")
-        assert (await self._scan(async_client, root["id"]))["added"] == 3
+        assert await self._file_ids(async_client, root["id"]) == before
+        assert (await self._scan(async_client, root["id"]))["added"] == 0
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_removal_in_batches(self, async_client: AsyncClient, db_session, nas_dir, monkeypatch):
+    async def test_files_gone_from_disk_are_removed_in_batches(
+        self, async_client: AsyncClient, db_session, nas_dir, monkeypatch
+    ):
+        import shutil
+
         from backend.app.api.routes import library
 
         root = await self._link(async_client, nas_dir, show_hidden=True)
         await self._scan(async_client, root["id"])
         await self._show_hidden(async_client, root["id"], False)
+        # Hidden or not, a file gone from disk leaves the library.
+        for name in ("#recycle", "Banana", ".cache"):
+            shutil.rmtree(nas_dir / name)
+        (nas_dir / ".dot.stl").unlink()
+        (nas_dir / "old_part.stl").unlink()
 
-        monkeypatch.setattr(library, "_SCAN_REMOVAL_BATCH", 3)
-        assert (await self._scan(async_client, root["id"]))["removed"] == 4
-        assert await self._filenames(async_client, root["id"]) == {"banana.stl", "old_part.stl", "part.stl"}
+        monkeypatch.setattr(library, "_SCAN_REMOVAL_BATCH", 4)
+        assert (await self._scan(async_client, root["id"]))["removed"] == 6
+        await self._show_hidden(async_client, root["id"], True)
+        assert await self._filenames(async_client, root["id"]) == {"part.stl"}
+        assert await self._folder_names(async_client) == {"Toys"}
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_hiding_keeps_what_referenced_the_file(
+    async def test_an_empty_hidden_directory_keeps_its_row_while_on_disk(
+        self, async_client: AsyncClient, db_session, nas_dir
+    ):
+        (nas_dir / "#recycle" / "deleted.stl").unlink()
+        root = await self._link(async_client, nas_dir, show_hidden=True)
+        await self._scan(async_client, root["id"])
+        assert "#recycle" in await self._folder_names(async_client)
+
+        await self._show_hidden(async_client, root["id"], False)
+        await self._scan(async_client, root["id"])
+        assert "#recycle" not in await self._folder_names(async_client)
+        await self._show_hidden(async_client, root["id"], True)
+        assert "#recycle" in await self._folder_names(async_client)
+
+        await self._show_hidden(async_client, root["id"], False)
+        (nas_dir / "#recycle").rmdir()
+        await self._scan(async_client, root["id"])
+        await self._show_hidden(async_client, root["id"], True)
+        assert "#recycle" not in await self._folder_names(async_client)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_hiding_keeps_the_file_and_what_referenced_it(
         self, async_client: AsyncClient, db_session, printer_factory, archive_factory, nas_dir
     ):
-        """As for a file that is gone from disk: archives and queue rows stay."""
+        """Notes, tags, archive links and queued jobs survive hiding and showing."""
         from backend.app.models.archive import PrintArchive
+        from backend.app.models.library import LibraryFile, LibraryFileTag, LibraryTag
         from backend.app.models.print_queue import PrintQueueItem
 
         root = await self._link(async_client, nas_dir)
         await self._scan(async_client, root["id"])
-        files = (await async_client.get(f"/api/v1/library/files?folder_id={root['id']}")).json()
-        file_id = next(f["id"] for f in files if f["filename"] == "old_part.stl")
+        file_id = (await self._file_ids(async_client, root["id"]))["old_part.stl"]
         printer = await printer_factory()
         archive = await archive_factory(printer.id, library_file_id=file_id, with_run=False)
         item = PrintQueueItem(printer_id=printer.id, library_file_id=file_id, position=1, status="pending")
-        db_session.add(item)
+        tag = LibraryTag(name="keep", name_key="keep")
+        db_session.add_all([item, tag])
+        await db_session.flush()
+        db_session.add(LibraryFileTag(file_id=file_id, tag_id=tag.id))
+        (await db_session.get(LibraryFile, file_id)).notes = "first layer at 0.3"
         await db_session.commit()
-        archive_id, item_id = archive.id, item.id
+        archive_id, item_id, tag_id = archive.id, item.id, tag.id
 
         await self._settings(async_client, library_hidden_patterns='["old_*"]')
-        assert (await self._scan(async_client, root["id"]))["removed"] == 1
+        assert "old_part.stl" not in await self._filenames(async_client, root["id"])
+        tagged = (await async_client.get(f"/api/v1/library/files?tag_ids={tag_id}")).json()
+        assert tagged == []
+        assert (await self._scan(async_client, root["id"]))["removed"] == 0
 
         db_session.expire_all()
-        assert (await db_session.get(PrintArchive, archive_id)).library_file_id is None
+        assert (await db_session.get(PrintArchive, archive_id)).library_file_id == file_id
         kept = await db_session.get(PrintQueueItem, item_id)
-        assert kept.library_file_id is None
-        assert kept.status == "cancelled"
+        assert kept.library_file_id == file_id
+        assert kept.status == "pending"
+
+        await self._settings(async_client, library_hidden_patterns="")
+        files = (await async_client.get(f"/api/v1/library/files?folder_id={root['id']}")).json()
+        shown = next(f for f in files if f["filename"] == "old_part.stl")
+        assert shown["id"] == file_id
+        assert shown["has_notes"] is True
+        assert [t["name"] for t in shown["tags"]] == ["keep"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_file_added_under_a_hidden_name_is_kept_and_not_listed(
+        self, async_client: AsyncClient, db_session, nas_dir
+    ):
+        """An upload into a mount under a hidden name keeps its row on the next scan."""
+        await self._settings(async_client, library_hidden_patterns='["old_*"]')
+        root = await self._link(async_client, nas_dir, readonly=False)
+        await self._scan(async_client, root["id"])
+        response = await async_client.post(
+            f"/api/v1/library/files?folder_id={root['id']}",
+            files={"file": ("old_bracket.stl", b"solid x\nendsolid x\n", "application/octet-stream")},
+        )
+        assert response.status_code == 200, response.text
+        file_id = response.json()["id"]
+
+        assert "old_bracket.stl" not in await self._filenames(async_client, root["id"])
+        assert (await self._scan(async_client, root["id"]))["removed"] == 0
+        # Still there by id.
+        assert (await async_client.get(f"/api/v1/library/files/{file_id}")).status_code == 200
+        await self._settings(async_client, library_hidden_patterns="")
+        assert (await self._file_ids(async_client, root["id"]))["old_bracket.stl"] == file_id
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_counts_and_stats_leave_hidden_entries_out(self, async_client: AsyncClient, db_session, nas_dir):
+        root = await self._link(async_client, nas_dir, show_hidden=True)
+        await self._scan(async_client, root["id"])
+        stats = (await async_client.get("/api/v1/library/stats")).json()
+        assert stats["total_files"] == 7
+        assert find_folder_in_tree(await self._tree(async_client), "Toys")["file_count"] == 3
+
+        await self._settings(async_client, library_hidden_patterns='["old_*"]')
+        await self._show_hidden(async_client, root["id"], False)
+        stats = (await async_client.get("/api/v1/library/stats")).json()
+        assert stats["total_files"] == 2
+        assert stats["files_by_type"] == {"stl": 2}
+        assert stats["total_folders"] == 2
+        assert find_folder_in_tree(await self._tree(async_client), "Toys")["file_count"] == 1
 
     @pytest.mark.asyncio
     @pytest.mark.integration
@@ -1405,12 +1497,18 @@ class TestHiddenSystemFiles:
         assert find_folder_in_tree(tree, "Toys")["external_show_hidden"] is True
         assert find_folder_in_tree(tree, "Banana")["external_show_hidden"] is True
         assert (await self._scan(async_client, root["id"]))["added"] == 4
+        shown = await self._file_ids(async_client, root["id"])
+        assert len(shown) == 7
 
-        # Off again: dotfiles an earlier scan indexed go too.
+        # Off again: hidden at once, no scan needed, and nothing removed.
         assert (await self._show_hidden(async_client, root["id"], False)).status_code == 200
-        assert (await self._scan(async_client, root["id"]))["removed"] == 4
         assert await self._filenames(async_client, root["id"]) == {"banana.stl", "old_part.stl", "part.stl"}
         assert await self._folder_names(async_client) == {"Toys", "Banana"}
+        assert (await self._scan(async_client, root["id"]))["removed"] == 0
+
+        # On again: the same rows, before any scan.
+        await self._show_hidden(async_client, root["id"], True)
+        assert await self._file_ids(async_client, root["id"]) == shown
 
     @pytest.mark.asyncio
     @pytest.mark.integration
@@ -1430,10 +1528,12 @@ class TestHiddenSystemFiles:
         await db_session.commit()
         assert (await self._scan(async_client, banana["id"]))["added"] == 1
 
-        # A subfolder that is hidden itself is emptied, not indexed.
+        # A subfolder that is hidden itself is neither indexed nor emptied.
         ea_dir = find_folder_in_tree(await self._tree(async_client), "@eaDir")
         await self._show_hidden(async_client, root["id"], False)
-        assert await self._scan(async_client, ea_dir["id"]) == {"status": "success", "added": 0, "removed": 1}
+        assert await self._scan(async_client, ea_dir["id"]) == {"status": "success", "added": 0, "removed": 0}
+        await self._show_hidden(async_client, root["id"], True)
+        assert "thumb.stl" in await self._filenames(async_client, ea_dir["id"])
 
     @pytest.mark.asyncio
     @pytest.mark.integration

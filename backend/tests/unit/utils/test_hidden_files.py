@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -82,6 +83,66 @@ class TestHiddenNames:
         assert not hidden.matches("@eaDir")
         assert not hidden.matches("__MACOSX")
         assert hidden.matches(".zfs")  # still a dotfile
+
+
+class TestNameLikePatterns:
+    """The SQL narrowing must never drop a name the matcher hides."""
+
+    @staticmethod
+    def _like(pattern: str, value: str) -> bool:
+        # SQL LIKE with escape '\\', on lower-cased text.
+        regex = ""
+        i = 0
+        while i < len(pattern):
+            char = pattern[i]
+            if char == "\\":
+                i += 1
+                regex += re.escape(pattern[i])
+            elif char == "%":
+                regex += ".*"
+            elif char == "_":
+                regex += "."
+            else:
+                regex += re.escape(char)
+            i += 1
+        return re.fullmatch(regex, value, re.DOTALL) is not None
+
+    def test_superset_of_every_hidden_name(self):
+        globs = ["v[0-9]", "a?c", "broken[", "100%_done", "back\\slash", "Ünï*", "[!x]y", "*.BAK"]
+        hidden = HiddenNames(presets=HIDDEN_PRESETS, patterns=globs)
+        names = [
+            ".dot",
+            "@eaDir",
+            "#RECYCLE",
+            "$Recycle.Bin",
+            "Thumbs.db",
+            "__MACOSX",
+            "v7",
+            "abc",
+            "broken[",
+            "100%_done",
+            "back\\slash",
+            "ÜNÏcode",
+            "zy",
+            "model.3mf.bak",
+            "model.3mf",
+            "Folder",
+            "v",
+            "100x_done",
+        ]
+        patterns = hidden.name_like_patterns()
+        for name in names:
+            narrowed = any(self._like(p, name.lower()) for p in patterns)
+            if hidden.matches(name):
+                assert narrowed, name
+        # Literals stay literal: ordinary names are not candidates.
+        for name in ("model.3mf", "Folder"):
+            assert not any(self._like(p, name.lower()) for p in patterns), name
+        assert not any(self._like(p, "100x_done") for p in HiddenNames(patterns=["100%_done"]).name_like_patterns())
+
+    def test_escapes_like_wildcards(self):
+        assert HiddenNames(patterns=["100%_done"]).name_like_patterns() == [".%", "100\\%\\_done"]
+        assert HiddenNames(patterns=["Ünï*", "*.*"]).name_like_patterns() == [".%", "%n%", "%.%"]
 
 
 class TestStoredValues:

@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: 'Ajouté par {{name}}',
     nextInQueue: 'Prochain en file',
+    alternative: 'Alternative',
+    alternativeHint: 'Le premier choix est {{model}} ; cette imprimante prend la tâche quand aucune {{model}} n\'est libre.',
     clearPlateSuccess: 'Plateau vidé — prêt pour l\'impression suivante',
     plateNumber: 'Plateau {{index}}',
     // Batch / quantity
@@ -5504,6 +5506,13 @@ export default {
       right: "Droite",
       fromPrinter: "Comme montée sur {{name}}",
       unknown: "Aucune imprimante de ce modèle en ligne n'indique le débit de sa buse à cette taille. Choisissez le débit de la buse avec laquelle vous imprimez.",
+    },
+    nozzleSide: {
+      label: "Buse",
+      auto: "Auto",
+      autoTo: "Auto : {{side}}",
+      hint: "Auto imprime avec la buse de la taille du profil d'imprimante. Un côté choisi ici remplace l'affectation enregistrée dans le projet.",
+      wrongSize: "{{side}} : {{printer}} y a une buse de {{size}} mm, le profil d'imprimante est pour {{profile}} mm.",
     },
     autoOrient: 'Orienter les objets automatiquement',
     autoOrientHint: "Le trancheur fait pivoter chaque objet sur sa meilleure face d'impression avant de trancher. Remplace l'orientation enregistrée dans le fichier.",

@@ -1676,6 +1676,8 @@ export default {
     },
     addedBy: 'Dodane przez {{name}}',
     nextInQueue: 'Następny w kolejce',
+    alternative: 'Alternatywa',
+    alternativeHint: 'Pierwszy wybór to {{model}}; ta drukarka przejmie zadanie, gdy żadna {{model}} nie będzie wolna.',
     clearPlateSuccess: 'Płyta wyczyszczona — gotowa do następnego wydruku',
     plateNumber: 'Płyta {{index}}',
     // Batch / quantity
@@ -5553,6 +5555,13 @@ export default {
       right: "Prawa",
       fromPrinter: "Jak zamontowana w {{name}}",
       unknown: "Żadna drukarka tego modelu online nie podaje przepływu dyszy w tym rozmiarze. Wybierz przepływ dyszy, której używasz do druku.",
+    },
+    nozzleSide: {
+      label: "Dysza",
+      auto: "Automatycznie",
+      autoTo: "Automatycznie: {{side}}",
+      hint: "Automatycznie drukuje dyszą o rozmiarze z profilu drukarki. Wybrana tu strona zastępuje przypisanie zapisane w projekcie.",
+      wrongSize: "{{side}}: {{printer}} ma tam dyszę {{size}} mm, a profil drukarki jest dla {{profile}} mm.",
     },
     autoOrient: 'Automatyczna orientacja obiektów',
     autoOrientHint: 'Pozwól slicerowi najpierw obrócić każdy obiekt na najlepszą do druku stronę. Zastępuje ułożenie modelu zapisane w pliku.',

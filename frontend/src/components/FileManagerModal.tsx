@@ -53,6 +53,9 @@ function PrinterFileViewerModal({ printerId, filePath, filename, onClose }: Prin
   const [plates, setPlates] = useState<PlateMetadata[]>([]);
   const [platesLoading, setPlatesLoading] = useState(false);
   const [selectedPlateId, setSelectedPlateId] = useState<number | null>(null);
+  // The bed the file was prepared for (#3813), from the plates response; the
+  // viewers resize their bed when it arrives. Undefined keeps their default.
+  const [buildVolume, setBuildVolume] = useState<{ x: number; y: number; z: number } | undefined>(undefined);
 
   const ext = filename.toLowerCase().split('.').pop() || '';
   const hasModel = ext === '3mf' || ext === 'stl';
@@ -65,12 +68,16 @@ function PrinterFileViewerModal({ printerId, filePath, filename, onClose }: Prin
   useEffect(() => {
     setPlates([]);
     setSelectedPlateId(null);
+    setBuildVolume(undefined);
 
     if (!hasModel) return;
 
     setPlatesLoading(true);
     api.getPrinterFilePlates(printerId, filePath)
-      .then((data) => setPlates(data.plates || []))
+      .then((data) => {
+        setPlates(data.plates || []);
+        setBuildVolume(data.build_volume ?? undefined);
+      })
       .catch(() => setPlates([]))
       .finally(() => setPlatesLoading(false));
   }, [filePath, hasModel, printerId]);
@@ -217,6 +224,7 @@ function PrinterFileViewerModal({ printerId, filePath, filename, onClose }: Prin
                 <ModelViewer
                   url={api.getPrinterFileDownloadUrl(printerId, filePath)}
                   fileType={ext}
+                  buildVolume={buildVolume}
                   selectedPlateId={selectedPlateId}
                   className="w-full h-full"
                 />
@@ -225,6 +233,7 @@ function PrinterFileViewerModal({ printerId, filePath, filename, onClose }: Prin
           ) : activeTab === 'gcode' && hasGcode ? (
             <GcodeToolpathViewer
               gcodeUrl={api.getPrinterFileGcodeUrl(printerId, filePath)}
+              buildVolume={buildVolume}
               className="w-full h-full"
             />
           ) : (

@@ -439,6 +439,9 @@ async def apply_spool_to_slot_via_mqtt(
         tray_type=tray_type,
         setting_id=setting_id,
         configured_tray_info_idx=effective_tray_info_idx,
+        # The preset sent, which a per-model one makes other than the spool's.
+        slicer_filament=slot_slicer_filament,
+        slicer_filament_name=slot_slicer_filament_name,
     )
 
     logger.info(
@@ -2691,7 +2694,7 @@ async def link_tag_to_spool(
     spool_id: int,
     data: LinkTagRequest,
     db: AsyncSession = Depends(get_db, scope="function"),
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
     printer_scope: PrinterScope = RequestPrinterScope,
 ):
     """Link an RFID tag_uid/tray_uuid to an existing spool.
@@ -2844,6 +2847,22 @@ async def link_tag_to_spool(
             await auto_assign_spool(*slot, spool, printer_manager, db, tray_info_idx=tray_info_idx, live_tray=tray)
 
         await db.commit()
+
+        if slot is not None and tray:
+            # The tag set its own profile; a spool with a preset of its own gets
+            # that one, as on an RFID match (#3514).
+            from backend.app.services.tag_preset import apply_internal_spool_preset
+
+            await apply_internal_spool_preset(
+                db,
+                printer_id=slot[0],
+                ams_id=slot[1],
+                tray_id=slot[2],
+                spool=spool,
+                current_tray=tray,
+                new_load=True,
+                user=current_user if isinstance(current_user, User) else None,
+            )
 
     if moved_from:
         logger.info("Moved RFID tag from spool(s) %s to spool %d", sorted(set(moved_from)), spool_id)

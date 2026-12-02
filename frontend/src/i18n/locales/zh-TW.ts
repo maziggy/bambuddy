@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: '由 {{name}} 新增',
     nextInQueue: '佇列中的下一個',
+    alternative: '備選',
+    alternativeHint: '首選是 {{model}}；沒有空閒的 {{model}} 時，這台印表機接手此工作。',
     clearPlateSuccess: '列印板已清理 — 準備進行下一個列印',
     plateNumber: '板 {{index}}',
     // Batch / quantity
@@ -5503,6 +5505,13 @@ export default {
       right: "右",
       fromPrinter: "與 {{name}} 上安裝的一致",
       unknown: "此型號沒有在線印表機回報該尺寸噴嘴的流量。請選擇您列印所用噴嘴的流量。",
+    },
+    nozzleSide: {
+      label: "噴嘴",
+      auto: "自動",
+      autoTo: "自動：{{side}}",
+      hint: "自動會使用與印表機設定檔尺寸相同的噴嘴列印。此處選擇的一側會取代專案中儲存的分配。",
+      wrongSize: "{{side}}：{{printer}} 這一側是 {{size}} mm 噴嘴，而印表機設定檔適用於 {{profile}} mm。",
     },
     autoOrient: '自動擺正模型',
     autoOrientHint: '切片前由切片器將每個模型轉到最適合列印的一面，會覆蓋檔案中儲存的朝向。',

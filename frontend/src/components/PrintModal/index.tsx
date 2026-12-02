@@ -1281,14 +1281,14 @@ export function PrintModal({
     });
   };
 
-  // Saving an existing job. Only Queue has a manual-start checkbox, so a
-  // scheduled job keeps whatever wait it had: a student's scheduled job waits
-  // for review (#1620), and editing it must not start it.
+  // Saving an existing job: Queue and Schedule both show the manual-start
+  // checkbox, opened with the job's own value, so a job that waits keeps
+  // waiting unless it is unticked -- a student's job waits for review (#1620),
+  // and editing it must not start it. Schedule used to keep the old value with
+  // no checkbox to clear it, so a virtual printer's job never started at its
+  // time (#3819).
   const editManualStart =
-    needsReview ||
-    (scheduleOptions.scheduleType === 'queue'
-      ? scheduleOptions.requireManualStart
-      : scheduleOptions.scheduleType === 'scheduled' && !!queueItem?.manual_start);
+    needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart);
 
   // `acknowledgedPrinters`: the printers whose filament warning the user
   // answered with "Print Anyway". Only their jobs skip the scheduler's check;
@@ -1639,7 +1639,7 @@ export function PrintModal({
           require_previous_success: scheduleOptions.requirePreviousSuccess,
           auto_off_after: scheduleOptions.autoOffAfter,
           gcode_injection: scheduleOptions.gcodeInjection,
-          manual_start: needsReview || (scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart),
+          manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
           scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
             ? new Date(scheduleOptions.scheduledTime).toISOString()
             : undefined,
@@ -1726,7 +1726,7 @@ export function PrintModal({
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
-              manual_start: needsReview || (scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart),
+              manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
               scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
                 ? new Date(scheduleOptions.scheduledTime).toISOString()
                 : undefined,
@@ -1906,7 +1906,7 @@ export function PrintModal({
       require_previous_success: scheduleOptions.requirePreviousSuccess,
       auto_off_after: scheduleOptions.autoOffAfter,
       gcode_injection: scheduleOptions.gcodeInjection,
-      manual_start: needsReview || (scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart),
+      manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
       // When the user clicks "Print Anyway" on the frontend deficit warning,
       // persist that acknowledgement so the scheduler doesn't immediately
       // re-flag the item on its first dispatch tick (#1698-followup).

@@ -50,7 +50,8 @@ class TestCalculateNextRun:
             result = service._calculate_next_run("daily", "03:00")
         assert result == datetime(2026, 4, 13, 3, 0, 0, tzinfo=timezone.utc)
 
-    def test_weekly_adds_full_week_utc(self, monkeypatch):
+    def test_weekly_without_a_backup_runs_at_the_next_time_utc(self, monkeypatch):
+        # #3810: a first weekly backup was a week and a bit away, every start.
         monkeypatch.setenv("TZ", "UTC")
         service = LocalBackupService()
         now = datetime(2026, 4, 12, 2, 0, 0, tzinfo=timezone.utc)
@@ -58,9 +59,9 @@ class TestCalculateNextRun:
             mock_dt.now.return_value = now
             mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
             result = service._calculate_next_run("weekly", "03:00")
-        assert result == datetime(2026, 4, 19, 3, 0, 0, tzinfo=timezone.utc)
+        assert result == datetime(2026, 4, 12, 3, 0, 0, tzinfo=timezone.utc)
 
-    def test_weekly_after_target_time_adds_full_week_from_tomorrow_utc(self, monkeypatch):
+    def test_weekly_after_target_time_without_a_backup_runs_tomorrow_utc(self, monkeypatch):
         monkeypatch.setenv("TZ", "UTC")
         service = LocalBackupService()
         now = datetime(2026, 4, 12, 4, 0, 0, tzinfo=timezone.utc)
@@ -68,7 +69,7 @@ class TestCalculateNextRun:
             mock_dt.now.return_value = now
             mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
             result = service._calculate_next_run("weekly", "03:00")
-        assert result == datetime(2026, 4, 20, 3, 0, 0, tzinfo=timezone.utc)
+        assert result == datetime(2026, 4, 13, 3, 0, 0, tzinfo=timezone.utc)
 
     def test_invalid_time_defaults_to_0300(self, monkeypatch):
         monkeypatch.setenv("TZ", "UTC")
@@ -413,3 +414,118 @@ class TestCheckPath:
         assert result["writable"] is False
         assert result["code"] == "sandboxed"
         assert str(tmp_path) in result["remedy"]
+
+
+def _at(now: datetime, schedule: str, time: str, last: datetime | None) -> datetime:
+    service = LocalBackupService()
+    with patch("backend.app.services.local_backup.datetime") as mock_dt:
+        mock_dt.now.return_value = now
+        mock_dt.side_effect = lambda *a, **kw: datetime(*a, **kw)
+        return service._calculate_next_run(schedule, time, last)
+
+
+def _utc(*args: int) -> datetime:
+    return datetime(*args, tzinfo=timezone.utc)
+
+
+class TestScheduleFromTheLastBackup:
+    """#3810: the next run follows the last backup, so a restart can't push it out."""
+
+    @pytest.fixture(autouse=True)
+    def _utc_zone(self, monkeypatch):
+        monkeypatch.setenv("TZ", "UTC")
+
+    def test_weekly_backup_runs_a_week_after_the_last(self):
+        assert _at(_utc(2026, 4, 14, 10), "weekly", "03:00", _utc(2026, 4, 12, 3, 1)) == _utc(2026, 4, 19, 3)
+
+    def test_restarts_every_few_days_no_longer_push_it_out(self):
+        last = _utc(2026, 4, 12, 3, 1)
+        # Each start works it out again, and each lands on the same day.
+        for restart in (_utc(2026, 4, 12, 17), _utc(2026, 4, 15, 12), _utc(2026, 4, 18, 20)):
+            assert _at(restart, "weekly", "03:00", last) == _utc(2026, 4, 19, 3), restart
+
+    def test_an_overdue_backup_runs_at_the_next_backup_time(self):
+        assert _at(_utc(2026, 4, 12, 10), "weekly", "03:00", _utc(2026, 4, 1, 3)) == _utc(2026, 4, 13, 3)
+
+    def test_a_manual_backup_in_the_day_keeps_the_next_morning(self):
+        assert _at(_utc(2026, 4, 12, 15), "daily", "03:00", _utc(2026, 4, 12, 14)) == _utc(2026, 4, 13, 3)
+
+    def test_a_daily_backup_is_not_run_twice_in_a_night(self):
+        # Just after the 03:00 run wrote its file: tomorrow, not in a minute.
+        assert _at(_utc(2026, 4, 12, 3, 2), "daily", "03:00", _utc(2026, 4, 12, 3, 1)) == _utc(2026, 4, 13, 3)
+
+    def test_hourly_runs_the_next_full_hour_after_the_last(self):
+        assert _at(_utc(2026, 4, 12, 14, 1), "hourly", "03:00", _utc(2026, 4, 12, 14, 0, 5)) == _utc(2026, 4, 12, 15)
+
+    def test_a_slow_hourly_backup_keeps_the_next_hour(self):
+        # Started at 11:00, its file finished at 11:35: 12:00 still runs.
+        assert _at(_utc(2026, 4, 12, 11, 35), "hourly", "03:00", _utc(2026, 4, 12, 11, 35)) == _utc(2026, 4, 12, 12)
+
+    def test_a_file_dated_in_the_future_does_not_hold_backups_off(self):
+        # A NAS clock ahead, or a copied file: at most one interval, not until then.
+        future = _utc(2027, 4, 12, 3)
+        assert _at(_utc(2026, 4, 12, 10), "daily", "03:00", future) == _utc(2026, 4, 13, 3)
+
+
+class TestSchedulerAcrossRestarts:
+    def _settings(self, tmp_path, schedule="weekly", time="03:00"):
+        return {"enabled": True, "schedule": schedule, "time": time, "retention": 5, "path": str(tmp_path)}
+
+    def _backup_file(self, tmp_path, when: datetime) -> None:
+        f = tmp_path / "bambuddy-backup-20260412-030100.zip"
+        f.write_bytes(b"zip")
+        import os
+
+        os.utime(f, (when.timestamp(), when.timestamp()))
+
+    @pytest.mark.asyncio
+    async def test_a_restart_plans_from_the_backup_on_disk(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("TZ", "UTC")
+        last = datetime.now(timezone.utc) - timedelta(days=3)
+        self._backup_file(tmp_path, last)
+        service = LocalBackupService()
+        with patch.object(service, "_load_settings", AsyncMock(return_value=self._settings(tmp_path))):
+            await service._seed_next_run()
+        # About four days away (a week after the last backup), not seven or more.
+        assert timedelta(days=3) < service._next_run - datetime.now(timezone.utc) < timedelta(days=5)
+        # The status shows the last backup again after a restart.
+        status = service.get_status()
+        assert abs(datetime.fromisoformat(status["last_backup_at"]) - last) < timedelta(seconds=1)
+        assert status["last_status"] == "success"
+
+    @pytest.mark.asyncio
+    async def test_changing_the_schedule_plans_again(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("TZ", "UTC")
+        self._backup_file(tmp_path, datetime.now(timezone.utc) - timedelta(days=3))
+        service = LocalBackupService()
+        load = AsyncMock(return_value=self._settings(tmp_path))
+        with patch.object(service, "_load_settings", load):
+            await service._seed_next_run()
+            weekly = service._next_run
+            # Switched to daily: overdue now, so the next 03:00, not the weekly date.
+            load.return_value = self._settings(tmp_path, schedule="daily")
+            await service._check_scheduled_backup()
+        assert service._next_run < weekly
+        assert service._next_run - datetime.now(timezone.utc) <= timedelta(days=1)
+
+    @pytest.mark.asyncio
+    async def test_run_now_moves_the_next_run(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("TZ", "UTC")
+        self._backup_file(tmp_path, datetime.now(timezone.utc) - timedelta(days=5))
+        service = LocalBackupService()
+        settings = self._settings(tmp_path)
+        with patch.object(service, "_load_settings", AsyncMock(return_value=settings)):
+            await service._seed_next_run()
+        before = service._next_run
+
+        async def fake_zip(output_path, wait):
+            out = output_path / "bambuddy-backup-20260412-120000.zip"
+            out.write_bytes(b"zip")
+            return out, out.name, []
+
+        with patch("backend.app.api.routes.settings.create_backup_zip", side_effect=fake_zip):
+            result = await service.run_backup(settings)
+        assert result["success"] is True
+        # A week after this backup, not two days after the one before it.
+        assert service._next_run > before
+        assert service._next_run - datetime.now(timezone.utc) > timedelta(days=6)

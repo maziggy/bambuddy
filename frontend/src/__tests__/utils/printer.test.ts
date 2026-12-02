@@ -240,3 +240,33 @@ describe('filterCompatibleQueueItems — printer-targeted jobs (#3133)', () => {
     expect(filterCompatibleQueueItems([item], loadedTypes, loadedBrown)).toHaveLength(0);
   });
 });
+
+describe('filterCompatibleQueueItems — a job with alternatives (#3815)', () => {
+  // Queued for an H3C first and an H2D second: the row carries the H3C slice's
+  // needs, the H2D slice needs PETG.
+  const job = {
+    id: 1,
+    printer_id: null,
+    target_model: 'H3C',
+    required_filament_types: ['PLA'],
+    filament_overrides: null,
+    variants: [
+      { library_file_id: 1, filename: 'a_h3c.3mf', target_model: 'H3C', position: 0, clears_plate: false, required_filament_types: ['PLA'] },
+      { library_file_id: 2, filename: 'a_h2d.3mf', target_model: 'H2D', position: 1, clears_plate: false, required_filament_types: ['PETG'] },
+    ],
+  } as unknown as PrintQueueItem;
+
+  it("checks an H2D against the H2D slice's filament, not the first one's", () => {
+    expect(filterCompatibleQueueItems([job], new Set(['PETG']), undefined, undefined, 'H2D')).toEqual([job]);
+    expect(filterCompatibleQueueItems([job], new Set(['PLA']), undefined, undefined, 'H2D')).toEqual([]);
+  });
+
+  it('checks the first model against its own slice', () => {
+    expect(filterCompatibleQueueItems([job], new Set(['PLA']), undefined, undefined, 'h3c')).toEqual([job]);
+    expect(filterCompatibleQueueItems([job], new Set(['PETG']), undefined, undefined, 'H3C')).toEqual([]);
+  });
+
+  it('uses the row when the printer model is not given', () => {
+    expect(filterCompatibleQueueItems([job], new Set(['PLA']))).toEqual([job]);
+  });
+});

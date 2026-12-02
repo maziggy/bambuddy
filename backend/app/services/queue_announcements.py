@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
-from backend.app.models.print_queue import PrintQueueItem
+from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 
 logger = logging.getLogger(__name__)
@@ -80,6 +80,17 @@ async def _announce(db: AsyncSession, item_ids: Sequence[int]) -> None:
                 .order_by(PrintQueueItem.position, PrintQueueItem.id)
             )
         ).all()
+        # A job with alternatives is for each of its models, not only the
+        # first one the row names (#3815).
+        alternatives: dict[int, list[str]] = {}
+        for queue_item_id, target_model in (
+            await db.execute(
+                select(PrintQueueVariant.queue_item_id, PrintQueueVariant.target_model)
+                .where(PrintQueueVariant.queue_item_id.in_(list(item_ids)))
+                .order_by(PrintQueueVariant.queue_item_id, PrintQueueVariant.position, PrintQueueVariant.id)
+            )
+        ).all():
+            alternatives.setdefault(queue_item_id, []).append(target_model)
     except Exception as e:
         logger.warning("Could not announce new queue jobs: %s", e)
         return
@@ -105,7 +116,10 @@ async def _announce(db: AsyncSession, item_ids: Sequence[int]) -> None:
         try:
             await notification_service.on_queue_job_added(
                 job_name=_summary([_job_name(r.archive_filename or r.library_filename, r.id) for r in group]),
-                target=_target(printer_name, [r.target_model for r in group if r.target_model]),
+                target=_target(
+                    printer_name,
+                    [m for r in group for m in alternatives.get(r.id) or ([r.target_model] if r.target_model else [])],
+                ),
                 db=db,
                 printer_id=printer_id,
                 printer_name=printer_name,

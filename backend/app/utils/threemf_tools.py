@@ -928,6 +928,119 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
         return None
 
 
+def extract_build_volume_from_3mf(zf: zipfile.ZipFile) -> dict[str, float] | None:
+    """The printer's bed as the 3MF was prepared for it, or None (#3813).
+
+    ``{"x", "y", "z"}`` in mm, from ``project_settings.config``: the size of
+    ``printable_area`` (a list like ``["0x0", "350x0", "350x320", "0x320"]``,
+    corners that may carry decimals or start below 0) and
+    ``printable_height``. A side the file does not state is 256, the viewers'
+    default; None when it states neither, so a viewer keeps its own. Never
+    raises.
+    """
+    try:
+        data = json.loads(zf.read("Metadata/project_settings.config").decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    xs: list[float] = []
+    ys: list[float] = []
+    area = data.get("printable_area")
+    for corner in area if isinstance(area, list) else []:
+        parts = corner.split("x") if isinstance(corner, str) else []
+        if len(parts) != 2:
+            continue
+        try:
+            x, y = float(parts[0]), float(parts[1])
+        except ValueError:
+            continue
+        if math.isfinite(x) and math.isfinite(y):
+            xs.append(x)
+            ys.append(y)
+    width = max(xs) - min(xs) if xs else 0.0
+    depth = max(ys) - min(ys) if ys else 0.0
+    has_area = width > 0 and depth > 0
+    height = data.get("printable_height")
+    if isinstance(height, list):
+        height = height[0] if height else None
+    try:
+        z = float(str(height))
+    except (TypeError, ValueError):
+        z = 0.0
+    has_height = math.isfinite(z) and z > 0
+    if not has_area and not has_height:
+        return None
+    return {
+        "x": width if has_area else 256.0,
+        "y": depth if has_area else 256.0,
+        "z": z if has_height else 256.0,
+    }
+
+
+def extract_extruder_nozzles_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, float] | None:
+    """The nozzle size each extruder the plate prints with was sliced for (#3814).
+
+    Keyed by MQTT extruder id (0 right, 1 left on a dual-nozzle printer), for
+    the extruders the plate's filaments are on and no other. A single-nozzle
+    file, an unreadable one, and one whose filaments carry no ``group_id``
+    (the slicer's own placement) give None: the assignment is then only the
+    project's preference (``extract_nozzle_mapping_from_3mf`` priority 2),
+    which "Auto For Flush" can override, and a print must not be held on it.
+
+    The size is the filament's own ``nozzle_diameter`` in ``slice_info.config``
+    where the slicer writes one, else the project's ``nozzle_diameter`` for
+    that extruder. Never raises.
+    """
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            names = zf.namelist()
+            if "Metadata/slice_info.config" not in names or "Metadata/project_settings.config" not in names:
+                return None
+            plates = _plates_in_scope(ET.fromstring(zf.read("Metadata/slice_info.config").decode()), plate_id)
+            filament_elems = [elem for plate in plates for elem in plate.findall(".//filament")]
+            if not filament_elems or any(elem.get("group_id") is None for elem in filament_elems):
+                return None
+            by_slot = extract_nozzle_mapping_from_3mf(zf, plate_id=plate_id)
+            data = json.loads(zf.read("Metadata/project_settings.config").decode())
+    except Exception as exc:
+        logger.warning("Failed to read extruder nozzle sizes from %s: %s", file_path, exc)
+        return None
+    if not by_slot or not isinstance(data, dict):
+        return None
+    sizes = data.get("nozzle_diameter")
+    physical = data.get("physical_extruder_map")
+    if not isinstance(sizes, list) or not isinstance(physical, list) or len(physical) != len(sizes):
+        return None
+    try:
+        physical_ids = [int(str(entry)) for entry in physical]
+    except ValueError:
+        return None
+
+    def _size(value: object) -> float | None:
+        try:
+            size = float(str(value))
+        except (TypeError, ValueError):
+            return None
+        return size if size > 0 else None
+
+    needed: dict[int, float] = {}
+    for elem in filament_elems:
+        try:
+            extruder_id = by_slot[int(elem.get("id") or "")]
+        except (KeyError, ValueError):
+            return None
+        size = _size(elem.get("nozzle_diameter"))
+        if size is None and extruder_id in physical_ids:
+            size = _size(sizes[physical_ids.index(extruder_id)])
+        if size is None:
+            return None
+        # Two filaments on one extruder that disagree on its size: no answer.
+        if abs(needed.setdefault(extruder_id, size) - size) > 1e-6:
+            return None
+    return needed or None
+
+
 @dataclass(frozen=True)
 class PlateMetadata:
     """Combined per-plate slice_info.config values from a single 3MF parse.

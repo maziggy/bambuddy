@@ -1674,6 +1674,8 @@ export default {
     },
     addedBy: 'Toegevoegd door {{name}}',
     nextInQueue: 'Volgende in wachtrij',
+    alternative: 'Alternatief',
+    alternativeHint: 'Eerste keus is {{model}}; deze printer neemt de taak over als er geen {{model}} vrij is.',
     clearPlateSuccess: 'Plaat vrijgegeven — klaar voor volgende afdruk',
     plateNumber: 'Plaat {{index}}',
     // Batch / quantity
@@ -5551,6 +5553,13 @@ export default {
       right: "Rechts",
       fromPrinter: "Zoals gemonteerd in {{name}}",
       unknown: "Geen online printer van dit model meldt de doorstroming van zijn mondstuk in deze maat. Kies de doorstroming van het mondstuk waarmee je print.",
+    },
+    nozzleSide: {
+      label: "Mondstuk",
+      auto: "Automatisch",
+      autoTo: "Automatisch: {{side}}",
+      hint: "Automatisch print met het mondstuk van de maat van het printerprofiel. Een hier gekozen kant vervangt de toewijzing die in het project is opgeslagen.",
+      wrongSize: "{{side}}: {{printer}} heeft daar een mondstuk van {{size}} mm, het printerprofiel is voor {{profile}} mm.",
     },
     autoOrient: 'Objecten automatisch oriënteren',
     autoOrientHint: 'Laat de slicer elk object eerst naar de beste afdrukzijde draaien. Overschrijft de oriëntatie uit het bestand.',

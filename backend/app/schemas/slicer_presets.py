@@ -163,6 +163,10 @@ class LoadedSpoolPrinter(BaseModel):
     # printer, whose holders are labelled left and right.
     external_holders: int = 0
     nozzles: list[LoadedSpoolNozzle] = []
+    # A nozzle rack's (H2C) nozzles: the one on the carriage and each docked
+    # one, all extruder 0. The carriage prints with whichever a part needs, so
+    # its flow is the one they share at the profile's size. Empty elsewhere.
+    rack: list[LoadedSpoolNozzle] = []
 
 
 class LoadedSpoolsResponse(BaseModel):

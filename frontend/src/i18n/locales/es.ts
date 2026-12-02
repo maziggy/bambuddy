@@ -1664,6 +1664,8 @@ export default {
     },
     addedBy: 'Añadido por {{name}}',
     nextInQueue: 'Siguiente en la cola',
+    alternative: 'Alternativa',
+    alternativeHint: 'La primera opción es {{model}}; esta impresora toma el trabajo cuando no hay ninguna {{model}} libre.',
     clearPlateSuccess: 'Cama despejada — lista para la próxima impresión',
     plateNumber: 'Cama {{index}}',
     // Batch / quantity
@@ -5518,6 +5520,13 @@ export default {
       right: "Derecha",
       fromPrinter: "Como la montada en {{name}}",
       unknown: "Ninguna impresora de este modelo en línea indica el flujo de su boquilla en este tamaño. Elige el flujo de la boquilla con la que imprimes.",
+    },
+    nozzleSide: {
+      label: "Boquilla",
+      auto: "Automático",
+      autoTo: "Automático: {{side}}",
+      hint: "Automático imprime con la boquilla del tamaño del perfil de impresora. Un lado elegido aquí sustituye la asignación guardada en el proyecto.",
+      wrongSize: "{{side}}: {{printer}} tiene ahí una boquilla de {{size}} mm, el perfil de impresora es para {{profile}} mm.",
     },
     autoOrient: 'Orientar los objetos automáticamente',
     autoOrientHint: 'El laminador gira cada objeto hacia su mejor cara de impresión antes de laminar. Sustituye la orientación del archivo.',

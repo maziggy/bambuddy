@@ -79,6 +79,7 @@ from backend.app.utils.local_time import day_zone, local_date_end, local_date_st
 from backend.app.utils.threemf_tools import (
     default_plate_gcode_name,
     expand_to_project_slots,
+    extract_build_volume_from_3mf,
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
@@ -4657,7 +4658,7 @@ async def get_archive_capabilities(
     has_model = False
     has_gcode = False
     has_source = False
-    build_volume = {"x": 256, "y": 256, "z": 256}  # Default to X1/P1 size
+    build_volume: dict[str, float] = {"x": 256, "y": 256, "z": 256}  # Default to X1/P1 size
     filament_colors: list[str] = []
 
     # Check if source 3MF exists - this is where actual mesh data typically lives
@@ -4672,7 +4673,7 @@ async def get_archive_capabilities(
         """Extract mesh presence, colors, and build volume from a 3MF file."""
         found_mesh = False
         colors: list[str] = []
-        volume = {"x": 256, "y": 256, "z": 256}
+        volume: dict[str, float] = {"x": 256, "y": 256, "z": 256}
 
         try:
             with zipfile.ZipFile(zf_path, "r") as zf:
@@ -4689,38 +4690,13 @@ async def get_archive_capabilities(
                         except Exception:
                             pass  # Skip unreadable .model entries in archive
 
+                volume = extract_build_volume_from_3mf(zf) or volume
+
                 # Extract filament colors from project_settings.config
                 if "Metadata/project_settings.config" in names:
                     try:
                         config_content = zf.read("Metadata/project_settings.config").decode("utf-8")
                         config_data = json.loads(config_content)
-
-                        # Parse printable_area: ['0x0', '256x0', '256x256', '0x256']
-                        printable_area = config_data.get("printable_area", [])
-                        if printable_area and len(printable_area) >= 3:
-                            max_x = 0
-                            max_y = 0
-                            for coord in printable_area:
-                                if "x" in coord:
-                                    parts = coord.split("x")
-                                    if len(parts) == 2:
-                                        try:
-                                            x, y = int(parts[0]), int(parts[1])
-                                            max_x = max(max_x, x)
-                                            max_y = max(max_y, y)
-                                        except ValueError:
-                                            pass  # Skip non-numeric printable_area coordinate
-                            if max_x > 0 and max_y > 0:
-                                volume["x"] = max_x
-                                volume["y"] = max_y
-
-                        # Parse printable_height
-                        printable_height = config_data.get("printable_height")
-                        if printable_height:
-                            try:
-                                volume["z"] = int(printable_height)
-                            except (ValueError, TypeError):
-                                pass  # Skip unparseable printable_height value
 
                         # Extract filament colors
                         raw_colors = config_data.get("filament_colour", [])
@@ -4804,37 +4780,14 @@ async def get_archive_capabilities(
             if not filament_colors and slice_colors:
                 filament_colors = slice_colors
 
-            # Extract build volume from sliced file if not already set from source
+            # Build volume from the sliced file when the source did not state one
             if build_volume["x"] == 256 and build_volume["y"] == 256:
+                build_volume = extract_build_volume_from_3mf(zf) or build_volume
+            if not filament_colors:
                 if "Metadata/project_settings.config" in names:
                     try:
                         config_content = zf.read("Metadata/project_settings.config").decode("utf-8")
                         config_data = json.loads(config_content)
-
-                        printable_area = config_data.get("printable_area", [])
-                        if printable_area and len(printable_area) >= 3:
-                            max_x = 0
-                            max_y = 0
-                            for coord in printable_area:
-                                if "x" in coord:
-                                    parts = coord.split("x")
-                                    if len(parts) == 2:
-                                        try:
-                                            x, y = int(parts[0]), int(parts[1])
-                                            max_x = max(max_x, x)
-                                            max_y = max(max_y, y)
-                                        except ValueError:
-                                            pass  # Skip non-numeric printable_area coordinate
-                            if max_x > 0 and max_y > 0:
-                                build_volume["x"] = max_x
-                                build_volume["y"] = max_y
-
-                        printable_height = config_data.get("printable_height")
-                        if printable_height:
-                            try:
-                                build_volume["z"] = int(printable_height)
-                            except (ValueError, TypeError):
-                                pass  # Skip unparseable printable_height value
 
                         # Fallback colors from project_settings if still empty
                         if not filament_colors:
@@ -5185,10 +5138,13 @@ async def get_archive_plates(
     # offered in the SliceModal for a cross-printer re-slice. Same payload the
     # library plates endpoint returns — SliceModal reads one shape for both.
     design_overrides: list[dict] = []
+    # The bed the file was prepared for, for the preview grid (#3813).
+    build_volume: dict[str, float] | None = None
 
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
+            build_volume = extract_build_volume_from_3mf(zf)
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             if _PROJECT_SETTINGS_PATH in namelist:
                 try:
@@ -5246,6 +5202,7 @@ async def get_archive_plates(
                     "filename": archive.filename,
                     "plates": [],
                     "is_multi_plate": False,
+                    "build_volume": build_volume,
                 }
 
             plate_indices.sort()
@@ -5462,6 +5419,7 @@ async def get_archive_plates(
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         "design_overrides": design_overrides,
+        "build_volume": build_volume,
     }
 
 

@@ -7,6 +7,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { QueuePage } from '../../pages/QueuePage';
+import { formatRelativeTime } from '../../utils/date';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { setAuthToken } from '../../api/client';
@@ -1546,6 +1547,27 @@ describe('QueuePage', () => {
       expect(
         within(row as HTMLElement).queryByTestId('queue-item-eta'),
       ).not.toBeInTheDocument();
+    });
+
+    it('shows a staged job its scheduled time too (#3819)', async () => {
+      // It waits for that time, then for Play; the row used to show neither.
+      const inTwoHours = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+      server.use(
+        http.get('/api/v1/queue/', () =>
+          HttpResponse.json([
+            { ...mockQueueItems[0], archive_name: 'Staged Scheduled', manual_start: true, scheduled_time: inTwoHours },
+            { ...mockQueueItems[0], id: 77, archive_name: 'Staged Only', manual_start: true, scheduled_time: null },
+          ]),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      const row = (await screen.findByText('Staged Scheduled')).closest('.group') as HTMLElement;
+      expect(within(row).getByText(formatRelativeTime(inTwoHours, 'system', i18n.t.bind(i18n)))).toBeInTheDocument();
+      // Without a time it waits for Play alone, as before.
+      const staged = screen.getByText('Staged Only').closest('.group') as HTMLElement;
+      expect(within(staged).queryByText('When a printer is free')).not.toBeInTheDocument();
     });
 
     it('tells an unscheduled item when it runs, without naming a dispatch mode', async () => {

@@ -39,7 +39,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.permissions import Permission
@@ -310,6 +310,93 @@ def reusable_slot_filament_id(
     return ""
 
 
+async def _recall_resolution(db: AsyncSession, preset_id: str) -> tuple[str, str | None, str | None] | None:
+    """What an earlier cloud lookup said ``preset_id`` is, or None (#3514)."""
+
+    row = await _read_preset_row(db, preset_id)
+    if row is None or not row.tray_info_idx:
+        return None
+    return row.tray_info_idx, row.sub_brand, row.filament_type
+
+
+async def _read_preset_row(db: AsyncSession, preset_id: str):
+    """The stored row for ``preset_id``, read in a savepoint.
+
+    On PostgreSQL a failed statement aborts the whole transaction, so an error
+    here (the table missing on a database that has not been upgraded yet, say)
+    would break every later query of the caller -- a tag read, an assign. The
+    savepoint confines it, and the answer is None.
+    """
+    from backend.app.models.slicer_preset_resolution import SlicerPresetResolution
+
+    try:
+        async with db.begin_nested():
+            return await db.get(SlicerPresetResolution, preset_id)
+    except Exception as e:
+        logger.warning("Slicer-filament resolve: stored lookup of %r not read: %s", preset_id, e)
+        return None
+
+
+async def _preset_owner(db: AsyncSession, preset_id: str) -> User | None:
+    """The user a custom preset belongs to, for a caller that acts for nobody (#3514).
+
+    Only with login on: off, the shared sign-in is everyone's already.
+    """
+    from backend.app.core.auth import is_auth_enabled
+
+    row = await _read_preset_row(db, preset_id)
+    if row is None or row.user_id is None or not await is_auth_enabled(db):
+        return None
+    from backend.app.api.routes.inventory import load_preset_lookup_user
+
+    return await load_preset_lookup_user(db, row.user_id)
+
+
+async def remember_preset(
+    db: AsyncSession,
+    preset_id: str,
+    *,
+    user_id: int | None = None,
+    tray_info_idx: str | None = None,
+    sub_brand: str | None = None,
+    filament_type: str | None = None,
+) -> None:
+    """Record whose a custom preset is and what it resolved to (#3514).
+
+    A value left None keeps what is stored. In a savepoint, and never raising:
+    a failed write must not touch the caller's transaction or its resolution.
+    """
+    from backend.app.core.db_dialect import is_postgres
+    from backend.app.models.slicer_preset_resolution import SlicerPresetResolution
+
+    values = {
+        "preset_id": preset_id,
+        "user_id": user_id,
+        "tray_info_idx": tray_info_idx or None,
+        "sub_brand": sub_brand,
+        "filament_type": filament_type,
+    }
+    if is_postgres():
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    stmt = insert(SlicerPresetResolution).values(**values)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["preset_id"],
+        set_={
+            key: func.coalesce(getattr(stmt.excluded, key), getattr(SlicerPresetResolution, key))
+            for key in values
+            if key != "preset_id"
+        }
+        | {"updated_at": func.now()},
+    )
+    try:
+        async with db.begin_nested():
+            await db.execute(stmt)
+    except Exception as exc:
+        logger.debug("Slicer-filament resolve: lookup of %r not recorded: %s", preset_id, exc)
+
+
 async def resolve_slicer_filament(
     *,
     db: AsyncSession,
@@ -391,7 +478,16 @@ async def resolve_slicer_filament(
         try:
             from backend.app.api.routes.cloud import build_authenticated_cloud
 
-            cloud = await build_authenticated_cloud(db, current_user)
+            # Acting for nobody (a tag read, a replay): a user's own preset is
+            # looked up with its owner's sign-in, as when they assign it (#3514).
+            lookup_user = current_user
+            if lookup_user is None and not base_sf.startswith("GFS"):
+                try:
+                    lookup_user = await _preset_owner(db, base_sf)
+                except Exception as e:
+                    # The shared sign-in, as before.
+                    logger.debug("Slicer-filament resolve: owner of %r not read: %s", sf, e)
+            cloud = await build_authenticated_cloud(db, lookup_user)
             if cloud is not None and cloud.is_authenticated:
                 try:
                     detail = await cloud.get_setting_detail(base_sf)
@@ -463,19 +559,42 @@ async def resolve_slicer_filament(
                         tray_info_idx = setting_id_to_filament_id(detail["base_id"])
                 finally:
                     await cloud.close()
-            elif cloud is not None:
-                await cloud.close()
-            elif not base_sf.startswith("GFS"):
-                # A custom preset has no static form; without a sign-in the slot
-                # falls back to a generic filament, which nothing else reports
-                # (#3519). An official GFS one parses fine without the cloud.
-                logger.warning(
-                    "Slicer-filament resolve: custom preset %r not looked up, no Bambu Cloud sign-in "
-                    "for this caller; the slot may get a generic filament",
-                    sf,
-                )
+                if tray_info_idx and not base_sf.startswith("GFS"):
+                    await remember_preset(
+                        db,
+                        base_sf,
+                        user_id=lookup_user.id if isinstance(lookup_user, User) else None,
+                        tray_info_idx=tray_info_idx,
+                        sub_brand=sub_brand_override,
+                        filament_type=type_override,
+                    )
+            else:
+                if cloud is not None:
+                    await cloud.close()
         except Exception as e:
             logger.warning("Slicer-filament resolve: cloud lookup failed for %r: %s", sf, e)
+
+        if not tray_info_idx and not base_sf.startswith("GFS"):
+            # A custom preset has no static form. Not looked up -- no sign-in,
+            # an expired or another account's one, Bambu Cloud unreachable --
+            # it is read from an earlier lookup by anyone's sign-in (#3514);
+            # without one the slot falls back to a generic filament, which
+            # nothing else reports (#3519). An official GFS one parses fine
+            # without the cloud.
+            remembered = await _recall_resolution(db, base_sf)
+            if remembered is not None:
+                tray_info_idx, sub_brand_override, type_override = remembered
+                logger.info(
+                    "Slicer-filament resolve: custom preset %r taken from an earlier cloud lookup (%s)",
+                    sf,
+                    tray_info_idx,
+                )
+            else:
+                logger.warning(
+                    "Slicer-filament resolve: custom preset %r not looked up and never looked up before; "
+                    "the slot may get a generic filament",
+                    sf,
+                )
 
         if not tray_info_idx:
             tray_info_idx, setting_id = normalize_slicer_filament(sf)

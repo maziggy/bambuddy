@@ -640,6 +640,27 @@ async def get_slicer_settings(
                 )
             setattr(result, our_type, parsed)
 
+        # This list is the user's own: each custom filament preset in it is
+        # theirs, so a tag read, which acts for nobody, looks it up with their
+        # sign-in (#3514). Its filament id comes with it.
+        # Never at the cost of the list itself.
+        try:
+            from backend.app.services.slicer_filament_resolver import remember_preset
+
+            for preset in result.filament:
+                base = (preset.setting_id or "").split("_")[0]
+                if preset.is_custom and base.startswith(("PFUS", "PFCN")):
+                    await remember_preset(
+                        db,
+                        base,
+                        user_id=current_user.id if isinstance(current_user, User) else None,
+                        tray_info_idx=preset.filament_id,
+                        sub_brand=(preset.name or "").split("@")[0].strip() or None,
+                    )
+            await db.commit()
+        except Exception as e:
+            logger.warning("Owners of the listed presets not recorded: %s", e)
+
         return result
     except BambuCloudAuthError:
         # The sign-in is kept: /cloud/status shows it as expired from the stored

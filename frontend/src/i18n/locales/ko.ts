@@ -1751,6 +1751,7 @@ export default {
       byName: '이름별 정렬',
       byPrinter: '프린터별 정렬',
       bySchedule: '예약별 정렬',
+      byPrintTime: '출력 시간별 정렬',
       byDate: '날짜별 정렬',
       ascendingOldest: '오름차순 (오래된 것 먼저)',
       descendingNewest: '내림차순 (최신 것 먼저)'
@@ -1774,6 +1775,8 @@ export default {
     },
     time: {
       etaIfStartedNow: '이 작업을 지금 시작할 경우의 완료 예정 시각',
+      upTo: '최대 {{duration}}',
+      perModel: '프린터 모델별 출력 시간',
       whenFree: '프린터가 사용 가능해지면',
       overdue: '기한 초과',
       now: '지금',

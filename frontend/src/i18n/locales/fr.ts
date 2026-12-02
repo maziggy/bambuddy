@@ -1833,6 +1833,7 @@ export default {
       byName: 'Par nom',
       byPrinter: 'Par imprimante',
       bySchedule: 'Par planification',
+      byPrintTime: 'Par durée d\'impression',
       byDate: 'Par date',
       ascendingOldest: 'Croissant (plus vieux)',
       descendingNewest: 'Décroissant (plus récent)',
@@ -1859,6 +1860,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'Heure de fin si cette tâche démarrait maintenant',
+      upTo: 'jusqu\'à {{duration}}',
+      perModel: 'Durée d\'impression par modèle d\'imprimante',
       whenFree: 'Dès qu\'une imprimante est libre',
       overdue: 'En retard',
       now: 'Maintenant',

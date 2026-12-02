@@ -1851,6 +1851,7 @@ export default {
       byName: 'Sort by Name',
       byPrinter: 'Sort by Printer',
       bySchedule: 'Sort by Schedule',
+      byPrintTime: 'Sort by Print Time',
       byDate: 'Sort by Date',
       ascendingOldest: 'Ascending (oldest first)',
       descendingNewest: 'Descending (newest first)',
@@ -1877,6 +1878,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'Completion time if this job started now',
+      upTo: 'up to {{duration}}',
+      perModel: 'Print time per printer model',
       whenFree: 'When a printer is free',
       overdue: 'Overdue',
       now: 'Now',

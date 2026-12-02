@@ -1849,6 +1849,7 @@ export default {
       byName: 'Sorteren op naam',
       byPrinter: 'Sorteren op printer',
       bySchedule: 'Sorteren op planning',
+      byPrintTime: 'Sorteren op printtijd',
       byDate: 'Sorteren op datum',
       ascendingOldest: 'Oplopend (oudste eerst)',
       descendingNewest: 'Aflopend (nieuwste eerst)',
@@ -1875,6 +1876,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'Voltooiingstijd als deze taak nu zou starten',
+      upTo: 'tot {{duration}}',
+      perModel: 'Printtijd per printermodel',
       whenFree: 'Zodra een printer vrij is',
       overdue: 'Te laat',
       now: 'Nu',

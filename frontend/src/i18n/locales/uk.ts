@@ -1848,6 +1848,7 @@ export default {
       byName: "Сортувати за назвою",
       byPrinter: "Сортувати за принтером",
       bySchedule: "Сортувати за розкладом",
+      byPrintTime: "Сортувати за часом друку",
       byDate: "Сортувати за датою",
       ascendingOldest: "За зростанням (найстаріші спочатку)",
       descendingNewest: "За спаданням (спочатку найновіші)",
@@ -1874,6 +1875,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: "Час завершення, якщо запустити це завдання зараз",
+      upTo: "до {{duration}}",
+      perModel: "Час друку для кожної моделі принтера",
       whenFree: "Коли принтер звільниться",
       overdue: "Прострочено",
       now: "Зараз",

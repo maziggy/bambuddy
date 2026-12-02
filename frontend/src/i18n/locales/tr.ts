@@ -1833,6 +1833,7 @@ export default {
       byName: 'Ada Göre Sırala',
       byPrinter: 'Yazıcıya Göre Sırala',
       bySchedule: 'Zamana Göre Sırala',
+      byPrintTime: 'Baskı Süresine Göre Sırala',
       byDate: 'Tarihe Göre Sırala',
       ascendingOldest: 'Artan (önce en eski)',
       descendingNewest: 'Azalan (önce en yeni)',
@@ -1859,6 +1860,8 @@ export default {
     // Zaman
     time: {
       etaIfStartedNow: 'Bu iş şimdi başlatılırsa tamamlanma saati',
+      upTo: 'en fazla {{duration}}',
+      perModel: 'Yazıcı modeline göre baskı süresi',
       whenFree: 'Bir yazıcı boşaldığında',
       overdue: 'Gecikmiş',
       now: 'Şimdi',

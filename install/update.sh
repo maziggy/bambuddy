@@ -34,6 +34,19 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "Missing required command: $1"
 }
 
+# Node 20 reached its end of life in April 2026, and the frontend toolchain asks
+# for 22.12. The build still runs on 20.19, so an older Node only warns here:
+# upgrading a system package belongs to the admin, not to an update.
+warn_old_node() {
+  local version major minor
+  version="$(node --version 2>/dev/null | sed 's/^v//')" || return 0
+  major="${version%%.*}"
+  minor="$(echo "$version" | cut -d. -f2)"
+  if [ -n "$major" ] && { [ "$major" -lt 22 ] || { [ "$major" -eq 22 ] && [ "${minor:-0}" -lt 12 ]; }; }; then
+    warn "Node.js v$version is older than 22.12, which Bambuddy now needs (Node 20 is out of support); install Node.js 22 from https://nodejs.org/. The build continues for now."
+  fi
+}
+
 cleanup_old_backups() {
   local -a backup_files
   local max_count="$1"
@@ -306,6 +319,7 @@ fi
 
 if [ -f "$FRONTEND_DIR/package.json" ]; then
   if command -v npm >/dev/null 2>&1; then
+    warn_old_node
     log "Building frontend"
     (
       cd "$FRONTEND_DIR"

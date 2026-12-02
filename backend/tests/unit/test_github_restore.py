@@ -2201,6 +2201,55 @@ class TestRestoreKprofiles:
         assert profiles[0]["nozzle_id"] == "HS00-0.4"
 
     @pytest.mark.asyncio
+    async def test_a_rack_nozzle_in_the_backup_is_sent_back(self, db_session, printer_factory):
+        """A hotend rack printer files a profile under one hotend; restored
+        without it, the profile belongs to no nozzle."""
+        await printer_factory(serial_number="00M09A123456789")
+        payload = self._payload()
+        payload["kprofiles/00M09A123456789/0.4.json"]["profiles"][0].update(nozzle_pos=18, nozzle_sn="SN3")
+        client = self._client(live=[])
+        tally = _CategoryTally()
+
+        with patch("backend.app.services.github_restore.printer_manager") as manager:
+            manager.get_client = MagicMock(return_value=client)
+            await _service()._restore_kprofiles(db_session, payload, tally)
+
+        profiles, _ = client.set_kprofiles_batch.call_args.args
+        assert (profiles[0]["nozzle_pos"], profiles[0]["nozzle_sn"]) == (18, "SN3")
+
+    @pytest.mark.asyncio
+    async def test_the_live_rack_nozzle_beats_the_backups(self, db_session, printer_factory):
+        """The hotend may sit in another holder now; its number follows it."""
+        await printer_factory(serial_number="00M09A123456789")
+        payload = self._payload()
+        payload["kprofiles/00M09A123456789/0.4.json"]["profiles"][0].update(nozzle_pos=18, nozzle_sn="SN3")
+        live = self._live(slot_id=4606)
+        live.nozzle_pos, live.nozzle_sn = 20, "SN3"
+        client = self._client(live=[live])
+        tally = _CategoryTally()
+
+        with patch("backend.app.services.github_restore.printer_manager") as manager:
+            manager.get_client = MagicMock(return_value=client)
+            await _service()._restore_kprofiles(db_session, payload, tally)
+
+        profiles, _ = client.set_kprofiles_batch.call_args.args
+        assert (profiles[0]["nozzle_pos"], profiles[0]["nozzle_sn"]) == (20, "SN3")
+
+    @pytest.mark.asyncio
+    async def test_a_backup_without_a_rack_nozzle_sends_none(self, db_session, printer_factory):
+        await printer_factory(serial_number="00M09A123456789")
+        client = self._client(live=[self._live(slot_id=4606)])
+        tally = _CategoryTally()
+
+        with patch("backend.app.services.github_restore.printer_manager") as manager:
+            manager.get_client = MagicMock(return_value=client)
+            await _service()._restore_kprofiles(db_session, self._payload(), tally)
+
+        profiles, _ = client.set_kprofiles_batch.call_args.args
+        assert "nozzle_pos" not in profiles[0]
+        assert "nozzle_sn" not in profiles[0]
+
+    @pytest.mark.asyncio
     async def test_unknown_serial_is_skipped_with_reason(self, db_session):
         tally = _CategoryTally()
 

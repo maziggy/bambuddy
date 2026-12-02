@@ -7957,7 +7957,7 @@ function PrinterCard({
           printerId={printer.id}
           slotInfo={configureSlotModal}
           printerModel={mapModelCode(printer.model) || undefined}
-          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId)}
+          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId, configureSlotModal.trayId)}
           printerState={status?.state}
           onSuccess={() => {
             // Refresh slot presets to show updated profile name

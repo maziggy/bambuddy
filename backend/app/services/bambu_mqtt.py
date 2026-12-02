@@ -1125,6 +1125,39 @@ class KProfile:
     ams_id: int = 0
     tray_id: int = -1
     setting_id: str | None = None
+    # A printer with a hotend rack files each profile under the one nozzle it
+    # was measured on: ``nozzle_pos`` is 16 + the rack position (0 / 1 for a
+    # toolhead nozzle), ``nozzle_sn`` that hotend's serial. Studio reads and
+    # writes both (DevCalib.cpp, DeviceManager.cpp). None when not sent.
+    nozzle_pos: int | None = None
+    nozzle_sn: str | None = None
+
+
+def kprofile_nozzle_pos(value: object) -> int | None:
+    """A calibration entry's ``nozzle_pos``, or None when absent, negative or not a number.
+
+    Studio reads a missing one as -1 and sends the pair only when it is 0 or more.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | str):
+        return None
+    try:
+        pos = int(value)
+    except ValueError:
+        return None
+    return pos if pos >= 0 else None
+
+
+def kprofile_nozzle_fields(nozzle_pos: int | None, nozzle_sn: str | None) -> dict:
+    """The ``nozzle_pos`` / ``nozzle_sn`` pair of a calibration command, empty when there is no position.
+
+    As Studio sends it (``command_set_pa_calibration``, ``command_delete_pa_calibration``):
+    both keys when the profile names a nozzle, neither otherwise, so a printer
+    without a rack is sent what it was before.
+    """
+    pos = kprofile_nozzle_pos(nozzle_pos)
+    if pos is None:
+        return {}
+    return {"nozzle_pos": pos, "nozzle_sn": nozzle_sn or ""}
 
 
 @dataclass
@@ -7711,6 +7744,8 @@ class BambuMQTTClient:
                         ams_id=int(f.get("ams_id", 0)),
                         tray_id=int(f.get("tray_id", -1)),
                         setting_id=f.get("setting_id"),
+                        nozzle_pos=kprofile_nozzle_pos(f.get("nozzle_pos")),
+                        nozzle_sn=str(f.get("nozzle_sn") or "") or None,
                     )
                 )
             except (ValueError, TypeError) as e:
@@ -7960,6 +7995,8 @@ class BambuMQTTClient:
         setting_id: str | None = None,
         slot_id: int = 0,
         cali_idx: int | None = None,
+        nozzle_pos: int | None = None,
+        nozzle_sn: str | None = None,
     ) -> str | None:
         """Set/update a K-profile on the printer.
 
@@ -7973,6 +8010,8 @@ class BambuMQTTClient:
             setting_id: Existing setting ID for updates, None for new
             slot_id: Calibration index (cali_idx) for the profile
             cali_idx: For edits, the existing slot being edited (enables in-place edit)
+            nozzle_pos: The rack nozzle the profile belongs to (16 + position), None elsewhere
+            nozzle_sn: That nozzle's serial number
 
         Returns:
             The sequence_id the command was sent under, so the caller can
@@ -8019,6 +8058,7 @@ class BambuMQTTClient:
             # `success` (#2718). BambuStudio always sends a real tray_id and
             # defaults it to 0 for a manually entered profile.
             "tray_id": 0,
+            **kprofile_nozzle_fields(nozzle_pos, nozzle_sn),
         }
 
         command = {
@@ -8047,7 +8087,8 @@ class BambuMQTTClient:
 
         Args:
             profiles: List of profile dicts, each with:
-                - filament_id, name, k_value, nozzle_id, extruder_id, setting_id (optional), slot_id
+                - filament_id, name, k_value, nozzle_id, extruder_id, setting_id (optional), slot_id,
+                  nozzle_pos and nozzle_sn (optional, a rack nozzle's)
             nozzle_diameter: Common nozzle diameter for all profiles
 
         Returns:
@@ -8092,6 +8133,7 @@ class BambuMQTTClient:
                     # See set_kprofile: -1 is rejected as "invalid tray_id" by
                     # single-nozzle firmware even though the write lands (#2718).
                     "tray_id": 0,
+                    **kprofile_nozzle_fields(p.get("nozzle_pos"), p.get("nozzle_sn")),
                 }
             )
 
@@ -8118,6 +8160,8 @@ class BambuMQTTClient:
         nozzle_diameter: str = "0.4",
         extruder_id: int = 0,
         setting_id: str | None = None,
+        nozzle_pos: int | None = None,
+        nozzle_sn: str | None = None,
     ) -> str | None:
         """Delete a K-profile from the printer.
 
@@ -8128,6 +8172,8 @@ class BambuMQTTClient:
             nozzle_diameter: Nozzle diameter (e.g., "0.4")
             extruder_id: Extruder ID (0 or 1 for dual nozzle)
             setting_id: Unique setting identifier (for X1C series)
+            nozzle_pos: The rack nozzle the profile belongs to (16 + position), None elsewhere
+            nozzle_sn: That nozzle's serial number
 
         Returns:
             The sequence_id the command was sent under (see set_kprofile),
@@ -8177,6 +8223,7 @@ class BambuMQTTClient:
                     "extruder_id": extruder_id,
                 }
             }
+        command["print"].update(kprofile_nozzle_fields(nozzle_pos, nozzle_sn))
 
         command_json = json.dumps(command)
         logger.info(

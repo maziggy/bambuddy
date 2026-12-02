@@ -418,3 +418,97 @@ describe('KProfilesView: a printer that did not answer (#3404)', () => {
     expect(screen.queryByText("Couldn't read K-Profiles")).not.toBeInTheDocument();
   });
 });
+
+describe('KProfilesView on a hotend rack printer', () => {
+  // The printer files each profile under one hotend: nozzle_pos = 16 + rack position.
+  const RACK_PROFILES = [
+    { ...PROFILES[0], slot_id: 0, name: 'Polymaker PETG 0.4 N1', filament_id: 'GFG99', setting_id: 'PFUS-n1', nozzle_pos: 16, nozzle_sn: 'SN-HOTEND-1' },
+    { ...PROFILES[0], slot_id: 1, name: 'Polymaker PETG 0.4 N3', filament_id: 'GFG99', setting_id: 'PFUS-n3', nozzle_pos: 18, nozzle_sn: 'SN-HOTEND-3' },
+    { ...PROFILES[0], slot_id: 2, name: 'Unfiled PLA', setting_id: 'PFUS-plain' },
+  ];
+  const rackNozzle = (id: number, diameter: string, type: string, addrId: number | null = null) => ({
+    id, nozzle_diameter: diameter, nozzle_type: type, addr_id: addrId, wear: null, stat: null,
+    max_temp: 0, serial_number: `SN-HOTEND-${addrId ?? id - 15}`, filament_color: '', filament_id: '', filament_type: '',
+  });
+
+  beforeEach(() => {
+    server.use(
+      http.get('*/api/v1/printers/:id/kprofiles/', () => HttpResponse.json({ profiles: RACK_PROFILES, nozzle_diameter: '0.4' })),
+      http.get('*/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          nozzles: [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }],
+          ams: [{ id: 32, ams_type: 6, tray: [] }],
+          vt_tray: [],
+          nozzle_rack: [rackNozzle(0, '0.4', 'HS01', 0), rackNozzle(18, '0.4', 'HS01'), rackNozzle(19, '0.6', 'HH01')],
+        }),
+      ),
+    );
+  });
+
+  async function renderRack() {
+    const user = userEvent.setup();
+    render(<KProfilesView />);
+    await screen.findByText('Polymaker PETG 0.4 N1');
+    return user;
+  }
+
+  it('shows the nozzle number on each profile filed under a hotend', async () => {
+    await renderRack();
+
+    expect(screen.getAllByTestId('kprofile-hotend').map((el) => el.textContent)).toEqual(['Nozzle 1', 'Nozzle 3']);
+  });
+
+  it('an edit keeps the profile under its hotend', async () => {
+    const user = await renderRack();
+    await user.click(screen.getByText('Polymaker PETG 0.4 N3'));
+    await screen.findByText('Edit K-Profile');
+
+    const k = kInput();
+    await user.clear(k);
+    await user.type(k, '0.017');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({ slot_id: 1, k_value: '0.017000', nozzle_pos: 18, nozzle_sn: 'SN-HOTEND-3' });
+  });
+
+  it('a delete names the hotend', async () => {
+    const user = await renderRack();
+    await user.click(screen.getByText('Polymaker PETG 0.4 N3'));
+    await screen.findByText('Edit K-Profile');
+    await user.click(modalTrash());
+    await screen.findByText('Delete Profile');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].method).toBe('DELETE');
+    expect(writes()[0].body).toMatchObject({ slot_id: 1, nozzle_pos: 18, nozzle_sn: 'SN-HOTEND-3' });
+  });
+
+  it('a new profile is filed under the chosen hotend, with that hotend\'s size and flow', async () => {
+    const user = await renderRack();
+    await user.click(screen.getByRole('button', { name: 'Add Profile' }));
+    await screen.findByText('Add K-Profile');
+
+    const hotend = await screen.findByLabelText('Nozzle');
+    expect(within(hotend).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Nozzle 1 · 0.4 mm S',
+      'Nozzle 3 · 0.4 mm S',
+      'Nozzle 4 · 0.6 mm HF',
+    ]);
+    await user.selectOptions(hotend, 'Nozzle 4 · 0.6 mm HF');
+    await user.click(await screen.findByRole('button', { name: 'My Custom PLA' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({
+      name: 'HF My Custom PLA',
+      nozzle_id: 'HH00-0.6',
+      nozzle_diameter: '0.6',
+      nozzle_pos: 19,
+      nozzle_sn: 'SN-HOTEND-4',
+      slot_id: 0,
+    });
+  });
+});

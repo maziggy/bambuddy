@@ -1,0 +1,290 @@
+"""K profiles on a printer with a hotend rack (H3C, P3C).
+
+The printer files each calibration entry under the one hotend it was measured
+on: ``nozzle_pos`` (16 + the rack position) and ``nozzle_sn`` (that hotend's
+serial). Bambu Studio reads both from ``extrusion_cali_get`` (DevCalib.cpp) and
+sends both back on set and delete (DeviceManager.cpp). Bambuddy dropped them,
+so two hotends of one size were told apart only by the name the user typed, and
+an edit re-added the profile without its nozzle.
+
+A rack slot also feeds one hotend of its own (slot k -> hotend k), so the
+nozzle a slot is configured for is that hotend, not the one on the toolhead.
+"""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+from backend.app.services.bambu_mqtt import (
+    BambuMQTTClient,
+    kprofile_nozzle_fields,
+    kprofile_nozzle_pos,
+)
+from backend.app.services.slot_nozzle import rack_hotend_for_slot, resolve_slot_nozzle
+
+# As an H3C answers extrusion_cali_get for 0.4: two hotends, same filament.
+RACK_TABLE = [
+    {
+        "cali_idx": 0,
+        "filament_id": "Pb452a8e",
+        "name": "Polymaker PETG 0.4 N1",
+        "k_value": "0.016000",
+        "n_coef": "0.000000",
+        "nozzle_id": "HS00-0.4",
+        "nozzle_pos": 16,
+        "nozzle_sn": "SN-HOTEND-000001",
+        "setting_id": "PFUS1",
+    },
+    {
+        "cali_idx": 1,
+        "filament_id": "Pb452a8e",
+        "name": "Polymaker PETG 0.4 N3",
+        "k_value": "0.015000",
+        "n_coef": "0.000000",
+        "nozzle_id": "HS00-0.4",
+        "nozzle_pos": 18,
+        "nozzle_sn": "SN-HOTEND-000003",
+        "setting_id": "PFUS3",
+    },
+]
+
+
+class TestReadingTheTable:
+    def test_each_entry_keeps_its_nozzle(self):
+        profiles = BambuMQTTClient._parse_kprofile_entries(RACK_TABLE, "0.4", log_errors=True)
+
+        assert [(p.name, p.nozzle_pos, p.nozzle_sn) for p in profiles] == [
+            ("Polymaker PETG 0.4 N1", 16, "SN-HOTEND-000001"),
+            ("Polymaker PETG 0.4 N3", 18, "SN-HOTEND-000003"),
+        ]
+
+    def test_a_printer_that_sends_neither_reads_as_none(self):
+        entry = {"cali_idx": 3, "filament_id": "GFA00", "name": "Bambu PLA", "k_value": "0.020000"}
+
+        (profile,) = BambuMQTTClient._parse_kprofile_entries([entry], "0.4", log_errors=True)
+
+        assert profile.nozzle_pos is None
+        assert profile.nozzle_sn is None
+
+    @pytest.mark.parametrize("value", [-1, "-1", None, "", "x", True, 1.5])
+    def test_no_position_is_none(self, value):
+        # Studio's own "no nozzle" is -1; anything that is not a position is the same.
+        assert kprofile_nozzle_pos(value) is None
+
+    @pytest.mark.parametrize(("value", "expected"), [(0, 0), (1, 1), (16, 16), ("19", 19)])
+    def test_a_position_is_kept(self, value, expected):
+        assert kprofile_nozzle_pos(value) == expected
+
+    def test_an_empty_serial_is_none(self):
+        entry = {**RACK_TABLE[0], "nozzle_sn": ""}
+
+        (profile,) = BambuMQTTClient._parse_kprofile_entries([entry], "0.4", log_errors=True)
+
+        assert (profile.nozzle_pos, profile.nozzle_sn) == (16, None)
+
+
+class TestTheCommandFields:
+    def test_both_keys_go_out_together(self):
+        assert kprofile_nozzle_fields(19, "SN4") == {"nozzle_pos": 19, "nozzle_sn": "SN4"}
+
+    def test_a_position_without_a_serial_sends_an_empty_one(self):
+        # Studio sends the pair whenever the position is set.
+        assert kprofile_nozzle_fields(19, None) == {"nozzle_pos": 19, "nozzle_sn": ""}
+
+    @pytest.mark.parametrize("pos", [None, -1])
+    def test_no_position_sends_neither(self, pos):
+        assert kprofile_nozzle_fields(pos, "SN4") == {}
+
+
+class TestWritingToThePrinter:
+    @pytest.fixture
+    def client(self):
+        client = BambuMQTTClient(ip_address="192.168.1.100", serial_number="H3CTEST", access_code="12345678")
+        client.state.connected = True
+        client._client = MagicMock()
+        return client
+
+    @staticmethod
+    def _sent(client):
+        return json.loads(client._client.publish.call_args[0][1])["print"]
+
+    def test_set_names_the_nozzle(self, client):
+        client.set_kprofile(
+            filament_id="Pb452a8e",
+            name="Polymaker PETG 0.6 HF N4",
+            k_value="0.012000",
+            nozzle_diameter="0.6",
+            nozzle_id="HH00-0.6",
+            nozzle_pos=19,
+            nozzle_sn="SN-HOTEND-000004",
+        )
+
+        entry = self._sent(client)["filaments"][0]
+        assert (entry["nozzle_pos"], entry["nozzle_sn"]) == (19, "SN-HOTEND-000004")
+
+    def test_set_without_a_nozzle_sends_what_it_did_before(self, client):
+        client.set_kprofile(filament_id="GFL99", name="test", k_value="0.022000")
+
+        entry = self._sent(client)["filaments"][0]
+        assert "nozzle_pos" not in entry
+        assert "nozzle_sn" not in entry
+
+    def test_batch_names_each_entrys_own_nozzle(self, client):
+        client.set_kprofiles_batch(
+            [
+                {"filament_id": "Pb452a8e", "name": "N1", "k_value": "0.016000", "nozzle_pos": 16, "nozzle_sn": "A"},
+                {"filament_id": "Pb452a8e", "name": "N3", "k_value": "0.015000", "nozzle_pos": 18, "nozzle_sn": "C"},
+                {"filament_id": "GFL99", "name": "plain", "k_value": "0.020000", "nozzle_pos": None},
+            ]
+        )
+
+        first, second, plain = self._sent(client)["filaments"]
+        assert (first["nozzle_pos"], first["nozzle_sn"]) == (16, "A")
+        assert (second["nozzle_pos"], second["nozzle_sn"]) == (18, "C")
+        assert "nozzle_pos" not in plain
+
+    def test_delete_names_the_nozzle(self, client):
+        client.delete_kprofile(
+            cali_idx=1, filament_id="Pb452a8e", nozzle_id="HS00-0.4", nozzle_pos=18, nozzle_sn="SN-HOTEND-000003"
+        )
+
+        command = self._sent(client)
+        assert (command["nozzle_pos"], command["nozzle_sn"]) == (18, "SN-HOTEND-000003")
+
+    def test_a_dual_nozzle_delete_names_it_too(self, client):
+        client.model = "H2C"
+
+        client.delete_kprofile(cali_idx=1, filament_id="GFA00", nozzle_id="HH00-0.4", nozzle_pos=17, nozzle_sn="B")
+
+        command = self._sent(client)
+        assert "setting_id" not in command  # still the dual-nozzle form
+        assert (command["nozzle_pos"], command["nozzle_sn"]) == (17, "B")
+
+    def test_delete_without_a_nozzle_sends_what_it_did_before(self, client):
+        client.delete_kprofile(cali_idx=1, filament_id="GFA00", nozzle_id="HS00-0.4")
+
+        assert "nozzle_pos" not in self._sent(client)
+
+
+def _hotend(nozzle_id, diameter, flow, addr_id=None):
+    return {"id": nozzle_id, "diameter": diameter, "type": flow, "addr_id": addr_id, "serial_number": f"SN{nozzle_id}"}
+
+
+def _h3c(nozzle_rack, units=({"id": 32, "info": "2006"},), vt_tray=()):
+    """An H3C's state: an AMS 3H as unit 32 and the hotends it lists."""
+    return SimpleNamespace(
+        nozzles=[SimpleNamespace(nozzle_diameter="0.4", nozzle_type="HS01"), SimpleNamespace(nozzle_diameter="")],
+        nozzle_rack=nozzle_rack,
+        ams_extruder_map={},
+        ams_switch_inlet=None,
+        raw_data={"ams": list(units), "vt_tray": list(vt_tray)},
+    )
+
+
+# Hotend 1 (0.4 standard) is on the toolhead: id 0, its position in addr_id.
+H3C_RACK = [
+    _hotend(0, "0.4", "HS01", addr_id=0),
+    _hotend(17, "0.4", "HS01"),
+    _hotend(18, "0.4", "HS01"),
+    _hotend(19, "0.6", "HH01"),
+    _hotend(23, "0.4", "HS01"),
+]
+
+
+class TestARackSlotsOwnHotend:
+    def test_a_slot_of_another_size_is_not_the_mounted_nozzle(self):
+        # Slot 4 feeds the 0.6 high-flow hotend while a 0.4 is mounted.
+        resolved = resolve_slot_nozzle(_h3c(H3C_RACK), 32, 3, "H3C")
+
+        assert (resolved.diameter, resolved.flow) == ("0.6", "HH")
+
+    def test_the_mounted_hotend_is_found_by_its_rack_position(self):
+        state = _h3c(H3C_RACK)
+
+        assert rack_hotend_for_slot(state, 32, 0)["id"] == 0
+        assert resolve_slot_nozzle(state, 32, 0, "H3C").diameter == "0.4"
+
+    def test_an_external_input_feeds_hotend_255_minus_its_id(self):
+        # Ext-8 is input 248, stored as (255, 3); hotend 8 is rack position 7.
+        state = _h3c(H3C_RACK, vt_tray=[{"id": "248"}])
+
+        assert rack_hotend_for_slot(state, 255, 3)["id"] == 23
+
+    def test_a_hotend_the_printer_has_not_listed_falls_back(self):
+        # Slot 6's hotend is not in the list: the toolhead nozzle, as before.
+        state = _h3c(H3C_RACK)
+
+        assert rack_hotend_for_slot(state, 32, 5) is None
+        assert resolve_slot_nozzle(state, 32, 5, "H3C").diameter == "0.4"
+
+    def test_a_listed_hotend_without_a_diameter_falls_back(self):
+        state = _h3c([_hotend(0, "0.4", "HS01", addr_id=0), _hotend(19, "", "")])
+
+        assert resolve_slot_nozzle(state, 32, 3, "H3C").diameter == "0.4"
+
+    def test_an_h2c_slot_is_not_tied_to_a_rack_nozzle(self):
+        # The H2C lists rack nozzles 16-21 too, but its AMS feeds an extruder.
+        state = SimpleNamespace(
+            nozzles=[SimpleNamespace(nozzle_diameter="0.4", nozzle_type="HH01")] * 2,
+            nozzle_rack=[_hotend(16, "0.6", "HH01"), _hotend(19, "0.8", "HS01")],
+            ams_extruder_map={"0": 0},
+            ams_switch_inlet=None,
+            raw_data={"ams": [{"id": 0, "info": "1003"}], "vt_tray": [{"id": "254"}, {"id": "255"}]},
+        )
+
+        assert rack_hotend_for_slot(state, 0, 3) is None
+        assert rack_hotend_for_slot(state, 255, 0) is None
+        assert resolve_slot_nozzle(state, 0, 3, "H2C").diameter == "0.4"
+
+    def test_a_single_nozzle_printer_is_unchanged(self):
+        state = SimpleNamespace(
+            nozzles=[SimpleNamespace(nozzle_diameter="0.6", nozzle_type="")],
+            ams_extruder_map=None,
+            ams_switch_inlet=None,
+        )
+
+        assert rack_hotend_for_slot(state, 0, 1) is None
+        assert resolve_slot_nozzle(state, 0, 1, "X1C").diameter == "0.6"
+
+
+class TestBackingUpTheTable:
+    @staticmethod
+    async def _backed_up(db_session, printer_factory, table):
+        from unittest.mock import AsyncMock, patch
+
+        from backend.app.services.github_backup import GitHubBackupService
+
+        await printer_factory(serial_number="H3CTEST0000001")
+        client = MagicMock()
+        client.state.connected = True
+        client.get_kprofiles = AsyncMock(side_effect=lambda nozzle_diameter: table if nozzle_diameter == "0.4" else [])
+        files: dict = {}
+        with patch("backend.app.services.github_backup.printer_manager") as manager:
+            manager.get_client.return_value = client
+            await GitHubBackupService()._collect_kprofiles(db_session, files)
+        return files["kprofiles/H3CTEST0000001/0.4.json"]["profiles"]
+
+    @pytest.mark.asyncio
+    async def test_a_rack_profile_is_saved_with_its_nozzle(self, db_session, printer_factory):
+        table = BambuMQTTClient._parse_kprofile_entries(RACK_TABLE, "0.4", log_errors=True)
+
+        saved = await self._backed_up(db_session, printer_factory, table)
+
+        assert [(p["nozzle_pos"], p["nozzle_sn"]) for p in saved] == [
+            (16, "SN-HOTEND-000001"),
+            (18, "SN-HOTEND-000003"),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_other_printers_backups_do_not_change(self, db_session, printer_factory):
+        entry = {"cali_idx": 3, "filament_id": "GFA00", "name": "Bambu PLA", "k_value": "0.020000"}
+        table = BambuMQTTClient._parse_kprofile_entries([entry], "0.4", log_errors=True)
+
+        (saved,) = await self._backed_up(db_session, printer_factory, table)
+
+        assert "nozzle_pos" not in saved
+        assert "nozzle_sn" not in saved

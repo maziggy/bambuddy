@@ -63,6 +63,7 @@ from backend.app.models.user import User
 from backend.app.schemas.auth import SMTPSettings
 from backend.app.schemas.github_backup import RestoreCategory
 from backend.app.schemas.settings import ADMIN_ONLY_SETTING_KEYS, AppSettings, AppSettingsUpdate
+from backend.app.services.bambu_mqtt import kprofile_nozzle_fields
 from backend.app.services.git_providers.factory import get_provider_backend
 from backend.app.services.model_providers.manyfold.config import normalize_url
 from backend.app.services.printer_manager import printer_manager
@@ -2586,6 +2587,14 @@ class GitHubRestoreService:
                     nozzle_id = (getattr(match, "nozzle_id", None) if match else None) or p.get("nozzle_id")
                     if nozzle_id:
                         entry["nozzle_id"] = nozzle_id
+                    # The rack nozzle the profile belongs to, the live one first
+                    # for the same reason; without it a rack printer files the
+                    # restored profile under no nozzle.
+                    live_pos = getattr(match, "nozzle_pos", None) if match else None
+                    if live_pos is not None:
+                        entry.update(kprofile_nozzle_fields(live_pos, getattr(match, "nozzle_sn", None)))
+                    else:
+                        entry.update(kprofile_nozzle_fields(p.get("nozzle_pos"), p.get("nozzle_sn")))
                     profile_dicts.append(entry)
                 if not profile_dicts:
                     continue

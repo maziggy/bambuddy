@@ -3536,6 +3536,10 @@ export interface KProfile {
   ams_id: number;
   tray_id: number;
   setting_id: string | null;
+  // The one nozzle the profile was measured on, where the printer files it per
+  // nozzle (a hotend rack): 16 + rack position, and that hotend's serial.
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfileCreate {
@@ -3550,6 +3554,8 @@ export interface KProfileCreate {
   ams_id?: number;
   tray_id?: number;
   setting_id?: string | null;
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfileDelete {
@@ -3559,6 +3565,8 @@ export interface KProfileDelete {
   nozzle_diameter: string;  // e.g., "0.4"
   filament_id: string;  // Bambu filament identifier
   setting_id?: string | null;  // Setting ID (for X1C series)
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfilesResponse {

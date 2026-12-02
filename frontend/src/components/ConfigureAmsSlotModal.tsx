@@ -13,6 +13,7 @@ import { getAmsLabel } from '../utils/amsHelpers';
 import { getSwatchStyle } from '../utils/colors';
 import { useCancellableTimeout } from '../hooks/useCancellableTimeout';
 import { flowApplies, flowLabel, normaliseFlow } from '../utils/nozzleFlow';
+import { kProfileHotendNumber, rackHotendForSlot } from '../utils/rackHotend';
 import { useToast } from '../contexts/ToastContext';
 import { ACTIVE_PRINT_STATES } from '../utils/printer';
 
@@ -106,8 +107,12 @@ function kProfileFlowPrefix(profile: KProfile): string {
   return label ? `[${label}] ` : '';
 }
 
+// On a printer with a hotend rack the rack nozzle is in here as well: the same
+// filament calibrated on two hotends of one size can share a name and a K.
 function kProfileOptionValue(profile: KProfile): string {
-  return `${profile.extruder_id ?? 0}|${profile.name}|${profile.k_value}`;
+  const hotend = kProfileHotendNumber(profile.nozzle_pos);
+  const nozzle = hotend === null ? '' : `n${hotend}|`;
+  return `${profile.extruder_id ?? 0}|${nozzle}${profile.name}|${profile.k_value}`;
 }
 
 /**
@@ -150,7 +155,15 @@ function findProfileByCaliIdx(
 
 // Suffix naming the hotend a profile was calibrated on, for printers that have
 // more than one. Empty on single-nozzle machines, where it would be noise.
-function kProfileNozzleSuffix(profile: KProfile, isDualNozzle: boolean, t: (k: string) => string): string {
+// A profile a hotend rack printer filed under one rack nozzle names that
+// nozzle's number, as Bambu Studio lists it ("3 | name").
+function kProfileNozzleSuffix(
+  profile: KProfile,
+  isDualNozzle: boolean,
+  t: (k: string, opts?: Record<string, unknown>) => string,
+): string {
+  const hotend = kProfileHotendNumber(profile.nozzle_pos);
+  if (hotend !== null) return ` \u00b7 ${t('printers.temperatures.mounted', { n: hotend })}`;
   if (!isDualNozzle) return '';
   return ` \u00b7 ${profile.extruder_id === 1 ? t('common.left') : t('common.right')}`;
 }
@@ -921,11 +934,29 @@ export function ConfigureAmsSlotModal({
     queryFn: () => api.getPrinterStatus(printerId),
     enabled: isOpen,
   });
+  // On a printer with a hotend rack (H3C, P3C) the slot feeds one hotend of
+  // its own, whichever hotend is on the toolhead; undefined everywhere else.
+  const slotHotend = useMemo(
+    () => rackHotendForSlot(printerStatus, slotInfo.amsId, slotInfo.trayId),
+    [printerStatus, slotInfo.amsId, slotInfo.trayId],
+  );
   const fittedFlow = useMemo(() => {
+    if (slotHotend?.nozzle) return normaliseFlow(slotHotend.nozzle.nozzle_type);
     const nozzles = printerStatus?.nozzles ?? [];
     const extruder = slotInfo.extruderId ?? 0;
     return normaliseFlow(nozzles[extruder]?.nozzle_type) ?? normaliseFlow(nozzles[0]?.nozzle_type);
-  }, [printerStatus?.nozzles, slotInfo.extruderId]);
+  }, [printerStatus?.nozzles, slotInfo.extruderId, slotHotend]);
+  // "Nozzle 4 · 0.6 mm HF": which hotend the K profiles below are for.
+  const slotHotendLabel = useMemo(() => {
+    if (!slotHotend) return null;
+    const parts = [t('printers.temperatures.mounted', { n: slotHotend.position + 1 })];
+    const size = [
+      slotHotend.nozzle?.nozzle_diameter ? `${slotHotend.nozzle.nozzle_diameter} mm` : '',
+      flowLabel(normaliseFlow(slotHotend.nozzle?.nozzle_type)) ?? '',
+    ].filter(Boolean).join(' ');
+    if (size) parts.push(size);
+    return parts.join(' \u00b7 ');
+  }, [slotHotend, t]);
 
   const matchingKProfiles = useMemo(() => {
     if (!kprofilesData?.profiles) return [];
@@ -1037,7 +1068,18 @@ export function ConfigureAmsSlotModal({
     // nozzle is not a fact about a standard one, and the backend does not apply
     // it at assign time. Unknown flow on either side matches (an X1C reports
     // none). The others stay reachable under "Other", labelled [HF] / [S].
-    const onThisNozzle = onThisHotend.filter(p => flowApplies(p.nozzle_id, fittedFlow));
+    const sameFlow = onThisHotend.filter(p => flowApplies(p.nozzle_id, fittedFlow));
+    // And, on a printer with a hotend rack, to the slot's own hotend: the
+    // printer files each profile under the one rack nozzle it was measured on,
+    // and another hotend of the same size is not this one. A profile filed
+    // under no rack nozzle still matches. The others stay under "Other",
+    // labelled with their nozzle number.
+    const onThisNozzle = slotHotend
+      ? sameFlow.filter(p => {
+          const hotend = kProfileHotendNumber(p.nozzle_pos);
+          return hotend === null || hotend === slotHotend.position + 1;
+        })
+      : sameFlow;
 
     // Deduplicate genuine duplicates — same nozzle, same name, same K.
     const seen = new Map<string, KProfile>();
@@ -1088,7 +1130,7 @@ export function ConfigureAmsSlotModal({
     }
 
     return result;
-  }, [kprofilesData?.profiles, selectedPresetInfo, slotInfo.extruderId, slotInfo.caliIdx, slotInfo.trayInfoIdx, selectedPresetId, openedPresetId, fittedFlow, slotSpoolDefaults?.cali_idx, slotSpoolDefaults?.extruder]);
+  }, [kprofilesData?.profiles, selectedPresetInfo, slotInfo.extruderId, slotInfo.caliIdx, slotInfo.trayInfoIdx, selectedPresetId, openedPresetId, fittedFlow, slotHotend]);
 
   // Every remaining K-profile the printer holds, offered under a separate group
   // after the matching ones (#2710). The matcher works off preset names and
@@ -1438,6 +1480,11 @@ export function ConfigureAmsSlotModal({
                         {t('configureAmsSlot.filteringFor', { material: selectedMaterial })}
                       </span>
                     )}
+                    {slotHotendLabel && (
+                      <span className="ml-2 text-xs text-bambu-gray" data-testid="slot-hotend">
+                        {slotHotendLabel}
+                      </span>
+                    )}
                   </label>
                   {hasAnyKProfile ? (
                     <div className="relative">
@@ -1685,6 +1732,11 @@ export function ConfigureAmsSlotModal({
                   {selectedMaterial && (
                     <span className="ml-2 text-xs text-bambu-blue">
                       {t('configureAmsSlot.filteringFor', { material: selectedMaterial })}
+                    </span>
+                  )}
+                  {slotHotendLabel && (
+                    <span className="ml-2 text-xs text-bambu-gray" data-testid="slot-hotend">
+                      {slotHotendLabel}
                     </span>
                   )}
                 </label>

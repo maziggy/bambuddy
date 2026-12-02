@@ -1549,6 +1549,24 @@ class TestHiddenSystemFiles:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_a_folder_by_id_follows_the_tree(self, async_client: AsyncClient, db_session, plain_nas_dir):
+        root = await self._link(async_client, plain_nas_dir, show_hidden=True)
+        await self._scan(async_client, root["id"])
+        tree = await self._tree(async_client)
+        ea_dir = find_folder_in_tree(tree, "@eaDir")["id"]
+        assert (await async_client.get(f"/api/v1/library/folders/{ea_dir}")).status_code == 200
+        assert (await async_client.get(f"/api/v1/library/folders/{root['id']}")).json()["file_count"] == 3
+
+        await self._settings(async_client, library_hidden_patterns='["old_*"]')
+        await self._show_hidden(async_client, root["id"], False)
+        assert (await async_client.get(f"/api/v1/library/folders/{ea_dir}")).status_code == 404
+        response = await async_client.get(f"/api/v1/library/folders/{root['id']}")
+        assert response.status_code == 200
+        assert response.json()["file_count"] == 1
+        assert find_folder_in_tree(await self._tree(async_client), "Toys")["file_count"] == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_toggle_show_hidden_after_linking(self, async_client: AsyncClient, db_session, nas_dir):
         root = await self._link(async_client, nas_dir)
         await self._scan(async_client, root["id"])

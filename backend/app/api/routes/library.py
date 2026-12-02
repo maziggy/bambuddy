@@ -1469,11 +1469,15 @@ async def get_folder(
     printer_scope: PrinterScope = RequestPrinterScope,
     actor: User | ApiKeyActor | None = RequestActor,
 ):
-    """Get a folder by ID; 404 for a folder the user may not see (#3201)."""
+    """Get a folder by ID; 404 for a folder the user may not see (#3201) and
+    for a hidden folder of an external tree, which the tree leaves out (#3142)."""
     user, _ = auth_result
     index = await _load_index(db, user)
     visible = visible_folder_ids(index, user)
     if visible is not None and folder_id not in visible:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    hidden = await load_hidden_entries(db)
+    if hidden.is_folder_hidden(folder_id):
         raise HTTPException(status_code=404, detail="Folder not found")
     result = await db.execute(
         select(LibraryFolder, Project.name)
@@ -1488,19 +1492,11 @@ async def get_folder(
     folder, project_name = row
     archives = await _linkable_archives(db, [folder.archive_id], printer_scope, actor)
 
-    # Get file count + latest file activity (#1770) in one trip
-    agg_result = await db.execute(
-        select(
-            func.count(LibraryFile.id),
-            func.max(LibraryFile.updated_at),
-        ).where(
-            LibraryFile.folder_id == folder_id,
-            LibraryFile.deleted_at.is_(None),
-            *_own_files_filter(user),
-        )
-    )
-    file_count, latest_file = agg_result.one()
-    file_count = file_count or 0
+    # File count and latest file activity (#1770) as in the tree: hidden
+    # files leave out (#3142), on-disk mtime when known (#2680).
+    file_count, latest_file = (
+        await folder_file_activity(db, hidden, LibraryFile.folder_id == folder_id, *_own_files_filter(user))
+    ).get(folder_id, (0, None))
     latest_activity_at = max(folder.updated_at, latest_file) if latest_file is not None else folder.updated_at
 
     return FolderResponse(

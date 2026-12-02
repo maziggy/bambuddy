@@ -75,6 +75,7 @@ import { availableEngines, hasEngineChoice, resolveEngine, type SliceEngineId } 
 import { NumberInput } from '../components/NumberInput';
 import { HiddenSystemFilesSettings } from '../components/HiddenSystemFilesSettings';
 import { sameHiddenList } from '../utils/hiddenFiles';
+import { invalidateLibraryListings } from './fileManager/invalidate';
 import { PrinterSearchPicker } from '../components/PrinterSearchPicker';
 import { UsbCameraDevicePicker } from '../components/UsbCameraDevicePicker';
 import { ScrollableModalOverlay } from '../components/ScrollableModalOverlay';
@@ -1249,9 +1250,7 @@ export function SettingsPage() {
         !sameHiddenList(before.library_hidden_presets, data.library_hidden_presets) ||
         !sameHiddenList(before.library_hidden_patterns, data.library_hidden_patterns)
       ) {
-        queryClient.invalidateQueries({ queryKey: ['library-folders'] });
-        queryClient.invalidateQueries({ queryKey: ['library-files'] });
-        queryClient.invalidateQueries({ queryKey: ['library-stats'] });
+        invalidateLibraryListings(queryClient);
       }
       // #2716: the row we just saved becomes the snapshot to diff against.
       // The setQueryData below would normally get the effect above to do this,

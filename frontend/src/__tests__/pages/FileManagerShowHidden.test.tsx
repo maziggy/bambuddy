@@ -3,7 +3,8 @@
  * the checkbox when linking and the toggle in the folder menu afterwards.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -97,6 +98,7 @@ describe('FileManagerPage - hidden and system files', () => {
 
   afterEach(() => {
     setAuthToken(null);
+    vi.restoreAllMocks();
   });
 
   it('shows hidden files of a linked folder and rescans it', async () => {
@@ -113,6 +115,7 @@ describe('FileManagerPage - hidden and system files', () => {
   });
 
   it('hides them again without a rescan, after asking', async () => {
+    const invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
     const user = userEvent.setup();
     render(<FileManagerPage />);
 
@@ -129,9 +132,13 @@ describe('FileManagerPage - hidden and system files', () => {
     const listed = fileListings;
     await user.click(screen.getByRole('button', { name: HIDE }));
 
-    // The listings apply it at once: the files are fetched again, no scan.
+    // The listings apply it at once: the files are fetched again, no scan,
+    // and the README and project and archive listings are stale too.
     await waitFor(() => expect(calls).toEqual([['patch', 3, { show_hidden: false }]]));
     await waitFor(() => expect(fileListings).toBeGreaterThan(listed));
+    for (const key of ['folder-readme', 'project-folders', 'project-files', 'archive-folders']) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
+    }
     expect(dialog).not.toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(calls).toEqual([['patch', 3, { show_hidden: false }]]);

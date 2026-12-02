@@ -104,7 +104,7 @@ import { VariantGroupListRow } from '../components/fileManager/VariantGroupListR
 import { VariantGroupColumnRow } from '../components/fileManager/VariantGroupColumnRow';
 import { draggedMemberIds, selectableMembers } from './fileManager/variantSelection';
 import { useBulkVariantPrint } from './fileManager/useBulkVariantPrint';
-import { invalidateAfterLibraryDelete } from './fileManager/invalidate';
+import { invalidateAfterLibraryDelete, invalidateLibraryListings } from './fileManager/invalidate';
 import { useVariantGroupActions } from '../components/fileManager/useVariantGroupActions';
 
 type TFunction = (key: string, options?: Record<string, unknown>) => string;
@@ -2265,9 +2265,7 @@ export function FileManagerPage() {
   const scanExternalFolderMutation = useMutation({
     mutationFn: (folderId: number) => api.scanExternalFolder(folderId),
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['library-files'] });
-      queryClient.invalidateQueries({ queryKey: ['library-folders'] });
-      queryClient.invalidateQueries({ queryKey: ['library-stats'] });
+      invalidateLibraryListings(queryClient);
       showToast(t('fileManager.toast.folderScanned', { added: result.added, removed: result.removed }), 'success');
     },
     onError: (error: Error) => showToast(error.message, 'error'),
@@ -2278,9 +2276,7 @@ export function FileManagerPage() {
       api.updateExternalFolder(id, { show_hidden: showHidden }),
     onSuccess: (_, { id, showHidden }) => {
       // The listings apply it at once to what the library has.
-      queryClient.invalidateQueries({ queryKey: ['library-folders'] });
-      queryClient.invalidateQueries({ queryKey: ['library-files'] });
-      queryClient.invalidateQueries({ queryKey: ['library-stats'] });
+      invalidateLibraryListings(queryClient);
       // Showing also indexes the hidden files that were never added.
       if (showHidden) scanExternalFolderMutation.mutate(id);
     },

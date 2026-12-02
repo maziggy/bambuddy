@@ -119,8 +119,9 @@ describe('SettingsPage - hidden system files (#3142)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Windows' }));
     await waitFor(() => expect(saved).toHaveLength(1), { timeout: 3000 });
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['library-files'] }));
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['library-folders'] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['library-stats'] });
+    for (const key of ['library-folders', 'library-stats', 'folder-readme', 'project-folders', 'project-files', 'archive-folders']) {
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: [key] });
+    }
     invalidate.mockRestore();
   });
 

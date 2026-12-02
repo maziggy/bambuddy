@@ -1916,6 +1916,10 @@ class BambuMQTTClient:
         # the status the card reads carries it; see _captured_ams_mapping.
         # The destination of the dispatch it was captured from.
         self._captured_mapping_url: str | None = None
+        # tray_now as the firmware last reported it, before it was resolved to
+        # a global tray (an A2L AMS-Lite slot is stored as 24-27). The
+        # external-feed rule (#1822) applies to the reported slot (#3832).
+        self._reported_tray_now: int = 255
 
         # True once we've seen (and normalised 16->6) an A2L AMS-Lite unit in the
         # AMS telemetry. Used to globalise the Lite's local `tray_now` to 24+slot.
@@ -2679,6 +2683,44 @@ class BambuMQTTClient:
             self._is_dual_nozzle or is_dual_nozzle_model(self.model),
             self.tray_layout,
         )
+
+    def _external_feed_tray(self, tray_now: int) -> int:
+        """The tray a single-nozzle print really feeds from, given ``tray_now``.
+
+        H2S and A2L firmware report an AMS slot (typically 0) as ``tray_now``
+        while the external spool feeds, even on an A2L without any AMS. When
+        the print's captured ``ams_mapping`` maps every filament to the
+        external spool (254, or -1 when the command carried no
+        ``ams_mapping2``, #3166), the slot can only be the external spool, so
+        this returns 254 (#1822). Mixed and AMS-only mappings, and prints
+        without a captured mapping, keep the firmware's value.
+        """
+        captured = self._captured_ams_mapping
+        if not self._is_dual_nozzle and 0 <= tray_now <= 3 and captured and all(s in (-1, 254, 255) for s in captured):
+            return 254
+        return tray_now
+
+    def apply_external_feed(self) -> None:
+        """Apply the external-feed rule to the tray_now already stored.
+
+        The rule otherwise runs only when a frame carries tray_now, and the
+        printer sends it only when it changes. The stored value can be the
+        idle slot from before the print's mapping was known: at print start
+        the mapping is captured after the last tray_now frame, and after a
+        restart it is restored from the database after the pushall. Seeding
+        the tray change log from that slot put every layer until the next
+        tray_now frame on it (#3832).
+        """
+        if self._external_feed_tray(self._reported_tray_now) != 254 or self.state.tray_now == 254:
+            return
+        logger.info(
+            "[%s] tray_now %d -> 254: the print maps only to the external spool (reported slot %d)",
+            self.serial_number,
+            self.state.tray_now,
+            self._reported_tray_now,
+        )
+        self.state.tray_now = 254
+        self.state.last_loaded_tray = 254
 
     @staticmethod
     def _project_file_key(print_data: dict) -> str:
@@ -3840,6 +3882,7 @@ class BambuMQTTClient:
                         parsed_tray_now = 255
                 else:
                     parsed_tray_now = raw_tray_now if raw_tray_now is not None else 255
+                self._reported_tray_now = parsed_tray_now
 
                 # H2D dual-nozzle printers report only slot number (0-3), not global tray ID
                 # Use active_extruder + ams_extruder_map to determine which AMS the slot belongs to
@@ -4023,24 +4066,17 @@ class BambuMQTTClient:
                                 )
                 elif not self._is_dual_nozzle and 0 <= parsed_tray_now <= 3:
                     # Single-nozzle printer with tray_now in 0-3 range.
-                    # #1822: H2S firmware reports tray_now as the AMS's idle
-                    # slot (typically 0) when the active feed is actually the
-                    # external spool. X1C / P1S / A1 correctly report 254 in
-                    # that case; H2S does not. When the slicer-captured
-                    # ams_mapping is all-external (every entry is 254, or -1
-                    # when the command carried no ams_mapping2 to resolve it
-                    # from, #3166), the print can only be feeding from the
-                    # external spool, so promote tray_now to 254. Mixed (e.g. [5, 254]) and
-                    # AMS-only mappings are NOT overridden — there's no
-                    # evidence the firmware misreports in those cases. Prints
-                    # started without a captured mapping (printer-screen start,
-                    # or before Bambuddy connected) fall through unchanged.
-                    captured = self._captured_ams_mapping
-                    if captured and all(s in (-1, 254, 255) for s in captured):
+                    # #1822: H2S (and A2L) firmware reports tray_now as the
+                    # AMS's idle slot (typically 0) when the active feed is
+                    # actually the external spool. X1C / P1S / A1 correctly
+                    # report 254 in that case. See _external_feed_tray; the
+                    # print-start seed of tray_change_log applies the same
+                    # rule (#3832).
+                    if self._external_feed_tray(parsed_tray_now) == 254:
                         if self.state.tray_now != 254:
                             logger.debug(
                                 f"[{self.serial_number}] tray_now external-spool override (#1822): "
-                                f"slot {parsed_tray_now} -> 254 (ams_mapping={captured})"
+                                f"slot {parsed_tray_now} -> 254 (ams_mapping={self._captured_ams_mapping})"
                             )
                         self.state.tray_now = 254
                     else:
@@ -6385,6 +6421,9 @@ class BambuMQTTClient:
             self.state.tray_change_log.clear()
             # Seeded with the assigned spools by usage_tracker.on_print_start.
             self.state.spool_change_log = []
+            # The stored tray_now may be the idle slot from before this
+            # print's mapping was captured (#3832).
+            self.apply_external_feed()
             tn = self.state.tray_now
             if self.tray_layout.is_loaded_tray(tn):
                 self.state.tray_change_log.append((tn, 0))

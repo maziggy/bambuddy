@@ -8429,6 +8429,11 @@ async def _restore_usage_tracking_session(printer_id: int, state, db, logger) ->
                     restored.append(tuple(entry))
             state.tray_change_log = restored
 
+        # The pushall's tray_now was read before the mapping was restored, so
+        # an external-only print may still show the idle AMS slot (#3832).
+        client = printer_manager.get_client(printer_id)
+        if client is not None:
+            client.apply_external_feed()
         tray_now = state.tray_now
         if 0 <= tray_now <= 254:
             if not state.tray_change_log:

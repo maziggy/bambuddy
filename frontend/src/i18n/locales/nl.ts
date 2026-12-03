@@ -6528,6 +6528,7 @@ export default {
     },
     variants: {
       editNote: 'Deze alternatieven zijn ingesteld toen de taak in de wachtrij werd geplaatst. Annuleer en plaats opnieuw in de wachtrij om ze te wijzigen.',
+      filamentsFor: 'Filamenten voor {{filename}}: {{filaments}}',
       title: 'Printeralternatieven',
       help: 'Eén taak, één wachtrijpositie. De eerste passende printer die vrijkomt voert zijn bestand uit.',
       unknownModel: 'Onbekend model',

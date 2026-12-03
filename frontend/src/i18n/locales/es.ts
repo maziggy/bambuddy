@@ -6490,6 +6490,7 @@ export default {
     },
     variants: {
       editNote: 'Estas alternativas se fijaron al poner el trabajo en cola. Cancela y vuelve a encolar para cambiarlas.',
+      filamentsFor: 'Filamentos de {{filename}}: {{filaments}}',
       title: 'Alternativas de impresora',
       help: 'Un trabajo, un puesto en la cola. La primera impresora compatible que quede libre imprime su archivo.',
       unknownModel: 'Modelo desconocido',

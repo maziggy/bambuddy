@@ -707,6 +707,94 @@ describe('QueuePage', () => {
       });
     });
 
+    describe('a job with alternatives (#3846)', () => {
+      const plates = (fileId: number) =>
+        HttpResponse.json({
+          file_id: fileId,
+          filename: `file-${fileId}.3mf`,
+          is_multi_plate: true,
+          plates: [1, 2].map((index) => ({
+            index,
+            name: null,
+            objects: ['Part'],
+            has_thumbnail: false,
+            thumbnail_url: null,
+            print_time_seconds: 3600,
+            filament_used_grams: 20,
+            filaments: [{ slot_id: 1, type: 'PLA', color: '#FFFFFF', used_grams: 20, used_meters: 6.7 }],
+          })),
+        });
+      const red = { slot_id: 1, type: 'PLA', color: '#FF0000', color_name: 'Red' };
+      const item = (p2sOverride: typeof red) => ({
+        ...mockQueueItems[0],
+        id: 90,
+        printer_id: null,
+        printer_name: null,
+        target_model: 'P1S',
+        archive_id: null,
+        library_file_id: null,
+        archive_name: null,
+        library_file_name: null,
+        filament_overrides: null,
+        variants: [
+          { library_file_id: 31, filename: 'cube-p1s.3mf', target_model: 'P1S', position: 0, clears_plate: false, plate_id: 2, filament_overrides: [red] },
+          { library_file_id: 32, filename: 'cube-p2s.3mf', target_model: 'P2S', position: 1, clears_plate: false, plate_id: 2, filament_overrides: [p2sOverride] },
+        ],
+      });
+      const serve = (queued: Record<string, unknown>) =>
+        server.use(
+          http.get('/api/v1/queue/', () => HttpResponse.json([queued])),
+          http.get('/api/v1/library/files/31/plates', () => plates(31)),
+          http.get('/api/v1/library/files/32/plates', () => plates(32)),
+        );
+      const rowOf = async () => {
+        await screen.findByText(/cube-p1s\.3mf/);
+        return screen.getByText(/cube-p1s\.3mf/).closest('.group') as HTMLElement;
+      };
+
+      it('shows the colour of a job left with one version', async () => {
+        const queued = item(red);
+        serve({ ...queued, variants: queued.variants.slice(0, 1) });
+        render(<QueuePage />);
+        const row = await rowOf();
+
+        await waitFor(() => {
+          expect(within(row).getByText('PLA · Red')).toBeInTheDocument();
+        });
+      });
+
+      it('shows the chosen colour and plate once when every version agrees', async () => {
+        serve(item(red));
+        render(<QueuePage />);
+        const row = await rowOf();
+
+        await waitFor(() => {
+          expect(within(row).getByText('PLA · Red')).toBeInTheDocument();
+        });
+        expect(within(row).getByText(/cube-p1s\.3mf.*• Plate 2/)).toBeInTheDocument();
+        expect(within(row).queryByTestId('queue-variant-filaments')).toBeNull();
+      });
+
+      it('shows each model its own colour when the versions differ', async () => {
+        // Held after the P1S was offered it: the row keeps that version's file and plate.
+        const queued = { ...item({ slot_id: 1, type: 'PETG', color: '#0000FF', color_name: 'Blue' }), library_file_id: 31, plate_id: 1, library_file_name: 'cube-p1s.3mf' };
+        serve(queued);
+        render(<QueuePage />);
+        const row = await rowOf();
+
+        await waitFor(() => {
+          expect(within(row).getAllByTestId('queue-variant-filaments')).toHaveLength(2);
+        });
+        const [p1s, p2s] = within(row).getAllByTestId('queue-variant-filaments');
+        expect(p1s).toHaveTextContent('P1S · Plate 2:');
+        expect(p1s).toHaveTextContent('PLA · Red');
+        expect(p2s).toHaveTextContent('P2S · Plate 2:');
+        expect(p2s).toHaveTextContent('PETG · Blue');
+        // The plate is named per model, not in the title.
+        expect(within(row).queryByText(/• Plate/)).toBeNull();
+      });
+    });
+
     it('shows all used plate colours and only overrides the matching slot (#3132)', async () => {
       const item = {
         ...mockQueueItems[0],

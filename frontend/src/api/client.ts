@@ -3154,6 +3154,8 @@ export interface PrintQueueItem {
     // This alternative's own filament needs, checked for its model (#3815)
     required_filament_types?: string[] | null;
     filament_overrides?: PrintQueueItem['filament_overrides'];
+    // The plate this alternative prints (#3846)
+    plate_id?: number | null;
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;

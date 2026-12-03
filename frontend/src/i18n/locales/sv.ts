@@ -6559,6 +6559,7 @@ errors: {
     },
     variants: {
       editNote: 'Dessa alternativ sattes när jobbet köades. Avbryt och köa om för att ändra dem.',
+      filamentsFor: 'Filament för {{filename}}: {{filaments}}',
       title: 'Skrivaralternativ',
       help: 'Ett jobb, en köplats. Den första matchande skrivaren som blir ledig kör sin fil.',
       unknownModel: 'Okänd modell',

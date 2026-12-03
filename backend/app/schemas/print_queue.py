@@ -212,6 +212,8 @@ class QueueVariantSummary(BaseModel):
     # model; a printer card checks them the same way (#3815).
     required_filament_types: list[str] | None = None
     filament_overrides: list[dict] | None = None
+    # The plate this candidate prints, so the card can name it (#3846).
+    plate_id: int | None = None
 
 
 class ColorSubstitution(BaseModel):

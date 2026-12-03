@@ -6483,6 +6483,7 @@ export default {
     },
     variants: {
       editNote: 'Diese Alternativen wurden beim Einreihen festgelegt. Zum Ändern abbrechen und neu einreihen.',
+      filamentsFor: 'Filamente für {{filename}}: {{filaments}}',
       title: 'Drucker-Alternativen',
       help: 'Ein Auftrag, ein Warteschlangenplatz. Der erste passende Drucker, der frei wird, druckt seine Datei.',
       unknownModel: 'Unbekanntes Modell',

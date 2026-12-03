@@ -6483,6 +6483,7 @@ export default {
     },
     variants: {
       editNote: 'これらの候補はキュー追加時に決まります。変更するにはキャンセルして追加し直してください。',
+      filamentsFor: '{{filename}} のフィラメント: {{filaments}}',
       title: 'プリンターの候補',
       help: '1つのジョブ、キューは1枠。条件に合う最初に空いたプリンターがそのファイルを印刷します。',
       unknownModel: '不明なモデル',

@@ -6469,6 +6469,7 @@ export default {
     },
     variants: {
       editNote: 'Estas alternativas foram definidas ao enfileirar o trabalho. Cancele e enfileire de novo para alterá-las.',
+      filamentsFor: 'Filamentos de {{filename}}: {{filaments}}',
       title: 'Alternativas de impressora',
       help: 'Um trabalho, uma vaga na fila. A primeira impressora compatível que ficar livre imprime o arquivo dela.',
       unknownModel: 'Modelo desconhecido',

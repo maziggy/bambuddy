@@ -182,6 +182,8 @@ export function PrintModal({
           filename: v.filename,
           sliced_for_model: v.target_model,
           clears_plate: v.clears_plate,
+          plate_id: v.plate_id,
+          filament_overrides: v.filament_overrides,
         }))
       : [];
   const hasEditingVariants = editingVariants.length > 0;

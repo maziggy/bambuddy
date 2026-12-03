@@ -1393,6 +1393,9 @@ export function SpoolFormModal({
         // the backend reads as "applies to whatever is fitted" -- the same rule
         // that keeps every profile stored before this working.
         nozzle_type: normaliseFlow(cal.nozzle_id),
+        // The rack hotend the profile is filed under (an H3C's nozzle 3), so a
+        // slot on another hotend of the same size does not take it.
+        nozzle_pos: cal.nozzle_pos ?? null,
         k_value: cal.k_value,
         name: cal.name || null,
         cali_idx: cal.cali_idx,

@@ -153,3 +153,21 @@ describe('auto-assignment', () => {
     expect(autoAssignRackPositions(rack([]), fixedOnly)).toEqual({});
   });
 });
+
+describe('TPU and E3D nozzles in the rack', () => {
+  it('a TPU slice takes a TPU nozzle and no other', () => {
+    const tpu = slot(16, { nozzle_diameter: '0.4', nozzle_type: 'HU01' });
+    const standard = slot(17, { nozzle_diameter: '0.4', nozzle_type: 'HS01' });
+
+    expect(isRackSlotEligible(tpu, group({ volume_type: 'TPU High Flow' }))).toBe(true);
+    expect(isRackSlotEligible(standard, group({ volume_type: 'TPU High Flow' }))).toBe(false);
+  });
+
+  it('a TPU nozzle takes no Standard or High Flow slice', () => {
+    const tpu = slot(16, { nozzle_diameter: '0.4', nozzle_type: 'HT01' });
+
+    expect(isRackSlotEligible(tpu, group({ volume_type: 'Standard' }))).toBe(false);
+    expect(isRackSlotEligible(tpu, group({ volume_type: 'High Flow' }))).toBe(false);
+    expect(isRackSlotEligible(tpu, group({ volume_type: 'TPU285' }))).toBe(true);
+  });
+});

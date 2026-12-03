@@ -90,6 +90,9 @@ class SlotNozzle:
     # The flow as ``normalise_flow`` gives it ("HS", "HH", "HU", "HT", "HB"), or
     # None when the printer has not said.
     flow: str | None = None
+    # On a printer with a hotend rack, the hotend this slot feeds, as a K
+    # profile names it: 16 + its rack position. None on every other printer.
+    nozzle_pos: int | None = None
 
     @property
     def extruder_or_default(self) -> int:
@@ -117,6 +120,26 @@ class SlotNozzle:
         if not stored_flow or not self.flow:
             return True
         return normalise_flow(stored_flow) == self.flow
+
+    def hotend_matches(self, stored_nozzle_pos: int | None) -> bool:
+        """Whether a stored K profile's rack nozzle is the one this slot feeds.
+
+        Unknown on either side matches, as with the flow: every row stored
+        before the nozzle was recorded has NULL, and so has every row of a
+        printer without a rack. Once both sides name a hotend they have to
+        agree -- two rack hotends of one size and flow each have their own
+        calibration, and a spool moved from one slot to another must not take
+        the first hotend's profile along (#3828).
+        """
+        if stored_nozzle_pos is None or self.nozzle_pos is None:
+            return True
+        return stored_nozzle_pos == self.nozzle_pos
+
+    def applies(self, stored) -> bool:
+        """Whether a stored K-profile row (flow in ``nozzle_type``, hotend in ``nozzle_pos``) is for this nozzle."""
+        return self.flow_matches(getattr(stored, "nozzle_type", None)) and self.hotend_matches(
+            getattr(stored, "nozzle_pos", None)
+        )
 
 
 # The second letter of a nozzle type and the flow it means, as Bambu Studio
@@ -149,7 +172,9 @@ def normalise_flow(raw: str | None) -> str | None:
     Standard nozzle's profile of the same size is not that hotend's. A nozzle
     material spelled out (``hardened_steel``) names no flow.
     """
-    match = _FLOW_CODE.match((raw or "").strip().upper())
+    if not isinstance(raw, str):
+        return None
+    match = _FLOW_CODE.match(raw.strip().upper())
     return _FLOW_BY_LETTER.get(match.group(1)) if match else None
 
 
@@ -279,15 +304,26 @@ def resolve_slot_nozzle(state, ams_id: int, tray_id: int, model: str | None = No
         getattr(state, "ams_extruder_map", None),
         getattr(state, "ams_switch_inlet", None),
     )
-    if rack_position_for_slot(state, ams_id, tray_id) is not None:
+    rack_position = rack_position_for_slot(state, ams_id, tray_id)
+    if rack_position is not None:
+        nozzle_pos = RACK_NOZZLE_ID_BASE + rack_position
         hotend = rack_hotend_for_slot(state, ams_id, tray_id)
         hotend_diameter = str(hotend.get("diameter") or "").strip() if hotend else ""
         if hotend is not None and hotend_diameter:
-            return SlotNozzle(extruder=extruder, diameter=hotend_diameter, flow=normalise_flow(hotend.get("type")))
+            return SlotNozzle(
+                extruder=extruder,
+                diameter=hotend_diameter,
+                flow=normalise_flow(hotend.get("type")),
+                nozzle_pos=nozzle_pos,
+            )
         # The slot's hotend is not listed (yet). The toolhead nozzle's size is
         # the best guess left; its flow says nothing about another hotend, so
         # it is left unknown, which matches any profile.
-        return SlotNozzle(extruder=extruder, diameter=nozzle_diameter_for_extruder(state, extruder, model))
+        return SlotNozzle(
+            extruder=extruder,
+            diameter=nozzle_diameter_for_extruder(state, extruder, model),
+            nozzle_pos=nozzle_pos,
+        )
     return SlotNozzle(
         extruder=extruder,
         diameter=nozzle_diameter_for_extruder(state, extruder, model),

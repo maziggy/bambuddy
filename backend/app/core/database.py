@@ -4909,6 +4909,11 @@ async def _run_migrations(conn):
         "CREATE INDEX IF NOT EXISTS ix_spoolman_k_profile_spool ON spoolman_k_profile (spoolman_spool_id)",
     )
 
+    # Migration: the rack hotend a stored K profile is for (#3828). An H3C or
+    # P3C files each calibration under one rack nozzle; NULL matches any.
+    for _k_table in ("spool_k_profile", "spoolman_k_profile", "filament_profile_default_k_profile"):
+        await _safe_execute(conn, f"ALTER TABLE {_k_table} ADD COLUMN nozzle_pos INTEGER")
+
     # Migration: Add provider column to github_backup_config for multi-provider support
     await _safe_execute(conn, "ALTER TABLE github_backup_config ADD COLUMN provider VARCHAR(30) DEFAULT 'github'")
 

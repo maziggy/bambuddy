@@ -87,3 +87,23 @@ describe('kProfileHotendNumber', () => {
     expect(kProfileHotendNumber(1)).toBeNull();
   });
 });
+
+describe('a spool\'s stored K profile on a rack printer', () => {
+  it('keeps the rack nozzle of the profile through the spool form', async () => {
+    const { selectionFromKProfiles, hotendKey } = await import('../../components/spool-form/utils');
+
+    const chosen = selectionFromKProfiles([
+      { printer_id: 1, extruder: 0, nozzle_diameter: '0.4', nozzle_type: 'HS', nozzle_pos: 18, k_value: 0.015, cali_idx: 1 },
+    ]);
+
+    expect(chosen.get(hotendKey(1, 0, '0.4'))?.nozzle_pos).toBe(18);
+  });
+
+  it('reads a row stored without one as no rack nozzle', async () => {
+    const { selectionFromKProfiles, hotendKey } = await import('../../components/spool-form/utils');
+
+    const chosen = selectionFromKProfiles([{ printer_id: 1, k_value: 0.02, cali_idx: 4 }]);
+
+    expect(chosen.get(hotendKey(1, 0, '0.4'))?.nozzle_pos).toBeNull();
+  });
+});

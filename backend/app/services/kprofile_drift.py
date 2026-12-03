@@ -271,6 +271,7 @@ async def reapply_lost_kprofiles(
                         slot_nozzle.diameter,
                         model,
                         slot_nozzle.flow,
+                        slot_nozzle.nozzle_pos,
                     )
                     if profile is not None:
                         break

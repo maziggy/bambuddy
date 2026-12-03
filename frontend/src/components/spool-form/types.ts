@@ -113,6 +113,9 @@ export interface CalibrationProfile {
   // "HS00-0.4" (standard). Empty on printers that declare none -- an X1C sends
   // none at all -- which means "unknown", never Standard. See utils/nozzleFlow.
   nozzle_id?: string;
+  // On a printer with a hotend rack, the hotend the profile is filed under:
+  // 16 + its rack position. Absent everywhere else.
+  nozzle_pos?: number | null;
 }
 
 // Printers tab props. `modelPresets` is keyed by `presetKey(model, diameter)`

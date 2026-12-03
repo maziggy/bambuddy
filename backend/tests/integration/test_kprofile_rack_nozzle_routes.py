@@ -158,3 +158,100 @@ async def test_a_batch_names_each_profiles_nozzle(async_client, printer_factory)
     first, second = client.set_kprofiles_batch.call_args.args[0]
     assert (first["nozzle_pos"], first["nozzle_sn"]) == (18, "SN-HOTEND-000003")
     assert second["nozzle_pos"] is None
+
+
+def _h3c_state(tray_id: int):
+    """An H3C with 0.4 standard hotends in rack positions 1 and 3, and a tagged spool in ``tray_id``."""
+    state = MagicMock()
+    state.nozzles = [MagicMock(nozzle_diameter="0.4", nozzle_type="HS01")]
+    state.ams_extruder_map = {}
+    state.ams_switch_inlet = None
+    state.nozzle_rack = [
+        {"id": 16, "diameter": "0.4", "type": "HS01", "serial_number": "SN-HOTEND-000001"},
+        {"id": 18, "diameter": "0.4", "type": "HS01", "serial_number": "SN-HOTEND-000003"},
+    ]
+    state.raw_data = {
+        "ams": [
+            {
+                "id": 32,
+                "info": "2006",
+                "tray": [
+                    {
+                        "id": tray_id,
+                        "tray_type": "PETG",
+                        "tag_uid": "AABBCC1122334400",
+                        "tray_uuid": "11223344556677880011223344556677",
+                        "tray_info_idx": "GFG99",
+                        "cali_idx": -1,
+                    }
+                ],
+            }
+        ],
+        "vt_tray": [],
+    }
+    return state
+
+
+async def _reapply(db_session, printer_factory, tray_id: int, rows):
+    """The K profile re-selected for the spool in AMS 3H ``tray_id``, given its stored ``rows``."""
+    from backend.app.api.routes.printers import _apply_pa_after_refresh
+    from backend.app.models.spool import Spool
+    from backend.app.models.spool_assignment import SpoolAssignment
+    from backend.app.models.spool_k_profile import SpoolKProfile
+
+    printer = await printer_factory(model="H3C")
+    spool = Spool(material="PETG", color_name="Black", rgba="000000FF")
+    db_session.add(spool)
+    await db_session.flush()
+    db_session.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=32, tray_id=tray_id))
+    for nozzle_pos, cali_idx in rows:
+        db_session.add(
+            SpoolKProfile(
+                spool_id=spool.id,
+                printer_id=printer.id,
+                extruder=0,
+                nozzle_diameter="0.4",
+                k_value=0.015,
+                cali_idx=cali_idx,
+                nozzle_pos=nozzle_pos,
+            )
+        )
+    await db_session.commit()
+
+    client = MagicMock()
+    client.extrusion_cali_sel = MagicMock(return_value=True)
+    session = AsyncMock()
+    session.__aenter__ = AsyncMock(return_value=db_session)
+    session.__aexit__ = AsyncMock(return_value=None)
+    with (
+        patch("backend.app.api.routes.printers.asyncio.sleep", AsyncMock()),
+        patch("backend.app.api.routes.printers.printer_manager") as pm,
+        patch("backend.app.core.database.async_session", return_value=session),
+    ):
+        pm.get_client.return_value = client
+        pm.get_status.return_value = _h3c_state(tray_id)
+        pm.get_model.return_value = "H3C"
+        await _apply_pa_after_refresh(printer.id, ams_id=32, slot_id=tray_id)
+    return client.extrusion_cali_sel
+
+
+async def test_a_spool_in_slot_three_gets_nozzle_threes_stored_profile(db_session, printer_factory):
+    """Two 0.4 standard hotends, one stored row each: the slot's own hotend decides."""
+    sel = await _reapply(db_session, printer_factory, tray_id=2, rows=[(16, 3), (18, 1)])
+
+    sel.assert_called_once()
+    assert sel.call_args.kwargs["cali_idx"] == 1
+
+
+async def test_a_spool_moved_to_another_hotend_does_not_take_the_old_profile_along(db_session, printer_factory):
+    """Stored for nozzle 1 only; in slot 3 the stored row is not nozzle 3's."""
+    sel = await _reapply(db_session, printer_factory, tray_id=2, rows=[(16, 3)])
+
+    assert all(call.kwargs.get("cali_idx") != 3 for call in sel.call_args_list)
+
+
+async def test_a_row_stored_without_a_nozzle_still_applies(db_session, printer_factory):
+    sel = await _reapply(db_session, printer_factory, tray_id=2, rows=[(None, 7)])
+
+    sel.assert_called_once()
+    assert sel.call_args.kwargs["cali_idx"] == 7

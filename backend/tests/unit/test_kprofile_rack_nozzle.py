@@ -292,3 +292,144 @@ class TestBackingUpTheTable:
 
         assert "nozzle_pos" not in saved
         assert "nozzle_sn" not in saved
+
+
+class TestAStoredProfileBelongsToOneRackNozzle:
+    """A spool's stored K profile names the rack hotend it is for (#3828)."""
+
+    def test_a_rack_slot_names_its_hotend(self):
+        assert resolve_slot_nozzle(_h3c(H3C_RACK), 32, 3, "H3C").nozzle_pos == 19
+
+    def test_a_slot_whose_hotend_is_not_listed_still_names_it(self):
+        assert resolve_slot_nozzle(_h3c(H3C_RACK), 32, 5, "H3C").nozzle_pos == 21
+
+    def test_a_printer_without_a_rack_names_none(self):
+        state = SimpleNamespace(
+            nozzles=[SimpleNamespace(nozzle_diameter="0.4", nozzle_type="HS01")],
+            nozzle_rack=[],
+            ams_extruder_map={},
+            ams_switch_inlet=None,
+            raw_data={"ams": [{"id": 0, "info": "1001"}], "vt_tray": []},
+        )
+
+        assert resolve_slot_nozzle(state, 0, 1, "P2S").nozzle_pos is None
+
+    def test_another_hotends_profile_of_the_same_size_and_flow_is_not_this_slots(self):
+        slot_three = resolve_slot_nozzle(_h3c(H3C_RACK), 32, 2, "H3C")
+        nozzle_one = SimpleNamespace(nozzle_type="HS", nozzle_pos=16)
+        nozzle_three = SimpleNamespace(nozzle_type="HS", nozzle_pos=18)
+
+        assert slot_three.applies(nozzle_one) is False
+        assert slot_three.applies(nozzle_three) is True
+
+    def test_a_row_stored_before_the_nozzle_was_recorded_still_applies(self):
+        slot_three = resolve_slot_nozzle(_h3c(H3C_RACK), 32, 2, "H3C")
+
+        assert slot_three.applies(SimpleNamespace(nozzle_type=None, nozzle_pos=None)) is True
+
+    def test_a_printer_without_a_rack_takes_a_row_whatever_it_names(self):
+        from backend.app.services.slot_nozzle import SlotNozzle
+
+        assert SlotNozzle(extruder=0, diameter="0.4", flow="HS").applies(
+            SimpleNamespace(nozzle_type="HS", nozzle_pos=16)
+        )
+
+
+class _Rows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def scalar_one_or_none(self):
+        return self._rows[0] if self._rows else None
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return list(self._rows)
+
+
+class _Session:
+    """One list of rows per queried model."""
+
+    def __init__(self, rows: dict):
+        self._rows = rows
+
+    async def execute(self, stmt):
+        return _Rows(self._rows.get(stmt.column_descriptions[0]["entity"].__name__, []))
+
+
+class TestTheStoredProfileLookupIsPerRackNozzle:
+    async def _find(self, nozzle_pos):
+        from unittest.mock import AsyncMock, patch
+
+        from backend.app.services.slot_kprofile import find_slot_kprofile_for_extruder
+
+        def row(pos, cali_idx):
+            return SimpleNamespace(
+                nozzle_type="HS", nozzle_pos=pos, cali_idx=cali_idx, k_value=0.02, name=f"N{pos}", extruder=0
+            )
+
+        session = _Session(
+            {
+                "SpoolAssignment": [SimpleNamespace(spool_id=7)],
+                "SpoolKProfile": [row(16, 3), row(18, 1)],
+                "Spool": [SimpleNamespace(id=7, slicer_filament="Pb452a8e", slicer_filament_name="")],
+            }
+        )
+        with patch(
+            "backend.app.services.slot_kprofile.spoolman_owns_assignments", new_callable=AsyncMock, return_value=False
+        ):
+            return await find_slot_kprofile_for_extruder(
+                session,
+                printer_id=1,
+                ams_id=32,
+                tray_id=2,
+                extruder=0,
+                nozzle_diameter="0.4",
+                flow="HS",
+                nozzle_pos=nozzle_pos,
+            )
+
+    @pytest.mark.asyncio
+    async def test_the_row_of_the_slots_own_hotend_is_found(self):
+        assert (await self._find(18)).cali_idx == 1
+
+    @pytest.mark.asyncio
+    async def test_a_hotend_with_no_row_gets_none_not_a_neighbours(self):
+        assert await self._find(20) is None
+
+    @pytest.mark.asyncio
+    async def test_without_a_rack_the_first_row_still_answers(self):
+        assert (await self._find(None)).cali_idx == 3
+
+
+class TestTpuAndE3dNozzlesInSlicing:
+    @pytest.mark.parametrize(
+        ("reported", "volume_type"),
+        [("HT01", "TPU285"), ("HU01", "TPU High Flow"), ("HB01", "E3D High Flow"), ("HE01", "High Flow")],
+    )
+    def test_the_slicers_name_of_each_type(self, reported, volume_type):
+        from backend.app.services.nozzle_volume_type import flow_of
+
+        assert flow_of(reported) == volume_type
+
+    def test_the_slice_request_takes_the_three_types(self):
+        from backend.app.schemas.slicer import SliceRequest
+
+        fields = SliceRequest.model_fields["nozzle_volume_type"]
+        assert "TPU285" in str(fields.annotation)
+        assert "TPU High Flow" in str(fields.annotation)
+        assert "E3D High Flow" in str(fields.annotation)
+
+    def test_a_tpu_nozzle_in_an_h2c_rack_takes_only_a_tpu_slice(self):
+        from backend.app.services.bambu_mqtt import _rack_slot_is_eligible
+
+        tpu = {"id": 16, "diameter": "0.4", "type": "HU01"}
+        standard = {"id": 17, "diameter": "0.4", "type": "HS01"}
+
+        assert _rack_slot_is_eligible(tpu, "0.4", "TPU High Flow") is True
+        assert _rack_slot_is_eligible(tpu, "0.4", "Standard") is False
+        assert _rack_slot_is_eligible(standard, "0.4", "TPU High Flow") is False
+        assert _rack_slot_is_eligible(standard, "0.4", "Standard") is True
+        assert _rack_slot_is_eligible({"id": 18, "diameter": "0.4", "type": "HH01"}, "0.4", "High Flow") is True

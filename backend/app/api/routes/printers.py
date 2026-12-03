@@ -2926,6 +2926,7 @@ async def get_slot_spool_defaults(
         slot_nozzle.diameter,
         model,
         slot_nozzle.flow,
+        slot_nozzle.nozzle_pos,
     )
 
     slicer_filament: str | None = None
@@ -3401,6 +3402,13 @@ async def configure_ams_slot(
             # printer — the resolver only returns None when it genuinely cannot
             # tell, and on those machines extruder 0 is the only one there is.
             kp_extruder = resolved_extruder if resolved_extruder is not None else 0
+            # On a printer with a hotend rack, the hotend this slot feeds: the
+            # choice is this hotend's, and another hotend of the same size has
+            # its own calibration (#3828). None on every other printer.
+            from backend.app.services.slot_nozzle import RACK_NOZZLE_ID_BASE, rack_position_for_slot
+
+            kp_rack_position = rack_position_for_slot(slot_state, ams_id, tray_id) if slot_state else None
+            kp_nozzle_pos = RACK_NOZZLE_ID_BASE + kp_rack_position if kp_rack_position is not None else None
 
             # A clear removes only what the next RFID read would apply: rows for
             # the nozzle flow fitted now (NULL fits any). A spool keeps a
@@ -3454,6 +3462,7 @@ async def configure_ams_slot(
                     kp.k_value = k_value or 0.0
                     kp.setting_id = kprofile_setting_id or None
                     kp.name = tray_sub_brands or None
+                    kp.nozzle_pos = kp_nozzle_pos
                 else:
                     db.add(
                         SpoolmanKProfile(
@@ -3465,6 +3474,7 @@ async def configure_ams_slot(
                             name=tray_sub_brands or None,
                             cali_idx=cali_idx,
                             setting_id=kprofile_setting_id or None,
+                            nozzle_pos=kp_nozzle_pos,
                         )
                     )
                 await db.commit()
@@ -3518,6 +3528,7 @@ async def configure_ams_slot(
                         kp.k_value = k_value or 0.0
                         kp.setting_id = kprofile_setting_id or None
                         kp.name = tray_sub_brands or None
+                        kp.nozzle_pos = kp_nozzle_pos
                     else:
                         db.add(
                             SpoolKProfile(
@@ -3529,6 +3540,7 @@ async def configure_ams_slot(
                                 name=tray_sub_brands or None,
                                 cali_idx=cali_idx,
                                 setting_id=kprofile_setting_id or None,
+                                nozzle_pos=kp_nozzle_pos,
                             )
                         )
                     await db.commit()
@@ -4890,7 +4902,7 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
                 exact_kp = None
                 fallback_kp = None
                 for kp in spool.k_profiles:
-                    if not slot_nozzle.flow_matches(kp.nozzle_type):
+                    if not slot_nozzle.applies(kp):
                         continue
                     if kp.printer_id != printer_id or kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
                         continue
@@ -4928,6 +4940,8 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
                     )
                     for kp in kp_result.scalars().all():
                         if kp.nozzle_diameter == nozzle_diameter:
+                            if not slot_nozzle.hotend_matches(kp.nozzle_pos):
+                                continue
                             if (
                                 resolved_extruder is not None
                                 and kp.extruder is not None

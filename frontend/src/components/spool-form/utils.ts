@@ -60,6 +60,7 @@ export async function fetchPrinterCalibrations(
         extruder_id: p.extruder_id,
         nozzle_diameter: p.nozzle_diameter,
         nozzle_id: p.nozzle_id,
+        nozzle_pos: p.nozzle_pos ?? null,
       });
     }
   }
@@ -523,6 +524,7 @@ export function selectionFromKProfiles(rows: SpoolKProfileInput[]): Map<string, 
       // Stored as the bare flow code; the picker re-derives its label
       // from the same field it reads off a live profile.
       nozzle_id: p.nozzle_type || '',
+      nozzle_pos: p.nozzle_pos ?? null,
     });
   }
   return chosen;

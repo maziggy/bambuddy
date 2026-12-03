@@ -551,6 +551,9 @@ export default {
     nozzleFlow: 'Fluxo',
     nozzleHighFlow: 'Alto Fluxo',
     nozzleStandardFlow: 'Fluxo Padrão',
+    nozzleTpuHighFlow: 'TPU Alto Fluxo',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Alto Fluxo',
     // Firmware
     firmwareUpdate: 'Atualização de Firmware',
     firmwareInstructions: 'No visor da impressora, vá para',

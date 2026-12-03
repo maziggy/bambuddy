@@ -550,6 +550,9 @@ export default {
     nozzleFlow: 'フロー',
     nozzleHighFlow: 'ハイフロー',
     nozzleStandardFlow: 'スタンダード',
+    nozzleTpuHighFlow: 'TPU ハイフロー',
+    nozzleTpu285: 'TPU 2.85mm',
+    nozzleE3dHighFlow: 'E3D ハイフロー',
     // Firmware
     firmwareUpdate: 'ファームウェアアップデート',
     firmwareInstructions: 'プリンターのタッチスクリーンで',

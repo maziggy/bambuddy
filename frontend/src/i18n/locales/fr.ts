@@ -551,6 +551,9 @@ export default {
     nozzleFlow: 'Débit',
     nozzleHighFlow: 'Haut débit',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Haut débit',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Haut débit',
     // Firmware
     firmwareUpdate: 'Mise à jour Firmware',
     firmwareInstructions: 'Sur l\'écran de l\'imprimante, allez dans',

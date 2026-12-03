@@ -52,6 +52,7 @@ while a 0.4 was mounted. ``rack_hotend_for_slot`` finds the slot's own hotend.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 
 from backend.app.utils.fts_routing import slot_extruder
@@ -86,7 +87,8 @@ class SlotNozzle:
     # row keep the None so "unknown" is not written as "the right-hand nozzle".
     extruder: int | None
     diameter: str
-    # "HH" (high flow), "HS" (standard), or None when the printer has not said.
+    # The flow as ``normalise_flow`` gives it ("HS", "HH", "HU", "HT", "HB"), or
+    # None when the printer has not said.
     flow: str | None = None
 
     @property
@@ -117,6 +119,23 @@ class SlotNozzle:
         return normalise_flow(stored_flow) == self.flow
 
 
+# The second letter of a nozzle type and the flow it means, as Bambu Studio
+# reads it (``_str2_nozzle_flow_type`` in DevNozzleSystem.cpp), each as the two
+# letters a calibration entry files that flow under (``_generate_nozzle_id``):
+# HS Standard, HH High Flow, HU TPU High Flow, HT TPU 2.85 mm, HB E3D High Flow.
+_FLOW_BY_LETTER = {
+    "S": "HS",
+    "A": "HS",
+    "X": "HS",
+    "H": "HH",
+    "E": "HH",
+    "U": "HU",
+    "T": "HT",
+    "B": "HB",
+}
+_FLOW_CODE = re.compile(r"^H([A-Z])(?:\d\d|$)")
+
+
 def normalise_flow(raw: str | None) -> str | None:
     """The flow-type code in a nozzle id or type string, or None.
 
@@ -125,9 +144,13 @@ def normalise_flow(raw: str | None) -> str | None:
     the fitted nozzle reports its type as ``HH01`` -- measured on an H2D, and
     the reason this compares two characters rather than four. The trailing
     digits are a hardware variant the calibration table normalises to ``00``.
+
+    An H3C's TPU hotend reports ``HT01`` (#3828): a flow of its own, so a
+    Standard nozzle's profile of the same size is not that hotend's. A nozzle
+    material spelled out (``hardened_steel``) names no flow.
     """
-    text = (raw or "").strip().upper()
-    return text[:2] if text[:2] in ("HH", "HS") else None
+    match = _FLOW_CODE.match((raw or "").strip().upper())
+    return _FLOW_BY_LETTER.get(match.group(1)) if match else None
 
 
 def reports_two_nozzles(state) -> bool:

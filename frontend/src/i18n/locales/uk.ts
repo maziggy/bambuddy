@@ -554,6 +554,9 @@ export default {
     nozzleFlow: "Потік",
     nozzleHighFlow: "Високий потік",
     nozzleStandardFlow: "Стандартний",
+    nozzleTpuHighFlow: "TPU Високий потік",
+    nozzleTpu285: "TPU 2,85 mm",
+    nozzleE3dHighFlow: "E3D Високий потік",
     // Firmware
     firmwareUpdate: "Оновлення прошивки",
     firmwareInstructions: "На сенсорному екрані принтера перейдіть до",

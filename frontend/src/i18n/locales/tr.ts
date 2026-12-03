@@ -551,6 +551,9 @@ export default {
     nozzleFlow: 'Akış',
     nozzleHighFlow: 'Yüksek Akış',
     nozzleStandardFlow: 'Standart',
+    nozzleTpuHighFlow: 'TPU Yüksek Akış',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Yüksek Akış',
     // Firmware
     firmwareUpdate: 'Firmware Güncellemesi',
     firmwareInstructions: 'Yazıcının dokunmatik ekranında şuraya gidin:',

@@ -551,6 +551,9 @@ export default {
     nozzleFlow: '流量',
     nozzleHighFlow: '高流量',
     nozzleStandardFlow: '标准',
+    nozzleTpuHighFlow: 'TPU 高流量',
+    nozzleTpu285: 'TPU 2.85 毫米',
+    nozzleE3dHighFlow: 'E3D 高流量',
     // Firmware
     firmwareUpdate: '固件更新',
     firmwareInstructions: '在打印机触摸屏上，前往',

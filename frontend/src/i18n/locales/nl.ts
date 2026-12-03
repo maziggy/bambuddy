@@ -554,6 +554,9 @@ export default {
     nozzleFlow: 'Flow',
     nozzleHighFlow: 'Hoge flow',
     nozzleStandardFlow: 'Standaard',
+    nozzleTpuHighFlow: 'TPU Hoge flow',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Hoge flow',
     // Firmware
     firmwareUpdate: 'Firmware-update',
     firmwareInstructions: 'Ga op het touchscreen van de printer naar',

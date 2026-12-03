@@ -512,6 +512,47 @@ describe('KProfilesView on a hotend rack printer', () => {
     });
   });
 
+  it('a TPU 2.85 mm hotend files its profile under its own flow, not Standard', async () => {
+    server.use(
+      http.get('*/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          nozzles: [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }],
+          ams: [{ id: 32, ams_type: 6, tray: [] }],
+          vt_tray: [],
+          nozzle_rack: [rackNozzle(16, '0.4', 'HS01'), rackNozzle(23, '0.4', 'HT01')],
+        }),
+      ),
+    );
+    const user = await renderRack();
+    await user.click(screen.getByRole('button', { name: 'Add Profile' }));
+    await screen.findByText('Add K-Profile');
+
+    const hotend = await screen.findByLabelText('Nozzle');
+    await user.selectOptions(hotend, 'Nozzle 8 \u00b7 0.4 mm TPU 2.85');
+    await user.click(await screen.findByRole('button', { name: 'My Custom PLA' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({
+      name: 'TPU 2.85 My Custom PLA',
+      nozzle_id: 'HT00-0.4',
+      nozzle_pos: 23,
+      nozzle_sn: 'SN-HOTEND-8',
+    });
+  });
+
+  it('adding waits for the hotends of a rack printer to be known', async () => {
+    server.use(
+      http.get('*/api/v1/printers/', () => HttpResponse.json([{ id: 1, name: 'H3C', model: 'H3C', is_active: true, nozzle_count: 1, supports_nozzle_flow_type: true }])),
+      http.get('*/api/v1/printers/:id/status', () => new Promise(() => {})),
+    );
+    await renderRack();
+
+    expect(screen.getByRole('button', { name: 'Add Profile' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
+  });
+
   it('an import keeps a rack nozzle only when its serial is one of this printer\'s hotends', async () => {
     let fileInput: HTMLInputElement | null = null;
     const realCreate = document.createElement.bind(document);

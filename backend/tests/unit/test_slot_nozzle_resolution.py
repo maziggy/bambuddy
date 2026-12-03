@@ -150,6 +150,28 @@ class TestFlowType:
         assert normalise_flow("") is None
         assert normalise_flow(None) is None
 
+    def test_normalise_reads_the_tpu_and_e3d_nozzles_as_their_own_flows(self):
+        # An H3C's 2.85 mm TPU hotend reports HT01 (#3828).
+        assert normalise_flow("HT01") == "HT"
+        assert normalise_flow("HU00-0.4") == "HU"
+        assert normalise_flow("HB01") == "HB"
+
+    def test_normalise_folds_the_letters_studio_folds(self):
+        assert normalise_flow("HA01") == "HS"
+        assert normalise_flow("HX01") == "HS"
+        assert normalise_flow("HE01") == "HH"
+
+    def test_normalise_reads_no_flow_from_a_material_or_an_unknown_letter(self):
+        assert normalise_flow("hardened_steel") is None
+        assert normalise_flow("HZ01") is None
+        assert normalise_flow("HS") == "HS"
+
+    def test_a_standard_profile_is_not_a_tpu_nozzles(self):
+        tpu = SlotNozzle(extruder=0, diameter="0.4", flow=normalise_flow("HT01"))
+        assert tpu.flow_matches("HS00") is False
+        assert tpu.flow_matches("HT00") is True
+        assert tpu.flow_matches(None) is True
+
 
 class TestFlowMatching:
     """Which stored profiles apply to the nozzle now fitted."""

@@ -554,6 +554,9 @@ export default {
     nozzleFlow: 'Flöde',
     nozzleHighFlow: 'Högt flöde',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Högt flöde',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Högt flöde',
     // Firmware
     firmwareUpdate: 'Firmwareuppdatering',
     firmwareInstructions: 'På skrivarens pekskärm, gå till',

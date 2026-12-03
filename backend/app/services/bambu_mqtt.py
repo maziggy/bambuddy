@@ -1335,6 +1335,10 @@ class PrinterState:
     stg: list = field(default_factory=list)  # List of stages to execute
     # Air conditioning mode (0=cooling, 1=heating)
     airduct_mode: int = 0
+    # Bit 23 of the full report's "fun2": the printer takes a slot's colour
+    # from cols/ctype in ams_filament_setting (manual multi-colour editing,
+    # the H3C among them, #3767). Only in full reports, so it keeps its value.
+    manual_multi_color: bool = False
     # Print speed level (1=silent, 2=standard, 3=sport, 4=ludicrous)
     speed_level: int = 2
     # Chamber light on/off
@@ -6271,6 +6275,17 @@ class BambuMQTTClient:
         if mapping_data is not None and "mapping" not in data:
             self.state.raw_data["mapping"] = mapping_data
 
+        # Manual multi-colour editing (#3767): bit 23 of "fun2", a hex string
+        # of any length, bits counted from the lowest (Bambu Studio's
+        # get_flag_bits_no_border).
+        if "fun2" in data:
+            try:
+                fun2_val = data["fun2"]
+                fun2_int = fun2_val if isinstance(fun2_val, int) else int(str(fun2_val).strip(), 16)
+                self.state.manual_multi_color = bool((fun2_int >> 23) & 1)
+            except (ValueError, TypeError):
+                pass
+
         # Parse developer LAN mode from "fun" field
         if "fun" in data:
             try:
@@ -9030,6 +9045,8 @@ class BambuMQTTClient:
         nozzle_temp_min: int,
         nozzle_temp_max: int,
         setting_id: str = "",
+        tray_colors: list[str] | None = None,
+        tray_ctype: int | None = None,
     ) -> bool:
         """Set AMS tray filament settings (type, color, temperature).
 
@@ -9045,6 +9062,8 @@ class BambuMQTTClient:
             nozzle_temp_min: Minimum nozzle temperature
             nozzle_temp_max: Maximum nozzle temperature
             setting_id: Full setting ID with version (e.g., "GFSL05_07") - optional
+            tray_colors: The spool's colours for ``cols``; defaults to tray_color
+            tray_ctype: ``ctype`` for several colours (0 gradient, 1 multi-colour)
 
         Returns:
             True if command was sent, False otherwise
@@ -9115,6 +9134,15 @@ class BambuMQTTClient:
         # Include setting_id if provided (helps slicer show correct profile)
         if setting_id:
             command["print"]["setting_id"] = setting_id
+
+        # A printer with manual multi-colour editing takes a configured slot's
+        # colour from cols/ctype and keeps its old one otherwise; Bambu Studio
+        # sends them always there, a single colour as [tray_color] with ctype 2
+        # (#3767). Others get the command as before.
+        if self.state.manual_multi_color:
+            cols = [wire_tray_color(c) for c in (tray_colors or [tray_color])]
+            command["print"]["cols"] = cols
+            command["print"]["ctype"] = tray_ctype if len(cols) > 1 and tray_ctype is not None else 2
 
         command_json = json.dumps(command)
         logger.info(

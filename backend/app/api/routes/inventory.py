@@ -102,6 +102,7 @@ from backend.app.services.spool_identity import spool_tray_type
 from backend.app.services.spoolman import SpoolmanClient, get_spoolman_client, init_spoolman_client
 from backend.app.services.supplier_links import apply_supplier_inheritance, apply_supplier_inheritance_to_batch
 from backend.app.services.tag_conflict import TagField, tag_already_linked
+from backend.app.utils.ams_slot_colors import live_tag_colors, slot_colors
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import (
     GENERIC_FILAMENT_IDS,
@@ -345,6 +346,13 @@ async def apply_spool_to_slot_via_mqtt(
             "printer" if printer_kp else "stored",
         )
 
+    # Its colours for a printer that reads them from cols/ctype (#3767). A
+    # slot holding the spool's own RFID tag keeps the colours the tag gave it.
+    tray_colors, tray_ctype = slot_colors(
+        spool.rgba, spool.extra_colors, subtype=spool.subtype, effect_type=spool.effect_type
+    )
+    if (tag_colors := live_tag_colors(state, ams_id, tray_id, spool.tray_uuid, spool.tag_uid)) is not None:
+        tray_colors, tray_ctype = tag_colors
     sent = client.ams_set_filament_setting(
         ams_id=ams_id,
         tray_id=tray_id,
@@ -355,6 +363,8 @@ async def apply_spool_to_slot_via_mqtt(
         nozzle_temp_min=temp_min,
         nozzle_temp_max=temp_max,
         setting_id=effective_setting_id,
+        tray_colors=tray_colors,
+        tray_ctype=tray_ctype,
     )
     # A client exists for a printer that is switched off too, and refuses the
     # publish. Reporting that as configured told the caller the slot was set

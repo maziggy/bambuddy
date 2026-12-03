@@ -1284,6 +1284,73 @@ class TestLinkSpoolMqttConfigure:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_link_spool_sends_a_multicolour_spools_colours(
+        self, async_client: AsyncClient, spoolman_settings, mock_spoolman_client, printer_factory
+    ):
+        """Its stops and Spoolman's direction reach the slot command (#3767)."""
+        spool = await mock_spoolman_client.get_spool(5)
+        spool = {
+            **spool,
+            "filament": {
+                **spool["filament"],
+                "multi_color_hexes": ["FF0000", "0000FF"],
+                "multi_color_direction": "longitudinal",
+            },
+        }
+        mock_spoolman_client.get_spool = AsyncMock(return_value=spool)
+        printer = await printer_factory()
+        mqtt_mock = MagicMock()
+        mqtt_mock.printer_state = MagicMock(
+            nozzles=[MagicMock(nozzle_diameter="0.4")],
+            ams_extruder_map={"0": 0},
+            raw_data={"ams": [{"id": 0, "tray": [{"id": 1, "cali_idx": None}]}]},
+        )
+
+        with patch("backend.app.api.routes.spoolman.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = mqtt_mock
+            response = await async_client.post(
+                "/api/v1/spoolman/spools/5/link",
+                json={
+                    "tray_uuid": "A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4",
+                    "printer_id": printer.id,
+                    "ams_id": 0,
+                    "tray_id": 1,
+                },
+            )
+
+        assert response.status_code == 200
+        call_kwargs = mqtt_mock.ams_set_filament_setting.call_args.kwargs
+        assert call_kwargs["tray_colors"] == ["FF0000FF", "0000FFFF"]
+        assert call_kwargs["tray_ctype"] == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_link_spool_keeps_the_linked_tags_colours(
+        self, async_client: AsyncClient, spoolman_settings, mock_spoolman_client, printer_factory
+    ):
+        """The slot holding the tag being linked keeps the tag's cols (#3767)."""
+        uuid = "A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4"
+        printer = await printer_factory()
+        mqtt_mock = MagicMock()
+        tray = {"id": 1, "tray_uuid": uuid, "cols": ["FF0000FF", "0000FFFF"], "ctype": 0}
+
+        with patch("backend.app.api.routes.spoolman.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = mqtt_mock
+            mock_pm.get_status.return_value = MagicMock(
+                raw_data={"ams": [{"id": 0, "tray": [tray]}]}, nozzles=[MagicMock(nozzle_diameter="0.4")]
+            )
+            response = await async_client.post(
+                "/api/v1/spoolman/spools/5/link",
+                json={"tray_uuid": uuid, "printer_id": printer.id, "ams_id": 0, "tray_id": 1},
+            )
+
+        assert response.status_code == 200
+        call_kwargs = mqtt_mock.ams_set_filament_setting.call_args.kwargs
+        assert call_kwargs["tray_colors"] == ["FF0000FF", "0000FFFF"]
+        assert call_kwargs["tray_ctype"] == 0
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_link_spool_no_printer_context_no_mqtt(
         self, async_client: AsyncClient, spoolman_settings, mock_spoolman_client
     ):

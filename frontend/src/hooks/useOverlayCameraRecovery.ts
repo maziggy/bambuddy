@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useFrozenFrame } from './useFrozenFrame';
 
 // MJPEG <img> connections can stop delivering frames without firing onError.
 // Renew only the camera connection, keeping the overlay and its credentials.
@@ -16,12 +17,21 @@ export function useOverlayCameraRecovery(enabled: boolean) {
   const [closing, setClosing] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The last frame, shown over the camera while a renewal reopens it (#3837).
+  const { canvasRef: frozenRef, frozen, freeze, release } = useFrozenFrame();
 
   const close = useCallback(() => {
     // Closed now, not at the next render, which may already be the reopen.
     imgRef.current?.removeAttribute('src');
     setClosing(true);
   }, []);
+
+  // A renewal of a healthy stream: its last frame stays up until the new
+  // stream's first one. Copied before the close, which leaves no frame.
+  const closeForRenewal = useCallback(() => {
+    freeze(imgRef.current);
+    close();
+  }, [freeze, close]);
 
   const renew = useCallback(() => {
     if (retryTimer.current !== null) {
@@ -36,7 +46,7 @@ export function useOverlayCameraRecovery(enabled: boolean) {
     if (!enabled) return;
     // Start a fresh deadline after each retry so a newly opened connection
     // isn't immediately replaced by the previous connection's renewal timer.
-    const closeTimer = setTimeout(close, STREAM_RENEWAL_MS - RENEWAL_GAP_MS);
+    const closeTimer = setTimeout(closeForRenewal, STREAM_RENEWAL_MS - RENEWAL_GAP_MS);
     const renewalTimer = setTimeout(renew, STREAM_RENEWAL_MS);
     return () => {
       clearTimeout(closeTimer);
@@ -47,18 +57,28 @@ export function useOverlayCameraRecovery(enabled: boolean) {
       }
       setClosing(false);
     };
-  }, [enabled, imageKey, renew, close]);
+  }, [enabled, imageKey, renew, closeForRenewal]);
+
+  // Leaving the camera off drops the frame too.
+  useEffect(() => {
+    if (!enabled) release();
+  }, [enabled, release]);
+
+  // The new stream's first frame replaces the frozen one.
+  const handleStreamLoad = release;
 
   const handleStreamError = useCallback(
     (event?: SyntheticEvent<HTMLImageElement>) => {
       if (!enabled || retryTimer.current !== null) return;
       // Closing the stream (src removed) fires error too.
       if (event && !event.currentTarget.getAttribute('src')) return;
+      // A failed stream shows no frame from before the failure.
+      release();
       close();
       retryTimer.current = setTimeout(renew, ERROR_RETRY_MS);
     },
-    [enabled, renew, close],
+    [enabled, renew, close, release],
   );
 
-  return { imageKey, closing, imgRef, handleStreamError };
+  return { imageKey, closing, imgRef, handleStreamError, handleStreamLoad, frozenRef, frozen };
 }

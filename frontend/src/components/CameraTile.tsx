@@ -4,6 +4,7 @@ import { AlertTriangle, Box, Flame, RectangleHorizontal, VideoOff, WifiOff } fro
 import { getAuthToken, withStreamToken } from '../api/client';
 import { formatDuration, formatETA, type TimeFormat } from '../utils/date';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
+import { useFrozenFrame } from '../hooks/useFrozenFrame';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
 import { isSideways, useSidewaysBox } from '../hooks/useSidewaysBox';
 
@@ -123,6 +124,8 @@ export function CameraTile({
   const snapshotRetriedRef = useRef(false);
   const renewalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstFrameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The last frame, shown over the tile while a renewal reopens the stream (#3837).
+  const { canvasRef: frozenRef, frozen, freeze, release: releaseFrozen } = useFrozenFrame();
 
   // Tell the backend to release its MJPEG transcoder when this tile stops
   // being live — either by unmounting or by transitioning to snapshot/paused.
@@ -186,6 +189,7 @@ export function CameraTile({
     // renewal is retried once, anything else shows no signal.
     const streamFailed = () => {
       clearFirstFrameTimer();
+      releaseFrozen();
       if (renewalRef.current === 'renewed') {
         renewalRef.current = 'retried';
         reopenAfter(RENEWAL_RETRY_MS);
@@ -218,7 +222,7 @@ export function CameraTile({
     };
 
     return { clearFirstFrameTimer, streamFailed, reopenAfter };
-  }, []);
+  }, [releaseFrozen]);
 
   useEffect(() => {
     renewalRef.current = 'none';
@@ -226,6 +230,8 @@ export function CameraTile({
     const interval = setInterval(() => {
       if (document.hidden || !imgRef.current || renewalTimerRef.current !== null) return;
       renewalRef.current = 'renewed';
+      // Before the close: a closed img has no frame left to copy.
+      freeze(imgRef.current);
       reopenAfter(RENEWAL_GAP_MS);
     }, LIVE_RENEWAL_MS);
     return () => {
@@ -234,8 +240,9 @@ export function CameraTile({
       renewalTimerRef.current = null;
       clearFirstFrameTimer();
       setReopening(false);
+      releaseFrozen();
     };
-  }, [mode, connected, reopenAfter, clearFirstFrameTimer]);
+  }, [mode, connected, reopenAfter, clearFirstFrameTimer, freeze, releaseFrozen]);
 
   const liveUrl = withStreamToken(
     `/api/v1/printers/${printerId}/camera/stream?fps=${LIVE_FPS}&t=${bust}&viewer=${viewerId}`,
@@ -309,6 +316,7 @@ export function CameraTile({
           <span className="text-xs">{t('printers.camWall.noSignal')}</span>
         </div>
       ) : (
+        <>
         <img
           ref={attachImg}
           key={`${mode}-${bust}`}
@@ -319,6 +327,7 @@ export function CameraTile({
           style={imgStyle}
           onLoad={() => {
             clearFirstFrameTimer();
+            releaseFrozen();
             renewalRef.current = 'none';
             snapshotRetriedRef.current = false;
           }}
@@ -332,6 +341,14 @@ export function CameraTile({
             streamFailed();
           }}
         />
+        <canvas
+          ref={frozenRef}
+          hidden={!frozen}
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full select-none object-contain"
+          style={imgStyle}
+        />
+        </>
       )}
 
       {/* Status chip (top-left) */}

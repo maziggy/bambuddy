@@ -8,9 +8,10 @@ itself (see ``endpoint.py``), so nothing here decides who may do what.
 What is decided here:
 
 * which routes become tools: only those guarded by at least one permission an
-  API key can hold. Administrative routes, sign-in and key management, the
-  webhook and device protocols, token links, streams, file uploads, routes
-  that return files, and GET aliases of write routes stay out.
+  API key can hold. Administrative routes, sign-in (to Bambuddy or to another
+  service) and key management, the webhook and device protocols, token links,
+  streams, file uploads, routes that return files, routes that take a password
+  or token, and GET aliases of write routes stay out.
 * the MCP annotations every tool carries, so a client can tell a status read
   from a print cancel: reads are ``readOnlyHint``; anything that moves, heats
   or starts the printer, or that may dispatch a print, is destructive. A POST
@@ -28,8 +29,10 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from jsonschema import Draft202012Validator
 from mcp_types import ToolAnnotations
 from starlette.responses import FileResponse, StreamingResponse
+from starlette.routing import Match
 
 from backend.app.core.auth import _required_apikey_scopes
 from backend.app.core.config import settings as app_settings
@@ -84,6 +87,25 @@ OPEN_WORLD_SEGMENTS = frozenset(
     }
 )
 
+# Signing in to and out of a service outside Bambuddy: Bambu Cloud takes the
+# password and the 2FA code, Orca Cloud and 3DFP have device sign-in flows.
+_SIGN_IN_PATH = re.compile(
+    r"^(cloud/(login|verify|logout)|orca-cloud/(device/.+|logout)|threedfp/(device/.+|disconnect))$"
+)
+
+# A body field or parameter that holds a credential. Connection tests take one.
+_CREDENTIAL_FIELD = re.compile(r"(^|_)(password|token|secret|api_key)$")
+
+# Routes that check their permission in the handler, so that no dependency
+# shows it: the permissions any one of which lets a key use them. Finance takes
+# queue:create from a key; the MakerWorld routes check the permission of the
+# provider the pasted URL or source type belongs to.
+_PERMISSIONS_IN_HANDLER = {
+    "finance/cost-centers/mine": frozenset({Permission.QUEUE_CREATE.value}),
+    "makerworld/resolve": frozenset({Permission.MAKERWORLD_VIEW.value, Permission.MANYFOLD_VIEW.value}),
+    "makerworld/import": frozenset({Permission.MAKERWORLD_IMPORT.value, Permission.MANYFOLD_IMPORT.value}),
+}
+
 # Permissions whose use has an effect on a physical printer or what it prints:
 # every ``can_control_printer`` permission, plus queueing and reprinting, since a
 # job queued "as soon as possible" is dispatched to the printer straight away.
@@ -117,8 +139,8 @@ _ADDITIVE_NAME = re.compile(
 )
 
 # POST routes named like an add that still change rows which already exist:
-# they move archives or queue items into a project, or library files into a
-# variant group. The ``*_ids`` rule in ``_changes_existing_rows`` finds the
+# they move archives or queue items into a project, library files into a
+# variant group, or an existing library folder onto the imported project. The ``*_ids`` rule in ``_changes_existing_rows`` finds the
 # first two as well; the variant group routes take their files in nested
 # objects, so they are named here.
 _CHANGES_EXISTING_ROWS = frozenset(
@@ -127,6 +149,7 @@ _CHANGES_EXISTING_ROWS = frozenset(
         "add_queue_items_to_project",
         "add_variant_group_member",
         "create_variant_group",
+        "import_project",
     }
 )
 
@@ -161,6 +184,17 @@ class InvalidArguments(Exception):
     """The arguments do not fit the tool; the message is for the caller."""
 
 
+def check_arguments(schema: dict[str, Any], arguments: dict[str, Any]) -> None:
+    """Raise ``InvalidArguments`` unless ``arguments`` fit the tool's input schema.
+
+    The SDK does not check them.
+    """
+    errors = sorted(Draft202012Validator(schema).iter_errors(arguments), key=lambda e: [str(p) for p in e.path])
+    if errors:
+        where = ".".join(str(part) for part in errors[0].path)
+        raise InvalidArguments(f"{where}: {errors[0].message}" if where else errors[0].message)
+
+
 @dataclass(frozen=True)
 class RouteTool:
     """One REST route exposed as an MCP tool."""
@@ -179,6 +213,7 @@ class RouteTool:
     query_params: tuple[str, ...] = ()
     body_arg: str | None = None
     body_required: bool = False
+    endpoint: Any = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     def visible_to(self, permissions: frozenset[str] | None) -> bool:
@@ -188,6 +223,18 @@ class RouteTool:
         hides tools a key cannot use; the route still checks every call.
         """
         return permissions is None or bool(self.permissions & permissions)
+
+    def routes_to_itself(self, app: FastAPI, path: str) -> bool:
+        """Whether ``path`` (decoded) is served by this tool's own route.
+
+        A path argument could otherwise spell a neighbouring route, whose
+        annotations and exclusions are not this tool's.
+        """
+        scope = {"type": "http", "method": self.method, "path": path, "root_path": "", "headers": []}
+        for route in app.routes:
+            if route.matches(scope)[0] is Match.FULL:
+                return getattr(route, "endpoint", None) is self.endpoint
+        return False
 
 
 def route_permissions(route: APIRoute) -> tuple[frozenset[str], bool]:
@@ -358,9 +405,12 @@ def _is_write_alias(route: APIRoute, app: FastAPI) -> bool:
     )
 
 
+def _relative(path: str) -> str:
+    return path.removeprefix(app_settings.api_prefix).strip("/")
+
+
 def _segment(path: str) -> str:
-    rest = path.removeprefix(app_settings.api_prefix).lstrip("/")
-    return rest.split("/", 1)[0]
+    return _relative(path).split("/", 1)[0]
 
 
 def _title(route: APIRoute) -> str:
@@ -422,6 +472,7 @@ def _build_tool(
     app: FastAPI, route: APIRoute, method: str, operation: dict[str, Any], components: dict[str, Any], name: str
 ) -> RouteTool | None:
     permissions, admin = route_permissions(route)
+    permissions |= _PERMISSIONS_IN_HANDLER.get(_relative(route.path), frozenset())
     usable = _api_key_usable(permissions)
     if admin or not usable:
         return None
@@ -466,6 +517,9 @@ def _build_tool(
         if body_required:
             required.append(body_arg)
 
+    if any(_CREDENTIAL_FIELD.search(name) for name in [*path_params, *query_params, *body_fields]):
+        return None
+
     input_schema: dict[str, Any] = {"type": "object", "properties": properties, "additionalProperties": False}
     if required:
         input_schema["required"] = required
@@ -488,6 +542,7 @@ def _build_tool(
         query_params=tuple(query_params),
         body_arg=body_arg,
         body_required=body_required,
+        endpoint=route.endpoint,
     )
 
 
@@ -496,7 +551,12 @@ def _exposable(route: APIRoute) -> bool:
         return False
     if _segment(route.path) in EXCLUDED_SEGMENTS:
         return False
+    if _SIGN_IN_PATH.match(_relative(route.path)):
+        return False
     if "/stream" in route.path or "/dl/" in route.path or "token" in route.name:
+        return False
+    # A download job carries the token of its unauthenticated /dl/ link.
+    if "/download-job" in route.path:
         return False
     return not any(_TOKEN_SEGMENT.match(part) for part in route.path.split("/"))
 

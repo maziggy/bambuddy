@@ -17,11 +17,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import mcp_types as types
-from jsonschema import Draft202012Validator
 
 from backend.app.core.config import settings as app_settings
 from backend.app.core.permissions import Permission
-from backend.app.mcp_server.tools import InvalidArguments
+from backend.app.mcp_server.tools import check_arguments
 
 if TYPE_CHECKING:
     from backend.app.mcp_server.endpoint import RestCaller
@@ -49,12 +48,7 @@ class SummaryTool:
         return permissions is None or bool(self.permissions & permissions)
 
     async def run(self, caller: RestCaller, arguments: dict[str, Any]) -> types.CallToolResult:
-        # The SDK does not check arguments against the input schema, and these
-        # values reach the handlers directly (no route validates them first).
-        errors = sorted(Draft202012Validator(self.input_schema).iter_errors(arguments), key=lambda e: list(e.path))
-        if errors:
-            where = ".".join(str(part) for part in errors[0].path)
-            raise InvalidArguments(f"{where}: {errors[0].message}" if where else errors[0].message)
+        check_arguments(self.input_schema, arguments)
         result = await self.handler(caller, arguments)
         text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
         return types.CallToolResult(content=[types.TextContent(text=text)], structured_content=result)

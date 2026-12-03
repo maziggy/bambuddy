@@ -138,7 +138,9 @@ class TestTransport:
     async def test_get_is_405_in_stateless_json_mode(self, async_client, db_session, auth_on):
         """#8: no idle SSE stream for a GET."""
         key = await _key(db_session)
-        response = await async_client.get("/mcp", headers={"Accept": "text/event-stream", **key})
+        # Without the 405 the stream stays open: fail instead of hanging.
+        async with asyncio.timeout(10):
+            response = await async_client.get("/mcp", headers={"Accept": "text/event-stream", **key})
         assert response.status_code == 405
         assert "POST" in response.headers["allow"]
 
@@ -202,6 +204,19 @@ class TestCalls:
         assert result["isError"] is False
         names = [p["name"] for p in json.loads(result["content"][0]["text"])]
         assert names == ["Alpha", "Beta"]
+
+    async def test_a_path_argument_cannot_stop_the_camera(self, async_client, db_session, auth_on, printers):
+        arguments = {"printer_id": f"{printers[0].id}/camera/stop"}
+        result = await _call(async_client, "get_printer", arguments, await _key(db_session))
+        assert result["isError"] is True
+        assert result["content"][0]["text"].startswith("Invalid arguments: printer_id:")
+
+    async def test_cost_centers_are_listed_for_a_queue_key(self, async_client, db_session, auth_on):
+        assert "get_my_cost_centers" not in await _tools(async_client, await _key(db_session))
+        key = await _key(db_session, queue=True)
+        assert "get_my_cost_centers" in await _tools(async_client, key)
+        result = await _call(async_client, "get_my_cost_centers", {}, key)
+        assert result["isError"] is False, result
 
     async def test_printer_ids_limit_what_a_key_sees(self, async_client, db_session, auth_on, printers):
         first, second = printers

@@ -110,7 +110,9 @@ idna==3.20
 iniconfig==2.3.1
     # via pytest
 jsonschema==4.26.0
-    # via mcp
+    # via
+    #   -r requirements.txt
+    #   mcp
 jsonschema-specifications==2025.9.1
     # via jsonschema
 kiwisolver==1.5.1

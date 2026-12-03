@@ -19,7 +19,7 @@ import base64
 import json
 import logging
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import anyio
 import httpx
@@ -43,7 +43,7 @@ from backend.app.core.auth import (
 )
 from backend.app.core.config import APP_VERSION
 from backend.app.mcp_server.summaries import SUMMARY_TOOLS, SummaryTool
-from backend.app.mcp_server.tools import InvalidArguments, RouteTool, build_route_tools
+from backend.app.mcp_server.tools import InvalidArguments, RouteTool, build_route_tools, check_arguments
 
 logger = logging.getLogger(__name__)
 
@@ -293,9 +293,10 @@ class RestCaller:
 
     async def request(self, method: str, path: str, *, params: Any = None, json_body: Any = None) -> httpx.Response:
         transport = httpx.ASGITransport(app=self._app, client=self._client)
-        host = self._headers.get("host", "bambuddy")
+        # The caller's Host only travels as a header: in the base URL, one that
+        # holds "/" or "?" would change the path of every call.
         # No timeout here: ASGITransport ignores it. _call_tool bounds the call.
-        async with httpx.AsyncClient(transport=transport, base_url=f"http://{host}", headers=self._headers) as client:
+        async with httpx.AsyncClient(transport=transport, base_url="http://bambuddy", headers=self._headers) as client:
             try:
                 kwargs: dict[str, Any] = {"params": params}
                 if json_body is not None:
@@ -312,20 +313,22 @@ class RestCaller:
         return response.json()
 
     async def call_tool(self, tool: RouteTool, arguments: dict[str, Any]) -> types.CallToolResult:
-        unknown = set(arguments) - set(tool.input_schema["properties"])
-        if unknown:
-            raise InvalidArguments(f"unexpected argument(s): {', '.join(sorted(unknown))}")
+        # Clients send null for an argument they leave out.
+        arguments = {name: value for name, value in arguments.items() if value is not None}
+        check_arguments(tool.input_schema, arguments)
         path = tool.path
         for name in tool.path_params:
-            if name not in arguments or arguments[name] is None:
-                raise InvalidArguments(f"missing path parameter '{name}'")
             value = str(arguments[name])
+            if "/" in value and name not in tool.slash_params:
+                raise InvalidArguments(f"path parameter '{name}' may not contain '/'")
             # "." and ".." segments would be resolved away by the URL and so
             # reach a different route than the tool's own.
             if any(part in (".", "..") for part in value.split("/")):
                 raise InvalidArguments(f"path parameter '{name}' may not contain '.' or '..' segments")
             safe = "/" if name in tool.slash_params else ""
             path = path.replace("{" + name + "}", quote(value, safe=safe))
+        if not tool.routes_to_itself(self._app, unquote(path)):
+            raise InvalidArguments("the path parameters do not fit this tool's route")
         params = []
         for name in tool.query_params:
             value = arguments.get(name)
@@ -334,8 +337,6 @@ class RestCaller:
             values = value if isinstance(value, list) else [value]
             params.extend((name, _query_value(v)) for v in values)
         body = arguments.get(tool.body_arg) if tool.body_arg else None
-        if tool.body_required and body is None:
-            raise InvalidArguments(f"missing '{tool.body_arg}'")
         response = await self.request(tool.method, path, params=params, json_body=body)
         return to_tool_result(response)
 

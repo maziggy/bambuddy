@@ -126,6 +126,8 @@ multidict>=6.9.1
 # MCP endpoint at /mcp (#3818): the official Model Context Protocol SDK.
 # Only the low-level server and its streamable HTTP transport are used.
 mcp>=2.3.0
+# Checks tool arguments against their input schema.
+jsonschema>=4.26.0
 
 # HTTP client (used for OIDC token exchange)
 httpx>=0.26.0

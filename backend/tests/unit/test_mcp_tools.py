@@ -12,7 +12,7 @@ import re
 
 import httpx
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.routing import APIRoute
 from starlette.responses import Response
@@ -242,6 +242,18 @@ def _small_app() -> FastAPI:
     async def switch_off(archive_id: int, _: str = read) -> dict:
         return {"off": archive_id}
 
+    @small.get("/api/v1/profiles/summary")
+    async def get_profile_summary(_: str = read) -> dict:
+        return {"route": "summary"}
+
+    @small.get("/api/v1/profiles/{profile_id}")
+    async def get_profile(profile_id: str, _: str = read) -> dict:
+        return {"profile_id": profile_id}
+
+    @small.get("/api/v1/profiles/{profile_id}/host")
+    async def get_host(profile_id: str, request: Request, _: str = read) -> dict:
+        return {"host": request.headers["host"], "path": request.scope["path"]}
+
     return small
 
 
@@ -269,6 +281,7 @@ class TestAdditiveNames:
             "add_queue_items_to_project",
             "add_variant_group_member",
             "create_variant_group",
+            "import_project",
             "diagnose_camera_route",
             "test_external_camera",
         ],
@@ -404,6 +417,86 @@ class TestPathConverters:
         caller = RestCaller(SMALL, {}, ("127.0.0.1", 0))
         with pytest.raises(InvalidArguments):
             await caller.call_tool(SMALL_TOOLS["get_meta"], {"archive_id": ".."})
+
+
+class TestPathArguments:
+    """Path arguments cannot leave their own route."""
+
+    @staticmethod
+    async def _call(tool, arguments, headers=None):
+        return await RestCaller(SMALL, headers or {}, ("127.0.0.1", 0)).call_tool(SMALL_TOOLS[tool], arguments)
+
+    @pytest.mark.parametrize("value", ["3/off", "3%2Foff", "abc"])
+    async def test_arguments_must_fit_the_input_schema(self, value):
+        with pytest.raises(InvalidArguments, match="archive_id"):
+            await self._call("get_meta", {"archive_id": value})
+
+    async def test_a_slash_is_refused_in_a_plain_parameter(self):
+        with pytest.raises(InvalidArguments, match="may not contain '/'"):
+            await self._call("get_profile", {"profile_id": "x/host"})
+
+    @pytest.mark.parametrize("value", ["summary", ""])
+    async def test_a_value_that_spells_another_route_is_refused(self, value):
+        with pytest.raises(InvalidArguments, match="do not fit this tool's route"):
+            await self._call("get_profile", {"profile_id": value})
+
+    async def test_other_values_reach_the_route(self):
+        result = await self._call("get_profile", {"profile_id": "a b%2F?#é"})
+        assert json.loads(result.content[0].text) == {"profile_id": "a b%2F?#é"}
+
+    async def test_null_counts_as_left_out(self):
+        with pytest.raises(InvalidArguments, match="required"):
+            await self._call("get_profile", {"profile_id": None})
+
+    async def test_the_host_header_cannot_change_the_path(self):
+        result = await self._call("get_host", {"profile_id": "x"}, {"host": "evil/api/v1/profiles/summary?"})
+        assert json.loads(result.content[0].text) == {
+            "host": "evil/api/v1/profiles/summary?",
+            "path": "/api/v1/profiles/x/host",
+        }
+
+
+class TestCredentials:
+    """Signing in to another service, and any password or token, stays out of the tools."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/cloud/login",
+            "/cloud/verify",
+            "/cloud/logout",
+            "/orca-cloud/device/start",
+            "/orca-cloud/device/poll",
+            "/orca-cloud/logout",
+            "/threedfp/device/start",
+            "/threedfp/device/poll",
+            "/threedfp/disconnect",
+            "/smart-plugs/test-connection",
+            "/smart-plugs/ha/test-connection",
+            "/printers/{printer_id}/files/download-job",
+            "/printers/{printer_id}/files/download-jobs/{job_id}",
+        ],
+    )
+    def test_left_out(self, path):
+        path = f"/api/v1{path}"
+        assert any(isinstance(r, APIRoute) and r.path_format == path for r in app.routes), path
+        assert not [t.name for t in TOOLS if t.path == path]
+
+
+class TestPermissionsInHandlers:
+    """Routes that check their permission in the handler are tools too."""
+
+    @pytest.mark.parametrize(
+        ("path", "permissions"),
+        [
+            ("/finance/cost-centers/mine", {Permission.QUEUE_CREATE}),
+            ("/makerworld/resolve", {Permission.MAKERWORLD_VIEW, Permission.MANYFOLD_VIEW}),
+            ("/makerworld/import", {Permission.MAKERWORLD_IMPORT, Permission.MANYFOLD_IMPORT}),
+        ],
+    )
+    def test_listed_for_their_permissions(self, path, permissions):
+        (tool,) = [t for t in TOOLS if t.path == f"/api/v1{path}"]
+        assert tool.permissions == {p.value for p in permissions}
 
 
 class TestOrigin:

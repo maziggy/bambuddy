@@ -320,7 +320,20 @@ export default {
     model: '型號',
     nozzleCount: '噴嘴數量',
     autoArchive: '自動歸檔',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: '熱床 {{now}} / {{target}} °C',
+      chamber: '腔室 {{now}} / {{target}} °C',
+      soakLeft: '剩餘 {{time}}',
+      startNow: '立即開始',
+      startNowTitle: '停止等待，立即將工作傳送到印表機',
+      startNowGone: '此工作已不在預熱中',
+      timedOut: '腔室達到 {{reached}} / {{target}} °C，仍然開始',
+      timedOutBed: '熱床達到 {{reached}} / {{target}} °C，仍然開始',
+    },
     status: {
+      preheating: '預熱中',
+      heatSoak: '熱浸',
       available: '可用',
       idle: '空閒',
       printing: '列印中',
@@ -1761,7 +1774,16 @@ export default {
       history: '歷史',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '在 {{printer}} 上預熱',
+      soakOnPrinter: '在 {{printer}} 上熱浸 · 剩餘 {{time}}',
+      noteMaxWait: '預熱在 {{minutes}} 分鐘後停止等待：腔室 {{reached}} / {{target}} °C，仍已傳送',
+      noteMaxWaitBed: '預熱在 {{minutes}} 分鐘後停止等待：熱床 {{reached}} / {{target}} °C，仍已傳送',
+    },
     status: {
+      preheating: '預熱中',
+      heatSoak: '熱浸',
       pending: '等待中',
       waiting: '等待中',
       printing: '列印中',
@@ -2795,6 +2817,7 @@ export default {
       model: '型號',
       tape: '已裝入的標籤帶',
       tapeOption: '{{width}} mm 連續標籤帶({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 模切標籤 ({{part}})',
       test: '測試列印',
       testSent: '測試標籤已送出。',
       testAnswered: '測試標籤已送出。印表機回應：{{width}} mm {{media}}標籤帶',
@@ -5760,6 +5783,8 @@ export default {
     labels: {
       roll: {
         option: '捲筒(標籤印表機標籤帶)',
+        dieCutHint: '固定長度的模切標籤。',
+        mediaSize: '媒體尺寸',
         hint: '依所選長度裁切的連續標籤帶，適用於標籤印表機。',
         tape: '標籤帶寬度',
         length: '長度(mm)',
@@ -5768,6 +5793,7 @@ export default {
       direct: {
         hint: '標籤印表機使用 {{tape}} mm 標籤帶的捲筒格式。',
         hintAnyTape: '標籤印表機使用捲筒格式。',
+        hintDieCut: '標籤印表機使用 {{media}} 的捲筒格式。',
         note: '在標籤印表機上以黑白方式列印。',
         print: '在標籤印表機上列印',
         printed_one: '已列印 {{count}} 張標籤',
@@ -5776,6 +5802,7 @@ export default {
         printing_other: '正在列印 {{count}} 張標籤…',
         tooMany: '一次最多可列印 {{max}} 張標籤。請選擇較少的線軸。',
         tooLong: '這些標籤需要 {{total}} mm 的標籤帶；一次列印最多 {{max}} mm。請選擇較少的線軸或使用較短的標籤。',
+        dieCutTooLong: '這些標籤需要 {{total}} mm 的標籤帶；一次列印最多 {{max}} mm。請減少列印的標籤數量。',
         gatewayTimeout: '要求在前往 Bambuddy 的途中逾時；請先檢查標籤是否已列印，再重試。',
         jobTimedOut: '等待標籤印表機 {{minutes}} 分鐘後已停止等待。請檢查印表機；標籤可能仍會列印。',
         jobUnknown: 'Bambuddy 已不再記得此列印工作。請先檢查標籤是否已列印，再重試。',
@@ -6569,6 +6596,7 @@ export default {
     submitPartial: '{{succeeded}} 個成功，{{failed}} 個失敗',
     printJob: '列印工作',
     slicedForOtherModel: '檔案是為 {{sliced}} 切片的，但將在 {{model}} 上列印',
+    printerIncompatible: '檔案是為 {{sliced}} 切片的，無法在 {{name}}（{{model}}）上列印：其 G-code 適用於其他印表機。請選擇相容的印表機',
     archiveDataUnavailable: '無法使用歸檔資料。原始檔可能已被刪除。耗材對應已停用。',
     operationFailed: '無法完成操作',
     printerSelector: {

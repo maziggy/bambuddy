@@ -64,7 +64,7 @@ def validate_label_printer_value(field: str, v: str | None) -> str | None:
             raise ValueError(f"Label printer model must be one of: {', '.join(MODELS)}")
     elif field == "label_printer_tape":
         if value and value not in TAPES:
-            raise ValueError(f"Label printer tape must be one of: {', '.join(TAPES)} (mm)")
+            raise ValueError(f"Label printer media size must be one of: {', '.join(TAPES)}")
     return value
 
 
@@ -780,7 +780,9 @@ class AppSettings(BaseModel):
         ),
     )
     label_printer_model: str = Field(default="QL-820NWB", description="Label printer model")
-    label_printer_tape: str = Field(default="50", description="Width in mm of the continuous tape loaded")
+    label_printer_tape: str = Field(
+        default="50", description="Loaded label media size (continuous width or die-cut dimensions)"
+    )
     # Derived from type and host; read-only.
     label_printer_configured: bool = Field(default=False, description="A label printer is set up")
 

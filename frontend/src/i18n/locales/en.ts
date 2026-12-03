@@ -322,7 +322,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Nozzle Count',
     autoArchive: 'Auto Archive',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bed {{now}} / {{target}} °C',
+      chamber: 'Chamber {{now}} / {{target}} °C',
+      soakLeft: '{{time}} left',
+      startNow: 'Start now',
+      startNowTitle: 'Stop waiting and send the job to the printer now',
+      startNowGone: 'The job is no longer preheating',
+      timedOut: 'Chamber reached {{reached}} of {{target}} °C, starting anyway',
+      timedOutBed: 'Bed reached {{reached}} of {{target}} °C, starting anyway',
+    },
     status: {
+      preheating: 'Preheating',
+      heatSoak: 'Heat soak',
       available: 'Available',
       idle: 'Idle',
       printing: 'Printing',
@@ -1779,7 +1792,16 @@ export default {
       history: 'History',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Preheating on {{printer}}',
+      soakOnPrinter: 'Heat soak on {{printer}} · {{time}} left',
+      noteMaxWait: 'Preheat stopped waiting after {{minutes}} min: chamber {{reached}} of {{target}} °C, sent anyway',
+      noteMaxWaitBed: 'Preheat stopped waiting after {{minutes}} min: bed {{reached}} of {{target}} °C, sent anyway',
+    },
     status: {
+      preheating: 'Preheating',
+      heatSoak: 'Heat soak',
       pending: 'Pending',
       waiting: 'Waiting',
       printing: 'Printing',
@@ -2817,6 +2839,7 @@ export default {
       model: 'Model',
       tape: 'Loaded tape',
       tapeOption: '{{width}} mm continuous ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm die-cut ({{part}})',
       test: 'Test print',
       testSent: 'Test label sent.',
       testAnswered: 'Test label sent. Printer answered: {{width}} mm {{media}} tape',
@@ -5811,6 +5834,8 @@ export default {
     labels: {
       roll: {
         option: 'Roll (label printer tape)',
+        dieCutHint: 'Die-cut labels, fixed length.',
+        mediaSize: 'Media size',
         hint: 'Continuous tape cut to the length you choose, for label printers.',
         tape: 'Tape width',
         length: 'Length (mm)',
@@ -5819,6 +5844,7 @@ export default {
       direct: {
         hint: 'The label printer takes the roll format with {{tape}} mm tape.',
         hintAnyTape: 'The label printer takes the roll format.',
+        hintDieCut: 'The label printer takes the roll format with {{media}} labels.',
         note: 'Printed in black and white on the label printer.',
         print: 'Print on label printer',
         printed_one: 'Printed {{count}} label',
@@ -5827,6 +5853,7 @@ export default {
         printing_other: 'Printing {{count}} labels…',
         tooMany: 'At most {{max}} labels can be printed at once. Select fewer spools.',
         tooLong: 'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Select fewer spools or use a shorter label.',
+        dieCutTooLong: 'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Print fewer labels.',
         gatewayTimeout: 'The request timed out on the way to Bambuddy; check whether the label printed before trying again.',
         jobTimedOut: 'Stopped waiting for the label printer after {{minutes}} minutes. Check the printer; the labels may still print.',
         jobUnknown: 'Bambuddy no longer knows this print job. Check whether the labels printed before trying again.',
@@ -6630,6 +6657,7 @@ export default {
     submitPartial: '{{succeeded}} succeeded, {{failed}} failed',
     printJob: 'Print Job',
     slicedForOtherModel: 'File was sliced for {{sliced}}, but printing on {{model}}',
+    printerIncompatible: 'File was sliced for {{sliced}} and cannot print on {{name}} ({{model}}): its G-code is for another printer. Pick a compatible printer',
     archiveDataUnavailable: 'Archive data unavailable. The source file may have been deleted. Filament mapping is disabled.',
     operationFailed: 'Failed to complete operation',
     printerSelector: {

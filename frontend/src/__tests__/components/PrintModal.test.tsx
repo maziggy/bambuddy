@@ -3309,6 +3309,95 @@ describe('PrintModal default printer', () => {
   });
 });
 
+describe('PrintModal — a printer that cannot run the file (#3843)', () => {
+  const BLOCKED = 'File was sliced for A1 and cannot print on P1S (P1S): its G-code is for another printer. Pick a compatible printer';
+  const printButton = () => screen.getAllByRole('button').find((b) => b.textContent?.trim() === 'Print')!;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json(mockPrinters)),
+      http.get('/api/v1/settings/', () => HttpResponse.json({ default_printer_id: null, currency: 'USD' })),
+      http.get('/api/v1/archives/:id', () =>
+        HttpResponse.json({ id: 1, filename: 'whale.3mf', sliced_for_model: 'A1' }),
+      ),
+      http.get('/api/v1/archives/:id/plates', () => HttpResponse.json({ is_multi_plate: false, plates: [] })),
+      http.get('/api/v1/archives/:id/filament-requirements', () => HttpResponse.json({ filaments: [] })),
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json({ connected: true, state: 'IDLE', ams: [], vt_tray: [] }),
+      ),
+    );
+  });
+
+  it('marks the printers of another model and does not let them be picked', async () => {
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Whale" onClose={vi.fn()} />);
+
+    // No A1 among the printers, so all are listed.
+    const p1s = (await screen.findByText('P1S', { selector: 'p.font-medium' })).closest('button')!;
+    expect(p1s).toBeDisabled();
+    expect(screen.getAllByText(/incompatible with A1 G-code/)).toHaveLength(3);
+    await user.click(p1s);
+    expect(screen.queryByText('1 printer selected')).not.toBeInTheDocument();
+  });
+
+  it('leaves them out of "Select all"', async () => {
+    server.use(
+      http.get('/api/v1/printers/', () =>
+        HttpResponse.json([
+          ...mockPrinters,
+          { id: 4, name: 'A1 One', model: 'A1', ip_address: '192.168.1.103', enabled: true, is_active: true },
+          { id: 5, name: 'A1 Two', model: 'A1', ip_address: '192.168.1.104', enabled: true, is_active: true },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Whale" onClose={vi.fn()} />);
+    await user.click(await screen.findByText('show all'));
+
+    await user.click(screen.getByText('Select all'));
+
+    expect(await screen.findByText('2 printers selected')).toBeInTheDocument();
+  });
+
+  it('refuses the printer the dialog was opened for', async () => {
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Whale" initialSelectedPrinterIds={[2]} onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    expect(screen.queryByText(/but printing on/)).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(printButton()).toBeDisabled();
+  });
+
+  it('lets a queued job on such a printer be moved off it', async () => {
+    const user = userEvent.setup();
+    render(
+      <PrintModal mode="edit-queue-item" queueItem={createMockQueueItem({ printer_id: 2 })} archiveId={1} archiveName="Whale" onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    await user.click(screen.getByText('P1S', { selector: 'p.font-medium' }));
+    await waitFor(() => expect(screen.queryByText(BLOCKED)).not.toBeInTheDocument());
+  });
+
+  it('only warns about a printer of the X1/P1 family', async () => {
+    server.use(
+      http.get('/api/v1/archives/:id', () =>
+        HttpResponse.json({ id: 1, filename: 'whale.3mf', sliced_for_model: 'X1C' }),
+      ),
+    );
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Whale" initialSelectedPrinterIds={[2]} onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText('File was sliced for X1C, but printing on P1S')).toBeInTheDocument();
+    expect(screen.queryByText(/cannot print on/)).not.toBeInTheDocument();
+    await waitFor(() => expect(printButton()).toBeEnabled());
+  });
+});
+
 describe('PrintModal — "Force color match" on a specific printer is saved (#3445)', () => {
   const mockOnClose = vi.fn();
 

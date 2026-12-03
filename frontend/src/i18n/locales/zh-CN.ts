@@ -320,7 +320,20 @@ export default {
     model: '型号',
     nozzleCount: '喷嘴数量',
     autoArchive: '自动归档',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: '热床 {{now}} / {{target}} °C',
+      chamber: '腔室 {{now}} / {{target}} °C',
+      soakLeft: '剩余 {{time}}',
+      startNow: '立即开始',
+      startNowTitle: '停止等待，立即将任务发送到打印机',
+      startNowGone: '该任务已不在预热中',
+      timedOut: '腔室达到 {{reached}} / {{target}} °C，仍然开始',
+      timedOutBed: '热床达到 {{reached}} / {{target}} °C，仍然开始',
+    },
     status: {
+      preheating: '预热中',
+      heatSoak: '热浸',
       available: '可用',
       idle: '空闲',
       printing: '打印中',
@@ -1761,7 +1774,16 @@ export default {
       history: '历史',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '在 {{printer}} 上预热',
+      soakOnPrinter: '在 {{printer}} 上热浸 · 剩余 {{time}}',
+      noteMaxWait: '预热在 {{minutes}} 分钟后停止等待：腔室 {{reached}} / {{target}} °C，仍已发送',
+      noteMaxWaitBed: '预热在 {{minutes}} 分钟后停止等待：热床 {{reached}} / {{target}} °C，仍已发送',
+    },
     status: {
+      preheating: '预热中',
+      heatSoak: '热浸',
       pending: '等待中',
       waiting: '等待中',
       printing: '打印中',
@@ -2795,6 +2817,7 @@ export default {
       model: '型号',
       tape: '已装入的标签带',
       tapeOption: '{{width}} mm 连续标签带({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 模切标签 ({{part}})',
       test: '测试打印',
       testSent: '测试标签已发送。',
       testAnswered: '测试标签已发送。打印机应答：{{width}} mm {{media}}标签带',
@@ -5760,6 +5783,8 @@ export default {
     labels: {
       roll: {
         option: '卷筒(标签打印机标签带)',
+        dieCutHint: '固定长度的模切标签。',
+        mediaSize: '介质尺寸',
         hint: '按所选长度裁切的连续标签带，适用于标签打印机。',
         tape: '标签带宽度',
         length: '长度(mm)',
@@ -5768,6 +5793,7 @@ export default {
       direct: {
         hint: '标签打印机使用 {{tape}} mm 标签带的卷筒格式。',
         hintAnyTape: '标签打印机使用卷筒格式。',
+        hintDieCut: '标签打印机使用 {{media}} 的卷筒格式。',
         note: '在标签打印机上以黑白方式打印。',
         print: '在标签打印机上打印',
         printed_one: '已打印 {{count}} 张标签',
@@ -5776,6 +5802,7 @@ export default {
         printing_other: '正在打印 {{count}} 张标签…',
         tooMany: '一次最多可打印 {{max}} 张标签。请选择更少的料盘。',
         tooLong: '这些标签需要 {{total}} mm 的标签带；一次打印最多 {{max}} mm。请选择更少的料盘或使用更短的标签。',
+        dieCutTooLong: '这些标签需要 {{total}} mm 的标签带；一次打印最多 {{max}} mm。请减少打印的标签数量。',
         gatewayTimeout: '请求在发往 Bambuddy 的途中超时；请先检查标签是否已打印，再重试。',
         jobTimedOut: '等待标签打印机 {{minutes}} 分钟后已停止等待。请检查打印机；标签可能仍会打印。',
         jobUnknown: 'Bambuddy 已不再记得此打印任务。请先检查标签是否已打印，再重试。',
@@ -6569,6 +6596,7 @@ export default {
     submitPartial: '{{succeeded}} 个成功，{{failed}} 个失败',
     printJob: '打印任务',
     slicedForOtherModel: '文件是为 {{sliced}} 切片的，但将在 {{model}} 上打印',
+    printerIncompatible: '文件是为 {{sliced}} 切片的，无法在 {{name}}（{{model}}）上打印：其 G-code 适用于其他打印机。请选择兼容的打印机',
     archiveDataUnavailable: '归档数据不可用。源文件可能已被删除。耗材映射已禁用。',
     operationFailed: '操作未能完成',
     printerSelector: {

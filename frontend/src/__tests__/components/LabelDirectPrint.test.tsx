@@ -88,6 +88,15 @@ describe('direct label printing in the labels dialog (#3612)', () => {
     await screen.findByTestId('label-direct-print-button');
     pickTemplate('roll');
     expect(screen.getByTestId('label-roll-tape')).toHaveValue('50');
+    expect(Array.from(screen.getByTestId<HTMLSelectElement>('label-roll-tape').options, (option) => option.text)).toEqual([
+      '12 mm continuous (DK-22214)',
+      '29 mm continuous (DK-22210)',
+      '38 mm continuous (DK-22225)',
+      '50 mm continuous (DK-22223)',
+      '54 mm continuous (DK-22211)',
+      '62 mm continuous (DK-22205)',
+      '29 × 90 mm die-cut (DK-11201)',
+    ]);
     expect(screen.getByTestId('label-roll-length')).toHaveValue(40);
     await waitFor(() =>
       expect(api.previewSpoolLabel).toHaveBeenCalledWith(
@@ -98,6 +107,22 @@ describe('direct label printing in the labels dialog (#3612)', () => {
     expect(screen.getByTestId('label-direct-print-button')).toBeEnabled();
   });
 
+  it('uses the fixed die-cut length for spool previews', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ ...CONFIGURED, label_printer_tape: '29x90' } as never);
+    openModal();
+    await screen.findByTestId('label-direct-print-button');
+    pickTemplate('roll');
+    expect(screen.getByTestId('label-roll-tape')).toHaveValue('29x90');
+    expect(screen.getByTestId('label-roll-length')).toHaveValue(90);
+    expect(screen.getByTestId('label-roll-length')).toBeDisabled();
+    await waitFor(() =>
+      expect(api.previewSpoolLabel).toHaveBeenCalledWith(
+        expect.objectContaining({ template: 'roll', roll: { tape: '29x90', length_mm: 90 } }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it('disables Print when the roll tape differs from the printer tape', async () => {
     openModal();
     await screen.findByTestId('label-direct-print-button');
@@ -105,6 +130,18 @@ describe('direct label printing in the labels dialog (#3612)', () => {
     fireEvent.change(screen.getByTestId('label-roll-tape'), { target: { value: '62' } });
     expect(screen.getByTestId('label-direct-print-button')).toBeDisabled();
     expect(screen.getByTestId('label-direct-hint')).toHaveTextContent('50 mm');
+  });
+
+  it('names the die-cut media when the roll tape differs from a die-cut printer', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ ...CONFIGURED, label_printer_tape: '29x90' } as never);
+    openModal();
+    await screen.findByTestId('label-direct-print-button');
+    pickTemplate('roll');
+    fireEvent.change(screen.getByTestId('label-roll-tape'), { target: { value: '62' } });
+    expect(screen.getByTestId('label-direct-print-button')).toBeDisabled();
+    expect(screen.getByTestId('label-direct-hint')).toHaveTextContent(
+      'The label printer takes the roll format with 29 × 90 mm die-cut (DK-11201) labels.',
+    );
   });
 
   it('rejects a roll length outside 20..200 mm', async () => {
@@ -353,6 +390,21 @@ describe('direct printing of a project label (#3612)', () => {
     expect(screen.getByTestId('label-monochrome')).toBeDisabled();
   });
 
+  it('uses the fixed die-cut length for project previews', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ ...CONFIGURED, label_printer_tape: '29x90' } as never);
+    openProject();
+    await screen.findByTestId('label-direct-print-button');
+    pickTemplate('roll');
+    expect(screen.getByTestId('label-roll-length')).toHaveValue(90);
+    expect(screen.getByTestId('label-roll-length')).toBeDisabled();
+    await waitFor(() =>
+      expect(api.previewProjectLabel).toHaveBeenCalledWith(
+        expect.objectContaining({ project_id: 7, roll: { tape: '29x90', length_mm: 90 } }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it('prints one item per label as a monochrome roll and toasts the count', async () => {
     acceptJob(3);
     const onClose = openProject();
@@ -407,6 +459,21 @@ describe('direct printing of a project label (#3612)', () => {
       'These labels need 4200 mm of tape; at most 4000 mm fit in one print. Print fewer labels or use a shorter label.',
     );
     fireEvent.change(screen.getByTestId('project-label-copies'), { target: { value: '20' } });
+    expect(btn).toBeEnabled();
+  });
+
+  it('caps die-cut project labels by physical length without suggesting a shorter label', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ ...CONFIGURED, label_printer_tape: '29x90' } as never);
+    openProject();
+    const btn = await screen.findByTestId('label-direct-print-button');
+    pickTemplate('roll');
+    fireEvent.change(screen.getByTestId('project-label-copies'), { target: { value: '45' } });
+    expect(btn).toBeDisabled();
+    expect(screen.getByTestId('label-direct-hint')).toHaveTextContent(
+      'These labels need 4050 mm of tape; at most 4000 mm fit in one print. Print fewer labels.',
+    );
+    expect(screen.getByTestId('label-direct-hint')).not.toHaveTextContent('shorter');
+    fireEvent.change(screen.getByTestId('project-label-copies'), { target: { value: '44' } });
     expect(btn).toBeEnabled();
   });
 

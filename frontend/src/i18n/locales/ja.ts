@@ -319,7 +319,20 @@ export default {
     model: 'モデル',
     nozzleCount: 'ノズル数',
     autoArchive: '自動アーカイブ',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'ベッド {{now}} / {{target}} °C',
+      chamber: 'チャンバー {{now}} / {{target}} °C',
+      soakLeft: '残り {{time}}',
+      startNow: '今すぐ開始',
+      startNowTitle: '待機をやめて、今すぐジョブをプリンターに送信します',
+      startNowGone: 'このジョブはもう予熱中ではありません',
+      timedOut: 'チャンバーは {{target}} °C 中 {{reached}} °C に到達、このまま開始します',
+      timedOutBed: 'ベッドは {{target}} °C 中 {{reached}} °C に到達、このまま開始します',
+    },
     status: {
+      preheating: '予熱中',
+      heatSoak: 'ヒートソーク',
       available: '利用可能',
       idle: '待機中',
       printing: '印刷中',
@@ -1760,7 +1773,16 @@ export default {
       history: '履歴',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '{{printer}} で予熱中',
+      soakOnPrinter: '{{printer}} でヒートソーク · 残り {{time}}',
+      noteMaxWait: '予熱は {{minutes}} 分で待機を終了: チャンバー {{target}} °C 中 {{reached}} °C、そのまま送信',
+      noteMaxWaitBed: '予熱は {{minutes}} 分で待機を終了: ベッド {{target}} °C 中 {{reached}} °C、そのまま送信',
+    },
     status: {
+      preheating: '予熱中',
+      heatSoak: 'ヒートソーク',
       pending: '待機中',
       waiting: '待機中',
       printing: '印刷中',
@@ -2794,6 +2816,7 @@ export default {
       model: 'モデル',
       tape: 'セット済みのテープ',
       tapeOption: '{{width}} mm 連続テープ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm カット済みラベル ({{part}})',
       test: 'テスト印刷',
       testSent: 'テストラベルを送信しました。',
       testAnswered: 'テストラベルを送信しました。プリンターの応答: {{width}} mm {{media}} テープ',
@@ -5773,6 +5796,8 @@ export default {
     labels: {
       roll: {
         option: 'ロール(ラベルプリンターのテープ)',
+        dieCutHint: '定型長のカット済みラベル。',
+        mediaSize: '用紙サイズ',
         hint: '選んだ長さにカットする連続テープ。ラベルプリンター用です。',
         tape: 'テープ幅',
         length: '長さ(mm)',
@@ -5781,6 +5806,7 @@ export default {
       direct: {
         hint: 'ラベルプリンターは {{tape}} mm テープのロール形式を使用します。',
         hintAnyTape: 'ラベルプリンターはロール形式を使用します。',
+        hintDieCut: 'ラベルプリンターは {{media}} のロール形式を使用します。',
         note: 'ラベルプリンターで白黒印刷されます。',
         print: 'ラベルプリンターで印刷',
         printed_one: '{{count}} 枚のラベルを印刷しました',
@@ -5789,6 +5815,7 @@ export default {
         printing_other: '{{count}} 枚のラベルを印刷中…',
         tooMany: '一度に印刷できるラベルは最大 {{max}} 枚です。スプールの選択数を減らしてください。',
         tooLong: 'これらのラベルには {{total}} mm のテープが必要ですが、1 回の印刷では最大 {{max}} mm までです。スプールの選択数を減らすか、短いラベルを使用してください。',
+        dieCutTooLong: 'これらのラベルには {{total}} mm のテープが必要ですが、1 回の印刷では最大 {{max}} mm までです。印刷するラベルの枚数を減らしてください。',
         gatewayTimeout: 'Bambuddy へ届く途中でリクエストがタイムアウトしました。再試行する前に、ラベルが印刷されたか確認してください。',
         jobTimedOut: '{{minutes}} 分後にラベルプリンターの待機を打ち切りました。プリンターを確認してください。ラベルはまだ印刷される可能性があります。',
         jobUnknown: 'Bambuddy はこの印刷ジョブをもう認識していません。再試行する前に、ラベルが印刷されたか確認してください。',
@@ -6583,6 +6610,7 @@ export default {
     submitPartial: '{{succeeded}}件成功、{{failed}}件失敗',
     printJob: '印刷ジョブ',
     slicedForOtherModel: 'このファイルは{{sliced}}用にスライスされていますが、{{model}}で印刷します',
+    printerIncompatible: 'このファイルは{{sliced}}用にスライスされているため、{{name}}（{{model}}）では印刷できません。G-codeが別のプリンター用です。互換性のあるプリンターを選択してください',
     archiveDataUnavailable: 'アーカイブデータを利用できません。ソースファイルが削除された可能性があります。フィラメントマッピングは無効です。',
     operationFailed: '操作を完了できませんでした',
     printerSelector: {

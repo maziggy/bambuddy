@@ -2931,6 +2931,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
     """
     logger = logging.getLogger(__name__)
 
+    from backend.app.utils.ams_slot_colors import slot_colors
     from backend.app.utils.color_utils import colors_similar as _colors_similar
 
     # Auto-unlink spool assignments with stale fingerprints. Under the
@@ -3304,8 +3305,15 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                                 support_filament_type(t, spool.slicer_filament, support_name).upper()
                                 for t in spool_types
                             }
+                            # A multi-colour spool goes to a printer that reads
+                            # cols with all its colours (#3767); the slot may
+                            # report any of them. Other printers get rgba only,
+                            # so there a stop is another spool.
+                            spool_colors = [spool_color]
+                            if getattr(printer_manager.get_status(printer_id), "manual_multi_color", False) is True:
+                                spool_colors += slot_colors(spool.rgba, spool.extra_colors)[0]
                             if (
-                                _colors_similar(cur_color, spool_color)
+                                any(_colors_similar(cur_color, c) for c in spool_colors)
                                 and printer_filament_type(cur_type).upper() in spool_types
                             ):
                                 logger.info(
@@ -8430,6 +8438,11 @@ async def _restore_usage_tracking_session(printer_id: int, state, db, logger) ->
                     restored.append(tuple(entry))
             state.tray_change_log = restored
 
+        # The pushall's tray_now was read before the mapping was restored, so
+        # an external-only print may still show the idle AMS slot (#3832).
+        client = printer_manager.get_client(printer_id)
+        if client is not None:
+            client.apply_external_feed()
         tray_now = state.tray_now
         if 0 <= tray_now <= 254:
             if not state.tray_change_log:

@@ -44,6 +44,7 @@ from backend.app.services.spoolman import (
     init_spoolman_client,
 )
 from backend.app.services.spoolman_slot_sync import UPSERT_SLOT_SQL, write_slot_results
+from backend.app.utils.ams_slot_colors import live_tag_colors, slot_colors
 from backend.app.utils.filament_ids import (
     GENERIC_FILAMENT_IDS,
     filament_id_to_setting_id,
@@ -1036,11 +1037,22 @@ async def link_spool(
                 tray_color = (mapped.get("rgba") or "808080FF").upper()
                 if len(tray_color) == 6:
                     tray_color = tray_color + "FF"
+                # Its colours for a printer that reads them from cols/ctype (#3767).
+                tray_colors, tray_ctype = slot_colors(
+                    tray_color,
+                    mapped.get("extra_colors"),
+                    subtype=subtype,
+                    multi_color_direction=mapped.get("multi_color_direction"),
+                )
 
                 # Pull printer state via printer_manager (mqtt_client.printer_state
                 # was a non-existent attribute — the hasattr check silently
                 # returned None, defeating every state-based lookup below).
                 state = printer_manager.get_status(p_id)
+                # The slot holding the tag being linked keeps the colours the
+                # tag gave it (#3767).
+                if (tag_colors := live_tag_colors(state, a_id, t_id, spool_tag, spool_tag)) is not None:
+                    tray_colors, tray_ctype = tag_colors
                 slot_nozzle = resolve_slot_nozzle(state, a_id, t_id, printer_manager.get_model(p_id))
                 nozzle_diameter = slot_nozzle.diameter
 
@@ -1172,6 +1184,8 @@ async def link_spool(
                     nozzle_temp_min=temp_min,
                     nozzle_temp_max=temp_max,
                     setting_id=effective_setting_id,
+                    tray_colors=tray_colors,
+                    tray_ctype=tray_ctype,
                 )
 
                 sent_cali_idx: int | None = None

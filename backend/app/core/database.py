@@ -3340,6 +3340,10 @@ async def _run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN dispatching_at TIMESTAMP")
 
+    # Migration: a preheat that ran out of time before its targets (#3839).
+    # TEXT on both dialects. After the print_queue_new2 recreate, as above.
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN preheat_note TEXT")
+
     # Migration: Add HA energy sensor entity columns to smart_plugs
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN ha_power_entity VARCHAR(100)")
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN ha_energy_today_entity VARCHAR(100)")

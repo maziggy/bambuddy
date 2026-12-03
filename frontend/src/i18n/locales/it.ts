@@ -320,7 +320,20 @@ export default {
     model: 'Modello',
     nozzleCount: 'Numero Ugelli',
     autoArchive: 'Auto Archiviazione',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Piatto {{now}} / {{target}} °C',
+      chamber: 'Camera {{now}} / {{target}} °C',
+      soakLeft: 'mancano {{time}}',
+      startNow: 'Avvia ora',
+      startNowTitle: 'Smetti di attendere e invia ora il lavoro alla stampante',
+      startNowGone: 'Il lavoro non è più in preriscaldamento',
+      timedOut: 'La camera ha raggiunto {{reached}} di {{target}} °C, avvio comunque',
+      timedOutBed: 'Il piatto ha raggiunto {{reached}} di {{target}} °C, avvio comunque',
+    },
     status: {
+      preheating: 'Preriscaldamento',
+      heatSoak: 'Stabilizzazione termica',
       available: 'Disponibile',
       idle: 'Inattiva',
       printing: 'In stampa',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Cronologia',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Preriscaldamento su {{printer}}',
+      soakOnPrinter: 'Stabilizzazione termica su {{printer}} · mancano {{time}}',
+      noteMaxWait: 'Il preriscaldamento ha smesso di attendere dopo {{minutes}} min: camera {{reached}} di {{target}} °C, inviato comunque',
+      noteMaxWaitBed: 'Il preriscaldamento ha smesso di attendere dopo {{minutes}} min: piatto {{reached}} di {{target}} °C, inviato comunque',
+    },
     status: {
+      preheating: 'Preriscaldamento',
+      heatSoak: 'Stabilizzazione termica',
       pending: 'In attesa',
       waiting: 'In attesa',
       printing: 'In stampa',
@@ -2750,6 +2772,7 @@ export default {
       model: 'Modello',
       tape: 'Nastro inserito',
       tapeOption: '{{width}} mm continuo ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm fustellate ({{part}})',
       test: 'Stampa di prova',
       testSent: 'Etichetta di prova inviata.',
       testAnswered: 'Etichetta di prova inviata. La stampante ha risposto: nastro {{media}} da {{width}} mm',
@@ -5760,6 +5783,8 @@ export default {
     labels: {
       roll: {
         option: 'Rotolo (nastro della stampante di etichette)',
+        dieCutHint: 'Etichette fustellate di lunghezza fissa.',
+        mediaSize: 'Dimensioni del supporto',
         hint: 'Nastro continuo tagliato alla lunghezza scelta, per stampanti di etichette.',
         tape: 'Larghezza del nastro',
         length: 'Lunghezza (mm)',
@@ -5768,6 +5793,7 @@ export default {
       direct: {
         hint: 'La stampante di etichette usa il formato rotolo con nastro da {{tape}} mm.',
         hintAnyTape: 'La stampante di etichette usa il formato rotolo.',
+        hintDieCut: 'La stampante di etichette usa il formato rotolo con etichette da {{media}}.',
         note: 'Stampato in bianco e nero sulla stampante di etichette.',
         print: 'Stampa sulla stampante di etichette',
         printed_one: '{{count}} etichetta stampata',
@@ -5776,6 +5802,7 @@ export default {
         printing_other: 'Stampa di {{count}} etichette…',
         tooMany: 'Si possono stampare al massimo {{max}} etichette alla volta. Seleziona meno bobine.',
         tooLong: "Queste etichette richiedono {{total}} mm di nastro; in una stampa ne stanno al massimo {{max}} mm. Seleziona meno bobine o usa un'etichetta più corta.",
+        dieCutTooLong: 'Queste etichette richiedono {{total}} mm di nastro; in una stampa sono consentiti al massimo {{max}} mm. Stampa meno etichette.',
         gatewayTimeout: "La richiesta è scaduta durante il percorso verso Bambuddy; controlla se l'etichetta è stata stampata prima di riprovare.",
         jobTimedOut: 'Attesa della stampante di etichette interrotta dopo {{minutes}} minuti. Controlla la stampante; le etichette potrebbero ancora essere stampate.',
         jobUnknown: 'Bambuddy non riconosce più questo lavoro di stampa. Controlla se le etichette sono state stampate prima di riprovare.',
@@ -6569,6 +6596,7 @@ export default {
     submitPartial: '{{succeeded}} riusciti, {{failed}} non riusciti',
     printJob: 'Lavoro di stampa',
     slicedForOtherModel: 'Il file è stato sezionato per {{sliced}}, ma la stampa avverrà su {{model}}',
+    printerIncompatible: 'Il file è stato sezionato per {{sliced}} e non può essere stampato su {{name}} ({{model}}): il suo G-code è per un\'altra stampante. Scegli una stampante compatibile',
     archiveDataUnavailable: 'Dati dell\'archivio non disponibili. Il file sorgente potrebbe essere stato eliminato. La mappatura dei filamenti è disattivata.',
     operationFailed: 'Impossibile completare l\'operazione',
     printerSelector: {

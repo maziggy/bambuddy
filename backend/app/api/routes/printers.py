@@ -53,6 +53,7 @@ from backend.app.schemas.printer import (
     PrinterStatus,
     PrinterUpdate,
     PrintOptionsResponse,
+    QueuePreheat,
     WLEDConnectionInfo,
     WLEDPreset,
     WLEDPresetListRequest,
@@ -732,6 +733,12 @@ async def delete_printer(
     return {"status": "deleted", "archives_deleted": delete_archives}
 
 
+def _queue_preheat_status(printer_id: int) -> QueuePreheat | None:
+    """The queue job heating the printer before its upload, if any (#3839)."""
+    info = printer_manager.get_queue_preheat(printer_id)
+    return QueuePreheat(**info) if isinstance(info, dict) else None
+
+
 @router.get("/{printer_id}/status", response_model=PrinterStatus)
 async def get_printer_status(
     printer_id: int,
@@ -773,6 +780,7 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
             name=printer.name,
             connected=False,
             awaiting_plate_clear=printer_manager.is_awaiting_plate_clear(printer_id),
+            queue_preheat=_queue_preheat_status(printer_id),
             panda_breath=_panda_breath_state(printer),
         )
 
@@ -998,6 +1006,7 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
         developer_mode=state.developer_mode if state else None,
         ams_filament_backup=state.ams_filament_backup if state else None,
         awaiting_plate_clear=printer_manager.is_awaiting_plate_clear(printer_id),
+        queue_preheat=_queue_preheat_status(printer_id),
         supports_drying=supports_drying(printer.model, state.firmware_version),
         supports_drying_while_printing=supports_drying_while_printing(printer.model, state.firmware_version),
         drying_screen_only=drying_screen_only(printer.model),
@@ -4601,7 +4610,7 @@ async def refresh_ams_slot(
     printer_id: int,
     ams_id: int,
     slot_id: int,
-    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_AMS_RFID),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_AMS_RFID),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Re-read RFID for an AMS slot (triggers filament info refresh)."""
@@ -4618,13 +4627,116 @@ async def refresh_ams_slot(
     if not success:
         raise HTTPException(400, message)
 
-    # Apply PA profile after delay (RFID re-read takes a few seconds)
+    # Apply PA profile after delay (RFID re-read takes a few seconds), then the
+    # spool's own preset over the tag's profile (#3514).
     spawn_background_task(
-        _apply_pa_after_refresh(printer_id, ams_id, slot_id),
+        _after_refresh(printer_id, ams_id, slot_id, current_user.id if current_user else None),
         name=f"apply-pa-after-refresh-{printer_id}-{ams_id}-{slot_id}",
     )
 
     return {"success": True, "message": message}
+
+
+async def _after_refresh(printer_id: int, ams_id: int, slot_id: int, user_id: int | None) -> None:
+    await _apply_pa_after_refresh(printer_id, ams_id, slot_id)
+    await _apply_tag_preset_after_refresh(printer_id, ams_id, slot_id, user_id)
+
+
+async def _apply_tag_preset_after_refresh(printer_id: int, ams_id: int, slot_id: int, user_id: int | None) -> None:
+    """The spool's own preset over the tag's profile after a Re-read RFID (#3514).
+
+    Decided although the slot's filament id may not have changed: the spool can
+    have been given its preset while the slot was already on the tag's profile.
+    A re-read still running when this looks is decided by the AMS report that
+    brings the tag's profile back (``tag_preset``). The user who asked for the
+    re-read resolves a cloud preset, else whoever assigned the slot. Also run
+    after the queue's read before a job (``print_scheduler``). Never raises.
+    """
+    try:
+        from backend.app.api.routes.inventory import _find_tray_in_ams_data
+        from backend.app.api.routes.settings import get_setting
+        from backend.app.core.database import async_session
+        from backend.app.models.spool import Spool
+        from backend.app.models.spool_assignment import SpoolAssignment as SA
+        from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+        from backend.app.services import tag_preset
+        from backend.app.services.spool_tag_matcher import is_bambu_tag
+
+        state = printer_manager.get_status(printer_id)
+        if not state or not state.raw_data:
+            return
+        ams_data = state.raw_data.get("ams", {})
+        ams_list = (
+            ams_data.get("ams", []) if isinstance(ams_data, dict) else ams_data if isinstance(ams_data, list) else []
+        )
+        tray = _find_tray_in_ams_data(ams_list, ams_id, slot_id)
+        if not tray or not tray.get("tray_type") or not tray.get("tray_info_idx"):
+            return
+        if not is_bambu_tag(tray.get("tag_uid", ""), tray.get("tray_uuid", ""), tray.get("tray_info_idx", "")):
+            return
+
+        from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
+
+        # Under the printer's assignment lock, as every AMS-report caller of the
+        # check: the printer's answer to a send must not be weighed before the
+        # send is recorded.
+        async with get_ams_assignment_lock(printer_id), async_session() as db:
+            spoolman_on = (await get_setting(db, "spoolman_enabled") or "").lower() == "true"
+            if spoolman_on:
+                row = (
+                    await db.execute(
+                        select(SpoolmanSlotAssignment).where(
+                            SpoolmanSlotAssignment.printer_id == printer_id,
+                            SpoolmanSlotAssignment.ams_id == ams_id,
+                            SpoolmanSlotAssignment.tray_id == slot_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if row is None:
+                    return
+                from backend.app.services.spoolman import get_spoolman_client
+
+                client = await get_spoolman_client()
+                if client is None:
+                    return
+                spoolman_spool = await client.get_spool(row.spoolman_spool_id)
+                await tag_preset.apply_spoolman_spool_preset(
+                    db,
+                    printer_id=printer_id,
+                    ams_id=ams_id,
+                    tray_id=slot_id,
+                    spoolman_spool=spoolman_spool,
+                    current_tray_info_idx=str(tray.get("tray_info_idx") or ""),
+                    new_load=False,
+                    assigned_by_user_id=user_id or row.assigned_by_user_id,
+                    tag_read=True,
+                )
+                return
+            from sqlalchemy.orm import selectinload
+
+            assignment = (
+                await db.execute(
+                    select(SA)
+                    .options(selectinload(SA.spool).selectinload(Spool.k_profiles))
+                    .where(SA.printer_id == printer_id, SA.ams_id == ams_id, SA.tray_id == slot_id)
+                )
+            ).scalar_one_or_none()
+            if assignment is None:
+                return
+            spool = assignment.spool
+            await tag_preset.apply_internal_spool_preset(
+                db,
+                printer_id=printer_id,
+                ams_id=ams_id,
+                tray_id=slot_id,
+                spool=spool,
+                current_tray=tray,
+                new_load=False,
+                assigned_by_user_id=user_id or assignment.assigned_by_user_id,
+                tag_read=True,
+            )
+    except Exception as e:
+        logger.warning("Spool preset not applied after RFID re-read on AMS%d-T%d: %s", ams_id, slot_id, e)
 
 
 async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):

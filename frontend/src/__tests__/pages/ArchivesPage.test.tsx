@@ -2,7 +2,7 @@
  * Tests for the ArchivesPage component.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { render } from '../utils';
 import { ArchivesPage } from '../../pages/ArchivesPage';
@@ -792,6 +792,8 @@ describe('ArchivesPage', () => {
     const revokeObjectURL = URL.revokeObjectURL;
     URL.createObjectURL = () => 'blob:export';
     URL.revokeObjectURL = () => {};
+    // The download link's click would navigate, which jsdom does not implement.
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     try {
       render(<ArchivesPage />);
       fireEvent.change(await screen.findByDisplayValue('All Archives'), { target: { value: 'failed' } });
@@ -802,6 +804,7 @@ describe('ArchivesPage', () => {
     } finally {
       URL.createObjectURL = createObjectURL;
       URL.revokeObjectURL = revokeObjectURL;
+      click.mockRestore();
     }
   });
 

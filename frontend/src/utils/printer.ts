@@ -40,6 +40,8 @@ export const PANDA_BREATH_MAX_TARGET_C = 60;
 const GCODE_COMPAT_FAMILIES: ReadonlyArray<ReadonlySet<string>> = [
   new Set(['X1', 'X1C', 'X1E', 'P1P', 'P1S']),
 ];
+// Bare names mapModelCode does not know (the backend's _GCODE_MODEL_ALIASES).
+const GCODE_MODEL_ALIASES: Readonly<Record<string, string>> = { X1CARBON: 'X1C', A1M: 'A1MINI' };
 
 /** True when G-code sliced for one model may be dispatched to the other.
  *  Unknown/missing metadata on either side returns true (can't validate). */
@@ -48,7 +50,15 @@ export function isGcodeCompatible(
   targetModel: string | null | undefined,
 ): boolean {
   if (!slicedForModel || !targetModel) return true;
-  const norm = (m: string) => m.trim().toUpperCase().replace(/[\s-]/g, '');
+  // Any spelling to one form, as the backend's is_gcode_compatible does (#3843):
+  // SSDP codes ("C12", which a saved printer's model can be) and long names
+  // ("Bambu Lab X1 Carbon") first, or the dialog refuses a printer the queue
+  // accepts.
+  const norm = (m: string) => {
+    const short = mapModelCode(m.trim().replace(/^bambu\s*lab\s+/i, ''));
+    const key = short.toUpperCase().replace(/[\s-]/g, '');
+    return GCODE_MODEL_ALIASES[key] ?? key;
+  };
   const a = norm(slicedForModel);
   const b = norm(targetModel);
   if (a === b) return true;
@@ -65,6 +75,7 @@ export function getWifiStrength(rssi: number): { labelKey: string; color: string
 
 import type { PrinterStatus, PrintQueueItem } from '../api/client';
 import { forcedColorsMatch } from './amsHelpers';
+import { mapModelCode } from './printerModel';
 
 /** Gcode states with no print loaded. */
 export const IDLE_PRINTER_STATES = ['IDLE', 'FINISH', 'FAILED'];

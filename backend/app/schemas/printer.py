@@ -499,6 +499,30 @@ class PandaBreathCommand(BaseModel):
     target_temp: int | None = Field(default=None, ge=0, le=60)
 
 
+class QueuePreheat(BaseModel):
+    """A queue job heating the printer before its upload (#3839)."""
+
+    queue_item_id: int
+    created_by_id: int | None = None
+    job_name: str | None = None
+    # "preheat": heating to the targets; "soak": holding them.
+    stage: Literal["preheat", "soak"]
+    bed_target: int
+    # 0 when the job wants no chamber temperature.
+    chamber_target: int = 0
+    # The printer has a chamber sensor, so the chamber target is waited for.
+    chamber_measured: bool = False
+    started_at: str
+    # When the wait for the targets gives up (the max wait setting).
+    wait_ends_at: str | None = None
+    soak_seconds: int = 0
+    soak_ends_at: str | None = None
+    # The wait ended at the limit before the targets were reached.
+    timed_out: bool = False
+    bed_reached: float | None = None
+    chamber_reached: float | None = None
+
+
 class PrinterStatus(BaseModel):
     id: int
     name: str
@@ -611,6 +635,8 @@ class PrinterStatus(BaseModel):
     # Queue: printer is awaiting the user to acknowledge the build plate is cleared
     # after a finished/failed print. Persisted across restarts (#961).
     awaiting_plate_clear: bool = False
+    # Queue preheat / heat soak in progress (#3839).
+    queue_preheat: QueuePreheat | None = None
     # AMS drying support
     supports_drying: bool = False
     # AMS "Print While Drying" — drying mid-print. Verified per Bambu wiki release notes;

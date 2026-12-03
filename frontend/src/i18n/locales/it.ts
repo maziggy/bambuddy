@@ -6561,6 +6561,7 @@ export default {
     submitPartial: '{{succeeded}} riusciti, {{failed}} non riusciti',
     printJob: 'Lavoro di stampa',
     slicedForOtherModel: 'Il file è stato sezionato per {{sliced}}, ma la stampa avverrà su {{model}}',
+    printerIncompatible: 'Il file è stato sezionato per {{sliced}} e non può essere stampato su {{name}} ({{model}}): il suo G-code è per un\'altra stampante. Scegli una stampante compatibile',
     archiveDataUnavailable: 'Dati dell\'archivio non disponibili. Il file sorgente potrebbe essere stato eliminato. La mappatura dei filamenti è disattivata.',
     operationFailed: 'Impossibile completare l\'operazione',
     printerSelector: {

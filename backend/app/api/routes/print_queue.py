@@ -95,6 +95,7 @@ from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS, d
 from backend.app.services.queue_position import lock_queue_positions, max_queue_position, next_queue_position
 from backend.app.services.queue_todo import TodoJob, build_todo
 from backend.app.utils.printer_models import (
+    gcode_mismatch_message,
     is_gcode_compatible,
     normalize_printer_model,
 )
@@ -873,6 +874,18 @@ def printed_plate_of_multi_plate_file(file_path: Path | None) -> int | None:
     return _effective_plate_id(None, file_path)
 
 
+async def _queue_item_sliced_for(db: AsyncSession, item: PrintQueueItem) -> str | None:
+    """The model a queue item's file was sliced for, None when it does not say."""
+    if item.archive_id:
+        result = await db.execute(select(PrintArchive.sliced_for_model).where(PrintArchive.id == item.archive_id))
+        return result.scalar_one_or_none()
+    if item.library_file_id:
+        result = await db.execute(select(LibraryFile).where(LibraryFile.id == item.library_file_id))
+        lib = result.scalar_one_or_none()
+        return (lib.file_metadata or {}).get("sliced_for_model") if lib else None
+    return None
+
+
 async def _active_printer_model(db: AsyncSession, model: str) -> str | None:
     """The model as an active printer spells it, matched without regard to case
     as the scheduler matches it ("x1c" finds the X1Cs); None when no active
@@ -1575,10 +1588,12 @@ async def add_to_queue(
         ensure_model_target_allowed(current_user, printer_scope)
 
     # Validate printer exists (if assigned)
+    target_printer: Printer | None = None
     if data.printer_id is not None:
         printer_scope.ensure(data.printer_id)
         result = await db.execute(select(Printer).where(Printer.id == data.printer_id))
-        if not result.scalar_one_or_none():
+        target_printer = result.scalar_one_or_none()
+        if not target_printer:
             raise HTTPException(400, "Printer not found")
 
     # Validate target_model has active printers. Skipped for cross-model items:
@@ -1636,20 +1651,18 @@ async def add_to_queue(
         require_clear_plate_permission(actor)
 
     # Cross-model safety gate (#2578): a G-code 3MF sliced for one model must
-    # not be queued for dispatch to an incompatible model. The UI can no longer
-    # produce such rows, but API-created rows must be rejected here too — the
-    # scheduler assigns model-based items to hardware with no human in the loop.
-    if target_model_norm:
+    # not be queued for dispatch to an incompatible model, whether the job
+    # waits for any printer of a model or names one printer (#3843): the
+    # printer runs whatever it is sent.
+    gate_model = target_model_norm or (target_printer.model if target_printer else None)
+    if gate_model:
         sliced_for = None
         if archive:
             sliced_for = archive.sliced_for_model
         elif library_file and library_file.file_metadata:
             sliced_for = library_file.file_metadata.get("sliced_for_model")
-        if not is_gcode_compatible(sliced_for, target_model_norm):
-            raise HTTPException(
-                400,
-                f"File was sliced for {sliced_for} and cannot be dispatched to {target_model_norm} printers",
-            )
+        if mismatch := gcode_mismatch_message(sliced_for, gate_model):
+            raise HTTPException(400, mismatch)
 
     # Extract filament types for model-based assignment (used by scheduler for validation)
     required_filament_types = None
@@ -2031,10 +2044,12 @@ async def bulk_update_queue_items(
         raise HTTPException(400, "No fields to update")
 
     # Validate printer_id if being changed
+    bulk_printer: Printer | None = None
     if "printer_id" in update_data and update_data["printer_id"] is not None:
         printer_scope.ensure(update_data["printer_id"])
         result = await db.execute(select(Printer).where(Printer.id == update_data["printer_id"]))
-        if not result.scalar_one_or_none():
+        bulk_printer = result.scalar_one_or_none()
+        if not bulk_printer:
             raise HTTPException(400, "Printer not found")
 
     # Fetch all items, minus any bound to a printer the caller can't see (#1727)
@@ -2058,6 +2073,8 @@ async def bulk_update_queue_items(
 
     updated_count = 0
     skipped_count = 0
+    # Left where they are: sliced for a model the new printer can't run (#3843)
+    mismatched_count = 0
     validates_billing_fields = "cost_center_id" in update_data or "estimated_cost" in update_data
     spoolman_once = SpoolmanOnce()  # one spool list for every item priced below
 
@@ -2097,6 +2114,14 @@ async def bulk_update_queue_items(
         # single edit refuses to override.
         if rebinds and item.variants:
             skipped_count += 1
+            continue
+        # Cross-model safety gate (#2578, #3843), as the single edit applies it.
+        if (
+            rebinds
+            and bulk_printer is not None
+            and gcode_mismatch_message(await _queue_item_sliced_for(db, item), bulk_printer.model)
+        ):
+            mismatched_count += 1
             continue
         if validates_billing_fields:
             # Priced as it is stored below: on another printer without the
@@ -2145,12 +2170,22 @@ async def bulk_update_queue_items(
 
     await db.commit()
 
-    logger.info("Bulk updated %s queue items, skipped %s", updated_count, skipped_count)
+    logger.info(
+        "Bulk updated %s queue items, skipped %s, %s sliced for another model",
+        updated_count,
+        skipped_count,
+        mismatched_count,
+    )
     return PrintQueueBulkUpdateResponse(
         updated_count=updated_count,
-        skipped_count=skipped_count,
+        skipped_count=skipped_count + mismatched_count,
         message=f"Updated {updated_count} items"
-        + (f", skipped {skipped_count} non-pending/not-owned" if skipped_count else ""),
+        + (f", skipped {skipped_count} non-pending/not-owned" if skipped_count else "")
+        + (
+            f", skipped {mismatched_count} sliced for a model {bulk_printer.model} can't run"
+            if mismatched_count and bulk_printer
+            else ""
+        ),
     )
 
 
@@ -3028,8 +3063,12 @@ async def update_queue_item(
     if "printer_id" in update_data and update_data["printer_id"] is not None:
         printer_scope.ensure(update_data["printer_id"])
         result = await db.execute(select(Printer).where(Printer.id == update_data["printer_id"]))
-        if not result.scalar_one_or_none():
+        new_printer = result.scalar_one_or_none()
+        if not new_printer:
             raise HTTPException(400, "Printer not found")
+        # Cross-model safety gate (#2578, #3843), as for a target model below.
+        if mismatch := gcode_mismatch_message(await _queue_item_sliced_for(db, item), new_printer.model):
+            raise HTTPException(400, mismatch)
 
     # Validate target_model has active printers
     if "target_model" in update_data and update_data["target_model"]:
@@ -3040,20 +3079,8 @@ async def update_queue_item(
 
         # Cross-model safety gate (#2578) — same check as the create route, so
         # a mismatched target can't be introduced by editing either.
-        sliced_for = None
-        if item.archive_id:
-            result = await db.execute(select(PrintArchive.sliced_for_model).where(PrintArchive.id == item.archive_id))
-            sliced_for = result.scalar_one_or_none()
-        elif item.library_file_id:
-            result = await db.execute(select(LibraryFile).where(LibraryFile.id == item.library_file_id))
-            lib = result.scalar_one_or_none()
-            if lib and lib.file_metadata:
-                sliced_for = lib.file_metadata.get("sliced_for_model")
-        if not is_gcode_compatible(sliced_for, update_data["target_model"]):
-            raise HTTPException(
-                400,
-                f"File was sliced for {sliced_for} and cannot be dispatched to {update_data['target_model']} printers",
-            )
+        if mismatch := gcode_mismatch_message(await _queue_item_sliced_for(db, item), update_data["target_model"]):
+            raise HTTPException(400, mismatch)
 
     # A job that now waits for any printer of a model keeps nothing that was
     # resolved against one printer: the scheduler picks the printer and maps

@@ -6622,6 +6622,7 @@ export default {
     submitPartial: '{{succeeded}} succeeded, {{failed}} failed',
     printJob: 'Print Job',
     slicedForOtherModel: 'File was sliced for {{sliced}}, but printing on {{model}}',
+    printerIncompatible: 'File was sliced for {{sliced}} and cannot print on {{name}} ({{model}}): its G-code is for another printer. Pick a compatible printer',
     archiveDataUnavailable: 'Archive data unavailable. The source file may have been deleted. Filament mapping is disabled.',
     operationFailed: 'Failed to complete operation',
     printerSelector: {

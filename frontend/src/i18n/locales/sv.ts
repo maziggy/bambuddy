@@ -6651,6 +6651,7 @@ errors: {
     submitPartial: '{{succeeded}} lyckades, {{failed}} misslyckades',
     printJob: 'Utskriftsjobb',
     slicedForOtherModel: 'Filen slicades för {{sliced}}, men skrivs ut på {{model}}',
+    printerIncompatible: 'Filen slicades för {{sliced}} och kan inte skrivas ut på {{name}} ({{model}}): dess G-kod är för en annan skrivare. Välj en kompatibel skrivare',
     archiveDataUnavailable: 'Arkivdata är inte tillgänglig. Källfilen kan ha tagits bort. Filamentmappning är inaktiverad.',
     operationFailed: 'Det gick inte att slutföra åtgärden',
     printerSelector: {

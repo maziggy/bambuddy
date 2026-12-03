@@ -6575,6 +6575,7 @@ export default {
     submitPartial: '{{succeeded}}件成功、{{failed}}件失敗',
     printJob: '印刷ジョブ',
     slicedForOtherModel: 'このファイルは{{sliced}}用にスライスされていますが、{{model}}で印刷します',
+    printerIncompatible: 'このファイルは{{sliced}}用にスライスされているため、{{name}}（{{model}}）では印刷できません。G-codeが別のプリンター用です。互換性のあるプリンターを選択してください',
     archiveDataUnavailable: 'アーカイブデータを利用できません。ソースファイルが削除された可能性があります。フィラメントマッピングは無効です。',
     operationFailed: '操作を完了できませんでした',
     printerSelector: {

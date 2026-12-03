@@ -6562,6 +6562,7 @@ export default {
     submitPartial: '{{succeeded}} réussi(s), {{failed}} en échec',
     printJob: 'Tâche d\'impression',
     slicedForOtherModel: 'Le fichier a été découpé pour {{sliced}}, mais l\'impression se fait sur {{model}}',
+    printerIncompatible: 'Le fichier a été découpé pour {{sliced}} et ne peut pas être imprimé sur {{name}} ({{model}}) : son G-code est destiné à une autre imprimante. Choisissez une imprimante compatible',
     archiveDataUnavailable: 'Données de l\'archive indisponibles. Le fichier source a peut-être été supprimé. L\'association des filaments est désactivée.',
     operationFailed: 'Impossible de terminer l\'opération',
     printerSelector: {

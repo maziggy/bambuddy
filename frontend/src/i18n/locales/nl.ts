@@ -6620,6 +6620,7 @@ export default {
     submitPartial: '{{succeeded}} geslaagd, {{failed}} mislukt',
     printJob: 'Printtaak',
     slicedForOtherModel: 'Bestand is gesliced voor {{sliced}}, maar wordt geprint op {{model}}',
+    printerIncompatible: 'Bestand is gesliced voor {{sliced}} en kan niet geprint worden op {{name}} ({{model}}): de G-code is voor een andere printer. Kies een compatibele printer',
     archiveDataUnavailable: 'Archiefgegevens niet beschikbaar. Het bronbestand is mogelijk verwijderd. Filamenttoewijzing is uitgeschakeld.',
     operationFailed: 'Bewerking voltooien mislukt',
     printerSelector: {

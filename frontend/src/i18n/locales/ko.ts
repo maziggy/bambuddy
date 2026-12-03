@@ -6345,6 +6345,7 @@ export default {
     submitPartial: '{{succeeded}}개 성공, {{failed}}개 실패',
     printJob: '인쇄 작업',
     slicedForOtherModel: '파일이 {{sliced}}용으로 슬라이스되었지만 {{model}}에서 인쇄합니다',
+    printerIncompatible: '파일이 {{sliced}}용으로 슬라이스되어 {{name}}({{model}})에서 인쇄할 수 없습니다. G-code가 다른 프린터용입니다. 호환되는 프린터를 선택하세요',
     archiveDataUnavailable: '아카이브 데이터를 사용할 수 없습니다. 원본 파일이 삭제되었을 수 있습니다. 필라멘트 매핑이 비활성화되었습니다.',
     operationFailed: '작업을 완료하지 못했습니다',
     printerSelector: {

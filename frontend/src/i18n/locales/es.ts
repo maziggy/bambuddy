@@ -6582,6 +6582,7 @@ export default {
     submitPartial: '{{succeeded}} correctos, {{failed}} con error',
     printJob: 'Trabajo de impresión',
     slicedForOtherModel: 'El archivo se laminó para {{sliced}}, pero se imprimirá en {{model}}',
+    printerIncompatible: 'El archivo se laminó para {{sliced}} y no puede imprimirse en {{name}} ({{model}}): su G-code es para otra impresora. Elige una impresora compatible',
     archiveDataUnavailable: 'Datos del archivo no disponibles. Es posible que el archivo de origen se haya eliminado. La asignación de filamentos está desactivada.',
     operationFailed: 'No se pudo completar la operación',
     printerSelector: {

@@ -6561,6 +6561,7 @@ export default {
     submitPartial: '{{succeeded}} 个成功，{{failed}} 个失败',
     printJob: '打印任务',
     slicedForOtherModel: '文件是为 {{sliced}} 切片的，但将在 {{model}} 上打印',
+    printerIncompatible: '文件是为 {{sliced}} 切片的，无法在 {{name}}（{{model}}）上打印：其 G-code 适用于其他打印机。请选择兼容的打印机',
     archiveDataUnavailable: '归档数据不可用。源文件可能已被删除。耗材映射已禁用。',
     operationFailed: '操作未能完成',
     printerSelector: {

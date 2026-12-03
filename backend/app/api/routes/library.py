@@ -129,7 +129,7 @@ from backend.app.utils.filename import (
     validate_print_filename,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
-from backend.app.utils.printer_models import is_gcode_compatible, is_nozzle_rack_model
+from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_rack_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.slicer_strings import first_slicer_string
 from backend.app.utils.threemf_tools import (
@@ -3370,6 +3370,7 @@ async def add_files_to_queue(
     if request.printer_id is not None and target_model_norm:
         raise HTTPException(400, "Cannot specify both printer_id and target_model")
 
+    printer_row: Printer | None = None
     if request.printer_id is not None:
         printer_scope.ensure(request.printer_id)
         printer_row = (await db.execute(select(Printer).where(Printer.id == request.printer_id))).scalar_one_or_none()
@@ -3503,21 +3504,14 @@ async def add_files_to_queue(
             # when some active printer answers to it.
             item_printer_id = request.printer_id
             item_target_model: str | None = None
+            sliced_for = (lib_file.file_metadata or {}).get("sliced_for_model")
+            # A named printer runs whatever it is sent (#3843), as a model does.
+            gate_model = printer_row.model if item_printer_id is not None and printer_row else target_model_norm
+            if mismatch := gcode_mismatch_message(sliced_for, gate_model):
+                errors.append(AddToQueueError(file_id=file_id, filename=lib_file.filename, error=mismatch))
+                continue
             if item_printer_id is None:
                 if target_model_norm:
-                    sliced_for = (lib_file.file_metadata or {}).get("sliced_for_model")
-                    if not is_gcode_compatible(sliced_for, target_model_norm):
-                        errors.append(
-                            AddToQueueError(
-                                file_id=file_id,
-                                filename=lib_file.filename,
-                                error=(
-                                    f"File was sliced for {sliced_for} and cannot be dispatched to "
-                                    f"{target_model_norm} printers"
-                                ),
-                            )
-                        )
-                        continue
                     item_target_model = target_model_norm
                 else:
                     inferred = resolve_variant_model(lib_file)

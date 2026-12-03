@@ -6334,6 +6334,7 @@ export default {
     submitPartial: 'Успешно: {{succeeded}}, с ошибкой: {{failed}}',
     printJob: 'Задание печати',
     slicedForOtherModel: 'Файл нарезан для {{sliced}}, но печать будет на {{model}}',
+    printerIncompatible: 'Файл нарезан для {{sliced}} и не может печататься на {{name}} ({{model}}): его G-code предназначен для другого принтера. Выберите совместимый принтер',
     archiveDataUnavailable: 'Данные архива недоступны. Возможно, исходный файл был удалён. Сопоставление филамента отключено.',
     operationFailed: 'Не удалось выполнить операцию',
     printerSelector: {

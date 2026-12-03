@@ -602,6 +602,22 @@ export function PrintModal({
     [isSeparateJobs, assignmentMode, candidates, targetModel],
   );
 
+  // Picked printers that can't run the file (#3843): refused like a model
+  // target (#2578), since a printer runs whatever G-code it is sent. Separate
+  // jobs name the files each printer can't run; one file, none.
+  const printersIncompatible = useMemo(() => {
+    if (assignmentMode !== 'printer') return [];
+    return selectedPrinters.flatMap((id) => {
+      const printer = printers?.find((p) => p.id === id);
+      if (!printer?.model) return [];
+      const files = isSeparateJobs
+        ? filesIncompatibleWith(candidates, printer.model).map((f) => f.filename)
+        : [];
+      if (isSeparateJobs ? files.length === 0 : isGcodeCompatible(slicedForModel, printer.model)) return [];
+      return [{ name: printer.name, model: printer.model, files }];
+    });
+  }, [assignmentMode, selectedPrinters, printers, isSeparateJobs, candidates, slicedForModel]);
+
   // Each mode starts from the assignment it is built on, as when the dialog
   // opens in it: the alternatives job is model-based with no printer chosen
   // (#671), separate jobs start at the printer picker. Nothing picked for one
@@ -1444,6 +1460,16 @@ export function PrintModal({
       showToast(t('printModal.crossModelBlocked', { sliced: slicedForModel, target: targetModel }), 'error');
       return;
     }
+    if (printersIncompatible.length > 0) {
+      const [first] = printersIncompatible;
+      showToast(
+        first.files.length > 0
+          ? t('printModal.multiFile.incompatible', { model: first.model, files: first.files.join(', ') })
+          : t('printModal.printerIncompatible', { sliced: slicedForModel, name: first.name, model: first.model }),
+        'error',
+      );
+      return;
+    }
     if (separateJobsIncompatible.length > 0) {
       showToast(
         t('printModal.multiFile.incompatible', {
@@ -2170,6 +2196,7 @@ export function PrintModal({
     // Cross-model mismatch cannot be queued (#2578); separate jobs per file.
     if (!isMultiFile && assignmentMode === 'model' && !isGcodeCompatible(slicedForModel, targetModel)) return false;
     if (separateJobsIncompatible.length > 0) return false;
+    if (printersIncompatible.length > 0) return false;
     // Each listed file's plate comes from the list, in either mode.
     if (isMultiFile && !candidatePlatesReady) return false;
 
@@ -2206,6 +2233,7 @@ export function PrintModal({
     isMultiFile,
     isSeparateJobs,
     separateJobsIncompatible,
+    printersIncompatible,
     candidatePlatesReady,
     billingEnabled,
     loadingCostCenters,
@@ -2615,8 +2643,24 @@ export function PrintModal({
               );
             })}
 
-            {/* Compatibility warning when sliced model doesn't match selected printer */}
-            {!isSeparateJobs && slicedForModel && assignmentMode === 'printer' && selectedPrinters.length === 1 && (() => {
+            {/* A picked printer that can't run the file: refused (#3843) */}
+            {printersIncompatible.map((p) => (
+              <div
+                key={p.name + p.model}
+                className="p-3 mb-2 bg-red-50 dark:bg-red-500/10 border border-red-300 dark:border-red-500/30 rounded-lg flex items-center gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0" />
+                <span className="text-sm text-red-700 dark:text-red-400">
+                  {p.files.length > 0
+                    ? t('printModal.multiFile.incompatible', { model: p.model, files: p.files.join(', ') })
+                    : t('printModal.printerIncompatible', { sliced: slicedForModel, name: p.name, model: p.model })}
+                </span>
+              </div>
+            ))}
+
+            {/* Compatibility warning when sliced model doesn't match selected printer
+                but its G-code runs there (the X1/P1 family) */}
+            {!isSeparateJobs && slicedForModel && assignmentMode === 'printer' && selectedPrinters.length === 1 && printersIncompatible.length === 0 && (() => {
               const selectedPrinter = printers?.find(p => p.id === selectedPrinters[0]);
               if (selectedPrinter && selectedPrinter.model && slicedForModel !== selectedPrinter.model) {
                 return (
@@ -2643,7 +2687,10 @@ export function PrintModal({
                   .filter((model): model is string => !!model),
               );
               return [...printerModels].map((printerModel) => {
-                const mismatched = filesNotSlicedFor(candidates, printerModel);
+                // The files it can't run are named in red above.
+                const mismatched = filesNotSlicedFor(candidates, printerModel).filter((f) =>
+                  isGcodeCompatible(f.sliced_for_model, printerModel),
+                );
                 if (mismatched.length === 0) return null;
                 return (
                   <div

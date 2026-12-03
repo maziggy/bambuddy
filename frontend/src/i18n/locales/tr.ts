@@ -6551,6 +6551,7 @@ export default {
     submitPartial: '{{succeeded}} başarılı, {{failed}} başarısız',
     printJob: 'Baskı İşi',
     slicedForOtherModel: 'Dosya {{sliced}} için dilimlendi, ancak {{model}} üzerinde yazdırılıyor',
+    printerIncompatible: 'Dosya {{sliced}} için dilimlendi ve {{name}} ({{model}}) üzerinde yazdırılamaz: G-kodu başka bir yazıcı için. Uyumlu bir yazıcı seçin',
     archiveDataUnavailable: 'Arşiv verileri kullanılamıyor. Kaynak dosya silinmiş olabilir. Filament eşleme devre dışı.',
     operationFailed: 'İşlem tamamlanamadı',
     printerSelector: {

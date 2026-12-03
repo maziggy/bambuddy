@@ -6561,6 +6561,7 @@ export default {
     submitPartial: '{{succeeded}} com sucesso, {{failed}} com falha',
     printJob: 'Trabalho de impressão',
     slicedForOtherModel: 'O arquivo foi fatiado para {{sliced}}, mas será impresso em {{model}}',
+    printerIncompatible: 'O arquivo foi fatiado para {{sliced}} e não pode ser impresso em {{name}} ({{model}}): o G-code é para outra impressora. Escolha uma impressora compatível',
     archiveDataUnavailable: 'Dados do arquivo indisponíveis. O arquivo de origem pode ter sido excluído. O mapeamento de filamentos está desativado.',
     operationFailed: 'Falha ao concluir a operação',
     printerSelector: {

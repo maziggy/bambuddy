@@ -6575,6 +6575,7 @@ export default {
     submitPartial: '{{succeeded}} erfolgreich, {{failed}} fehlgeschlagen',
     printJob: 'Druckauftrag',
     slicedForOtherModel: 'Die Datei wurde für {{sliced}} geslict, wird aber auf {{model}} gedruckt',
+    printerIncompatible: 'Die Datei wurde für {{sliced}} geslict und kann nicht auf {{name}} ({{model}}) gedruckt werden: Ihr G-Code ist für einen anderen Drucker. Wähle einen kompatiblen Drucker',
     archiveDataUnavailable: 'Archivdaten nicht verfügbar. Die Quelldatei wurde möglicherweise gelöscht. Die Filamentzuordnung ist deaktiviert.',
     operationFailed: 'Vorgang konnte nicht abgeschlossen werden',
     printerSelector: {

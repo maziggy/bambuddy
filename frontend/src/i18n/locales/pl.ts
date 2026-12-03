@@ -6622,6 +6622,7 @@ export default {
     submitPartial: 'Udane: {{succeeded}}, nieudane: {{failed}}',
     printJob: 'Zadanie druku',
     slicedForOtherModel: 'Plik został pocięty dla {{sliced}}, ale drukowanie odbędzie się na {{model}}',
+    printerIncompatible: 'Plik został pocięty dla {{sliced}} i nie może być drukowany na {{name}} ({{model}}): jego G-code jest dla innej drukarki. Wybierz zgodną drukarkę',
     archiveDataUnavailable: 'Dane archiwum niedostępne. Plik źródłowy mógł zostać usunięty. Mapowanie filamentów jest wyłączone.',
     operationFailed: 'Nie udało się ukończyć operacji',
     printerSelector: {

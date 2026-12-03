@@ -117,6 +117,7 @@ from backend.app.utils.filename import InvalidFilenameError, derive_remote_filen
 from backend.app.utils.library_paths import move_library_photos
 from backend.app.utils.local_time import utcnow_naive
 from backend.app.utils.printer_models import (
+    gcode_mismatch_message,
     is_dual_nozzle_model,
     is_gcode_compatible,
     is_nozzle_rack_model,
@@ -2913,6 +2914,22 @@ class PrintScheduler:
                             notify=False,
                         )
                         skip_reasons["printer_out_of_scope"] = skip_reasons.get("printer_out_of_scope", 0) + 1
+                        continue
+
+                    # Cross-model safety gate (#2578) for a job on one printer
+                    # (#3843): the queue routes refuse it, but a row from
+                    # before, a virtual printer or a pipeline run can still
+                    # name a printer of another model, which runs whatever it
+                    # is sent. Held, not failed: moving it fixes it.
+                    printer_model = pinned_printers.get(item.printer_id, ("", ""))[1]
+                    sliced_for = _sliced_for_model(item.archive, item.library_file)
+                    if gcode_mismatch_message(sliced_for, printer_model):
+                        await hold_item(
+                            item,
+                            f"File was sliced for {sliced_for}, which is not compatible with {printer_model} "
+                            "— move it to a printer of a compatible model",
+                        )
+                        skip_reasons["sliced_model_mismatch"] = skip_reasons.get("sliced_model_mismatch", 0) + 1
                         continue
 
                     # Held by a sensor interlock (#1148). Checked before the

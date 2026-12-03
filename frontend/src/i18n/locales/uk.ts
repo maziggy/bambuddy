@@ -6615,6 +6615,7 @@ export default {
     submitPartial: 'Успішно: {{succeeded}}, з помилкою: {{failed}}',
     printJob: 'Завдання друку',
     slicedForOtherModel: 'Файл нарізано для {{sliced}}, але друк буде на {{model}}',
+    printerIncompatible: 'Файл нарізано для {{sliced}}, і його не можна друкувати на {{name}} ({{model}}): його G-code призначений для іншого принтера. Виберіть сумісний принтер',
     archiveDataUnavailable: 'Дані архіву недоступні. Можливо, вихідний файл було видалено. Зіставлення філаменту вимкнено.',
     operationFailed: 'Не вдалося виконати операцію',
     printerSelector: {

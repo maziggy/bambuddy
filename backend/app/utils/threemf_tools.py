@@ -793,9 +793,16 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
         # #N is the count of physical nozzles of that type (0 = none installed).
         # Types: Standard, High Flow, Hybrid, TPU High Flow
 
+        # Only an entry per extruder describes this printer: a project made
+        # for another model keeps that model's value through a slice (an H3C
+        # project sliced for an H2D carries the H3C's one entry), and read as
+        # this printer's it put the plate on the left nozzle (#3814).
+        stats = data.get("extruder_nozzle_stats")
+        if not isinstance(stats, list) or len(stats) != len(physical_extruder_map):
+            stats = []
         active_extruders = []
-        for stats_str in data.get("extruder_nozzle_stats") or []:
-            nozzle_counts = [n.partition("#")[2] for n in stats_str.split("|")]
+        for stats_str in stats:
+            nozzle_counts = [n.partition("#")[2] for n in str(stats_str).split("|")]
             active_extruders.append(1 if any(c not in ("0", "") for c in nozzle_counts) else 0)
 
         # Parse slice_info once: needed by both the single-active shortcut

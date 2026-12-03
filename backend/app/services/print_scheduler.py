@@ -117,6 +117,7 @@ from backend.app.utils.filename import InvalidFilenameError, derive_remote_filen
 from backend.app.utils.library_paths import move_library_photos
 from backend.app.utils.local_time import utcnow_naive
 from backend.app.utils.printer_models import (
+    gcode_mismatch_message,
     is_dual_nozzle_model,
     is_gcode_compatible,
     is_nozzle_rack_model,
@@ -1977,6 +1978,14 @@ class PrintScheduler:
         # `notify_dispatch_cancelled` from the queue routes, consumed by
         # `_preheat_sleep`, and cleared when the dispatch exits.
         self._cancelled_dispatches: set[int] = set()
+        # Item ids whose preheat the user cut short with Start now (#3839).
+        # Like the cancel set: consumed by `_preheat_sleep`, cleared when the
+        # stage ends. `_preheating` holds the items in the stage right now.
+        self._skip_preheat: set[int] = set()
+        self._preheating: set[int] = set()
+        # Item id -> the preheat note (JSON) its dispatch writes with the move
+        # to printing; dropped when the dispatch ends without one (#3839).
+        self._preheat_notes: dict[int, str] = {}
         # printer_id -> monotonic time it was first seen terminal while one of
         # its queue rows was still 'printing'. Reset by any non-terminal
         # observation, so it measures an unbroken run rather than a total.
@@ -2913,6 +2922,22 @@ class PrintScheduler:
                             notify=False,
                         )
                         skip_reasons["printer_out_of_scope"] = skip_reasons.get("printer_out_of_scope", 0) + 1
+                        continue
+
+                    # Cross-model safety gate (#2578) for a job on one printer
+                    # (#3843): the queue routes refuse it, but a row from
+                    # before, a virtual printer or a pipeline run can still
+                    # name a printer of another model, which runs whatever it
+                    # is sent. Held, not failed: moving it fixes it.
+                    printer_model = pinned_printers.get(item.printer_id, ("", ""))[1]
+                    sliced_for = _sliced_for_model(item.archive, item.library_file)
+                    if gcode_mismatch_message(sliced_for, printer_model):
+                        await hold_item(
+                            item,
+                            f"File was sliced for {sliced_for}, which is not compatible with {printer_model} "
+                            "— move it to a printer of a compatible model",
+                        )
+                        skip_reasons["sliced_model_mismatch"] = skip_reasons.get("sliced_model_mismatch", 0) + 1
                         continue
 
                     # Held by a sensor interlock (#1148). Checked before the
@@ -4063,6 +4088,7 @@ class PrintScheduler:
                 # running; drop it so the set cannot grow without bound and a
                 # re-queued item never inherits a stale cancellation.
                 self._cancelled_dispatches.discard(item_id)
+                self._preheat_notes.pop(item_id, None)
                 # Release the claim on every exit. Once dispatch has finished the
                 # row's status carries the lock (printing/failed/cancelled are all
                 # != pending), so the token is only needed for the duration of the
@@ -9720,12 +9746,24 @@ class PrintScheduler:
         # A print sent for it earlier that never started is not one any more.
         self._forget_unstarted_print(item_id, unless_printing=False)
 
+    def request_preheat_skip(self, item_id: int) -> bool:
+        """Start now: end an item's preheat or heat soak and send it (#3839).
+
+        Returns False when the item is not in the stage (it never was, or the
+        stage just ended), so the route can say so. Advisory like a cancel.
+        """
+        if item_id not in self._preheating:
+            return False
+        self._skip_preheat.add(item_id)
+        return True
+
     async def _preheat_sleep(self, item_id: int, seconds: float) -> bool:
         """Sleep in slices, returning False as soon as the item stops wanting preheat.
 
         A single long ``asyncio.sleep`` cannot notice a cancellation that lands
         while it is parked, so the wait is chopped into
-        ``_PREHEAT_CANCEL_CHECK_SECONDS`` slices with a check after each.
+        ``_PREHEAT_CANCEL_CHECK_SECONDS`` slices with a check after each. Start
+        now (#3839) ends the sleep early with True: the item still prints.
         """
         remaining = float(seconds)
         while remaining > 0:
@@ -9734,6 +9772,8 @@ class PrintScheduler:
             remaining -= slice_secs
             if item_id in self._cancelled_dispatches:
                 return False
+            if item_id in self._skip_preheat:
+                return True
         return True
 
     def _preheat_flap_to_cooling(self, item_id: int, printer: Printer) -> None:
@@ -9957,174 +9997,227 @@ class PrintScheduler:
                                 logger.warning("Queue item %s: fast-path chamber M141 failed: %s", item.id, exc)
                         return True
 
-        logger.info(
-            "Queue item %s: preheat starting — bed=%d°C chamber_target=%d°C (source=%s override=%s "
-            "model=%s has_heater=%s has_sensor=%s) max_wait=%ds soak=%ds",
-            item.id,
-            bed_target,
-            chamber_target if do_chamber else 0,
-            chamber_source,
-            override,
-            model,
-            has_heater,
-            has_sensor,
-            max_wait,
-            soak_seconds,
-        )
-
-        # Preheat rollback registry: everything we set below is recorded here so
-        # `_dispatch_one`'s finally clause can unwind the whole heating regime
-        # (bed off, chamber off, airduct back to cooling) on any non-success
-        # exit. Populated as each command succeeds; consumed and cleared by
-        # `_dispatch_one`.
-        pin = self._preheat_pin.setdefault(printer.id, set())
-
-        # Dispatch heaters. set_bed_temperature / set_chamber_temperature already
-        # cache the target locally so the polling reads below see consistent
-        # state (firmware MQTT echoes lag by ~1s).
+        # What the card, the queue row and the Cam Wall show (#3839).
+        job_name = (getattr(archive, "print_name", None) or getattr(archive, "filename", None)) if archive else None
+        stage_info: dict = {
+            "queue_item_id": item.id,
+            # Who may press Start now, as for starting the job.
+            "created_by_id": getattr(item, "created_by_id", None),
+            "job_name": job_name,
+            "stage": "preheat",
+            "bed_target": int(bed_target),
+            "chamber_target": int(chamber_target) if do_chamber else 0,
+            "chamber_measured": bool(do_chamber and has_sensor),
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "wait_ends_at": (datetime.now(timezone.utc) + timedelta(seconds=max_wait)).isoformat(),
+            "soak_seconds": int(soak_seconds),
+            "soak_ends_at": None,
+            "timed_out": False,
+            "bed_reached": None,
+            "chamber_reached": None,
+        }
+        self._preheating.add(item.id)
+        printer_manager.set_queue_preheat(printer.id, dict(stage_info))
         try:
-            client.set_bed_temperature(bed_target)
-            pin.add("bed")
-            self._preheat_pin_bed[printer.id] = bed_target
-        except Exception as exc:
-            logger.warning("Queue item %s: preheat bed M140 failed: %s", item.id, exc)
-            return True
+            logger.info(
+                "Queue item %s: preheat starting — bed=%d°C chamber_target=%d°C (source=%s override=%s "
+                "model=%s has_heater=%s has_sensor=%s) max_wait=%ds soak=%ds",
+                item.id,
+                bed_target,
+                chamber_target if do_chamber else 0,
+                chamber_source,
+                override,
+                model,
+                has_heater,
+                has_sensor,
+                max_wait,
+                soak_seconds,
+            )
 
-        # Airduct mode (#1468 follow-up). Models with the cooling/heating flap
-        # (H2C/H2D/H2D Pro/H2S/X2D/P2S) keep the flap whatever the user last
-        # left it on, regardless of M141. Default cooling actively vents the
-        # chamber, so a `chamber_target > 0` print with the flap stuck in
-        # cooling never converges — the heater fights the open exhaust. We
-        # flip the flap BEFORE M141 to "heating" when the preheat wants
-        # chamber heat, and back to "cooling" when it doesn't (PLA-only print
-        # on an H2D that was previously running ABS would otherwise stay in
-        # heating mode and overheat PLA). The current-state read keeps the
-        # command idempotent — no MQTT chatter when the flap is already where
-        # we want it.
-        if supports_airduct(model):
-            desired_airduct = "heating" if chamber_target > 0 else "cooling"
-            desired_id = _AIRDUCT_MODE_HEATING if desired_airduct == "heating" else _AIRDUCT_MODE_COOLING
-            current_state = printer_manager.get_status(printer.id)
-            current_airduct = getattr(current_state, "airduct_mode", None) if current_state else None
-            if current_airduct != desired_id:
-                try:
-                    client.set_airduct_mode(desired_airduct)
-                    # As in the fast path: only pin a rollback for a flap we
-                    # saw in cooling. `current_airduct` of None means no mode
-                    # has been observed, so there is nothing to restore to.
-                    if desired_airduct == "heating" and current_airduct == _AIRDUCT_MODE_COOLING:
-                        pin.add("airduct")
-                except Exception as exc:
-                    logger.warning(
-                        "Queue item %s: preheat airduct %s mode failed: %s",
-                        item.id,
-                        desired_airduct,
-                        exc,
-                    )
+            # Preheat rollback registry: everything we set below is recorded here so
+            # `_dispatch_one`'s finally clause can unwind the whole heating regime
+            # (bed off, chamber off, airduct back to cooling) on any non-success
+            # exit. Populated as each command succeeds; consumed and cleared by
+            # `_dispatch_one`.
+            pin = self._preheat_pin.setdefault(printer.id, set())
 
-        if do_chamber and has_heater:
+            # Dispatch heaters. set_bed_temperature / set_chamber_temperature already
+            # cache the target locally so the polling reads below see consistent
+            # state (firmware MQTT echoes lag by ~1s).
             try:
-                client.set_chamber_temperature(chamber_target)
-                pin.add("chamber")
+                client.set_bed_temperature(bed_target)
+                pin.add("bed")
+                self._preheat_pin_bed[printer.id] = bed_target
             except Exception as exc:
-                logger.warning("Queue item %s: preheat chamber M141 failed: %s", item.id, exc)
+                logger.warning("Queue item %s: preheat bed M140 failed: %s", item.id, exc)
+                return True
 
-        # Release the pooled DB connection before the (potentially many-minute)
-        # heat-soak wait below (#2572). Every setting this method needs is read
-        # above; the wait/soak loop only polls printer_manager state and sleeps —
-        # it never touches the DB. Without this the caller's transaction sat
-        # "idle in transaction" for the whole soak, pinning one pooled connection
-        # per preheating printer. expire_on_commit=False keeps item/printer
-        # readable afterwards; there are no pending writes to lose here.
-        await db.commit()
+            # Airduct mode (#1468 follow-up). Models with the cooling/heating flap
+            # (H2C/H2D/H2D Pro/H2S/X2D/P2S) keep the flap whatever the user last
+            # left it on, regardless of M141. Default cooling actively vents the
+            # chamber, so a `chamber_target > 0` print with the flap stuck in
+            # cooling never converges — the heater fights the open exhaust. We
+            # flip the flap BEFORE M141 to "heating" when the preheat wants
+            # chamber heat, and back to "cooling" when it doesn't (PLA-only print
+            # on an H2D that was previously running ABS would otherwise stay in
+            # heating mode and overheat PLA). The current-state read keeps the
+            # command idempotent — no MQTT chatter when the flap is already where
+            # we want it.
+            if supports_airduct(model):
+                desired_airduct = "heating" if chamber_target > 0 else "cooling"
+                desired_id = _AIRDUCT_MODE_HEATING if desired_airduct == "heating" else _AIRDUCT_MODE_COOLING
+                current_state = printer_manager.get_status(printer.id)
+                current_airduct = getattr(current_state, "airduct_mode", None) if current_state else None
+                if current_airduct != desired_id:
+                    try:
+                        client.set_airduct_mode(desired_airduct)
+                        # As in the fast path: only pin a rollback for a flap we
+                        # saw in cooling. `current_airduct` of None means no mode
+                        # has been observed, so there is nothing to restore to.
+                        if desired_airduct == "heating" and current_airduct == _AIRDUCT_MODE_COOLING:
+                            pin.add("airduct")
+                    except Exception as exc:
+                        logger.warning(
+                            "Queue item %s: preheat airduct %s mode failed: %s",
+                            item.id,
+                            desired_airduct,
+                            exc,
+                        )
 
-        # Wait for convergence. Bed warm-up is fast (~5 min from cold); chamber
-        # via M141 takes a few minutes; chamber via bed radiation can take 20+.
-        # Poll every 3s — frequent enough for responsive logging without
-        # spamming the MQTT state stream. The "converged" predicate is:
-        #   bed reached target (within 2°C tolerance for floating-point + heater hysteresis),
-        #   AND
-        #   chamber phase satisfied (no chamber phase, no sensor, or sensor reached target).
-        BED_TOLERANCE = 2.0
-        CHAMBER_TOLERANCE = 2.0
-        POLL_INTERVAL = 3.0
-        deadline = asyncio.get_event_loop().time() + max_wait
+            if do_chamber and has_heater:
+                try:
+                    client.set_chamber_temperature(chamber_target)
+                    pin.add("chamber")
+                except Exception as exc:
+                    logger.warning("Queue item %s: preheat chamber M141 failed: %s", item.id, exc)
 
-        while True:
-            state = printer_manager.get_status(printer.id)
-            if state is None:
-                logger.warning("Queue item %s: preheat lost state during wait", item.id)
-                break
+            # Release the pooled DB connection before the (potentially many-minute)
+            # heat-soak wait below (#2572). Every setting this method needs is read
+            # above; the wait/soak loop only polls printer_manager state and sleeps —
+            # it never touches the DB. Without this the caller's transaction sat
+            # "idle in transaction" for the whole soak, pinning one pooled connection
+            # per preheating printer. expire_on_commit=False keeps item/printer
+            # readable afterwards; there are no pending writes to lose here.
+            await db.commit()
 
-            temps = state.temperatures or {}
-            bed_now = float(temps.get("bed", 0) or 0)
-            chamber_now = float(temps.get("chamber", 0) or 0)
-            bed_ok = bed_now >= bed_target - BED_TOLERANCE
+            # Wait for convergence. Bed warm-up is fast (~5 min from cold); chamber
+            # via M141 takes a few minutes; chamber via bed radiation can take 20+.
+            # Poll every 3s — frequent enough for responsive logging without
+            # spamming the MQTT state stream. The "converged" predicate is:
+            #   bed reached target (within 2°C tolerance for floating-point + heater hysteresis),
+            #   AND
+            #   chamber phase satisfied (no chamber phase, no sensor, or sensor reached target).
+            BED_TOLERANCE = 2.0
+            CHAMBER_TOLERANCE = 2.0
+            POLL_INTERVAL = 3.0
+            deadline = asyncio.get_event_loop().time() + max_wait
 
-            if not do_chamber:
-                chamber_ok = True  # phase disabled or model has neither sensor nor heater
-            elif not has_sensor:
-                chamber_ok = True  # P1S etc — can't read, rely on soak timer only
-            else:
-                chamber_ok = chamber_now >= chamber_target - CHAMBER_TOLERANCE
+            while True:
+                state = printer_manager.get_status(printer.id)
+                if state is None:
+                    logger.warning("Queue item %s: preheat lost state during wait", item.id)
+                    break
 
-            if bed_ok and chamber_ok:
-                logger.info(
-                    "Queue item %s: preheat target reached (bed=%.1f chamber=%.1f) — entering soak",
-                    item.id,
-                    bed_now,
-                    chamber_now,
-                )
-                break
+                temps = state.temperatures or {}
+                bed_now = float(temps.get("bed", 0) or 0)
+                chamber_now = float(temps.get("chamber", 0) or 0)
+                bed_ok = bed_now >= bed_target - BED_TOLERANCE
 
-            if asyncio.get_event_loop().time() >= deadline:
-                logger.info(
-                    "Queue item %s: preheat max_wait reached (bed=%.1f/%d chamber=%.1f/%d) — falling through to soak",
-                    item.id,
-                    bed_now,
-                    bed_target,
-                    chamber_now,
-                    chamber_target if do_chamber else 0,
-                )
-                break
+                if not do_chamber:
+                    chamber_ok = True  # phase disabled or model has neither sensor nor heater
+                elif not has_sensor:
+                    chamber_ok = True  # P1S etc — can't read, rely on soak timer only
+                else:
+                    chamber_ok = chamber_now >= chamber_target - CHAMBER_TOLERANCE
 
-            if not await self._preheat_sleep(item.id, POLL_INTERVAL):
-                logger.info(
-                    "Queue item %s: preheat aborted — item cancelled or deleted while waiting for temperature",
-                    item.id,
-                )
-                return False
-
-        if soak_seconds > 0:
-            if do_chamber and has_sensor:
-                remaining = self._chamber_soak_remaining(printer.id, float(chamber_target), soak_seconds)
-            else:
-                remaining = soak_seconds  # no sensor — can't verify history, run full soak
-            if remaining > 0:
-                logger.info(
-                    "Queue item %s: preheat soak — holding for %ds (of %ds configured; chamber "
-                    "has been above target for ~%ds already)",
-                    item.id,
-                    remaining,
-                    soak_seconds,
-                    soak_seconds - remaining,
-                )
-                if not await self._preheat_sleep(item.id, remaining):
+                if bed_ok and chamber_ok:
                     logger.info(
-                        "Queue item %s: preheat aborted — item cancelled or deleted during soak",
+                        "Queue item %s: preheat target reached (bed=%.1f chamber=%.1f) — entering soak",
+                        item.id,
+                        bed_now,
+                        chamber_now,
+                    )
+                    break
+
+                if asyncio.get_event_loop().time() >= deadline:
+                    logger.info(
+                        "Queue item %s: preheat max_wait reached (bed=%.1f/%d chamber=%.1f/%d) — falling through to soak",
+                        item.id,
+                        bed_now,
+                        bed_target,
+                        chamber_now,
+                        chamber_target if do_chamber else 0,
+                    )
+                    # Shown on the card for the rest of the stage (the soak),
+                    # and kept on the job once it is sent (#3839): the print
+                    # started short of its targets.
+                    stage_info.update(
+                        timed_out=True,
+                        bed_reached=round(bed_now, 1),
+                        chamber_reached=round(chamber_now, 1) if do_chamber and has_sensor else None,
+                    )
+                    printer_manager.set_queue_preheat(printer.id, dict(stage_info))
+                    self._preheat_notes[item.id] = json.dumps(
+                        {
+                            "kind": "max_wait",
+                            "waited_seconds": int(max_wait),
+                            "bed": round(bed_now, 1),
+                            "bed_target": int(bed_target),
+                            "chamber": stage_info["chamber_reached"],
+                            "chamber_target": stage_info["chamber_target"],
+                        }
+                    )
+                    break
+
+                if not await self._preheat_sleep(item.id, POLL_INTERVAL):
+                    logger.info(
+                        "Queue item %s: preheat aborted — item cancelled or deleted while waiting for temperature",
                         item.id,
                     )
                     return False
-            else:
-                logger.info(
-                    "Queue item %s: preheat soak skipped — chamber has been above %d°C for ≥%ds",
-                    item.id,
-                    chamber_target,
-                    soak_seconds,
-                )
+                if item.id in self._skip_preheat:
+                    logger.info("Queue item %s: preheat ended by Start now (bed=%.1f)", item.id, bed_now)
+                    break
 
-        logger.info("Queue item %s: preheat complete — proceeding to upload", item.id)
-        return True
+            if soak_seconds > 0 and item.id not in self._skip_preheat:
+                if do_chamber and has_sensor:
+                    remaining = self._chamber_soak_remaining(printer.id, float(chamber_target), soak_seconds)
+                else:
+                    remaining = soak_seconds  # no sensor — can't verify history, run full soak
+                if remaining > 0:
+                    stage_info.update(
+                        stage="soak",
+                        soak_ends_at=(datetime.now(timezone.utc) + timedelta(seconds=remaining)).isoformat(),
+                    )
+                    printer_manager.set_queue_preheat(printer.id, dict(stage_info))
+                    logger.info(
+                        "Queue item %s: preheat soak — holding for %ds (of %ds configured; chamber "
+                        "has been above target for ~%ds already)",
+                        item.id,
+                        remaining,
+                        soak_seconds,
+                        soak_seconds - remaining,
+                    )
+                    if not await self._preheat_sleep(item.id, remaining):
+                        logger.info(
+                            "Queue item %s: preheat aborted — item cancelled or deleted during soak",
+                            item.id,
+                        )
+                        return False
+                else:
+                    logger.info(
+                        "Queue item %s: preheat soak skipped — chamber has been above %d°C for ≥%ds",
+                        item.id,
+                        chamber_target,
+                        soak_seconds,
+                    )
+
+            logger.info("Queue item %s: preheat complete — proceeding to upload", item.id)
+            return True
+        finally:
+            self._preheating.discard(item.id)
+            self._skip_preheat.discard(item.id)
+            printer_manager.set_queue_preheat(printer.id, None)
 
     async def _power_on_and_wait(self, plug: SmartPlug, printer_id: int, db: AsyncSession) -> bool:
         """Turn on smart plug and wait for printer to connect.
@@ -12197,6 +12290,9 @@ class PrintScheduler:
                 started_at=now_utc,
                 billing_run_id=billing_run_id,
                 color_substitutions=color_substitutions,
+                # Only a job that is sent keeps its preheat's shortfall, and a
+                # send without one clears an earlier attempt's (#3839).
+                preheat_note=self._preheat_notes.pop(item.id, None),
             )
         )
         await db.commit()

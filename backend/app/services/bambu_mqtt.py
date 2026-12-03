@@ -55,6 +55,10 @@ logger = logging.getLogger(__name__)
 # relabel a later print's load of the same slot number (FW-C7).
 PENDING_TRAY_TARGET_TTL = 120.0
 
+# How long an airduct mode Bambuddy just sent beats the printer's reports: they
+# lag a second or two behind the command (#3839).
+AIRDUCT_MODE_SENT_GRACE_SECONDS = 10.0
+
 # AMS module name prefixes used in get_version responses.
 # The numeric suffix after '/' is the AMS unit ID as reported in push_status.
 #   "ams/<id>"     – original AMS (X1C, X1E, P1S, …)
@@ -1331,6 +1335,10 @@ class PrinterState:
     stg: list = field(default_factory=list)  # List of stages to execute
     # Air conditioning mode (0=cooling, 1=heating)
     airduct_mode: int = 0
+    # Bit 23 of the full report's "fun2": the printer takes a slot's colour
+    # from cols/ctype in ams_filament_setting (manual multi-colour editing,
+    # the H3C among them, #3767). Only in full reports, so it keeps its value.
+    manual_multi_color: bool = False
     # Print speed level (1=silent, 2=standard, 3=sport, 4=ludicrous)
     speed_level: int = 2
     # Chamber light on/off
@@ -1658,6 +1666,9 @@ class BambuMQTTClient:
         self.model = model
         # Last value logged by _debug_on_change(), keyed by log site. See there.
         self._debug_last: dict[str, object] = {}
+        # Last airduct mode sent and when (see set_airduct_mode, #3839).
+        self._airduct_mode_sent: int | None = None
+        self._airduct_mode_sent_at = 0.0
         self.on_state_change = on_state_change
         self.on_print_start = on_print_start
         self.on_print_complete = on_print_complete
@@ -5592,6 +5603,16 @@ class BambuMQTTClient:
                 airduct_data = device.get("airduct", {})
                 if "modeCur" in airduct_data:
                     new_mode = airduct_data["modeCur"]
+                    # A mode just sent wins over a report from before it: the
+                    # printer still reports the old mode for a moment, and a
+                    # preheat started then skipped its switch to heating, so
+                    # an H3C's heater never ran (#3839).
+                    if (
+                        self._airduct_mode_sent is not None
+                        and new_mode != self._airduct_mode_sent
+                        and time.time() - self._airduct_mode_sent_at < AIRDUCT_MODE_SENT_GRACE_SECONDS
+                    ):
+                        new_mode = self._airduct_mode_sent
                     if new_mode != self.state.airduct_mode:
                         logger.debug(
                             f"[{self.serial_number}] airduct_mode changed: {self.state.airduct_mode} -> {new_mode}"
@@ -6253,6 +6274,17 @@ class BambuMQTTClient:
             self.state.raw_data["ams_extruder_map"] = ams_extruder_map_data
         if mapping_data is not None and "mapping" not in data:
             self.state.raw_data["mapping"] = mapping_data
+
+        # Manual multi-colour editing (#3767): bit 23 of "fun2", a hex string
+        # of any length, bits counted from the lowest (Bambu Studio's
+        # get_flag_bits_no_border).
+        if "fun2" in data:
+            try:
+                fun2_val = data["fun2"]
+                fun2_int = fun2_val if isinstance(fun2_val, int) else int(str(fun2_val).strip(), 16)
+                self.state.manual_multi_color = bool((fun2_int >> 23) & 1)
+            except (ValueError, TypeError):
+                pass
 
         # Parse developer LAN mode from "fun" field
         if "fun" in data:
@@ -8438,6 +8470,12 @@ class BambuMQTTClient:
         }
         # Use QoS 1 for reliable delivery
         self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        # Taken as the mode from now on, and over reports for a few seconds
+        # (see the modeCur parser): a check made right after this one must not
+        # read the mode from before it (#3839).
+        self.state.airduct_mode = mode_id
+        self._airduct_mode_sent = mode_id
+        self._airduct_mode_sent_at = time.time()
         logger.info(
             "[%s] Set airduct mode to %s (modeId=%s, seq=%s)", self.serial_number, mode, mode_id, self._sequence_id
         )
@@ -9007,6 +9045,8 @@ class BambuMQTTClient:
         nozzle_temp_min: int,
         nozzle_temp_max: int,
         setting_id: str = "",
+        tray_colors: list[str] | None = None,
+        tray_ctype: int | None = None,
     ) -> bool:
         """Set AMS tray filament settings (type, color, temperature).
 
@@ -9022,6 +9062,8 @@ class BambuMQTTClient:
             nozzle_temp_min: Minimum nozzle temperature
             nozzle_temp_max: Maximum nozzle temperature
             setting_id: Full setting ID with version (e.g., "GFSL05_07") - optional
+            tray_colors: The spool's colours for ``cols``; defaults to tray_color
+            tray_ctype: ``ctype`` for several colours (0 gradient, 1 multi-colour)
 
         Returns:
             True if command was sent, False otherwise
@@ -9092,6 +9134,15 @@ class BambuMQTTClient:
         # Include setting_id if provided (helps slicer show correct profile)
         if setting_id:
             command["print"]["setting_id"] = setting_id
+
+        # A printer with manual multi-colour editing takes a configured slot's
+        # colour from cols/ctype and keeps its old one otherwise; Bambu Studio
+        # sends them always there, a single colour as [tray_color] with ctype 2
+        # (#3767). Others get the command as before.
+        if self.state.manual_multi_color:
+            cols = [wire_tray_color(c) for c in (tray_colors or [tray_color])]
+            command["print"]["cols"] = cols
+            command["print"]["ctype"] = tray_ctype if len(cols) > 1 and tray_ctype is not None else 2
 
         command_json = json.dumps(command)
         logger.info(

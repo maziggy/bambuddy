@@ -451,6 +451,9 @@ class PrinterManager:
         # Persisted to DB (printers.awaiting_plate_clear) so the gate survives restarts/power
         # cycles — see issue #961. Loaded into this set at startup via load_awaiting_plate_clear_from_db().
         self._awaiting_plate_clear: set[int] = set()
+        # Queue preheat / heat soak in progress per printer (#3839): set by the
+        # scheduler while a job heats before its upload, None otherwise.
+        self._queue_preheat: dict[int, dict] = {}
 
     def get_printer(self, printer_id: int) -> PrinterInfo | None:
         """Get printer info by ID."""
@@ -508,6 +511,28 @@ class PrinterManager:
         self._current_print_user.pop(printer_id, None)
         self._awaiting_plate_clear.discard(printer_id)
         self._last_trays.pop(printer_id, None)
+        self._queue_preheat.pop(printer_id, None)
+
+    def get_queue_preheat(self, printer_id: int) -> dict | None:
+        """The queue job heating this printer before its upload, if any (#3839)."""
+        return self._queue_preheat.get(printer_id)
+
+    def set_queue_preheat(self, printer_id: int, info: dict | None) -> None:
+        """Set or clear the preheat stage shown on the printer (#3839).
+
+        Bambuddy-side like the plate-clear gate, so nothing from the printer
+        would carry it to the card, the queue or the Cam Wall: a change is
+        broadcast here.
+        """
+        if info is None:
+            if self._queue_preheat.pop(printer_id, None) is None:
+                return
+        else:
+            if self._queue_preheat.get(printer_id) == info:
+                return
+            self._queue_preheat[printer_id] = info
+        if self._loop and self._loop.is_running():
+            self._schedule_async(self._broadcast_status_change(printer_id))
 
     def is_awaiting_plate_clear(self, printer_id: int) -> bool:
         """Return True when the printer finished/failed a print and is waiting for the
@@ -1949,6 +1974,8 @@ def printer_state_to_dict(
         # so surface it here — without this, WebSocket merges drop the flag and the
         # "Clear Plate" button only appears when the 30 s REST fallback poll runs.
         "awaiting_plate_clear": printer_manager.is_awaiting_plate_clear(printer_id) if printer_id else False,
+        # Queue preheat / heat soak stage (#3839); None when no job is heating it.
+        "queue_preheat": printer_manager.get_queue_preheat(printer_id) if printer_id else None,
         # Panda Breath bound to this printer (#1466). Always present, None when
         # there is none, so a WebSocket merge drops a device that went away.
         "panda_breath": panda_breath_service.state_for_printer(printer_id),

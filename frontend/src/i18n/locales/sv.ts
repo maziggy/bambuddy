@@ -320,7 +320,20 @@ export default {
     model: 'Modell',
     nozzleCount: 'Antal munstycken',
     autoArchive: 'Autoarkivera',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bädd {{now}} / {{target}} °C',
+      chamber: 'Kammare {{now}} / {{target}} °C',
+      soakLeft: '{{time}} kvar',
+      startNow: 'Starta nu',
+      startNowTitle: 'Sluta vänta och skicka jobbet till skrivaren nu',
+      startNowGone: 'Jobbet förvärms inte längre',
+      timedOut: 'Kammaren nådde {{reached}} av {{target}} °C, startar ändå',
+      timedOutBed: 'Bädden nådde {{reached}} av {{target}} °C, startar ändå',
+    },
     status: {
+      preheating: 'Förvärmer',
+      heatSoak: 'Genomvärmning',
       available: 'Tillgänglig',
       idle: 'Inaktiv',
       printing: 'Skriver ut',
@@ -1777,7 +1790,16 @@ export default {
       history: 'Historik',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Förvärmer på {{printer}}',
+      soakOnPrinter: 'Genomvärmning på {{printer}} · {{time}} kvar',
+      noteMaxWait: 'Förvärmningen slutade vänta efter {{minutes}} min: kammare {{reached}} av {{target}} °C, skickat ändå',
+      noteMaxWaitBed: 'Förvärmningen slutade vänta efter {{minutes}} min: bädd {{reached}} av {{target}} °C, skickat ändå',
+    },
     status: {
+      preheating: 'Förvärmer',
+      heatSoak: 'Genomvärmning',
       pending: 'Väntande',
       waiting: 'Väntar',
       printing: 'Skriver ut',
@@ -6655,6 +6677,7 @@ errors: {
     submitPartial: '{{succeeded}} lyckades, {{failed}} misslyckades',
     printJob: 'Utskriftsjobb',
     slicedForOtherModel: 'Filen slicades för {{sliced}}, men skrivs ut på {{model}}',
+    printerIncompatible: 'Filen slicades för {{sliced}} och kan inte skrivas ut på {{name}} ({{model}}): dess G-kod är för en annan skrivare. Välj en kompatibel skrivare',
     archiveDataUnavailable: 'Arkivdata är inte tillgänglig. Källfilen kan ha tagits bort. Filamentmappning är inaktiverad.',
     operationFailed: 'Det gick inte att slutföra åtgärden',
     printerSelector: {

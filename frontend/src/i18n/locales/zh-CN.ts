@@ -320,7 +320,20 @@ export default {
     model: '型号',
     nozzleCount: '喷嘴数量',
     autoArchive: '自动归档',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: '热床 {{now}} / {{target}} °C',
+      chamber: '腔室 {{now}} / {{target}} °C',
+      soakLeft: '剩余 {{time}}',
+      startNow: '立即开始',
+      startNowTitle: '停止等待，立即将任务发送到打印机',
+      startNowGone: '该任务已不在预热中',
+      timedOut: '腔室达到 {{reached}} / {{target}} °C，仍然开始',
+      timedOutBed: '热床达到 {{reached}} / {{target}} °C，仍然开始',
+    },
     status: {
+      preheating: '预热中',
+      heatSoak: '热浸',
       available: '可用',
       idle: '空闲',
       printing: '打印中',
@@ -1761,7 +1774,16 @@ export default {
       history: '历史',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '在 {{printer}} 上预热',
+      soakOnPrinter: '在 {{printer}} 上热浸 · 剩余 {{time}}',
+      noteMaxWait: '预热在 {{minutes}} 分钟后停止等待：腔室 {{reached}} / {{target}} °C，仍已发送',
+      noteMaxWaitBed: '预热在 {{minutes}} 分钟后停止等待：热床 {{reached}} / {{target}} °C，仍已发送',
+    },
     status: {
+      preheating: '预热中',
+      heatSoak: '热浸',
       pending: '等待中',
       waiting: '等待中',
       printing: '打印中',
@@ -6565,6 +6587,7 @@ export default {
     submitPartial: '{{succeeded}} 个成功，{{failed}} 个失败',
     printJob: '打印任务',
     slicedForOtherModel: '文件是为 {{sliced}} 切片的，但将在 {{model}} 上打印',
+    printerIncompatible: '文件是为 {{sliced}} 切片的，无法在 {{name}}（{{model}}）上打印：其 G-code 适用于其他打印机。请选择兼容的打印机',
     archiveDataUnavailable: '归档数据不可用。源文件可能已被删除。耗材映射已禁用。',
     operationFailed: '操作未能完成',
     printerSelector: {

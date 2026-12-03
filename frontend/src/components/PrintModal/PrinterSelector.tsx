@@ -365,10 +365,14 @@ export function PrinterSelector({
     }
   };
 
+  // A printer of another model runs whatever it is sent (#3843): G-code for an
+  // incompatible model is refused, as for a model target (#2578).
+  const isIncompatible = (printer: { model?: string | null }) => !isGcodeCompatible(slicedForModel, printer.model);
+
   const handleSelectAll = () => {
-    const selectable = disableBusy
-      ? displayPrinters.filter((p) => !isPrinterBusy(p.id))
-      : displayPrinters;
+    const selectable = displayPrinters.filter(
+      (p) => !(disableBusy && isPrinterBusy(p.id)) && !isIncompatible(p),
+    );
     onMultiSelect(selectable.map((p) => p.id));
   };
 
@@ -577,7 +581,9 @@ export function PrinterSelector({
         const mappingResult = getPrinterMappingResult(printer.id);
         const hasOverride = mappingResult && !mappingResult.config.useDefault;
         const busy = isPrinterBusy(printer.id);
-        const disabled = disableBusy && busy;
+        const incompatible = isIncompatible(printer);
+        // Still clickable while selected, so a pick it can't run can be undone
+        const disabled = (disableBusy && busy) || (incompatible && !selected);
         const stateLabel = getPrinterStateLabel(printer.id);
 
         return (
@@ -613,6 +619,11 @@ export function PrinterSelector({
                 </p>
                 <p className="text-xs text-bambu-gray">
                   {printer.model || t('printModal.variants.unknownModel')} • {printer.ip_address}
+                  {incompatible && (
+                    <span className="text-red-600 dark:text-red-400">
+                      {t('printModal.printerSelector.incompatibleGcodeSuffix', { model: slicedForModel })}
+                    </span>
+                  )}
                 </p>
               </div>
               {stateLabel && (

@@ -320,7 +320,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Nozul Sayısı',
     autoArchive: 'Otomatik Arşivle',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Tabla {{now}} / {{target}} °C',
+      chamber: 'Hazne {{now}} / {{target}} °C',
+      soakLeft: '{{time}} kaldı',
+      startNow: 'Şimdi başlat',
+      startNowTitle: 'Beklemeyi bırak ve işi şimdi yazıcıya gönder',
+      startNowGone: 'İş artık ön ısıtılmıyor',
+      timedOut: 'Hazne {{target}} °C hedefinin {{reached}} °C değerine ulaştı, yine de başlatılıyor',
+      timedOutBed: 'Tabla {{target}} °C hedefinin {{reached}} °C değerine ulaştı, yine de başlatılıyor',
+    },
     status: {
+      preheating: 'Ön ısıtılıyor',
+      heatSoak: 'Isı dengeleme',
       available: 'Müsait',
       idle: 'Boşta',
       printing: 'Baskıda',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Geçmiş',
     },
     // Durum
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '{{printer}} üzerinde ön ısıtılıyor',
+      soakOnPrinter: '{{printer}} üzerinde ısı dengeleme · {{time}} kaldı',
+      noteMaxWait: 'Ön ısıtma {{minutes}} dk sonra beklemeyi bıraktı: hazne {{target}} °C hedefinin {{reached}} °C değerinde, yine de gönderildi',
+      noteMaxWaitBed: 'Ön ısıtma {{minutes}} dk sonra beklemeyi bıraktı: tabla {{target}} °C hedefinin {{reached}} °C değerinde, yine de gönderildi',
+    },
     status: {
+      preheating: 'Ön ısıtılıyor',
+      heatSoak: 'Isı dengeleme',
       pending: 'Beklemede',
       waiting: 'Bekliyor',
       printing: 'Yazdırılıyor',
@@ -6555,6 +6577,7 @@ export default {
     submitPartial: '{{succeeded}} başarılı, {{failed}} başarısız',
     printJob: 'Baskı İşi',
     slicedForOtherModel: 'Dosya {{sliced}} için dilimlendi, ancak {{model}} üzerinde yazdırılıyor',
+    printerIncompatible: 'Dosya {{sliced}} için dilimlendi ve {{name}} ({{model}}) üzerinde yazdırılamaz: G-kodu başka bir yazıcı için. Uyumlu bir yazıcı seçin',
     archiveDataUnavailable: 'Arşiv verileri kullanılamıyor. Kaynak dosya silinmiş olabilir. Filament eşleme devre dışı.',
     operationFailed: 'İşlem tamamlanamadı',
     printerSelector: {

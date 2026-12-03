@@ -30,7 +30,7 @@ from backend.app.services.print_scheduler import (
     describe_extruder_nozzles,
 )
 from backend.app.services.slicer_api import SlicerApiServerError
-from backend.app.utils.threemf_tools import extract_extruder_nozzles_from_3mf
+from backend.app.utils.threemf_tools import extract_extruder_nozzles_from_3mf, extract_nozzle_mapping_from_3mf
 from backend.tests.unit.test_slice_filament_map import TestSliceRouteWiring as FilamentMapRouteWiring
 
 pytestmark = pytest.mark.unit
@@ -333,7 +333,15 @@ def _two_plate_project(*, plate1, plate2) -> bytes:
     return buf.getvalue()
 
 
-def _h2d_3mf(*, filaments, nozzle_diameter=("0.4", "0.4"), physical=("1", "0"), plate=1, preference=None) -> bytes:
+def _h2d_3mf(
+    *,
+    filaments,
+    nozzle_diameter=("0.4", "0.4"),
+    physical=("1", "0"),
+    plate=1,
+    preference=None,
+    stats=("Standard#1", "Standard#1"),
+) -> bytes:
     """A sliced H2D 3MF: ``filaments`` are (slot, group_id, nozzle_diameter attr or None)."""
     elems = "".join(
         f'<filament id="{slot}" type="PLA" color="#FFFFFF"'
@@ -346,7 +354,7 @@ def _h2d_3mf(*, filaments, nozzle_diameter=("0.4", "0.4"), physical=("1", "0"), 
     project = {
         "nozzle_diameter": list(nozzle_diameter),
         "physical_extruder_map": list(physical),
-        "extruder_nozzle_stats": ["Standard#1", "Standard#1"],
+        "extruder_nozzle_stats": list(stats),
     }
     if preference is not None:
         project["filament_nozzle_map"] = list(preference)
@@ -368,6 +376,25 @@ class TestExtruderNozzlesFrom3mf:
         path = tmp_path / "job.3mf"
         path.write_bytes(_h2d_3mf(filaments=[(1, 0, None), (2, 1, None)], nozzle_diameter=("0.4", "0.6")))
         assert extract_extruder_nozzles_from_3mf(path, plate_id=1) == {1: 0.4, 0: 0.6}
+
+    def test_another_models_nozzle_stats_do_not_move_the_plate(self, tmp_path):
+        """An H3C project sliced for an H2D keeps the H3C's one-entry stats.
+
+        pegoto's file: filament 3 on the right (group 1), and the stale
+        ["Standard#9"] read as "only extruder 0 is fitted" sent it left.
+        """
+        path = tmp_path / "job.3mf"
+        path.write_bytes(_h2d_3mf(filaments=[(3, 1, "0.4")], stats=("Standard#9",)))
+        assert extract_extruder_nozzles_from_3mf(path, plate_id=1) == {0: 0.4}
+        with zipfile.ZipFile(path) as zf:
+            assert extract_nozzle_mapping_from_3mf(zf, plate_id=1) == {3: 0}
+
+    def test_the_printers_own_stats_still_shortcut(self, tmp_path):
+        """One fitted extruder, one group: every filament on it, as before."""
+        path = tmp_path / "job.3mf"
+        path.write_bytes(_h2d_3mf(filaments=[(3, 1, "0.4")], stats=("Standard#1", "Standard#0")))
+        with zipfile.ZipFile(path) as zf:
+            assert extract_nozzle_mapping_from_3mf(zf, plate_id=1) == {3: 1}
 
     def test_without_the_slicers_placement_nothing(self, tmp_path):
         path = tmp_path / "job.3mf"

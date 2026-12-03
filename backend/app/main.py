@@ -2930,6 +2930,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
     """
     logger = logging.getLogger(__name__)
 
+    from backend.app.utils.ams_slot_colors import slot_colors
     from backend.app.utils.color_utils import colors_similar as _colors_similar
 
     # Auto-unlink spool assignments with stale fingerprints. Under the
@@ -3303,8 +3304,15 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                                 support_filament_type(t, spool.slicer_filament, support_name).upper()
                                 for t in spool_types
                             }
+                            # A multi-colour spool goes to a printer that reads
+                            # cols with all its colours (#3767); the slot may
+                            # report any of them. Other printers get rgba only,
+                            # so there a stop is another spool.
+                            spool_colors = [spool_color]
+                            if getattr(printer_manager.get_status(printer_id), "manual_multi_color", False) is True:
+                                spool_colors += slot_colors(spool.rgba, spool.extra_colors)[0]
                             if (
-                                _colors_similar(cur_color, spool_color)
+                                any(_colors_similar(cur_color, c) for c in spool_colors)
                                 and printer_filament_type(cur_type).upper() in spool_types
                             ):
                                 logger.info(

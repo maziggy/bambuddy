@@ -322,7 +322,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Nozzle Count',
     autoArchive: 'Auto Archive',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bed {{now}} / {{target}} °C',
+      chamber: 'Chamber {{now}} / {{target}} °C',
+      soakLeft: '{{time}} left',
+      startNow: 'Start now',
+      startNowTitle: 'Stop waiting and send the job to the printer now',
+      startNowGone: 'The job is no longer preheating',
+      timedOut: 'Chamber reached {{reached}} of {{target}} °C, starting anyway',
+      timedOutBed: 'Bed reached {{reached}} of {{target}} °C, starting anyway',
+    },
     status: {
+      preheating: 'Preheating',
+      heatSoak: 'Heat soak',
       available: 'Available',
       idle: 'Idle',
       printing: 'Printing',
@@ -1779,7 +1792,16 @@ export default {
       history: 'History',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Preheating on {{printer}}',
+      soakOnPrinter: 'Heat soak on {{printer}} · {{time}} left',
+      noteMaxWait: 'Preheat stopped waiting after {{minutes}} min: chamber {{reached}} of {{target}} °C, sent anyway',
+      noteMaxWaitBed: 'Preheat stopped waiting after {{minutes}} min: bed {{reached}} of {{target}} °C, sent anyway',
+    },
     status: {
+      preheating: 'Preheating',
+      heatSoak: 'Heat soak',
       pending: 'Pending',
       waiting: 'Waiting',
       printing: 'Printing',
@@ -6626,6 +6648,7 @@ export default {
     submitPartial: '{{succeeded}} succeeded, {{failed}} failed',
     printJob: 'Print Job',
     slicedForOtherModel: 'File was sliced for {{sliced}}, but printing on {{model}}',
+    printerIncompatible: 'File was sliced for {{sliced}} and cannot print on {{name}} ({{model}}): its G-code is for another printer. Pick a compatible printer',
     archiveDataUnavailable: 'Archive data unavailable. The source file may have been deleted. Filament mapping is disabled.',
     operationFailed: 'Failed to complete operation',
     printerSelector: {

@@ -110,6 +110,16 @@ describe('CamWallPage — kiosk mode', () => {
     expect(screen.queryByText(/Layer 120/)).not.toBeInTheDocument();
   });
 
+  it('shows a printer heating for its next job (#3839)', async () => {
+    vi.mocked(api.getCamWallPrinters).mockResolvedValue([
+      { ...FEED[0], state: 'FINISH', queue_preheat: { stage: 'preheat', soak_seconds: 300, soak_ends_at: null } },
+    ]);
+    renderAt(`?token=${KIOSK_TOKEN}`);
+
+    expect(await screen.findByText('Preheating')).toBeInTheDocument();
+    expect(screen.queryByText('Finished')).not.toBeInTheDocument();
+  });
+
   it('says so plainly when the token has expired or been revoked', async () => {
     vi.spyOn(api, 'getCamWallPrinters').mockRejectedValue(new Error('401'));
     renderAt(`?token=${KIOSK_TOKEN}`);

@@ -552,6 +552,8 @@ def get_rod_type(model: str | None) -> str | None:
 # Short display names only (uppercase, no spaces) — is_gcode_compatible()
 # resolves internal codes (C11, O1D, ...) to short names before lookup.
 GCODE_COMPAT_FAMILIES = (frozenset(["X1", "X1C", "X1E", "P1P", "P1S"]),)
+# Bare names the maps above only know with the "Bambu Lab " prefix.
+_GCODE_MODEL_ALIASES = {"X1CARBON": "X1C", "A1M": "A1MINI"}
 
 
 def is_gcode_compatible(sliced_for_model: str | None, target_model: str | None) -> bool:
@@ -565,16 +567,36 @@ def is_gcode_compatible(sliced_for_model: str | None, target_model: str | None) 
         return True
 
     def _norm(model: str) -> str:
-        # Internal codes (e.g. "C11") → short names first, so "C11" vs "X1C"
-        # compares equal instead of leaning on family membership.
-        resolved = PRINTER_MODEL_ID_MAP.get(model.strip(), model)
-        return resolved.strip().upper().replace(" ", "").replace("-", "")
+        # Any spelling of a model to one form: internal codes (e.g. "C11", which
+        # Printer.model can hold from SSDP) and long names ("Bambu Lab X1
+        # Carbon", a printer row added by hand) resolve to short names first,
+        # so they compare equal instead of leaning on family membership. Every
+        # caller gets this, so a job the queue routes accept is never one the
+        # scheduler holds (#3843). Mirrored by isGcodeCompatible in the
+        # frontend's utils/printer.ts.
+        resolved = PRINTER_MODEL_ID_MAP.get(model.strip(), model.strip())
+        resolved = normalize_printer_model(resolved) or resolved
+        key = resolved.upper().replace(" ", "").replace("-", "")
+        return _GCODE_MODEL_ALIASES.get(key, key)
 
     a = _norm(sliced_for_model)
     b = _norm(target_model)
     if a == b:
         return True
     return any(a in family and b in family for family in GCODE_COMPAT_FAMILIES)
+
+
+def gcode_mismatch_message(sliced_for_model: str | None, target_model: str | None) -> str | None:
+    """Why a file sliced for one model may not go to the other, or None when it may (#2578).
+
+    For a model-targeted job and for one sent to a named printer alike: the
+    printer runs whatever G-code it is sent, and another model's drives the
+    toolhead where this one has no room (#3843).
+    """
+
+    if is_gcode_compatible(sliced_for_model, target_model):
+        return None
+    return f"File was sliced for {sliced_for_model} and cannot be dispatched to {target_model} printers"
 
 
 def normalize_printer_model_id(model_id: str | None) -> str | None:

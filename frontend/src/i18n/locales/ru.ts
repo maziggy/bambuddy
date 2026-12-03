@@ -314,7 +314,20 @@ export default {
     model: "Модель",
     nozzleCount: "Количество сопел",
     autoArchive: "Автоматически архивировать",
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Стол {{now}} / {{target}} °C',
+      chamber: 'Камера {{now}} / {{target}} °C',
+      soakLeft: 'осталось {{time}}',
+      startNow: 'Начать сейчас',
+      startNowTitle: 'Не ждать и отправить задание на принтер сейчас',
+      startNowGone: 'Задание больше не нагревается',
+      timedOut: 'Камера достигла {{reached}} из {{target}} °C, запуск всё равно',
+      timedOutBed: 'Стол достиг {{reached}} из {{target}} °C, запуск всё равно',
+    },
     status: {
+      preheating: 'Предварительный нагрев',
+      heatSoak: 'Прогрев',
       available: "Доступен",
       idle: "Ожидает",
       printing: "Печать",
@@ -1706,7 +1719,16 @@ export default {
       queued: "В очереди",
       history: "История",
     },
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Нагрев на {{printer}}',
+      soakOnPrinter: 'Прогрев на {{printer}} · осталось {{time}}',
+      noteMaxWait: 'Нагрев перестал ждать через {{minutes}} мин: камера {{reached}} из {{target}} °C, отправлено всё равно',
+      noteMaxWaitBed: 'Нагрев перестал ждать через {{minutes}} мин: стол {{reached}} из {{target}} °C, отправлено всё равно',
+    },
     status: {
+      preheating: 'Предварительный нагрев',
+      heatSoak: 'Прогрев',
       pending: "Ожидает",
       waiting: "Ожидание",
       printing: "Печать",
@@ -6338,6 +6360,7 @@ export default {
     submitPartial: 'Успешно: {{succeeded}}, с ошибкой: {{failed}}',
     printJob: 'Задание печати',
     slicedForOtherModel: 'Файл нарезан для {{sliced}}, но печать будет на {{model}}',
+    printerIncompatible: 'Файл нарезан для {{sliced}} и не может печататься на {{name}} ({{model}}): его G-code предназначен для другого принтера. Выберите совместимый принтер',
     archiveDataUnavailable: 'Данные архива недоступны. Возможно, исходный файл был удалён. Сопоставление филамента отключено.',
     operationFailed: 'Не удалось выполнить операцию',
     printerSelector: {

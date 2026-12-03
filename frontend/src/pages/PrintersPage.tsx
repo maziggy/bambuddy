@@ -1,4 +1,12 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { PreheatStartNowButton, PreheatTemperatures } from '../components/QueuePreheat';
+import {
+  formatCountdown,
+  preheatProgress,
+  preheatStageLabel,
+  preheatTimedOutText,
+  useSoakSecondsLeft,
+} from '../utils/queuePreheat';
 import { createPortal } from 'react-dom';
 import { compareFwVersions } from '../utils/firmwareVersion';
 import { mapModelCode } from '../utils/printerModel';
@@ -2831,6 +2839,8 @@ function PrinterCard({
   });
   const isPrintingOrPaused = status?.state === 'RUNNING' || status?.state === 'PAUSE';
   const needsPlateClear = requirePlateClear && status?.awaiting_plate_clear === true;
+  const queuePreheat = status?.queue_preheat ?? null;
+  const soakSecondsLeft = useSoakSecondsLeft(queuePreheat);
   // Post-print outcome confirmation on the card (#1898): while the plate-clear
   // gate is up and the just-finished print asked for a verdict, offer
   // Good/Reject right where the operator releases the plate. Releasing the
@@ -4709,7 +4719,11 @@ function PrinterCard({
                       ? 100
                       : 0;
                 const isActiveCompactPrint = status.state === 'RUNNING' || status.state === 'PAUSE';
-                const compactProgressClass = hasProblem
+                // A queue job heating the printer before it is sent (#3839).
+                const compactPreheat = !isActiveCompactPrint ? queuePreheat : null;
+                const compactProgressClass = compactPreheat
+                  ? 'bg-orange-400'
+                  : hasProblem
                   ? 'bg-status-error'
                   : status.state === 'PAUSE'
                     ? 'bg-status-warning'
@@ -4728,7 +4742,9 @@ function PrinterCard({
                       <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-bambu-dark-tertiary">
                         <div
                           className={`${compactProgressClass} h-1.5 rounded-full transition-all`}
-                          style={{ width: `${compactProgress}%` }}
+                          style={{
+                            width: `${compactPreheat ? preheatProgress(compactPreheat, status.temperatures, soakSecondsLeft) : compactProgress}%`,
+                          }}
                         />
                       </div>
                       <span className={`w-9 shrink-0 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActiveCompactPrint ? 'text-white' : 'text-bambu-gray'}`}>
@@ -4742,6 +4758,12 @@ function PrinterCard({
                         same ETA styling so S and M read alike. The row keeps its height
                         when idle so cards don't shift as prints start and stop. */}
                     <div className="mt-1 flex min-h-[14px] items-center gap-2 overflow-hidden text-[length:var(--pc-t11,11px)] leading-none text-bambu-gray">
+                      {compactPreheat && (
+                        <span className="flex min-w-0 items-center gap-1 truncate text-orange-400" data-testid="compact-preheat">
+                          {preheatStageLabel(compactPreheat, t)}
+                          {soakSecondsLeft != null && ` · ${t('printers.queuePreheat.soakLeft', { time: formatCountdown(soakSecondsLeft) })}`}
+                        </span>
+                      )}
                       {hasCompactEta && (
                         <>
                           <span className="flex shrink-0 items-center gap-1">
@@ -4779,10 +4801,17 @@ function PrinterCard({
                 {/* Current Print or Idle Placeholder */}
                 {(() => {
                   const isActivePrint = !!(status.current_print && (status.state === 'RUNNING' || status.state === 'PAUSE'));
-                  const showRetainedPrint = !isActivePrint && needsPlateClear && retainedPrintJob;
-                  const printName = isActivePrint ? activePrintName : showRetainedPrint ? retainedPrintJob.name : null;
+                  // A queue job heating this printer before it is sent (#3839):
+                  // the card shows it instead of the finished print before it.
+                  const preheat = !isActivePrint ? queuePreheat : null;
+                  const showRetainedPrint = !isActivePrint && !preheat && needsPlateClear && retainedPrintJob;
+                  const printName = isActivePrint ? activePrintName : preheat ? preheat.job_name : showRetainedPrint ? retainedPrintJob.name : null;
                   const coverUrl = isActivePrint ? status.cover_url : showRetainedPrint ? retainedPrintJob.coverUrl : null;
-                  const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
+                  const progress = isActivePrint
+                    ? (status.progress || 0)
+                    : preheat
+                      ? preheatProgress(preheat, status.temperatures, soakSecondsLeft)
+                      : showRetainedPrint ? 100 : 0;
 
                   // A running print always has at least one object, so a count of
                   // zero means "not loaded", not "nothing to skip" — after a
@@ -4829,7 +4858,9 @@ function PrinterCard({
                         />
                         <div className="flex h-24 max-[520px]:h-20 min-w-0 flex-1 flex-col justify-between pt-1">
                           <div className="flex min-h-[18px] items-center gap-2 pr-8">
-                            <p className="min-w-0 truncate text-sm text-bambu-gray">{getStatusDisplay(status.state, status.stg_cur_name, t)}</p>
+                            <p className={`min-w-0 truncate text-sm ${preheat ? 'text-orange-400' : 'text-bambu-gray'}`}>
+                              {preheat ? preheatStageLabel(preheat, t) : getStatusDisplay(status.state, status.stg_cur_name, t)}
+                            </p>
                             {plateStatusPill}
                           </div>
                           <p className={`min-h-[18px] truncate pr-8 text-sm ${printName ? 'text-white' : 'text-bambu-gray/70'}`}>
@@ -4838,14 +4869,31 @@ function PrinterCard({
                           <div className="flex h-3 items-center gap-2 text-sm">
                             <div className="h-1.5 min-w-0 flex-1 rounded-full bg-bambu-dark-tertiary">
                               <div
-                                className={`${isActivePrint ? (status.state === 'PAUSE' ? 'bg-status-warning' : 'bg-bambu-green') : showRetainedPrint ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'} h-1.5 rounded-full transition-all`}
+                                className={`${isActivePrint ? (status.state === 'PAUSE' ? 'bg-status-warning' : 'bg-bambu-green') : preheat ? 'bg-orange-400' : showRetainedPrint ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'} h-1.5 rounded-full transition-all`}
                                 style={{ width: `${progress}%` }}
                               />
                             </div>
-                            <span className={`w-9 shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActivePrint || showRetainedPrint ? 'text-white' : 'text-bambu-gray'}`}>{isActivePrint || showRetainedPrint ? `${Math.round(progress)}%` : '---%'}</span>
+                            {preheat ? (
+                              <span className="shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none text-white" data-testid="preheat-soak-left">
+                                {soakSecondsLeft != null ? t('printers.queuePreheat.soakLeft', { time: formatCountdown(soakSecondsLeft) }) : ''}
+                              </span>
+                            ) : (
+                              <span className={`w-9 shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActivePrint || showRetainedPrint ? 'text-white' : 'text-bambu-gray'}`}>{isActivePrint || showRetainedPrint ? `${Math.round(progress)}%` : '---%'}</span>
+                            )}
                           </div>
                           <div className="flex min-h-[16px] items-center gap-2 text-xs text-bambu-gray">
-                            {isActivePrint ? (
+                            {preheat ? (
+                              <>
+                                {preheatTimedOutText(preheat, t) ? (
+                                  <span className="min-w-0 truncate text-amber-400" title={preheatTimedOutText(preheat, t) ?? undefined}>
+                                    {preheatTimedOutText(preheat, t)}
+                                  </span>
+                                ) : (
+                                  <PreheatTemperatures preheat={preheat} temperatures={status.temperatures} />
+                                )}
+                                <PreheatStartNowButton preheat={preheat} className="ml-auto" />
+                              </>
+                            ) : isActivePrint ? (
                               <>
                                 {status.remaining_time != null && status.remaining_time > 0 && (
                                   <>

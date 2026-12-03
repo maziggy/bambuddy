@@ -22,6 +22,7 @@ from __future__ import annotations
 # ``usage_tracker`` call site imported at call-time inside a try block,
 # which had the same testability property.
 from backend.app.utils import threemf_tools
+from backend.app.utils.tray_ids import RACK_EXTERNAL_IDS
 
 
 def whole_print_gcode_grams(
@@ -167,11 +168,119 @@ def tray_filaments_from_raw(raw_data: object, layout) -> dict[int, tuple[str, st
 _SHARED = -1  # owner of a tray two used slots are mapped to
 
 
+def slot_filaments_from_usage(filament_usage: list | None) -> dict[int, tuple[str, str]]:
+    """``{slot_id: (TYPE, RRGGBB)}`` from the slicer's per-slot usage (``type``, ``color``)."""
+    filaments: dict[int, tuple[str, str]] = {}
+    for usage in filament_usage or []:
+        if not isinstance(usage, dict) or not isinstance(usage.get("slot_id"), int):
+            continue
+        material = usage.get("type")
+        material = material.strip().upper() if isinstance(material, str) else ""
+        filaments[usage["slot_id"]] = (material, _norm_colour(usage.get("color")))
+    return filaments
+
+
+def _filaments_differ(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    """Both known and not the same filament; unknown values (an emptied tray may report nothing) do not count."""
+    return all(a) and all(b) and a != b
+
+
+def _slot_filament(
+    slot_id: int,
+    mapped_tray: int,
+    tray_filaments: dict[int, tuple[str, str]],
+    slot_filaments: dict[int, tuple[str, str]],
+) -> tuple[str, str]:
+    """A slot's filament: its mapped tray's, else the slicer's (a run-out tray may report nothing)."""
+    filament = tray_filaments.get(mapped_tray, ("", ""))
+    return filament if all(filament) else slot_filaments.get(slot_id, ("", ""))
+
+
+def _backup_from_the_start(
+    tray: int,
+    mapped: dict[int, int],
+    owner: dict[int, int],
+    logged: set[int],
+    tray_filaments: dict[int, tuple[str, str]],
+    slot_filaments: dict[int, tuple[str, str]],
+) -> int | None:
+    """The slot ``tray`` fed from the start as its backup, else None (#3840).
+
+    The slot that ran out before the print began is the one whose mapped tray
+    the log never names. When that is one slot, it is the one, unless the
+    filaments are known and differ; when several, only the one with
+    ``tray``'s filament (known, and a single match) is.
+    """
+    # A tray two slots share ran out for both: which one the backup fed,
+    # nothing says. An external spool is never an AMS backup's slot, and on an
+    # H2S or A2L a mixed print logs the idle AMS slot while it feeds, not 254.
+    candidates = [
+        slot_id
+        for slot_id, mapped_tray in mapped.items()
+        if mapped_tray not in logged and owner.get(mapped_tray) != _SHARED and mapped_tray not in RACK_EXTERNAL_IDS
+    ]
+    filament = tray_filaments.get(tray, ("", ""))
+    if len(candidates) == 1:
+        slot_id = candidates[0]
+        own = _slot_filament(slot_id, mapped[slot_id], tray_filaments, slot_filaments)
+        return None if _filaments_differ(filament, own) else slot_id
+    if not all(filament):
+        return None
+    matches = [
+        slot_id
+        for slot_id in candidates
+        if _slot_filament(slot_id, mapped[slot_id], tray_filaments, slot_filaments) == filament
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def single_slot_backup_start(
+    tray_changes: list,
+    slot_id: int,
+    slot_to_tray: list | None,
+    tray_filaments: dict[int, tuple[str, str]],
+    slot_filaments: dict[int, tuple[str, str]] | None = None,
+) -> list:
+    """The log of a single-filament print, its mapped tray put first if it ran out before the start (#3840).
+
+    The printer finds the mapped tray empty, loads the AMS backup instead at
+    the first layer, and the log opens with that tray; the mapped tray it
+    never names. Split as it stands, one entry long, the whole print went to
+    the mapped tray's spool by the mapping. Starting it at ``(mapped, 0)``
+    lets the split give the backup the print. Unchanged when the log names
+    the mapped tray, opens at layer 0 (a tray left loaded from the previous
+    print), with an external spool on either side (an H2S or A2L logs its idle
+    AMS slot while the external spool feeds a mixed print), or with a tray of
+    another filament.
+    """
+    mapped = slot_to_tray[slot_id - 1] if slot_to_tray and 0 < slot_id <= len(slot_to_tray) else None
+    if (
+        not isinstance(mapped, int)
+        or isinstance(mapped, bool)
+        or mapped < 0
+        or mapped in RACK_EXTERNAL_IDS
+        or not tray_changes
+    ):
+        return tray_changes
+    try:
+        trays = [int(entry[0]) for entry in tray_changes]
+        first, layer = int(tray_changes[0][0]), int(tray_changes[0][1])
+    except (TypeError, ValueError, IndexError):
+        return tray_changes
+    if mapped in trays or layer <= 0 or first in RACK_EXTERNAL_IDS:
+        return tray_changes
+    own = _slot_filament(slot_id, mapped, tray_filaments, slot_filaments or {})
+    if _filaments_differ(tray_filaments.get(first, ("", "")), own):
+        return tray_changes
+    return [(mapped, 0), *tray_changes]
+
+
 def slot_tray_changes(
     tray_changes: list,
     slot_to_tray: list | None,
     used_slot_ids: list[int],
     tray_filaments: dict[int, tuple[str, str]],
+    slot_filaments: dict[int, tuple[str, str]] | None = None,
 ) -> tuple[dict[int, list[tuple[int, int]]], str | None]:
     """Each slot's own tray changes in a multi-filament print (#3650).
 
@@ -194,7 +303,14 @@ def slot_tray_changes(
 
     Entries before the first mapped tray are what was still loaded from the
     previous print; at the layer the print's own first tray was loaded they
-    consumed nothing and are skipped.
+    consumed nothing and are skipped. Except the backup of a slot whose mapped
+    tray ran out before the print began (#3840): the printer finds the tray
+    empty, loads the backup instead during the first layer, and the log opens
+    with it and never names the empty tray. That names the slot: the one
+    whose mapped tray the log lacks, unless the filaments are known and
+    differ (``slot_filaments``, the slicer's, stand in for a mapped tray that
+    reports nothing). Several such slots: the one with the backup's filament,
+    if only one has it. Otherwise it stays a leftover.
 
     Returns ``(per_slot, reason)``. ``per_slot`` holds only the slots that
     changed trays, each list starting with ``(mapped_tray, 0)`` and shaped
@@ -207,7 +323,8 @@ def slot_tray_changes(
 
     Rejected: matching the backup to a slot by material and colour alone. Two
     slots of a print may hold the same filament, and the order of the log is
-    the evidence of which one ran out.
+    the evidence of which one ran out. A backup the log opens with has none
+    before it; the mapped tray the log never names is the evidence then.
     """
     if not slot_to_tray or len(used_slot_ids) < 2:
         return {}, None
@@ -234,11 +351,31 @@ def slot_tray_changes(
     leading_layer: int | None = None
     started = False
 
+    entries: list[tuple[int, int]] = []
     for entry in tray_changes or []:
         try:
-            tray, layer = int(entry[0]), int(entry[1])
+            entries.append((int(entry[0]), int(entry[1])))
         except (TypeError, ValueError, IndexError):
             return {}, f"unreadable tray_change_log entry {entry!r}"
+
+    # The log opens with trays outside the mapping. The last of them is the
+    # backup of a slot that ran out before the print began (#3840) when the
+    # printer was seen loading it during the print, past layer 0. A tray at
+    # layer 0 is the one left loaded from the previous print, and with a load
+    # missed (a dropped connection) it would be all the log has: a leftover,
+    # as before.
+    lead = next((i for i, (tray, _layer) in enumerate(entries) if tray in owner), len(entries))
+    if lead:
+        tray, layer = entries[lead - 1]
+        # Earlier ones at another layer than it fed before it: the loop
+        # below turns that down, as it always did.
+        if layer > 0 and tray not in RACK_EXTERNAL_IDS:
+            logged = {logged_tray for logged_tray, _layer in entries}
+            backup_of = _backup_from_the_start(tray, mapped, owner, logged, tray_filaments, slot_filaments or {})
+            if backup_of is not None:
+                owner[tray] = backup_of
+
+    for tray, layer in entries:
         slot = owner.get(tray)
         if slot is None:
             if not started:

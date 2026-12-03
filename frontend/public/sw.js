@@ -1,6 +1,6 @@
 // Bambuddy Service Worker
 const CACHE_NAME = 'bambuddy-v31';
-const STATIC_CACHE = 'bambuddy-static-v30';
+const STATIC_CACHE = 'bambuddy-static-v31';
 
 // Static assets to cache on install
 const STATIC_ASSETS = [
@@ -18,6 +18,8 @@ const STATIC_ASSETS = [
   // Self-hosted Inter font (#1460) - cached so the UI renders offline.
   '/fonts/inter-latin.woff2',
   '/fonts/inter-latin-ext.woff2',
+  // The Saudi riyal sign (#3845).
+  '/fonts/riyal-sign.woff',
 ];
 
 // <name>-<8-char hash>.<ext> directly under /assets/, as Vite emits them.

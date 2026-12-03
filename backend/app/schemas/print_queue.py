@@ -263,6 +263,9 @@ class PrintQueueItemResponse(BaseModel):
     clears_plate: bool = False
     preheat_override: Literal["inherit", "on", "off"] = "inherit"
     preheat_chamber_target_override: int | None = None
+    # The preheat's max wait ran out before its targets (#3839): kind
+    # "max_wait", waited_seconds, bed / bed_target, chamber / chamber_target.
+    preheat_note: dict | None = None
     status: Literal["pending", "printing", "completed", "failed", "skipped", "cancelled"]
     started_at: UTCDatetime
     completed_at: UTCDatetime

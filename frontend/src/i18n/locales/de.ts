@@ -320,7 +320,20 @@ export default {
     model: 'Modell',
     nozzleCount: 'Düsenanzahl',
     autoArchive: 'Automatische Archivierung',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bett {{now}} / {{target}} °C',
+      chamber: 'Kammer {{now}} / {{target}} °C',
+      soakLeft: 'noch {{time}}',
+      startNow: 'Jetzt starten',
+      startNowTitle: 'Nicht länger warten und den Auftrag jetzt an den Drucker senden',
+      startNowGone: 'Der Auftrag heizt nicht mehr vor',
+      timedOut: 'Kammer hat {{reached}} von {{target}} °C erreicht, Start trotzdem',
+      timedOutBed: 'Bett hat {{reached}} von {{target}} °C erreicht, Start trotzdem',
+    },
     status: {
+      preheating: 'Vorheizen',
+      heatSoak: 'Durchwärmen',
       available: 'Verfügbar',
       idle: 'Bereit',
       printing: 'Druckt',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Verlauf',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Heizt vor auf {{printer}}',
+      soakOnPrinter: 'Durchwärmen auf {{printer}} · noch {{time}}',
+      noteMaxWait: 'Vorheizen hat nach {{minutes}} min aufgehört zu warten: Kammer {{reached}} von {{target}} °C, trotzdem gesendet',
+      noteMaxWaitBed: 'Vorheizen hat nach {{minutes}} min aufgehört zu warten: Bett {{reached}} von {{target}} °C, trotzdem gesendet',
+    },
     status: {
+      preheating: 'Vorheizen',
+      heatSoak: 'Durchwärmen',
       pending: 'Ausstehend',
       waiting: 'Wartend',
       printing: 'Druckt',
@@ -6579,6 +6601,7 @@ export default {
     submitPartial: '{{succeeded}} erfolgreich, {{failed}} fehlgeschlagen',
     printJob: 'Druckauftrag',
     slicedForOtherModel: 'Die Datei wurde für {{sliced}} geslict, wird aber auf {{model}} gedruckt',
+    printerIncompatible: 'Die Datei wurde für {{sliced}} geslict und kann nicht auf {{name}} ({{model}}) gedruckt werden: Ihr G-Code ist für einen anderen Drucker. Wähle einen kompatiblen Drucker',
     archiveDataUnavailable: 'Archivdaten nicht verfügbar. Die Quelldatei wurde möglicherweise gelöscht. Die Filamentzuordnung ist deaktiviert.',
     operationFailed: 'Vorgang konnte nicht abgeschlossen werden',
     printerSelector: {

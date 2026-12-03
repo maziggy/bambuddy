@@ -1,4 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, createContext, useContext } from 'react';
+import { PreheatStartNowButton, PreheatTemperatures } from '../components/QueuePreheat';
+import { formatCountdown, preheatNoteText, preheatTimedOutText, useSoakSecondsLeft, useTickingNow } from '../utils/queuePreheat';
 import { bulkUpdateToast } from '../utils/queueBulkUpdate';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -68,6 +70,7 @@ import {
   ThumbsUp,
   Eraser,
   ListChecks,
+  Flame,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
@@ -298,7 +301,17 @@ function formatWeight(g: number, useKg = false): string {
   return `${Math.round(g)}g`;
 }
 
-function StatusBadge({ status, waitingReason, printerState, t }: { status: PrintQueueItem['status']; waitingReason?: string | null; printerState?: string | null; t: (key: string) => string }) {
+function StatusBadge({ status, waitingReason, printerState, preheatStage, t }: { status: PrintQueueItem['status']; waitingReason?: string | null; printerState?: string | null; preheatStage?: 'preheat' | 'soak'; t: (key: string) => string }) {
+  // Heating its printer before it is sent (#3839).
+  if (status === 'pending' && preheatStage) {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border text-orange-700 dark:text-orange-400 bg-orange-50 dark:bg-orange-400/10 border-orange-200 dark:border-orange-400/20">
+        <Flame className="w-3.5 h-3.5" />
+        {preheatStage === 'soak' ? t('queue.status.heatSoak') : t('queue.status.preheating')}
+      </span>
+    );
+  }
+
   // Special case: pending with waiting_reason shows as "Waiting"
   if (status === 'pending' && waitingReason) {
     return (
@@ -658,12 +671,16 @@ function SortableQueueItem({
   // stored AMS mapping also needs it so the card can turn global tray ids into
   // the actual slot / colour that will feed the print (#3132). React Query
   // deduplicates rows sharing a printer.
+  // A pending job on a printer may be the one heating it (#3839); the stage
+  // comes with the printer status, which the WebSocket keeps current.
   const { data: status } = useQuery({
     queryKey: ['printerStatus', item.printer_id],
     queryFn: () => api.getPrinterStatus(item.printer_id!),
     refetchInterval: printerState === 'printing' ? 30000 : false,
-    enabled: item.printer_id != null && (printerState === 'printing' || hasPhysicalAmsMapping),
+    enabled: item.printer_id != null && (printerState === 'printing' || hasPhysicalAmsMapping || item.status === 'pending'),
   });
+  const preheat = item.status === 'pending' && status?.queue_preheat?.queue_item_id === item.id ? status.queue_preheat : null;
+  const soakSecondsLeft = useSoakSecondsLeft(preheat);
 
   // Inventory identity is display-only: printer telemetry knows the tray colour
   // and material but not that a third-party spool is e.g. "eSUN PLA Basic".
@@ -747,10 +764,21 @@ function SortableQueueItem({
   // (see etaEligibleIds). etaNow is the caller's ticking clock — deriving the
   // ETA from it rather than from Date.now() keeps this render deterministic and
   // stops the value freezing at first paint.
+  // A job heating its printer finishes after the rest of the wait too
+  // (#3839): the soak left, or the whole soak while it still heats.
+  const preheatWaitSeconds = preheat
+    ? preheat.stage === 'soak'
+      ? (soakSecondsLeft ?? 0)
+      : preheat.soak_seconds
+    : 0;
+  // The page's clock only ticks while it shows ETAs of its own; a heating row
+  // may not be one of them, so it keeps its own.
+  const preheatNow = useTickingNow(preheat != null, 30000);
   const queueItemEta =
-    isPending && showEta && item.print_time_seconds != null && item.print_time_seconds > 0
-      ? formatETA(item.print_time_seconds / 60, timeFormat, t, etaNow)
+    isPending && (showEta || preheat) && item.print_time_seconds != null && item.print_time_seconds > 0
+      ? formatETA((item.print_time_seconds + preheatWaitSeconds) / 60, timeFormat, t, preheat ? preheatNow : etaNow)
       : null;
+  const preheatNote = preheatNoteText(item.preheat_note, t);
 
   const isMobileSelectable = isPending && onToggleSelect;
   const thumbnailUrl = queueItemThumbnailUrl(item);
@@ -1132,6 +1160,40 @@ function SortableQueueItem({
             );
           })()}
 
+          {/* Heating its printer before it is sent (#3839). */}
+          {preheat && (
+            <div
+              className="text-[10px] sm:text-xs text-orange-600 dark:text-orange-400 mt-1.5 sm:mt-2 flex flex-wrap items-center gap-x-2 gap-y-1"
+              data-testid="queue-item-preheat"
+            >
+              <span className="font-medium">
+                {preheat.stage === 'soak' && soakSecondsLeft != null
+                  ? t('queue.preheat.soakOnPrinter', {
+                      printer: item.printer_name || `${t('common.printer')} #${item.printer_id}`,
+                      time: formatCountdown(soakSecondsLeft),
+                    })
+                  : t('queue.preheat.onPrinter', { printer: item.printer_name || `${t('common.printer')} #${item.printer_id}` })}
+              </span>
+              {preheatTimedOutText(preheat, t) ? (
+                <span className="text-amber-600 dark:text-amber-400">{preheatTimedOutText(preheat, t)}</span>
+              ) : (
+                <PreheatTemperatures preheat={preheat} temperatures={status?.temperatures} className="text-bambu-gray" />
+              )}
+              <PreheatStartNowButton preheat={preheat} />
+            </div>
+          )}
+
+          {/* The preheat ran out of time and the job went anyway (#3839). */}
+          {preheatNote && (
+            <p
+              className="text-[10px] sm:text-xs text-amber-700 dark:text-amber-400 mt-1.5 sm:mt-2 flex items-start gap-1"
+              data-testid="queue-item-preheat-note"
+            >
+              <Flame className="w-3 h-3 mt-0.5 flex-shrink-0" />
+              <span>{preheatNote}</span>
+            </p>
+          )}
+
           {/* Waiting reason for model-based assignments */}
           {item.waiting_reason && item.status === 'pending' && (
             <p className="text-[10px] sm:text-xs text-purple-700 dark:text-purple-400 mt-1.5 sm:mt-2 flex items-start gap-1">
@@ -1182,7 +1244,7 @@ function SortableQueueItem({
 
         {/* Status badge + Actions */}
         <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2 sm:gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} t={t} />
+          <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} preheatStage={preheat?.stage} t={t} />
 
           <div className="flex items-center gap-0.5 sm:gap-1">
             {duplicate && canDuplicate(item) && (

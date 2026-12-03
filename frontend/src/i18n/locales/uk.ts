@@ -320,7 +320,20 @@ export default {
     model: "Модель",
     nozzleCount: "Кількість сопел",
     autoArchive: "Автоархів",
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Стіл {{now}} / {{target}} °C',
+      chamber: 'Камера {{now}} / {{target}} °C',
+      soakLeft: 'залишилось {{time}}',
+      startNow: 'Почати зараз',
+      startNowTitle: 'Не чекати й надіслати завдання на принтер зараз',
+      startNowGone: 'Завдання більше не нагрівається',
+      timedOut: 'Камера досягла {{reached}} з {{target}} °C, запуск попри це',
+      timedOutBed: 'Стіл досяг {{reached}} з {{target}} °C, запуск попри це',
+    },
     status: {
+      preheating: 'Попереднє нагрівання',
+      heatSoak: 'Прогрівання',
       available: "Доступний",
       idle: "Неактивний",
       printing: "Друк",
@@ -1776,7 +1789,16 @@ export default {
       history: "Історія",
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Нагрівання на {{printer}}',
+      soakOnPrinter: 'Прогрівання на {{printer}} · залишилось {{time}}',
+      noteMaxWait: 'Нагрівання перестало чекати через {{minutes}} хв: камера {{reached}} з {{target}} °C, надіслано попри це',
+      noteMaxWaitBed: 'Нагрівання перестало чекати через {{minutes}} хв: стіл {{reached}} з {{target}} °C, надіслано попри це',
+    },
     status: {
+      preheating: 'Попереднє нагрівання',
+      heatSoak: 'Прогрівання',
       pending: "В очікуванні",
       waiting: "Очікування",
       printing: "Друк",
@@ -6619,6 +6641,7 @@ export default {
     submitPartial: 'Успішно: {{succeeded}}, з помилкою: {{failed}}',
     printJob: 'Завдання друку',
     slicedForOtherModel: 'Файл нарізано для {{sliced}}, але друк буде на {{model}}',
+    printerIncompatible: 'Файл нарізано для {{sliced}}, і його не можна друкувати на {{name}} ({{model}}): його G-code призначений для іншого принтера. Виберіть сумісний принтер',
     archiveDataUnavailable: 'Дані архіву недоступні. Можливо, вихідний файл було видалено. Зіставлення філаменту вимкнено.',
     operationFailed: 'Не вдалося виконати операцію',
     printerSelector: {

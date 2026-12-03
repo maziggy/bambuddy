@@ -320,7 +320,20 @@ export default {
     model: 'Modello',
     nozzleCount: 'Numero Ugelli',
     autoArchive: 'Auto Archiviazione',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Piatto {{now}} / {{target}} °C',
+      chamber: 'Camera {{now}} / {{target}} °C',
+      soakLeft: 'mancano {{time}}',
+      startNow: 'Avvia ora',
+      startNowTitle: 'Smetti di attendere e invia ora il lavoro alla stampante',
+      startNowGone: 'Il lavoro non è più in preriscaldamento',
+      timedOut: 'La camera ha raggiunto {{reached}} di {{target}} °C, avvio comunque',
+      timedOutBed: 'Il piatto ha raggiunto {{reached}} di {{target}} °C, avvio comunque',
+    },
     status: {
+      preheating: 'Preriscaldamento',
+      heatSoak: 'Stabilizzazione termica',
       available: 'Disponibile',
       idle: 'Inattiva',
       printing: 'In stampa',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Cronologia',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Preriscaldamento su {{printer}}',
+      soakOnPrinter: 'Stabilizzazione termica su {{printer}} · mancano {{time}}',
+      noteMaxWait: 'Il preriscaldamento ha smesso di attendere dopo {{minutes}} min: camera {{reached}} di {{target}} °C, inviato comunque',
+      noteMaxWaitBed: 'Il preriscaldamento ha smesso di attendere dopo {{minutes}} min: piatto {{reached}} di {{target}} °C, inviato comunque',
+    },
     status: {
+      preheating: 'Preriscaldamento',
+      heatSoak: 'Stabilizzazione termica',
       pending: 'In attesa',
       waiting: 'In attesa',
       printing: 'In stampa',
@@ -6565,6 +6587,7 @@ export default {
     submitPartial: '{{succeeded}} riusciti, {{failed}} non riusciti',
     printJob: 'Lavoro di stampa',
     slicedForOtherModel: 'Il file è stato sezionato per {{sliced}}, ma la stampa avverrà su {{model}}',
+    printerIncompatible: 'Il file è stato sezionato per {{sliced}} e non può essere stampato su {{name}} ({{model}}): il suo G-code è per un\'altra stampante. Scegli una stampante compatibile',
     archiveDataUnavailable: 'Dati dell\'archivio non disponibili. Il file sorgente potrebbe essere stato eliminato. La mappatura dei filamenti è disattivata.',
     operationFailed: 'Impossibile completare l\'operazione',
     printerSelector: {

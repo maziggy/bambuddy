@@ -1712,9 +1712,12 @@ async def get_preset_nozzle_range(
     empty values, never an error.
     """
     # An API key has no signed-in user; its owner's cloud sign-in is the one to
-    # use, as when it assigns a spool (#3519).
+    # use, as when it assigns a spool (#3519), but only when the key itself may
+    # reach the cloud ("Allow Cloud Access"), as /cloud/* requires. The key's
+    # permissions are the owner's narrowed by its scope flags, so asking the
+    # actor covers both.
     preset_user = current_user
-    if preset_user is None and isinstance(actor, ApiKeyActor):
+    if preset_user is None and isinstance(actor, ApiKeyActor) and actor.has_permission(Permission.CLOUD_AUTH.value):
         preset_user = await load_preset_lookup_user(db, actor.id)
 
     found = await resolve_preset_nozzle_range(db=db, user=preset_user, slicer_filament=slicer_filament)

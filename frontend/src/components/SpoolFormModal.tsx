@@ -691,18 +691,17 @@ export function SpoolFormModal({
     }
     if (presetForRange === presetRangeFor.current) return;
     presetRangeFor.current = presetForRange;
-    if (!presetForRange) {
-      setNozzleTemps((prev) => (prev.source === 'preset' ? emptyNozzleTemps : prev));
-      return;
-    }
+    // The previous preset's range is not this one's: drop it now, not when the
+    // lookup answers, so it is gone if that is slow or fails. A range that was
+    // typed or came with the spool stays.
+    setNozzleTemps((prev) => (prev.source === 'preset' ? emptyNozzleTemps : prev));
+    if (!presetForRange) return;
     let cancelled = false;
     api.getPresetNozzleRange(presetForRange).then((range) => {
       if (cancelled) return;
       setNozzleTemps((prev) => {
         if (prev.source !== 'none' && prev.source !== 'preset') return prev;
-        if (range.nozzle_temp_min == null || range.nozzle_temp_max == null) {
-          return prev.source === 'preset' ? emptyNozzleTemps : prev;
-        }
+        if (range.nozzle_temp_min == null || range.nozzle_temp_max == null) return prev;
         return { min: String(range.nozzle_temp_min), max: String(range.nozzle_temp_max), source: 'preset' };
       });
     }).catch(() => {
@@ -1560,7 +1559,8 @@ export function SpoolFormModal({
 
     // A range the user typed or picked a preset for has to be a range (#3769).
     // One that was only loaded with the spool is handed on as stored.
-    if (!spoolmanMode && (nozzleTemps.source === 'typed' || nozzleTemps.source === 'preset')) {
+    // Quick Add hides the field, so it is neither checked nor sent there.
+    if (!spoolmanMode && !quickAdd && (nozzleTemps.source === 'typed' || nozzleTemps.source === 'preset')) {
       const { error } = readNozzleTemps(nozzleTemps);
       if (error) {
         setNozzleTempsError(error);
@@ -1601,7 +1601,7 @@ export function SpoolFormModal({
       // a tag, the API or an import had set (#3768): an untouched edit leaves it
       // out and keeps it, a copy takes the source spool's. Spoolman keeps it on
       // the filament, which a copy shares anyway.
-      ...nozzleTempsPayload(nozzleTemps, { isCopying, spoolmanMode }),
+      ...nozzleTempsPayload(nozzleTemps, { isCopying, spoolmanMode: spoolmanMode || quickAdd }),
       note: formData.note || null,
       cost_per_kg: formData.cost_per_kg,
       category: formData.category.trim() || null,

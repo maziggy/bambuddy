@@ -281,6 +281,36 @@ describe('SpoolFormModal nozzle range from the preset (#3769)', () => {
 
       await waitFor(() => expect(screen.queryByLabelText('Min')).not.toBeInTheDocument());
     });
+
+    it('neither checks nor sends the hidden range in Quick Add', async () => {
+      renderForm();
+      await waitFor(() => expect(minInput().value).toBe('190'));
+      // Half a range, typed before Quick Add was switched on: not a range, but
+      // nobody can see it any more, so it must not stop the save.
+      typeInto(minInput(), '200');
+      typeInto(maxInput(), '');
+
+      fireEvent.click(screen.getByRole('switch', { name: /Quick Add/ }));
+      await waitFor(() => expect(screen.queryByLabelText('Min')).not.toBeInTheDocument());
+      submit(/add spool/i);
+
+      await waitFor(() => expect(mApi.createSpool).toHaveBeenCalled());
+      const sent = mApi.createSpool.mock.calls[0][0];
+      expect(sent).not.toHaveProperty('nozzle_temp_min');
+      expect(sent).not.toHaveProperty('nozzle_temp_max');
+    });
+
+    it('does not send a range that a preset filled in before Quick Add was switched on', async () => {
+      renderForm();
+      await waitFor(() => expect(minInput().value).toBe('190'));
+
+      fireEvent.click(screen.getByRole('switch', { name: /Quick Add/ }));
+      await waitFor(() => expect(screen.queryByLabelText('Min')).not.toBeInTheDocument());
+      submit(/add spool/i);
+
+      await waitFor(() => expect(mApi.createSpool).toHaveBeenCalled());
+      expect(mApi.createSpool.mock.calls[0][0]).not.toHaveProperty('nozzle_temp_min');
+    });
   });
 
   describe('an existing spool', () => {
@@ -397,6 +427,47 @@ describe('SpoolFormModal nozzle range from the preset (#3769)', () => {
       submit(/save/i);
       await waitFor(() => expect(mApi.updateSpool).toHaveBeenCalled());
       expect(mApi.updateSpool.mock.calls[0][1]).not.toHaveProperty('nozzle_temp_min');
+    });
+
+    it('drops the previous preset\'s range as soon as another preset is picked, even if its lookup fails', async () => {
+      // A remembered preset gives the new spool its material, and its range.
+      store.set(KEY, JSON.stringify({ v: 1, brand: 'Polymaker', material: 'PLA', subtype: 'Basic', slicer_filament: 'GFL99' }));
+      renderForm();
+      await waitFor(() => expect(minInput().value).toBe('190'));
+
+      mApi.getPresetNozzleRange.mockRejectedValue(new Error('offline'));
+      const presetInput = (await screen.findByPlaceholderText('Search filament presets...')) as HTMLInputElement;
+      fireEvent.focus(presetInput);
+      fireEvent.change(presetInput, { target: { value: 'Bambu ASA' } });
+      fireEvent.click(await screen.findByRole('button', { name: /^Bambu ASA\b/ }));
+
+      await waitFor(() => expect(mApi.getPresetNozzleRange).toHaveBeenCalledWith('GFB01'));
+      await waitFor(() => expect(minInput().value).toBe(''));
+      expect(maxInput().value).toBe('');
+      expect(screen.queryByText('from preset')).not.toBeInTheDocument();
+
+      submit(/add spool/i);
+      await waitFor(() => expect(mApi.createSpool).toHaveBeenCalled());
+      expect(mApi.createSpool.mock.calls[0][0]).toMatchObject({ slicer_filament: 'GFB01' });
+      expect(mApi.createSpool.mock.calls[0][0].nozzle_temp_min ?? null).toBeNull();
+    });
+
+    it('keeps a range the user typed when another preset is picked', async () => {
+      renderForm();
+      await pickPreset(/^Generic PLA\b/);
+      await waitFor(() => expect(minInput().value).toBe('190'));
+      typeInto(minInput(), '215');
+      typeInto(maxInput(), '245');
+
+      const presetInput = (await screen.findByDisplayValue(/Generic PLA/)) as HTMLInputElement;
+      fireEvent.focus(presetInput);
+      fireEvent.change(presetInput, { target: { value: 'Bambu ASA' } });
+      fireEvent.click(await screen.findByRole('button', { name: /^Bambu ASA\b/ }));
+
+      await waitFor(() => expect(mApi.getPresetNozzleRange).toHaveBeenCalledWith('GFB01'));
+      await new Promise((r) => setTimeout(r, 30));
+      expect(minInput().value).toBe('215');
+      expect(maxInput().value).toBe('245');
     });
 
     it('takes a preset\'s range back out when the preset is cleared', async () => {

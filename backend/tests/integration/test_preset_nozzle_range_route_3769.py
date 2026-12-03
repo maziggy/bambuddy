@@ -78,7 +78,9 @@ async def owner(db_session: AsyncSession):
     return user
 
 
-async def _key(db_session: AsyncSession, user_id: int | None, *, can_read_status: bool = True) -> str:
+async def _key(
+    db_session: AsyncSession, user_id: int | None, *, can_read_status: bool = True, can_access_cloud: bool = True
+) -> str:
     from backend.app.core.auth import generate_api_key
     from backend.app.models.api_key import APIKey
 
@@ -90,6 +92,7 @@ async def _key(db_session: AsyncSession, user_id: int | None, *, can_read_status
             key_prefix=key_prefix,
             user_id=user_id,
             can_read_status=can_read_status,
+            can_access_cloud=can_access_cloud,
             enabled=True,
         )
     )
@@ -178,6 +181,21 @@ async def test_api_key_resolves_a_cloud_preset_with_its_owners_sign_in(
     assert response.status_code == 200
     assert response.json() == {"nozzle_temp_min": 190, "nozzle_temp_max": 240, "source": "cloud"}
     assert seen == [owner.id]
+
+
+async def test_api_key_without_cloud_access_does_not_borrow_its_owners_sign_in(
+    async_client: AsyncClient, auth_on, owner, db_session, orca
+):
+    """/cloud/* refuses a key without "Allow Cloud Access"; the lookup here must not reach around that."""
+    key = await _key(db_session, owner.id, can_access_cloud=False)
+    seen: list = []
+
+    with patch("backend.app.api.routes.cloud.build_authenticated_cloud", new=_fake_cloud(seen)):
+        response = await async_client.get(URL, params={"slicer_filament": PFUS}, headers={"X-API-Key": key})
+
+    assert response.status_code == 200
+    assert response.json() == {"nozzle_temp_min": None, "nozzle_temp_max": None, "source": None}
+    assert seen == []
 
 
 async def test_api_key_without_an_owner_has_no_cloud_sign_in_to_use(

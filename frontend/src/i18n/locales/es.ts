@@ -320,7 +320,20 @@ export default {
     model: 'Modelo',
     nozzleCount: 'Número de boquillas',
     autoArchive: 'Archivado automático',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Cama {{now}} / {{target}} °C',
+      chamber: 'Cámara {{now}} / {{target}} °C',
+      soakLeft: 'quedan {{time}}',
+      startNow: 'Iniciar ahora',
+      startNowTitle: 'Dejar de esperar y enviar el trabajo a la impresora ahora',
+      startNowGone: 'El trabajo ya no se está precalentando',
+      timedOut: 'La cámara alcanzó {{reached}} de {{target}} °C, se inicia igualmente',
+      timedOutBed: 'La cama alcanzó {{reached}} de {{target}} °C, se inicia igualmente',
+    },
     status: {
+      preheating: 'Precalentando',
+      heatSoak: 'Estabilización térmica',
       available: 'Disponible',
       idle: 'Inactiva',
       printing: 'Imprimiendo',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Historial',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Precalentando en {{printer}}',
+      soakOnPrinter: 'Estabilización térmica en {{printer}} · quedan {{time}}',
+      noteMaxWait: 'El precalentamiento dejó de esperar tras {{minutes}} min: cámara {{reached}} de {{target}} °C, enviado igualmente',
+      noteMaxWaitBed: 'El precalentamiento dejó de esperar tras {{minutes}} min: cama {{reached}} de {{target}} °C, enviado igualmente',
+    },
     status: {
+      preheating: 'Precalentando',
+      heatSoak: 'Estabilización térmica',
       pending: 'Pendiente',
       waiting: 'En espera',
       printing: 'Imprimiendo',
@@ -2798,6 +2820,7 @@ export default {
       model: 'Modelo',
       tape: 'Cinta cargada',
       tapeOption: '{{width}} mm continua ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm troqueladas ({{part}})',
       test: 'Impresión de prueba',
       testSent: 'Etiqueta de prueba enviada.',
       testAnswered: 'Etiqueta de prueba enviada. La impresora respondió: cinta {{media}} de {{width}} mm',
@@ -5767,6 +5790,8 @@ export default {
     labels: {
       roll: {
         option: 'Rollo (cinta de impresora de etiquetas)',
+        dieCutHint: 'Etiquetas precortadas de longitud fija.',
+        mediaSize: 'Tamaño del soporte',
         hint: 'Cinta continua cortada a la longitud que elijas, para impresoras de etiquetas.',
         tape: 'Ancho de cinta',
         length: 'Longitud (mm)',
@@ -5775,6 +5800,7 @@ export default {
       direct: {
         hint: 'La impresora de etiquetas usa el formato de rollo con cinta de {{tape}} mm.',
         hintAnyTape: 'La impresora de etiquetas usa el formato de rollo.',
+        hintDieCut: 'La impresora de etiquetas usa el formato de rollo con etiquetas de {{media}}.',
         note: 'Se imprime en blanco y negro en la impresora de etiquetas.',
         print: 'Imprimir en la impresora de etiquetas',
         printed_one: '{{count}} etiqueta impresa',
@@ -5783,6 +5809,7 @@ export default {
         printing_other: 'Imprimiendo {{count}} etiquetas…',
         tooMany: 'Se pueden imprimir como máximo {{max}} etiquetas a la vez. Selecciona menos bobinas.',
         tooLong: 'Estas etiquetas necesitan {{total}} mm de cinta; en una impresión caben como máximo {{max}} mm. Selecciona menos bobinas o usa una etiqueta más corta.',
+        dieCutTooLong: 'Estas etiquetas necesitan {{total}} mm de cinta; en una impresión caben como máximo {{max}} mm. Imprime menos etiquetas.',
         gatewayTimeout: 'La solicitud agotó el tiempo de espera de camino a Bambuddy; comprueba si la etiqueta se imprimió antes de volver a intentarlo.',
         jobTimedOut: 'Se dejó de esperar a la impresora de etiquetas tras {{minutes}} minutos. Revisa la impresora; es posible que las etiquetas aún se impriman.',
         jobUnknown: 'Bambuddy ya no conoce este trabajo de impresión. Comprueba si las etiquetas se imprimieron antes de volver a intentarlo.',
@@ -6582,6 +6609,7 @@ export default {
     submitPartial: '{{succeeded}} correctos, {{failed}} con error',
     printJob: 'Trabajo de impresión',
     slicedForOtherModel: 'El archivo se laminó para {{sliced}}, pero se imprimirá en {{model}}',
+    printerIncompatible: 'El archivo se laminó para {{sliced}} y no puede imprimirse en {{name}} ({{model}}): su G-code es para otra impresora. Elige una impresora compatible',
     archiveDataUnavailable: 'Datos del archivo no disponibles. Es posible que el archivo de origen se haya eliminado. La asignación de filamentos está desactivada.',
     operationFailed: 'No se pudo completar la operación',
     printerSelector: {

@@ -308,7 +308,20 @@ export default {
     model: '모델',
     nozzleCount: '노즐 수',
     autoArchive: '자동 아카이브',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: '베드 {{now}} / {{target}} °C',
+      chamber: '챔버 {{now}} / {{target}} °C',
+      soakLeft: '{{time}} 남음',
+      startNow: '지금 시작',
+      startNowTitle: '대기를 멈추고 지금 작업을 프린터로 보냅니다',
+      startNowGone: '이 작업은 더 이상 예열 중이 아닙니다',
+      timedOut: '챔버가 {{target}} °C 중 {{reached}} °C에 도달, 그대로 시작합니다',
+      timedOutBed: '베드가 {{target}} °C 중 {{reached}} °C에 도달, 그대로 시작합니다',
+    },
     status: {
+      preheating: '예열 중',
+      heatSoak: '열 안정화',
       available: '사용 가능',
       idle: '대기 중',
       printing: '인쇄 중',
@@ -1682,7 +1695,16 @@ export default {
       queued: '대기 중',
       history: '기록'
     },
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '{{printer}}에서 예열 중',
+      soakOnPrinter: '{{printer}}에서 열 안정화 · {{time}} 남음',
+      noteMaxWait: '예열이 {{minutes}}분 후 대기를 끝냄: 챔버 {{target}} °C 중 {{reached}} °C, 그대로 전송',
+      noteMaxWaitBed: '예열이 {{minutes}}분 후 대기를 끝냄: 베드 {{target}} °C 중 {{reached}} °C, 그대로 전송',
+    },
     status: {
+      preheating: '예열 중',
+      heatSoak: '열 안정화',
       pending: '대기 중',
       waiting: '기다리는 중',
       printing: '인쇄 중',
@@ -2672,6 +2694,7 @@ export default {
       model: '모델',
       tape: '장착된 테이프',
       tapeOption: '{{width}} mm 연속 테이프({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 다이컷 ({{part}})',
       test: '테스트 인쇄',
       testSent: '테스트 라벨을 보냈습니다.',
       testAnswered: '테스트 라벨을 보냈습니다. 프린터 응답: {{width}} mm {{media}} 테이프',
@@ -5553,6 +5576,8 @@ export default {
     labels: {
       roll: {
         option: '롤(라벨 프린터 테이프)',
+        dieCutHint: '길이가 고정된 다이컷 라벨입니다.',
+        mediaSize: '용지 크기',
         hint: '선택한 길이로 잘라 쓰는 연속 테이프로, 라벨 프린터용입니다.',
         tape: '테이프 너비',
         length: '길이(mm)',
@@ -5561,6 +5586,7 @@ export default {
       direct: {
         hint: '라벨 프린터는 {{tape}} mm 테이프의 롤 형식을 사용합니다.',
         hintAnyTape: '라벨 프린터는 롤 형식을 사용합니다.',
+        hintDieCut: '라벨 프린터는 {{media}} 라벨의 롤 형식을 사용합니다.',
         note: '라벨 프린터에서 흑백으로 인쇄됩니다.',
         print: '라벨 프린터로 인쇄',
         printed_one: '라벨 {{count}}개를 인쇄했습니다',
@@ -5569,6 +5595,7 @@ export default {
         printing_other: '라벨 {{count}}개 인쇄 중…',
         tooMany: '한 번에 최대 {{max}}개의 라벨을 인쇄할 수 있습니다. 스풀을 더 적게 선택하세요.',
         tooLong: '이 라벨에는 테이프 {{total}} mm가 필요하지만 한 번에 최대 {{max}} mm까지 인쇄할 수 있습니다. 스풀을 더 적게 선택하거나 더 짧은 라벨을 사용하세요.',
+        dieCutTooLong: '이 라벨에는 {{total}} mm의 테이프가 필요하며, 한 번에 최대 {{max}} mm까지 인쇄할 수 있습니다. 라벨 수를 줄이세요.',
         gatewayTimeout: 'Bambuddy로 가는 도중 요청 시간이 초과되었습니다. 다시 시도하기 전에 라벨이 인쇄되었는지 확인하세요.',
         jobTimedOut: '{{minutes}}분 후 라벨 프린터 대기를 중단했습니다. 프린터를 확인하세요. 라벨이 아직 인쇄될 수 있습니다.',
         jobUnknown: 'Bambuddy가 더 이상 이 인쇄 작업을 알지 못합니다. 다시 시도하기 전에 라벨이 인쇄되었는지 확인하세요.',
@@ -6345,6 +6372,7 @@ export default {
     submitPartial: '{{succeeded}}개 성공, {{failed}}개 실패',
     printJob: '인쇄 작업',
     slicedForOtherModel: '파일이 {{sliced}}용으로 슬라이스되었지만 {{model}}에서 인쇄합니다',
+    printerIncompatible: '파일이 {{sliced}}용으로 슬라이스되어 {{name}}({{model}})에서 인쇄할 수 없습니다. G-code가 다른 프린터용입니다. 호환되는 프린터를 선택하세요',
     archiveDataUnavailable: '아카이브 데이터를 사용할 수 없습니다. 원본 파일이 삭제되었을 수 있습니다. 필라멘트 매핑이 비활성화되었습니다.',
     operationFailed: '작업을 완료하지 못했습니다',
     printerSelector: {

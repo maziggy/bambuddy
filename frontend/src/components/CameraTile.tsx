@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { QueuePreheat } from '../api/client';
+
+/** What a tile needs of the preheat stage: the kiosk feed sends no job name. */
+export type CameraTilePreheat = Pick<QueuePreheat, 'stage' | 'soak_seconds' | 'soak_ends_at'> & {
+  job_name?: string | null;
+};
+import { formatCountdown, useSoakSecondsLeft } from '../utils/queuePreheat';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Box, Flame, RectangleHorizontal, VideoOff, WifiOff } from 'lucide-react';
 import { getAuthToken, withStreamToken } from '../api/client';
 import { formatDuration, formatETA, type TimeFormat } from '../utils/date';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
+import { useFrozenFrame } from '../hooks/useFrozenFrame';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
 import { isSideways, useSidewaysBox } from '../hooks/useSidewaysBox';
 
@@ -36,6 +44,8 @@ interface CameraTileProps {
   totalLayers?: number | null;
   printName?: string | null;
   hmsErrorCount?: number;
+  // A queue job heating the printer before it is sent (#3839).
+  queuePreheat?: CameraTilePreheat | null;
   // Full overlay only (#3479): the heaters, on every connected tile, and the
   // finish time beside the time left while printing.
   temperatures?: CameraTileTemperatures | null;
@@ -56,10 +66,19 @@ const RENEWAL_RETRY_MS = 5_000;
 // down keeps its stream open without one, and the img fires no event at all.
 const RENEWAL_FIRST_FRAME_MS = 15_000;
 
-type StatusBucket = 'printing' | 'paused' | 'finished' | 'error' | 'idle';
+type StatusBucket = 'printing' | 'paused' | 'finished' | 'error' | 'idle' | 'preheating' | 'heatSoak';
 
-function classifyState(state: string | null | undefined, hmsErrorCount: number): StatusBucket {
+function classifyState(
+  state: string | null | undefined,
+  hmsErrorCount: number,
+  queuePreheat: CameraTilePreheat | null = null,
+): StatusBucket {
   if (hmsErrorCount > 0) return 'error';
+  // A queue job heating the printer for its upload (#3839), in place of the
+  // finished print before it.
+  if (queuePreheat && state !== 'RUNNING' && state !== 'PAUSE') {
+    return queuePreheat.stage === 'soak' ? 'heatSoak' : 'preheating';
+  }
   switch (state) {
     case 'RUNNING':
       return 'printing';
@@ -79,6 +98,8 @@ const BUCKET_CHIP_CLASS: Record<StatusBucket, string> = {
   finished: 'bg-sky-500/80 text-white',
   error: 'bg-red-500/85 text-white',
   idle: 'bg-bambu-dark-tertiary/80 text-bambu-gray',
+  preheating: 'bg-orange-500/85 text-black',
+  heatSoak: 'bg-orange-500/85 text-black',
 };
 
 export function CameraTile({
@@ -97,6 +118,7 @@ export function CameraTile({
   totalLayers = null,
   printName = null,
   hmsErrorCount = 0,
+  queuePreheat = null,
   temperatures = null,
   timeFormat = 'system',
 }: CameraTileProps) {
@@ -123,6 +145,8 @@ export function CameraTile({
   const snapshotRetriedRef = useRef(false);
   const renewalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstFrameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The last frame, shown over the tile while a renewal reopens the stream (#3837).
+  const { canvasRef: frozenRef, frozen, freeze, release: releaseFrozen } = useFrozenFrame();
 
   // Tell the backend to release its MJPEG transcoder when this tile stops
   // being live — either by unmounting or by transitioning to snapshot/paused.
@@ -186,6 +210,7 @@ export function CameraTile({
     // renewal is retried once, anything else shows no signal.
     const streamFailed = () => {
       clearFirstFrameTimer();
+      releaseFrozen();
       if (renewalRef.current === 'renewed') {
         renewalRef.current = 'retried';
         reopenAfter(RENEWAL_RETRY_MS);
@@ -218,7 +243,7 @@ export function CameraTile({
     };
 
     return { clearFirstFrameTimer, streamFailed, reopenAfter };
-  }, []);
+  }, [releaseFrozen]);
 
   useEffect(() => {
     renewalRef.current = 'none';
@@ -226,6 +251,8 @@ export function CameraTile({
     const interval = setInterval(() => {
       if (document.hidden || !imgRef.current || renewalTimerRef.current !== null) return;
       renewalRef.current = 'renewed';
+      // Before the close: a closed img has no frame left to copy.
+      freeze(imgRef.current);
       reopenAfter(RENEWAL_GAP_MS);
     }, LIVE_RENEWAL_MS);
     return () => {
@@ -234,8 +261,9 @@ export function CameraTile({
       renewalTimerRef.current = null;
       clearFirstFrameTimer();
       setReopening(false);
+      releaseFrozen();
     };
-  }, [mode, connected, reopenAfter, clearFirstFrameTimer]);
+  }, [mode, connected, reopenAfter, clearFirstFrameTimer, freeze, releaseFrozen]);
 
   const liveUrl = withStreamToken(
     `/api/v1/printers/${printerId}/camera/stream?fps=${LIVE_FPS}&t=${bust}&viewer=${viewerId}`,
@@ -273,13 +301,15 @@ export function CameraTile({
         ? { transform: `rotate(${cameraRotation}deg)` }
         : undefined;
 
-  const bucket = classifyState(printerState, hmsErrorCount);
+  const bucket = classifyState(printerState, hmsErrorCount, queuePreheat);
+  const isPreheat = bucket === 'preheating' || bucket === 'heatSoak';
+  const soakLeft = useSoakSecondsLeft(isPreheat ? queuePreheat : null);
   // Hide chip for idle to keep cold walls clean; always show when something
   // is happening (printing/paused/finished/error).
   const showChip = connected && statusMode !== 'off' && bucket !== 'idle';
   const isPrintingOrPaused = bucket === 'printing' || bucket === 'paused';
-  const showInfoStrip = connected && statusMode === 'full' && isPrintingOrPaused;
-  const fileLabel = printName ?? null;
+  const showInfoStrip = connected && statusMode === 'full' && (isPrintingOrPaused || isPreheat);
+  const fileLabel = isPreheat ? (queuePreheat?.job_name ?? null) : (printName ?? null);
   const progressPct = progress != null ? Math.round(progress) : null;
   const hasLayers = layerNum != null && totalLayers != null && totalLayers > 0;
   const hasRemaining = remainingMin != null && remainingMin > 0;
@@ -309,6 +339,7 @@ export function CameraTile({
           <span className="text-xs">{t('printers.camWall.noSignal')}</span>
         </div>
       ) : (
+        <>
         <img
           ref={attachImg}
           key={`${mode}-${bust}`}
@@ -319,6 +350,7 @@ export function CameraTile({
           style={imgStyle}
           onLoad={() => {
             clearFirstFrameTimer();
+            releaseFrozen();
             renewalRef.current = 'none';
             snapshotRetriedRef.current = false;
           }}
@@ -332,6 +364,14 @@ export function CameraTile({
             streamFailed();
           }}
         />
+        <canvas
+          ref={frozenRef}
+          hidden={!frozen}
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full select-none object-contain"
+          style={imgStyle}
+        />
+        </>
       )}
 
       {/* Status chip (top-left) */}
@@ -375,7 +415,12 @@ export function CameraTile({
                 {fileLabel}
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-bambu-gray">
+            {isPreheat && soakLeft != null && (
+              <div className="text-orange-300" data-testid="camwall-soak-left">
+                {t('printers.queuePreheat.soakLeft', { time: formatCountdown(soakLeft) })}
+              </div>
+            )}
+            <div className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 text-bambu-gray ${isPreheat ? 'hidden' : ''}`}>
               {progressPct != null && (
                 <span className="font-semibold text-white">{progressPct}%</span>
               )}

@@ -320,7 +320,20 @@ export default {
     model: 'Modell',
     nozzleCount: 'Düsenanzahl',
     autoArchive: 'Automatische Archivierung',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bett {{now}} / {{target}} °C',
+      chamber: 'Kammer {{now}} / {{target}} °C',
+      soakLeft: 'noch {{time}}',
+      startNow: 'Jetzt starten',
+      startNowTitle: 'Nicht länger warten und den Auftrag jetzt an den Drucker senden',
+      startNowGone: 'Der Auftrag heizt nicht mehr vor',
+      timedOut: 'Kammer hat {{reached}} von {{target}} °C erreicht, Start trotzdem',
+      timedOutBed: 'Bett hat {{reached}} von {{target}} °C erreicht, Start trotzdem',
+    },
     status: {
+      preheating: 'Vorheizen',
+      heatSoak: 'Durchwärmen',
       available: 'Verfügbar',
       idle: 'Bereit',
       printing: 'Druckt',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Verlauf',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Heizt vor auf {{printer}}',
+      soakOnPrinter: 'Durchwärmen auf {{printer}} · noch {{time}}',
+      noteMaxWait: 'Vorheizen hat nach {{minutes}} min aufgehört zu warten: Kammer {{reached}} von {{target}} °C, trotzdem gesendet',
+      noteMaxWaitBed: 'Vorheizen hat nach {{minutes}} min aufgehört zu warten: Bett {{reached}} von {{target}} °C, trotzdem gesendet',
+    },
     status: {
+      preheating: 'Vorheizen',
+      heatSoak: 'Durchwärmen',
       pending: 'Ausstehend',
       waiting: 'Wartend',
       printing: 'Druckt',
@@ -2795,6 +2817,7 @@ export default {
       model: 'Modell',
       tape: 'Eingelegtes Band',
       tapeOption: '{{width}} mm Endlosband ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm vorgestanzt ({{part}})',
       test: 'Testdruck',
       testSent: 'Testetikett gesendet.',
       testAnswered: 'Testetikett gesendet. Der Drucker meldet: {{width}} mm {{media}}-Band',
@@ -5765,6 +5788,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolle (Etikettendrucker-Band)',
+        dieCutHint: 'Vorgestanzte Etiketten mit fester Länge.',
+        mediaSize: 'Mediengröße',
         hint: 'Endlosband, auf die gewählte Länge zugeschnitten, für Etikettendrucker.',
         tape: 'Bandbreite',
         length: 'Länge (mm)',
@@ -5773,6 +5798,7 @@ export default {
       direct: {
         hint: 'Der Etikettendrucker verwendet das Rollenformat mit {{tape}} mm Band.',
         hintAnyTape: 'Der Etikettendrucker verwendet das Rollenformat.',
+        hintDieCut: 'Der Etikettendrucker verwendet das Rollenformat mit Etiketten im Format {{media}}.',
         note: 'Wird auf dem Etikettendrucker in Schwarzweiß gedruckt.',
         print: 'Auf Etikettendrucker drucken',
         printed_one: '{{count}} Etikett gedruckt',
@@ -5781,6 +5807,7 @@ export default {
         printing_other: '{{count}} Etiketten werden gedruckt …',
         tooMany: 'Es können höchstens {{max}} Etiketten auf einmal gedruckt werden. Wählen Sie weniger Spulen aus.',
         tooLong: 'Diese Etiketten benötigen {{total}} mm Band; pro Druck sind höchstens {{max}} mm möglich. Wählen Sie weniger Spulen oder ein kürzeres Etikett.',
+        dieCutTooLong: 'Diese Etiketten benötigen {{total}} mm Band; pro Druck sind höchstens {{max}} mm möglich. Drucken Sie weniger Etiketten.',
         gatewayTimeout: 'Die Anfrage ist auf dem Weg zu Bambuddy in ein Zeitlimit gelaufen. Prüfen Sie, ob das Etikett gedruckt wurde, bevor Sie es erneut versuchen.',
         jobTimedOut: 'Das Warten auf den Etikettendrucker wurde nach {{minutes}} Minuten abgebrochen. Prüfen Sie den Drucker; die Etiketten werden eventuell noch gedruckt.',
         jobUnknown: 'Bambuddy kennt diesen Druckauftrag nicht mehr. Prüfen Sie, ob die Etiketten gedruckt wurden, bevor Sie es erneut versuchen.',
@@ -6575,6 +6602,7 @@ export default {
     submitPartial: '{{succeeded}} erfolgreich, {{failed}} fehlgeschlagen',
     printJob: 'Druckauftrag',
     slicedForOtherModel: 'Die Datei wurde für {{sliced}} geslict, wird aber auf {{model}} gedruckt',
+    printerIncompatible: 'Die Datei wurde für {{sliced}} geslict und kann nicht auf {{name}} ({{model}}) gedruckt werden: Ihr G-Code ist für einen anderen Drucker. Wähle einen kompatiblen Drucker',
     archiveDataUnavailable: 'Archivdaten nicht verfügbar. Die Quelldatei wurde möglicherweise gelöscht. Die Filamentzuordnung ist deaktiviert.',
     operationFailed: 'Vorgang konnte nicht abgeschlossen werden',
     printerSelector: {

@@ -320,7 +320,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Nozul Sayısı',
     autoArchive: 'Otomatik Arşivle',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Tabla {{now}} / {{target}} °C',
+      chamber: 'Hazne {{now}} / {{target}} °C',
+      soakLeft: '{{time}} kaldı',
+      startNow: 'Şimdi başlat',
+      startNowTitle: 'Beklemeyi bırak ve işi şimdi yazıcıya gönder',
+      startNowGone: 'İş artık ön ısıtılmıyor',
+      timedOut: 'Hazne {{target}} °C hedefinin {{reached}} °C değerine ulaştı, yine de başlatılıyor',
+      timedOutBed: 'Tabla {{target}} °C hedefinin {{reached}} °C değerine ulaştı, yine de başlatılıyor',
+    },
     status: {
+      preheating: 'Ön ısıtılıyor',
+      heatSoak: 'Isı dengeleme',
       available: 'Müsait',
       idle: 'Boşta',
       printing: 'Baskıda',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Geçmiş',
     },
     // Durum
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '{{printer}} üzerinde ön ısıtılıyor',
+      soakOnPrinter: '{{printer}} üzerinde ısı dengeleme · {{time}} kaldı',
+      noteMaxWait: 'Ön ısıtma {{minutes}} dk sonra beklemeyi bıraktı: hazne {{target}} °C hedefinin {{reached}} °C değerinde, yine de gönderildi',
+      noteMaxWaitBed: 'Ön ısıtma {{minutes}} dk sonra beklemeyi bıraktı: tabla {{target}} °C hedefinin {{reached}} °C değerinde, yine de gönderildi',
+    },
     status: {
+      preheating: 'Ön ısıtılıyor',
+      heatSoak: 'Isı dengeleme',
       pending: 'Beklemede',
       waiting: 'Bekliyor',
       printing: 'Yazdırılıyor',
@@ -2799,6 +2821,7 @@ export default {
       model: 'Yazıcı modeli',
       tape: 'Takılı bant',
       tapeOption: '{{width}} mm sürekli ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm kesilmiş ({{part}})',
       test: 'Test baskısı',
       testSent: 'Test etiketi gönderildi.',
       testAnswered: 'Test etiketi gönderildi. Yazıcının yanıtı: {{width}} mm {{media}} bant',
@@ -5754,6 +5777,8 @@ export default {
     labels: {
       roll: {
         option: 'Rulo (etiket yazıcısı bandı)',
+        dieCutHint: 'Sabit uzunluklu kesilmiş etiketler.',
+        mediaSize: 'Medya boyutu',
         hint: 'Seçtiğiniz uzunlukta kesilen sürekli bant, etiket yazıcıları için.',
         tape: 'Bant genişliği',
         length: 'Uzunluk (mm)',
@@ -5762,6 +5787,7 @@ export default {
       direct: {
         hint: 'Etiket yazıcısı, {{tape}} mm bantlı rulo biçimini kullanır.',
         hintAnyTape: 'Etiket yazıcısı rulo biçimini kullanır.',
+        hintDieCut: 'Etiket yazıcısı, {{media}} etiketli rulo biçimini kullanır.',
         note: 'Etiket yazıcısında siyah beyaz yazdırılır.',
         print: 'Etiket yazıcısında yazdır',
         printed_one: '{{count}} etiket yazdırıldı',
@@ -5770,6 +5796,7 @@ export default {
         printing_other: '{{count}} etiket yazdırılıyor…',
         tooMany: 'Tek seferde en fazla {{max}} etiket yazdırılabilir. Daha az makara seçin.',
         tooLong: 'Bu etiketler {{total}} mm bant gerektiriyor; tek bir baskıya en fazla {{max}} mm sığar. Daha az makara seçin veya daha kısa bir etiket kullanın.',
+        dieCutTooLong: 'Bu etiketler {{total}} mm bant gerektirir; tek baskıda en fazla {{max}} mm kullanılabilir. Daha az etiket yazdırın.',
         gatewayTimeout: "İstek Bambuddy'ye giderken zaman aşımına uğradı; tekrar denemeden önce etiketin yazdırılıp yazdırılmadığını kontrol edin.",
         jobTimedOut: 'Etiket yazıcısı beklenmesi {{minutes}} dakika sonra bırakıldı. Yazıcıyı kontrol edin; etiketler yine de yazdırılabilir.',
         jobUnknown: 'Bambuddy bu yazdırma işini artık tanımıyor. Tekrar denemeden önce etiketlerin yazdırılıp yazdırılmadığını kontrol edin.',
@@ -6551,6 +6578,7 @@ export default {
     submitPartial: '{{succeeded}} başarılı, {{failed}} başarısız',
     printJob: 'Baskı İşi',
     slicedForOtherModel: 'Dosya {{sliced}} için dilimlendi, ancak {{model}} üzerinde yazdırılıyor',
+    printerIncompatible: 'Dosya {{sliced}} için dilimlendi ve {{name}} ({{model}}) üzerinde yazdırılamaz: G-kodu başka bir yazıcı için. Uyumlu bir yazıcı seçin',
     archiveDataUnavailable: 'Arşiv verileri kullanılamıyor. Kaynak dosya silinmiş olabilir. Filament eşleme devre dışı.',
     operationFailed: 'İşlem tamamlanamadı',
     printerSelector: {

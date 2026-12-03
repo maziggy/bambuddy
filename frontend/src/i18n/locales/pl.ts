@@ -322,7 +322,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Liczba dysz',
     autoArchive: 'Automatyczne archiwizowanie',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Stół {{now}} / {{target}} °C',
+      chamber: 'Komora {{now}} / {{target}} °C',
+      soakLeft: 'pozostało {{time}}',
+      startNow: 'Uruchom teraz',
+      startNowTitle: 'Przestań czekać i wyślij zadanie do drukarki teraz',
+      startNowGone: 'Zadanie nie jest już podgrzewane',
+      timedOut: 'Komora osiągnęła {{reached}} z {{target}} °C, start mimo to',
+      timedOutBed: 'Stół osiągnął {{reached}} z {{target}} °C, start mimo to',
+    },
     status: {
+      preheating: 'Podgrzewanie',
+      heatSoak: 'Stabilizacja cieplna',
       available: 'Dostępna',
       idle: 'Bezczynna',
       printing: 'Drukuje',
@@ -1779,7 +1792,16 @@ export default {
       history: 'Historia',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Podgrzewanie na {{printer}}',
+      soakOnPrinter: 'Stabilizacja cieplna na {{printer}} · pozostało {{time}}',
+      noteMaxWait: 'Podgrzewanie przestało czekać po {{minutes}} min: komora {{reached}} z {{target}} °C, wysłano mimo to',
+      noteMaxWaitBed: 'Podgrzewanie przestało czekać po {{minutes}} min: stół {{reached}} z {{target}} °C, wysłano mimo to',
+    },
     status: {
+      preheating: 'Podgrzewanie',
+      heatSoak: 'Stabilizacja cieplna',
       pending: 'Oczekuje',
       waiting: 'Czeka',
       printing: 'Drukowanie',
@@ -2817,6 +2839,7 @@ export default {
       model: 'Model drukarki',
       tape: 'Założona taśma',
       tapeOption: 'Taśma ciągła {{width}} mm ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm wykrawane ({{part}})',
       test: 'Wydruk testowy',
       testSent: 'Wysłano etykietę testową.',
       testAnswered: 'Wysłano etykietę testową. Drukarka odpowiedziała: taśma {{media}} {{width}} mm',
@@ -5803,6 +5826,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolka (taśma drukarki etykiet)',
+        dieCutHint: 'Etykiety wykrawane o stałej długości.',
+        mediaSize: 'Rozmiar nośnika',
         hint: 'Taśma ciągła przycięta do wybranej długości, dla drukarek etykiet.',
         tape: 'Szerokość taśmy',
         length: 'Długość (mm)',
@@ -5811,6 +5836,7 @@ export default {
       direct: {
         hint: 'Drukarka etykiet używa formatu rolki z taśmą {{tape}} mm.',
         hintAnyTape: 'Drukarka etykiet używa formatu rolki.',
+        hintDieCut: 'Drukarka etykiet używa formatu rolki; etykiety: {{media}}.',
         note: 'Drukowane w czerni i bieli na drukarce etykiet.',
         print: 'Drukuj na drukarce etykiet',
         printed_one: 'Wydrukowano etykietę: {{count}}',
@@ -5819,6 +5845,7 @@ export default {
         printing_other: 'Drukowanie etykiet: {{count}}…',
         tooMany: 'Jednorazowo można wydrukować najwyżej {{max}} etykiet. Wybierz mniej szpul.',
         tooLong: 'Te etykiety wymagają {{total}} mm taśmy; w jednym wydruku mieści się najwyżej {{max}} mm. Wybierz mniej szpul lub krótszą etykietę.',
+        dieCutTooLong: 'Te etykiety wymagają {{total}} mm taśmy; w jednym wydruku mieści się maksymalnie {{max}} mm. Wydrukuj mniej etykiet.',
         gatewayTimeout: 'Żądanie przekroczyło limit czasu w drodze do Bambuddy; sprawdź, czy etykieta została wydrukowana, zanim spróbujesz ponownie.',
         jobTimedOut: 'Przestano czekać na drukarkę etykiet po {{minutes}} min. Sprawdź drukarkę; etykiety mogą jeszcze się wydrukować.',
         jobUnknown: 'Bambuddy nie zna już tego zadania drukowania. Sprawdź, czy etykiety zostały wydrukowane, zanim spróbujesz ponownie.',
@@ -6622,6 +6649,7 @@ export default {
     submitPartial: 'Udane: {{succeeded}}, nieudane: {{failed}}',
     printJob: 'Zadanie druku',
     slicedForOtherModel: 'Plik został pocięty dla {{sliced}}, ale drukowanie odbędzie się na {{model}}',
+    printerIncompatible: 'Plik został pocięty dla {{sliced}} i nie może być drukowany na {{name}} ({{model}}): jego G-code jest dla innej drukarki. Wybierz zgodną drukarkę',
     archiveDataUnavailable: 'Dane archiwum niedostępne. Plik źródłowy mógł zostać usunięty. Mapowanie filamentów jest wyłączone.',
     operationFailed: 'Nie udało się ukończyć operacji',
     printerSelector: {

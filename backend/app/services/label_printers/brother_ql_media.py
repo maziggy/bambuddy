@@ -1,4 +1,4 @@
-"""Continuous tapes of the Brother QL-800 family (#3612). Pure data, so the
+"""Continuous and die-cut media of the Brother QL-800 family (#3612). Pure data, so the
 label renderer can size a roll label without importing the driver.
 
 Values are from Brother's "Raster Command Reference QL-800/810W/820NWB" and
@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-TapeId = Literal["12", "29", "38", "50", "54", "62"]
+TapeId = Literal["12", "29", "38", "50", "54", "62", "29x90"]
 
 HEAD_PINS = 720
 BYTES_PER_LINE = HEAD_PINS // 8  # 90
@@ -20,6 +20,7 @@ DPI = 300
 
 # ESC i z media type byte: continuous length tape.
 MEDIA_TYPE_CONTINUOUS = 0x0A
+MEDIA_TYPE_DIE_CUT = 0x0B
 # Feed margin ("ESC i d") in dots for continuous tape: 3 mm before and after.
 FEED_MARGIN_DOTS = 35
 
@@ -34,6 +35,16 @@ class TapeSpec:
     tape_mm: int
     printable_dots: int
     left_margin_pins: int
+    media_type: int = MEDIA_TYPE_CONTINUOUS
+    media_length_mm: int = 0
+    printable_length_dots: int | None = None
+    feed_margin_dots: int = FEED_MARGIN_DOTS
+
+    @property
+    def printable_length_mm(self) -> float | None:
+        if self.printable_length_dots is None:
+            return None
+        return self.printable_length_dots / DPI * 25.4
 
     @property
     def media_width_byte(self) -> int:
@@ -52,6 +63,7 @@ TAPES: dict[str, TapeSpec] = {
     "50": TapeSpec(50, 554, 12),
     "54": TapeSpec(54, 590, 0),
     "62": TapeSpec(62, 696, 12),
+    "29x90": TapeSpec(29, 306, 6, MEDIA_TYPE_DIE_CUT, 90, 991, 0),
 }
 
 

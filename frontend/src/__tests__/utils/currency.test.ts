@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'fs';
+import { resolve } from 'path';
 import { describe, it, expect } from 'vitest';
 import { getCurrencySymbol, SUPPORTED_CURRENCIES } from '../../utils/currency';
 
@@ -85,7 +87,28 @@ describe('SUPPORTED_CURRENCIES', () => {
     expect(SUPPORTED_CURRENCIES.find((c) => c.code === 'PHP')).toEqual({ code: 'PHP', label: 'PHP (₱)' });
   });
 
-  it('has 34 entries', () => {
-    expect(SUPPORTED_CURRENCIES).toHaveLength(34);
+  it('contains SAR with the riyal sign and its code (#3845)', () => {
+    expect(SUPPORTED_CURRENCIES.find((c) => c.code === 'SAR')).toEqual({ code: 'SAR', label: 'SAR (\u20C1)' });
+    expect(getCurrencySymbol('sar')).toBe('\u20C1');
+  });
+
+  it('has 35 entries', () => {
+    expect(SUPPORTED_CURRENCIES).toHaveLength(35);
+  });
+});
+
+describe('riyal sign font (#3845)', () => {
+  // Most system fonts have no U+20C1 yet; the app ships the glyph itself.
+  const read = (rel: string) => readFileSync(resolve(__dirname, '../../..', rel), 'utf8');
+
+  it('is served under Inter for U+20C1 only', () => {
+    const css = read('src/index.css');
+    expect(css).toMatch(/src: url\('\/fonts\/riyal-sign\.woff'\) format\('woff'\);\s*unicode-range: U\+20C1;/);
+    expect(existsSync(resolve(__dirname, '../../../public/fonts/riyal-sign.woff'))).toBe(true);
+    expect(existsSync(resolve(__dirname, '../../../public/fonts/OFL-NotoNaskhArabic.txt'))).toBe(true);
+  });
+
+  it('is cached for offline use', () => {
+    expect(read('public/sw.js')).toContain("'/fonts/riyal-sign.woff'");
   });
 });

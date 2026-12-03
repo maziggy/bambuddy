@@ -320,7 +320,20 @@ export default {
     model: 'Modell',
     nozzleCount: 'Antal munstycken',
     autoArchive: 'Autoarkivera',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bädd {{now}} / {{target}} °C',
+      chamber: 'Kammare {{now}} / {{target}} °C',
+      soakLeft: '{{time}} kvar',
+      startNow: 'Starta nu',
+      startNowTitle: 'Sluta vänta och skicka jobbet till skrivaren nu',
+      startNowGone: 'Jobbet förvärms inte längre',
+      timedOut: 'Kammaren nådde {{reached}} av {{target}} °C, startar ändå',
+      timedOutBed: 'Bädden nådde {{reached}} av {{target}} °C, startar ändå',
+    },
     status: {
+      preheating: 'Förvärmer',
+      heatSoak: 'Genomvärmning',
       available: 'Tillgänglig',
       idle: 'Inaktiv',
       printing: 'Skriver ut',
@@ -1777,7 +1790,16 @@ export default {
       history: 'Historik',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Förvärmer på {{printer}}',
+      soakOnPrinter: 'Genomvärmning på {{printer}} · {{time}} kvar',
+      noteMaxWait: 'Förvärmningen slutade vänta efter {{minutes}} min: kammare {{reached}} av {{target}} °C, skickat ändå',
+      noteMaxWaitBed: 'Förvärmningen slutade vänta efter {{minutes}} min: bädd {{reached}} av {{target}} °C, skickat ändå',
+    },
     status: {
+      preheating: 'Förvärmer',
+      heatSoak: 'Genomvärmning',
       pending: 'Väntande',
       waiting: 'Väntar',
       printing: 'Skriver ut',
@@ -2847,6 +2869,7 @@ export default {
       model: 'Modell',
       tape: 'Isatt tejp',
       tapeOption: '{{width}} mm kontinuerlig ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm stansade ({{part}})',
       test: 'Testutskrift',
       testSent: 'Testetikett skickad.',
       testAnswered: 'Testetikett skickad. Skrivaren svarade: {{width}} mm {{media}}-tejp',
@@ -5833,6 +5856,8 @@ errors: {
     labels: {
       roll: {
         option: 'Rulle (etikettskrivarens tejp)',
+        dieCutHint: 'Stansade etiketter med fast längd.',
+        mediaSize: 'Mediestorlek',
         hint: 'Kontinuerlig tejp som klipps till vald längd, för etikettskrivare.',
         tape: 'Tejpbredd',
         length: 'Längd (mm)',
@@ -5841,6 +5866,7 @@ errors: {
       direct: {
         hint: 'Etikettskrivaren använder rullformatet med {{tape}} mm tejp.',
         hintAnyTape: 'Etikettskrivaren använder rullformatet.',
+        hintDieCut: 'Etikettskrivaren använder rullformatet med {{media}} etiketter.',
         note: 'Skrivs ut i svartvitt på etikettskrivaren.',
         print: 'Skriv ut på etikettskrivaren',
         printed_one: '{{count}} etikett utskriven',
@@ -5849,6 +5875,7 @@ errors: {
         printing_other: 'Skriver ut {{count}} etiketter…',
         tooMany: 'Högst {{max}} etiketter kan skrivas ut åt gången. Välj färre spolar.',
         tooLong: 'De här etiketterna kräver {{total}} mm tejp; högst {{max}} mm ryms i en utskrift. Välj färre spolar eller en kortare etikett.',
+        dieCutTooLong: 'Dessa etiketter behöver {{total}} mm tejp; högst {{max}} mm ryms i en utskrift. Skriv ut färre etiketter.',
         gatewayTimeout: 'Begäran fick timeout på vägen till Bambuddy; kontrollera om etiketten skrevs ut innan du försöker igen.',
         jobTimedOut: 'Slutade vänta på etikettskrivaren efter {{minutes}} minuter. Kontrollera skrivaren; etiketterna kan fortfarande skrivas ut.',
         jobUnknown: 'Bambuddy känner inte längre till det här utskriftsjobbet. Kontrollera om etiketterna skrevs ut innan du försöker igen.',
@@ -6651,6 +6678,7 @@ errors: {
     submitPartial: '{{succeeded}} lyckades, {{failed}} misslyckades',
     printJob: 'Utskriftsjobb',
     slicedForOtherModel: 'Filen slicades för {{sliced}}, men skrivs ut på {{model}}',
+    printerIncompatible: 'Filen slicades för {{sliced}} och kan inte skrivas ut på {{name}} ({{model}}): dess G-kod är för en annan skrivare. Välj en kompatibel skrivare',
     archiveDataUnavailable: 'Arkivdata är inte tillgänglig. Källfilen kan ha tagits bort. Filamentmappning är inaktiverad.',
     operationFailed: 'Det gick inte att slutföra åtgärden',
     printerSelector: {

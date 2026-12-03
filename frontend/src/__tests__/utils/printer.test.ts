@@ -139,6 +139,30 @@ describe('isGcodeCompatible', () => {
     expect(isGcodeCompatible('X1C', 'P2S')).toBe(false);
   });
 
+  // The same pairs as the backend's test, so the print dialog never refuses a
+  // printer the queue accepts, nor lets one through it refuses (#3843).
+  it.each([
+    ['P1S', 'Bambu Lab P1S'],
+    ['P1S', 'C12'],
+    ['X1C', 'Bambu Lab X1 Carbon'],
+    ['X1C', 'X1 Carbon'],
+    ['X1C', 'BL-P001'],
+    ['A1 Mini', 'A1M'],
+    ['A1 Mini', 'N1'],
+    ['H2D', 'O1D'],
+    ['H2D Pro', 'O1E'],
+    ['P2S', 'N7'],
+  ])('reads %s and %s as one model', (sliced, printer) => {
+    expect(isGcodeCompatible(sliced, printer)).toBe(true);
+    expect(isGcodeCompatible(printer, sliced)).toBe(true);
+  });
+
+  it('still tells models apart in any spelling', () => {
+    expect(isGcodeCompatible('A1', 'Bambu Lab P1S')).toBe(false);
+    expect(isGcodeCompatible('N2S', 'A1M')).toBe(false);
+    expect(isGcodeCompatible('O1D', 'O1S')).toBe(false);
+  });
+
   it('is fail-safe on unknown metadata', () => {
     expect(isGcodeCompatible(null, 'H2D')).toBe(true);
     expect(isGcodeCompatible('X1C', null)).toBe(true);

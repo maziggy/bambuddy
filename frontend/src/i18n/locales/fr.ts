@@ -320,7 +320,20 @@ export default {
     model: 'Modèle',
     nozzleCount: 'Nombre de buses',
     autoArchive: 'Auto-archivage',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Plateau {{now}} / {{target}} °C',
+      chamber: 'Caisson {{now}} / {{target}} °C',
+      soakLeft: 'encore {{time}}',
+      startNow: 'Démarrer maintenant',
+      startNowTitle: 'Arrêter d\'attendre et envoyer la tâche à l\'imprimante maintenant',
+      startNowGone: 'La tâche n\'est plus en préchauffage',
+      timedOut: 'Le caisson a atteint {{reached}} sur {{target}} °C, démarrage quand même',
+      timedOutBed: 'Le plateau a atteint {{reached}} sur {{target}} °C, démarrage quand même',
+    },
     status: {
+      preheating: 'Préchauffage',
+      heatSoak: 'Stabilisation thermique',
       available: 'Disponible',
       idle: 'Inactif',
       printing: 'Impression en cours',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Historique',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Préchauffage sur {{printer}}',
+      soakOnPrinter: 'Stabilisation thermique sur {{printer}} · encore {{time}}',
+      noteMaxWait: 'Le préchauffage a cessé d\'attendre après {{minutes}} min : caisson {{reached}} sur {{target}} °C, envoyé quand même',
+      noteMaxWaitBed: 'Le préchauffage a cessé d\'attendre après {{minutes}} min : plateau {{reached}} sur {{target}} °C, envoyé quand même',
+    },
     status: {
+      preheating: 'Préchauffage',
+      heatSoak: 'Stabilisation thermique',
       pending: 'En attente',
       waiting: 'En attente',
       printing: 'Impression',
@@ -2750,6 +2772,7 @@ export default {
       model: 'Modèle',
       tape: 'Ruban installé',
       tapeOption: 'Ruban continu de {{width}} mm ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm prédécoupé ({{part}})',
       test: 'Impression de test',
       testSent: 'Étiquette de test envoyée.',
       testAnswered: 'Étiquette de test envoyée. L\'imprimante a répondu : ruban {{media}} de {{width}} mm',
@@ -5753,6 +5776,8 @@ export default {
     labels: {
       roll: {
         option: 'Rouleau (ruban d\'imprimante d\'étiquettes)',
+        dieCutHint: 'Étiquettes prédécoupées de longueur fixe.',
+        mediaSize: 'Taille du support',
         hint: 'Ruban continu coupé à la longueur choisie, pour imprimantes d\'étiquettes.',
         tape: 'Largeur du ruban',
         length: 'Longueur (mm)',
@@ -5761,6 +5786,7 @@ export default {
       direct: {
         hint: 'L\'imprimante d\'étiquettes utilise le format rouleau avec un ruban de {{tape}} mm.',
         hintAnyTape: 'L\'imprimante d\'étiquettes utilise le format rouleau.',
+        hintDieCut: 'L\'imprimante d\'étiquettes utilise le format rouleau avec des étiquettes au format {{media}}.',
         note: 'Imprimé en noir et blanc sur l\'imprimante d\'étiquettes.',
         print: 'Imprimer sur l\'imprimante d\'étiquettes',
         printed_one: '{{count}} étiquette imprimée',
@@ -5769,6 +5795,7 @@ export default {
         printing_other: 'Impression de {{count}} étiquettes…',
         tooMany: 'Au maximum {{max}} étiquettes peuvent être imprimées à la fois. Sélectionnez moins de bobines.',
         tooLong: 'Ces étiquettes nécessitent {{total}} mm de ruban ; une impression accepte au maximum {{max}} mm. Sélectionnez moins de bobines ou utilisez une étiquette plus courte.',
+        dieCutTooLong: 'Ces étiquettes nécessitent {{total}} mm de ruban ; au maximum {{max}} mm par impression. Imprimez moins d’étiquettes.',
         gatewayTimeout: "La requête a expiré en route vers Bambuddy ; vérifiez si l'étiquette a été imprimée avant de réessayer.",
         jobTimedOut: "Fin de l'attente de l'imprimante d'étiquettes après {{minutes}} minutes. Vérifiez l'imprimante ; les étiquettes peuvent encore s'imprimer.",
         jobUnknown: "Bambuddy ne connaît plus ce travail d'impression. Vérifiez si les étiquettes ont été imprimées avant de réessayer.",
@@ -6562,6 +6589,7 @@ export default {
     submitPartial: '{{succeeded}} réussi(s), {{failed}} en échec',
     printJob: 'Tâche d\'impression',
     slicedForOtherModel: 'Le fichier a été découpé pour {{sliced}}, mais l\'impression se fait sur {{model}}',
+    printerIncompatible: 'Le fichier a été découpé pour {{sliced}} et ne peut pas être imprimé sur {{name}} ({{model}}) : son G-code est destiné à une autre imprimante. Choisissez une imprimante compatible',
     archiveDataUnavailable: 'Données de l\'archive indisponibles. Le fichier source a peut-être été supprimé. L\'association des filaments est désactivée.',
     operationFailed: 'Impossible de terminer l\'opération',
     printerSelector: {

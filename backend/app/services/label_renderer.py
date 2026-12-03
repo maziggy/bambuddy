@@ -769,7 +769,7 @@ ROLL_MAX_LENGTH_MM = 200.0
 
 @dataclass(frozen=True)
 class RollLayout:
-    """One label per page on a label printer's continuous tape (#3612).
+    """One label per page on a label printer's continuous or die-cut media (#3612).
 
     Always drawn landscape, so what is rendered is what the printer prints. A
     label at least as long as the tape is wide reads along the tape
@@ -779,6 +779,11 @@ class RollLayout:
 
     tape: TapeId
     length_mm: float
+
+    def __post_init__(self) -> None:
+        spec = TAPES.get(self.tape)
+        if spec is not None and spec.printable_length_mm is not None:
+            object.__setattr__(self, "length_mm", spec.printable_length_mm)
 
     @property
     def across_tape(self) -> bool:
@@ -826,6 +831,9 @@ def _sheet_layout(template: Template) -> SheetLayout | None:
 
 def _template_title(template: Template) -> str:
     if isinstance(template, RollLayout):
+        spec = TAPES[template.tape]
+        if spec.media_length_mm:
+            return f"{spec.tape_mm} × {spec.media_length_mm} mm die-cut"
         return f"{template.tape} mm roll"
     return "custom sheet" if isinstance(template, SheetLayout) else template
 

@@ -1,6 +1,7 @@
 import { chunkForPrint } from './labelPrintJobs';
 import {
   DEFAULT_ROLL_LENGTH_MM,
+  LABEL_PRINTER_DIE_CUT,
   DEFAULT_SPOOL_LABEL_FIELDS,
   ROLL_MAX_LENGTH_MM,
   ROLL_MIN_LENGTH_MM,
@@ -64,7 +65,7 @@ function autoPrintRequest(spoolIds: number[], configuredTape: string): DirectPri
   return {
     spool_ids: spoolIds,
     template: 'roll',
-    roll: { tape: configuredTape, length_mm: length },
+    roll: { tape: configuredTape, length_mm: LABEL_PRINTER_DIE_CUT[configuredTape]?.length ?? length },
     monochrome: true,
     fields,
   };

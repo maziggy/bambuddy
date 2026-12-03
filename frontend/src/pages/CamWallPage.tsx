@@ -154,6 +154,7 @@ export function CamWallPage() {
         layer_num: p.layer_num,
         total_layers: p.total_layers,
         hms_errors: p.hms_errors,
+        queue_preheat: p.queue_preheat ?? null,
       });
     }
     return map;

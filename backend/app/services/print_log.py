@@ -193,6 +193,11 @@ async def write_log_entry(
             # ending without one is a start path that does not yet.
             logger.info("[RUN] Archive %s: no run was opened when the print started; written at its end", archive_id)
         entry = PrintLogEntry(**fields)
+        if queue_item_id is not None:
+            # As a run opened at its start would have it (#3847).
+            from backend.app.models.print_queue import PrintQueueItem
+
+            entry.notes = await db.scalar(select(PrintQueueItem.label).where(PrintQueueItem.id == queue_item_id))
         db.add(entry)
     elif entry.status != status:
         if entry.status == RUN_OPEN and None not in (entry.plate_id, plate_id) and entry.plate_id != plate_id:
@@ -554,6 +559,8 @@ async def open_run(
         cost_center_id=item.cost_center_id if item is not None else archive.cost_center_id,
         confirm_requested=archive.confirm_requested,
         quantity=archive.quantity,
+        # The job's own label, such as an order number, as the run's note (#3847).
+        notes=item.label if item is not None else None,
         # Its own finish photos from here on (``owns_media``).
         photos=[],
     )

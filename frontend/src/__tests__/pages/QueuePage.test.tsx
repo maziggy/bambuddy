@@ -2482,6 +2482,117 @@ describe('QueuePage', () => {
     });
   });
 
+  describe("a job's own label (#3847)", () => {
+    const labelled = (id: number, name: string, label: string | null) => ({
+      ...mockQueueItems[0],
+      id,
+      archive_name: name,
+      label,
+    });
+
+    it('shows the label on the card', async () => {
+      server.use(...serveQueue([labelled(1, 'Benchy', 'Order #7652')] as MockItem[]));
+      render(<QueuePage />);
+
+      const chip = await screen.findByTestId('queue-item-label');
+      expect(chip).toHaveTextContent('Order #7652');
+    });
+
+    it('filters the queue and asks the history for the same label', async () => {
+      const historyLabels: (string | null)[] = [];
+      server.use(
+        // Ahead of serveQueue's own history handler: the first match answers.
+        http.get('/api/v1/queue/history', ({ request }) => {
+          historyLabels.push(new URL(request.url).searchParams.get('label'));
+          return HttpResponse.json({ items: [], total: 0, locations: [] });
+        }),
+        ...serveQueue([labelled(1, 'Benchy', 'Order #7652'), labelled(2, 'Cube', 'Order #11')] as MockItem[]),
+      );
+      render(<QueuePage />);
+      await screen.findByText('Cube');
+
+      await userEvent.type(screen.getByLabelText('Filter by label'), '7652');
+
+      await waitFor(() => expect(screen.queryByText('Cube')).toBeNull());
+      expect(screen.getByText('Benchy')).toBeInTheDocument();
+      await waitFor(() => expect(historyLabels).toContain('7652'));
+    });
+
+    const fivePending = [1, 2, 3, 4, 5].map((n) => ({
+      ...labelled(n, `Pending ${n}`, n >= 4 ? 'Order #7652' : null),
+      archive_id: n,
+      position: n,
+      status: 'pending',
+    }));
+
+    it('reorders the filtered jobs among their own places, not ahead of the hidden ones', async () => {
+      let reorderBody: { items: { id: number; position: number }[] } | null = null;
+      server.use(
+        http.get('/api/v1/queue/', () => HttpResponse.json(fivePending)),
+        http.post('/api/v1/queue/reorder', async ({ request }) => {
+          reorderBody = (await request.json()) as typeof reorderBody;
+          return HttpResponse.json({ message: 'ok' });
+        }),
+      );
+      render(<QueuePage />);
+      await screen.findByText('Pending 1');
+
+      await userEvent.type(screen.getByLabelText('Filter by label'), '7652');
+      await waitFor(() => expect(screen.queryByText('Pending 1')).toBeNull());
+      await userEvent.click(screen.getAllByTitle('Move Down')[0]);
+
+      await waitFor(() => expect(reorderBody).not.toBeNull());
+      expect(reorderBody!.items).toEqual([
+        { id: 5, position: 4 },
+        { id: 4, position: 5 },
+      ]);
+    });
+
+    it('drops a selected job the filter hides from the selection', async () => {
+      server.use(http.get('/api/v1/queue/', () => HttpResponse.json(fivePending)));
+      render(<QueuePage />);
+      await screen.findByText('Pending 1');
+      await userEvent.click(screen.getByText('Select All'));
+
+      await userEvent.type(screen.getByLabelText('Filter by label'), '7652');
+      await waitFor(() => expect(screen.queryByText('Pending 1')).toBeNull());
+      await userEvent.click(await screen.findByTitle('Edit Selected'));
+
+      expect(screen.getByText(/^Edit 2 Item/)).toBeInTheDocument();
+    });
+
+    it('sets and removes the label in bulk', async () => {
+      const bodies: Record<string, unknown>[] = [];
+      server.use(
+        http.patch('/api/v1/queue/bulk', async ({ request }) => {
+          bodies.push((await request.json()) as Record<string, unknown>);
+          return HttpResponse.json({ updated_count: 1, skipped_count: 0, message: 'Updated 1 items' });
+        }),
+      );
+      render(<QueuePage />);
+      await waitFor(() => expect(screen.getByText('Test Print 1')).toBeInTheDocument());
+      await userEvent.click(screen.getByText('Select All'));
+      await userEvent.click(await screen.findByTitle('Edit Selected'));
+      let dialog = screen.getByText('Edit 1 Item').closest('div')!.parentElement!;
+
+      await userEvent.selectOptions(within(dialog).getByLabelText('Label', { selector: 'select' }), 'set');
+      // "Set to" with nothing typed is no change, not a removal.
+      expect(within(dialog).getByText('Apply Changes').closest('button')).toBeDisabled();
+      await userEvent.type(within(dialog).getByLabelText('Label', { selector: 'input' }), 'Order #3');
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0].label).toBe('Order #3');
+
+      await userEvent.click(screen.getByText('Select All'));
+      await userEvent.click(await screen.findByTitle('Edit Selected'));
+      dialog = screen.getByText('Edit 1 Item').closest('div')!.parentElement!;
+      await userEvent.selectOptions(within(dialog).getByLabelText('Label', { selector: 'select' }), 'clear');
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]).toHaveProperty('label', null);
+    });
+  });
+
   describe('bulk edit ask-for-outcome (#1898)', () => {
     const openBulkEdit = async () => {
       render(<QueuePage />);

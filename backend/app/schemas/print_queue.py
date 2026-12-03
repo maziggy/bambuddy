@@ -19,6 +19,17 @@ def serialize_utc_datetime(dt: datetime | None) -> str | None:
 UTCDatetime = Annotated[datetime | None, PlainSerializer(serialize_utc_datetime)]
 
 
+def _blank_label_is_none(value: object) -> object:
+    if isinstance(value, str):
+        value = value.strip()
+        return value or None
+    return value
+
+
+# The user's own label on a job, such as an order number (#3847). Blank clears it.
+QueueLabel = Annotated[Annotated[str, Field(max_length=100)] | None, BeforeValidator(_blank_label_is_none)]
+
+
 def _naive_utc(value: datetime | None) -> datetime | None:
     try:
         return to_naive_utc(value)
@@ -91,6 +102,7 @@ class PrintQueueItemCreate(BaseModel):
     target_location: str | None = None  # Target location filter (only used with target_model)
     required_filament_types: list[str] | None = None  # Required filament types for model-based assignment
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
+    label: QueueLabel = None  # The user's own label, such as an order number (#3847)
     # Either archive_id OR library_file_id must be provided
     archive_id: int | None = None
     library_file_id: int | None = None
@@ -190,6 +202,7 @@ class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     gcode_injection: bool | None = None
     cost_center_id: int | None = None
     estimated_cost: float | None = None
+    label: QueueLabel = None
     # H2C dual-nozzle-rack slicer pick (#1780). list[int] per-filament
     # physical nozzle position IDs from BambuStudio's project_file MQTT
     # body; sent back to the printer verbatim on dispatch.
@@ -268,6 +281,7 @@ class PrintQueueItemResponse(BaseModel):
     # The preheat's max wait ran out before its targets (#3839): kind
     # "max_wait", waited_seconds, bed / bed_target, chamber / chamber_target.
     preheat_note: dict | None = None
+    label: str | None = None
     status: Literal["pending", "printing", "completed", "failed", "skipped", "cancelled"]
     started_at: UTCDatetime
     completed_at: UTCDatetime
@@ -427,6 +441,7 @@ class PrintQueueBulkUpdate(IgnoresNullForRequiredColumns):
     gcode_injection: bool | None = None
     cost_center_id: int | None = None
     estimated_cost: float | None = None
+    label: QueueLabel = None
 
 
 class PrintQueueBulkUpdateResponse(BaseModel):

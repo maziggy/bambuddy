@@ -141,6 +141,8 @@ export interface ScheduleOptions {
   requirePreviousSuccess: boolean;
   autoOffAfter: boolean;
   gcodeInjection: boolean;
+  /** The user's own label on the job, such as an order number (#3847). */
+  label: string;
   staggerEnabled: boolean;
   staggerGroupSize: number;
   staggerIntervalMinutes: number;
@@ -156,6 +158,7 @@ export const DEFAULT_SCHEDULE_OPTIONS: ScheduleOptions = {
   requirePreviousSuccess: false,
   autoOffAfter: false,
   gcodeInjection: false,
+  label: '',
   staggerEnabled: false,
   staggerGroupSize: 2,
   staggerIntervalMinutes: 5,

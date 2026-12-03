@@ -71,6 +71,7 @@ import {
   Eraser,
   ListChecks,
   Flame,
+  Tag,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
@@ -406,6 +407,9 @@ function BulkEditModal({
   const [confirmOutcome, setConfirmOutcome] = useState<boolean | 'unchanged'>('unchanged');
   const [clearsPlate, setClearsPlate] = useState<boolean | 'unchanged'>('unchanged');
   const [nozzleOffsetCali, setNozzleOffsetCali] = useState<CalibrationMode | 'unchanged'>('unchanged');
+  // The jobs' own label (#3847): set one for all of them, or remove it.
+  const [labelMode, setLabelMode] = useState<'unchanged' | 'set' | 'clear'>('unchanged');
+  const [labelText, setLabelText] = useState('');
 
   // Show the dual-nozzle-only toggle when the user has at least one
   // dual-nozzle printer registered (H2D/H2D Pro/H2C/X2D). Single-nozzle
@@ -428,13 +432,15 @@ function BulkEditModal({
     if (confirmOutcome !== 'unchanged') data.confirm_outcome = confirmOutcome;
     if (clearsPlate !== 'unchanged') data.clears_plate = clearsPlate;
     if (nozzleOffsetCali !== 'unchanged') data.nozzle_offset_cali = nozzleOffsetCali;
+    if (labelMode === 'set' && labelText.trim()) data.label = labelText;
+    if (labelMode === 'clear') data.label = null;
     onSave(data);
   };
 
   const hasChanges = printerId !== 'unchanged' || manualStart !== 'unchanged' || autoOffAfter !== 'unchanged' ||
     requirePreviousSuccess !== 'unchanged' || bedLevelling !== 'unchanged' || flowCali !== 'unchanged' ||
     vibrationCali !== 'unchanged' || layerInspect !== 'unchanged' || timelapse !== 'unchanged' || useAms !== 'unchanged' ||
-    confirmOutcome !== 'unchanged' || clearsPlate !== 'unchanged' || nozzleOffsetCali !== 'unchanged' || gcodeInjection !== 'unchanged';
+    confirmOutcome !== 'unchanged' || clearsPlate !== 'unchanged' || nozzleOffsetCali !== 'unchanged' || gcodeInjection !== 'unchanged' || labelMode === 'clear' || (labelMode === 'set' && !!labelText.trim());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
@@ -472,6 +478,32 @@ function BulkEditModal({
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
+          </div>
+
+          {/* Label (#3847) */}
+          <div>
+            <label htmlFor="bulkLabelMode" className="block text-sm font-medium text-white mb-2">{t('printModal.label')}</label>
+            <select
+              id="bulkLabelMode"
+              value={labelMode}
+              onChange={(e) => setLabelMode(e.target.value as 'unchanged' | 'set' | 'clear')}
+              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+            >
+              <option value="unchanged">{t('queue.bulkEdit.noChange')}</option>
+              <option value="set">{t('queue.bulkEdit.labelSet')}</option>
+              <option value="clear">{t('queue.bulkEdit.labelClear')}</option>
+            </select>
+            {labelMode === 'set' && (
+              <input
+                type="text"
+                maxLength={100}
+                value={labelText}
+                onChange={(e) => setLabelText(e.target.value)}
+                placeholder={t('printModal.labelPlaceholder')}
+                aria-label={t('printModal.label')}
+                className="mt-2 w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+              />
+            )}
           </div>
 
           {/* Queue Options */}
@@ -967,6 +999,16 @@ function SortableQueueItem({
                 <ExternalLink className="w-3.5 h-3.5" />
               </Link>
             ) : null}
+            {item.label && (
+              <span
+                data-testid="queue-item-label"
+                className="flex-shrink min-w-0 truncate max-w-[160px] sm:max-w-[240px] inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] sm:text-xs bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 rounded border border-amber-300 dark:border-amber-500/30"
+                title={item.label}
+              >
+                <Tag className="w-3 h-3 flex-shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </span>
+            )}
             {item.batch_name && (
               <span className="flex-shrink-0 px-1.5 py-0.5 text-[10px] sm:text-xs bg-cyan-100 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 rounded border border-cyan-300 dark:border-cyan-500/30">
                 {item.batch_name}
@@ -1918,6 +1960,14 @@ export function QueuePage() {
   const [filterPrinter, setFilterPrinter] = useState<number | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('');
   const [filterLocation, setFilterLocation] = useState<string>('');
+  // Part of a job's own label, such as an order number (#3847). History is
+  // filtered on the server, so it waits for a pause in typing.
+  const [filterLabel, setFilterLabel] = useState('');
+  const [historyLabel, setHistoryLabel] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setHistoryLabel(filterLabel.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [filterLabel]);
   const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
   const [editItem, setEditItem] = useState<PrintQueueItem | null>(null);
   const [requeueItem, setRequeueItem] = useState<PrintQueueItem | null>(null);
@@ -2083,6 +2133,7 @@ export function QueuePage() {
     printerId: filterPrinter,
     status: filterStatus || undefined,
     location: filterLocation || undefined,
+    label: historyLabel || undefined,
   };
   const { data: historyPage, isLoading: historyLoading } = useQuery({
     queryKey: ['queue', 'history', historyFilters, historySortBy, historySortAsc, historyVisibleCount],
@@ -2323,6 +2374,11 @@ export function QueuePage() {
     return false;
   }, [filterLocation, printers]);
 
+  const matchesLabelFilter = useCallback((item: PrintQueueItem): boolean => {
+    const wanted = filterLabel.trim().toLowerCase();
+    return !wanted || (item.label ?? '').toLowerCase().includes(wanted);
+  }, [filterLabel]);
+
   const pendingItems = useMemo(() => {
     let items = queue?.filter(i => i.status === 'pending') || [];
 
@@ -2330,6 +2386,7 @@ export function QueuePage() {
     if (filterLocation) {
       items = items.filter(matchesLocationFilter);
     }
+    items = items.filter(matchesLabelFilter);
 
     // Helper to get scheduled time as timestamp (ASAP/placeholder = 0 for earliest)
     const getScheduledTime = (item: PrintQueueItem): number => {
@@ -2361,7 +2418,14 @@ export function QueuePage() {
       }
       return pendingSortAsc ? cmp : -cmp;
     });
-  }, [queue, pendingSortBy, pendingSortAsc, matchesLocationFilter, filterLocation, settings?.queue_shortest_first]);
+  }, [queue, pendingSortBy, pendingSortAsc, matchesLocationFilter, matchesLabelFilter, filterLocation, settings?.queue_shortest_first]);
+
+  // A filter that hides a selected job takes it out of the selection, so a
+  // bulk action only reaches jobs on screen.
+  useEffect(() => {
+    const visible = new Set(pendingItems.map((i) => i.id));
+    setSelectedItems((prev) => (prev.every((id) => visible.has(id)) ? prev : prev.filter((id) => visible.has(id))));
+  }, [pendingItems]);
 
   const handleSelectAll = () => {
     const allPendingIds = pendingItems.map(i => i.id);
@@ -2377,8 +2441,8 @@ export function QueuePage() {
     if (filterLocation) {
       items = items.filter(matchesLocationFilter);
     }
-    return items;
-  }, [queue, filterLocation, matchesLocationFilter]);
+    return items.filter(matchesLabelFilter);
+  }, [queue, filterLocation, matchesLocationFilter, matchesLabelFilter]);
 
   // Queue items eligible for an "if started now" ETA (#2740).
   //
@@ -2551,6 +2615,16 @@ export function QueuePage() {
     setActiveDragId(typeof id === 'number' || typeof id === 'string' ? id : null);
   };
 
+  // The new order of the rows on screen, as positions. A filter (printer,
+  // location, label #3847) hides other pending jobs: the visible ones then
+  // swap among the positions they already hold, so the hidden jobs keep
+  // theirs. Numbering them 1..n would put them ahead of every hidden job.
+  const positionsFor = (reordered: PrintQueueItem[]) => {
+    const filtered = filterPrinter != null || !!filterLocation || !!filterLabel.trim();
+    const slots = filtered ? reordered.map((i) => i.position).sort((a, b) => a - b) : null;
+    return reordered.map((item, index) => ({ id: item.id, position: slots ? slots[index] : index + 1 }));
+  };
+
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveDragId(null);
@@ -2607,11 +2681,7 @@ export function QueuePage() {
       ...remaining.slice(insertAt),
     ];
 
-    const updates = reordered.map((item, index) => ({
-      id: item.id,
-      position: index + 1,
-    }));
-    reorderMutation.mutate(updates);
+    reorderMutation.mutate(positionsFor(reordered));
   };
 
   // Group pending items by batch_id. Items with batch_id null render as
@@ -2673,9 +2743,7 @@ export function QueuePage() {
       ...movingItems,
       ...remaining.slice(insertAt),
     ];
-    reorderMutation.mutate(
-      reordered.map((item, index) => ({ id: item.id, position: index + 1 })),
-    );
+    reorderMutation.mutate(positionsFor(reordered));
   };
 
   // Build up/down thunks for the row at `idx` within its displayed sibling
@@ -3054,6 +3122,15 @@ export function QueuePage() {
             ))}
           </select>
         )}
+
+        <input
+          type="search"
+          value={filterLabel}
+          onChange={(e) => setFilterLabel(e.target.value)}
+          placeholder={t('queue.filter.label')}
+          aria-label={t('queue.filter.label')}
+          className="px-2 sm:px-3 py-2 text-sm sm:text-base bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none min-w-0 flex-1 sm:flex-none sm:w-48"
+        />
 
         <div className="hidden sm:block flex-1" />
 

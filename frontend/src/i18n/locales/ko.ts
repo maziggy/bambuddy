@@ -1726,6 +1726,7 @@ export default {
       unassigned: '미할당',
       allStatus: '모든 상태',
       allLocations: '모든 위치',
+      label: '레이블로 필터',
       any: '전체'
     },
     sort: {
@@ -1775,6 +1776,8 @@ export default {
       description: '변경된 설정만 선택된 항목에 적용됩니다.',
       printer: '프린터',
       noChange: '— 변경 없음 —',
+      labelSet: '설정',
+      labelClear: '제거',
       queueOptions: '대기열 옵션',
       staged: '준비됨 (수동 시작)',
       autoPowerOff: '인쇄 후 자동 전원 끄기',
@@ -6304,6 +6307,8 @@ export default {
     invalidDateTime: '유효한 날짜와 시간을 입력하세요',
     openCalendar: '달력 열기',
     requireManualStart: '수동 시작 필요',
+    label: '레이블',
+    labelPlaceholder: '예: 주문 #7652',
     awaitingReviewNote: '이 출력은 검토를 기다립니다. 대기열을 관리하는 사람이 시작하면 출력이 시작됩니다.',
     requirePreviousSuccess: '이전 인쇄가 성공한 경우에만 시작',
     autoOffAfter: '완료 후 프린터 전원 끄기',

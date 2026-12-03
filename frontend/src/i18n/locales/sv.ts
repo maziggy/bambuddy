@@ -2869,6 +2869,7 @@ export default {
       model: 'Modell',
       tape: 'Isatt tejp',
       tapeOption: '{{width}} mm kontinuerlig ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm stansade ({{part}})',
       test: 'Testutskrift',
       testSent: 'Testetikett skickad.',
       testAnswered: 'Testetikett skickad. Skrivaren svarade: {{width}} mm {{media}}-tejp',
@@ -5855,6 +5856,8 @@ errors: {
     labels: {
       roll: {
         option: 'Rulle (etikettskrivarens tejp)',
+        dieCutHint: 'Stansade etiketter med fast längd.',
+        mediaSize: 'Mediestorlek',
         hint: 'Kontinuerlig tejp som klipps till vald längd, för etikettskrivare.',
         tape: 'Tejpbredd',
         length: 'Längd (mm)',
@@ -5863,6 +5866,7 @@ errors: {
       direct: {
         hint: 'Etikettskrivaren använder rullformatet med {{tape}} mm tejp.',
         hintAnyTape: 'Etikettskrivaren använder rullformatet.',
+        hintDieCut: 'Etikettskrivaren använder rullformatet med {{media}} etiketter.',
         note: 'Skrivs ut i svartvitt på etikettskrivaren.',
         print: 'Skriv ut på etikettskrivaren',
         printed_one: '{{count}} etikett utskriven',
@@ -5871,6 +5875,7 @@ errors: {
         printing_other: 'Skriver ut {{count}} etiketter…',
         tooMany: 'Högst {{max}} etiketter kan skrivas ut åt gången. Välj färre spolar.',
         tooLong: 'De här etiketterna kräver {{total}} mm tejp; högst {{max}} mm ryms i en utskrift. Välj färre spolar eller en kortare etikett.',
+        dieCutTooLong: 'Dessa etiketter behöver {{total}} mm tejp; högst {{max}} mm ryms i en utskrift. Skriv ut färre etiketter.',
         gatewayTimeout: 'Begäran fick timeout på vägen till Bambuddy; kontrollera om etiketten skrevs ut innan du försöker igen.',
         jobTimedOut: 'Slutade vänta på etikettskrivaren efter {{minutes}} minuter. Kontrollera skrivaren; etiketterna kan fortfarande skrivas ut.',
         jobUnknown: 'Bambuddy känner inte längre till det här utskriftsjobbet. Kontrollera om etiketterna skrevs ut innan du försöker igen.',

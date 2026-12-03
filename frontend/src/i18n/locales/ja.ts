@@ -2816,6 +2816,7 @@ export default {
       model: 'モデル',
       tape: 'セット済みのテープ',
       tapeOption: '{{width}} mm 連続テープ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm カット済みラベル ({{part}})',
       test: 'テスト印刷',
       testSent: 'テストラベルを送信しました。',
       testAnswered: 'テストラベルを送信しました。プリンターの応答: {{width}} mm {{media}} テープ',
@@ -5787,6 +5788,8 @@ export default {
     labels: {
       roll: {
         option: 'ロール(ラベルプリンターのテープ)',
+        dieCutHint: '定型長のカット済みラベル。',
+        mediaSize: '用紙サイズ',
         hint: '選んだ長さにカットする連続テープ。ラベルプリンター用です。',
         tape: 'テープ幅',
         length: '長さ(mm)',
@@ -5795,6 +5798,7 @@ export default {
       direct: {
         hint: 'ラベルプリンターは {{tape}} mm テープのロール形式を使用します。',
         hintAnyTape: 'ラベルプリンターはロール形式を使用します。',
+        hintDieCut: 'ラベルプリンターは {{media}} のロール形式を使用します。',
         note: 'ラベルプリンターで白黒印刷されます。',
         print: 'ラベルプリンターで印刷',
         printed_one: '{{count}} 枚のラベルを印刷しました',
@@ -5803,6 +5807,7 @@ export default {
         printing_other: '{{count}} 枚のラベルを印刷中…',
         tooMany: '一度に印刷できるラベルは最大 {{max}} 枚です。スプールの選択数を減らしてください。',
         tooLong: 'これらのラベルには {{total}} mm のテープが必要ですが、1 回の印刷では最大 {{max}} mm までです。スプールの選択数を減らすか、短いラベルを使用してください。',
+        dieCutTooLong: 'これらのラベルには {{total}} mm のテープが必要ですが、1 回の印刷では最大 {{max}} mm までです。印刷するラベルの枚数を減らしてください。',
         gatewayTimeout: 'Bambuddy へ届く途中でリクエストがタイムアウトしました。再試行する前に、ラベルが印刷されたか確認してください。',
         jobTimedOut: '{{minutes}} 分後にラベルプリンターの待機を打ち切りました。プリンターを確認してください。ラベルはまだ印刷される可能性があります。',
         jobUnknown: 'Bambuddy はこの印刷ジョブをもう認識していません。再試行する前に、ラベルが印刷されたか確認してください。',

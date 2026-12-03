@@ -2817,6 +2817,7 @@ export default {
       model: '型号',
       tape: '已装入的标签带',
       tapeOption: '{{width}} mm 连续标签带({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 模切标签 ({{part}})',
       test: '测试打印',
       testSent: '测试标签已发送。',
       testAnswered: '测试标签已发送。打印机应答：{{width}} mm {{media}}标签带',
@@ -5774,6 +5775,8 @@ export default {
     labels: {
       roll: {
         option: '卷筒(标签打印机标签带)',
+        dieCutHint: '固定长度的模切标签。',
+        mediaSize: '介质尺寸',
         hint: '按所选长度裁切的连续标签带，适用于标签打印机。',
         tape: '标签带宽度',
         length: '长度(mm)',
@@ -5782,6 +5785,7 @@ export default {
       direct: {
         hint: '标签打印机使用 {{tape}} mm 标签带的卷筒格式。',
         hintAnyTape: '标签打印机使用卷筒格式。',
+        hintDieCut: '标签打印机使用 {{media}} 的卷筒格式。',
         note: '在标签打印机上以黑白方式打印。',
         print: '在标签打印机上打印',
         printed_one: '已打印 {{count}} 张标签',
@@ -5790,6 +5794,7 @@ export default {
         printing_other: '正在打印 {{count}} 张标签…',
         tooMany: '一次最多可打印 {{max}} 张标签。请选择更少的料盘。',
         tooLong: '这些标签需要 {{total}} mm 的标签带；一次打印最多 {{max}} mm。请选择更少的料盘或使用更短的标签。',
+        dieCutTooLong: '这些标签需要 {{total}} mm 的标签带；一次打印最多 {{max}} mm。请减少打印的标签数量。',
         gatewayTimeout: '请求在发往 Bambuddy 的途中超时；请先检查标签是否已打印，再重试。',
         jobTimedOut: '等待标签打印机 {{minutes}} 分钟后已停止等待。请检查打印机；标签可能仍会打印。',
         jobUnknown: 'Bambuddy 已不再记得此打印任务。请先检查标签是否已打印，再重试。',

@@ -2839,6 +2839,7 @@ export default {
       model: 'Model drukarki',
       tape: 'Założona taśma',
       tapeOption: 'Taśma ciągła {{width}} mm ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm wykrawane ({{part}})',
       test: 'Wydruk testowy',
       testSent: 'Wysłano etykietę testową.',
       testAnswered: 'Wysłano etykietę testową. Drukarka odpowiedziała: taśma {{media}} {{width}} mm',
@@ -5825,6 +5826,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolka (taśma drukarki etykiet)',
+        dieCutHint: 'Etykiety wykrawane o stałej długości.',
+        mediaSize: 'Rozmiar nośnika',
         hint: 'Taśma ciągła przycięta do wybranej długości, dla drukarek etykiet.',
         tape: 'Szerokość taśmy',
         length: 'Długość (mm)',
@@ -5833,6 +5836,7 @@ export default {
       direct: {
         hint: 'Drukarka etykiet używa formatu rolki z taśmą {{tape}} mm.',
         hintAnyTape: 'Drukarka etykiet używa formatu rolki.',
+        hintDieCut: 'Drukarka etykiet używa formatu rolki; etykiety: {{media}}.',
         note: 'Drukowane w czerni i bieli na drukarce etykiet.',
         print: 'Drukuj na drukarce etykiet',
         printed_one: 'Wydrukowano etykietę: {{count}}',
@@ -5841,6 +5845,7 @@ export default {
         printing_other: 'Drukowanie etykiet: {{count}}…',
         tooMany: 'Jednorazowo można wydrukować najwyżej {{max}} etykiet. Wybierz mniej szpul.',
         tooLong: 'Te etykiety wymagają {{total}} mm taśmy; w jednym wydruku mieści się najwyżej {{max}} mm. Wybierz mniej szpul lub krótszą etykietę.',
+        dieCutTooLong: 'Te etykiety wymagają {{total}} mm taśmy; w jednym wydruku mieści się maksymalnie {{max}} mm. Wydrukuj mniej etykiet.',
         gatewayTimeout: 'Żądanie przekroczyło limit czasu w drodze do Bambuddy; sprawdź, czy etykieta została wydrukowana, zanim spróbujesz ponownie.',
         jobTimedOut: 'Przestano czekać na drukarkę etykiet po {{minutes}} min. Sprawdź drukarkę; etykiety mogą jeszcze się wydrukować.',
         jobUnknown: 'Bambuddy nie zna już tego zadania drukowania. Sprawdź, czy etykiety zostały wydrukowane, zanim spróbujesz ponownie.',

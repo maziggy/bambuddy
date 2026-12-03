@@ -2817,6 +2817,7 @@ export default {
       model: 'Modell',
       tape: 'Eingelegtes Band',
       tapeOption: '{{width}} mm Endlosband ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm vorgestanzt ({{part}})',
       test: 'Testdruck',
       testSent: 'Testetikett gesendet.',
       testAnswered: 'Testetikett gesendet. Der Drucker meldet: {{width}} mm {{media}}-Band',
@@ -5787,6 +5788,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolle (Etikettendrucker-Band)',
+        dieCutHint: 'Vorgestanzte Etiketten mit fester Länge.',
+        mediaSize: 'Mediengröße',
         hint: 'Endlosband, auf die gewählte Länge zugeschnitten, für Etikettendrucker.',
         tape: 'Bandbreite',
         length: 'Länge (mm)',
@@ -5795,6 +5798,7 @@ export default {
       direct: {
         hint: 'Der Etikettendrucker verwendet das Rollenformat mit {{tape}} mm Band.',
         hintAnyTape: 'Der Etikettendrucker verwendet das Rollenformat.',
+        hintDieCut: 'Der Etikettendrucker verwendet das Rollenformat mit Etiketten im Format {{media}}.',
         note: 'Wird auf dem Etikettendrucker in Schwarzweiß gedruckt.',
         print: 'Auf Etikettendrucker drucken',
         printed_one: '{{count}} Etikett gedruckt',
@@ -5803,6 +5807,7 @@ export default {
         printing_other: '{{count}} Etiketten werden gedruckt …',
         tooMany: 'Es können höchstens {{max}} Etiketten auf einmal gedruckt werden. Wählen Sie weniger Spulen aus.',
         tooLong: 'Diese Etiketten benötigen {{total}} mm Band; pro Druck sind höchstens {{max}} mm möglich. Wählen Sie weniger Spulen oder ein kürzeres Etikett.',
+        dieCutTooLong: 'Diese Etiketten benötigen {{total}} mm Band; pro Druck sind höchstens {{max}} mm möglich. Drucken Sie weniger Etiketten.',
         gatewayTimeout: 'Die Anfrage ist auf dem Weg zu Bambuddy in ein Zeitlimit gelaufen. Prüfen Sie, ob das Etikett gedruckt wurde, bevor Sie es erneut versuchen.',
         jobTimedOut: 'Das Warten auf den Etikettendrucker wurde nach {{minutes}} Minuten abgebrochen. Prüfen Sie den Drucker; die Etiketten werden eventuell noch gedruckt.',
         jobUnknown: 'Bambuddy kennt diesen Druckauftrag nicht mehr. Prüfen Sie, ob die Etiketten gedruckt wurden, bevor Sie es erneut versuchen.',

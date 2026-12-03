@@ -2837,6 +2837,7 @@ export default {
       model: 'Printermodel',
       tape: 'Geplaatste tape',
       tapeOption: '{{width}} mm doorlopend ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm voorgesneden ({{part}})',
       test: 'Testafdruk',
       testSent: 'Testlabel verzonden.',
       testAnswered: 'Testlabel verzonden. De printer antwoordde: {{width}} mm {{media}}-tape',
@@ -5823,6 +5824,8 @@ export default {
     labels: {
       roll: {
         option: 'Rol (tape van de labelprinter)',
+        dieCutHint: 'Voorgesneden etiketten met een vaste lengte.',
+        mediaSize: 'Mediaformaat',
         hint: 'Doorlopende tape op de gekozen lengte afgesneden, voor labelprinters.',
         tape: 'Tapebreedte',
         length: 'Lengte (mm)',
@@ -5831,6 +5834,7 @@ export default {
       direct: {
         hint: 'De labelprinter gebruikt het rolformaat met {{tape}} mm tape.',
         hintAnyTape: 'De labelprinter gebruikt het rolformaat.',
+        hintDieCut: 'De labelprinter gebruikt het rolformaat met {{media}} labels.',
         note: 'Wordt in zwart-wit op de labelprinter afgedrukt.',
         print: 'Afdrukken op labelprinter',
         printed_one: '{{count}} label afgedrukt',
@@ -5839,6 +5843,7 @@ export default {
         printing_other: '{{count}} labels worden afgedrukt…',
         tooMany: 'Er kunnen maximaal {{max}} labels tegelijk worden afgedrukt. Selecteer minder spoelen.',
         tooLong: 'Deze labels hebben {{total}} mm tape nodig; per afdruk passen er maximaal {{max}} mm. Selecteer minder spoelen of gebruik een korter label.',
+        dieCutTooLong: 'Deze labels hebben {{total}} mm tape nodig; per afdruk is maximaal {{max}} mm mogelijk. Druk minder labels af.',
         gatewayTimeout: 'Het verzoek is onderweg naar Bambuddy verlopen; controleer of het label is afgedrukt voordat je het opnieuw probeert.',
         jobTimedOut: 'Het wachten op de labelprinter is na {{minutes}} minuten gestopt. Controleer de printer; de labels worden mogelijk nog afgedrukt.',
         jobUnknown: 'Bambuddy kent deze afdruktaak niet meer. Controleer of de labels zijn afgedrukt voordat je het opnieuw probeert.',

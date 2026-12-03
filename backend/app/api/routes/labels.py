@@ -46,6 +46,7 @@ from backend.app.models.user import User
 from backend.app.schemas.label_template import RollSpec, SheetLayoutSpec
 from backend.app.services.label_print_jobs import QUEUE_FULL_MESSAGE, PrintJob, PrintQueueFull, label_print_service
 from backend.app.services.label_printers.base import LabelPrinterConfig, PreparedJob, describe_error, get_driver
+from backend.app.services.label_printers.brother_ql_media import tape_spec
 from backend.app.services.label_renderer import (
     ALL_LABEL_FIELDS,
     DEFAULT_LABEL_FIELDS,
@@ -497,15 +498,26 @@ async def printer_for(template: Template, label_count: int, db: AsyncSession) ->
             raise HTTPException(400, "Sheet templates can't be printed on a label printer")
         raise HTTPException(400, "Choose the roll format to print on a label printer")
     if template.tape != config.tape:
+
+        def media_name(tape: str) -> str:
+            spec = tape_spec(tape)
+            if spec.media_length_mm:
+                return f"{spec.tape_mm} x {spec.media_length_mm} mm die-cut media"
+            return f"{tape} mm tape"
+
         raise HTTPException(
-            400, f"The label printer is set up for {config.tape} mm tape, but the labels are for {template.tape} mm"
+            400,
+            f"The label printer is set up for {media_name(config.tape)}, "
+            f"but the labels are for {media_name(template.tape)}",
         )
-    tape_mm = label_count * template.length_mm
+    spec = tape_spec(template.tape)
+    # Count the physical media consumed, not the printable area of a die-cut label.
+    tape_mm = label_count * (spec.media_length_mm or template.length_mm)
     if tape_mm > MAX_PRINT_TAPE_MM:
+        advice = "Print fewer labels." if spec.media_length_mm else "Print fewer labels or shorter ones."
         raise HTTPException(
             422,
-            f"That is {tape_mm:g} mm of tape; at most {MAX_PRINT_TAPE_MM} mm can be printed at once. "
-            "Print fewer labels or shorter ones.",
+            f"That is {tape_mm:g} mm of tape; at most {MAX_PRINT_TAPE_MM} mm can be printed at once. {advice}",
         )
     return config
 

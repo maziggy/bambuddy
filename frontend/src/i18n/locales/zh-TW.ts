@@ -2817,6 +2817,7 @@ export default {
       model: '型號',
       tape: '已裝入的標籤帶',
       tapeOption: '{{width}} mm 連續標籤帶({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 模切標籤 ({{part}})',
       test: '測試列印',
       testSent: '測試標籤已送出。',
       testAnswered: '測試標籤已送出。印表機回應：{{width}} mm {{media}}標籤帶',
@@ -5774,6 +5775,8 @@ export default {
     labels: {
       roll: {
         option: '捲筒(標籤印表機標籤帶)',
+        dieCutHint: '固定長度的模切標籤。',
+        mediaSize: '媒體尺寸',
         hint: '依所選長度裁切的連續標籤帶，適用於標籤印表機。',
         tape: '標籤帶寬度',
         length: '長度(mm)',
@@ -5782,6 +5785,7 @@ export default {
       direct: {
         hint: '標籤印表機使用 {{tape}} mm 標籤帶的捲筒格式。',
         hintAnyTape: '標籤印表機使用捲筒格式。',
+        hintDieCut: '標籤印表機使用 {{media}} 的捲筒格式。',
         note: '在標籤印表機上以黑白方式列印。',
         print: '在標籤印表機上列印',
         printed_one: '已列印 {{count}} 張標籤',
@@ -5790,6 +5794,7 @@ export default {
         printing_other: '正在列印 {{count}} 張標籤…',
         tooMany: '一次最多可列印 {{max}} 張標籤。請選擇較少的線軸。',
         tooLong: '這些標籤需要 {{total}} mm 的標籤帶；一次列印最多 {{max}} mm。請選擇較少的線軸或使用較短的標籤。',
+        dieCutTooLong: '這些標籤需要 {{total}} mm 的標籤帶；一次列印最多 {{max}} mm。請減少列印的標籤數量。',
         gatewayTimeout: '要求在前往 Bambuddy 的途中逾時；請先檢查標籤是否已列印，再重試。',
         jobTimedOut: '等待標籤印表機 {{minutes}} 分鐘後已停止等待。請檢查印表機；標籤可能仍會列印。',
         jobUnknown: 'Bambuddy 已不再記得此列印工作。請先檢查標籤是否已列印，再重試。',

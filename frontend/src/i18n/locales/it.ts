@@ -2772,6 +2772,7 @@ export default {
       model: 'Modello',
       tape: 'Nastro inserito',
       tapeOption: '{{width}} mm continuo ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm fustellate ({{part}})',
       test: 'Stampa di prova',
       testSent: 'Etichetta di prova inviata.',
       testAnswered: 'Etichetta di prova inviata. La stampante ha risposto: nastro {{media}} da {{width}} mm',
@@ -5774,6 +5775,8 @@ export default {
     labels: {
       roll: {
         option: 'Rotolo (nastro della stampante di etichette)',
+        dieCutHint: 'Etichette fustellate di lunghezza fissa.',
+        mediaSize: 'Dimensioni del supporto',
         hint: 'Nastro continuo tagliato alla lunghezza scelta, per stampanti di etichette.',
         tape: 'Larghezza del nastro',
         length: 'Lunghezza (mm)',
@@ -5782,6 +5785,7 @@ export default {
       direct: {
         hint: 'La stampante di etichette usa il formato rotolo con nastro da {{tape}} mm.',
         hintAnyTape: 'La stampante di etichette usa il formato rotolo.',
+        hintDieCut: 'La stampante di etichette usa il formato rotolo con etichette da {{media}}.',
         note: 'Stampato in bianco e nero sulla stampante di etichette.',
         print: 'Stampa sulla stampante di etichette',
         printed_one: '{{count}} etichetta stampata',
@@ -5790,6 +5794,7 @@ export default {
         printing_other: 'Stampa di {{count}} etichette…',
         tooMany: 'Si possono stampare al massimo {{max}} etichette alla volta. Seleziona meno bobine.',
         tooLong: "Queste etichette richiedono {{total}} mm di nastro; in una stampa ne stanno al massimo {{max}} mm. Seleziona meno bobine o usa un'etichetta più corta.",
+        dieCutTooLong: 'Queste etichette richiedono {{total}} mm di nastro; in una stampa sono consentiti al massimo {{max}} mm. Stampa meno etichette.',
         gatewayTimeout: "La richiesta è scaduta durante il percorso verso Bambuddy; controlla se l'etichetta è stata stampata prima di riprovare.",
         jobTimedOut: 'Attesa della stampante di etichette interrotta dopo {{minutes}} minuti. Controlla la stampante; le etichette potrebbero ancora essere stampate.',
         jobUnknown: 'Bambuddy non riconosce più questo lavoro di stampa. Controlla se le etichette sono state stampate prima di riprovare.',

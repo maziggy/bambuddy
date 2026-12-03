@@ -2821,6 +2821,7 @@ export default {
       model: 'Yazıcı modeli',
       tape: 'Takılı bant',
       tapeOption: '{{width}} mm sürekli ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm kesilmiş ({{part}})',
       test: 'Test baskısı',
       testSent: 'Test etiketi gönderildi.',
       testAnswered: 'Test etiketi gönderildi. Yazıcının yanıtı: {{width}} mm {{media}} bant',
@@ -5776,6 +5777,8 @@ export default {
     labels: {
       roll: {
         option: 'Rulo (etiket yazıcısı bandı)',
+        dieCutHint: 'Sabit uzunluklu kesilmiş etiketler.',
+        mediaSize: 'Medya boyutu',
         hint: 'Seçtiğiniz uzunlukta kesilen sürekli bant, etiket yazıcıları için.',
         tape: 'Bant genişliği',
         length: 'Uzunluk (mm)',
@@ -5784,6 +5787,7 @@ export default {
       direct: {
         hint: 'Etiket yazıcısı, {{tape}} mm bantlı rulo biçimini kullanır.',
         hintAnyTape: 'Etiket yazıcısı rulo biçimini kullanır.',
+        hintDieCut: 'Etiket yazıcısı, {{media}} etiketli rulo biçimini kullanır.',
         note: 'Etiket yazıcısında siyah beyaz yazdırılır.',
         print: 'Etiket yazıcısında yazdır',
         printed_one: '{{count}} etiket yazdırıldı',
@@ -5792,6 +5796,7 @@ export default {
         printing_other: '{{count}} etiket yazdırılıyor…',
         tooMany: 'Tek seferde en fazla {{max}} etiket yazdırılabilir. Daha az makara seçin.',
         tooLong: 'Bu etiketler {{total}} mm bant gerektiriyor; tek bir baskıya en fazla {{max}} mm sığar. Daha az makara seçin veya daha kısa bir etiket kullanın.',
+        dieCutTooLong: 'Bu etiketler {{total}} mm bant gerektirir; tek baskıda en fazla {{max}} mm kullanılabilir. Daha az etiket yazdırın.',
         gatewayTimeout: "İstek Bambuddy'ye giderken zaman aşımına uğradı; tekrar denemeden önce etiketin yazdırılıp yazdırılmadığını kontrol edin.",
         jobTimedOut: 'Etiket yazıcısı beklenmesi {{minutes}} dakika sonra bırakıldı. Yazıcıyı kontrol edin; etiketler yine de yazdırılabilir.',
         jobUnknown: 'Bambuddy bu yazdırma işini artık tanımıyor. Tekrar denemeden önce etiketlerin yazdırılıp yazdırılmadığını kontrol edin.',

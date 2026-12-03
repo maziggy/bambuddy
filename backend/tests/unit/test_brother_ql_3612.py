@@ -29,9 +29,11 @@ from backend.app.services.label_printers.brother_ql import (
     INVALIDATE,
     LOCK_TIMEOUT_S,
     BrotherQLDriver,
+    _check_status,
     _printer_lock,
     _StatusReader,
     build_job,
+    build_page,
     fit_to_tape,
     job_timeout_s,
     max_job_timeout_s,
@@ -110,7 +112,21 @@ class TestRaster:
         with pytest.raises(ValueError):
             fit_to_tape(Image.new("L", (400, 2), 255), "50")
 
-    @pytest.mark.parametrize(("tape", "margin"), [("50", 12), ("62", 12), ("54", 0), ("12", 29)])
+    def test_die_cut_fit_preserves_pixels(self):
+        image = Image.new("L", (307, 990), 255)
+        for x, y in ((0, 0), (40, 100), (305, 989), (306, 100)):
+            image.putpixel((x, y), 0)
+        fitted = fit_to_tape(image, "29x90")
+        assert fitted.size == (306, 991)
+        assert fitted.crop((0, 0, 306, 990)).tobytes() == image.crop((0, 0, 306, 990)).tobytes()
+        assert fitted.crop((0, 990, 306, 991)).tobytes() == bytes([255]) * 306
+
+    @pytest.mark.parametrize("size", [(303, 991), (309, 991), (306, 988), (306, 994)])
+    def test_die_cut_fit_refuses_larger_dimension_errors(self, size):
+        with pytest.raises(ValueError):
+            fit_to_tape(Image.new("L", size, 255), "29x90")
+
+    @pytest.mark.parametrize(("tape", "margin"), [("50", 12), ("62", 12), ("54", 0), ("12", 29), ("29x90", 6)])
     def test_margin_and_mirroring(self, tape, margin):
         dots = TAPES[tape].printable_dots
         image = make_image(tape, 1)
@@ -211,7 +227,9 @@ class TestBuildJob:
         assert lines == expected
 
 
-def status_block(*, width=50, media=0x0A, err1=0, err2=0, status_type=0x00, phase=0x00, notification=0) -> bytes:
+def status_block(
+    *, width=50, media=0x0A, length=0, err1=0, err2=0, status_type=0x00, phase=0x00, notification=0
+) -> bytes:
     data = bytearray(32)
     data[0:3] = b"\x80\x20\x42"
     data[3] = 0x34
@@ -219,11 +237,23 @@ def status_block(*, width=50, media=0x0A, err1=0, err2=0, status_type=0x00, phas
     data[5] = data[6] = 0x30  # fixed "0"s
     data[8], data[9] = err1, err2
     data[10], data[11] = width, media
+    data[17] = length
     data[18], data[19], data[22] = status_type, phase, notification
     return bytes(data)
 
 
 class TestParseStatus:
+    def test_die_cut_media_length(self):
+        status = parse_status(status_block(width=29, media=0x0B, length=90))
+        assert status.media_length_mm == 90
+        _check_status(status, TAPES["29x90"])
+
+    @pytest.mark.parametrize("length", [0, 62, 100])
+    def test_wrong_die_cut_media_length(self, length):
+        status = parse_status(status_block(width=29, media=0x0B, length=length))
+        with pytest.raises(WrongMedia):
+            _check_status(status, TAPES["29x90"])
+
     def test_50mm_continuous_no_error(self):
         status = parse_status(status_block())
         assert (status.media_width_mm, status.media_type, status.errors) == (50, "continuous", [])
@@ -372,6 +402,11 @@ class TestSend:
         with patch.object(brother_ql, "_FONT", missing), patch.object(brother_ql, "_FONT_BOLD", missing):
             job = BrotherQLDriver().test_job(config(9100))
         assert job.pages == 1 and job.data
+
+    def test_die_cut_test_page_fills_the_label(self):
+        # A DK-11201 label prints 991 lines; a shorter test page fails fit_to_tape.
+        job = BrotherQLDriver().test_job(config(9100, tape="29x90"))
+        assert (job.pages, job.lines) == (1, 991)
 
 
 class TestAddress:
@@ -870,3 +905,28 @@ class TestPngDownloadIsLazy:
         assert len(pngs) == 4 and all(p.startswith(b"\x89PNG") for p in pngs)
         # Each page was encoded and dropped before the next one existed: only the new one is alive.
         assert alive_with_new == [1, 1, 1, 1]
+
+
+@pytest.mark.parametrize("height", [989, 990, 991, 992, 993])
+def test_die_cut_page_fixed_length(height):
+    page, lines = build_page(make_image("29x90", height), "29x90", compress=False)
+    assert lines == 991
+    assert page.startswith(b"\x1biz\xce\x0b\x1d\x5a" + (991).to_bytes(4, "little") + b"\x00\x00")
+    assert b"\x1bid\x00\x00" in page
+    assert page.count(b"g\x00\x5a" + bytes(90)) == 991
+
+
+@pytest.mark.parametrize("tape", ["12", "29", "38", "50", "54", "62"])
+@pytest.mark.parametrize("compress", [False, True])
+@pytest.mark.parametrize("cut", [False, True])
+def test_continuous_blank_page_unchanged(tape, compress, cut):
+    page, lines = build_page(make_image(tape, 3), tape, cut=cut, compress=compress)
+    expected = b"\x1biz\xce\x0a" + bytes([int(tape), 0, 3, 0, 0, 0, 0, 0])
+    expected += b"\x1biM\x40\x1biA\x01\x1biK\x08" if cut else b"\x1biM\x00\x1biK\x00"
+    expected += b"\x1bid\x23\x00"
+    if compress:
+        expected += b"M\x02" + b"g\x00\x02\xa7\x00" * 3
+    else:
+        expected += (b"g\x00\x5a" + bytes(90)) * 3
+    assert lines == 3
+    assert page == expected + b"\x1a"

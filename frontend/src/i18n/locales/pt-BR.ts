@@ -2772,6 +2772,7 @@ export default {
       model: 'Modelo',
       tape: 'Fita carregada',
       tapeOption: '{{width}} mm contínua ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm pré-cortadas ({{part}})',
       test: 'Impressão de teste',
       testSent: 'Etiqueta de teste enviada.',
       testAnswered: 'Etiqueta de teste enviada. A impressora respondeu: fita {{media}} de {{width}} mm',
@@ -5774,6 +5775,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolo (fita da impressora de etiquetas)',
+        dieCutHint: 'Etiquetas pré-cortadas de comprimento fixo.',
+        mediaSize: 'Tamanho da mídia',
         hint: 'Fita contínua cortada no comprimento escolhido, para impressoras de etiquetas.',
         tape: 'Largura da fita',
         length: 'Comprimento (mm)',
@@ -5782,6 +5785,7 @@ export default {
       direct: {
         hint: 'A impressora de etiquetas usa o formato de rolo com fita de {{tape}} mm.',
         hintAnyTape: 'A impressora de etiquetas usa o formato de rolo.',
+        hintDieCut: 'A impressora de etiquetas usa o formato de rolo com etiquetas de {{media}}.',
         note: 'Impresso em preto e branco na impressora de etiquetas.',
         print: 'Imprimir na impressora de etiquetas',
         printed_one: '{{count}} etiqueta impressa',
@@ -5790,6 +5794,7 @@ export default {
         printing_other: 'Imprimindo {{count}} etiquetas…',
         tooMany: 'No máximo {{max}} etiquetas podem ser impressas de uma vez. Selecione menos carretéis.',
         tooLong: 'Essas etiquetas precisam de {{total}} mm de fita; cabem no máximo {{max}} mm em uma impressão. Selecione menos carretéis ou use uma etiqueta mais curta.',
+        dieCutTooLong: 'Estas etiquetas precisam de {{total}} mm de fita; uma impressão comporta no máximo {{max}} mm. Imprima menos etiquetas.',
         gatewayTimeout: 'A solicitação expirou no caminho até o Bambuddy; verifique se a etiqueta foi impressa antes de tentar novamente.',
         jobTimedOut: 'A espera pela impressora de etiquetas foi interrompida após {{minutes}} minutos. Verifique a impressora; as etiquetas ainda podem ser impressas.',
         jobUnknown: 'O Bambuddy não reconhece mais este trabalho de impressão. Verifique se as etiquetas foram impressas antes de tentar novamente.',

@@ -2839,6 +2839,7 @@ export default {
       model: 'Model',
       tape: 'Loaded tape',
       tapeOption: '{{width}} mm continuous ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm die-cut ({{part}})',
       test: 'Test print',
       testSent: 'Test label sent.',
       testAnswered: 'Test label sent. Printer answered: {{width}} mm {{media}} tape',
@@ -5825,6 +5826,8 @@ export default {
     labels: {
       roll: {
         option: 'Roll (label printer tape)',
+        dieCutHint: 'Die-cut labels, fixed length.',
+        mediaSize: 'Media size',
         hint: 'Continuous tape cut to the length you choose, for label printers.',
         tape: 'Tape width',
         length: 'Length (mm)',
@@ -5833,6 +5836,7 @@ export default {
       direct: {
         hint: 'The label printer takes the roll format with {{tape}} mm tape.',
         hintAnyTape: 'The label printer takes the roll format.',
+        hintDieCut: 'The label printer takes the roll format with {{media}} labels.',
         note: 'Printed in black and white on the label printer.',
         print: 'Print on label printer',
         printed_one: 'Printed {{count}} label',
@@ -5841,6 +5845,7 @@ export default {
         printing_other: 'Printing {{count}} labels…',
         tooMany: 'At most {{max}} labels can be printed at once. Select fewer spools.',
         tooLong: 'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Select fewer spools or use a shorter label.',
+        dieCutTooLong: 'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Print fewer labels.',
         gatewayTimeout: 'The request timed out on the way to Bambuddy; check whether the label printed before trying again.',
         jobTimedOut: 'Stopped waiting for the label printer after {{minutes}} minutes. Check the printer; the labels may still print.',
         jobUnknown: 'Bambuddy no longer knows this print job. Check whether the labels printed before trying again.',

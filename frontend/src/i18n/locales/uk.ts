@@ -7198,6 +7198,7 @@ export default {
     leftOnly: "Тільки зліва",
     rightOnly: "Тільки право",
     allFlow: "Весь потік",
+    waitingForNozzles: "Очікування списку сопел від принтера",
     hfOnly: "Тільки HF",
     sOnly: "Тільки S",
     sortName: "Сортувати за назвою",

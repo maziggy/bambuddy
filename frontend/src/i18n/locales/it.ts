@@ -7144,6 +7144,7 @@ export default {
     leftOnly: 'Solo sinistro',
     rightOnly: 'Solo destro',
     allFlow: 'Tutto flow',
+    waitingForNozzles: 'In attesa che la stampante elenchi i suoi ugelli',
     hfOnly: 'Solo HF',
     sOnly: 'Solo S',
     sortName: 'Ordina: Nome',

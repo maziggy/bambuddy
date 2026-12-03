@@ -3409,6 +3409,16 @@ async def configure_ams_slot(
 
             kp_rack_position = rack_position_for_slot(slot_state, ams_id, tray_id) if slot_state else None
             kp_nozzle_pos = RACK_NOZZLE_ID_BASE + kp_rack_position if kp_rack_position is not None else None
+            # And that hotend's flow, when the printer says it: the row is
+            # looked up by flow, so one first saved on a Standard nozzle and
+            # now chosen for a TPU or High Flow one of the same size has to
+            # say so, or the choice just made is never applied again. Unknown
+            # leaves the row's own value alone.
+            kp_flow = (
+                resolve_slot_nozzle(slot_state, ams_id, tray_id, printer_manager.get_model(printer_id)).flow
+                if slot_state
+                else None
+            )
 
             # A clear removes only what the next RFID read would apply: rows for
             # the nozzle flow fitted now (NULL fits any). A spool keeps a
@@ -3463,6 +3473,8 @@ async def configure_ams_slot(
                     kp.setting_id = kprofile_setting_id or None
                     kp.name = tray_sub_brands or None
                     kp.nozzle_pos = kp_nozzle_pos
+                    if kp_flow:
+                        kp.nozzle_type = kp_flow
                 else:
                     db.add(
                         SpoolmanKProfile(
@@ -3475,6 +3487,7 @@ async def configure_ams_slot(
                             cali_idx=cali_idx,
                             setting_id=kprofile_setting_id or None,
                             nozzle_pos=kp_nozzle_pos,
+                            nozzle_type=kp_flow,
                         )
                     )
                 await db.commit()
@@ -3529,6 +3542,8 @@ async def configure_ams_slot(
                         kp.setting_id = kprofile_setting_id or None
                         kp.name = tray_sub_brands or None
                         kp.nozzle_pos = kp_nozzle_pos
+                        if kp_flow:
+                            kp.nozzle_type = kp_flow
                     else:
                         db.add(
                             SpoolKProfile(
@@ -3541,6 +3556,7 @@ async def configure_ams_slot(
                                 cali_idx=cali_idx,
                                 setting_id=kprofile_setting_id or None,
                                 nozzle_pos=kp_nozzle_pos,
+                                nozzle_type=kp_flow,
                             )
                         )
                     await db.commit()

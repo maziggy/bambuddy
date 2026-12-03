@@ -61,6 +61,7 @@ import {
   sideMisfit,
   sideSize,
   type NozzleFlowName,
+  SPECIAL_NOZZLE_FLOWS,
 } from '../utils/sliceNozzleFlow';
 
 // The Slice dialog's two filters (#3172), remembered per browser. Off unless
@@ -1382,9 +1383,10 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                         >
                           <option value="Standard">{t('slice.nozzleFlow.standard')}</option>
                           <option value="High Flow">{t('slice.nozzleFlow.highFlow')}</option>
-                          <option value="TPU High Flow">{t('printers.nozzleTpuHighFlow')}</option>
-                          <option value="TPU285">{t('printers.nozzleTpu285')}</option>
-                          <option value="E3D High Flow">{t('printers.nozzleE3dHighFlow')}</option>
+                          {/* The TPU and E3D nozzles only where the printer has one. */}
+                          {SPECIAL_NOZZLE_FLOWS.filter((special) => nozzleFlows.includes(special.value)).map((special) => (
+                            <option key={special.value} value={special.value}>{t(special.labelKey)}</option>
+                          ))}
                         </select>
                       </label>
                     ))}

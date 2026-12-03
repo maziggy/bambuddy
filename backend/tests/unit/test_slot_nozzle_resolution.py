@@ -156,10 +156,11 @@ class TestFlowType:
         assert normalise_flow("HU00-0.4") == "HU"
         assert normalise_flow("HB01") == "HB"
 
-    def test_normalise_folds_the_letters_studio_folds(self):
-        assert normalise_flow("HA01") == "HS"
-        assert normalise_flow("HX01") == "HS"
-        assert normalise_flow("HE01") == "HH"
+    def test_normalise_leaves_the_letters_studio_folds_unknown(self):
+        # Unknown matches any stored profile; no printer reporting them was checked.
+        assert normalise_flow("HA01") is None
+        assert normalise_flow("HX01") is None
+        assert normalise_flow("HE01") is None
 
     def test_normalise_reads_no_flow_from_a_material_or_an_unknown_letter(self):
         assert normalise_flow("hardened_steel") is None

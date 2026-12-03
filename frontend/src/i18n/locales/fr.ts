@@ -7145,6 +7145,7 @@ export default {
     leftOnly: 'Gauche uniquement',
     rightOnly: 'Droite uniquement',
     allFlow: 'Tout débit',
+    waitingForNozzles: 'En attente de la liste des buses de l\'imprimante',
     hfOnly: 'HF uniquement',
     sOnly: 'S uniquement',
     sortName: 'Tri : Nom',

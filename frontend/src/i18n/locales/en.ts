@@ -7210,6 +7210,7 @@ export default {
     leftOnly: 'Left Only',
     rightOnly: 'Right Only',
     allFlow: 'All Flow',
+    waitingForNozzles: 'Waiting for the printer to list its nozzles',
     hfOnly: 'HF Only',
     sOnly: 'S Only',
     sortName: 'Sort: Name',

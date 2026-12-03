@@ -7144,6 +7144,7 @@ export default {
     leftOnly: '仅左侧',
     rightOnly: '仅右侧',
     allFlow: '所有流量',
+    waitingForNozzles: '正在等待打印机报告喷嘴',
     hfOnly: '仅高流量',
     sOnly: '仅标准',
     sortName: '排序：名称',

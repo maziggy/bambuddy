@@ -407,7 +407,7 @@ class TestTheStoredProfileLookupIsPerRackNozzle:
 class TestTpuAndE3dNozzlesInSlicing:
     @pytest.mark.parametrize(
         ("reported", "volume_type"),
-        [("HT01", "TPU285"), ("HU01", "TPU High Flow"), ("HB01", "E3D High Flow"), ("HE01", "High Flow")],
+        [("HT01", "TPU285"), ("HU01", "TPU High Flow"), ("HB01", "E3D High Flow"), ("HE01", None)],
     )
     def test_the_slicers_name_of_each_type(self, reported, volume_type):
         from backend.app.services.nozzle_volume_type import flow_of

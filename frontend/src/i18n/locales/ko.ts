@@ -6902,6 +6902,7 @@ export default {
     leftOnly: '왼쪽만',
     rightOnly: '오른쪽만',
     allFlow: '모든 유량',
+    waitingForNozzles: '프린터가 노즐 목록을 보고할 때까지 기다리는 중',
     hfOnly: 'HF만',
     sOnly: 'S만',
     sortName: '정렬: 이름',

@@ -7157,6 +7157,7 @@ export default {
     leftOnly: 'Nur links',
     rightOnly: 'Nur rechts',
     allFlow: 'Alle Flusstypen',
+    waitingForNozzles: 'Warte, bis der Drucker seine Düsen meldet',
     hfOnly: 'Nur HF',
     sOnly: 'Nur S',
     sortName: 'Sortieren: Name',

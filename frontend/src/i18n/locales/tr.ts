@@ -7127,6 +7127,7 @@ export default {
     leftOnly: 'Yalnızca Sol',
     rightOnly: 'Yalnızca Sağ',
     allFlow: 'Tüm Akış',
+    waitingForNozzles: 'Yazıcının nozullarını bildirmesi bekleniyor',
     hfOnly: 'Yalnızca HF',
     sOnly: 'Yalnızca S',
     sortName: 'Sırala: Ad',

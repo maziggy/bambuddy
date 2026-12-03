@@ -20,10 +20,10 @@ describe('normaliseFlow', () => {
     expect(normaliseFlow('HB01')).toBe('HB');
   });
 
-  it('reads the letters Studio folds into Standard and High Flow', () => {
-    expect(normaliseFlow('HA01')).toBe('HS');
-    expect(normaliseFlow('HX01')).toBe('HS');
-    expect(normaliseFlow('HE01')).toBe('HH');
+  it('leaves the letters Studio folds into Standard and High Flow unknown', () => {
+    expect(normaliseFlow('HA01')).toBeNull();
+    expect(normaliseFlow('HX01')).toBeNull();
+    expect(normaliseFlow('HE01')).toBeNull();
   });
 
   it('reads no flow from a material name, an unknown letter or nothing', () => {

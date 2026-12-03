@@ -146,12 +146,13 @@ class SlotNozzle:
 # reads it (``_str2_nozzle_flow_type`` in DevNozzleSystem.cpp), each as the two
 # letters a calibration entry files that flow under (``_generate_nozzle_id``):
 # HS Standard, HH High Flow, HU TPU High Flow, HT TPU 2.85 mm, HB E3D High Flow.
+#
+# Studio also folds A and X into Standard and E into High Flow. They stay
+# unknown here: unknown matches any stored profile, and no printer reporting
+# them has been checked for what its calibration entries say.
 _FLOW_BY_LETTER = {
     "S": "HS",
-    "A": "HS",
-    "X": "HS",
     "H": "HH",
-    "E": "HH",
     "U": "HU",
     "T": "HT",
     "B": "HB",

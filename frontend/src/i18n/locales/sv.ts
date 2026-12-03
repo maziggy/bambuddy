@@ -7239,6 +7239,7 @@ errors: {
     leftOnly: 'Endast vänster',
     rightOnly: 'Endast höger',
     allFlow: 'Allt flöde',
+    waitingForNozzles: 'Väntar på att skrivaren ska lista sina munstycken',
     hfOnly: 'Endast HF',
     sOnly: 'Endast S',
     sortName: 'Sortera: Namn',

@@ -61,6 +61,7 @@ const truncateK = (value: string) => {
 const STANDARD_FLOW = 'HS00';
 // The Flow Type choices, in the order shown.
 const FLOW_CHOICES: NozzleFlow[] = ['HH', 'HS', 'HU', 'HT', 'HB'];
+const SPECIAL_FLOW_FILTERS = ['HU', 'HT', 'HB'] as const;
 
 // Many printers omit nozzle_id from their extrusion_cali_get response entirely
 // (#1748) — the field simply isn't in the payload. BambuStudio treats that as
@@ -875,7 +876,7 @@ function KProfileModal({
 }
 
 type ExtruderFilter = 'all' | 'left' | 'right';
-type FlowTypeFilter = 'all' | 'hf' | 's';
+type FlowTypeFilter = 'all' | 'hf' | 's' | 'HU' | 'HT' | 'HB';
 type SortOption = 'name' | 'k_value' | 'filament';
 
 // localStorage keys
@@ -1106,7 +1107,8 @@ export function KProfilesView() {
       const matchesFlowType =
         flowTypeFilter === 'all' ||
         (flowTypeFilter === 'hf' && p.nozzle_id.startsWith('HH')) ||
-        (flowTypeFilter === 's' && p.nozzle_id.startsWith('HS'));
+        (flowTypeFilter === 's' && p.nozzle_id.startsWith('HS')) ||
+        normaliseFlow(p.nozzle_id) === flowTypeFilter;
 
       return matchesSearch && matchesExtruder && matchesFlowType;
     });
@@ -1137,9 +1139,9 @@ export function KProfilesView() {
   });
   const printerRackHotends = React.useMemo(() => rackHotends(selectedPrinterStatus), [selectedPrinterStatus]);
   // A rack printer's profile is filed under one of its hotends, which only its
-  // status lists: until that has loaded, a new or imported profile would be
-  // sent under no nozzle.
-  const rackHotendsPending = isRackPrinterModel(selectedPrinterData?.model) && !selectedPrinterStatus;
+  // status lists: until it lists one (not loaded yet, or just connected), a new
+  // or imported profile would be sent under no nozzle.
+  const rackHotendsPending = isRackPrinterModel(selectedPrinterData?.model) && printerRackHotends.length === 0;
 
   // An imported profile's rack nozzle: kept only when the file's serial is one
   // of this printer's hotends, at the position that hotend is in now. A file
@@ -1481,7 +1483,9 @@ export function KProfilesView() {
           <Button
             onClick={() => setShowAddModal(true)}
             disabled={!hasPermission('kprofiles:create') || rackHotendsPending}
-            title={!hasPermission('kprofiles:create') ? t('kProfiles.permission.noCreate') : undefined}
+            title={!hasPermission('kprofiles:create')
+              ? t('kProfiles.permission.noCreate')
+              : rackHotendsPending ? t('kProfiles.waitingForNozzles') : undefined}
           >
             <Plus className="w-4 h-4" />
             {t('kProfiles.addProfile')}
@@ -1524,6 +1528,10 @@ export function KProfilesView() {
               <option value="all">{t('kProfiles.allFlow')}</option>
               <option value="hf">{t('kProfiles.hfOnly')}</option>
               <option value="s">{t('kProfiles.sOnly')}</option>
+              {/* The TPU and E3D types, when the printer holds a profile of one. */}
+              {SPECIAL_FLOW_FILTERS.filter(flow => kprofiles?.profiles?.some(p => normaliseFlow(p.nozzle_id) === flow)).map(flow => (
+                <option key={flow} value={flow}>{t(FLOW_NAME_KEYS[flow])}</option>
+              ))}
             </select>
           </div>
         )}
@@ -1555,7 +1563,9 @@ export function KProfilesView() {
           variant="secondary"
           onClick={handleImport}
           disabled={!hasPermission('kprofiles:create') || rackHotendsPending}
-          title={!hasPermission('kprofiles:create') ? t('kProfiles.permission.noImport') : undefined}
+          title={!hasPermission('kprofiles:create')
+            ? t('kProfiles.permission.noImport')
+            : rackHotendsPending ? t('kProfiles.waitingForNozzles') : undefined}
         >
           <Upload className="w-4 h-4" />
           {t('kProfiles.import')}
@@ -1717,7 +1727,11 @@ export function KProfilesView() {
             <p className="text-bambu-gray mb-4">
               {t('kProfiles.noKProfilesDesc', { diameter: nozzleDiameter })}
             </p>
-            <Button onClick={() => setShowAddModal(true)} disabled={rackHotendsPending}>
+            <Button
+              onClick={() => setShowAddModal(true)}
+              disabled={rackHotendsPending}
+              title={rackHotendsPending ? t('kProfiles.waitingForNozzles') : undefined}
+            >
               <Plus className="w-4 h-4" />
               {t('kProfiles.createFirstProfile')}
             </Button>

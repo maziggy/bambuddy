@@ -7144,6 +7144,7 @@ export default {
     leftOnly: '僅左側',
     rightOnly: '僅右側',
     allFlow: '所有流量',
+    waitingForNozzles: '正在等待列印機回報噴嘴',
     hfOnly: '僅高流量',
     sOnly: '僅標準',
     sortName: '排序：名稱',

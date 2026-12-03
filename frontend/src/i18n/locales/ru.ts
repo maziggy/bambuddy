@@ -6890,6 +6890,7 @@ export default {
     leftOnly: "Только левый",
     rightOnly: "Только правый",
     allFlow: "Любой тип потока",
+    waitingForNozzles: "Ожидание списка сопел от принтера",
     hfOnly: "Только HF",
     sOnly: "Только S",
     sortName: "Сортировка: название",

@@ -7144,6 +7144,7 @@ export default {
     leftOnly: 'Apenas Esquerdo',
     rightOnly: 'Apenas Direito',
     allFlow: 'Todo Fluxo',
+    waitingForNozzles: 'Aguardando a impressora listar seus bicos',
     hfOnly: 'Apenas HF',
     sOnly: 'Apenas S',
     sortName: 'Ordenar: Nome',

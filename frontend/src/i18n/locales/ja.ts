@@ -7158,6 +7158,7 @@ export default {
     leftOnly: '左のみ',
     rightOnly: '右のみ',
     allFlow: 'すべてのフロー',
+    waitingForNozzles: 'プリンターがノズルを報告するのを待っています',
     hfOnly: 'HFのみ',
     sOnly: 'Sのみ',
     sortName: 'ソート: 名前',

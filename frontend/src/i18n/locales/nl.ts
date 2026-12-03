@@ -7208,6 +7208,7 @@ export default {
     leftOnly: 'Alleen links',
     rightOnly: 'Alleen rechts',
     allFlow: 'Alle flowtypen',
+    waitingForNozzles: 'Wachten tot de printer zijn nozzles meldt',
     hfOnly: 'Alleen HF',
     sOnly: 'Alleen S',
     sortName: 'Sorteren: naam',

@@ -255,3 +255,61 @@ async def test_a_row_stored_without_a_nozzle_still_applies(db_session, printer_f
 
     sel.assert_called_once()
     assert sel.call_args.kwargs["cali_idx"] == 7
+
+
+async def test_configuring_a_slot_files_the_spools_row_under_that_slots_nozzle_and_flow(
+    async_client, db_session, printer_factory
+):
+    """A row first saved for a Standard nozzle, re-chosen on the TPU hotend's slot, says so."""
+    from sqlalchemy import select
+
+    from backend.app.models.spool import Spool
+    from backend.app.models.spool_assignment import SpoolAssignment
+    from backend.app.models.spool_k_profile import SpoolKProfile
+
+    printer = await printer_factory(model="H3C")
+    spool = Spool(material="TPU", color_name="Black", rgba="000000FF")
+    db_session.add(spool)
+    await db_session.flush()
+    db_session.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=32, tray_id=7))
+    db_session.add(
+        SpoolKProfile(
+            spool_id=spool.id,
+            printer_id=printer.id,
+            extruder=0,
+            nozzle_diameter="0.4",
+            nozzle_type="HS",
+            nozzle_pos=16,
+            k_value=0.02,
+            cali_idx=3,
+        )
+    )
+    await db_session.commit()
+    spool_id, printer_id = spool.id, printer.id
+
+    state = _h3c_state(7)
+    state.nozzle_rack.append({"id": 23, "diameter": "0.4", "type": "HT01", "serial_number": "SN-HOTEND-000008"})
+    client = MagicMock()
+    with patch("backend.app.api.routes.printers.printer_manager") as pm:
+        pm.get_client.return_value = client
+        pm.get_status.return_value = state
+        pm.get_model.return_value = "H3C"
+        response = await async_client.post(
+            f"/api/v1/printers/{printer_id}/slots/32/7/configure",
+            params={
+                "tray_info_idx": "GFU99",
+                "tray_type": "TPU",
+                "tray_sub_brands": "Generic TPU",
+                "tray_color": "000000FF",
+                "nozzle_temp_min": 200,
+                "nozzle_temp_max": 250,
+                "cali_idx": 9,
+                "nozzle_diameter": "0.4",
+                "k_value": 0.03,
+            },
+        )
+
+    assert response.status_code == 200
+    db_session.expire_all()
+    (row,) = (await db_session.execute(select(SpoolKProfile).where(SpoolKProfile.spool_id == spool_id))).scalars().all()
+    assert (row.cali_idx, row.nozzle_pos, row.nozzle_type) == (9, 23, "HT")

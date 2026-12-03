@@ -7165,6 +7165,7 @@ export default {
     leftOnly: 'Solo izquierdo',
     rightOnly: 'Solo derecho',
     allFlow: 'Todos los flujos',
+    waitingForNozzles: 'Esperando a que la impresora indique sus boquillas',
     hfOnly: 'Solo flujo alto',
     sOnly: 'Solo estándar',
     sortName: 'Ordenar: nombre',

@@ -7210,6 +7210,7 @@ export default {
     leftOnly: 'Tylko lewy',
     rightOnly: 'Tylko prawy',
     allFlow: 'Każdy przepływ',
+    waitingForNozzles: 'Oczekiwanie, aż drukarka poda swoje dysze',
     hfOnly: 'Tylko HF',
     sOnly: 'Tylko S',
     sortName: 'Sortuj: nazwa',

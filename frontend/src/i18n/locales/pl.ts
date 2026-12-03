@@ -322,7 +322,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Liczba dysz',
     autoArchive: 'Automatyczne archiwizowanie',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Stół {{now}} / {{target}} °C',
+      chamber: 'Komora {{now}} / {{target}} °C',
+      soakLeft: 'pozostało {{time}}',
+      startNow: 'Uruchom teraz',
+      startNowTitle: 'Przestań czekać i wyślij zadanie do drukarki teraz',
+      startNowGone: 'Zadanie nie jest już podgrzewane',
+      timedOut: 'Komora osiągnęła {{reached}} z {{target}} °C, start mimo to',
+      timedOutBed: 'Stół osiągnął {{reached}} z {{target}} °C, start mimo to',
+    },
     status: {
+      preheating: 'Podgrzewanie',
+      heatSoak: 'Stabilizacja cieplna',
       available: 'Dostępna',
       idle: 'Bezczynna',
       printing: 'Drukuje',
@@ -1779,7 +1792,16 @@ export default {
       history: 'Historia',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Podgrzewanie na {{printer}}',
+      soakOnPrinter: 'Stabilizacja cieplna na {{printer}} · pozostało {{time}}',
+      noteMaxWait: 'Podgrzewanie przestało czekać po {{minutes}} min: komora {{reached}} z {{target}} °C, wysłano mimo to',
+      noteMaxWaitBed: 'Podgrzewanie przestało czekać po {{minutes}} min: stół {{reached}} z {{target}} °C, wysłano mimo to',
+    },
     status: {
+      preheating: 'Podgrzewanie',
+      heatSoak: 'Stabilizacja cieplna',
       pending: 'Oczekuje',
       waiting: 'Czeka',
       printing: 'Drukowanie',

@@ -320,7 +320,20 @@ export default {
     model: 'Modelo',
     nozzleCount: 'Número de Bicos',
     autoArchive: 'Arquivamento Automático',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Mesa {{now}} / {{target}} °C',
+      chamber: 'Câmara {{now}} / {{target}} °C',
+      soakLeft: 'faltam {{time}}',
+      startNow: 'Iniciar agora',
+      startNowTitle: 'Parar de esperar e enviar o trabalho para a impressora agora',
+      startNowGone: 'O trabalho não está mais pré-aquecendo',
+      timedOut: 'A câmara atingiu {{reached}} de {{target}} °C, iniciando mesmo assim',
+      timedOutBed: 'A mesa atingiu {{reached}} de {{target}} °C, iniciando mesmo assim',
+    },
     status: {
+      preheating: 'Pré-aquecendo',
+      heatSoak: 'Estabilização térmica',
       available: 'Disponível',
       idle: 'Ocioso',
       printing: 'Imprimindo',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Histórico',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Pré-aquecendo em {{printer}}',
+      soakOnPrinter: 'Estabilização térmica em {{printer}} · faltam {{time}}',
+      noteMaxWait: 'O pré-aquecimento parou de esperar após {{minutes}} min: câmara {{reached}} de {{target}} °C, enviado mesmo assim',
+      noteMaxWaitBed: 'O pré-aquecimento parou de esperar após {{minutes}} min: mesa {{reached}} de {{target}} °C, enviado mesmo assim',
+    },
     status: {
+      preheating: 'Pré-aquecendo',
+      heatSoak: 'Estabilização térmica',
       pending: 'Pendente',
       waiting: 'Aguardando',
       printing: 'Imprimindo',

@@ -320,7 +320,20 @@ export default {
     model: 'Modèle',
     nozzleCount: 'Nombre de buses',
     autoArchive: 'Auto-archivage',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Plateau {{now}} / {{target}} °C',
+      chamber: 'Caisson {{now}} / {{target}} °C',
+      soakLeft: 'encore {{time}}',
+      startNow: 'Démarrer maintenant',
+      startNowTitle: 'Arrêter d\'attendre et envoyer la tâche à l\'imprimante maintenant',
+      startNowGone: 'La tâche n\'est plus en préchauffage',
+      timedOut: 'Le caisson a atteint {{reached}} sur {{target}} °C, démarrage quand même',
+      timedOutBed: 'Le plateau a atteint {{reached}} sur {{target}} °C, démarrage quand même',
+    },
     status: {
+      preheating: 'Préchauffage',
+      heatSoak: 'Stabilisation thermique',
       available: 'Disponible',
       idle: 'Inactif',
       printing: 'Impression en cours',
@@ -1761,7 +1774,16 @@ export default {
       history: 'Historique',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Préchauffage sur {{printer}}',
+      soakOnPrinter: 'Stabilisation thermique sur {{printer}} · encore {{time}}',
+      noteMaxWait: 'Le préchauffage a cessé d\'attendre après {{minutes}} min : caisson {{reached}} sur {{target}} °C, envoyé quand même',
+      noteMaxWaitBed: 'Le préchauffage a cessé d\'attendre après {{minutes}} min : plateau {{reached}} sur {{target}} °C, envoyé quand même',
+    },
     status: {
+      preheating: 'Préchauffage',
+      heatSoak: 'Stabilisation thermique',
       pending: 'En attente',
       waiting: 'En attente',
       printing: 'Impression',

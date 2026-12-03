@@ -320,7 +320,20 @@ export default {
     model: 'Modell',
     nozzleCount: 'Antal munstycken',
     autoArchive: 'Autoarkivera',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bädd {{now}} / {{target}} °C',
+      chamber: 'Kammare {{now}} / {{target}} °C',
+      soakLeft: '{{time}} kvar',
+      startNow: 'Starta nu',
+      startNowTitle: 'Sluta vänta och skicka jobbet till skrivaren nu',
+      startNowGone: 'Jobbet förvärms inte längre',
+      timedOut: 'Kammaren nådde {{reached}} av {{target}} °C, startar ändå',
+      timedOutBed: 'Bädden nådde {{reached}} av {{target}} °C, startar ändå',
+    },
     status: {
+      preheating: 'Förvärmer',
+      heatSoak: 'Genomvärmning',
       available: 'Tillgänglig',
       idle: 'Inaktiv',
       printing: 'Skriver ut',
@@ -1777,7 +1790,16 @@ export default {
       history: 'Historik',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Förvärmer på {{printer}}',
+      soakOnPrinter: 'Genomvärmning på {{printer}} · {{time}} kvar',
+      noteMaxWait: 'Förvärmningen slutade vänta efter {{minutes}} min: kammare {{reached}} av {{target}} °C, skickat ändå',
+      noteMaxWaitBed: 'Förvärmningen slutade vänta efter {{minutes}} min: bädd {{reached}} av {{target}} °C, skickat ändå',
+    },
     status: {
+      preheating: 'Förvärmer',
+      heatSoak: 'Genomvärmning',
       pending: 'Väntande',
       waiting: 'Väntar',
       printing: 'Skriver ut',

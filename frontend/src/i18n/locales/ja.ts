@@ -319,7 +319,20 @@ export default {
     model: 'モデル',
     nozzleCount: 'ノズル数',
     autoArchive: '自動アーカイブ',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'ベッド {{now}} / {{target}} °C',
+      chamber: 'チャンバー {{now}} / {{target}} °C',
+      soakLeft: '残り {{time}}',
+      startNow: '今すぐ開始',
+      startNowTitle: '待機をやめて、今すぐジョブをプリンターに送信します',
+      startNowGone: 'このジョブはもう予熱中ではありません',
+      timedOut: 'チャンバーは {{target}} °C 中 {{reached}} °C に到達、このまま開始します',
+      timedOutBed: 'ベッドは {{target}} °C 中 {{reached}} °C に到達、このまま開始します',
+    },
     status: {
+      preheating: '予熱中',
+      heatSoak: 'ヒートソーク',
       available: '利用可能',
       idle: '待機中',
       printing: '印刷中',
@@ -1760,7 +1773,16 @@ export default {
       history: '履歴',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '{{printer}} で予熱中',
+      soakOnPrinter: '{{printer}} でヒートソーク · 残り {{time}}',
+      noteMaxWait: '予熱は {{minutes}} 分で待機を終了: チャンバー {{target}} °C 中 {{reached}} °C、そのまま送信',
+      noteMaxWaitBed: '予熱は {{minutes}} 分で待機を終了: ベッド {{target}} °C 中 {{reached}} °C、そのまま送信',
+    },
     status: {
+      preheating: '予熱中',
+      heatSoak: 'ヒートソーク',
       pending: '待機中',
       waiting: '待機中',
       printing: '印刷中',

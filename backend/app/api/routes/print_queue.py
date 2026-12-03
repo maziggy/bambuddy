@@ -595,6 +595,17 @@ def _apply_clears_plate_update(item: PrintQueueItem, update_data: dict) -> None:
         variant.clears_plate = bool(sent)
 
 
+def _preheat_note(raw: str | None) -> dict | None:
+    """The stored preheat note (#3839); a row it can't be read from has none."""
+    if not raw:
+        return None
+    try:
+        note = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return note if isinstance(note, dict) else None
+
+
 def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
     """Add nested archive/printer/library_file info to response."""
     # Parse ams_mapping from JSON string BEFORE model_validate
@@ -692,6 +703,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "clears_plate": _effective_clears_plate(item),
         "preheat_override": item.preheat_override,
         "preheat_chamber_target_override": item.preheat_chamber_target_override,
+        "preheat_note": _preheat_note(item.preheat_note),
         "status": item.status,
         "started_at": item.started_at,
         "completed_at": item.completed_at,
@@ -3470,6 +3482,40 @@ async def cancel_queue_item(
 
     logger.info("Cancelled queue item %s", item_id)
     return {"message": "Queue item cancelled"}
+
+
+@router.post("/{item_id}/start-now")
+async def start_queue_item_now(
+    item_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
+        require_ownership_permission(
+            Permission.QUEUE_UPDATE_ALL,
+            Permission.QUEUE_UPDATE_OWN,
+        )
+    ),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """End a job's queue preheat or heat soak and send it now (#3839).
+
+    The same rights as starting a job. 409 when the job is not heating (the
+    stage just ended, or it never ran), so a late click changes nothing.
+    """
+    user, can_modify_all = auth_result
+
+    result = await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))
+    item = result.scalar_one_or_none()
+    if not item or not printer_scope.allows(item.printer_id):
+        raise HTTPException(404, "Queue item not found")
+    if not can_modify_all and user is not None and item.created_by_id != user.id:
+        raise HTTPException(403, "You can only start your own queue items")
+
+    from backend.app.services.print_scheduler import scheduler as _scheduler
+
+    if item.status != "pending" or not _scheduler.request_preheat_skip(item_id):
+        raise HTTPException(409, "This job is not preheating")
+    logger.info("Queue item %s: Start now — ending its preheat", item_id)
+    return {"message": "Starting now"}
 
 
 @router.post("/{item_id}/stop")

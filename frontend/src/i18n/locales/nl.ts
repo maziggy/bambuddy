@@ -320,7 +320,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Aantal nozzles',
     autoArchive: 'Automatisch archiveren',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bed {{now}} / {{target}} °C',
+      chamber: 'Kamer {{now}} / {{target}} °C',
+      soakLeft: 'nog {{time}}',
+      startNow: 'Nu starten',
+      startNowTitle: 'Stop met wachten en stuur de taak nu naar de printer',
+      startNowGone: 'De taak wordt niet meer voorverwarmd',
+      timedOut: 'Kamer bereikte {{reached}} van {{target}} °C, toch starten',
+      timedOutBed: 'Bed bereikte {{reached}} van {{target}} °C, toch starten',
+    },
     status: {
+      preheating: 'Voorverwarmen',
+      heatSoak: 'Doorwarmen',
       available: 'Beschikbaar',
       idle: 'Inactief',
       printing: 'Bezig met afdrukken',
@@ -1777,7 +1790,16 @@ export default {
       history: 'Geschiedenis',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Voorverwarmen op {{printer}}',
+      soakOnPrinter: 'Doorwarmen op {{printer}} · nog {{time}}',
+      noteMaxWait: 'Voorverwarmen stopte na {{minutes}} min met wachten: kamer {{reached}} van {{target}} °C, toch verzonden',
+      noteMaxWaitBed: 'Voorverwarmen stopte na {{minutes}} min met wachten: bed {{reached}} van {{target}} °C, toch verzonden',
+    },
     status: {
+      preheating: 'Voorverwarmen',
+      heatSoak: 'Doorwarmen',
       pending: 'In afwachting',
       waiting: 'Wachten',
       printing: 'Bezig met afdrukken',

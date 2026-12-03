@@ -308,7 +308,20 @@ export default {
     model: '모델',
     nozzleCount: '노즐 수',
     autoArchive: '자동 아카이브',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: '베드 {{now}} / {{target}} °C',
+      chamber: '챔버 {{now}} / {{target}} °C',
+      soakLeft: '{{time}} 남음',
+      startNow: '지금 시작',
+      startNowTitle: '대기를 멈추고 지금 작업을 프린터로 보냅니다',
+      startNowGone: '이 작업은 더 이상 예열 중이 아닙니다',
+      timedOut: '챔버가 {{target}} °C 중 {{reached}} °C에 도달, 그대로 시작합니다',
+      timedOutBed: '베드가 {{target}} °C 중 {{reached}} °C에 도달, 그대로 시작합니다',
+    },
     status: {
+      preheating: '예열 중',
+      heatSoak: '열 안정화',
       available: '사용 가능',
       idle: '대기 중',
       printing: '인쇄 중',
@@ -1682,7 +1695,16 @@ export default {
       queued: '대기 중',
       history: '기록'
     },
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '{{printer}}에서 예열 중',
+      soakOnPrinter: '{{printer}}에서 열 안정화 · {{time}} 남음',
+      noteMaxWait: '예열이 {{minutes}}분 후 대기를 끝냄: 챔버 {{target}} °C 중 {{reached}} °C, 그대로 전송',
+      noteMaxWaitBed: '예열이 {{minutes}}분 후 대기를 끝냄: 베드 {{target}} °C 중 {{reached}} °C, 그대로 전송',
+    },
     status: {
+      preheating: '예열 중',
+      heatSoak: '열 안정화',
       pending: '대기 중',
       waiting: '기다리는 중',
       printing: '인쇄 중',

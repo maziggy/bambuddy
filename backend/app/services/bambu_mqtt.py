@@ -55,6 +55,10 @@ logger = logging.getLogger(__name__)
 # relabel a later print's load of the same slot number (FW-C7).
 PENDING_TRAY_TARGET_TTL = 120.0
 
+# How long an airduct mode Bambuddy just sent beats the printer's reports: they
+# lag a second or two behind the command (#3839).
+AIRDUCT_MODE_SENT_GRACE_SECONDS = 10.0
+
 # AMS module name prefixes used in get_version responses.
 # The numeric suffix after '/' is the AMS unit ID as reported in push_status.
 #   "ams/<id>"     – original AMS (X1C, X1E, P1S, …)
@@ -1658,6 +1662,9 @@ class BambuMQTTClient:
         self.model = model
         # Last value logged by _debug_on_change(), keyed by log site. See there.
         self._debug_last: dict[str, object] = {}
+        # Last airduct mode sent and when (see set_airduct_mode, #3839).
+        self._airduct_mode_sent: int | None = None
+        self._airduct_mode_sent_at = 0.0
         self.on_state_change = on_state_change
         self.on_print_start = on_print_start
         self.on_print_complete = on_print_complete
@@ -5592,6 +5599,16 @@ class BambuMQTTClient:
                 airduct_data = device.get("airduct", {})
                 if "modeCur" in airduct_data:
                     new_mode = airduct_data["modeCur"]
+                    # A mode just sent wins over a report from before it: the
+                    # printer still reports the old mode for a moment, and a
+                    # preheat started then skipped its switch to heating, so
+                    # an H3C's heater never ran (#3839).
+                    if (
+                        self._airduct_mode_sent is not None
+                        and new_mode != self._airduct_mode_sent
+                        and time.time() - self._airduct_mode_sent_at < AIRDUCT_MODE_SENT_GRACE_SECONDS
+                    ):
+                        new_mode = self._airduct_mode_sent
                     if new_mode != self.state.airduct_mode:
                         logger.debug(
                             f"[{self.serial_number}] airduct_mode changed: {self.state.airduct_mode} -> {new_mode}"
@@ -8438,6 +8455,12 @@ class BambuMQTTClient:
         }
         # Use QoS 1 for reliable delivery
         self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        # Taken as the mode from now on, and over reports for a few seconds
+        # (see the modeCur parser): a check made right after this one must not
+        # read the mode from before it (#3839).
+        self.state.airduct_mode = mode_id
+        self._airduct_mode_sent = mode_id
+        self._airduct_mode_sent_at = time.time()
         logger.info(
             "[%s] Set airduct mode to %s (modeId=%s, seq=%s)", self.serial_number, mode, mode_id, self._sequence_id
         )

@@ -175,7 +175,12 @@ def normalise_flow(raw: str | None) -> str | None:
     """
     if not isinstance(raw, str):
         return None
-    match = _FLOW_CODE.match(raw.strip().upper())
+    text = raw.strip().upper()
+    # Standard and High Flow by their first two letters alone, as before the
+    # other three were read, so nothing that was a flow stops being one.
+    if text[:2] in ("HH", "HS"):
+        return text[:2]
+    match = _FLOW_CODE.match(text)
     return _FLOW_BY_LETTER.get(match.group(1)) if match else None
 
 

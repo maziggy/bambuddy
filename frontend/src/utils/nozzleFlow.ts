@@ -66,7 +66,12 @@ export const FLOW_NAME_KEYS: Record<NozzleFlow, string> = {
  * the bare `HH`). A nozzle material spelled out (`hardened_steel`) is none.
  */
 export function normaliseFlow(raw: string | null | undefined): NozzleFlow | null {
-  const match = /^H([A-Z])(?:\d\d|$)/.exec((raw ?? '').trim().toUpperCase());
+  const text = (raw ?? '').trim().toUpperCase();
+  // Standard and High Flow by their first two letters alone, as before the
+  // other three were read, so nothing that was a flow stops being one.
+  const code = text.slice(0, 2);
+  if (code === 'HH' || code === 'HS') return code;
+  const match = /^H([A-Z])(?:\d\d|$)/.exec(text);
   return match ? FLOW_BY_LETTER[match[1]] ?? null : null;
 }
 

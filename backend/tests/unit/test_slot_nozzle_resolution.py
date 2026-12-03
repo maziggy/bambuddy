@@ -167,6 +167,10 @@ class TestFlowType:
         assert normalise_flow("HZ01") is None
         assert normalise_flow("HS") == "HS"
 
+    def test_standard_and_high_flow_are_read_by_their_first_two_letters_as_before(self):
+        for raw in ("HS00", "HS01", "HH00-0.6", "HH", "hs", "HH0", "HSX"):
+            assert normalise_flow(raw) == raw[:2].upper()
+
     def test_a_standard_profile_is_not_a_tpu_nozzles(self):
         tpu = SlotNozzle(extruder=0, diameter="0.4", flow=normalise_flow("HT01"))
         assert tpu.flow_matches("HS00") is False

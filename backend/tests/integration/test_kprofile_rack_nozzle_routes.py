@@ -313,3 +313,56 @@ async def test_configuring_a_slot_files_the_spools_row_under_that_slots_nozzle_a
     db_session.expire_all()
     (row,) = (await db_session.execute(select(SpoolKProfile).where(SpoolKProfile.spool_id == spool_id))).scalars().all()
     assert (row.cali_idx, row.nozzle_pos, row.nozzle_type) == (9, 23, "HT")
+
+
+async def test_configuring_a_slot_without_a_rack_stores_the_row_as_before(async_client, db_session, printer_factory):
+    """An H2D slot: no rack nozzle on the row, and the flow it was stored with is left alone."""
+    from sqlalchemy import select
+
+    from backend.app.models.spool import Spool
+    from backend.app.models.spool_assignment import SpoolAssignment
+    from backend.app.models.spool_k_profile import SpoolKProfile
+
+    printer = await printer_factory(model="H2D")
+    spool = Spool(material="PLA", color_name="Red", rgba="FF0000FF")
+    db_session.add(spool)
+    await db_session.flush()
+    db_session.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=0, tray_id=1))
+    db_session.add(
+        SpoolKProfile(spool_id=spool.id, printer_id=printer.id, extruder=0, nozzle_diameter="0.4", k_value=0.02)
+    )
+    await db_session.commit()
+    spool_id, printer_id = spool.id, printer.id
+
+    state = MagicMock()
+    state.nozzles = [
+        MagicMock(nozzle_diameter="0.4", nozzle_type="HH01"),
+        MagicMock(nozzle_diameter="0.4", nozzle_type="HS01"),
+    ]
+    state.ams_extruder_map = {"0": 0}
+    state.ams_switch_inlet = None
+    state.nozzle_rack = []
+    state.raw_data = {"ams": [{"id": 0, "tray": [{"id": 1, "tray_type": "PLA", "cali_idx": -1}]}], "vt_tray": []}
+    with patch("backend.app.api.routes.printers.printer_manager") as pm:
+        pm.get_client.return_value = MagicMock()
+        pm.get_status.return_value = state
+        pm.get_model.return_value = "H2D"
+        response = await async_client.post(
+            f"/api/v1/printers/{printer_id}/slots/0/1/configure",
+            params={
+                "tray_info_idx": "GFL99",
+                "tray_type": "PLA",
+                "tray_sub_brands": "Generic PLA",
+                "tray_color": "FF0000FF",
+                "nozzle_temp_min": 190,
+                "nozzle_temp_max": 230,
+                "cali_idx": 9,
+                "nozzle_diameter": "0.4",
+                "k_value": 0.03,
+            },
+        )
+
+    assert response.status_code == 200
+    db_session.expire_all()
+    (row,) = (await db_session.execute(select(SpoolKProfile).where(SpoolKProfile.spool_id == spool_id))).scalars().all()
+    assert (row.cali_idx, row.nozzle_pos, row.nozzle_type) == (9, None, None)

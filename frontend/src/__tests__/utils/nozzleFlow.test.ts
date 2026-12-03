@@ -14,6 +14,11 @@ describe('normaliseFlow', () => {
     expect(normaliseFlow('hh')).toBe('HH');
   });
 
+  it('reads Standard and High Flow by their first two letters alone, as before', () => {
+    expect(normaliseFlow('HH0')).toBe('HH');
+    expect(normaliseFlow('HSX')).toBe('HS');
+  });
+
   it('reads the TPU and E3D nozzles as flows of their own', () => {
     expect(normaliseFlow('HT01')).toBe('HT');
     expect(normaliseFlow('HU00-0.4')).toBe('HU');

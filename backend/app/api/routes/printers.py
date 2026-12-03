@@ -3413,10 +3413,11 @@ async def configure_ams_slot(
             # looked up by flow, so one first saved on a Standard nozzle and
             # now chosen for a TPU or High Flow one of the same size has to
             # say so, or the choice just made is never applied again. Unknown
-            # leaves the row's own value alone.
+            # leaves the row's own value alone. Rack slots only: on every other
+            # printer the row is written exactly as before.
             kp_flow = (
                 resolve_slot_nozzle(slot_state, ams_id, tray_id, printer_manager.get_model(printer_id)).flow
-                if slot_state
+                if slot_state and kp_nozzle_pos is not None
                 else None
             )
 

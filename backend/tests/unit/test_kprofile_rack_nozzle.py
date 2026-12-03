@@ -170,6 +170,114 @@ class TestWritingToThePrinter:
         assert "nozzle_pos" not in self._sent(client)
 
 
+class TestAPrinterWithoutARackIsSentWhatItWasBefore:
+    """The whole command, key for key, as measured on the code before #3828.
+
+    A printer that sends no ``nozzle_pos`` (X1, P1, A1, H2D, an H2C) must get
+    exactly these; the values were dumped from the commit this branch started
+    from and compared with what the same calls publish now.
+    """
+
+    @pytest.fixture(params=["X1C", "P1S", "A1", "H2D", "H2C"])
+    def client(self, request):
+        client = BambuMQTTClient(
+            ip_address="192.0.2.1", serial_number="TESTSERIAL", access_code="12345678", model=request.param
+        )
+        client.state.connected = True
+        client._client = MagicMock()
+        return client
+
+    @staticmethod
+    def _sent(client):
+        return json.loads(client._client.publish.call_args[0][1])["print"]
+
+    @staticmethod
+    def _entry(**over):
+        entry = {
+            "ams_id": 0,
+            "cali_idx": -1,
+            "extruder_id": 0,
+            "filament_id": "GFL99",
+            "k_value": "0.022000",
+            "n_coef": "0.000000",
+            "name": "t",
+            "nozzle_diameter": "0.4",
+            "nozzle_id": "HS00-0.4",
+            "setting_id": "S",
+            "tray_id": 0,
+        }
+        entry.update(over)
+        return entry
+
+    def test_set(self, client):
+        client.set_kprofile(filament_id="GFL99", name="t", k_value="0.022000", setting_id="S")
+
+        assert self._sent(client) == {
+            "command": "extrusion_cali_set",
+            "filaments": [self._entry()],
+            "nozzle_diameter": "0.4",
+            "sequence_id": "1",
+        }
+
+    def test_an_edit_in_place(self, client):
+        client.set_kprofile(
+            filament_id="GFL99", name="t", k_value="0.022000", extruder_id=1, setting_id="S", slot_id=2, cali_idx=2
+        )
+
+        assert self._sent(client)["filaments"] == [self._entry(cali_idx=2, extruder_id=1)]
+
+    def test_a_batch(self, client):
+        profile = {
+            "filament_id": "GFL99",
+            "name": "t",
+            "k_value": "0.022000",
+            "nozzle_id": "HS00-0.4",
+            "extruder_id": 0,
+            "setting_id": "S",
+            "slot_id": 0,
+        }
+        # With and without the keys a rack profile carries: neither reaches the printer.
+        client.set_kprofiles_batch([profile, {**profile, "nozzle_pos": None, "nozzle_sn": None}])
+
+        assert self._sent(client) == {
+            "command": "extrusion_cali_set",
+            "filaments": [self._entry(), self._entry()],
+            "nozzle_diameter": "0.4",
+            "sequence_id": "1",
+        }
+
+    def test_a_delete(self, client):
+        client.delete_kprofile(1, "GFL99", "HS00-0.4", extruder_id=1, setting_id="S")
+
+        expected = {
+            "cali_idx": 1,
+            "command": "extrusion_cali_del",
+            "extruder_id": 1,
+            "filament_id": "GFL99",
+            "nozzle_diameter": "0.4",
+            "nozzle_id": "HS00-0.4",
+            "sequence_id": "1",
+        }
+        # A dual-nozzle printer's delete carries no setting_id, before and now.
+        if client.model not in ("H2D", "H2C"):
+            expected["setting_id"] = "S"
+        assert self._sent(client) == expected
+
+    def test_selecting_a_profile_on_a_slot(self, client):
+        client.extrusion_cali_sel(0, 1, 3, "GFL99", nozzle_diameter="0.4")
+
+        assert self._sent(client) == {
+            "ams_id": 0,
+            "cali_idx": 3,
+            "command": "extrusion_cali_sel",
+            "filament_id": "GFL99",
+            "nozzle_diameter": "0.4",
+            "sequence_id": "0",
+            "slot_id": 1,
+            "tray_id": 1,
+        }
+
+
 def _hotend(nozzle_id, diameter, flow, addr_id=None):
     return {"id": nozzle_id, "diameter": diameter, "type": flow, "addr_id": addr_id, "serial_number": f"SN{nozzle_id}"}
 

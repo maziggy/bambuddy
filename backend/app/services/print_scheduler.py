@@ -3934,11 +3934,12 @@ class PrintScheduler:
         self._wake.set()
 
     async def _run_rfid_reread(self, printer_id: int, slots: list[tuple[int, int]]) -> None:
-        """Read ``slots`` on ``printer_id``, then re-apply each read slot's K-profile as Re-read RFID does."""
+        """Read ``slots`` on ``printer_id``, then re-apply each read slot's K-profile
+        and the spool's own preset over the tag's (#3514), as Re-read RFID does."""
         client = printer_manager.get_client(printer_id)
         if client is None:
             return
-        from backend.app.api.routes.printers import _apply_pa_after_refresh
+        from backend.app.api.routes.printers import _after_refresh
 
         read: list[tuple[int, int]] = []
         result = await reread_slots(
@@ -3948,15 +3949,15 @@ class PrintScheduler:
             on_read=lambda ams_id, slot: read.append((ams_id, slot)),
         )
         # Awaited, not spawned as Re-read RFID does: the printer stays held
-        # until each read slot has its K-profile, so the job cannot start
-        # before it is applied.
+        # until each read slot has its K-profile and preset, so the job
+        # cannot start before they are applied.
         # A slot the printer was never asked to read (refused, stopped, out of
         # time) is tried again on a later pass.
         tried = self._rfid_tried.get(printer_id)
         if tried is not None:
             tried.difference_update(set(slots) - set(result.sent))
         if read:
-            await asyncio.gather(*(_apply_pa_after_refresh(printer_id, a, s) for a, s in read))
+            await asyncio.gather(*(_after_refresh(printer_id, a, s, None) for a, s in read))
         logger.info(
             "AMS read on printer %s done: %d read, %d timed out%s%s",
             printer_id,

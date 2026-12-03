@@ -13,16 +13,24 @@ its slot keeps the tag-detected state (the eye icon in Bambu Studio); a slot
 that gets the spool's preset shows the pen icon, as after a manual assign.
 
 When to decide: on a new load (a tag auto-assign, linking a tag to a spool),
-and on a slot that kept its assignment whenever the filament id it reports
-changes -- the tag read again after a reload, a Re-read RFID or a printer power
-cycle puts the tag's profile back. Not on every AMS push: the printer may
-report another id than the one resolved (a printer-side calibration entry is
-sent instead), so after a send its answer is taken as the new baseline rather
-than decided on, which would loop. Nor on the first report after Bambuddy
-starts: the slot was configured before, and a filament picked for it since in
-the slicer or on the printer must not be overwritten by a restart. A slot that
-reports empty clears its id (``forget_empty_slots``), so loading it again is a
-change.
+and on a slot that kept its assignment when the tag is read again -- a reload,
+a Re-read RFID or a printer power cycle puts the tag's profile back. The id the
+tag set at the load is kept, and a later change only counts as a tag read when
+it brings that id back: a filament picked for the slot in the slicer or on the
+printer is left alone. Before any load was seen (Bambuddy restarted since),
+the tag's id is unknown: a change to one of Bambu's own ids (GF...) counts, as
+a tag only sets those; a custom filament picked for the slot does not. Not on every AMS push:
+the printer may report another id than the one resolved (a printer-side
+calibration entry is sent instead), so after a send its answer is taken as the
+new baseline rather than decided on, which would loop. Nor on the first report
+after Bambuddy starts: the slot was configured before, and a filament picked
+for it since must not be overwritten by a restart. A slot that reports empty
+clears its id (``forget_empty_slots``), so loading it again is a change.
+
+Bambuddy's own Re-read RFID, and the queue's read before a job, decide too when
+the id stays the same (``tag_read``): the spool may have been given its preset
+while the slot was already on the tag's profile, and the re-read is the obvious
+way to apply it (#3514).
 """
 
 from __future__ import annotations
@@ -40,6 +48,8 @@ class _Seen:
     spool_key: str
     tray_info_idx: str | None  # None: decide on the next report, whatever it says
     awaiting_answer: bool = False  # a preset was sent; the next id is the printer's answer
+    tag_idx: str = ""  # the id the tag set at the load; "" when no load was seen
+    sent_idx: str = ""  # the filament id of the preset last sent here
 
 
 # (printer_id, ams_id, tray_id) -> what the slot last reported, for one spool.
@@ -72,29 +82,75 @@ def forget_empty_slots(printer_id: int, ams_data: list) -> None:
                 seen.awaiting_answer = False
 
 
-def _should_decide(key: tuple[int, int, int], spool_key: str, tray_info_idx: str, new_load: bool) -> bool:
-    """Record what the slot reports; True when the spool's preset is to be weighed now."""
+def _same_id(a: str | None, b: str | None) -> bool:
+    return (a or "").strip().upper() == (b or "").strip().upper()
+
+
+def _can_be_tags(tray_info_idx: str) -> bool:
+    """A Bambu tag sets one of Bambu's own filament ids (GFA00, GFL99...)."""
+    return tray_info_idx.strip().upper().startswith("GF")
+
+
+def _is_tag_read(seen: _Seen, tray_info_idx: str) -> bool:
+    """Whether ``tray_info_idx`` can be the tag's profile, read again."""
+    if seen.tag_idx:
+        return _same_id(tray_info_idx, seen.tag_idx)
+    # No load seen since Bambuddy started, so the tag's id is not known: any of
+    # Bambu's own ids may be it, a custom filament picked for the slot is not.
+    return _can_be_tags(tray_info_idx)
+
+
+def _should_decide(
+    key: tuple[int, int, int], spool_key: str, tray_info_idx: str, new_load: bool, tag_read: bool = False
+) -> bool:
+    """Record what the slot reports; True when the spool's preset is to be weighed now.
+
+    ``tag_read``: Bambuddy read the tag again (Re-read RFID, the queue's read
+    before a job), so a slot on the tag's profile is decided on although its
+    id did not change.
+    """
     seen = _seen.get(key)
     if seen is None or seen.spool_key != spool_key:
         loaded_after_empty = seen is not None and seen.tray_info_idx == ""
-        _seen[key] = _Seen(spool_key, tray_info_idx)
-        return new_load or loaded_after_empty
-    if seen.awaiting_answer:
+        load = new_load or loaded_after_empty
+        _seen[key] = _Seen(spool_key, tray_info_idx, tag_idx=tray_info_idx if load else "")
+        return load or (tag_read and _can_be_tags(tray_info_idx))
+    if seen.tray_info_idx == "":
+        # The same spool loaded again after the slot reported empty.
+        seen.tray_info_idx = tray_info_idx
+        seen.tag_idx = tray_info_idx
+        return True
+    if tag_read:
+        # Not on the tag's profile (the re-read still running, say): the report
+        # that brings it back decides instead.
+        if not _is_tag_read(seen, tray_info_idx):
+            return False
         seen.tray_info_idx = tray_info_idx
         seen.awaiting_answer = False
-        return False
-    if seen.tray_info_idx == tray_info_idx:
+        return True
+    if seen.awaiting_answer:
+        if _same_id(tray_info_idx, seen.tray_info_idx):
+            return False  # a report from before the printer applied the send
+        seen.tray_info_idx = tray_info_idx
+        seen.awaiting_answer = False
+        # The printer's answer is another id than the tag's (a calibration entry,
+        # P...); the tag's own id is the tag read again before the answer came.
+        return not _same_id(tray_info_idx, seen.sent_idx) and _is_tag_read(seen, tray_info_idx)
+    if _same_id(seen.tray_info_idx, tray_info_idx):
         return False
     seen.tray_info_idx = tray_info_idx
-    return True
+    # Only the tag's profile back is the tag read again: another filament was
+    # picked for the slot on purpose and stays.
+    return _is_tag_read(seen, tray_info_idx)
 
 
-def _sent(key: tuple[int, int, int], ok: bool) -> None:
+def _sent(key: tuple[int, int, int], ok: bool, sent_idx: str = "") -> None:
     seen = _seen.get(key)
     if seen is None:
         return
     if ok:
         seen.awaiting_answer = True
+        seen.sent_idx = sent_idx
     else:
         # Nothing reached the printer: the next report decides again.
         seen.tray_info_idx = None
@@ -123,8 +179,8 @@ async def _differs(
     preset: tuple[str | None, str | None],
     material: str | None,
     current_tray_info_idx: str,
-) -> bool:
-    """Whether the spool's own preset is not what the tag set.
+) -> str:
+    """The filament id of the spool's own preset when it is not what the tag set, else "".
 
     Either another filament than the slot reports, or the same filament under
     another preset than Bambu's own for it: a tuned copy of Bambu PLA Matte
@@ -136,7 +192,7 @@ async def _differs(
 
     slicer_filament, slicer_filament_name = preset
     if not slicer_filament:
-        return False  # no preset of its own: the tag's profile stays
+        return ""  # no preset of its own: the tag's profile stays
     tray_info_idx, setting_id, _sub_brand, _type = await resolve_slicer_filament(
         db=db,
         current_user=user,
@@ -147,14 +203,14 @@ async def _differs(
     # Unresolved (no sign-in for a cloud preset, say): sending would only put a
     # generic profile over the tag's real one, so the tag's stays.
     if not tray_info_idx:
-        return False
-    if tray_info_idx.strip().upper() != current_tray_info_idx.strip().upper():
-        return True
+        return ""
+    if not _same_id(tray_info_idx, current_tray_info_idx):
+        return tray_info_idx
     # Same filament: only a user's own preset is another profile. Bambu's
     # official ones do not all follow the GFxxx -> GFSxxx naming ("Bambu PLA
     # Basic @BBL P1P" is GFSA04_10 for GFA00, #3387), so the id's form is no
     # test; the PFUS / PFCN prefix of a user's or shared preset is.
-    return setting_id.upper().startswith(("PFUS", "PFCN"))
+    return tray_info_idx if setting_id.upper().startswith(("PFUS", "PFCN")) else ""
 
 
 def _slot_nozzle(printer_id: int, ams_id: int, tray_id: int):
@@ -196,15 +252,21 @@ async def apply_internal_spool_preset(
     new_load: bool,
     assigned_by_user_id: int | None = None,
     user=None,
+    tag_read: bool = False,
 ) -> bool:
     """Send an inventory spool's own preset over the tag's profile (see the module docstring).
 
-    ``new_load``: the spool was just assigned to the slot from its tag. Returns
-    True when the preset was sent. Never raises.
+    ``new_load``: the spool was just assigned to the slot from its tag.
+    ``tag_read``: Bambuddy's Re-read RFID was used on the slot. Returns True
+    when the preset was sent. Never raises.
     """
     current_idx = str(current_tray.get("tray_info_idx") or "")
     key = (printer_id, ams_id, tray_id)
-    if spool is None or not current_idx or not _should_decide(key, f"inventory:{spool.id}", current_idx, new_load):
+    if (
+        spool is None
+        or not current_idx
+        or not _should_decide(key, f"inventory:{spool.id}", current_idx, new_load, tag_read)
+    ):
         return False
     try:
         from backend.app.api.routes.inventory import apply_spool_to_slot_via_mqtt
@@ -220,9 +282,10 @@ async def apply_internal_spool_preset(
             fallback_filament=spool.slicer_filament,
             fallback_name=spool.slicer_filament_name,
         )
-        if not await _differs(
+        sent_idx = await _differs(
             db, user=lookup_user, preset=preset, material=spool.material, current_tray_info_idx=current_idx
-        ):
+        )
+        if not sent_idx:
             return False
         sent = await apply_spool_to_slot_via_mqtt(
             db=db,
@@ -238,7 +301,7 @@ async def apply_internal_spool_preset(
     except Exception as exc:
         logger.warning("Spool %s preset not applied over the tag on AMS%d-T%d: %s", spool.id, ams_id, tray_id, exc)
         return False
-    _sent(key, bool(sent))
+    _sent(key, bool(sent), sent_idx)
     if sent:
         await _announce(db, printer_id, ams_id, tray_id)
         logger.info(
@@ -262,13 +325,14 @@ async def apply_spoolman_spool_preset(
     current_tray_info_idx: str,
     new_load: bool,
     assigned_by_user_id: int | None = None,
+    tag_read: bool = False,
 ) -> bool:
     """``apply_internal_spool_preset`` for a Spoolman spool. Never raises."""
     spool_id = spoolman_spool.get("id") if isinstance(spoolman_spool, dict) else None
     if spool_id is None or not current_tray_info_idx:
         return False
     key = (printer_id, ams_id, tray_id)
-    if not _should_decide(key, f"spoolman:{spool_id}", current_tray_info_idx, new_load):
+    if not _should_decide(key, f"spoolman:{spool_id}", current_tray_info_idx, new_load, tag_read):
         return False
     try:
         from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool
@@ -286,13 +350,14 @@ async def apply_spoolman_spool_preset(
             fallback_filament=mapped.get("slicer_filament"),
             fallback_name=mapped.get("slicer_filament_name"),
         )
-        if not await _differs(
+        sent_idx = await _differs(
             db,
             user=lookup_user,
             preset=preset,
             material=mapped.get("material"),
             current_tray_info_idx=current_tray_info_idx,
-        ):
+        )
+        if not sent_idx:
             return False
         sent = await apply_spoolman_spool_to_slot(
             db,
@@ -308,7 +373,7 @@ async def apply_spoolman_spool_preset(
             "Spoolman spool %s preset not applied over the tag on AMS%d-T%d: %s", spool_id, ams_id, tray_id, exc
         )
         return False
-    _sent(key, bool(sent))
+    _sent(key, bool(sent), sent_idx)
     if sent:
         await _announce(db, printer_id, ams_id, tray_id)
         logger.info(

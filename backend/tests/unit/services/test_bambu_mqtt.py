@@ -682,6 +682,40 @@ class TestAMSDataMerging:
         assert mqtt_client.state.raw_data["ams"][0]["tray"][0]["tray_type"] == ""
         mqtt_client.on_ams_change.assert_called_once()
 
+    def test_a_new_filament_id_alone_fires_on_ams_change(self, mqtt_client):
+        """#3514: the printer's answer to a filament setting, and a re-read tag
+        putting its own profile back, change only the slot's filament id. The
+        preset-over-tag check runs from on_ams_change and must see both."""
+        from unittest.mock import Mock
+
+        def push(idx):
+            return {
+                "ams": [
+                    {
+                        "id": 0,
+                        "tray": [
+                            {
+                                "id": 0,
+                                "tray_type": "PLA",
+                                "tag_uid": "7757EF0100000100",
+                                "remain": 80,
+                                "tray_info_idx": idx,
+                            }
+                        ],
+                    }
+                ]
+            }
+
+        mqtt_client.on_ams_change = Mock()
+        mqtt_client._handle_ams_data(push("SUN20011"))
+        mqtt_client.on_ams_change.reset_mock()
+
+        mqtt_client._handle_ams_data(push("SUN20011"))
+        mqtt_client.on_ams_change.assert_not_called()
+
+        mqtt_client._handle_ams_data(push("GFA00"))
+        mqtt_client.on_ams_change.assert_called_once()
+
     def test_partial_update_preserves_other_fields(self, mqtt_client):
         """Test that partial updates still preserve non-slot-status fields."""
         # Initial state with full data

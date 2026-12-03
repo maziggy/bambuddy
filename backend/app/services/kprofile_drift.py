@@ -3,8 +3,9 @@
 A tray's ``cali_idx`` can fall back to -1 without anything else in the AMS
 report changing: an X1 Carbon power-cycled mid-print came back with every slot
 on the default K while spools, tags and remain% were exactly as before (#3219).
-``on_ams_change`` is keyed on tray_type / tag_uid / remain, so it never saw
-that, and two queued jobs went out on the default K.
+``on_ams_change`` is keyed on tray_type / tag_uid / remain / filament id, not
+on cali_idx, so it never saw that, and two queued jobs went out on the default
+K.
 
 This module re-selects the stored profile for such a slot. It acts only when
 the selection is *lost* (``cali_idx`` -1 or missing), never when the slot

@@ -1,14 +1,5 @@
 import type { NozzleRackSlot } from '../api/client';
 import type { RackGroupInfo, RackPositionOption } from '../components/PrintModal/types';
-import { normaliseFlow } from './nozzleFlow';
-
-// The slicer's name (lower case) of each flow that is a nozzle of its own kind
-// rather than a Standard or High Flow one.
-const SPECIAL_VOLUME_TYPES: Record<string, string> = {
-  HU: 'tpu high flow',
-  HT: 'tpu285',
-  HB: 'e3d high flow',
-};
 
 /**
  * H2C nozzle-rack position helpers (#1784).
@@ -83,10 +74,6 @@ export function isRackSlotEligible(
   // the code is not thereby ruled out.
   const wanted = (group.volume_type || '').trim().toLowerCase();
   if (wanted && slot.nozzle_type) {
-    // A TPU or E3D nozzle is its own type on both sides: a slice for one takes
-    // that nozzle and no other. Mirrors `_rack_slot_is_eligible`.
-    const special = SPECIAL_VOLUME_TYPES[normaliseFlow(slot.nozzle_type) ?? ''];
-    if (special || Object.values(SPECIAL_VOLUME_TYPES).includes(wanted)) return special === wanted;
     const isHighFlow = slot.nozzle_type.toUpperCase().startsWith('HH');
     if (wanted.startsWith('high flow') !== isHighFlow) return false;
   }

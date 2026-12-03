@@ -798,11 +798,6 @@ def rack_position_to_nozzle_id(position: int) -> int | None:
     return _RACK_POSITION_BASE + position
 
 
-# The slicer's nozzle volume types that are a nozzle of their own kind rather
-# than a Standard or High Flow one (nozzle_volume_type.py has all five).
-_SPECIAL_VOLUME_TYPES = ("TPU High Flow", "TPU285", "E3D High Flow")
-
-
 def _rack_slot_is_eligible(slot: dict, diameter: str, volume_type: str) -> bool:
     """Whether a live rack slot can print a group wanting this nozzle.
 
@@ -831,14 +826,6 @@ def _rack_slot_is_eligible(slot: dict, diameter: str, volume_type: str) -> bool:
     # printer that omits the code is not thereby ruled ineligible.
     wanted = volume_type.strip().lower()
     if wanted and slot_type:
-        # A TPU or E3D nozzle is its own type on both sides: a slice for one
-        # takes that nozzle and no other, and that nozzle takes no other slice.
-        from backend.app.services.nozzle_volume_type import HIGH_FLOW, STANDARD, flow_of
-
-        slot_flow = flow_of(slot_type)
-        special = {name.lower() for name in _SPECIAL_VOLUME_TYPES}
-        if wanted in special or (slot_flow is not None and slot_flow not in (STANDARD, HIGH_FLOW)):
-            return slot_flow is not None and slot_flow.lower() == wanted
         is_high_flow = slot_type.upper().startswith("HH")
         if wanted.startswith("high flow") != is_high_flow:
             return False

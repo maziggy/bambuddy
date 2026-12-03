@@ -295,6 +295,27 @@ def rack_hotend_for_slot(state, ams_id: int, tray_id: int) -> dict | None:
     return None
 
 
+def rack_nozzle_pos_for_serial(state, serial: str | None) -> int | None:
+    """Where the hotend with this serial sits now, as a K profile's ``nozzle_pos``; None when the printer lists none.
+
+    A hotend keeps its serial when it is moved to another holder, so a profile
+    read from a file or a backup is filed by where its hotend is today.
+    """
+    if not serial:
+        return None
+    rack = getattr(state, "nozzle_rack", None)
+    for entry in rack if isinstance(rack, list) else []:
+        if not isinstance(entry, dict) or entry.get("serial_number") != serial:
+            continue
+        nozzle_id = entry.get("id")
+        if isinstance(nozzle_id, int) and nozzle_id >= RACK_NOZZLE_ID_BASE:
+            return nozzle_id
+        addr_id = entry.get("addr_id")
+        if nozzle_id == MOUNTED_NOZZLE_ID and isinstance(addr_id, int) and addr_id >= 0:
+            return RACK_NOZZLE_ID_BASE + addr_id
+    return None
+
+
 def resolve_slot_nozzle(state, ams_id: int, tray_id: int, model: str | None = None) -> SlotNozzle:
     """The extruder an AMS slot feeds and that nozzle's diameter.
 

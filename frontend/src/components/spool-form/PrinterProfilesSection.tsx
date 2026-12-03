@@ -22,6 +22,7 @@ import {
 import { flowApplies, flowLabel, normaliseFlow } from '../../utils/nozzleFlow';
 import type { NozzleFlow } from '../../utils/nozzleFlow';
 import { kProfileHotendNumber } from '../../utils/rackHotend';
+import { isRackPrinterModel } from '../../utils/trayIds';
 
 /**
  * The spool form's Printers tab: which filament preset this spool uses on each
@@ -648,11 +649,15 @@ export function PrinterProfilesSection({
                                 // look configured and quietly do nothing.
                                 const fitted = fittedFlow(entry, column.extruder);
                                 const chosenFlow = normaliseFlow(chosen?.nozzle_id);
-                                // Not on a hotend rack: the profile is one rack
-                                // hotend's, and the nozzle on the toolhead says
-                                // nothing about that one.
+                                // Not where each slot has a hotend of its own
+                                // (H3C, P3C): the profile is one rack hotend's
+                                // there, and the nozzle on the toolhead says
+                                // nothing about that one. An H2C's profile names
+                                // a rack nozzle too, but its slots feed the
+                                // toolhead, so the assign skips it on flow.
                                 const flowMismatch = !!chosen
-                                  && kProfileHotendNumber(chosen.nozzle_pos) === null
+                                  && !(isRackPrinterModel(entry.printer.model)
+                                    && kProfileHotendNumber(chosen.nozzle_pos) !== null)
                                   && !flowApplies(chosen.nozzle_id, fitted);
                                 return (
                                   <select

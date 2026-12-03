@@ -253,9 +253,10 @@ function KProfileModal({
     profile?.nozzle_diameter || chosenHotend?.nozzle.nozzle_diameter || nozzleDiameter
   );
   // The size and flow of the hotend a new profile is for, over the two selects.
-  const newNozzleType = chosenHotend
-    ? flowNozzleIdPrefix(normaliseFlow(chosenHotend.nozzle.nozzle_type) ?? 'HS')
-    : nozzleType;
+  // A hotend whose type names no flow we read (HE01, say) leaves the choice to
+  // the user: the select stays open rather than filing the profile as Standard.
+  const hotendFlow = chosenHotend ? normaliseFlow(chosenHotend.nozzle.nozzle_type) : null;
+  const newNozzleType = hotendFlow ? flowNozzleIdPrefix(hotendFlow) : nozzleType;
   const newDiameter = chosenHotend?.nozzle.nozzle_diameter || modalDiameter;
   // Which rack nozzle a write names: the edited profile's own, else the chosen hotend's.
   const nozzleBinding = profile
@@ -694,8 +695,8 @@ function KProfileModal({
                       }
                     }
                   }}
-                  disabled={!!profile || !!chosenHotend}
-                  className={`w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none ${profile || chosenHotend ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  disabled={!!profile || !!hotendFlow}
+                  className={`w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none ${profile || hotendFlow ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
                   {FLOW_CHOICES.map(flow => (
                     <option key={flow} value={flowNozzleIdPrefix(flow)}>{flowChoiceName(flow, t)}</option>

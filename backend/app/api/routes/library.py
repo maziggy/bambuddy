@@ -4941,11 +4941,7 @@ async def _run_slicer_with_fallback(
     nozzle_volume_type: list[str] | None = None
     if not embedded_mode:
         from backend.app.services.nozzle_fit import used_extruders
-        from backend.app.services.nozzle_volume_type import (
-            HIGH_FLOW,
-            STANDARD as STANDARD_FLOW,
-            auto_nozzle_volume_type,
-        )
+        from backend.app.services.nozzle_volume_type import auto_nozzle_volume_type
 
         if request.nozzle_volume_type is not None:
             extruders = _profile_extruder_count(presets["printer"])
@@ -4971,17 +4967,6 @@ async def _run_slicer_with_fallback(
                 if (not manual_plate_map or plate_map is not None) and not is_nozzle_rack_model(profile_model)
                 else None,
             )
-            # A flow read off the printer goes to the slicer unasked. The TPU
-            # and E3D types are Bambu Studio's names; an OrcaSlicer sidecar is
-            # not known to take them, and there such a nozzle sliced as
-            # Standard before, so it still does. A flow the caller asked for
-            # is sent as asked.
-            if (
-                preferred == "orcaslicer"
-                and nozzle_volume_type
-                and any(flow not in (STANDARD_FLOW, HIGH_FLOW) for flow in nozzle_volume_type)
-            ):
-                nozzle_volume_type = None
 
     async def _slice_with_profiles(**kwargs):
         """``service.slice_with_profiles`` plus the nozzle flow, and the filament map if there is one.

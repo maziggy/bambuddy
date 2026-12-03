@@ -68,6 +68,7 @@ from backend.app.services.git_providers.factory import get_provider_backend
 from backend.app.services.model_providers.manyfold.config import normalize_url
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.secret_fields import SETTINGS_SECRETS, SMTP_DESTINATIONS, is_secret_setting_key
+from backend.app.services.slot_nozzle import rack_nozzle_pos_for_serial
 
 logger = logging.getLogger(__name__)
 
@@ -2594,7 +2595,14 @@ class GitHubRestoreService:
                     if live_pos is not None:
                         entry.update(kprofile_nozzle_fields(live_pos, getattr(match, "nozzle_sn", None)))
                     else:
-                        entry.update(kprofile_nozzle_fields(p.get("nozzle_pos"), p.get("nozzle_sn")))
+                        # No live profile to take it from: the backup's hotend,
+                        # only if the printer still lists that serial, and at
+                        # the position it has now. A hotend that has gone leaves
+                        # the profile under no nozzle rather than a wrong one.
+                        backup_sn = p.get("nozzle_sn")
+                        entry.update(
+                            kprofile_nozzle_fields(rack_nozzle_pos_for_serial(client.state, backup_sn), backup_sn)
+                        )
                     profile_dicts.append(entry)
                 if not profile_dicts:
                     continue

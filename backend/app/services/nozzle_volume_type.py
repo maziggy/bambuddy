@@ -33,22 +33,8 @@ from backend.app.services.printer_manager import printer_manager
 
 logger = logging.getLogger(__name__)
 
-# The slicer's own names (``s_keys_map_NozzleVolumeType`` in Bambu Studio's
-# PrintConfig.cpp), which ``--nozzle-volume-type`` takes.
 STANDARD = "Standard"
 HIGH_FLOW = "High Flow"
-TPU_HIGH_FLOW = "TPU High Flow"
-TPU_285 = "TPU285"
-E3D_HIGH_FLOW = "E3D High Flow"
-NOZZLE_VOLUME_TYPES = (STANDARD, HIGH_FLOW, TPU_HIGH_FLOW, TPU_285, E3D_HIGH_FLOW)
-# From the flow code a nozzle type reduces to (``slot_nozzle.normalise_flow``).
-_VOLUME_TYPE_BY_FLOW = {
-    "HS": STANDARD,
-    "HH": HIGH_FLOW,
-    "HU": TPU_HIGH_FLOW,
-    "HT": TPU_285,
-    "HB": E3D_HIGH_FLOW,
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,14 +43,17 @@ class FittedNozzle:
 
     extruder_id: int
     diameter: str | None
-    flow: str | None  # one of NOZZLE_VOLUME_TYPES, or None when the printer does not say
+    flow: str | None  # STANDARD, HIGH_FLOW, or None when the printer does not say
 
 
 def flow_of(nozzle_type: object) -> str | None:
     """The flow a reported nozzle type names, or None for a material or nothing."""
-    from backend.app.services.slot_nozzle import normalise_flow
-
-    return _VOLUME_TYPE_BY_FLOW.get(normalise_flow(str(nozzle_type or "")) or "")
+    code = str(nozzle_type or "").strip().upper()[:2]
+    if code == "HH":
+        return HIGH_FLOW
+    if code == "HS":
+        return STANDARD
+    return None
 
 
 def fitted_nozzles(status: object, nozzle_count: int) -> list[FittedNozzle]:

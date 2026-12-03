@@ -2301,7 +2301,7 @@ export interface SliceRequest {
   auto_arrange?: boolean;
   // One flow per slicer extruder (#3136); omitted, the backend reads it from
   // the printers, and slices for Standard when none says.
-  nozzle_volume_type?: ('Standard' | 'High Flow' | 'TPU High Flow' | 'TPU285' | 'E3D High Flow')[];
+  nozzle_volume_type?: ('Standard' | 'High Flow')[];
   // Dual-nozzle printers (#3814): the side each filament prints from, one per
   // filament_presets entry: 1 left, 2 right, 0 Bambuddy picks. Omitted, it
   // picks every one.

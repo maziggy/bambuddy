@@ -2208,6 +2208,7 @@ class TestRestoreKprofiles:
         payload = self._payload()
         payload["kprofiles/00M09A123456789/0.4.json"]["profiles"][0].update(nozzle_pos=18, nozzle_sn="SN3")
         client = self._client(live=[])
+        client.state.nozzle_rack = [{"id": 18, "serial_number": "SN3"}]
         tally = _CategoryTally()
 
         with patch("backend.app.services.github_restore.printer_manager") as manager:
@@ -2216,6 +2217,37 @@ class TestRestoreKprofiles:
 
         profiles, _ = client.set_kprofiles_batch.call_args.args
         assert (profiles[0]["nozzle_pos"], profiles[0]["nozzle_sn"]) == (18, "SN3")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("rack", "expected"),
+        [
+            # Moved to another holder: filed where the hotend is now.
+            ([{"id": 21, "serial_number": "SN3"}], (21, "SN3")),
+            # On the toolhead: its own position, not the toolhead's id 0.
+            ([{"id": 0, "addr_id": 4, "serial_number": "SN3"}], (20, "SN3")),
+            # Replaced, or a backup from another printer: under no nozzle.
+            ([{"id": 18, "serial_number": "OTHER"}], None),
+            ([], None),
+        ],
+    )
+    async def test_an_added_profile_is_filed_where_its_hotend_is_now(self, db_session, printer_factory, rack, expected):
+        await printer_factory(serial_number="00M09A123456789")
+        payload = self._payload()
+        payload["kprofiles/00M09A123456789/0.4.json"]["profiles"][0].update(nozzle_pos=18, nozzle_sn="SN3")
+        client = self._client(live=[])
+        client.state.nozzle_rack = rack
+        tally = _CategoryTally()
+
+        with patch("backend.app.services.github_restore.printer_manager") as manager:
+            manager.get_client = MagicMock(return_value=client)
+            await _service()._restore_kprofiles(db_session, payload, tally)
+
+        profiles, _ = client.set_kprofiles_batch.call_args.args
+        if expected is None:
+            assert "nozzle_pos" not in profiles[0] and "nozzle_sn" not in profiles[0]
+        else:
+            assert (profiles[0]["nozzle_pos"], profiles[0]["nozzle_sn"]) == expected
 
     @pytest.mark.asyncio
     async def test_the_live_rack_nozzle_beats_the_backups(self, db_session, printer_factory):

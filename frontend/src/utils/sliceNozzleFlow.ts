@@ -13,16 +13,8 @@
  */
 import type { LoadedSpoolPrinter, NozzleSide } from '../api/client';
 
-// The slicer's own names for a nozzle's flow (`--nozzle-volume-type`).
-export const NOZZLE_FLOWS = ['Standard', 'High Flow', 'TPU High Flow', 'TPU285', 'E3D High Flow'] as const;
+export const NOZZLE_FLOWS = ['Standard', 'High Flow'] as const;
 export type NozzleFlowName = (typeof NOZZLE_FLOWS)[number];
-
-/** The flows that are a nozzle of their own kind, with the key of their name. */
-export const SPECIAL_NOZZLE_FLOWS: { value: NozzleFlowName; labelKey: string }[] = [
-  { value: 'TPU High Flow', labelKey: 'printers.nozzleTpuHighFlow' },
-  { value: 'TPU285', labelKey: 'printers.nozzleTpu285' },
-  { value: 'E3D High Flow', labelKey: 'printers.nozzleE3dHighFlow' },
-];
 
 const normalise = (model: string) => model.toUpperCase().replace(/[^A-Z0-9]/g, '');
 

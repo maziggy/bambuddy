@@ -542,6 +542,36 @@ describe('KProfilesView on a hotend rack printer', () => {
     });
   });
 
+  it('a hotend whose flow is not known leaves Flow Type to the user', async () => {
+    server.use(
+      http.get('*/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          nozzles: [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }],
+          ams: [{ id: 32, ams_type: 6, tray: [] }],
+          vt_tray: [],
+          nozzle_rack: [rackNozzle(16, '0.4', 'HS01'), rackNozzle(20, '0.4', 'HE01')],
+        }),
+      ),
+    );
+    const user = await renderRack();
+    await user.click(screen.getByRole('button', { name: 'Add Profile' }));
+    await screen.findByText('Add K-Profile');
+
+    const hotend = await screen.findByLabelText('Nozzle');
+    const flow = screen.getByDisplayValue('Standard') as HTMLSelectElement;
+    expect(flow.disabled).toBe(true); // nozzle 1 is a Standard one
+
+    await user.selectOptions(hotend, String(4));
+    expect(flow.disabled).toBe(false);
+    await user.selectOptions(flow, 'HH00');
+    await user.click(await screen.findByRole('button', { name: 'My Custom PLA' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({ nozzle_id: 'HH00-0.4', nozzle_pos: 20 });
+  });
+
   it('adding waits for the hotends of a rack printer to be known', async () => {
     server.use(
       http.get('*/api/v1/printers/', () => HttpResponse.json([{ id: 1, name: 'H3C', model: 'H3C', is_active: true, nozzle_count: 1, supports_nozzle_flow_type: true }])),

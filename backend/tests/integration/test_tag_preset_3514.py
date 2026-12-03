@@ -330,6 +330,233 @@ class TestKeptAssignment:
         assert _sent_idx(client) == []
 
 
+class TestTagReadAgain:
+    """#3514 follow-up (pleasantone): a Re-read RFID after a load sent nothing.
+    The printer's answer to the preset never reached the check (on_ams_change
+    did not key on the filament id), so the re-read's tag id was taken for it."""
+
+    async def _loaded(self, db_session: AsyncSession, printer_factory, *, preset: str | None = PRESET):
+        printer = await printer_factory(name="H2C")
+        spool = await _spool(db_session, preset=preset)
+        await _kept(db_session, printer.id, spool.id)
+        await _ams_change(printer.id, _tray(loaded=False))
+        load = await _ams_change(printer.id, _tray())  # the tag's profile: a load
+        return printer, spool, load
+
+    async def test_a_reread_after_a_load_sends_the_preset_again(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        printer, _spool_row, load = await self._loaded(db_session, printer_factory)
+        assert _sent_idx(load) == ["SUN20011"]
+        answer = await _ams_change(printer.id, _tray("SUN20011"))
+
+        reread = await _ams_change(printer.id, _tray())
+
+        assert _sent_idx(answer) == [] and _sent_idx(reread) == ["SUN20011"]
+
+    async def test_a_filament_picked_for_the_slot_is_left_alone(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """Only the tag's own id back is a tag read: a filament picked in the
+        slicer or on the printer stays, and a later re-read still counts."""
+        printer, _spool_row, _load = await self._loaded(db_session, printer_factory)
+        await _ams_change(printer.id, _tray("SUN20011"))
+
+        picked = await _ams_change(printer.id, _tray("GFL99"))
+        reread = await _ams_change(printer.id, _tray())
+
+        assert _sent_idx(picked) == [] and _sent_idx(reread) == ["SUN20011"]
+
+    async def _reread_button(
+        self, db_session: AsyncSession, printer_id: int, idx: str = TAG_IDX, *, filament_id: str = "SUN20011"
+    ) -> MagicMock:
+        from backend.app.api.routes.printers import _apply_tag_preset_after_refresh
+        from backend.tests.integration.test_printers_api import _patch_async_session_to
+
+        tray = _tray(idx)
+        client = MagicMock()
+        client.ams_set_filament_setting.return_value = True
+        client.extrusion_cali_sel.return_value = True
+        status = _status([{"id": 0, "tray": [tray]}])
+        with (
+            patch("backend.app.api.routes.printers.printer_manager") as pm_route,
+            patch("backend.app.services.printer_manager.printer_manager") as pm_inv,
+            patch("backend.app.core.websocket.ws_manager") as core_ws,
+            patch("backend.app.api.routes.cloud.build_authenticated_cloud", new=_fake_cloud(filament_id)),
+            _patch_async_session_to(db_session),
+        ):
+            for pm in (pm_route, pm_inv):
+                pm.get_status.return_value = status
+                pm.get_client.return_value = client
+                pm.get_model.return_value = "H2C"
+            core_ws.broadcast = AsyncMock()
+            await _apply_tag_preset_after_refresh(printer_id, 0, 0, None)
+        return client
+
+    async def test_the_reread_button_applies_a_preset_given_since_the_load(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """The slot stayed on the tag's profile: its id does not change on the
+        re-read, so only Bambuddy's own Re-read RFID can tell."""
+        printer, spool, load = await self._loaded(db_session, printer_factory, preset=None)
+        assert _sent_idx(load) == []
+        spool.slicer_filament = PRESET
+        await db_session.commit()
+        assert _sent_idx(await _ams_change(printer.id, _tray())) == []  # same report: nothing
+
+        client = await self._reread_button(db_session, printer.id)
+
+        assert _sent_idx(client) == ["SUN20011"]
+
+    async def test_the_reread_button_waits_for_the_tags_profile(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """Still on the preset sent at the load when it looks: the report that
+        brings the tag's profile back decides, once."""
+        printer, _spool_row, _load = await self._loaded(db_session, printer_factory)
+        await _ams_change(printer.id, _tray("SUN20011"))
+
+        early = await self._reread_button(db_session, printer.id, "SUN20011")
+        reread = await _ams_change(printer.id, _tray())
+
+        assert _sent_idx(early) == [] and _sent_idx(reread) == ["SUN20011"]
+
+    async def test_after_a_restart_the_reread_button_leaves_a_sent_preset_alone(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """The tag's id is not known yet, and the slot shows no Bambu filament id:
+        it is not the tag's profile."""
+        printer = await printer_factory(name="H2C")
+        spool = await _spool(db_session)
+        await _kept(db_session, printer.id, spool.id)
+        await _ams_change(printer.id, _tray("SUN20011"))  # first report after a restart
+
+        client = await self._reread_button(db_session, printer.id, "SUN20011")
+
+        assert _sent_idx(client) == []
+
+    async def test_after_a_restart_a_custom_filament_picked_for_the_slot_stays(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """No load seen, so the tag's id is not known: a tag only sets one of
+        Bambu's own ids, a custom filament picked in the slicer is not one. The
+        tag's profile coming back later (a printer power cycle) still counts."""
+        printer = await printer_factory(name="H2C")
+        spool = await _spool(db_session)
+        await _kept(db_session, printer.id, spool.id)
+        await _ams_change(printer.id, _tray("SUN20011"))  # first report after a restart
+
+        picked = await _ams_change(printer.id, _tray("P4d64437"))
+        power_cycle = await _ams_change(printer.id, _tray())
+
+        assert _sent_idx(picked) == [] and _sent_idx(power_cycle) == ["SUN20011"]
+
+    async def test_a_report_before_the_printer_applied_the_send_sends_nothing(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """Any push (remain, another slot) can come between the send and the
+        answer and still show the tag's id: that is no tag read again."""
+        printer, _spool_row, load = await self._loaded(db_session, printer_factory)
+        assert _sent_idx(load) == ["SUN20011"]
+
+        before = await _ams_change(printer.id, _tray())
+        answer = await _ams_change(printer.id, _tray("SUN20011"))
+        reread = await _ams_change(printer.id, _tray())
+
+        assert _sent_idx(before) == [] and _sent_idx(answer) == []
+        assert _sent_idx(reread) == ["SUN20011"]
+
+    async def test_after_a_restart_the_reread_button_on_a_sent_generic_copy_still_waits_for_the_tag(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """A tuned copy of Generic PLA reports GFL99, a Bambu id. Looked at while
+        the re-read is still running, it is sent again; the tag's profile coming
+        back after that is no answer to it, and is decided."""
+        printer = await printer_factory(name="H2C")
+        spool = await _spool(db_session)
+        await _kept(db_session, printer.id, spool.id)
+        await _ams_change(printer.id, _tray("GFL99"), filament_id="GFL99")  # after a restart
+
+        early = await self._reread_button(db_session, printer.id, "GFL99", filament_id="GFL99")
+        tag = await _ams_change(printer.id, _tray(), filament_id="GFL99")
+
+        assert _sent_idx(early) == ["GFL99"] and _sent_idx(tag) == ["GFL99"]
+
+    async def test_a_reload_after_a_restart_learns_the_tags_id(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """Once the spool is loaded again, the tag's id is known: a Bambu filament
+        picked for the slot afterwards is no tag read, and stays."""
+        printer = await printer_factory(name="H2C")
+        spool = await _spool(db_session)
+        await _kept(db_session, printer.id, spool.id)
+        await _ams_change(printer.id, _tray("SUN20011"))  # first report after a restart
+        await _ams_change(printer.id, _tray(loaded=False))
+        assert _sent_idx(await _ams_change(printer.id, _tray())) == ["SUN20011"]
+        await _ams_change(printer.id, _tray("SUN20011"))  # the answer
+
+        picked = await _ams_change(printer.id, _tray("GFL99"))
+
+        assert _sent_idx(picked) == []
+
+    async def test_the_reread_button_on_a_slot_not_seen_yet(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        """No AMS report weighed for the slot since Bambuddy started: a Bambu id
+        after the re-read is the tag's profile."""
+        printer = await printer_factory(name="H2C")
+        spool = await _spool(db_session)
+        await _kept(db_session, printer.id, spool.id)
+
+        client = await self._reread_button(db_session, printer.id)
+
+        assert _sent_idx(client) == ["SUN20011"]
+
+    async def test_the_reread_route_runs_the_check_after_the_k_profile(self):
+        from backend.app.api.routes import printers
+
+        calls: list[str] = []
+        with (
+            patch.object(printers, "_apply_pa_after_refresh", AsyncMock(side_effect=lambda *a: calls.append("pa"))),
+            patch.object(
+                printers, "_apply_tag_preset_after_refresh", AsyncMock(side_effect=lambda *a: calls.append("preset"))
+            ) as preset,
+        ):
+            await printers._after_refresh(1, 0, 2, 7)
+
+        assert calls == ["pa", "preset"]
+        preset.assert_awaited_once_with(1, 0, 2, 7)
+
+    async def test_the_reread_button_asks_for_a_spoolman_spool_too(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        from backend.app.api.routes.printers import _apply_tag_preset_after_refresh
+        from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+        from backend.tests.integration.test_printers_api import _patch_async_session_to
+        from backend.tests.integration.test_spoolman_ams_sync_broadcast import _enable_spoolman
+
+        printer = await printer_factory(name="H2C")
+        await _enable_spoolman(db_session)
+        db_session.add(SpoolmanSlotAssignment(printer_id=printer.id, ams_id=0, tray_id=0, spoolman_spool_id=42))
+        await db_session.commit()
+        spoolman = MagicMock()
+        spoolman.get_spool = AsyncMock(return_value={"id": 42})
+        hook = AsyncMock(return_value=True)
+        with (
+            patch("backend.app.api.routes.printers.printer_manager") as pm,
+            patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=spoolman)),
+            patch("backend.app.services.tag_preset.apply_spoolman_spool_preset", hook),
+            _patch_async_session_to(db_session),
+        ):
+            pm.get_status.return_value = _status([{"id": 0, "tray": [_tray()]}])
+            await _apply_tag_preset_after_refresh(printer.id, 0, 0, None)
+
+        hook.assert_awaited_once()
+        kwargs = hook.await_args.kwargs
+        assert kwargs["spoolman_spool"] == {"id": 42}
+        assert (kwargs["current_tray_info_idx"], kwargs["tag_read"], kwargs["new_load"]) == (TAG_IDX, True, False)
+
+
 class TestTagAutoAssign:
     async def test_with_no_sign_in_the_earlier_lookup_is_used(
         self, async_client: AsyncClient, db_session: AsyncSession, printer_factory

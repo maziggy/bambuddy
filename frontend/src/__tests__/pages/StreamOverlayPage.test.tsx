@@ -213,6 +213,46 @@ describe('StreamOverlayPage', () => {
     }
   });
 
+  // The renewal's gap showed no picture until the new stream's first frame
+  // (#3837): the last frame stays over the camera, turned like it, until then.
+  it.each(['', '&artwork=2'])('keeps the last camera frame through a renewal (%s)', async (artwork) => {
+    server.use(http.get('/api/v1/printers/:id/overlay-status', () => HttpResponse.json({
+      ...mockStatusIdle, camera_rotation: 90,
+    })));
+    const drawImage = vi.fn();
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => ({ drawImage }) as unknown as CanvasRenderingContext2D,
+    );
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const view = renderOverlayPage(1, `?token=overlay-test${artwork}`);
+    try {
+      const image = await screen.findByAltText('Camera stream');
+      Object.defineProperty(image, 'naturalWidth', { value: 1280 });
+      Object.defineProperty(image, 'naturalHeight', { value: 720 });
+      const frozen = () => view.container.querySelector('canvas') as HTMLCanvasElement;
+      expect(frozen().hidden).toBe(true);
+      const close = timers.mock.calls.find(([, delay]) => delay === 59_800)?.[0];
+      const renewal = timers.mock.calls.find(([, delay]) => delay === 60_000)?.[0];
+      if (typeof close !== 'function' || typeof renewal !== 'function') throw new Error('Missing renewal timers');
+
+      act(() => close());
+      expect(drawImage).toHaveBeenCalledWith(image, 0, 0);
+      expect(frozen().hidden).toBe(false);
+      expect(frozen().style.transform).toBe(image.style.transform);
+      act(() => renewal());
+      expect(frozen().hidden).toBe(false);
+
+      act(() => {
+        screen.getByAltText('Camera stream').dispatchEvent(new Event('load'));
+      });
+      expect(frozen().hidden).toBe(true);
+    } finally {
+      view.unmount();
+      timers.mockRestore();
+      getContext.mockRestore();
+    }
+  });
+
   // A detached img keeps its MJPEG connection open (measured in Chromium, which
   // OBS browser sources run on): the old stream is closed before it is replaced.
   it.each(['', '&artwork=2'])('closes the old camera stream before it is replaced (%s)', async (artwork) => {

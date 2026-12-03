@@ -1573,6 +1573,31 @@ class TestAMSRefreshAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_ams_refresh_then_applies_the_k_profile_and_the_spools_preset(
+        self, async_client: AsyncClient, printer_factory
+    ):
+        """#3514: after the re-read, the spool's own preset over the tag's profile."""
+        printer = await printer_factory(name="Printer with AMS")
+        mock_client = MagicMock()
+        mock_client.ams_refresh_tray = AsyncMock(return_value=(True, "Refreshing AMS 0 tray 1"))
+
+        with (
+            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printers.spawn_background_task") as spawn,
+        ):
+            mock_pm.get_client.return_value = mock_client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/0/slot/1/refresh")
+
+        assert response.status_code == 200
+        task = spawn.call_args.args[0]
+        try:
+            assert task.cr_code.co_name == "_after_refresh"
+            assert task.cr_frame.f_locals["slot_id"] == 1
+        finally:
+            task.close()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_ams_refresh_filament_loaded(self, async_client: AsyncClient, printer_factory):
         """Verify error when filament is loaded (can't refresh while loaded)."""
         printer = await printer_factory(name="Printer with AMS")

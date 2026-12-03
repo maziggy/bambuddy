@@ -4590,9 +4590,13 @@ class BambuMQTTClient:
         for ams_unit in merged_ams:
             for tray in ams_unit.get("tray", []):
                 # Include fields that matter for filament tracking
+                # tray_info_idx too: the printer's answer to a filament setting
+                # and a re-read tag putting its own profile back change only
+                # that, and the preset-over-tag check must see both (#3514).
                 ams_hash_data.append(
                     f"{ams_unit.get('id')}:{tray.get('id')}:"
-                    f"{tray.get('tray_type')}:{tray.get('tag_uid')}:{tray.get('remain')}"
+                    f"{tray.get('tray_type')}:{tray.get('tag_uid')}:{tray.get('remain')}:"
+                    f"{tray.get('tray_info_idx')}"
                 )
         ams_hash = hashlib.md5(":".join(ams_hash_data).encode(), usedforsecurity=False).hexdigest()
 
@@ -4617,10 +4621,9 @@ class BambuMQTTClient:
                 self.on_ams_presence_change(ams_id, tray_id, present)
 
         # #2582: read-back check runs on EVERY AMS push, not just hash changes.
-        # The change hash keys on tray_type/tag_uid/remain — NOT tray_info_idx
-        # or cali_idx — so an assignment that only swaps the filament id on an
-        # already-loaded slot would not flip the hash, and gating the check on
-        # it would miss exactly the confirmation we are after.
+        # The change hash does not key on cali_idx, and a confirmation can
+        # arrive in a push whose hash is unchanged, so gating the check on it
+        # would miss exactly the confirmation we are after.
         if self._pending_assignments:
             self._check_assignment_verifications()
 

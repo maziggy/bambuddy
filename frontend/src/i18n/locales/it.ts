@@ -5771,6 +5771,7 @@ export default {
         printing_other: 'Stampa di {{count}} etichette…',
         tooMany: 'Si possono stampare al massimo {{max}} etichette alla volta. Seleziona meno bobine.',
         tooLong: "Queste etichette richiedono {{total}} mm di nastro; in una stampa ne stanno al massimo {{max}} mm. Seleziona meno bobine o usa un'etichetta più corta.",
+        dieCutTooLong: 'Queste etichette richiedono {{total}} mm di nastro; in una stampa sono consentiti al massimo {{max}} mm. Stampa meno etichette.',
         gatewayTimeout: "La richiesta è scaduta durante il percorso verso Bambuddy; controlla se l'etichetta è stata stampata prima di riprovare.",
         jobTimedOut: 'Attesa della stampante di etichette interrotta dopo {{minutes}} minuti. Controlla la stampante; le etichette potrebbero ancora essere stampate.',
         jobUnknown: 'Bambuddy non riconosce più questo lavoro di stampa. Controlla se le etichette sono state stampate prima di riprovare.',

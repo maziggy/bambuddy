@@ -5773,6 +5773,7 @@ export default {
         printing_other: '{{count}} etiket yazdırılıyor…',
         tooMany: 'Tek seferde en fazla {{max}} etiket yazdırılabilir. Daha az makara seçin.',
         tooLong: 'Bu etiketler {{total}} mm bant gerektiriyor; tek bir baskıya en fazla {{max}} mm sığar. Daha az makara seçin veya daha kısa bir etiket kullanın.',
+        dieCutTooLong: 'Bu etiketler {{total}} mm bant gerektirir; tek baskıda en fazla {{max}} mm kullanılabilir. Daha az etiket yazdırın.',
         gatewayTimeout: "İstek Bambuddy'ye giderken zaman aşımına uğradı; tekrar denemeden önce etiketin yazdırılıp yazdırılmadığını kontrol edin.",
         jobTimedOut: 'Etiket yazıcısı beklenmesi {{minutes}} dakika sonra bırakıldı. Yazıcıyı kontrol edin; etiketler yine de yazdırılabilir.',
         jobUnknown: 'Bambuddy bu yazdırma işini artık tanımıyor. Tekrar denemeden önce etiketlerin yazdırılıp yazdırılmadığını kontrol edin.',

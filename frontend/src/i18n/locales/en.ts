@@ -5822,6 +5822,7 @@ export default {
         printing_other: 'Printing {{count}} labels…',
         tooMany: 'At most {{max}} labels can be printed at once. Select fewer spools.',
         tooLong: 'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Select fewer spools or use a shorter label.',
+        dieCutTooLong: 'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Print fewer labels.',
         gatewayTimeout: 'The request timed out on the way to Bambuddy; check whether the label printed before trying again.',
         jobTimedOut: 'Stopped waiting for the label printer after {{minutes}} minutes. Check the printer; the labels may still print.',
         jobUnknown: 'Bambuddy no longer knows this print job. Check whether the labels printed before trying again.',

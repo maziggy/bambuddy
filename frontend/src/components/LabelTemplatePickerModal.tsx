@@ -10,6 +10,7 @@ import {
   DEFAULT_SPOOL_LABEL_FIELDS,
   LABEL_PRINTER_TAPES,
   LABEL_PRINTER_DIE_CUT,
+  LABEL_PRINTER_TAPE_PARTS,
   ROLL_MAX_LENGTH_MM,
   MAX_PRINT_LABELS_PER_REQUEST,
   MAX_PRINT_TAPE_MM,
@@ -789,13 +790,15 @@ export function LabelTemplatePickerModal({
           max: MAX_PRINT_LABELS_PER_REQUEST,
         })
       : capsProblem === 'tooLong'
-        ? project
-          ? t('projectDetail.labels.directTooLong', tapeNeeded)
-          : t(
-              'inventory.labels.direct.tooLong',
-              'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Select fewer spools or use a shorter label.',
-              tapeNeeded,
-            )
+        ? dieCut
+          ? t('inventory.labels.direct.dieCutTooLong', tapeNeeded)
+          : project
+            ? t('projectDetail.labels.directTooLong', tapeNeeded)
+            : t(
+                'inventory.labels.direct.tooLong',
+                'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Select fewer spools or use a shorter label.',
+                tapeNeeded,
+              )
         : null;
   const canDirectPrint =
     printerConfigured &&
@@ -1283,7 +1286,12 @@ export function LabelTemplatePickerModal({
                       const fixed = LABEL_PRINTER_DIE_CUT[tape];
                       return (
                         <option key={tape} value={tape}>
-                          {fixed ? t('settings.labelPrinter.dieCutTapeOption', fixed) : `${tape} mm`}
+                          {fixed
+                            ? t('settings.labelPrinter.dieCutTapeOption', fixed)
+                            : t('settings.labelPrinter.tapeOption', '{{width}} mm continuous ({{part}})', {
+                                width: tape,
+                                part: LABEL_PRINTER_TAPE_PARTS[tape],
+                              })}
                         </option>
                       );
                     })}

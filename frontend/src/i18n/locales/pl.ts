@@ -5822,6 +5822,7 @@ export default {
         printing_other: 'Drukowanie etykiet: {{count}}…',
         tooMany: 'Jednorazowo można wydrukować najwyżej {{max}} etykiet. Wybierz mniej szpul.',
         tooLong: 'Te etykiety wymagają {{total}} mm taśmy; w jednym wydruku mieści się najwyżej {{max}} mm. Wybierz mniej szpul lub krótszą etykietę.',
+        dieCutTooLong: 'Te etykiety wymagają {{total}} mm taśmy; w jednym wydruku mieści się maksymalnie {{max}} mm. Wydrukuj mniej etykiet.',
         gatewayTimeout: 'Żądanie przekroczyło limit czasu w drodze do Bambuddy; sprawdź, czy etykieta została wydrukowana, zanim spróbujesz ponownie.',
         jobTimedOut: 'Przestano czekać na drukarkę etykiet po {{minutes}} min. Sprawdź drukarkę; etykiety mogą jeszcze się wydrukować.',
         jobUnknown: 'Bambuddy nie zna już tego zadania drukowania. Sprawdź, czy etykiety zostały wydrukowane, zanim spróbujesz ponownie.',

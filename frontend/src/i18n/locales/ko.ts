@@ -5572,6 +5572,7 @@ export default {
         printing_other: '라벨 {{count}}개 인쇄 중…',
         tooMany: '한 번에 최대 {{max}}개의 라벨을 인쇄할 수 있습니다. 스풀을 더 적게 선택하세요.',
         tooLong: '이 라벨에는 테이프 {{total}} mm가 필요하지만 한 번에 최대 {{max}} mm까지 인쇄할 수 있습니다. 스풀을 더 적게 선택하거나 더 짧은 라벨을 사용하세요.',
+        dieCutTooLong: '이 라벨에는 {{total}} mm의 테이프가 필요하며, 한 번에 최대 {{max}} mm까지 인쇄할 수 있습니다. 라벨 수를 줄이세요.',
         gatewayTimeout: 'Bambuddy로 가는 도중 요청 시간이 초과되었습니다. 다시 시도하기 전에 라벨이 인쇄되었는지 확인하세요.',
         jobTimedOut: '{{minutes}}분 후 라벨 프린터 대기를 중단했습니다. 프린터를 확인하세요. 라벨이 아직 인쇄될 수 있습니다.',
         jobUnknown: 'Bambuddy가 더 이상 이 인쇄 작업을 알지 못합니다. 다시 시도하기 전에 라벨이 인쇄되었는지 확인하세요.',

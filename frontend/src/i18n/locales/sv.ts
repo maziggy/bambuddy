@@ -5852,6 +5852,7 @@ errors: {
         printing_other: 'Skriver ut {{count}} etiketter…',
         tooMany: 'Högst {{max}} etiketter kan skrivas ut åt gången. Välj färre spolar.',
         tooLong: 'De här etiketterna kräver {{total}} mm tejp; högst {{max}} mm ryms i en utskrift. Välj färre spolar eller en kortare etikett.',
+        dieCutTooLong: 'Dessa etiketter behöver {{total}} mm tejp; högst {{max}} mm ryms i en utskrift. Skriv ut färre etiketter.',
         gatewayTimeout: 'Begäran fick timeout på vägen till Bambuddy; kontrollera om etiketten skrevs ut innan du försöker igen.',
         jobTimedOut: 'Slutade vänta på etikettskrivaren efter {{minutes}} minuter. Kontrollera skrivaren; etiketterna kan fortfarande skrivas ut.',
         jobUnknown: 'Bambuddy känner inte längre till det här utskriftsjobbet. Kontrollera om etiketterna skrevs ut innan du försöker igen.',

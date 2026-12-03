@@ -1812,6 +1812,16 @@ export type LabelPrinterModel = (typeof LABEL_PRINTER_MODELS)[number];
 export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62', '29x90'] as const;
 export type LabelPrinterTape = (typeof LABEL_PRINTER_TAPES)[number];
 
+// Brother DK continuous tape part numbers, shared by settings and label dialogs.
+export const LABEL_PRINTER_TAPE_PARTS: Readonly<Partial<Record<string, string>>> = {
+  '12': 'DK-22214',
+  '29': 'DK-22210',
+  '38': 'DK-22225',
+  '50': 'DK-22223',
+  '54': 'DK-22211',
+  '62': 'DK-22205',
+};
+
 // Nominal fixed media dimensions; the backend determines the printable area.
 export const LABEL_PRINTER_DIE_CUT: Readonly<Partial<Record<string, { width: number; length: number; part: string }>>> = {
   '29x90': { width: 29, length: 90, part: 'DK-11201' },

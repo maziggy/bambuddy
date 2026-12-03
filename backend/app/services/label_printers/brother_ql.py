@@ -145,24 +145,18 @@ def packbits(data: bytes) -> bytes:
 
 
 def fit_to_tape(image: Image.Image, tape: str) -> Image.Image:
-    """Fit die-cut media to its fixed printable area. For continuous tape,
-    pad or crop a pixel or two of width; anything further off is a caller bug."""
+    """Pad or crop a pixel or two to the printable width and, for die-cut
+    media, the fixed printable length. Never resample the raster."""
     spec = tape_spec(tape)
-    if spec.printable_length_dots is not None:
-        size = (spec.printable_dots, spec.printable_length_dots)
-        if image.size == size:
-            return image
-        fitted = image.convert("L")
-        fitted.thumbnail(size, Image.Resampling.LANCZOS)
-        canvas = Image.new("L", size, 255)
-        canvas.paste(fitted, ((size[0] - fitted.width) // 2, (size[1] - fitted.height) // 2))
-        return canvas
-    diff = spec.printable_dots - image.width
-    if diff == 0:
+    width = spec.printable_dots
+    height = spec.printable_length_dots if spec.printable_length_dots is not None else image.height
+    if abs(width - image.width) > FIT_TOLERANCE_DOTS:
+        raise ValueError(f"Image is {image.width} dots wide, the {tape} mm tape prints {width}")
+    if abs(height - image.height) > FIT_TOLERANCE_DOTS:
+        raise ValueError(f"Image is {image.height} dots long, the {tape} mm media prints {height}")
+    if image.size == (width, height):
         return image
-    if abs(diff) > FIT_TOLERANCE_DOTS:
-        raise ValueError(f"Image is {image.width} dots wide, the {tape} mm tape prints {spec.printable_dots}")
-    canvas = Image.new("L", (spec.printable_dots, image.height), 255)
+    canvas = Image.new("L", (width, height), 255)
     canvas.paste(image.convert("L"), (0, 0))
     return canvas
 

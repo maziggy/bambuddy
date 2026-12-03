@@ -5786,6 +5786,7 @@ export default {
         printing_other: 'Imprimiendo {{count}} etiquetas…',
         tooMany: 'Se pueden imprimir como máximo {{max}} etiquetas a la vez. Selecciona menos bobinas.',
         tooLong: 'Estas etiquetas necesitan {{total}} mm de cinta; en una impresión caben como máximo {{max}} mm. Selecciona menos bobinas o usa una etiqueta más corta.',
+        dieCutTooLong: 'Estas etiquetas necesitan {{total}} mm de cinta; en una impresión caben como máximo {{max}} mm. Imprime menos etiquetas.',
         gatewayTimeout: 'La solicitud agotó el tiempo de espera de camino a Bambuddy; comprueba si la etiqueta se imprimió antes de volver a intentarlo.',
         jobTimedOut: 'Se dejó de esperar a la impresora de etiquetas tras {{minutes}} minutos. Revisa la impresora; es posible que las etiquetas aún se impriman.',
         jobUnknown: 'Bambuddy ya no conoce este trabajo de impresión. Comprueba si las etiquetas se imprimieron antes de volver a intentarlo.',

@@ -5771,6 +5771,7 @@ export default {
         printing_other: '正在列印 {{count}} 張標籤…',
         tooMany: '一次最多可列印 {{max}} 張標籤。請選擇較少的線軸。',
         tooLong: '這些標籤需要 {{total}} mm 的標籤帶；一次列印最多 {{max}} mm。請選擇較少的線軸或使用較短的標籤。',
+        dieCutTooLong: '這些標籤需要 {{total}} mm 的標籤帶；一次列印最多 {{max}} mm。請減少列印的標籤數量。',
         gatewayTimeout: '要求在前往 Bambuddy 的途中逾時；請先檢查標籤是否已列印，再重試。',
         jobTimedOut: '等待標籤印表機 {{minutes}} 分鐘後已停止等待。請檢查印表機；標籤可能仍會列印。',
         jobUnknown: 'Bambuddy 已不再記得此列印工作。請先檢查標籤是否已列印，再重試。',

@@ -5771,6 +5771,7 @@ export default {
         printing_other: '正在打印 {{count}} 张标签…',
         tooMany: '一次最多可打印 {{max}} 张标签。请选择更少的料盘。',
         tooLong: '这些标签需要 {{total}} mm 的标签带；一次打印最多 {{max}} mm。请选择更少的料盘或使用更短的标签。',
+        dieCutTooLong: '这些标签需要 {{total}} mm 的标签带；一次打印最多 {{max}} mm。请减少打印的标签数量。',
         gatewayTimeout: '请求在发往 Bambuddy 的途中超时；请先检查标签是否已打印，再重试。',
         jobTimedOut: '等待标签打印机 {{minutes}} 分钟后已停止等待。请检查打印机；标签可能仍会打印。',
         jobUnknown: 'Bambuddy 已不再记得此打印任务。请先检查标签是否已打印，再重试。',

@@ -112,6 +112,20 @@ class TestRaster:
         with pytest.raises(ValueError):
             fit_to_tape(Image.new("L", (400, 2), 255), "50")
 
+    def test_die_cut_fit_preserves_pixels(self):
+        image = Image.new("L", (307, 990), 255)
+        for x, y in ((0, 0), (40, 100), (305, 989), (306, 100)):
+            image.putpixel((x, y), 0)
+        fitted = fit_to_tape(image, "29x90")
+        assert fitted.size == (306, 991)
+        assert fitted.crop((0, 0, 306, 990)).tobytes() == image.crop((0, 0, 306, 990)).tobytes()
+        assert fitted.crop((0, 990, 306, 991)).tobytes() == bytes([255]) * 306
+
+    @pytest.mark.parametrize("size", [(303, 991), (309, 991), (306, 988), (306, 994)])
+    def test_die_cut_fit_refuses_larger_dimension_errors(self, size):
+        with pytest.raises(ValueError):
+            fit_to_tape(Image.new("L", size, 255), "29x90")
+
     @pytest.mark.parametrize(("tape", "margin"), [("50", 12), ("62", 12), ("54", 0), ("12", 29), ("29x90", 6)])
     def test_margin_and_mirroring(self, tape, margin):
         dots = TAPES[tape].printable_dots
@@ -888,7 +902,7 @@ class TestPngDownloadIsLazy:
         assert alive_with_new == [1, 1, 1, 1]
 
 
-@pytest.mark.parametrize("height", [10, 991, 1500])
+@pytest.mark.parametrize("height", [989, 990, 991, 992, 993])
 def test_die_cut_page_fixed_length(height):
     page, lines = build_page(make_image("29x90", height), "29x90", compress=False)
     assert lines == 991

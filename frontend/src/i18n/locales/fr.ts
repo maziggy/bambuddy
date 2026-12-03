@@ -5772,6 +5772,7 @@ export default {
         printing_other: 'Impression de {{count}} étiquettes…',
         tooMany: 'Au maximum {{max}} étiquettes peuvent être imprimées à la fois. Sélectionnez moins de bobines.',
         tooLong: 'Ces étiquettes nécessitent {{total}} mm de ruban ; une impression accepte au maximum {{max}} mm. Sélectionnez moins de bobines ou utilisez une étiquette plus courte.',
+        dieCutTooLong: 'Ces étiquettes nécessitent {{total}} mm de ruban ; au maximum {{max}} mm par impression. Imprimez moins d’étiquettes.',
         gatewayTimeout: "La requête a expiré en route vers Bambuddy ; vérifiez si l'étiquette a été imprimée avant de réessayer.",
         jobTimedOut: "Fin de l'attente de l'imprimante d'étiquettes après {{minutes}} minutes. Vérifiez l'imprimante ; les étiquettes peuvent encore s'imprimer.",
         jobUnknown: "Bambuddy ne connaît plus ce travail d'impression. Vérifiez si les étiquettes ont été imprimées avant de réessayer.",

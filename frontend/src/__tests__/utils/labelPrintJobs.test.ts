@@ -5,7 +5,7 @@ import {
   type DirectPrintLabelsRequest,
   type LabelPrintJob,
 } from '../../api/client';
-import { autoPrintRequests } from '../../utils/labelPrint';
+import { autoPrintRequests, LABEL_PREFS_STORAGE_KEY } from '../../utils/labelPrint';
 import {
   chunkForPrint,
   printCapsProblem,
@@ -128,6 +128,19 @@ describe('print caps and chunking (#3612)', () => {
     // 4000 / 200 = 20 labels per request.
     expect(chunkForPrint(ids.slice(0, 45), 200).map((c) => c.length)).toEqual([20, 20, 5]);
     expect(chunkForPrint([], 40)).toEqual([]);
+  });
+
+  it('ignores a saved roll length for die-cut auto printing and chunks at 44 labels', () => {
+    vi.mocked(localStorage.getItem).mockImplementationOnce((key) =>
+      key === LABEL_PREFS_STORAGE_KEY ? JSON.stringify({ rollTape: '29x90', rollLength: 40 }) : null,
+    );
+    const ids = Array.from({ length: 45 }, (_, i) => i + 1);
+    const reqs = autoPrintRequests(ids, '29x90');
+    expect(reqs.map((r) => r.spool_ids)).toEqual([ids.slice(0, 44), ids.slice(44)]);
+    expect(reqs.map((r) => r.roll)).toEqual([
+      { tape: '29x90', length_mm: 90 },
+      { tape: '29x90', length_mm: 90 },
+    ]);
   });
 
   it('turns 150 spools into two requests within both caps', () => {

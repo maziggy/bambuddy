@@ -1,0 +1,200 @@
+2026-12-02 22:45:52,275 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2026-12-02 22:48:54,322 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 22:53:54,387 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 22:58:54,448 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:02:59,573 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:02:59,575 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:02:59,576 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:03:02,232 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 4 command(s) queued on the previous MQTT connection
+2026-12-02 23:03:02,238 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:03:02,247 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2858)
+2026-12-02 23:03:07,251 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 1/2
+2026-12-02 23:03:07,752 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 2/2, seq_id=2859)
+2026-12-02 23:03:12,756 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 2/2
+2026-12-02 23:03:12,759 ERROR [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Failed to get K-profiles after 2 attempts
+2026-12-02 23:03:12,761 WARNING [backend.app.main] [-] [Printer 1] Could not read the K-profile table for nozzle 0.4: The printer did not answer the K-profile request
+2026-12-02 23:03:54,512 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:06:01,159 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:06:01,162 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:06:01,164 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:06:05,314 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 5 command(s) queued on the previous MQTT connection
+2026-12-02 23:06:05,319 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:06:05,327 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2862)
+2026-12-02 23:06:10,332 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 1/2
+2026-12-02 23:06:10,834 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 2/2, seq_id=2863)
+2026-12-02 23:06:15,837 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 2/2
+2026-12-02 23:06:15,838 ERROR [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Failed to get K-profiles after 2 attempts
+2026-12-02 23:06:15,839 WARNING [backend.app.main] [-] [Printer 1] Could not read the K-profile table for nozzle 0.4: The printer did not answer the K-profile request
+2026-12-02 23:08:03,086 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:08:03,088 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:08:03,090 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:08:05,381 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 5 command(s) queued on the previous MQTT connection
+2026-12-02 23:08:05,386 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:08:05,395 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2866)
+2026-12-02 23:08:10,399 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 1/2
+2026-12-02 23:08:10,901 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 2/2, seq_id=2867)
+2026-12-02 23:08:15,904 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 2/2
+2026-12-02 23:08:15,905 ERROR [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Failed to get K-profiles after 2 attempts
+2026-12-02 23:08:15,906 WARNING [backend.app.main] [-] [Printer 1] Could not read the K-profile table for nozzle 0.4: The printer did not answer the K-profile request
+2026-12-02 23:08:54,552 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:09:04,281 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:09:04,284 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:09:04,287 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:09:06,033 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 5 command(s) queued on the previous MQTT connection
+2026-12-02 23:09:06,039 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:09:06,047 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2870)
+2026-12-02 23:09:10,289 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2869, 0 profiles, matched=True
+2026-12-02 23:09:10,290 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-02 23:09:10,292 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2870, 0 profiles, matched=True
+2026-12-02 23:09:10,292 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 1
+2026-12-02 23:09:10,293 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-02 23:09:10,294 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2026-12-02 23:10:06,799 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:10:06,801 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:10:06,803 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:10:18,295 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 4 command(s) queued on the previous MQTT connection
+2026-12-02 23:10:18,301 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:10:18,309 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2873)
+2026-12-02 23:10:23,314 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 1/2
+2026-12-02 23:10:23,816 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 2/2, seq_id=2874)
+2026-12-02 23:10:24,370 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2872, 0 profiles, matched=True
+2026-12-02 23:10:24,373 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-02 23:10:24,375 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2873, 0 profiles, matched=False
+2026-12-02 23:10:24,375 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 2
+2026-12-02 23:10:24,377 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2026-12-02 23:12:34,938 INFO [backend.app.services.announcements] [-] Announcements feed #20: 2 for this install
+2026-12-02 23:13:54,681 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:18:11,068 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:18:11,088 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:18:11,090 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:18:12,859 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 5 command(s) queued on the previous MQTT connection
+2026-12-02 23:18:12,871 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:18:12,885 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2877)
+2026-12-02 23:18:17,891 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 1/2
+2026-12-02 23:18:18,393 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 2/2, seq_id=2878)
+2026-12-02 23:18:23,397 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 2/2
+2026-12-02 23:18:23,397 ERROR [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Failed to get K-profiles after 2 attempts
+2026-12-02 23:18:23,398 WARNING [backend.app.main] [-] [Printer 1] Could not read the K-profile table for nozzle 0.4: The printer did not answer the K-profile request
+2026-12-02 23:18:54,808 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:23:54,873 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:28:54,953 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:33:55,062 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:38:55,148 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:43:55,217 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:48:55,308 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:53:55,360 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-02 23:53:59,178 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:53:59,181 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:53:59,183 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:54:02,812 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 5 command(s) queued on the previous MQTT connection
+2026-12-02 23:54:02,822 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:54:02,826 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Connection stale - no message for 60.1s, forcing reconnect
+2026-12-02 23:54:03,023 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:54:06,135 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:54:06,143 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2883)
+2026-12-02 23:54:11,147 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 1/2
+2026-12-02 23:54:11,649 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 2/2, seq_id=2884)
+2026-12-02 23:54:16,651 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 2/2
+2026-12-02 23:54:16,653 ERROR [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Failed to get K-profiles after 2 attempts
+2026-12-02 23:54:16,654 WARNING [backend.app.main] [-] [Printer 1] Could not read the K-profile table for nozzle 0.4: The printer did not answer the K-profile request
+2026-12-02 23:55:03,209 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:55:03,211 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-02 23:55:03,214 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-02 23:55:10,305 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 5 command(s) queued on the previous MQTT connection
+2026-12-02 23:55:10,308 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-02 23:55:10,317 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2887)
+2026-12-02 23:55:15,320 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 1/2
+2026-12-02 23:55:15,823 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 2/2, seq_id=2888)
+2026-12-02 23:55:20,827 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timeout on K-profiles request attempt 2/2
+2026-12-02 23:55:20,828 ERROR [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Failed to get K-profiles after 2 attempts
+2026-12-02 23:55:20,829 WARNING [backend.app.main] [-] [Printer 1] Could not read the K-profile table for nozzle 0.4: The printer did not answer the K-profile request
+2026-12-02 23:58:55,430 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-03 00:03:55,495 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-03 00:08:55,553 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-03 00:13:55,620 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-03 00:17:45,610 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:17:45,612 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:17:45,613 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-03 00:17:47,359 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 5 command(s) queued on the previous MQTT connection
+2026-12-03 00:17:47,362 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-03 00:17:47,367 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2891)
+2026-12-03 00:17:47,552 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2890, 0 profiles, matched=True
+2026-12-03 00:17:47,554 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-03 00:17:47,556 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2891, 0 profiles, matched=True
+2026-12-03 00:17:47,556 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 1
+2026-12-03 00:17:47,557 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-03 00:17:47,558 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2026-12-03 00:18:55,712 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-03 00:23:55,799 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-03 00:28:55,907 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-03 00:29:24,562 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:29:24,565 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-03 00:29:24,569 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:30:24,575 INFO [backend.app.main] [-] [#1752] Printer 1 offline debounce elapsed: still_offline=True
+2026-12-03 00:30:24,601 INFO [backend.app.main] [-] [#1752] Dispatching on_printer_offline for printer 1 ([PRINTER])
+2026-12-03 00:32:38,077 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 4 command(s) queued on the previous MQTT connection
+2026-12-03 00:32:38,085 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Connection stale - no message for 241.6s, forcing reconnect
+2026-12-03 00:32:38,262 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-03 00:32:43,199 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-03 00:32:43,216 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2896)
+2026-12-03 00:32:44,570 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2895, 0 profiles, matched=True
+2026-12-03 00:32:44,571 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-03 00:32:44,575 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2896, 0 profiles, matched=True
+2026-12-03 00:32:44,577 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 1
+2026-12-03 00:32:44,579 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-03 00:32:44,581 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2026-12-03 00:33:38,892 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:33:38,897 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-03 00:34:03,839 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 4 command(s) queued on the previous MQTT connection
+2026-12-03 00:34:03,847 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-03 00:34:03,853 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Connection stale - no message for 77.9s, forcing reconnect
+2026-12-03 00:34:04,038 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-03 00:34:06,452 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-03 00:34:06,479 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2901)
+2026-12-03 00:34:06,497 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2900, 0 profiles, matched=True
+2026-12-03 00:34:06,504 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-03 00:34:06,522 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 1
+2026-12-03 00:34:06,525 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2026-12-03 00:36:35,901 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:36:35,909 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:36:35,911 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-03 00:36:38,842 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 4 command(s) queued on the previous MQTT connection
+2026-12-03 00:36:38,855 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-03 00:36:38,873 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=2904)
+2026-12-03 00:36:40,380 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=2903, 0 profiles, matched=True
+2026-12-03 00:36:40,381 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-03 00:36:40,389 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 1
+2026-12-03 00:36:40,390 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2026-12-03 00:38:56,067 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-03 00:41:40,888 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:41:40,892 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Keep alive timeout, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-03 00:41:40,895 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-03 00:42:40,906 INFO [backend.app.main] [-] [#1752] Printer 1 offline debounce elapsed: still_offline=True
+2026-12-03 00:42:40,918 INFO [backend.app.main] [-] [#1752] Dispatching on_printer_offline for printer 1 ([PRINTER])
+2026-12-03 01:18:02,182 INFO [uvicorn.access] [-] [IP]:51146 - "POST /api/v1/auth/login HTTP/1.1" 200
+2026-12-03 01:18:03,185 INFO [uvicorn.access] [-] [IP]:51150 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-03 01:18:03,503 INFO [uvicorn.access] [-] [IP]:51146 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-03 01:18:05,578 INFO [uvicorn.access] [-] [IP]:51160 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-03 01:18:06,164 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-03 01:18:06,364 INFO [uvicorn.error] [-] [IP]:51192 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-03 01:18:06,372 INFO [uvicorn.error] [-] connection open
+2026-12-03 01:18:07,107 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-03 01:18:07,114 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-03 01:18:08,676 INFO [backend.app.api.routes.cloud] [b5aace73] get_filament_info called with 3 IDs: ['GFA17', 'GFG03', 'GFU99']
+2026-12-03 01:18:12,498 INFO [uvicorn.access] [-] [IP]:51186 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-03 01:18:24,149 INFO [uvicorn.access] [-] [IP]:51186 - "POST /api/v1/printers/1/connect HTTP/1.1" 200
+2026-12-03 01:18:35,813 ERROR [backend.app.api.routes.updates] [fa5f00b5] Failed to check for updates: 
+2026-12-03 01:18:41,597 INFO [backend.app.services.firmware_check] [68e627b1] Got Bambu Lab build ID: ug6hzHQXt_vkLXB0VLiVH
+2026-12-03 01:18:55,132 INFO [backend.app.services.camera] [b38452b5] Found ffmpeg at: /usr/bin/ffmpeg
+2026-12-03 01:23:00,577 INFO [backend.app.services.virtual_printer.certificate] [891eef3c] Using existing CA certificate (expires in 7280 days)
+2026-12-03 01:23:26,730 INFO [uvicorn.access] [-] [IP]:45826 - "PATCH /api/v1/printers/1 HTTP/1.1" 200
+2026-12-03 01:23:37,025 INFO [uvicorn.access] [-] [IP]:45826 - "PATCH /api/v1/printers/1 HTTP/1.1" 200
+2026-12-03 01:24:17,276 ERROR [backend.app.api.routes.updates] [96829577] Failed to check for updates: 
+2026-12-03 01:28:57,541 INFO [backend.app.main] [-] Cleaned up 288 old AMS sensor history entries (older than 30 days)
+2026-12-03 01:32:13,103 INFO [backend.app.api.routes.support] [3caa5b91] Log level changed to DEBUG
+2026-12-03 01:32:13,105 INFO [backend.app.api.routes.bug_report] [3caa5b91] Bug report: enabled debug logging
+2026-12-03 01:32:13,108 WARNING [backend.app.services.bambu_mqtt] [3caa5b91] [[SERIAL]] request_status_update: not connected
+2026-12-03 01:32:13,116 INFO [uvicorn.access] [-] [IP]:32812 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-03 01:32:14,492 DEBUG [backend.app.main] [-] [[PRINTER]] Runtime tracking: not connected
+2026-12-03 01:32:33,597 DEBUG [backend.app.api.routes.printers] [034fb139] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-03 01:32:33,599 DEBUG [backend.app.api.routes.printers] [034fb139] Using tray_now directly as global ID: 255

@@ -6522,6 +6522,7 @@ export default {
     },
     variants: {
       editNote: 'These alternatives were set when the job was queued. Cancel and re-queue to change them.',
+      filamentsFor: 'Filaments for {{filename}}: {{filaments}}',
       title: 'Printer alternatives',
       help: 'One job, one queue slot. The first matching printer to free up runs its file.',
       unknownModel: 'Unknown model',

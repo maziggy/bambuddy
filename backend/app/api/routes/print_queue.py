@@ -176,6 +176,7 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             clears_plate=bool(v.clears_plate),
             required_filament_types=_json_list(v.required_filament_types),
             filament_overrides=_json_list(v.filament_overrides),
+            plate_id=v.plate_id,
         )
         for v in item.variants
     ]

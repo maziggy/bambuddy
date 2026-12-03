@@ -6245,6 +6245,7 @@ export default {
     },
     variants: {
       editNote: '이 대안은 대기열에 추가할 때 정해집니다. 변경하려면 취소 후 다시 추가하세요.',
+      filamentsFor: '{{filename}}의 필라멘트: {{filaments}}',
       title: '프린터 대안',
       help: '작업 하나, 대기열 한 자리. 조건이 맞는 프린터 중 먼저 비는 프린터가 해당 파일을 인쇄합니다.',
       unknownModel: '알 수 없는 모델',

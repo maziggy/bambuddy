@@ -6451,6 +6451,7 @@ export default {
     },
     variants: {
       editNote: 'Bu alternatifler iş kuyruğa alınırken belirlendi. Değiştirmek için iptal edip yeniden kuyruğa alın.',
+      filamentsFor: '{{filename}} filamentleri: {{filaments}}',
       title: 'Yazıcı alternatifleri',
       help: 'Tek iş, tek kuyruk yeri. Uygun olan ilk boşalan yazıcı kendi dosyasını yazdırır.',
       unknownModel: 'Bilinmeyen model',

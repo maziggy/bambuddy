@@ -6522,6 +6522,7 @@ export default {
     },
     variants: {
       editNote: 'Te alternatywy ustawiono podczas dodawania zadania do kolejki. Aby je zmienić, anuluj zadanie i dodaj je ponownie.',
+      filamentsFor: 'Filamenty dla {{filename}}: {{filaments}}',
       title: 'Alternatywne drukarki',
       help: 'Jedno zadanie, jedno miejsce w kolejce. Plik zostanie wydrukowany na pierwszej pasującej drukarce, która się zwolni.',
       unknownModel: 'Nieznany model',

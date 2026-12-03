@@ -5586,6 +5586,7 @@ export default {
       direct: {
         hint: '라벨 프린터는 {{tape}} mm 테이프의 롤 형식을 사용합니다.',
         hintAnyTape: '라벨 프린터는 롤 형식을 사용합니다.',
+        hintDieCut: '라벨 프린터는 {{media}} 라벨의 롤 형식을 사용합니다.',
         note: '라벨 프린터에서 흑백으로 인쇄됩니다.',
         print: '라벨 프린터로 인쇄',
         printed_one: '라벨 {{count}}개를 인쇄했습니다',

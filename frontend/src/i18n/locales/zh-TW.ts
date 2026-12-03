@@ -5785,6 +5785,7 @@ export default {
       direct: {
         hint: '標籤印表機使用 {{tape}} mm 標籤帶的捲筒格式。',
         hintAnyTape: '標籤印表機使用捲筒格式。',
+        hintDieCut: '標籤印表機使用 {{media}} 的捲筒格式。',
         note: '在標籤印表機上以黑白方式列印。',
         print: '在標籤印表機上列印',
         printed_one: '已列印 {{count}} 張標籤',

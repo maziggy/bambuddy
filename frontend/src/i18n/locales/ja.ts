@@ -5798,6 +5798,7 @@ export default {
       direct: {
         hint: 'ラベルプリンターは {{tape}} mm テープのロール形式を使用します。',
         hintAnyTape: 'ラベルプリンターはロール形式を使用します。',
+        hintDieCut: 'ラベルプリンターは {{media}} のロール形式を使用します。',
         note: 'ラベルプリンターで白黒印刷されます。',
         print: 'ラベルプリンターで印刷',
         printed_one: '{{count}} 枚のラベルを印刷しました',

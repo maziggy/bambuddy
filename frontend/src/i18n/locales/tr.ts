@@ -5787,6 +5787,7 @@ export default {
       direct: {
         hint: 'Etiket yazıcısı, {{tape}} mm bantlı rulo biçimini kullanır.',
         hintAnyTape: 'Etiket yazıcısı rulo biçimini kullanır.',
+        hintDieCut: 'Etiket yazıcısı, {{media}} etiketli rulo biçimini kullanır.',
         note: 'Etiket yazıcısında siyah beyaz yazdırılır.',
         print: 'Etiket yazıcısında yazdır',
         printed_one: '{{count}} etiket yazdırıldı',

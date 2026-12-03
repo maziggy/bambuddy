@@ -5785,6 +5785,7 @@ export default {
       direct: {
         hint: 'A impressora de etiquetas usa o formato de rolo com fita de {{tape}} mm.',
         hintAnyTape: 'A impressora de etiquetas usa o formato de rolo.',
+        hintDieCut: 'A impressora de etiquetas usa o formato de rolo com etiquetas de {{media}}.',
         note: 'Impresso em preto e branco na impressora de etiquetas.',
         print: 'Imprimir na impressora de etiquetas',
         printed_one: '{{count}} etiqueta impressa',

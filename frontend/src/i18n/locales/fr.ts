@@ -5786,6 +5786,7 @@ export default {
       direct: {
         hint: 'L\'imprimante d\'étiquettes utilise le format rouleau avec un ruban de {{tape}} mm.',
         hintAnyTape: 'L\'imprimante d\'étiquettes utilise le format rouleau.',
+        hintDieCut: 'L\'imprimante d\'étiquettes utilise le format rouleau avec des étiquettes au format {{media}}.',
         note: 'Imprimé en noir et blanc sur l\'imprimante d\'étiquettes.',
         print: 'Imprimer sur l\'imprimante d\'étiquettes',
         printed_one: '{{count}} étiquette imprimée',

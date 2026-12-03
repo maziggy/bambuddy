@@ -5836,6 +5836,7 @@ export default {
       direct: {
         hint: 'Drukarka etykiet używa formatu rolki z taśmą {{tape}} mm.',
         hintAnyTape: 'Drukarka etykiet używa formatu rolki.',
+        hintDieCut: 'Drukarka etykiet używa formatu rolki; etykiety: {{media}}.',
         note: 'Drukowane w czerni i bieli na drukarce etykiet.',
         print: 'Drukuj na drukarce etykiet',
         printed_one: 'Wydrukowano etykietę: {{count}}',

@@ -5798,6 +5798,7 @@ export default {
       direct: {
         hint: 'Der Etikettendrucker verwendet das Rollenformat mit {{tape}} mm Band.',
         hintAnyTape: 'Der Etikettendrucker verwendet das Rollenformat.',
+        hintDieCut: 'Der Etikettendrucker verwendet das Rollenformat mit Etiketten im Format {{media}}.',
         note: 'Wird auf dem Etikettendrucker in Schwarzweiß gedruckt.',
         print: 'Auf Etikettendrucker drucken',
         printed_one: '{{count}} Etikett gedruckt',

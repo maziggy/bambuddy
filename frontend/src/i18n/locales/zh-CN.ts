@@ -5785,6 +5785,7 @@ export default {
       direct: {
         hint: '标签打印机使用 {{tape}} mm 标签带的卷筒格式。',
         hintAnyTape: '标签打印机使用卷筒格式。',
+        hintDieCut: '标签打印机使用 {{media}} 的卷筒格式。',
         note: '在标签打印机上以黑白方式打印。',
         print: '在标签打印机上打印',
         printed_one: '已打印 {{count}} 张标签',

@@ -5836,6 +5836,7 @@ export default {
       direct: {
         hint: 'The label printer takes the roll format with {{tape}} mm tape.',
         hintAnyTape: 'The label printer takes the roll format.',
+        hintDieCut: 'The label printer takes the roll format with {{media}} labels.',
         note: 'Printed in black and white on the label printer.',
         print: 'Print on label printer',
         printed_one: 'Printed {{count}} label',

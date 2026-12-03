@@ -749,9 +749,15 @@ export function LabelTemplatePickerModal({
     sheetCapacity === undefined ||
     (Number.isInteger(startingPosition) && startingPosition >= 1 && startingPosition <= sheetCapacity);
   const templateOption = TEMPLATE_OPTIONS.find((o) => o.value === template) ?? TEMPLATE_OPTIONS[0];
-  const directHint = printerTape && !LABEL_PRINTER_DIE_CUT[printerTape]
-    ? t('inventory.labels.direct.hint', 'The label printer takes the roll format with {{tape}} mm tape.', { tape: printerTape })
-    : t('inventory.labels.direct.hintAnyTape', 'The label printer takes the roll format.');
+  // Name the media the printer holds, so a mismatched pick says what to choose.
+  const printerDieCut = printerTape ? LABEL_PRINTER_DIE_CUT[printerTape] : undefined;
+  const directHint = printerDieCut
+    ? t('inventory.labels.direct.hintDieCut', {
+        media: t('settings.labelPrinter.dieCutTapeOption', printerDieCut),
+      })
+    : printerTape
+      ? t('inventory.labels.direct.hint', 'The label printer takes the roll format with {{tape}} mm tape.', { tape: printerTape })
+      : t('inventory.labels.direct.hintAnyTape', 'The label printer takes the roll format.');
   let templateHint;
   if (template === 'custom') {
     templateHint = t('inventory.labels.custom.hint', 'Describe your own label sheet below.');

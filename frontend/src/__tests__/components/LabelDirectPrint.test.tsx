@@ -132,6 +132,18 @@ describe('direct label printing in the labels dialog (#3612)', () => {
     expect(screen.getByTestId('label-direct-hint')).toHaveTextContent('50 mm');
   });
 
+  it('names the die-cut media when the roll tape differs from a die-cut printer', async () => {
+    vi.mocked(api.getSettings).mockResolvedValue({ ...CONFIGURED, label_printer_tape: '29x90' } as never);
+    openModal();
+    await screen.findByTestId('label-direct-print-button');
+    pickTemplate('roll');
+    fireEvent.change(screen.getByTestId('label-roll-tape'), { target: { value: '62' } });
+    expect(screen.getByTestId('label-direct-print-button')).toBeDisabled();
+    expect(screen.getByTestId('label-direct-hint')).toHaveTextContent(
+      'The label printer takes the roll format with 29 × 90 mm die-cut (DK-11201) labels.',
+    );
+  });
+
   it('rejects a roll length outside 20..200 mm', async () => {
     openModal();
     await screen.findByTestId('label-direct-print-button');

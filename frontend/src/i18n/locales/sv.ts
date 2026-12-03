@@ -5866,6 +5866,7 @@ errors: {
       direct: {
         hint: 'Etikettskrivaren använder rullformatet med {{tape}} mm tejp.',
         hintAnyTape: 'Etikettskrivaren använder rullformatet.',
+        hintDieCut: 'Etikettskrivaren använder rullformatet med {{media}} etiketter.',
         note: 'Skrivs ut i svartvitt på etikettskrivaren.',
         print: 'Skriv ut på etikettskrivaren',
         printed_one: '{{count}} etikett utskriven',

@@ -5785,6 +5785,7 @@ export default {
       direct: {
         hint: 'La stampante di etichette usa il formato rotolo con nastro da {{tape}} mm.',
         hintAnyTape: 'La stampante di etichette usa il formato rotolo.',
+        hintDieCut: 'La stampante di etichette usa il formato rotolo con etichette da {{media}}.',
         note: 'Stampato in bianco e nero sulla stampante di etichette.',
         print: 'Stampa sulla stampante di etichette',
         printed_one: '{{count}} etichetta stampata',

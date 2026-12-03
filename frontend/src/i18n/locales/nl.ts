@@ -5834,6 +5834,7 @@ export default {
       direct: {
         hint: 'De labelprinter gebruikt het rolformaat met {{tape}} mm tape.',
         hintAnyTape: 'De labelprinter gebruikt het rolformaat.',
+        hintDieCut: 'De labelprinter gebruikt het rolformaat met {{media}} labels.',
         note: 'Wordt in zwart-wit op de labelprinter afgedrukt.',
         print: 'Afdrukken op labelprinter',
         printed_one: '{{count}} label afgedrukt',

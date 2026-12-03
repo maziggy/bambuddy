@@ -403,6 +403,11 @@ class TestSend:
             job = BrotherQLDriver().test_job(config(9100))
         assert job.pages == 1 and job.data
 
+    def test_die_cut_test_page_fills_the_label(self):
+        # A DK-11201 label prints 991 lines; a shorter test page fails fit_to_tape.
+        job = BrotherQLDriver().test_job(config(9100, tape="29x90"))
+        assert (job.pages, job.lines) == (1, 991)
+
 
 class TestAddress:
     def test_host_and_port(self):

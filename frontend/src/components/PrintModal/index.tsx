@@ -150,7 +150,8 @@ export function PrintModal({
   // Cross-model alternatives (#671).
   const isCrossModel = isMultiFile && multiFileMode === 'alternatives';
   const isSeparateJobs = isMultiFile && multiFileMode === 'separate';
-  // Set once separate jobs were partly queued and the rest is still listed.
+  // Set once separate jobs were partly queued and the rest is still listed,
+  // or once plates of an alternatives job were (#3812).
   // The rest is the remainder of those jobs, so the mode is no longer offered:
   // as alternatives it could be a job of one candidate, or one whose filament
   // panel describes a file that has already been queued and left the list.
@@ -198,10 +199,18 @@ export function PrintModal({
   // Before that a quick Print would send plate_id null: the whole file's time
   // and cost, and plate 1 printing.
   const [candidatePlatesReady, setCandidatePlatesReady] = useState(false);
-  // The batch a run of several plates of an alternatives job made (#3812). A
-  // second Print after a refusal queues the rest into it, as the plates it
-  // still owes, instead of opening another.
-  const altBatchId = useRef<number | null>(null);
+  // What the plate grid of an alternatives job has queued so far (#3812):
+  // plate -> runs. A refusal leaves the dialog open with the rest; these
+  // plates leave the grid and are never sent again.
+  const [altQueuedRuns, setAltQueuedRuns] = useState<Record<number, number>>({});
+  // The run's batch and its own queue items, for a second Print after a
+  // refusal: the rest joins the same batch, and ASAP jobs go in behind the
+  // ones already queued.
+  const altRun = useRef<{ batchId: number | null; itemIds: number[]; batchIds: number[] }>({
+    batchId: null,
+    itemIds: [],
+    batchIds: [],
+  });
 
   type FilamentWarningItem = {
     printerId: number;
@@ -1033,15 +1042,17 @@ export function PrintModal({
   // the file doesn't have, because the file changed since, is dropped: left
   // selected, it would be printed or keep the selection from ever falling
   // back to a plate the file has (#3395).
+  // Plates of an alternatives job already queued (#3812) are no longer on
+  // offer, so neither is kept nor falls back to one of them.
   useEffect(() => {
-    const list = platesData?.plates;
+    const list = platesData?.plates?.filter((p) => !(p.index in altQueuedRuns));
     if (!list?.length) return;
     setSelectedPlates((prev) => {
       const kept = [...prev].filter((index) => list.some((p) => p.index === index));
       if (kept.length > 0 && kept.length === prev.size) return prev;
       return new Set(kept.length > 0 ? kept : [list[0].index]);
     });
-  }, [platesData, selectedPlates.size]);
+  }, [platesData, selectedPlates.size, altQueuedRuns]);
 
   // Cross-model: the candidate list owns plate choice, and `platesData` is the
   // primary file's. `selectedPlate` still keys the filament-requirements query,
@@ -1700,39 +1711,87 @@ export function PrintModal({
     // overrides of that plate's panel, as several plates of one file do. The
     // job itself names the plate too, so an order can count its runs by it:
     // the plates go into one batch, with a target per plate, as for one file.
-    // The first refused plate stops the run, and the plates already queued
-    // leave the grid, so a second Print queues only the rest, into the same
-    // batch.
+    // As there, a refused plate does not stop the others, and the toast says
+    // what went in. The plates that did leave the grid and the dialog stays
+    // open, so a second Print sends only the rest, into the same batch, whose
+    // targets always list what the run has actually queued.
     if (isCrossModel) {
-      const gridPlates: Array<number | null> = useAltPlateGrid ? selectedPlateIds : [null];
+      const gridPlates: Array<number | null> = useAltPlateGrid
+        ? selectedPlateIds.filter((plateId) => !(plateId in altQueuedRuns))
+        : [null];
       const severalPlates = gridPlates.length > 1;
-      const queuedPlates: number[] = [];
+      const run = altRun.current;
       const runsOf = (plateId: number | null) => (plateId != null ? quantityForPlate(plateId) : quantity);
-      const totalRuns = gridPlates.reduce<number>((sum, plateId) => sum + runsOf(plateId), 0);
-      if (useAltPlateGrid && altBatchId.current == null && (severalPlates || totalRuns > 1)) {
-        try {
-          // Named after the first version, as the server names a batch of one.
-          const baseName = (candidates[0]?.filename || '').replace(/\.gcode\.3mf$/i, '').replace(/\.3mf$/i, '');
-          const batch = await api.createBatch({
-            name: severalPlates
-              ? `${baseName || 'Batch'} · ${gridPlates.length} plates`
-              : `${baseName || 'Batch'} ×${totalRuns}`,
-            plates: gridPlates.map((plateId, index) => ({
-              plate_id: plateId,
-              plate_name: plates.find((p) => p.index === plateId)?.name || null,
-              quantity_target: runsOf(plateId),
-              sort_order: index,
-            })),
-          });
-          altBatchId.current = batch.id;
-        } catch {
-          // Non-fatal, as for one file: the jobs are queued ungrouped.
+      const plateLabel = (plateId: number | null) =>
+        plateId == null
+          ? ''
+          : plates.find((p) => p.index === plateId)?.name || t('printModal.plateN', 'Plate {{n}}', { n: plateId });
+      // The batch's targets: what is queued already, then what this Print sends.
+      const targetsFor = (runs: Record<number, number>) =>
+        Object.keys(runs)
+          .map(Number)
+          .sort((a, b) => a - b)
+          .map((plateId, index) => ({
+            plate_id: plateId,
+            plate_name: plates.find((p) => p.index === plateId)?.name || null,
+            quantity_target: runs[plateId],
+            sort_order: index,
+          }));
+      const sending: Record<number, number> = {};
+      for (const plateId of gridPlates) if (plateId != null) sending[plateId] = runsOf(plateId);
+      const wanted = { ...altQueuedRuns, ...sending };
+      const wantedRuns = Object.values(wanted).reduce((sum, runs) => sum + runs, 0);
+      if (useAltPlateGrid && (Object.keys(wanted).length > 1 || wantedRuns > 1)) {
+        if (run.batchId != null) {
+          // The batch of an earlier Print takes the rest, unless it is gone
+          // or closed (cancelled in the meantime): then a new one does.
+          try {
+            const batch = await api.updateBatch(run.batchId, { plates: targetsFor(wanted) });
+            if (batch.status !== 'active' && batch.status !== 'failed') run.batchId = null;
+          } catch {
+            run.batchId = null;
+          }
+        }
+        const fresh = run.batchId == null ? targetsFor(sending) : [];
+        if (fresh.length > 1 || fresh.some((target) => target.quantity_target > 1)) {
+          try {
+            // Named as for one file: after the job's name, whatever the order.
+            const baseName = (archiveName || '').replace(/\.gcode\.3mf$/i, '').replace(/\.3mf$/i, '');
+            const totalRuns = fresh.reduce((sum, target) => sum + target.quantity_target, 0);
+            const batch = await api.createBatch({
+              name: fresh.length > 1
+                ? `${baseName || 'Batch'} · ${fresh.length} plates`
+                : `${baseName || 'Batch'} ×${totalRuns}`,
+              plates: fresh,
+            });
+            run.batchId = batch.id;
+            run.batchIds.push(batch.id);
+          } catch {
+            // Non-fatal, as for one file: the jobs are queued ungrouped.
+          }
         }
       }
+
+      // ASAP jobs go to the top in the order they are sent, as for one file;
+      // after a refusal, right behind the run's jobs as the queue stands now.
+      const asap = scheduleOptions.scheduleType === 'asap';
+      let asapInserted = 0;
+      if (asap && run.itemIds.length > 0) {
+        try {
+          asapInserted = runAsapTail(await api.getQueue(undefined, 'pending'), run.itemIds, run.batchIds);
+        } catch {
+          // Behind nothing, then: the top of the queue.
+        }
+      }
+
+      const queuedNow: Record<number, number> = {};
+      const errors: string[] = [];
+      let progress = 0;
       setSubmitProgress({ current: 0, total: gridPlates.length });
-      try {
-        for (const gridPlate of gridPlates) {
-          await api.addToQueue({
+      for (const gridPlate of gridPlates) {
+        const runs = runsOf(gridPlate);
+        try {
+          const item = await api.addToQueue({
             variants: candidates.map((c) => ({
               library_file_id: c.id,
               plate_id: gridPlate ?? candidatePlates[c.id] ?? null,
@@ -1741,7 +1800,7 @@ export function PrintModal({
               clears_plate: candidateClearsPlate[c.id] ?? !!c.clears_plate,
             })),
             plate_id: gridPlate ?? undefined,
-            batch_id: useAltPlateGrid ? altBatchId.current ?? undefined : undefined,
+            batch_id: useAltPlateGrid ? run.batchId ?? undefined : undefined,
             target_location: targetLocation,
             require_previous_success: scheduleOptions.requirePreviousSuccess,
             auto_off_after: scheduleOptions.autoOffAfter,
@@ -1751,15 +1810,27 @@ export function PrintModal({
             scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
               ? new Date(scheduleOptions.scheduledTime).toISOString()
               : undefined,
-            quantity: runsOf(gridPlate),
+            quantity: runs,
+            ...(asap ? { insert_at_top: true, insert_position: asapInserted + 1 } : {}),
             ...printOptions,
             clears_plate: clearsPlatePayload,
             project_id: projectId ?? undefined,
             cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
           });
-          if (gridPlate != null) queuedPlates.push(gridPlate);
-          setSubmitProgress({ current: queuedPlates.length, total: gridPlates.length });
+          if (asap) asapInserted += runs;
+          run.itemIds.push(item.id);
+          if (item.batch_id != null && !run.batchIds.includes(item.batch_id)) run.batchIds.push(item.batch_id);
+          if (gridPlate != null) queuedNow[gridPlate] = runs;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          const label = plateLabel(gridPlate);
+          errors.push(label ? `${label}: ${message}` : message);
         }
+        setSubmitProgress({ current: ++progress, total: gridPlates.length });
+      }
+      setIsSubmitting(false);
+
+      if (errors.length === 0) {
         showToast(
           severalPlates
             ? t('queue.itemsQueued', { count: gridPlates.length })
@@ -1769,14 +1840,38 @@ export function PrintModal({
         queryClient.invalidateQueries({ queryKey: ['queue'] });
         onSuccess?.();
         onClose();
-      } catch (error) {
-        if (queuedPlates.length > 0) {
-          queryClient.invalidateQueries({ queryKey: ['queue'] });
-          setSelectedPlates((prev) => new Set([...prev].filter((p) => !queuedPlates.includes(p))));
+        return;
+      }
+
+      const succeeded = Object.keys(queuedNow).length;
+      const queuedRuns = { ...altQueuedRuns, ...queuedNow };
+      if (run.batchId != null) {
+        // The batch lists what the run has queued, not plates the queue
+        // refused: one left unqueued would read as owed for good. Nothing
+        // queued at all leaves the batch with nothing to do.
+        try {
+          await api.updateBatch(
+            run.batchId,
+            Object.keys(queuedRuns).length > 0 ? { plates: targetsFor(queuedRuns) } : { status: 'cancelled' },
+          );
+        } catch {
+          // Without the right to edit it, the batch keeps its targets.
         }
-        showToast(error instanceof Error ? error.message : String(error), 'error');
-      } finally {
-        setIsSubmitting(false);
+        if (Object.keys(queuedRuns).length === 0) run.batchId = null;
+      }
+      if (succeeded > 0) {
+        setAltQueuedRuns(queuedRuns);
+        // One plate left has no grid, so the Quantity field takes over: with
+        // the number it had in the grid.
+        const left = plates.filter((p) => !(p.index in queuedRuns));
+        if (left.length === 1) setQuantity(runsOf(left[0].index));
+        // The rest belongs to this run: switching to separate jobs now would
+        // queue the plates already in again.
+        setPartlyQueued(true);
+        queryClient.invalidateQueries({ queryKey: ['queue'] });
+        showToast(t('printModal.submitPartial', { succeeded, failed: errors.length }), 'error');
+      } else {
+        showToast(t('printModal.submitFailed', { error: errors[0] }), 'error');
       }
       return;
     }
@@ -2302,6 +2397,8 @@ export function PrintModal({
     // For multi-plate files, need at least one plate selected. Separate jobs
     // take each file's plate from the candidate list, not from this selection.
     if (!isSeparateJobs && isMultiPlate && selectedPlates.size === 0) return false;
+    // Nothing left to send of an alternatives job's plates (#3812).
+    if (useAltPlateGrid && selectedPlateIds.every((plateId) => plateId in altQueuedRuns)) return false;
 
     // Every selected plate has to have answered before we can queue it: a plate
     // still in flight would be sent with no mapping and no overrides, and one that
@@ -2334,6 +2431,9 @@ export function PrintModal({
     separateJobsIncompatible,
     printersIncompatible,
     candidatePlatesReady,
+    useAltPlateGrid,
+    selectedPlateIds,
+    altQueuedRuns,
     billingEnabled,
     loadingCostCenters,
     selectedCostCenter,
@@ -2351,8 +2451,12 @@ export function PrintModal({
   // no per-plate steppers to own the number and the global Quantity field
   // below is the only one there is (#3101).
   // Versions sharing the plate grid (#3812) have its steppers, as one file.
+  // The grid of an alternatives job no longer offers the plates it queued
+  // (#3812); with one left there is no grid, and the Quantity field shows.
+  const offeredPlates = plates.filter((p) => !(p.index in altQueuedRuns));
+
   const usePerPlateQuantities =
-    mode === 'create' && (!isMultiFile || useAltPlateGrid) && isMultiPlate && plates.length > 1;
+    mode === 'create' && (!isMultiFile || useAltPlateGrid) && isMultiPlate && offeredPlates.length > 1;
 
   /** Runs to queue for one plate. `null` = the single-plate / whole-file case. */
   const quantityForPlate = (plateIndex: number | null): number => {
@@ -2565,7 +2669,7 @@ export function PrintModal({
                 this grid, the plates of the file the dialog opened with. */}
             {(!isMultiFile || useAltPlateGrid) && (
               <PlateSelector
-                plates={plates}
+                plates={offeredPlates}
                 isMultiPlate={isMultiPlate}
                 selectedPlates={selectedPlates}
                 onToggle={(plateIndex) => {
@@ -2586,7 +2690,7 @@ export function PrintModal({
                     return next;
                   });
                 }}
-                onSelectAll={!isEditing ? () => setSelectedPlates(new Set(plates.map(p => p.index))) : undefined}
+                onSelectAll={!isEditing ? () => setSelectedPlates(new Set(offeredPlates.map(p => p.index))) : undefined}
                 onDeselectAll={!isEditing ? () => setSelectedPlates(new Set()) : undefined}
                 multiSelect={!isEditing}
                 quantities={usePerPlateQuantities ? plateQuantities : undefined}

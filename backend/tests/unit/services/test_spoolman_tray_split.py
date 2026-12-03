@@ -586,3 +586,130 @@ class TestMultiFilamentBackupSplit3650:
                 stack.enter_context(p)
             await _report_partial_usage(printer_id=1, tracking=self._tracking(slot_to_tray=None))
         assert self._charged(client) == {30: pytest.approx(67.92, abs=0.01), 10: pytest.approx(1.2, abs=0.01)}
+
+    @pytest.mark.asyncio
+    async def test_leading_backup_without_seed_attributes_to_backup_and_skips_remain_delta_3840(self):
+        # #3840: slot 1's tray 0 ran out before being logged, so tray 1 fed
+        # from layer 1 before slot 2's tray 2 at layer 7. Must attribute to
+        # backup spool 23 without charging remain-delta a second time.
+        tracking = SimpleNamespace(
+            archive_id=392,
+            filament_usage=[{"slot_id": 1, "used_g": 107.19}, {"slot_id": 2, "used_g": 4.33}],
+            ams_trays={
+                0: {"tray_uuid": "T0", "tray_type": "PLA"},
+                1: {"tray_uuid": "T1", "tray_type": "PLA"},
+                2: {"tray_uuid": "T2", "tray_type": "PLA-S"},
+            },
+            slot_to_tray=[0, 2],
+            tray_remain_start={
+                "0-0": {"remain": 5, "tray_uuid": "T0"},
+                "0-1": {"remain": 100, "tray_uuid": "T1"},
+                "0-2": {"remain": 95, "tray_uuid": "T2"},
+            },
+            layer_usage=None,
+            filament_properties={},
+        )
+        tags = {"T0": 24, "T1": 23, "T2": 1}
+        client = AsyncMock()
+        client.find_spool_by_tag = AsyncMock(
+            side_effect=lambda tag, *a, **k: {"id": tags[tag], "filament": {}} if tag in tags else None
+        )
+        client.get_spool = AsyncMock(side_effect=lambda sid: {"id": sid, "initial_weight": 1000.0})
+        client.use_spool = AsyncMock()
+        printer_manager = MagicMock()
+        printer_manager.get_status.return_value = SimpleNamespace(
+            tray_change_log=[(1, 1), (2, 7), (1, 8), (2, 9), (1, 10), (2, 60), (1, 60)],
+            total_layers=60,
+            layer_num=60,
+            raw_data={
+                "ams": [
+                    {
+                        "id": 0,
+                        "tray": [
+                            {"id": 0, "tray_type": "PLA", "tray_color": "000000FF", "tray_uuid": "T0", "remain": 0},
+                            {"id": 1, "tray_type": "PLA", "tray_color": "000000FF", "tray_uuid": "T1", "remain": 89},
+                            {"id": 2, "tray_type": "PLA-S", "tray_color": "FFFFFFFF", "tray_uuid": "T2", "remain": 94},
+                        ],
+                    }
+                ]
+            },
+        )
+        from contextlib import ExitStack
+
+        from backend.app.services.spoolman_tracking import report_usage
+
+        with ExitStack() as stack:
+            for p in self._patches(client, printer_manager, _make_db(tracking)):
+                stack.enter_context(p)
+            stack.enter_context(
+                patch(
+                    "backend.app.services.spoolman_tracking._resolve_spool_id_via_slot_assignment",
+                    AsyncMock(side_effect=lambda pid, ams, tid: {0: 24, 1: 23, 2: 1}.get(tid)),
+                )
+            )
+            await report_usage(printer_id=1, archive_id=392)
+        charged = self._charged(client)
+        assert round(sum(charged.values()), 2) == pytest.approx(111.52, abs=0.02)
+        assert charged[23] > 100.0
+        assert charged[1] == 4.33
+
+    @pytest.mark.asyncio
+    async def test_rejected_split_does_not_double_charge_backup_via_remain_delta_3840(self):
+        # Even when slot_tray_changes rejects (here PETG vs PLA material mismatch)
+        # and Path 1 charges all slots by mapping, Path 2 remain-delta must not
+        # charge the backup tray a second time for the same filament.
+        tracking = SimpleNamespace(
+            archive_id=392,
+            filament_usage=[{"slot_id": 1, "used_g": 107.19}, {"slot_id": 2, "used_g": 4.33}],
+            ams_trays={
+                0: {"tray_uuid": "T0", "tray_type": "PLA"},
+                1: {"tray_uuid": "T1", "tray_type": "PETG"},
+                2: {"tray_uuid": "T2", "tray_type": "PLA-S"},
+            },
+            slot_to_tray=[0, 2],
+            tray_remain_start={
+                "0-1": {"remain": 100, "tray_uuid": "T1"},
+            },
+            layer_usage=None,
+            filament_properties={},
+        )
+        tags = {"T0": 24, "T1": 23, "T2": 1}
+        client = AsyncMock()
+        client.find_spool_by_tag = AsyncMock(
+            side_effect=lambda tag, *a, **k: {"id": tags[tag], "filament": {}} if tag in tags else None
+        )
+        client.get_spool = AsyncMock(side_effect=lambda sid: {"id": sid, "initial_weight": 1000.0})
+        client.use_spool = AsyncMock()
+        printer_manager = MagicMock()
+        printer_manager.get_status.return_value = SimpleNamespace(
+            tray_change_log=[(0, 0), (2, 7), (1, 8), (2, 9)],
+            total_layers=60,
+            layer_num=60,
+            raw_data={
+                "ams": [
+                    {
+                        "id": 0,
+                        "tray": [
+                            {"id": 0, "tray_type": "PLA", "tray_color": "000000FF", "tray_uuid": "T0", "remain": 0},
+                            {"id": 1, "tray_type": "PETG", "tray_color": "000000FF", "tray_uuid": "T1", "remain": 89},
+                            {"id": 2, "tray_type": "PLA-S", "tray_color": "FFFFFFFF", "tray_uuid": "T2", "remain": 94},
+                        ],
+                    }
+                ]
+            },
+        )
+        from contextlib import ExitStack
+
+        from backend.app.services.spoolman_tracking import report_usage
+
+        with ExitStack() as stack:
+            for p in self._patches(client, printer_manager, _make_db(tracking)):
+                stack.enter_context(p)
+            stack.enter_context(
+                patch(
+                    "backend.app.services.spoolman_tracking._resolve_spool_id_via_slot_assignment",
+                    AsyncMock(side_effect=lambda pid, ams, tid: {0: 24, 1: 23, 2: 1}.get(tid)),
+                )
+            )
+            await report_usage(printer_id=1, archive_id=392)
+        assert self._charged(client) == {24: 107.19, 1: 4.33}

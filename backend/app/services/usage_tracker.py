@@ -901,7 +901,13 @@ async def on_print_complete(
     # --- Path 2 (FALLBACK): AMS remain% delta (only for trays not handled by 3MF) ---
     if session and session.tray_remain_start:
         state = printer_manager.get_status(printer_id)
-        if state and state.raw_data:
+        _mapped_keys = (
+            {TrayLayout.from_state(state).slot_key(gid) for gid in ams_mapping if isinstance(gid, int) and gid >= 0}
+            if ams_mapping and state
+            else set()
+        )
+        all_3mf_mapped_handled = bool(results) and bool(_mapped_keys) and _mapped_keys.issubset(handled_trays)
+        if state and state.raw_data and not all_3mf_mapped_handled:
             ams_raw = state.raw_data.get("ams", [])
             ams_data = (
                 ams_raw.get("ams", []) if isinstance(ams_raw, dict) else ams_raw if isinstance(ams_raw, list) else []
@@ -1933,14 +1939,14 @@ async def _track_from_3mf(
             segments = [(i, tray, grams * total_weight / split_total) for i, tray, grams in segments]
 
             for seg_idx, tray_global, segment_grams in segments:
-                if segment_grams <= 0:
-                    continue
-
-                # Convert global tray ID to (ams_id, tray_id)
+                # Convert global tray ID to (ams_id, tray_id) and mark handled even
+                # when segment_grams == 0 so Path 2 remain% cannot re-charge (#3840).
                 seg_ams_id, seg_tray_id = tray_layout.slot_key(tray_global)
-
                 seg_key = (seg_ams_id, seg_tray_id)
                 if seg_key in covered_before:
+                    continue
+                handled_trays.add(seg_key)
+                if segment_grams <= 0:
                     continue
 
                 seg_start_layer = split_changes[seg_idx][1]

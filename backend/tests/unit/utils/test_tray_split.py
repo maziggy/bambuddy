@@ -315,3 +315,26 @@ class TestSlotTrayChanges3650:
         # The emptied tray refilled and loaded again: one return is a real change.
         log = [(3, 0), (0, 10), (3, 11), (2, 40), (0, 41), (2, 42), (3, 80)]
         assert self._run(log) == ({1: [(3, 0), (2, 40), (3, 80)]}, None)
+
+    def test_leading_backup_when_mapped_tray_never_logged_splits_3840(self):
+        # #3840: slot 1's mapped tray 0 ran out before being seeded, so AMS
+        # backup tray 1 fed from layer 1 before slot 2's tray 2 loaded at layer 7.
+        fil = {0: ("PLA", "000000"), 1: ("PLA", "000000"), 2: ("PLA-S", "FFFFFF")}
+        log = [(1, 1), (2, 7), (1, 8), (2, 9), (1, 10), (2, 22), (1, 23)]
+        assert self._run(log, mapping=[0, 2], slots=[1, 2], fil=fil) == ({1: [(0, 0), (1, 1)]}, None)
+
+    def test_leading_backup_at_same_layer_and_unknown_filament_splits_3840(self):
+        # Variants B & C from #3840: backup tray 1 at layer 7 alongside tray 2,
+        # both with known materials and with tray_filaments unknown ({}).
+        fil = {0: ("PLA", "000000"), 1: ("PLA", "000000"), 2: ("PLA-S", "FFFFFF")}
+        log = [(1, 7), (2, 7), (1, 8), (2, 9), (1, 10)]
+        assert self._run(log, mapping=[0, 2], slots=[1, 2], fil=fil) == ({1: [(0, 0), (1, 7)]}, None)
+        assert self._run(log, mapping=[0, 2], slots=[1, 2], fil={}) == ({1: [(0, 0), (1, 7)]}, None)
+
+    def test_leading_backup_ambiguous_missing_slots_falls_back(self):
+        # If two unlogged slots are both filament-compatible with the leading
+        # unmapped tray, refuse to guess which slot it backed up.
+        log = [(1, 1), (2, 7), (1, 8)]
+        per_slot, reason = self._run(log, mapping=[0, 2, 3], slots=[1, 2, 3], fil={})
+        assert per_slot == {}
+        assert reason

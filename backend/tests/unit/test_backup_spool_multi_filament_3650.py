@@ -49,7 +49,7 @@ def _spool(spool_id):
     return spool
 
 
-def _db():
+def _db(filament_used_grams=None):
     """Archive and queue lookups answer as for a direct print; spools by id."""
     spools = {sid: _spool(sid) for sid in SPOOL_BY_TRAY.values()}
     archive = MagicMock()
@@ -57,6 +57,7 @@ def _db():
     archive.file_path = "archives/100/test.3mf"
     archive.extra_data = None
     archive.plate_id = None
+    archive.filament_used_grams = filament_used_grams
 
     async def execute(stmt, *args, **kwargs):
         result = MagicMock()
@@ -175,4 +176,62 @@ class TestBackupSwitchMultiFilament3650:
         raw = _raw()
         raw["ams"][0]["tray"][2]["tray_color"] = "FF0000FF"
         results = await _run(raw=raw)
+        assert _by_tray(results) == {3: 113.2, 0: 2.0}
+
+    @pytest.mark.asyncio
+    async def test_rejected_split_skips_remain_delta_double_charge_3840(self):
+        from datetime import datetime, timezone
+
+        from backend.app.services.usage_tracker import PrintSession, _active_sessions, on_print_complete
+
+        raw = _raw()
+        # Tray 2 colour mismatches slot 1's tray 3, forcing slot_tray_changes to fall back.
+        raw["ams"][0]["tray"][2]["tray_color"] = "FF0000FF"
+        raw["ams"][0]["tray"][2]["remain"] = 89
+        raw["ams"][0]["tray"][3]["remain"] = 0
+        raw["ams"][0]["tray"][0]["remain"] = 90
+
+        printer_manager = MagicMock()
+        printer_manager.get_status.return_value = SimpleNamespace(
+            progress=100,
+            layer_num=100,
+            tray_now=2,
+            last_loaded_tray=2,
+            total_layers=100,
+            tray_change_log=list(LOG),
+            spool_change_log=None,
+            raw_data=raw,
+        )
+        _active_sessions[1] = PrintSession(
+            printer_id=1,
+            print_name="part-a",
+            started_at=datetime.now(timezone.utc),
+            tray_remain_start={(0, 0): 90, (0, 2): 100, (0, 3): 5},
+            ams_mapping=[3, 0],
+            spool_assignments={(0, tray): spool_id for tray, spool_id in SPOOL_BY_TRAY.items()},
+        )
+        try:
+            with (
+                patch("backend.app.core.config.settings") as mock_settings,
+                patch("backend.app.utils.threemf_tools.extract_filament_usage_from_3mf", return_value=USAGE),
+                patch("backend.app.utils.threemf_tools.extract_layer_filament_usage_from_3mf", return_value=None),
+                patch(
+                    "backend.app.utils.threemf_tools.extract_filament_properties_from_3mf",
+                    return_value={1: {"density": 1.24, "diameter": 1.75}, 2: {"density": 1.24, "diameter": 1.75}},
+                ),
+            ):
+                mock_settings.base_dir = MagicMock()
+                mock_path = MagicMock()
+                mock_path.exists.return_value = True
+                mock_settings.base_dir.__truediv__ = MagicMock(return_value=mock_path)
+                results = await on_print_complete(
+                    printer_id=1,
+                    data={"status": "completed"},
+                    printer_manager=printer_manager,
+                    db=_db(filament_used_grams=115.2),
+                    archive_id=100,
+                    ams_mapping=[3, 0],
+                )
+        finally:
+            _active_sessions.pop(1, None)
         assert _by_tray(results) == {3: 113.2, 0: 2.0}

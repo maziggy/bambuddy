@@ -167,6 +167,20 @@ def tray_filaments_from_raw(raw_data: object, layout) -> dict[int, tuple[str, st
 _SHARED = -1  # owner of a tray two used slots are mapped to
 
 
+def _filament_mismatch(
+    tray: int,
+    mapped_tray: int,
+    tray_filaments: dict[int, tuple[str, str]],
+) -> tuple[str, str, str] | None:
+    """Return ``(what, new, old)`` if both trays report differing material/colour."""
+    new_fil = tray_filaments.get(tray, ("", ""))
+    old_fil = tray_filaments.get(mapped_tray, ("", ""))
+    for new, old, what in ((new_fil[0], old_fil[0], "material"), (new_fil[1], old_fil[1], "colour")):
+        if new and old and new != old:
+            return what, new, old
+    return None
+
+
 def slot_tray_changes(
     tray_changes: list,
     slot_to_tray: list | None,
@@ -223,6 +237,19 @@ def slot_tray_changes(
         mapped[slot_id] = tray
         owner[tray] = _SHARED if tray in owner else slot_id
 
+    entries: list[tuple[int, int]] = []
+    for entry in tray_changes or []:
+        try:
+            entries.append((int(entry[0]), int(entry[1])))
+        except (TypeError, ValueError, IndexError):
+            return {}, f"unreadable tray_change_log entry {entry!r}"
+
+    first_mapped_idx = next((i for i, (t, _) in enumerate(entries) if t in owner), None)
+    first_mapped_layer = entries[first_mapped_idx][1] if first_mapped_idx is not None else None
+    logged_trays = {t for t, _ in entries}
+    later_trays = {t for t, _ in entries[first_mapped_idx + 1 :]} if first_mapped_idx is not None else set()
+    missing_slots = [s for s, t in mapped.items() if owner[t] != _SHARED and t not in logged_trays]
+
     current = dict(mapped)
     per_slot: dict[int, list[tuple[int, int]]] = {slot_id: [(tray, 0)] for slot_id, tray in mapped.items()}
     # Times a slot went back to a tray it had left. Once is a refilled tray
@@ -234,28 +261,40 @@ def slot_tray_changes(
     leading_layer: int | None = None
     started = False
 
-    for entry in tray_changes or []:
-        try:
-            tray, layer = int(entry[0]), int(entry[1])
-        except (TypeError, ValueError, IndexError):
-            return {}, f"unreadable tray_change_log entry {entry!r}"
+    for tray, layer in entries:
         slot = owner.get(tray)
         if slot is None:
             if not started:
-                leading_layer = layer
-                continue
-            if prev_slot is None or prev_slot == _SHARED:
-                return {}, f"tray {tray} is in no slot and follows no single slot"
-            new_fil = tray_filaments.get(tray, ("", ""))
-            old_fil = tray_filaments.get(mapped[prev_slot], ("", ""))
-            for new, old, what in ((new_fil[0], old_fil[0], "material"), (new_fil[1], old_fil[1], "colour")):
-                if new and old and new != old:
+                # An unmapped tray before the first mapped entry is normally a
+                # leftover from the previous print, UNLESS a slot's mapped tray
+                # ran out at print start before ever entering the log (#3840).
+                reloads_later = tray in later_trays
+                fresh_start = first_mapped_layer is not None and layer > 0 and layer != first_mapped_layer
+                if reloads_later or fresh_start:
+                    candidates = [
+                        s for s in missing_slots if _filament_mismatch(tray, mapped[s], tray_filaments) is None
+                    ]
+                    if len(candidates) == 1:
+                        slot = candidates[0]
+                        owner[tray] = slot
+                    elif reloads_later:
+                        why = "matches multiple unlogged slots" if candidates else "matches no unlogged slot"
+                        return {}, f"tray {tray} is in no slot and {why}"
+                if slot is None:
+                    leading_layer = layer
+                    continue
+            else:
+                if prev_slot is None or prev_slot == _SHARED:
+                    return {}, f"tray {tray} is in no slot and follows no single slot"
+                mismatch = _filament_mismatch(tray, mapped[prev_slot], tray_filaments)
+                if mismatch:
+                    what, new, old = mismatch
                     return (
                         {},
                         f"tray {tray} {what} {new} differs from slot {prev_slot}'s tray {mapped[prev_slot]} ({old})",
                     )
-            owner[tray] = prev_slot
-            slot = prev_slot
+                owner[tray] = prev_slot
+                slot = prev_slot
         if not started:
             if leading_layer is not None and leading_layer != layer:
                 return {}, f"a tray outside the mapping fed until layer {layer} before the print's first tray"

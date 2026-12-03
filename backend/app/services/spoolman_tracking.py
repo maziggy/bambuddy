@@ -1360,15 +1360,12 @@ async def _report_spool_usage_split_by_tray_changes(
         segments = [(i, tray, grams * float(total_weight) / split_total) for i, tray, grams in segments]
 
         for seg_idx, tray_global, segment_grams in segments:
+            # Mark this tray as handled even when segment_grams == 0 (e.g. a
+            # mapped tray that ran out before extruding on layer 0) so Path 2
+            # remain-delta cannot charge the emptied tray a second time (#3840).
+            handled_global_tray_ids.add(tray_global)
             if segment_grams <= 0:
                 continue
-
-            # Mark this tray as handled BEFORE the resolution attempt so
-            # remain-delta doesn't double-charge it, even if we fail to
-            # find a spool below. Matches usage_tracker behaviour: the
-            # tray was physically fed from during this print, whether or
-            # not Spoolman happens to have a matching row.
-            handled_global_tray_ids.add(tray_global)
 
             tray_info = ams_trays.get(tray_global) or {}
             spool_id_to_use: int | None = None
@@ -2053,7 +2050,24 @@ async def report_usage(printer_id: int, archive_id: int):
         # --- Path 2: AMS remain%-delta for slots 3MF didn't cover -------
         # Triggered for no-3MF "Untitled" prints (#1820) AND for partial
         # 3MF coverage (slots whose filament_id wasn't in slice_info).
-        if tray_remain_start:
+        # Skip when Path 1 already covered every nonzero 3MF slot and every
+        # mapped tray in slot_to_tray — otherwise an unattributed backup tray
+        # still in tray_change_log after a split fallback gets double-charged
+        # via remain-delta (#3840).
+        mapped_trays = {gid for gid in (slot_to_tray or []) if isinstance(gid, int) and gid >= 0}
+        all_3mf_covered = (
+            bool(filament_usage)
+            and all(
+                u.get("used_g", 0) > 0
+                and (
+                    u.get("slot_id", 0) in slot_changes
+                    or _resolve_global_tray_id(u.get("slot_id", 0), slot_to_tray, ams_trays) in handled_global_tray_ids
+                )
+                for u in filament_usage
+            )
+            and mapped_trays.issubset(handled_global_tray_ids)
+        )
+        if tray_remain_start and not all_3mf_covered:
             from backend.app.services.printer_manager import printer_manager
 
             current = printer_manager.get_status(printer_id)

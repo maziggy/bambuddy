@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Não Atribuído',
       allStatus: 'Todos os Status',
       allLocations: 'Todos os Locais',
+      label: 'Filtrar por rótulo',
       any: 'Qualquer',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: 'Apenas as configurações alteradas serão aplicadas aos itens selecionados.',
       printer: 'Impressora',
       noChange: '— Sem alterações —',
+      labelSet: 'Definir como',
+      labelClear: 'Remover',
       queueOptions: 'Opções de Fila',
       staged: 'Preparado (início manual)',
       autoPowerOff: 'Desligamento automático após impressão',
@@ -6461,6 +6464,7 @@ export default {
     },
     variants: {
       editNote: 'Estas alternativas foram definidas ao enfileirar o trabalho. Cancele e enfileire de novo para alterá-las.',
+      filamentsFor: 'Filamentos de {{filename}}: {{filaments}}',
       title: 'Alternativas de impressora',
       help: 'Um trabalho, uma vaga na fila. A primeira impressora compatível que ficar livre imprime o arquivo dela.',
       unknownModel: 'Modelo desconhecido',
@@ -6519,6 +6523,8 @@ export default {
     invalidDateTime: 'Digite uma data e hora válidas',
     openCalendar: 'Abrir calendário',
     requireManualStart: 'Exigir início manual',
+    label: 'Rótulo',
+    labelPlaceholder: 'ex.: Pedido #7652',
     awaitingReviewNote: 'Sua impressão aguarda revisão: ela começa quando alguém que gerencia a fila a iniciar.',
     requirePreviousSuccess: 'Iniciar somente se a impressão anterior foi concluída com sucesso',
     autoOffAfter: 'Desligar impressora ao finalizar',

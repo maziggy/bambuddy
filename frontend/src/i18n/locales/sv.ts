@@ -1823,6 +1823,7 @@ export default {
       unassigned: 'Otilldelad',
       allStatus: 'Alla statusar',
       allLocations: 'Alla platser',
+      label: 'Filtrera på etikett',
       any: 'Valfri',
     },
     // Sort
@@ -1878,6 +1879,8 @@ export default {
       description: 'Endast ändrade inställningar kommer att tillämpas på valda poster.',
       printer: 'Skrivare',
       noChange: '— Ingen ändring —',
+      labelSet: 'Ange',
+      labelClear: 'Ta bort',
       queueOptions: 'Köalternativ',
       staged: 'Förberedd (manuell start)',
       autoPowerOff: 'Auto-avstängning efter utskrift',
@@ -6551,6 +6554,7 @@ errors: {
     },
     variants: {
       editNote: 'Dessa alternativ sattes när jobbet köades. Avbryt och köa om för att ändra dem.',
+      filamentsFor: 'Filament för {{filename}}: {{filaments}}',
       title: 'Skrivaralternativ',
       help: 'Ett jobb, en köplats. Den första matchande skrivaren som blir ledig kör sin fil.',
       unknownModel: 'Okänd modell',
@@ -6609,6 +6613,8 @@ errors: {
     invalidDateTime: 'Ange ett giltigt datum och tid',
     openCalendar: 'Öppna kalender',
     requireManualStart: 'Kräv manuell start',
+    label: 'Etikett',
+    labelPlaceholder: 't.ex. Order #7652',
     awaitingReviewNote: 'Din utskrift väntar på granskning: den börjar när någon som hanterar kön startar den.',
     requirePreviousSuccess: 'Starta endast om föregående utskrift lyckades',
     autoOffAfter: 'Stäng av skrivaren när den är klar',

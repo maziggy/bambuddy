@@ -1823,6 +1823,7 @@ export default {
       unassigned: 'Niet toegewezen',
       allStatus: 'Alle statussen',
       allLocations: 'Alle locaties',
+      label: 'Filteren op label',
       any: 'Elke',
     },
     // Sort
@@ -1878,6 +1879,8 @@ export default {
       description: 'Alleen gewijzigde instellingen worden toegepast op de geselecteerde items.',
       printer: 'Printer',
       noChange: '— Geen wijziging —',
+      labelSet: 'Instellen op',
+      labelClear: 'Verwijderen',
       queueOptions: 'Wachtrijopties',
       staged: 'Gereed voor handmatige start',
       autoPowerOff: 'Automatisch uitschakelen na afdruk',
@@ -6520,6 +6523,7 @@ export default {
     },
     variants: {
       editNote: 'Deze alternatieven zijn ingesteld toen de taak in de wachtrij werd geplaatst. Annuleer en plaats opnieuw in de wachtrij om ze te wijzigen.',
+      filamentsFor: 'Filamenten voor {{filename}}: {{filaments}}',
       title: 'Printeralternatieven',
       help: 'Eén taak, één wachtrijpositie. De eerste passende printer die vrijkomt voert zijn bestand uit.',
       unknownModel: 'Onbekend model',
@@ -6578,6 +6582,8 @@ export default {
     invalidDateTime: 'Voer een geldige datum en tijd in',
     openCalendar: 'Kalender openen',
     requireManualStart: 'Handmatige start vereisen',
+    label: 'Label',
+    labelPlaceholder: 'bijv. Bestelling #7652',
     awaitingReviewNote: 'Je afdruk wacht op beoordeling: hij begint zodra iemand die de wachtrij beheert hem start.',
     requirePreviousSuccess: 'Alleen starten als vorige afdruk is geslaagd',
     autoOffAfter: 'Printer uitschakelen wanneer klaar',

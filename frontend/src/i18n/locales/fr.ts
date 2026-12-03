@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Non assigné',
       allStatus: 'Tous les statuts',
       allLocations: 'Tous les emplacements',
+      label: 'Filtrer par libellé',
       any: 'Tout',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: 'Seuls les changements seront appliqués.',
       printer: 'Imprimante',
       noChange: '— Aucun changement —',
+      labelSet: 'Définir',
+      labelClear: 'Supprimer',
       queueOptions: 'Options de file',
       staged: 'Préparé (manuel)',
       autoPowerOff: 'Extinction auto après',
@@ -6462,6 +6465,7 @@ export default {
     },
     variants: {
       editNote: 'Ces alternatives ont été définies lors de la mise en file. Annulez et remettez en file pour les modifier.',
+      filamentsFor: 'Filaments de {{filename}} : {{filaments}}',
       title: 'Alternatives d\'imprimante',
       help: 'Un travail, une place dans la file. La première imprimante compatible qui se libère imprime son fichier.',
       unknownModel: 'Modèle inconnu',
@@ -6520,6 +6524,8 @@ export default {
     invalidDateTime: 'Veuillez saisir une date et une heure valides',
     openCalendar: 'Ouvrir calendrier',
     requireManualStart: 'Démarrage manuel requis',
+    label: 'Libellé',
+    labelPlaceholder: 'p. ex. Commande n° 7652',
     awaitingReviewNote: 'Votre impression attend une validation : elle démarre quand une personne qui gère la file la lance.',
     requirePreviousSuccess: 'Démarrer seulement si l\'impression précédente a réussi',
     autoOffAfter: 'Éteindre l\'imprimante à la fin',

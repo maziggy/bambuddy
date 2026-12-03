@@ -1825,6 +1825,7 @@ export default {
       unassigned: 'Unassigned',
       allStatus: 'All Status',
       allLocations: 'All Locations',
+      label: 'Filter by label',
       any: 'Any',
     },
     // Sort
@@ -1880,6 +1881,8 @@ export default {
       description: 'Only changed settings will be applied to selected items.',
       printer: 'Printer',
       noChange: '— No change —',
+      labelSet: 'Set to',
+      labelClear: 'Remove',
       queueOptions: 'Queue Options',
       staged: 'Staged (manual start)',
       autoPowerOff: 'Auto power off after print',
@@ -6522,6 +6525,7 @@ export default {
     },
     variants: {
       editNote: 'These alternatives were set when the job was queued. Cancel and re-queue to change them.',
+      filamentsFor: 'Filaments for {{filename}}: {{filaments}}',
       title: 'Printer alternatives',
       help: 'One job, one queue slot. The first matching printer to free up runs its file.',
       unknownModel: 'Unknown model',
@@ -6580,6 +6584,8 @@ export default {
     invalidDateTime: 'Please enter a valid date and time',
     openCalendar: 'Open calendar',
     requireManualStart: 'Require manual start',
+    label: 'Label',
+    labelPlaceholder: 'e.g. Order #7652',
     awaitingReviewNote: 'Your print waits for review: it starts once someone who manages the queue starts it.',
     requirePreviousSuccess: 'Only start if previous print succeeded',
     autoOffAfter: 'Power off printer when done',

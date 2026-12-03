@@ -3152,6 +3152,8 @@ export interface PrintQueueItem {
     // This alternative's own filament needs, checked for its model (#3815)
     required_filament_types?: string[] | null;
     filament_overrides?: PrintQueueItem['filament_overrides'];
+    // The plate this alternative prints (#3846)
+    plate_id?: number | null;
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;
@@ -3227,6 +3229,7 @@ export interface PrintQueueItem {
   been_jumped?: boolean;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  label?: string | null;  // The user's own label, such as an order number (#3847)
   cleanup_library_after_dispatch?: boolean;
   /** Which rack position each filament group prints from, on a nozzle-rack
    *  machine (#1784): `{ [group_id]: 1-based position }`. Re-checked against
@@ -3349,6 +3352,7 @@ export interface PrintQueueItemCreate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  label?: string | null;  // The user's own label, such as an order number (#3847)
   // Batch: create multiple copies (creates a batch if > 1)
   quantity?: number;
   // Existing batch to add this item into (multi-plate auto-batch flow).
@@ -3445,6 +3449,7 @@ export interface PrintQueueItemUpdate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  label?: string | null;  // The user's own label, such as an order number (#3847)
   cost_center_id?: number | null;
   estimated_cost?: number | null;
   /** Which rack position each filament group prints from, on a nozzle-rack
@@ -3476,6 +3481,7 @@ export interface PrintQueueBulkUpdate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  label?: string | null;  // The user's own label, such as an order number (#3847)
   cost_center_id?: number | null;
   estimated_cost?: number | null;
 }
@@ -5558,6 +5564,8 @@ export interface QueueHistoryFilters {
   printerId?: number | null;
   status?: string;
   location?: string;
+  /** Part of the job's own label (#3847). */
+  label?: string;
 }
 
 export interface QueueHistoryParams extends QueueHistoryFilters {
@@ -5580,6 +5588,7 @@ function queueHistorySearch(params: QueueHistoryParams): URLSearchParams {
   if (params.printerId) search.set('printer_id', String(params.printerId));
   if (params.status) search.set('status', params.status);
   if (params.location) search.set('location', params.location);
+  if (params.label) search.set('label', params.label);
   if (params.sortBy) search.set('sort_by', params.sortBy);
   if (params.reverse) search.set('reverse', 'true');
   if (params.limit !== undefined) search.set('limit', String(params.limit));

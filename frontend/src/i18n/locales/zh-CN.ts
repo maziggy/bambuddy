@@ -1807,6 +1807,7 @@ export default {
       unassigned: '未分配',
       allStatus: '所有状态',
       allLocations: '所有位置',
+      label: '按标签筛选',
       any: '任意',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: '仅更改的设置将应用于所选项目。',
       printer: '打印机',
       noChange: '— 不更改 —',
+      labelSet: '设置为',
+      labelClear: '移除',
       queueOptions: '队列选项',
       staged: '暂存（手动开始）',
       autoPowerOff: '打印后自动关机',
@@ -6461,6 +6464,7 @@ export default {
     },
     variants: {
       editNote: '这些备选在任务加入队列时确定。如需更改，请取消后重新加入队列。',
+      filamentsFor: '{{filename}} 的耗材：{{filaments}}',
       title: '打印机备选',
       help: '一个任务，占一个队列位。第一台空闲且匹配的打印机会打印它对应的文件。',
       unknownModel: '未知型号',
@@ -6519,6 +6523,8 @@ export default {
     invalidDateTime: '请输入有效的日期和时间',
     openCalendar: '打开日历',
     requireManualStart: '要求手动开始',
+    label: '标签',
+    labelPlaceholder: '例如：订单 #7652',
     awaitingReviewNote: '你的打印正在等待审核：管理队列的人启动后才会开始。',
     requirePreviousSuccess: '仅在上一次打印成功后开始',
     autoOffAfter: '完成后关闭打印机',

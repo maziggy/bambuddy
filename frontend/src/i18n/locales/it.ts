@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Non assegnato',
       allStatus: 'Tutti gli stati',
       allLocations: 'Tutte le posizioni',
+      label: 'Filtra per etichetta',
       any: 'Qualsiasi',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: 'Solo le impostazioni modificate saranno applicate agli elementi selezionati.',
       printer: 'Stampante',
       noChange: '— Nessun cambio —',
+      labelSet: 'Imposta',
+      labelClear: 'Rimuovi',
       queueOptions: 'Opzioni coda',
       staged: 'In staging (avvio manuale)',
       autoPowerOff: 'Spegnimento automatico dopo stampa',
@@ -6461,6 +6464,7 @@ export default {
     },
     variants: {
       editNote: 'Queste alternative sono state definite al momento dell\'accodamento. Annulla e riaccoda per modificarle.',
+      filamentsFor: 'Filamenti di {{filename}}: {{filaments}}',
       title: 'Alternative di stampante',
       help: 'Un lavoro, un posto in coda. La prima stampante compatibile che si libera stampa il suo file.',
       unknownModel: 'Modello sconosciuto',
@@ -6519,6 +6523,8 @@ export default {
     invalidDateTime: 'Inserisci data e ora valide',
     openCalendar: 'Apri calendario',
     requireManualStart: 'Richiedi avvio manuale',
+    label: 'Etichetta',
+    labelPlaceholder: 'es. Ordine #7652',
     awaitingReviewNote: 'La tua stampa attende la revisione: parte quando qualcuno che gestisce la coda la avvia.',
     requirePreviousSuccess: 'Avvia solo se la stampa precedente è riuscita',
     autoOffAfter: 'Spegni la stampante al termine',

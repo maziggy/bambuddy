@@ -3344,6 +3344,10 @@ async def _run_migrations(conn):
     # TEXT on both dialects. After the print_queue_new2 recreate, as above.
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN preheat_note TEXT")
 
+    # Migration: the user's own label on a queue job, such as an order number
+    # (#3847). After the print_queue_new2 recreate, as above.
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN label VARCHAR(100)")
+
     # Migration: Add HA energy sensor entity columns to smart_plugs
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN ha_power_entity VARCHAR(100)")
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN ha_energy_today_entity VARCHAR(100)")

@@ -303,7 +303,10 @@ describe('QueuePage wiring: batches', () => {
     await user.click(selectBoxFor('Pending C'));
     await user.click(await screen.findByTitle('Group as batch…'));
 
-    const input = await screen.findByPlaceholderText(/./, { selector: 'input[maxlength="120"]' });
+    // The batch name box; the page's label filter has a placeholder too (#3847).
+    const input = (await screen.findAllByPlaceholderText(/./)).find(
+      (el) => el.getAttribute('maxlength') === '120',
+    ) as HTMLInputElement;
     await user.clear(input);
     await user.type(input, 'Weekend run');
     await user.click(screen.getByRole('button', { name: 'Create batch' }));

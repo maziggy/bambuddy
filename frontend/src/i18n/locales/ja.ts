@@ -1806,6 +1806,7 @@ export default {
       unassigned: '未割当',
       allStatus: 'すべてのステータス',
       allLocations: 'すべてのロケーション',
+      label: 'ラベルで絞り込み',
       any: 'すべて',
     },
     // Sort
@@ -1861,6 +1862,8 @@ export default {
       description: '変更した設定のみが選択されたアイテムに適用されます。',
       printer: 'プリンター',
       noChange: '— 変更なし —',
+      labelSet: '設定',
+      labelClear: '削除',
       queueOptions: 'キューオプション',
       staged: 'ステージ済み',
       autoPowerOff: '印刷後に自動電源オフ',
@@ -6475,6 +6478,7 @@ export default {
     },
     variants: {
       editNote: 'これらの候補はキュー追加時に決まります。変更するにはキャンセルして追加し直してください。',
+      filamentsFor: '{{filename}} のフィラメント: {{filaments}}',
       title: 'プリンターの候補',
       help: '1つのジョブ、キューは1枠。条件に合う最初に空いたプリンターがそのファイルを印刷します。',
       unknownModel: '不明なモデル',
@@ -6533,6 +6537,8 @@ export default {
     invalidDateTime: '有効な日時を入力してください',
     openCalendar: 'カレンダーを開く',
     requireManualStart: '手動開始を要求',
+    label: 'ラベル',
+    labelPlaceholder: '例: 注文 #7652',
     awaitingReviewNote: 'この印刷はレビュー待ちです。キューを管理する人が開始すると印刷が始まります。',
     requirePreviousSuccess: '前の印刷が成功した場合のみ開始',
     autoOffAfter: '完了後にプリンターの電源を切る',

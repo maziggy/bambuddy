@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Atanmamış',
       allStatus: 'Tüm Durumlar',
       allLocations: 'Tüm Konumlar',
+      label: 'Etikete göre filtrele',
       any: 'Herhangi',
     },
     // Sıralama
@@ -1862,6 +1863,8 @@ export default {
       description: 'Yalnızca değiştirilen ayarlar seçili öğelere uygulanacak.',
       printer: 'Yazıcı',
       noChange: '— Değişiklik yok —',
+      labelSet: 'Şuna ayarla',
+      labelClear: 'Kaldır',
       queueOptions: 'Kuyruk Seçenekleri',
       staged: 'Hazırlandı (manuel başlatma)',
       autoPowerOff: 'Baskı sonrası otomatik kapanma',
@@ -6451,6 +6454,7 @@ export default {
     },
     variants: {
       editNote: 'Bu alternatifler iş kuyruğa alınırken belirlendi. Değiştirmek için iptal edip yeniden kuyruğa alın.',
+      filamentsFor: '{{filename}} filamentleri: {{filaments}}',
       title: 'Yazıcı alternatifleri',
       help: 'Tek iş, tek kuyruk yeri. Uygun olan ilk boşalan yazıcı kendi dosyasını yazdırır.',
       unknownModel: 'Bilinmeyen model',
@@ -6509,6 +6513,8 @@ export default {
     invalidDateTime: 'Lütfen geçerli bir tarih ve saat girin',
     openCalendar: 'Takvimi aç',
     requireManualStart: 'Manuel başlatma gerektir',
+    label: 'Etiket',
+    labelPlaceholder: 'ör. Sipariş #7652',
     awaitingReviewNote: 'Baskınız incelemeyi bekliyor: kuyruğu yöneten biri başlattığında başlar.',
     requirePreviousSuccess: 'Yalnızca önceki baskı başarılıysa başlat',
     autoOffAfter: 'Bittiğinde yazıcıyı kapat',

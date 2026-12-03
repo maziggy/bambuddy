@@ -3,7 +3,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from sqlalchemy import delete, func, nullslast, select
+from sqlalchemy import delete, func, nullslast, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import (
@@ -96,8 +96,11 @@ async def get_print_log(
         query = query.where(PrintLogEntry.status == status)
         count_query = count_query.where(PrintLogEntry.status == status)
     if search:
-        query = query.where(PrintLogEntry.print_name.ilike(f"%{search}%"))
-        count_query = count_query.where(PrintLogEntry.print_name.ilike(f"%{search}%"))
+        # The run's note too: it holds the queue job's label, such as an
+        # order number (#3847).
+        matches = or_(PrintLogEntry.print_name.ilike(f"%{search}%"), PrintLogEntry.notes.ilike(f"%{search}%"))
+        query = query.where(matches)
+        count_query = count_query.where(matches)
     if date_from:
         query = query.where(PrintLogEntry.created_at >= date_from)
         count_query = count_query.where(PrintLogEntry.created_at >= date_from)

@@ -1825,6 +1825,7 @@ export default {
       unassigned: 'Nieprzypisane',
       allStatus: 'Wszystkie stany',
       allLocations: 'Wszystkie lokalizacje',
+      label: 'Filtruj według etykiety',
       any: 'Dowolna',
     },
     // Sort
@@ -1880,6 +1881,8 @@ export default {
       description: 'Do zaznaczonych elementów zostaną zastosowane tylko zmienione ustawienia.',
       printer: 'Drukarka',
       noChange: '— Bez zmian —',
+      labelSet: 'Ustaw',
+      labelClear: 'Usuń',
       queueOptions: 'Opcje kolejki',
       staged: 'Przygotowane (ręczny start)',
       autoPowerOff: 'Automatyczne wyłączenie po wydruku',
@@ -6522,6 +6525,7 @@ export default {
     },
     variants: {
       editNote: 'Te alternatywy ustawiono podczas dodawania zadania do kolejki. Aby je zmienić, anuluj zadanie i dodaj je ponownie.',
+      filamentsFor: 'Filamenty dla {{filename}}: {{filaments}}',
       title: 'Alternatywne drukarki',
       help: 'Jedno zadanie, jedno miejsce w kolejce. Plik zostanie wydrukowany na pierwszej pasującej drukarce, która się zwolni.',
       unknownModel: 'Nieznany model',
@@ -6580,6 +6584,8 @@ export default {
     invalidDateTime: 'Wprowadź prawidłową datę i godzinę',
     openCalendar: 'Otwórz kalendarz',
     requireManualStart: 'Wymagaj ręcznego uruchomienia',
+    label: 'Etykieta',
+    labelPlaceholder: 'np. Zamówienie #7652',
     awaitingReviewNote: 'Twój wydruk czeka na zatwierdzenie: rozpocznie się, gdy uruchomi go osoba zarządzająca kolejką.',
     requirePreviousSuccess: 'Uruchom tylko, jeśli poprzedni wydruk się powiódł',
     autoOffAfter: 'Wyłącz drukarkę po zakończeniu',

@@ -1807,6 +1807,7 @@ export default {
       unassigned: '未分配',
       allStatus: '所有狀態',
       allLocations: '所有位置',
+      label: '依標籤篩選',
       any: '任意',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: '僅更改的設定將套用於所選項目。',
       printer: '印表機',
       noChange: '— 不更改 —',
+      labelSet: '設定為',
+      labelClear: '移除',
       queueOptions: '佇列選項',
       staged: '暫存（手動開始）',
       autoPowerOff: '列印後自動關機',
@@ -6461,6 +6464,7 @@ export default {
     },
     variants: {
       editNote: '這些備選在工作加入佇列時確定。如需變更，請取消後重新加入佇列。',
+      filamentsFor: '{{filename}} 的耗材：{{filaments}}',
       title: '印表機備選',
       help: '一項工作，佔一個佇列位。第一台空閒且相符的印表機會列印它對應的檔案。',
       unknownModel: '未知型號',
@@ -6519,6 +6523,8 @@ export default {
     invalidDateTime: '請輸入有效的日期和時間',
     openCalendar: '開啟日曆',
     requireManualStart: '要求手動開始',
+    label: '標籤',
+    labelPlaceholder: '例如：訂單 #7652',
     awaitingReviewNote: '你的列印正在等待審核：管理佇列的人啟動後才會開始。',
     requirePreviousSuccess: '僅在上一次列印成功後開始',
     autoOffAfter: '完成後關閉印表機',

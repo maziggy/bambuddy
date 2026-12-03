@@ -176,6 +176,7 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             clears_plate=bool(v.clears_plate),
             required_filament_types=_json_list(v.required_filament_types),
             filament_overrides=_json_list(v.filament_overrides),
+            plate_id=v.plate_id,
         )
         for v in item.variants
     ]
@@ -704,6 +705,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "preheat_override": item.preheat_override,
         "preheat_chamber_target_override": item.preheat_chamber_target_override,
         "preheat_note": _preheat_note(item.preheat_note),
+        "label": item.label,
         "status": item.status,
         "started_at": item.started_at,
         "completed_at": item.completed_at,
@@ -1172,6 +1174,7 @@ def _history_conditions(
     printer_id: int | None,
     status: str | None,
     location: str | None,
+    label: str | None = None,
 ) -> list:
     """WHERE clauses for the history the caller sees under the page's filters.
 
@@ -1204,6 +1207,9 @@ def _history_conditions(
                 ),
             )
         )
+    if label and label.strip():
+        # Part of the job's own label, such as an order number (#3847).
+        conditions.append(PrintQueueItem.label.icontains(label.strip(), autoescape=True))
     return conditions
 
 
@@ -1212,6 +1218,7 @@ async def list_queue_history(
     printer_id: int | None = Query(None, description="Filter by printer (-1 for unassigned)"),
     status: str | None = Query(None, description="One of completed, failed, skipped, cancelled"),
     location: str | None = Query(None, description="Filter by location"),
+    label: str | None = Query(None, description="Filter by part of the job's label (#3847)"),
     sort_by: Literal["date", "name", "printer"] = Query("date"),
     reverse: bool = Query(False, description="Flip the default order (newest first, A to Z)"),
     # No practical cap: "Show more" can grow the page to the whole history,
@@ -1235,7 +1242,7 @@ async def list_queue_history(
     for over a minute.
     """
     user, can_read_all = auth_result
-    conditions = _history_conditions(user, can_read_all, printer_scope, printer_id, status, location)
+    conditions = _history_conditions(user, can_read_all, printer_scope, printer_id, status, location, label)
 
     total = (await db.execute(select(func.count(PrintQueueItem.id)).where(*conditions))).scalar_one()
 
@@ -1336,6 +1343,7 @@ async def clear_queue_history(
     printer_id: int | None = Query(None, description="Filter by printer (-1 for unassigned)"),
     status: str | None = Query(None, description="One of completed, failed, skipped, cancelled"),
     location: str | None = Query(None, description="Filter by location"),
+    label: str | None = Query(None, description="Filter by part of the job's label (#3847)"),
     db: AsyncSession = Depends(get_db, scope="function"),
     auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
         require_ownership_permission(
@@ -1368,7 +1376,9 @@ async def clear_queue_history(
     # owner may delete every run but read only their own gets no actor from
     # the delete check, and would otherwise clear everyone's history.
     user = user if user is not None else read_user
-    conditions = _history_conditions(user, can_modify_all and can_read_all, printer_scope, printer_id, status, location)
+    conditions = _history_conditions(
+        user, can_modify_all and can_read_all, printer_scope, printer_id, status, location, label
+    )
     # The order the page listed them in when it deleted them one by one, which
     # decides which of an order's runs is the last one left to keep.
     items = (
@@ -1963,6 +1973,7 @@ async def add_to_queue(
             confirm_outcome=data.confirm_outcome,
             clears_plate=clears_plate,
             preheat_override=data.preheat_override,
+            label=data.label,
             preheat_chamber_target_override=data.preheat_chamber_target_override,
             gcode_injection=data.gcode_injection,
             cleanup_library_after_dispatch=data.cleanup_library_after_dispatch,

@@ -2332,7 +2332,9 @@ export default {
       notifications: '通知',
       queue: '工作流程',
       queueDispatch: '佇列與分派',
-      queuePipelines: '管線',
+      queuePrinting: '列印',
+      queueFilament: '線材匹配',
+      queuePipelines: '切片器與管線',
       filament: '耗材',
       camera: '攝影機',
       network: '網路',
@@ -3579,7 +3581,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: '切片機管線',
       subtitle: '可重複使用的預設組合（印表機 + 製程 + 耗材 + 熱床類型）。在切片對話框中儲存一個，下次切片檔案時一鍵套用。',

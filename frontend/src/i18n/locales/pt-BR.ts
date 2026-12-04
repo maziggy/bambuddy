@@ -2332,7 +2332,9 @@ export default {
       notifications: 'Notificações',
       queue: 'Fluxo',
       queueDispatch: 'Fila e Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impressão',
+      queueFilament: 'Correspondência de filamento',
+      queuePipelines: 'Slicer e Pipelines',
       filament: 'Filamento',
       camera: 'Câmera',
       network: 'Rede',
@@ -3579,7 +3581,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines do Slicer',
       subtitle: 'Pacotes de predefinições reutilizáveis (impressora + processo + filamentos + tipo de mesa). Salve um a partir do diálogo Cortar e aplique com um clique no próximo arquivo.',

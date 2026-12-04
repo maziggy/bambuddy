@@ -2245,7 +2245,9 @@ export default {
       notifications: '알림',
       queue: '워크플로우',
       queueDispatch: '큐 및 디스패치',
-      queuePipelines: '파이프라인',
+      queuePrinting: '인쇄',
+      queueFilament: '필라멘트 매칭',
+      queuePipelines: '슬라이서 및 파이프라인',
       filament: '필라멘트',
       camera: '카메라',
       network: '네트워크',
@@ -3446,7 +3448,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: '슬라이서 파이프라인',
       subtitle: '재사용 가능한 프리셋 묶음(프린터 + 프로세스 + 필라멘트 + 베드 유형). 슬라이스 대화상자에서 저장한 후 다음 파일에 한 번의 클릭으로 적용하세요.',

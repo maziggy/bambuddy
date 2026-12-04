@@ -2332,7 +2332,9 @@ export default {
       notifications: 'Notifications',
       queue: 'Flux de travail',
       queueDispatch: 'File & Distribution',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impression',
+      queueFilament: 'Correspondance du filament',
+      queuePipelines: 'Slicer et pipelines',
       filament: 'Filament',
       camera: 'Caméra',
       network: 'Réseau',
@@ -3580,7 +3582,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines du Trancheur',
       subtitle: 'Lots de préréglages réutilisables (imprimante + processus + filaments + type de plateau). Enregistrez-en un depuis le dialogue Trancher et appliquez-le en un clic au fichier suivant.',

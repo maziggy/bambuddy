@@ -2332,7 +2332,9 @@ export default {
       notifications: '通知',
       queue: 'ワークフロー',
       queueDispatch: 'キューとディスパッチ',
-      queuePipelines: 'パイプライン',
+      queuePrinting: '印刷',
+      queueFilament: 'フィラメントの照合',
+      queuePipelines: 'スライサーとパイプライン',
       filament: 'フィラメント',
       camera: 'カメラ',
       network: 'ネットワーク',
@@ -3592,7 +3594,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'スライサーパイプライン',
       subtitle: '再利用可能なプリセットバンドル（プリンター + プロセス + フィラメント + ベッドタイプ）。スライスダイアログから保存し、次のファイルにワンクリックで適用できます。',

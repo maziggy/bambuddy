@@ -2383,7 +2383,9 @@ export default {
       notifications: 'Notiser',
       queue: 'Arbetsflöde',
       queueDispatch: 'Kö och utskick',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Utskrift',
+      queueFilament: 'Filamentmatchning',
+      queuePipelines: 'Slicer och pipelines',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Nätverk',
@@ -3647,7 +3649,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicer-pipelines',
       subtitle: 'Återanvändbara inställningspaket (skrivare + process + filament + byggplattstyp). Spara en från slicing-dialogrutan och använd den med ett klick på nästa fil.',

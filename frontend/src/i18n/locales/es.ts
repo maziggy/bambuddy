@@ -2334,7 +2334,9 @@ export default {
       notifications: 'Notificaciones',
       queue: 'Flujo de trabajo',
       queueDispatch: 'Cola y Despacho',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impresión',
+      queueFilament: 'Asignación de filamento',
+      queuePipelines: 'Slicer y Pipelines',
       filament: 'Filamento',
       camera: 'Cámara',
       network: 'Red',
@@ -3594,7 +3596,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines del Cortador',
       subtitle: 'Paquetes reutilizables de preajustes (impresora + proceso + filamentos + tipo de placa). Guarda uno desde el diálogo Cortar y aplícalo con un clic al siguiente archivo.',

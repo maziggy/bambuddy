@@ -2349,7 +2349,9 @@ export default {
       notifications: "Сповіщення",
       queue: "Робочий процес",
       queueDispatch: "Черга та відправка",
-      queuePipelines: "Конвеєри",
+      queuePrinting: "Друк",
+      queueFilament: "Підбір філаменту",
+      queuePipelines: "Слайсер і конвеєри",
       filament: "Філамент",
       camera: 'Камера',
       network: "Мережа",
@@ -3612,7 +3614,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: "Конвеєри слайсера",
       subtitle: "Багаторазові набори профілів — принтер, процес, філаменти й тип столу. Збережіть набір у вікні нарізання та застосовуйте його до наступного файлу одним натисканням.",

@@ -2353,7 +2353,9 @@ export default {
       notifications: 'Powiadomienia',
       queue: 'Przepływ pracy',
       queueDispatch: 'Kolejka i wysyłanie',
-      queuePipelines: 'Potoki',
+      queuePrinting: 'Drukowanie',
+      queueFilament: 'Dopasowanie filamentu',
+      queuePipelines: 'Slicer i potoki',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Sieć',
@@ -3617,7 +3619,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Potoki slicera',
       subtitle: 'Zestawy profili wielokrotnego użytku (drukarka + proces + filamenty + rodzaj płyty). Zapisz zestaw w oknie slicowania i zastosuj go jednym kliknięciem przy następnym pliku.',

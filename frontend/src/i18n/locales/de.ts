@@ -2333,7 +2333,9 @@ export default {
       notifications: 'Benachrichtigungen',
       queue: 'Workflow',
       queueDispatch: 'Warteschlange & Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Drucken',
+      queueFilament: 'Filamentzuordnung',
+      queuePipelines: 'Slicer und Pipelines',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Netzwerk',
@@ -3592,7 +3594,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicer-Pipelines',
       subtitle: 'Wiederverwendbare Preset-Bundles (Drucker + Prozess + Filamente + Druckplatte). Speichern Sie eines aus dem Slice-Dialog und wenden Sie es beim nächsten Datei-Slice mit einem Klick an.',

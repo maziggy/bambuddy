@@ -2334,7 +2334,9 @@ export default {
       notifications: 'Bildirimler',
       queue: 'İş Akışı',
       queueDispatch: 'Kuyruk ve Sevkıyat',
-      queuePipelines: 'Pipeline\'lar',
+      queuePrinting: 'Baskı',
+      queueFilament: 'Filament eşleştirme',
+      queuePipelines: 'Dilimleyici ve Pipeline\'lar',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Ağ',
@@ -3595,7 +3597,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Dilimleyici Pipeline\'ları',
       subtitle: 'Yeniden kullanılabilir ön ayar paketleri (yazıcı + işlem + filamentler + tabla türü). Dilimleme diyalogundan bir tane kaydedin ve bir sonraki dosyaya tek tıkla uygulayın.',

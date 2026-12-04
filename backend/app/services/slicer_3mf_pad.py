@@ -440,10 +440,13 @@ SINGLE_VALUE_KEYS: frozenset[str] = frozenset(
         "filament_retract_length_toolchange",
         "filament_retract_restart_extra_toolchange",
         # Left as the CLI wrote them: the AMS drying tables are sized by the AMS
-        # model, not by the filament count (4 entries in a 1-filament project).
+        # model, not by the filament count (4 entries in a 1-filament project,
+        # still 4 or 8 in the CLI's own 2-filament output).
         "filament_dev_ams_drying_ams_limitations",
+        "filament_dev_ams_drying_heat_distortion_temperature",
         "filament_dev_ams_drying_temperature",
         "filament_dev_ams_drying_time",
+        "filament_dev_drying_softening_temperature",
         # OrcaSlicer 2.5.0 keys that stay at one entry in a real 2-filament Orca
         # slice (only 104 keys went from 1 to 2 there). All but filament_notes
         # are Orca-only options.

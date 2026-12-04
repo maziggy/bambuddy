@@ -1816,6 +1816,7 @@ export default {
       byName: '按名稱排序',
       byPrinter: '按印表機排序',
       bySchedule: '按排程排序',
+      byPrintTime: '按列印時間排序',
       byDate: '按日期排序',
       ascendingOldest: '升序（最舊優先）',
       descendingNewest: '降序（最新優先）',
@@ -1842,6 +1843,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: '若此工作現在開始的預計完成時間',
+      upTo: '最多 {{duration}}',
+      perModel: '各印表機型號的列印時間',
       whenFree: '有空閒印表機時',
       overdue: '已逾期',
       now: '現在',

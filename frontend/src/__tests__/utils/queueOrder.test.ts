@@ -16,6 +16,8 @@ interface Item {
   been_jumped?: boolean;
   print_time_seconds?: number | null;
   position: number;
+  library_file_id?: number | null;
+  variants?: Array<{ print_time_seconds?: number | null }>;
 }
 
 const item = (id: number, over: Partial<Item> = {}): Item => ({
@@ -128,5 +130,29 @@ describe('compareQueueOrder across printers and models (#3200)', () => {
       item(5, { printer_id: 1, position: 1 }),
     ];
     expect(idsInOrder(items, false)).toEqual([5, 7]);
+  });
+});
+
+describe('compareQueueOrder for a job with alternatives (#3823)', () => {
+  // The queue shows the longest version's time as the job's, but the scheduler
+  // orders it by the shortest: the order shown has to be the scheduler's.
+  const alternatives = (id: number, position: number, times: number[], picked = false) =>
+    item(id, {
+      printer_id: null,
+      target_model: 'H2D',
+      position,
+      print_time_seconds: Math.max(...times),
+      library_file_id: picked ? 99 : null,
+      variants: times.map((t) => ({ print_time_seconds: t })),
+    });
+
+  it('orders by the shortest version under Shortest-Job-First', () => {
+    const items = [item(1, { printer_id: 1, position: 1, print_time_seconds: 7200 }), alternatives(2, 2, [32700, 3600])];
+    expect(idsInOrder(items, true)).toEqual([2, 1]);
+  });
+
+  it('orders by the picked version\'s time once a printer picked one', () => {
+    const items = [item(1, { printer_id: 1, position: 1, print_time_seconds: 7200 }), alternatives(2, 2, [32700, 3600], true)];
+    expect(idsInOrder(items, true)).toEqual([1, 2]);
   });
 });

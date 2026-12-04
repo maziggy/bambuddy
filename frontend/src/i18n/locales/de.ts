@@ -1816,6 +1816,7 @@ export default {
       byName: 'Nach Name sortieren',
       byPrinter: 'Nach Drucker sortieren',
       bySchedule: 'Nach Zeitplan sortieren',
+      byPrintTime: 'Nach Druckzeit sortieren',
       byDate: 'Nach Datum sortieren',
       ascendingOldest: 'Aufsteigend (älteste zuerst)',
       descendingNewest: 'Absteigend (neueste zuerst)',
@@ -1842,6 +1843,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'Fertigstellungszeit, wenn dieser Auftrag jetzt starten würde',
+      upTo: 'bis zu {{duration}}',
+      perModel: 'Druckzeit je Druckermodell',
       whenFree: 'Sobald ein Drucker frei ist',
       overdue: 'Überfällig',
       now: 'Jetzt',

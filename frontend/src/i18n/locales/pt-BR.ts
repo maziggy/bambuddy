@@ -1816,6 +1816,7 @@ export default {
       byName: 'Ordenar por Nome',
       byPrinter: 'Ordenar por Impressora',
       bySchedule: 'Ordenar por Agendamento',
+      byPrintTime: 'Ordenar por Tempo de Impressão',
       byDate: 'Ordenar por Data',
       ascendingOldest: 'Crescente (mais antigo primeiro)',
       descendingNewest: 'Decrescente (mais recente primeiro)',
@@ -1842,6 +1843,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'Horário de conclusão se este trabalho começasse agora',
+      upTo: 'até {{duration}}',
+      perModel: 'Tempo de impressão por modelo de impressora',
       whenFree: 'Quando uma impressora estiver livre',
       overdue: 'Atrasado',
       now: 'Agora',

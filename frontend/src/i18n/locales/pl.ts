@@ -1834,6 +1834,7 @@ export default {
       byName: 'Sortuj wg nazwy',
       byPrinter: 'Sortuj wg drukarki',
       bySchedule: 'Sortuj wg harmonogramu',
+      byPrintTime: 'Sortuj wg czasu druku',
       byDate: 'Sortuj wg daty',
       ascendingOldest: 'Rosnąco (najstarsze najpierw)',
       descendingNewest: 'Malejąco (najnowsze najpierw)',
@@ -1860,6 +1861,8 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'Czas ukończenia, gdyby to zadanie zaczęło się teraz',
+      upTo: 'do {{duration}}',
+      perModel: 'Czas druku dla każdego modelu drukarki',
       whenFree: 'Gdy drukarka będzie wolna',
       overdue: 'Po terminie',
       now: 'Teraz',

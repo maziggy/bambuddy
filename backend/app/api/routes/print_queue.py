@@ -177,6 +177,7 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             required_filament_types=_json_list(v.required_filament_types),
             filament_overrides=_json_list(v.filament_overrides),
             plate_id=v.plate_id,
+            print_time_seconds=v.print_time_seconds,
         )
         for v in item.variants
     ]
@@ -817,6 +818,15 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
                     response.filament_used_grams = plate_meta.filament_used_grams
                 if plate_meta.bed_type:
                     response.bed_type = plate_meta.bed_type
+    # A job with alternatives has no file of its own until a printer picks one
+    # (#3823), so nothing above gave it a time. Each alternative carries the
+    # time of its own plate; the job shows the longest, the worst case, until
+    # then. Once one is picked its file is the job's, and the time read from it
+    # above takes over.
+    if not item.archive and not item.library_file and response.variants:
+        estimates = [v.print_time_seconds for v in response.variants if v.print_time_seconds]
+        if estimates:
+            response.print_time_seconds = max(estimates)
     if item.printer:
         response.printer_name = item.printer.name
     return response

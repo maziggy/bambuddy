@@ -707,6 +707,7 @@ export default {
       noAmsRfid: 'Sie haben keine Berechtigung, AMS-RFID erneut zu lesen',
       noSmartPlugControl: 'Sie haben keine Berechtigung, Smart Plugs zu steuern',
       noCamera: 'Sie haben keine Berechtigung, Kameras anzuzeigen',
+      noCameraOwn: "Sie können die Kamera nur ansehen, während hier ein von Ihnen eingereihter Druck läuft",
     },
     // Add/Edit modal
     modal: {
@@ -4147,6 +4148,7 @@ export default {
       permissionsSelected: '{{count}} ausgewählt',
       noResults: 'Keine Berechtigungen entsprechen Ihrer Suche',
       websocketHint: 'Erforderlich für Live-Aktualisierungen. Ohne diese Berechtigung greift die Oberfläche auf regelmäßiges Abrufen zurück.',
+      cameraViewOwnHint: "Nur solange der Drucker einen Druck ausführt, den sie selbst eingereiht haben. Mit camera:view nicht nötig, das jeden Druck umfasst.",
       adminOnlyHint: 'Wirkt nur für Administratoren, damit sich niemand selbst zum Admin machen kann.',
       printerAccess: 'Druckerzugriff',
       adminsSeeAllPrinters: 'Administratoren sehen immer alle Drucker.',

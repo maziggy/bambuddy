@@ -90,6 +90,37 @@ describe('useStreamTokenSync token split (#3025)', () => {
     await waitFor(() => expect(getStreamToken()).toBe('camera-tok'));
   });
 
+  it('fetches a camera token for a user with camera:view_own only (#3854)', async () => {
+    // The stream and snapshot then check that the printer runs their own print.
+    auth.granted = ['library:read_own', 'camera:view_own'];
+    renderHook(() => useStreamTokenSync(), { wrapper: wrapper() });
+    await waitFor(() => expect(getStreamToken()).toBe('camera-tok'));
+  });
+
+  it.each([
+    [false, 1],
+    [true, 2],
+  ])(
+    'with camera:view_own only, re-mints after a failed camera image only while the print is theirs (allowed=%s)',
+    async (allowed, mints) => {
+      // A refused own-print stream is a 403 with a good token: a new token
+      // would be refused the same way, every 5 s (#3854).
+      server.use(http.get('*/api/v1/printers/:id/camera/access', () => HttpResponse.json({ allowed })));
+      auth.granted = ['library:read_own', 'camera:view_own'];
+      renderHook(() => useStreamTokenSync(), { wrapper: wrapper() });
+      await waitFor(() => expect(getStreamToken()).toBe('camera-tok'));
+
+      const img = document.createElement('img');
+      img.setAttribute('src', '/api/v1/printers/4/camera/stream?token=camera-tok');
+      document.body.appendChild(img);
+      img.dispatchEvent(new Event('error'));
+
+      await new Promise((r) => setTimeout(r, 100));
+      img.remove();
+      expect(cameraMints).toBe(mints);
+    }
+  );
+
   it('fetches nothing while auth is still bootstrapping', async () => {
     auth.loading = true;
     renderHook(() => useStreamTokenSync(), { wrapper: wrapper() });

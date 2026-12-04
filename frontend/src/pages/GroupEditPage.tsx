@@ -360,6 +360,11 @@ export function GroupEditPage() {
                             {t('groups.editor.websocketHint')}
                           </span>
                         )}
+                        {perm.value === 'camera:view_own' && (
+                          <span className="text-xs text-bambu-gray/60">
+                            {t('groups.editor.cameraViewOwnHint')}
+                          </span>
+                        )}
                         {ADMIN_ONLY_PERMISSIONS.has(perm.value) && (
                           <span className="text-xs text-bambu-gray/60">
                             {t('groups.editor.adminOnlyHint')}

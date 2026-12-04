@@ -631,6 +631,56 @@ describe('CameraPage', () => {
     });
   });
 
+  describe('with camera:view_own only (#3854)', () => {
+    let allowed = true;
+
+    beforeEach(async () => {
+      allowed = true;
+      const { setAuthToken } = await import('../../api/client');
+      server.use(
+        http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+        http.get('*/api/v1/auth/me', () =>
+          HttpResponse.json({
+            id: 3,
+            username: 'friend',
+            role: 'user',
+            is_active: true,
+            is_admin: false,
+            groups: [],
+            permissions: ['camera:view_own', 'printers:read'],
+            created_at: '2026-01-01T00:00:00Z',
+          })
+        ),
+        http.post('*/api/v1/printers/camera/stream-token', () => HttpResponse.json({ token: 'tok' })),
+        http.get('/api/v1/printers/:id/camera/access', () => HttpResponse.json({ allowed }))
+      );
+      setAuthToken('test-token', 'session');
+    });
+
+    afterEach(async () => {
+      const { setAuthToken } = await import('../../api/client');
+      setAuthToken(null);
+    });
+
+    it('offers no diagnostics and says when the print is over', async () => {
+      renderCameraPage(1);
+      await screen.findByText('X1 Carbon');
+      await waitFor(() => expect(screen.queryByTitle('Diagnose')).toBeNull());
+      const img = await screen.findByAltText('Camera stream');
+      await waitFor(() => expect(img.getAttribute('src')).toContain('/camera/stream'));
+      allowed = false;
+
+      await act(async () => {
+        img.dispatchEvent(new Event('error'));
+      });
+
+      expect(
+        await screen.findByText('You can only watch the camera while a print you queued is running here')
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Connection lost/)).toBeNull();
+    });
+  });
+
   describe('invalid printer', () => {
     it('shows invalid printer message for ID 0', async () => {
       renderCameraPage(0);

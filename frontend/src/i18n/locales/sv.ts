@@ -713,6 +713,7 @@ export default {
       noAmsRfid: 'Du har inte behörighet att läsa om AMS-RFID',
       noSmartPlugControl: 'Du har inte behörighet att kontrollera smarta kontakter',
       noCamera: 'Du har inte behörighet att visa kameror',
+      noCameraOwn: "Du kan bara se kameran medan en utskrift som du har köat pågår här",
     },
     // Add/Edit modal
     modal: {
@@ -4221,6 +4222,7 @@ errors: {
       permissionsSelected: '{{count}} valda',
       noResults: 'Inga behörigheter matchar din sökning',
       websocketHint: 'Krävs för liveuppdateringar. Utan det faller gränssnittet tillbaka på periodisk avfrågning.',
+      cameraViewOwnHint: "Bara medan skrivaren kör en utskrift som de själva har köat. Behövs inte med camera:view, som omfattar alla utskrifter.",
       adminOnlyHint: 'Gäller bara för administratörer, så att ingen kan göra sig själv till administratör.',
       printerAccess: 'Skrivaråtkomst',
       adminsSeeAllPrinters: 'Administratörer ser alltid alla skrivare.',

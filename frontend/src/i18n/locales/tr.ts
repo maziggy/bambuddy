@@ -710,6 +710,7 @@ export default {
       noAmsRfid: "AMS RFID'yi yeniden okumak için izniniz yok",
       noSmartPlugControl: 'Akıllı prizleri kontrol etme izniniz yok',
       noCamera: 'Kameraları görüntüleme izniniz yok',
+      noCameraOwn: "Kamerayı yalnızca burada sıraya eklediğiniz bir baskı sürerken izleyebilirsiniz",
     },
     // Ekle/Düzenle modali
     modal: {
@@ -4162,6 +4163,7 @@ export default {
       permissionsSelected: '{{count}} seçildi',
       noResults: 'Aramanızla eşleşen izin yok',
       websocketHint: 'Canlı güncellemeler için gereklidir. Bu izin olmadan arayüz düzenli yoklamaya geri döner.',
+      cameraViewOwnHint: "Yalnızca yazıcı, kullanıcının kendisinin sıraya eklediği bir baskıyı yürütürken. Tüm baskıları kapsayan camera:view varsa gerekmez.",
       adminOnlyHint: 'Yalnızca yöneticiler için geçerlidir; böylece kimse kendini yönetici yapamaz.',
       printerAccess: 'Yazıcı erişimi',
       adminsSeeAllPrinters: 'Yöneticiler her zaman tüm yazıcıları görür.',

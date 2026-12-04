@@ -709,6 +709,7 @@ export default {
       noAmsRfid: 'AMS RFIDを再読み取りする権限がありません',
       noSmartPlugControl: 'スマートプラグを制御する権限がありません',
       noCamera: 'カメラを表示する権限がありません',
+      noCameraOwn: "このプリンターで自分がキューに追加した印刷の実行中のみ、カメラを表示できます",
     },
     // Add/Edit modal
     modal: {
@@ -4159,6 +4160,7 @@ export default {
       permissionsSelected: '{{count}}件選択',
       noResults: '検索に一致する権限がありません',
       websocketHint: 'ライブ更新に必要です。この権限がないと、インターフェースは定期的なポーリングに切り替わります。',
+      cameraViewOwnHint: "プリンターが本人がキューに追加した印刷を実行している間のみ。すべての印刷を含む camera:view がある場合は不要です。",
       adminOnlyHint: '誰も自分自身を管理者にできないよう、管理者にのみ有効です。',
       printerAccess: 'プリンターへのアクセス',
       adminsSeeAllPrinters: '管理者には常にすべてのプリンターが表示されます。',

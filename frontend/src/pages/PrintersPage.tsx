@@ -94,7 +94,7 @@ function dryingBlockedKey(reasons: Array<number | string> | undefined): string {
   if (codes.includes(3)) return 'printers.drying.retractFilament';
   return 'printers.drying.cannotDryNow';
 }
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -2828,6 +2828,24 @@ function PrinterCard({
 
   // Combine both sources: queue item user takes precedence, then reprint user
   const currentPrintUser = printingQueueItems?.[0]?.created_by_username || reprintUser?.username;
+
+  // camera:view_own (#3854): the camera button works while this printer runs a
+  // queue job of the user's. The server decides; asked again when the print
+  // changes, and every 30 s while one runs, as its run is written a moment
+  // after the print starts.
+  const ownCameraOnly = !hasPermission('camera:view') && hasPermission('camera:view_own');
+  const printRunning = status?.state === 'RUNNING' || status?.state === 'PAUSE';
+  const { data: cameraAccess } = useQuery({
+    queryKey: ['cameraAccess', printer.id, status?.subtask_name],
+    queryFn: () => api.getCameraAccess(printer.id),
+    enabled: ownCameraOnly && printRunning,
+    refetchInterval: 30000,
+    // The last answer stays while a new one is asked, so the button does not
+    // flicker off and on.
+    placeholderData: keepPreviousData,
+  });
+  const canOpenCamera = hasPermission('camera:view') || (ownCameraOnly && printRunning && cameraAccess?.allowed === true);
+  const noCameraTitle = ownCameraOnly ? t('printers.permission.noCameraOwn') : t('printers.permission.noCamera');
 
   // Last print of this printer. One shared request for every card on the page
   // (the key is the same for all of them); each card picks its own row.
@@ -7267,8 +7285,8 @@ function PrinterCard({
                     variant="secondary"
                     size="sm"
                     onClick={() => openCameraIn(cameraViewMode)}
-                    disabled={!status?.connected || !hasPermission('camera:view')}
-                    title={!hasPermission('camera:view') ? t('printers.permission.noCamera') : (cameraViewMode === 'embedded' ? t('printers.openCameraOverlay') : t('printers.openCameraWindow'))}
+                    disabled={!status?.connected || !canOpenCamera}
+                    title={!canOpenCamera ? noCameraTitle : (cameraViewMode === 'embedded' ? t('printers.openCameraOverlay') : t('printers.openCameraWindow'))}
                     className={webApp ? footerIconButtonClass : `${footerIconButtonClass} !rounded-r-none`}
                   >
                     <Video className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
@@ -7284,8 +7302,8 @@ function PrinterCard({
                       const rect = e.currentTarget.getBoundingClientRect();
                       setCameraMenuAnchor({ x: rect.left, y: rect.bottom + 4 });
                     }}
-                    disabled={!status?.connected || !hasPermission('camera:view')}
-                    title={!hasPermission('camera:view') ? t('printers.permission.noCamera') : t('settings.cameraViewMode')}
+                    disabled={!status?.connected || !canOpenCamera}
+                    title={!canOpenCamera ? noCameraTitle : t('settings.cameraViewMode')}
                     aria-label={t('settings.cameraViewMode')}
                     // Not footerIconButtonClass plus an override: both widths
                     // would carry !important and the stylesheet's own order,

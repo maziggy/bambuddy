@@ -134,6 +134,7 @@ from backend.app.services.bambu_ftp import (
 )
 from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.camera_light import camera_light
+from backend.app.services.camera_own_view import ends_own_camera_views
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
 from backend.app.services.github_backup import github_backup_service
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
@@ -5595,6 +5596,9 @@ async def _start_slicer_resend_run(
     return archive
 
 
+# camera:view_own streams (#3854) end with every print start and end, whoever
+# calls the handler (the printer manager, reconcile_stale_active_prints).
+@ends_own_camera_views(starts_print=True)
 async def on_print_start(printer_id: int, data: dict):
     """Handle print start - archive the 3MF file immediately."""
     logger = logging.getLogger(__name__)
@@ -9863,6 +9867,7 @@ async def _cleanup_sd_card_after_print(
         logger.warning("SD card file cleanup failed for printer %s: %s", printer_id, e)
 
 
+@ends_own_camera_views(starts_print=False)
 async def on_print_complete(printer_id: int, data: dict):
     """Handle print completion - update the archive status.
 

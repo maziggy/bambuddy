@@ -710,6 +710,7 @@ export default {
       noAmsRfid: 'No tiene permiso para releer el RFID del AMS',
       noSmartPlugControl: 'No tiene permiso para controlar enchufes inteligentes',
       noCamera: 'No tiene permiso para ver las cámaras',
+      noCameraOwn: "Solo puede ver la cámara mientras aquí se imprime un trabajo que usted puso en cola",
     },
     // Add/Edit modal
     modal: {
@@ -4161,6 +4162,7 @@ export default {
       permissionsSelected: '{{count}} seleccionados',
       noResults: 'Ningún permiso coincide con su búsqueda',
       websocketHint: 'Necesario para las actualizaciones en vivo. Sin este permiso, la interfaz recurre al sondeo periódico.',
+      cameraViewOwnHint: "Solo mientras la impresora ejecuta una impresión que pusieron en cola ellos mismos. No hace falta con camera:view, que cubre todas las impresiones.",
       adminOnlyHint: 'Solo tiene efecto para administradores, para que nadie pueda convertirse en administrador.',
       printerAccess: 'Acceso a impresoras',
       adminsSeeAllPrinters: 'Los administradores siempre ven todas las impresoras.',

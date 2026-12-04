@@ -707,6 +707,7 @@ export default {
       noAmsRfid: 'Você não tem permissão para reler RFID AMS',
       noSmartPlugControl: 'Você não tem permissão para controlar tomadas inteligentes',
       noCamera: 'Você não tem permissão para visualizar câmeras',
+      noCameraOwn: "Você só pode ver a câmera enquanto uma impressão que você colocou na fila estiver em andamento aqui",
     },
     // Add/Edit modal
     modal: {
@@ -4134,6 +4135,7 @@ export default {
       permissionsSelected: '{{count}} selecionada(s)',
       noResults: 'Nenhuma permissão corresponde à sua pesquisa',
       websocketHint: 'Necessário para atualizações em tempo real. Sem esta permissão, a interface recorre à sondagem periódica.',
+      cameraViewOwnHint: "Somente enquanto a impressora executa uma impressão que eles mesmos colocaram na fila. Desnecessário com camera:view, que abrange todas as impressões.",
       adminOnlyHint: 'Só tem efeito para administradores, para que ninguém possa se tornar administrador.',
       printerAccess: 'Acesso às impressoras',
       adminsSeeAllPrinters: 'Administradores sempre veem todas as impressoras.',

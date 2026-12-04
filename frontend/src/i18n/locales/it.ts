@@ -707,6 +707,7 @@ export default {
       noAmsRfid: 'Non hai il permesso di rileggere AMS RFID',
       noSmartPlugControl: 'Non hai il permesso di controllare smart plug',
       noCamera: 'Non hai il permesso di visualizzare le telecamere',
+      noCameraOwn: "Puoi guardare la telecamera solo mentre qui è in stampa un lavoro che hai messo in coda",
     },
     // Add/Edit modal
     modal: {
@@ -4134,6 +4135,7 @@ export default {
       permissionsSelected: '{{count}} selezionati',
       noResults: 'Nessun permesso corrisponde alla ricerca',
       websocketHint: "Necessario per gli aggiornamenti in tempo reale. Senza questo permesso, l'interfaccia ripiega sul polling periodico.",
+      cameraViewOwnHint: "Solo mentre la stampante esegue una stampa che hanno messo in coda loro stessi. Non serve con camera:view, che copre ogni stampa.",
       adminOnlyHint: 'Ha effetto solo per gli amministratori, così nessuno può rendersi amministratore.',
       printerAccess: 'Accesso alle stampanti',
       adminsSeeAllPrinters: 'Gli amministratori vedono sempre tutte le stampanti.',

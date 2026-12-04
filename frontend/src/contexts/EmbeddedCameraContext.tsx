@@ -93,8 +93,10 @@ export function EmbeddedCameraProvider({ children }: { children: ReactNode }) {
   const { hasPermission } = useAuth();
   // Which printers may be shown is only known from the printer list, which
   // takes printers:read; without it the Printers page, where a camera opened
-  // from before, is out of reach too.
-  const canView = hasPermission('camera:view') && hasPermission('printers:read');
+  // from before, is out of reach too. camera:view_own opens an overlay from
+  // the card of a printer running their own print (#3854).
+  const canView =
+    (hasPermission('camera:view') || hasPermission('camera:view_own')) && hasPermission('printers:read');
   const [cameras, setCameras] = useState<Map<number, OpenCamera>>(
     () => new Map(readStored().map(c => [c.id, c])),
   );

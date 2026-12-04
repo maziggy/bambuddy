@@ -710,6 +710,7 @@ export default {
       noAmsRfid: 'Je hebt geen toestemming om AMS-RFID opnieuw uit te lezen',
       noSmartPlugControl: 'Je hebt geen toestemming om slimme stekkers te bedienen',
       noCamera: 'Je hebt geen toestemming om camera\'s te bekijken',
+      noCameraOwn: "Je kunt de camera alleen bekijken terwijl hier een print loopt die jij in de wachtrij hebt gezet",
     },
     // Add/Edit modal
     modal: {
@@ -4177,6 +4178,7 @@ export default {
       permissionsSelected: '{{count}} geselecteerd',
       noResults: 'Geen machtigingen komen overeen met je zoekopdracht',
       websocketHint: 'Vereist voor live-updates. Zonder dit valt de interface terug op periodieke polling.',
+      cameraViewOwnHint: "Alleen zolang de printer een print uitvoert die ze zelf in de wachtrij hebben gezet. Niet nodig met camera:view, dat elke print omvat.",
       adminOnlyHint: 'Werkt alleen voor beheerders, zodat niemand zichzelf beheerder kan maken.',
       printerAccess: 'Printertoegang',
       adminsSeeAllPrinters: 'Beheerders zien altijd alle printers.',

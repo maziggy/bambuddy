@@ -16,6 +16,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
+from backend.app.services.camera_own_view import print_changed, run_opened
 from backend.app.utils.local_time import utcnow_naive
 
 logger = logging.getLogger(__name__)
@@ -105,7 +106,7 @@ async def write_log_entry(
     ended_offline: bool = False,
     replaces_offline_stop: bool = False,
 ) -> PrintLogEntry:
-    """Write a print log entry.
+    """Write a print log entry. The printer's camera:view_own streams end (#3854).
 
     ``reconciled`` marks a synthetic completion written when a stale
     ``status="printing"`` archive is closed out at reconnect. Its real end time
@@ -126,6 +127,8 @@ async def write_log_entry(
     such a run of its printer, the printer's latest, which its archive's start
     (another plate's since, maybe) and its closed queue item no longer find.
     """
+    if printer_id is not None:
+        print_changed(printer_id)
     if replaces_offline_stop:
         entry = await run_being_ended(db, archive_id, printer_id, started_at)
     else:
@@ -454,9 +457,11 @@ async def discard_open_runs(db: AsyncSession, printer_id: int) -> list[SimpleNam
     archive was deleted. As before runs were opened at the start, such a
     print leaves no run. Returns what they were, for announcing them gone.
     A print charge waiting on one of them for its energy is written first
-    (#3581). Does not commit."""
+    (#3581). The printer's camera:view_own streams end (#3854). Does not
+    commit."""
     from backend.app.services.finance_billing import settle_pending_print_charges
 
+    print_changed(printer_id)
     await settle_pending_print_charges(db, PrintLogEntry.printer_id == printer_id, PrintLogEntry.status == RUN_OPEN)
     discarded = [
         run_snapshot(run)
@@ -518,11 +523,13 @@ async def open_run(
         # archive's start.
         running = await open_run_on_printer(db, printer_id, subtask_id=subtask_id)
         if running is not None and running.archive_id == archive.id:
+            run_opened(printer_id)
             return running
     # Only the run of this very start: one still open on the printer from an
     # earlier start of the archive is of a print that ended unseen.
     entry = await _entry_of_this_run(db, archive.id, printer_id, archive.started_at, exact=True)
     if entry is not None:
+        run_opened(printer_id)
         return entry
     # A printer prints one thing at a time: a run still open on it is of a
     # print that ended without its end reaching it.
@@ -566,6 +573,8 @@ async def open_run(
     )
     db.add(entry)
     await db.flush()
+    # The print that started is this run's: camera:view_own may watch it (#3854).
+    run_opened(printer_id)
     return entry
 
 

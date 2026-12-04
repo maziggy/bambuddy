@@ -707,6 +707,7 @@ export default {
       noAmsRfid: 'Pas d\'autorisation pour le RFID',
       noSmartPlugControl: 'Pas d\'autorisation pour les prises',
       noCamera: 'Pas d\'autorisation pour les caméras',
+      noCameraOwn: "Vous ne pouvez voir la caméra que pendant l'impression d'une tâche que vous avez mise en file",
     },
     // Add/Edit modal
     modal: {
@@ -4135,6 +4136,7 @@ export default {
       permissionsSelected: '{{count}} sélectionnée(s)',
       noResults: 'Aucune permission ne correspond à votre recherche',
       websocketHint: "Requis pour les mises à jour en direct. Sans cette permission, l'interface bascule sur une actualisation périodique.",
+      cameraViewOwnHint: "Uniquement pendant que l'imprimante exécute une impression qu'ils ont eux-mêmes mise en file. Inutile avec camera:view, qui couvre toutes les impressions.",
       adminOnlyHint: "Ne s'applique qu'aux administrateurs, afin que personne ne puisse se rendre administrateur.",
       printerAccess: 'Accès aux imprimantes',
       adminsSeeAllPrinters: 'Les administrateurs voient toujours toutes les imprimantes.',

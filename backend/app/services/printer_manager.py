@@ -429,8 +429,8 @@ class PrinterManager:
         # now", and the two must not be confused by anything that displays or
         # merges live status.
         self._last_trays: dict[int, dict] = {}
-        self._on_print_start: Callable[[int, dict], None] | None = None
-        self._on_print_complete: Callable[[int, dict], None] | None = None
+        self._on_print_start: Callable[[int, dict], Awaitable[None]] | None = None
+        self._on_print_complete: Callable[[int, dict], Awaitable[None]] | None = None
         self._on_print_running_observed: Callable[[int, dict], None] | None = None
         self._on_finish_photo_moment: Callable[[int, dict], None] | None = None
         self._on_status_change: Callable[[int, PrinterState], None] | None = None
@@ -732,11 +732,11 @@ class PrinterManager:
         """Set the event loop for async callbacks."""
         self._loop = loop
 
-    def set_print_start_callback(self, callback: Callable[[int, dict], None]):
+    def set_print_start_callback(self, callback: Callable[[int, dict], Awaitable[None]]):
         """Set callback for print start events."""
         self._on_print_start = callback
 
-    def set_print_complete_callback(self, callback: Callable[[int, dict], None]):
+    def set_print_complete_callback(self, callback: Callable[[int, dict], Awaitable[None]]):
         """Set callback for print completion events."""
         self._on_print_complete = callback
 

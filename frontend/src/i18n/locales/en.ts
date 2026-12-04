@@ -712,6 +712,7 @@ export default {
       noAmsRfid: 'You do not have permission to re-read AMS RFID',
       noSmartPlugControl: 'You do not have permission to control smart plugs',
       noCamera: 'You do not have permission to view cameras',
+      noCameraOwn: "You can only watch the camera while a print you queued is running here",
     },
     // Add/Edit modal
     modal: {
@@ -4179,6 +4180,7 @@ export default {
       permissionsSelected: '{{count}} selected',
       noResults: 'No permissions match your search',
       websocketHint: 'Required for live updates. Without it, the interface falls back to periodic polling.',
+      cameraViewOwnHint: "Only while the printer runs a print they queued themselves. Not needed with camera:view, which covers every print.",
       adminOnlyHint: 'Only takes effect for administrators, so that no one can make themselves admin.',
       printerAccess: 'Printer access',
       adminsSeeAllPrinters: 'Administrators always see every printer.',

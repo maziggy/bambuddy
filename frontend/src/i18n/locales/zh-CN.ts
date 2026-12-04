@@ -707,6 +707,7 @@ export default {
       noAmsRfid: '您没有重新读取 AMS RFID 的权限',
       noSmartPlugControl: '您没有控制智能插座的权限',
       noCamera: '您没有查看摄像头的权限',
+      noCameraOwn: "仅当此打印机正在打印您加入队列的任务时才能查看摄像头",
     },
     // Add/Edit modal
     modal: {
@@ -4134,6 +4135,7 @@ export default {
       permissionsSelected: '已选 {{count}} 个',
       noResults: '没有权限匹配您的搜索',
       websocketHint: '实时更新所需。缺少此权限时，界面将回退到定期轮询。',
+      cameraViewOwnHint: "仅在打印机运行其本人加入队列的打印时有效。拥有涵盖所有打印的 camera:view 时无需此权限。",
       adminOnlyHint: '仅对管理员生效，以防任何人将自己设为管理员。',
       printerAccess: '打印机访问',
       adminsSeeAllPrinters: '管理员始终可以看到所有打印机。',

@@ -302,3 +302,74 @@ describe('EmbeddedCameraViewer first position', () => {
     expect(parseInt(box.style.left, 10) + parseInt(box.style.width, 10)).toBeLessThanOrEqual(390);
   });
 });
+
+describe('EmbeddedCameraViewer with camera:view_own only (#3854)', () => {
+  let allowed = true;
+
+  beforeEach(async () => {
+    allowed = true;
+    localStorage.clear();
+    const { setAuthToken } = await import('../../api/client');
+    server.use(
+      http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+      http.get('*/api/v1/auth/me', () =>
+        HttpResponse.json({
+          id: 3,
+          username: 'friend',
+          role: 'user',
+          is_active: true,
+          is_admin: false,
+          groups: [],
+          permissions: ['camera:view_own', 'printers:read'],
+          created_at: '2026-01-01T00:00:00Z',
+        }),
+      ),
+      http.post('*/api/v1/printers/camera/stream-token', () => HttpResponse.json({ token: 'tok' })),
+      http.post('/api/v1/printers/:id/camera/stop', () => HttpResponse.json({ success: true })),
+      http.get('/api/v1/printers/:id/camera/status', () => HttpResponse.json({ active: true, stalled: false })),
+      http.get('/api/v1/printers/:id/camera/access', () => HttpResponse.json({ allowed })),
+    );
+    setAuthToken('test-token', 'session');
+  });
+
+  afterEach(async () => {
+    const { setAuthToken } = await import('../../api/client');
+    setAuthToken(null);
+    vi.restoreAllMocks();
+  });
+
+  it('offers no diagnostics, which need camera:view', async () => {
+    render(viewer());
+    await screen.findByTitle('Refresh stream');
+    // Wait for the user's permissions, then the stethoscope is gone.
+    await waitFor(() => expect(screen.queryByTitle('Diagnose')).toBeNull());
+  });
+
+  it('says the print is over instead of reconnecting', async () => {
+    render(viewer());
+    await waitFor(() => expect(screen.queryByTitle('Diagnose')).toBeNull());
+    allowed = false;
+    const img = screen.getByAltText('Camera stream');
+
+    await act(async () => {
+      img.dispatchEvent(new Event('error'));
+    });
+
+    expect(
+      await screen.findByText('You can only watch the camera while a print you queued is running here'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Reconnecting in/)).toBeNull();
+  });
+
+  it('still reconnects while the print is theirs', async () => {
+    render(viewer());
+    await waitFor(() => expect(screen.queryByTitle('Diagnose')).toBeNull());
+    const img = screen.getByAltText('Camera stream');
+
+    await act(async () => {
+      img.dispatchEvent(new Event('error'));
+    });
+
+    expect(await screen.findByText(/Reconnecting in/)).toBeInTheDocument();
+  });
+});

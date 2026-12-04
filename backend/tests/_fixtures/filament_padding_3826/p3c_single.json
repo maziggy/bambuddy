@@ -1,0 +1,1444 @@
+{
+ "model_settings": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<config>\n  <object id=\"2\">\n    <metadata key=\"name\" value=\"cube.stl\"/>\n    <metadata key=\"extruder\" value=\"1\"/>\n    <metadata face_count=\"7276\"/>\n    <part id=\"1\" subtype=\"normal_part\" uuid=\"00000000-0000-0000-0000-000000000001\">\n      <metadata key=\"name\" value=\"cube.stl\"/>\n      <metadata key=\"matrix\" value=\"1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1\"/>\n      <metadata key=\"source_file\" value=\"cube.3mf\"/>\n      <metadata key=\"source_object_id\" value=\"0\"/>\n      <metadata key=\"source_volume_id\" value=\"0\"/>\n      <metadata key=\"source_offset_x\" value=\"23.850000381469727\"/>\n      <metadata key=\"source_offset_y\" value=\"9.5\"/>\n      <metadata key=\"source_offset_z\" value=\"14.75\"/>\n      <mesh_stat face_count=\"7276\" edges_fixed=\"0\" degenerate_facets=\"0\" facets_removed=\"0\" facets_reversed=\"0\" backwards_edges=\"0\"/>\n    </part>\n  </object>\n  <plate>\n    <metadata key=\"plater_id\" value=\"1\"/>\n    <metadata key=\"plater_name\" value=\"\"/>\n    <metadata key=\"locked\" value=\"false\"/>\n    <metadata key=\"filament_map_mode\" value=\"Auto For Flush\"/>\n    <metadata key=\"filament_maps\" value=\"1\"/>\n    <metadata key=\"filament_volume_maps\" value=\"0\"/>\n    <model_instance>\n      <metadata key=\"object_id\" value=\"2\"/>\n      <metadata key=\"instance_id\" value=\"0\"/>\n      <metadata key=\"identify_id\" value=\"92\"/>\n    </model_instance>\n  </plate>\n  <assemble>\n   <assemble_item object_id=\"2\" instance_id=\"0\" transform=\"1 0 0 0 1 0 0 0 1 66 0 36.5\" offset=\"0 0 0\" />\n  </assemble>\n</config>\n",
+ "project_settings": {
+  "accel_to_decel_enable": "0",
+  "accel_to_decel_factor": "50%",
+  "activate_air_filtration": [
+   "0"
+  ],
+  "additional_cooling_fan_speed": [
+   "75"
+  ],
+  "additional_fan_full_speed_layer": [
+   "0"
+  ],
+  "alternate_extra_wall": "0",
+  "ams_filament_load_time_ams": "0",
+  "ams_filament_load_time_ams_lite": "0",
+  "ams_filament_load_time_n3f_s": "0",
+  "ams_filament_unload_time_ams": "0",
+  "ams_filament_unload_time_ams_lite": "0",
+  "ams_filament_unload_time_n3f_s": "0",
+  "ams_nozzle_idx": [
+   "0"
+  ],
+  "apply_scarf_seam_on_circles": "1",
+  "aux_fan_independent_control": "0",
+  "aux_fan_standard_side": "right",
+  "auxiliary_fan": "1",
+  "avoid_crossing_wall_includes_support": "0",
+  "bed_custom_model": "",
+  "bed_custom_texture": "",
+  "bed_exclude_area": [],
+  "bed_heat_soak_area": [],
+  "bed_temperature_formula": "by_highest_temp",
+  "before_layer_change_gcode": "",
+  "best_object_pos": "0.5,0.5",
+  "bottom_color_penetration_layers": "3",
+  "bottom_shell_layers": "3",
+  "bottom_shell_thickness": "0",
+  "bottom_surface_density": "100%",
+  "bottom_surface_pattern": "monotonic",
+  "bridge_angle": "0",
+  "bridge_flow": "1",
+  "bridge_no_support": "0",
+  "bridge_speed": [
+   "50",
+   "50",
+   "50"
+  ],
+  "brim_object_gap": "0.1",
+  "brim_type": "auto_brim",
+  "brim_width": "5",
+  "chamber_temperatures": [
+   "0"
+  ],
+  "change_filament_gcode": ";======== P3C ======\n;===== 20261112 =====\nM650.8 C2\nM620 Q{toolchange_count + 1}\nM620 S[next_filament_id]A\nM1002 gcode_claim_action : 4\nM204 S9000\n\nM1002 set_next_filament_id:{filament_ids[next_filament_id]}\n\nG1 Z{max_layer_z + 3.0} F3000\n\nM400\nM106 P1 S0\n\n{if layer_num < 3 ||(overall_chamber_temperature >= 40)}\nM106 P2 S0\nM106 P10 S0\n{else}\nM106 P2 S26\nM106 P10 S26\n{endif}\n\n{if ((filament_type[current_filament_id] == \"PLA\") || (filament_type[current_filament_id] == \"PLA-CF\") || (filament_type[current_filament_id] == \"PETG\")) && (nozzle_diameter_at_nozzle_id[current_nozzle_id] == 0.2)}\nM620.10 A0 F74.8347 L[flush_length] H{nozzle_diameter_at_nozzle_id[current_nozzle_id]} T{flush_temperatures[current_filament_id]} P{nozzle_temperature[current_filament_id]} S1\n{else}\nM620.10 A0 F{flush_volumetric_speeds[current_filament_id]/(filament_diameter[current_filament_id]*filament_diameter[current_filament_id]*3.14159/4)*60} L[flush_length] H{nozzle_diameter_at_nozzle_id[current_nozzle_id]} T{flush_temperatures[current_filament_id]} P{nozzle_temperature[current_filament_id]} S1\n{endif}\n\n{if ((filament_type[next_filament_id] == \"PLA\") || (filament_type[next_filament_id] == \"PLA-CF\") || (filament_type[next_filament_id] == \"PETG\")) && (nozzle_diameter_at_nozzle_id[next_nozzle_id] == 0.2)}\nM620.10 A1 F74.8347 L[flush_length] H{nozzle_diameter_at_nozzle_id[next_nozzle_id]} T{flush_temperatures[next_filament_id]} P{nozzle_temperature[next_filament_id]} S1 V{filament_max_volumetric_speed[next_filament_id]/(filament_diameter[next_filament_id]*filament_diameter[next_filament_id]*3.14159/4)}\n{else}\nM620.10 A1 F{flush_volumetric_speeds[next_filament_id]/(filament_diameter[next_filament_id]*filament_diameter[next_filament_id]*3.14159/4)*60} L[flush_length] H{nozzle_diameter_at_nozzle_id[next_nozzle_id]} T{flush_temperatures[next_filament_id]} P{nozzle_temperature[next_filament_id]} S1 V{filament_max_volumetric_speed[next_filament_id]/(filament_diameter[next_filament_id]*filament_diameter[next_filament_id]*3.14159/4)}\n{endif}\n\n{if ((filament_type[next_filament_id] == \"PVA\") && (enable_prime_tower))}\nM620.15 C{nozzle_temperature[next_filament_id] - 30}\n{else}\nM620.15 C{nozzle_temperature[next_filament_id]}\n{endif}\n\n{if long_retraction_when_ec}\nM620.11 K1 I[current_filament_id] R{retraction_distance_when_ec} N4 F1800\n{else}\nM620.11 K0 I[current_filament_id] R0\n{endif}\n\n\n{if long_retraction_when_cut}\nM620.11 P1 I[current_filament_id] E-{retraction_distance_when_cut} F{max((flush_volumetric_speeds[current_filament_id]/(filament_diameter[current_filament_id]*filament_diameter[current_filament_id]*3.14159/4)*60), 200)}\n{else}\nM620.11 P0 I[current_filament_id] E0\n{endif}\n\n\n{if (fins_extrude_safe_temp[next_filament_id]) < 30}\nM650.11 E0\n{else}\nM650.11 E1\nM650.11 A{fins_extrude_safe_temp[next_filament_id]} B{fins_extrude_safe_temp[next_filament_id] - 5}\n{endif}\n\n{if filament_type[current_filament_id] == \"TPU\"}\nM650.5 P0\n{else}\nM650.5 P1\n{endif}\nM650.5 W L20 F600\n\nM142 P5 O999 H999; disable thr during toolchange\nT[next_filament_id]\n;===== set fins tmpr thr ==========\n{if (filament_type[next_filament_id] =~ /PLA|PLA-CF|PLA-AERO|PVA/)}\nM142 P5 O63 H60; set low tmpr filament fins thr\n{else}\nM142 P5 O999 H999; disable thr\n{endif}\n\n; VFLUSH_START\n\n{if flush_length>41.5}\n;VG1 E41.5 F{min(old_filament_e_feedrate,new_filament_e_feedrate)}\n;VG1 E{flush_length-41.5} F{new_filament_e_feedrate}\n{else}\n;VG1 E{flush_length} F{min(old_filament_e_feedrate,new_filament_e_feedrate)}\n{endif}\n\nSYNC T{ceil(flush_length / 125) * 5}\n\n; VFLUSH_END\n\nM1002 set_filament_type:{filament_type[next_filament_id]}\n\nM400\nM83\n{if next_filament_id < 255}\n\nM620.10 R{new_extruder_retracted_length}\nM628 S0\n;VM109 S[new_filament_temp]\nM629\nM400\n\n{if ((filament_type[next_filament_id] == \"PVA\") && (enable_prime_tower))}\nM104 S{nozzle_temperature[next_filament_id]}\n{endif}\n\n;prime_tower_interface\n{if is_prime_tower_interface && filament_tower_interface_purge_volume !=0}\nG150.1\nM620.13 W0 L{filament_tower_interface_purge_volume} T{filament_tower_interface_print_temp} R0.0\n{endif}\n;prime_tower_interface\n\nM983.3 F{filament_max_volumetric_speed[next_filament_id]/2.4} A0.4 R{new_extruder_retracted_length}\nM400\n\nG1 Z{max_layer_z + 3.0} F3000\n{if layer_z <= (initial_layer_print_height + 0.001)}\nM204 S[initial_layer_travel_acceleration]\n{else}\nM204 S[travel_acceleration]\n{endif}\n{else}\nG1 X[x_after_toolchange] Y[y_after_toolchange] Z[z_after_toolchange] F12000\n{endif}\nM621 S[next_filament_id]A\n\n{if (filament_ids[next_filament_id] == \"GFU06\")}\nM1015.4 L15\nM17 E1.8\nM1015.5 S1\n{elsif (filament_ids[next_filament_id] == \"GFU04\")}\nM1015.4 L15\nM17 E0.25\nM1015.5 S0\n{elsif (filament_ids[next_filament_id] == \"GFU03\")}\nM1015.4 L15\nM17 E0.4\nM1015.5 S0\n{else}\nM1015.4 L10\nM17 E1.8\nM1015.5 S1\n{endif}\n\nM622.1 S0 ;for prev version, default skip\nM1002 judge_flag powerloss_resume_flag\nM622 J1\nM983.3 F{filament_max_volumetric_speed[next_filament_id]/2.4} A0.4 R{new_extruder_retracted_length}\nM400\n\nG1 Z{max_layer_z + 3.0} F3000\n{if layer_z <= (initial_layer_print_height + 0.001)}\nM204 S[initial_layer_travel_acceleration]\n{else}\nM204 S[travel_acceleration]\n{endif}\nM1002 set_flag powerloss_resume_flag=0\nM623\n\nG387 Y240 J1 F60000\nG387 Y185 J1 F18000\n\nM620.6 I[next_filament_id] H[next_hotend] W1 ;enable ams air printing detect\nM620 O{toolchange_count + 1}\nM1002 gcode_claim_action : 0\nM650.8 C1\n\n",
+  "circle_compensation_manual_offset": "0",
+  "circle_compensation_speed": [
+   "200"
+  ],
+  "close_additional_fan_first_x_layers": [
+   "1"
+  ],
+  "close_fan_the_first_x_layers": [
+   "1"
+  ],
+  "close_optional_fan_first_x_layers": [
+   "1"
+  ],
+  "compatible_printers_condition": "",
+  "complete_print_exhaust_fan_speed": [
+   "70"
+  ],
+  "conformal_hub_radius": "0",
+  "conformal_infill": "0",
+  "conformal_link_flip_layers": "0",
+  "conformal_link_keep_layers": "1",
+  "conformal_pole": "layer",
+  "conformal_ray_count": "0",
+  "conformal_stagger": "none",
+  "cool_plate_temp": [
+   "35"
+  ],
+  "cool_plate_temp_initial_layer": [
+   "35"
+  ],
+  "cooling_filter_enabled": "0",
+  "cooling_perimeter_transition_distance": [
+   "10"
+  ],
+  "cooling_slowdown_logic": [
+   "uniform_cooling"
+  ],
+  "counter_coef_1": [
+   "0"
+  ],
+  "counter_coef_2": [
+   "0.008"
+  ],
+  "counter_coef_3": [
+   "-0.041"
+  ],
+  "counter_limit_max": [
+   "0.033"
+  ],
+  "counter_limit_min": [
+   "-0.035"
+  ],
+  "counterbore_hole_bridging": "none",
+  "cross_part_color_penetration": "1",
+  "curr_bed_type": "Textured PEI Plate",
+  "default_acceleration": [
+   "8000",
+   "8000",
+   "8000"
+  ],
+  "default_ams_type": "-1",
+  "default_filament_colour": [
+   ""
+  ],
+  "default_filament_profile": [
+   "Bambu PLA Basic @BBL P3C"
+  ],
+  "default_jerk": "0",
+  "default_nozzle_volume_type": [
+   "Standard"
+  ],
+  "default_print_profile": "0.20mm Standard @BBL P3C",
+  "default_wipe_tower_pos": "1,0",
+  "deretraction_speed": [
+   "30",
+   "30",
+   "30"
+  ],
+  "detect_floating_vertical_shell": "1",
+  "detect_narrow_internal_solid_infill": "1",
+  "detect_overhang_wall": "1",
+  "detect_thin_wall": "0",
+  "diameter_limit": [
+   "50"
+  ],
+  "different_settings_to_system": [
+   "enable_prime_tower;seam_position;skeleton_infill_density;skin_infill_density;sparse_infill_density;sparse_infill_pattern;wall_loops",
+   "",
+   ""
+  ],
+  "draft_shield": "disabled",
+  "during_print_exhaust_fan_speed": [
+   "70"
+  ],
+  "effect_plate_temp": [
+   "55"
+  ],
+  "effect_plate_temp_initial_layer": [
+   "55"
+  ],
+  "elefant_foot_compensation": "0.18",
+  "embedding_wall_into_infill": "0",
+  "enable_arc_fitting": "0",
+  "enable_circle_compensation": "0",
+  "enable_filament_dynamic_map": "0",
+  "enable_height_slowdown": [
+   "0",
+   "0",
+   "0"
+  ],
+  "enable_long_retraction_when_cut": "2",
+  "enable_mixed_color_sublayer": "1",
+  "enable_order_independent_overlap_carving": "0",
+  "enable_overhang_bridge_fan": [
+   "1"
+  ],
+  "enable_overhang_speed": [
+   "1",
+   "1",
+   "1"
+  ],
+  "enable_pre_heating": "1",
+  "enable_pressure_advance": [
+   "0"
+  ],
+  "enable_prime_tower": "0",
+  "enable_support": "0",
+  "enable_support_ironing": "0",
+  "enable_tower_interface_features": "1",
+  "enable_wrapping_detection": "0",
+  "enforce_support_layers": "0",
+  "eng_plate_temp": [
+   "55"
+  ],
+  "eng_plate_temp_initial_layer": [
+   "55"
+  ],
+  "ensure_vertical_shell_thickness": "enabled",
+  "exclude_object": "1",
+  "extruder_ams_count": [
+   "1#0|4#0",
+   "1#0|4#0"
+  ],
+  "extruder_clearance_dist_to_rod": "56",
+  "extruder_clearance_height_to_lid": "187",
+  "extruder_clearance_height_to_rod": "26",
+  "extruder_clearance_max_radius": "92",
+  "extruder_colour": [
+   "#018001"
+  ],
+  "extruder_max_nozzle_count": [
+   "7"
+  ],
+  "extruder_nozzle_count": [
+   "1"
+  ],
+  "extruder_nozzle_diameter": [
+   "0.4"
+  ],
+  "extruder_nozzle_slot": [
+   "0"
+  ],
+  "extruder_nozzle_stats": [
+   "Standard#1"
+  ],
+  "extruder_nozzle_stats_new": [
+   "Standard#1"
+  ],
+  "extruder_nozzle_volume_type": [
+   "Standard"
+  ],
+  "extruder_offset": [
+   "0x0"
+  ],
+  "extruder_printable_area": [],
+  "extruder_printable_height": [],
+  "extruder_type": [
+   "Direct Drive"
+  ],
+  "extruder_variant_list": [
+   "Direct Drive Standard,Direct Drive High Flow,Direct Drive TPU285"
+  ],
+  "fan_cooling_layer_time": [
+   "100"
+  ],
+  "fan_direction": "left",
+  "fan_max_speed": [
+   "100"
+  ],
+  "fan_min_speed": [
+   "80"
+  ],
+  "farthest_point_timelapse": "1",
+  "filament_adaptive_volumetric_speed": [
+   "0"
+  ],
+  "filament_adhesiveness_category": [
+   "100"
+  ],
+  "filament_bridge_speed": [
+   "25"
+  ],
+  "filament_change_length": [
+   "0"
+  ],
+  "filament_change_length_nc": [
+   "0"
+  ],
+  "filament_colour": [
+   "#000000"
+  ],
+  "filament_colour_type": [
+   "2"
+  ],
+  "filament_cooling_before_tower": [
+   "0"
+  ],
+  "filament_cost": [
+   "15.99"
+  ],
+  "filament_density": [
+   "1.26"
+  ],
+  "filament_deretraction_speed": [
+   "nil"
+  ],
+  "filament_dev_ams_drying_ams_limitations": [
+   "1",
+   "0"
+  ],
+  "filament_dev_ams_drying_heat_distortion_temperature": [
+   "45"
+  ],
+  "filament_dev_ams_drying_temperature": [
+   "45",
+   "45",
+   "45",
+   "45"
+  ],
+  "filament_dev_ams_drying_time": [
+   "12",
+   "12",
+   "12",
+   "12"
+  ],
+  "filament_dev_chamber_drying_bed_temperature": [
+   "70"
+  ],
+  "filament_dev_chamber_drying_time": [
+   "12"
+  ],
+  "filament_dev_drying_cooling_temperature": [
+   "45"
+  ],
+  "filament_dev_drying_softening_temperature": [
+   "50"
+  ],
+  "filament_diameter": [
+   "1.75"
+  ],
+  "filament_diameter_map": [
+   "0.4"
+  ],
+  "filament_enable_overhang_speed": [
+   "1"
+  ],
+  "filament_end_gcode": [
+   "; filament end gcode \n"
+  ],
+  "filament_extruder_compatibility": [
+   "0"
+  ],
+  "filament_extruder_variant": [
+   "Direct Drive Standard"
+  ],
+  "filament_flow_ratio": [
+   "0.98"
+  ],
+  "filament_flush_temp": [
+   "0"
+  ],
+  "filament_flush_temp_fast": [
+   "0"
+  ],
+  "filament_flush_volumetric_speed": [
+   "0"
+  ],
+  "filament_idle_travel_cooling_enabled": [
+   "0"
+  ],
+  "filament_ids": [
+   "GFA00"
+  ],
+  "filament_is_mixed": [
+   "0"
+  ],
+  "filament_is_support": [
+   "0"
+  ],
+  "filament_long_retractions_when_cut": [
+   "nil"
+  ],
+  "filament_map": [
+   "1"
+  ],
+  "filament_map_2": [
+   "1"
+  ],
+  "filament_map_mode": "Auto For Flush",
+  "filament_max_volumetric_speed": [
+   "25"
+  ],
+  "filament_metal_stickiness": [
+   "None"
+  ],
+  "filament_minimal_purge_on_wipe_tower": [
+   "15"
+  ],
+  "filament_mixed_components": [
+   ""
+  ],
+  "filament_mixed_gradient": [
+   "0"
+  ],
+  "filament_mixed_gradient_curve": [
+   ""
+  ],
+  "filament_mixed_gradient_per_part": [
+   "0"
+  ],
+  "filament_mixed_gradient_range": [
+   ""
+  ],
+  "filament_mixed_sublayer_ratios": [
+   ""
+  ],
+  "filament_multi_colour": [
+   "#757575"
+  ],
+  "filament_notes": "",
+  "filament_nozzle_map": [
+   "0"
+  ],
+  "filament_overhang_1_4_speed": [
+   "0"
+  ],
+  "filament_overhang_2_4_speed": [
+   "50"
+  ],
+  "filament_overhang_3_4_speed": [
+   "30"
+  ],
+  "filament_overhang_4_4_speed": [
+   "10"
+  ],
+  "filament_overhang_totally_speed": [
+   "10"
+  ],
+  "filament_pre_cooling_temperature": [
+   "0"
+  ],
+  "filament_pre_cooling_temperature_nc": [
+   "0"
+  ],
+  "filament_pre_heating_enabled": [
+   "1"
+  ],
+  "filament_preheat_temperature_delta": [
+   "0"
+  ],
+  "filament_prime_tower_speed_factor_curve": [
+   "0.5,1"
+  ],
+  "filament_prime_volume": [
+   "30"
+  ],
+  "filament_prime_volume_nc": [
+   "60"
+  ],
+  "filament_printable": [
+   "3"
+  ],
+  "filament_ramming_travel_time": [
+   "0"
+  ],
+  "filament_ramming_travel_time_nc": [
+   "0"
+  ],
+  "filament_ramming_volumetric_speed": [
+   "-1"
+  ],
+  "filament_ramming_volumetric_speed_nc": [
+   "-1"
+  ],
+  "filament_retract_before_wipe": [
+   "nil"
+  ],
+  "filament_retract_length_nc": [
+   "14"
+  ],
+  "filament_retract_length_toolchange": [
+   "nil"
+  ],
+  "filament_retract_restart_extra": [
+   "nil"
+  ],
+  "filament_retract_restart_extra_toolchange": [
+   "nil"
+  ],
+  "filament_retract_when_changing_layer": [
+   "nil"
+  ],
+  "filament_retraction_distances_when_cut": [
+   "nil"
+  ],
+  "filament_retraction_length": [
+   "0.6"
+  ],
+  "filament_retraction_minimum_travel": [
+   "nil"
+  ],
+  "filament_retraction_speed": [
+   "nil"
+  ],
+  "filament_scarf_gap": [
+   "0%"
+  ],
+  "filament_scarf_height": [
+   "10%"
+  ],
+  "filament_scarf_length": [
+   "10"
+  ],
+  "filament_scarf_seam_type": [
+   "none"
+  ],
+  "filament_self_index": [
+   "1"
+  ],
+  "filament_settings_id": [
+   "Bambu PLA Basic @BBL P3C"
+  ],
+  "filament_shrink": [
+   "100%"
+  ],
+  "filament_soluble": [
+   "0"
+  ],
+  "filament_start_gcode": [
+   "; filament start gcode\n"
+  ],
+  "filament_tower_interface_pre_extrusion_dist": [
+   "10"
+  ],
+  "filament_tower_interface_pre_extrusion_length": [
+   "0"
+  ],
+  "filament_tower_interface_print_temp": [
+   "-1"
+  ],
+  "filament_tower_interface_purge_volume": [
+   "20"
+  ],
+  "filament_tower_ironing_area": [
+   "4"
+  ],
+  "filament_type": [
+   "PLA"
+  ],
+  "filament_velocity_adaptation_factor": [
+   "1"
+  ],
+  "filament_vendor": [
+   "Bambu Lab"
+  ],
+  "filament_volume_map": [
+   "0"
+  ],
+  "filament_wipe": [
+   "1"
+  ],
+  "filament_wipe_distance": [
+   "1"
+  ],
+  "filament_z_hop": [
+   "nil"
+  ],
+  "filament_z_hop_types": [
+   "Spiral Lift"
+  ],
+  "filename_format": "{input_filename_base}_{filament_type[0]}_{print_time}.gcode",
+  "fill_multiline": "1",
+  "filter_out_gap_fill": "0",
+  "fins_extrude_safe_temp": [
+   "57"
+  ],
+  "first_layer_print_sequence": [
+   "0"
+  ],
+  "first_x_layer_fan_speed": [
+   "0"
+  ],
+  "first_x_layer_optional_fan_speed": [
+   "0"
+  ],
+  "first_x_layer_part_fan_speed": [
+   "0"
+  ],
+  "flush_into_infill": "0",
+  "flush_into_objects": "0",
+  "flush_into_support": "1",
+  "flush_multiplier": [
+   "1"
+  ],
+  "flush_multiplier_fast": [
+   "1.2"
+  ],
+  "flush_volumes_matrix": [
+   "0"
+  ],
+  "flush_volumes_vector": [
+   "140",
+   "140"
+  ],
+  "from": "project",
+  "full_fan_speed_layer": [
+   "0"
+  ],
+  "fuzzy_skin": "none",
+  "fuzzy_skin_first_layer": "0",
+  "fuzzy_skin_mode": "displacement",
+  "fuzzy_skin_noise_type": "classic",
+  "fuzzy_skin_octaves": "4",
+  "fuzzy_skin_persistence": "0.5",
+  "fuzzy_skin_point_distance": "0.8",
+  "fuzzy_skin_scale": "1",
+  "fuzzy_skin_thickness": "0.3",
+  "gap_infill_speed": [
+   "250",
+   "250",
+   "250"
+  ],
+  "gcode_add_line_number": "0",
+  "gcode_flavor": "marlin",
+  "grab_length": [
+   "0"
+  ],
+  "group_algo_with_time": "0",
+  "handle_hotend_as_extruder": "1",
+  "has_filament_switcher": "0",
+  "has_scarf_joint_seam": "0",
+  "head_wrap_detect_zone": [],
+  "hole_coef_1": [
+   "0"
+  ],
+  "hole_coef_2": [
+   "-0.008"
+  ],
+  "hole_coef_3": [
+   "0.23415"
+  ],
+  "hole_limit_max": [
+   "0.22"
+  ],
+  "hole_limit_min": [
+   "0.088"
+  ],
+  "host_type": "octoprint",
+  "hot_plate_temp": [
+   "55"
+  ],
+  "hot_plate_temp_initial_layer": [
+   "55"
+  ],
+  "hotend_cooling_rate": [
+   "2",
+   "2",
+   "2"
+  ],
+  "hotend_cooling_rate_on_rack": [
+   "0.8",
+   "0.8",
+   "0.8"
+  ],
+  "hotend_heating_rate": [
+   "7.5",
+   "7.5",
+   "7.5"
+  ],
+  "impact_strength_z": [
+   "13.8"
+  ],
+  "independent_support_layer_height": "1",
+  "infill_combination": "0",
+  "infill_direction": "45",
+  "infill_instead_top_bottom_surfaces": "0",
+  "infill_jerk": "9",
+  "infill_lock_depth": "1",
+  "infill_rotate_step": "0",
+  "infill_shift_step": "0.4",
+  "infill_wall_overlap": "15%",
+  "inherits_group": [
+   "",
+   "",
+   ""
+  ],
+  "initial_layer_acceleration": [
+   "500",
+   "500",
+   "500"
+  ],
+  "initial_layer_flow_ratio": "1",
+  "initial_layer_infill_line_width": "0.6",
+  "initial_layer_infill_speed": [
+   "105",
+   "105",
+   "105"
+  ],
+  "initial_layer_jerk": "9",
+  "initial_layer_line_width": "0.5",
+  "initial_layer_print_height": "0.2",
+  "initial_layer_speed": [
+   "50",
+   "50",
+   "50"
+  ],
+  "initial_layer_travel_acceleration": [
+   "6000",
+   "6000",
+   "6000"
+  ],
+  "inner_wall_acceleration": [
+   "0",
+   "0",
+   "0"
+  ],
+  "inner_wall_jerk": "9",
+  "inner_wall_line_width": "0.45",
+  "inner_wall_speed": [
+   "150",
+   "150",
+   "150"
+  ],
+  "interface_shells": "0",
+  "interlocking_beam": "0",
+  "interlocking_beam_layer_count": "2",
+  "interlocking_beam_width": "0.8",
+  "interlocking_boundary_avoidance": "2",
+  "interlocking_depth": "2",
+  "interlocking_orientation": "22.5",
+  "internal_bridge_support_thickness": "0.8",
+  "internal_solid_infill_line_width": "0.42",
+  "internal_solid_infill_pattern": "zig-zag",
+  "internal_solid_infill_speed": [
+   "200",
+   "200",
+   "200"
+  ],
+  "ironing_direction": "45",
+  "ironing_fan_speed": [
+   "-1"
+  ],
+  "ironing_flow": "23%",
+  "ironing_inset": "0.25",
+  "ironing_pattern": "zig-zag",
+  "ironing_spacing": "0.19",
+  "ironing_speed": "40",
+  "ironing_type": "no ironing",
+  "is_infill_first": "0",
+  "layer_change_gcode": ";======== P3C layer_change gcode ==========\n;===== 2025/10/16 =====\n\n; update layer progress\nM73 L{layer_num+1}\nM991 S0 P{layer_num} ;notify layer change\n",
+  "layer_height": "0.2",
+  "line_width": "0.42",
+  "locked_skeleton_infill_pattern": "zigzag",
+  "locked_skin_infill_pattern": "crosszag",
+  "long_retractions_when_cut": [
+   "0",
+   "0",
+   "0"
+  ],
+  "long_retractions_when_ec": [
+   "0"
+  ],
+  "machine_bed_mass_Y": "0",
+  "machine_end_gcode": ";===== P3C endgcode;=====\n;===== 20261110 ;=====\n\nM1003 S0\nM73 P100 R0\n\nM400 ; wait for buffer to clear\nG92 E0 ; zero the extruder\nG1 E-0.8 F1800 ; retract\nM211 Z1\n\nG90\nG1 Z{max_layer_z + 0.4} F900 ; lower z a little\nM1002 judge_flag timelapse_record_flag\nM622 J1\n    G150.3\n    M400 ; wait all motion done\n    M991 S0 P-1 ;end smooth timelapse at safe pos\n    M400 S5 ;wait for last picture to be taken\nM623  ;end of \"timelapse_record_flag\n\nM220 S100  ; Reset feedrate magnitude\nM204.2 K1.0 ; Reset acc magnitude\n\nM17 S\nM17 Z0.45 ; lower z motor current to reduce impact if there is something in the bottom\nG90\n{if (max_layer_z + 10) < 261}\nG380 S2 Z{max_layer_z + 10} F900 P15000\n{else}\nG380 S2 Z261 F900 P15000\n{endif}\nM400 P100\nM17 R ; restore z current\n\nG90\nM142 P5 O999 H999; disable thr\nM141 S0 ; turn off chamber heating\nM140 S0 ; turn off bed\nM106 S0 ; turn off fan\nM106 P2 S0 ; turn off remote part cooling fan\nM106 P10 S0 ; turn off remote part cooling1 fan\nM106 P3 S0 ; turn off chamber cooling fan\n\n; pull back filament to AMS\nM620 S65535\nT65535\nM621 S65535\n\nG150.1\nM650.1 P\nG90\nG1 Y256.5 F60000\nG1 X204.5 F60000\nG1 Y275.5 F9000\nG1 X204.5 F3000\nM650 J\n\nM104 S0 T0; turn off hotend\nM104 S0 T1; turn off hotend\n\nM400 ; wait all motion done\n\nM650.4 U\nM17 S\nM17 Z0.45 ; lower z motor current to reduce impact if there is something in the bottom\nG90\n{if (max_layer_z + 135) < 261}\nG380 S2 Z{max_layer_z + 135} F900 P15000\n{elsif (max_layer_z + 10) < 261}\nG380 S2 Z261 F900 P15000\n{endif}\nM400 P100\nM17 R ; restore z current\n\nM73.2   R1.0 ;Reset left time magnitude\nM1002 set_gcode_claim_speed_level : 5\n\n; temp\nM104 S0 G\n\nG34 K0 ;break hall sensor lost step detect off\nG34 M4 ;break hall sensor info print\nM650.8 C1 ; Enable hotend detachment detection \n\nM1015.3 S0 ;disable clog detect\n\nM1015.4 L10\nM17 E1.8\nM1015.5 S1\n\n;=====printer finish air purification=========\nM622.1 S0\nM1002 judge_flag print_finish_air_filt_flag\n\nM622 J1\nM1002 gcode_claim_action : 66\nM145 P1\nM106 P3 S178 B\nM400 S180\nM106 P3 S0 B\nM623\n\nM622 J2\nM1002 gcode_claim_action : 66\nM145 P0\nM106 P3 S178 B\nM400 S180\nM106 P3 S0 B\nM623\n;=====printer finish air purification=========\n\n;=====printer finish  sound=========\nM17\nM400 S1\nM1006 S1\nM1006 A53 B10 L99 C53 D10 M99 E53 F10 N99 \nM1006 A57 B10 L99 C57 D10 M99 E57 F10 N99 \nM1006 A0 B15 L0 C0 D15 M0 E0 F15 N0 \nM1006 A53 B10 L99 C53 D10 M99 E53 F10 N99 \nM1006 A57 B10 L99 C57 D10 M99 E57 F10 N99 \nM1006 A0 B15 L0 C0 D15 M0 E0 F15 N0 \nM1006 A48 B10 L99 C48 D10 M99 E48 F10 N99 \nM1006 A0 B15 L0 C0 D15 M0 E0 F15 N0 \nM1006 A60 B10 L99 C60 D10 M99 E60 F10 N99\nM1006 W\n;=====printer finish  sound=========\n\nM400\nM18\n",
+  "machine_hotend_change_time": "0",
+  "machine_load_filament_time": "15",
+  "machine_max_acceleration_e": [
+   "5000",
+   "5000",
+   "5000",
+   "5000",
+   "5000",
+   "5000"
+  ],
+  "machine_max_acceleration_extruding": [
+   "25000",
+   "25000",
+   "25000",
+   "25000",
+   "25000",
+   "25000"
+  ],
+  "machine_max_acceleration_retracting": [
+   "5000",
+   "5000",
+   "5000",
+   "5000",
+   "5000",
+   "5000"
+  ],
+  "machine_max_acceleration_travel": [
+   "9000",
+   "9000",
+   "9000",
+   "9000",
+   "9000",
+   "9000"
+  ],
+  "machine_max_acceleration_x": [
+   "25000",
+   "25000",
+   "25000",
+   "25000",
+   "25000",
+   "25000"
+  ],
+  "machine_max_acceleration_y": [
+   "25000",
+   "25000",
+   "25000",
+   "25000",
+   "25000",
+   "25000"
+  ],
+  "machine_max_acceleration_z": [
+   "1000",
+   "1000",
+   "1000",
+   "1000",
+   "1000",
+   "1000"
+  ],
+  "machine_max_force_Y": "0",
+  "machine_max_jerk_e": [
+   "2.5",
+   "2.5",
+   "2.5",
+   "2.5",
+   "2.5",
+   "2.5"
+  ],
+  "machine_max_jerk_x": [
+   "9",
+   "9",
+   "9",
+   "9",
+   "9",
+   "9"
+  ],
+  "machine_max_jerk_y": [
+   "9",
+   "9",
+   "9",
+   "9",
+   "9",
+   "9"
+  ],
+  "machine_max_jerk_z": [
+   "1",
+   "1",
+   "1",
+   "1",
+   "1",
+   "1"
+  ],
+  "machine_max_printed_mass": "0",
+  "machine_max_speed_e": [
+   "30",
+   "30",
+   "30",
+   "30",
+   "30",
+   "30"
+  ],
+  "machine_max_speed_x": [
+   "1400",
+   "1400",
+   "1400",
+   "1400",
+   "1400",
+   "1400"
+  ],
+  "machine_max_speed_y": [
+   "1400",
+   "1400",
+   "1400",
+   "1400",
+   "1400",
+   "1400"
+  ],
+  "machine_max_speed_z": [
+   "35",
+   "35",
+   "35",
+   "35",
+   "35",
+   "35"
+  ],
+  "machine_min_extruding_rate": [
+   "0"
+  ],
+  "machine_min_travel_rate": [
+   "0"
+  ],
+  "machine_pause_gcode": "M400 U1",
+  "machine_prepare_compensation_time": "260",
+  "machine_start_gcode": ";===== machine: P3C start ======\n;===== date: 20261110 =====================\nM104 S0 G\nM630 S0 P0\nM630 S1 P0\n\nM400\n\n;=====printer start sound ===================\nM17\nM400 S1\nM1006 S1\nM1006 A53 B9 L50 C53 D9 M99 E53 F9 N99\nM1006 A56 B9 L90 C56 D9 M99 E56 F9 N99\nM1006 A61 B9 L99 C61 D9 M99 E61 F9 N99\nM1006 A53 B9 L99 C53 D9 M99 E53 F9 N99\nM1006 A56 B9 L99 C56 D9 M99 E56 F9 N99\nM1006 A61 B18 L60 C61 D18 M80 E61 F18 N80\nM1006 W\n;=====printer start sound ===================\n\n;===== reset machine status =================\nM204 S10000\nM630 S0 P0;close shell detect\nM630 S1 P0;close cutter detect\n\nG90\nM17 D ; reset motor current to default\nG90\nM220 S100 ;Reset Feedrate\nM221 S100 ;Reset Flowrate\nM73.2   R1.0 ;Reset left time magnitude\nG29.1 Z{+0.0} ; clear z-trim value first\nM983.1 M1 ; Set nonlinear extrusion compensation\nM901 D4 ; Set the advance amount for the E-axis\nM481 S0 ; turn off cutter pos comp\nG28.140 D0; reset pre-extrude z pos\nM9714 A0\n;===== reset machine status =================\n\nM620.29 P ; print nozzle info\nM620 M ; enable remap\nM620 T0\nM650.5 P1\nM650.5 W L20 F600\nM650.8 C1 ; Enable hotend detachment detection\nM650.11 E0\n\n{if (enable_prime_tower)}\n    M620.35 S1\n{else}\n    M620.35 S0\n{endif}\n\n;===== avoid end stop =================\nG91\nG380 S2 Z27 F1200\nG380 S2 Z-12 F1200\nG90\n;===== avoid end stop =================\n\n;===== first XY & holder homing start =====\nM1002 gcode_claim_action : 13\nM1002 judge_flag brush_cap_remind_disable_flag\nM622 J0\nM480.6 H0\nM623\nM650.4 H F\nG28 X T300\n;===== first XY & holder homing end =====\n\n;===== break hall sensor selfcheck start =====\nG34 M4\t\t;printf brake hall sensor info\nG34 M6 F84000 D1\t;break hall sensor selfcheck\nG34 K1\t\t;turn on sensor_lost_step_detect sub switch\nG34 M4\t\t;printf brake hall sensor info\n\nM1001 S46 P12\t;TH E1M cog_cali_info print\nM400\n;===== break hall sensor selfcheck end =====\n\n;====== cog noise reduction=================\nM982.2 S1 ; turn on cog noise reduction\n\n;===== first Z homing start =====\nM1002 gcode_claim_action : 74 ; Heatbed surface foreign object detection\nM650.1 S[initial_no_support_filament_id]\nG150.3 F8000\nM400 P200\n\nM972 S24 P0 T30000 ; liveview camera detect\nM972 S26 P0 C0 ; Heatbed surface foreign object detection\n\nM1009 Q1 L1\nG90\nG150.1\nG1 X128 Y128 F30000\nG28 Z P0 T250 U1\nM1009 Q1 L0\n;===== first Z homing end =====\n\nM1002 judge_flag build_plate_detect_flag\nM622 S1\n    G28 A\n    G0 X200 Y28 F60000\n    G1 Z50 F1800\n    M400 T2000\n    M972 S19 P0    ; heatbed presence detection\nM623\n\n;==== set airduct mode ====\n\n{if (overall_chamber_temperature >= 40)}\n    M650.1 P ; put nozzle\n    M145 P1 ; set airduct mode to heating mode for heating\n    M106 P2 S0 ; turn off auxiliary fan\n    M106 P10 S0 ; turn off auxiliary fan1\n    M106 P3 S178 ; turn on filter fan for innerloop\n\n{else}\n    M145 P0 ; set airduct mode to cooling mode for cooling\n    M106 P2 S178 ; turn on auxiliary fan for cooling\n    M106 P10 S178 ; turn on auxiliary fan1 for cooling\n    M106 P3 S178 ; turn on chamber fan for cooling\n    M140 S0 ; stop heatbed from heating\n\n    M1002 gcode_claim_action : 29\n    M191 S0 ; wait for chamber temp\n    M106 P2 S0 ; turn off auxiliary fan\n    M106 P10 S0 ; turn off auxiliary fan1\n    {if (min_vitrification_temperature <= 50)}\n        {if (nozzle_diameter_at_nozzle_id[initial_nozzle_id] == 0.2)}\n            M142 P1 R27 S38 T40 U0.3 V0.8 W1.0 O45 ; set PLA/TPU ND0.2 chamber autocooling\n        {else}\n            M142 P1 R27 S38 T40 U0.3 V0.8 W1.0 O45; set PLA/TPU ND0.4 chamber autocooling\n        {endif}\n    {else}\n        {if (nozzle_diameter_at_nozzle_id[initial_nozzle_id] == 0.2)}\n            M142 P1 R32 S43 T50 U0.3 V0.8 W1.0 O55 L1 ; set PETG ND0.2 chamber autocooling\n        {else}\n            M142 P1 R32 S43 T50 U0.3 V0.8 W1.0 O55 L1 ; set PETG ND0.4 chamber autocooling\n        {endif}\n    {endif}\n{endif}\n;==== set airduct mode ====\n\n;====== preheat heated bed in advance =========\nM1002 gcode_claim_action : 2\nM140 S[bed_temperature_initial_layer_single]\nM400\n\n;===== detection start =====\nM1002 gcode_claim_action : 72 ; Hotend Type Detection\nM651 S0 ; nozzle type detection\nM650.6 ; Nozzle Pick-and-Place Inspection\nM650.1 S[initial_no_support_filament_id]\nG150.3\nM972 S30 P0 T30000 ; birdeye camera foolproof\nM104 S{nozzle_temperature_initial_layer[initial_no_support_filament_id]-80} A L2; rise temp in advance\nM104 I[initial_no_support_filament_id] S{nozzle_temperature_initial_layer[initial_no_support_filament_id]-80}\n\nM1002 judge_flag build_plate_detect_flag\nM622 S1\n    G150.3\n    M972 S34 P4 ; heatbed plate offset detection\nM623\n\nG150.3\nM104 I[initial_no_support_filament_id] S{nozzle_temperature_initial_layer[initial_no_support_filament_id]} ; rise temp in advance\n{if max_print_z >= 145}\n    M1002 gcode_claim_action : 75 ;  Detect obstacles at the botton of the heated bed\n    G3811 Z{max_print_z}  ; Detect obstacles at the bottom of the heated bed\n{endif}\n\nG90\nG1 Z3 F1200\nM400\nM650.4 H F\nG1 Z10 F1200\nM400\n;===== detection end =====\n\nM400\n\n;===== get hotend map start=====\nM620 T3\n;===== get hotend map end=====\n\n;===== prepare print temperature and material ==========\nM400\nM211 X0 Y0 Z0 ;turn off soft endstop\nM975 S1 ; turn on input shaping\n\nG29.2 S0 ; avoid invalid abl data\n\n{if ((filament_type[initial_no_support_filament_id] == \"PLA\") || (filament_type[initial_no_support_filament_id] == \"PLA-CF\") || (filament_type[initial_no_support_filament_id] == \"PETG\")) && (nozzle_diameter_at_nozzle_id[initial_nozzle_id] == 0.2)}\nM620.10 A0 F74.8347 H{nozzle_diameter_at_nozzle_id[initial_nozzle_id]} T{flush_temperatures[initial_no_support_filament_id]} P{nozzle_temperature_initial_layer[initial_no_support_filament_id]} S1\nM620.10 A1 F74.8347 H{nozzle_diameter_at_nozzle_id[initial_nozzle_id]} T{flush_temperatures[initial_no_support_filament_id]} P{nozzle_temperature_initial_layer[initial_no_support_filament_id]} S1 V{filament_max_volumetric_speed[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)}\n{else}\nM620.10 A0 F{flush_volumetric_speeds[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)*60} H{nozzle_diameter_at_nozzle_id[initial_nozzle_id]} T{flush_temperatures[initial_no_support_filament_id]} P{nozzle_temperature_initial_layer[initial_no_support_filament_id]} S1\nM620.10 A1 F{flush_volumetric_speeds[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)*60} H{nozzle_diameter_at_nozzle_id[initial_nozzle_id]} T{flush_temperatures[initial_no_support_filament_id]} P{nozzle_temperature_initial_layer[initial_no_support_filament_id]} S1 V{filament_max_volumetric_speed[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)}\n{endif}\n\nM620.11 P0 I[initial_no_support_filament_id] E0\n\n{if long_retraction_when_ec }\nM620.11 K1 I[initial_no_support_filament_id] R{retraction_distance_when_ec} F{max((flush_volumetric_speeds[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)*60), 200)}\n{else}\nM620.11 K0 I[initial_no_support_filament_id] R0\n{endif}\n\n{if (fins_extrude_safe_temp[initial_no_support_filament_id]) < 30}\nM650.11 E0\n{else}\nM650.11 E1\nM650.11 A{fins_extrude_safe_temp[initial_no_support_filament_id]} B{fins_extrude_safe_temp[initial_no_support_filament_id] - 5}\n{endif}\n\nM650.8 C2\nM620 S[initial_no_support_filament_id]A   ; switch material if AMS exist\nM1002 gcode_claim_action : 4\nM1002 set_filament_type:UNKNOWN\nM1002 set_next_filament_id:{filament_ids[initial_no_support_filament_id]}\nM400\n\nM142 P5 O999 H999; disable thr during toolchange\nT[initial_no_support_filament_id]\n;===== set fins tmpr thr ==========\n{if (filament_type[initial_no_support_filament_id] =~ /PLA|PLA-CF|PLA-AERO|PVA/)}\nM142 P5 O63 H60; set low tmpr filament fins thr\n{else}\nM142 P5 O999 H999; disable thr\n{endif}\n\nM400\nM628 S0\nM629\n\n\nM400\nM1002 set_filament_type:{filament_type[initial_no_support_filament_id]}\nM621 S[initial_no_support_filament_id]A\nM650.8 C1\n\nM104 S{nozzle_temperature_initial_layer[initial_no_support_filament_id]}\nM400\nM106 P1 S0\n\nG29.2 S1\n;===== prepare print temperature and material ==========\n\nM1002 set_filament_type:{filament_type[initial_no_support_filament_id]}\n;===== auto extrude cali start =========================\n  M1002 judge_flag extrude_cali_flag\n  M622 J0\n\n    M983.3 F{filament_max_volumetric_speed[initial_no_support_filament_id]/2.4} A0.4 ; cali dynamic extrusion compensation\n  M623\n\n  M622 J1\n    M1002 set_filament_type:{filament_type[initial_no_support_filament_id]}\n    M1002 gcode_claim_action : 8\n    M109 S{nozzle_temperature[initial_no_support_filament_id]}\n    G90\n    M83\n    M983.3 F{filament_max_volumetric_speed[initial_no_support_filament_id]/2.4} A0.4 ; cali dynamic extrusion compensation\n    M400\n    M106 P1 S255\n    M400 S5\n    M106 P1 S0\n    G150.3\n  M623\n\n  M622 J2\n    M1002 set_filament_type:{filament_type[initial_no_support_filament_id]}\n    M1002 gcode_claim_action : 8\n    M109 S{nozzle_temperature[initial_no_support_filament_id]}\n    G90\n    M83\n    M983.3 F{filament_max_volumetric_speed[initial_no_support_filament_id]/2.4} A0.4 ; cali dynamic extrusion compensation\n    M400\n    M106 P1 S255\n    M400 S5\n    M106 P1 S0\n    G150.3\n  M623\n;===== auto extrude cali end =========================\nM650.11 E0\nG150.1\nM400\n\nG387 Y240 J1 F60000\nM400\nG387 Y185 J1 F18000\nM400\n\n;===== wipe nozzle start =====\nM1002 gcode_claim_action : 14\nG150 T{nozzle_temperature_initial_layer[initial_no_support_filament_id]} U1\n{if (overall_chamber_temperature >= 40)}\n    G150 T{nozzle_temperature_initial_layer[initial_no_support_filament_id] - 80} U1\n{endif}\n\nM106 S255 ; turn on fan to cool the nozzle\nM109 S140\nM400 S5\nG91\nG1 Z5 F1200\nG90\nM106 S0 ; turn off fan\n;===== wipe nozzle end =====\n\nG387 Y240 J1 F60000\nM400\nG387 Y185 J1 F18000\nM400\n\n;===== mech mode sweep start =====\nM1002 gcode_claim_action : 3\nG90\nG0 Z10 F6000 \nG0 X128 Y128 F10000\nM400 P200\n\nM970.3 Q0 A8 K0 O1\nM970.2 Q0 K1 W85 Z0.10\nM970.3 Q1 A5 K0 O1\nM970.2 Q1 K1 W93 Z0.12\nM970.2 Q2 K0 W36 Z0.01\nM974 S2 P0\n\nM975 S1\nM400\n;===== mech mode sweep end =====\n\n\n;===== pre-check for toolhead cali ====================\nM1002 judge_flag auto_cali_toolhead_offset_flag\nM622 J2\n    G37.3;\nM623\n\n;===== extra wait for thermal deformation =============\nG90\nG1 X128 Y128 F20000\nM190 S[bed_temperature_initial_layer_single]\n\nM1002 set_flag auto_detect_heatbed_type_flag=1\nM1002 judge_flag auto_detect_heatbed_type_flag\nM1002 judge_flag bed_heat_stable_wait_flag\nM622 J1\n    M1002 gcode_claim_action : 82\n    {if bed_temperature_initial_layer_single > 89}\n        M1030 S600 ; Waiting for temperature to equalize\n        SYNC R0 T600 \n        M1030 C\n    {else}\n        M1030 S120 ; Waiting for temperature to equalize\n        SYNC R0 T120 \n        M1030 C\n    {endif}\nM623\n\n;===== xy ofst cali start =====\nM1002 judge_flag auto_cali_toolhead_offset_flag\nM622 J1\n    M190 D[bed_temperature_initial_layer_single]\n    M1002 gcode_claim_action : 39\n    M650.8 C2\n    G37 O2 M2 T140 U140 H{nozzle_temperature_initial_layer[initial_no_support_filament_id]-40} Q1\n    M650.8 C1\nM623\n\nM622 J2\n    M190 D[bed_temperature_initial_layer_single]\n    M1002 gcode_claim_action : 39\n    M650.8 C2\n    G37 J1 O2 M2 T140 U140 H{nozzle_temperature_initial_layer[initial_no_support_filament_id]-40} Q1\n    M650.8 C1\nM623\n\nG37.6\n;===== xy ofst cali end =====\n\nM400\n\n;===== bed leveling ==================================\nM190 S[bed_temperature_initial_layer_single]; ensure bed temp\nM109 S140\nM650.1 A7 ; retake nozzle\nM106 S0 ; turn off fan , too noisy\n\nG91\nG1 Z5 F1200\nG90\nG1 X128 Y128 F30000\n\nM1002 judge_flag g29_before_print_flag\nM622 J1\n    M1002 gcode_claim_action : 1\n    G29.20 A3\n    G29 A1 U1 O X{first_layer_print_min[0]} Y{first_layer_print_min[1]} I{first_layer_print_size[0]} J{first_layer_print_size[1]} R\n    M400\nM623\n\nM622 J2\n    M1002 gcode_claim_action : 1\n    {if has_tpu_in_first_layer}\n        G29.20 A3\n        G29 A1 U1 O X{first_layer_print_min[0]} Y{first_layer_print_min[1]} I{first_layer_print_size[0]} J{first_layer_print_size[1]} R\n    {else}\n        G29.20 A4\n        G29 A2 U1 O X{first_layer_print_min[0]} Y{first_layer_print_min[1]} I{first_layer_print_size[0]} J{first_layer_print_size[1]} R\n    {endif}\n    M400\nM623\n\nM622 J0\n    G28 X R\n    G150.1\n    G1 X128 Y128 F18000\n    G28 Z U1\nM623\n\n;===== bed leveling end ================================\nG90\nG1 Z5 F1200\nG1 X148 Y-0.5 F60000\nG28.140 S0 ; cali pre-extrude z pos\nG1 Z5 F1200\n\nM400\n\n\nG150.3 ; move to garbage can to wait for temp\nM1026\n\nM400\n\n;============switch again==================\nM620 O1\nM211 X0 Y0 Z0 ;turn off soft endstop\nG91\nG1 Z6 F1200\nG90\nM1002 set_filament_type:{filament_type[initial_no_support_filament_id]}\n{if (fins_extrude_safe_temp[initial_no_support_filament_id]) < 30}\nM650.11 E0\n{else}\nM650.11 E1\nM650.11 A{fins_extrude_safe_temp[initial_no_support_filament_id]} B{fins_extrude_safe_temp[initial_no_support_filament_id] - 5}\n{endif}\nM650.8 C2\nM620 S[initial_no_support_filament_id]A\nM400\n\nM142 P5 O999 H999; disable thr during toolchange\nT[initial_no_support_filament_id]\n;===== set fins tmpr thr ==========\n{if (filament_type[initial_no_support_filament_id] =~ /PLA|PLA-CF|PLA-AERO|PVA/)}\nM142 P5 O63 H60; set low tmpr filament fins thr\n{else}\nM142 P5 O999 H999; disable thr\n{endif}\n\nM400\nM628 S0\nM629\nM400\nM621 S[initial_no_support_filament_id]A\nM650.8 C1\n;============switch again==================\n\nM400\n\n;===== wait temperature reaching the reference value =======\nM104 S80 A; rise prepare temp in advance\nM104 S{nozzle_temperature_initial_layer[initial_no_support_filament_id]} ; rise to print tmpr\n\nM140 S[bed_temperature_initial_layer_single]\nM190 S[bed_temperature_initial_layer_single]\n\n    ;========turn off light and fans =============\n    M960 S1 P0 ; turn off laser\n    M960 S2 P0 ; turn off laser\n    M106 S0 ; turn off fan\n    M106 P2 S0 ; turn off big fan\n    M106 P10 S0 ; turn off auxiliary fan1\n    ;============set motor current==================\n    M400 S1\n\n;===== wait temperature reaching the reference value =======\n\nM400\n\n;===== for Textured PEI Plate , lower the nozzle as the nozzle was touching topmost of the texture when homing ==\n    {if curr_bed_type==\"Textured PEI Plate\"}\n        {if nozzle_diameter_at_nozzle_id[initial_nozzle_id] == 0.2}\n            {if bed_temperature_initial_layer_single > 89}\n                G29.1 Z{0.01} ; for Textured PEI Plate\n            {else}\n                G29.1 Z{-0.01} ; for Textured PEI Plate\n            {endif}\n        {else}\n            {if bed_temperature_initial_layer_single > 89}\n                G29.1 Z{-0.01} ; for Textured PEI Plate\n            {else}\n                G29.1 Z{-0.03} ; for Textured PEI Plate\n            {endif}\n        {endif}\n    {else}\n        {if nozzle_diameter_at_nozzle_id[initial_nozzle_id] == 0.2}\n            G29.1 Z{0.01}\n        {else}\n            G29.1 Z{0.00}\n        {endif}\n    {endif}\n\nG150.1\nG150.3\n\nM975 S1 ; turn on mech mode supression\nG29.2 S1 ; turn on pos comp\n\nG90\nG1 Z5 F1200\n\n{if (filament_ids[initial_no_support_filament_id] == \"GFU06\")}\nM1015.4 L15\nM1015.5 S1\n{elsif (filament_ids[initial_no_support_filament_id] == \"GFU04\")}\nM1015.4 L15\nM17 E0.25\nM1015.5 S0\n{elsif (filament_ids[initial_no_support_filament_id] == \"GFU03\")}\nM1015.4 L15\nM17 E0.4\nM1015.5 S0\n{else}\nM1015.4 L10\nM1015.5 S1\n{endif}\nM620.6 I[initial_no_support_filament_id] H[initial_no_support_hotend] W1 ;enable ams air printing detect\n\nG387 Y240 J1 F60000\nG387 Y185 J1 F18000\n\n;===== nozzle load line ===============================\nM1002 gcode_claim_action : 51\n    G29.2 S1 ; ensure z comp turn on\n    G90\n    M83\n    G1 Z5 F1200\n    G1 X148 Y-0.5 F60000\n    G28.14 R0\n    G29.2 S0\n    G91\n    G1 Z0.8 F1200\n    G90\n    G1 X128 F60000\n    \n    ========== record data ==========\n    M1026\n    M1012.8\n    M1012.9\n    M400 P50\n    G29.9\n    M400 P50\n    G37.2 R\n    G37.5\n    ========== record data ==========\n    \n    M400 P50\n    M500 D1\n    M400 S3\n    M109 S{nozzle_temperature_initial_layer[initial_no_support_filament_id]}\n    M83\n{if nozzle_diameter_at_nozzle_id[initial_nozzle_id] == 0.8}\n    G1 E5 F{filament_max_volumetric_speed[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)*60}\n{endif}\n{if (filament_type[initial_no_support_filament_id] == \"TPU\")}\n    G1 E{5/((filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]/3.0625))} F{filament_max_volumetric_speed[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)*60}\n{endif}\n    G1 E5 F{filament_max_volumetric_speed[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)*60}\n    G1 X168 E10 F{filament_max_volumetric_speed[initial_no_support_filament_id]/(filament_diameter[initial_no_support_filament_id]*filament_diameter[initial_no_support_filament_id]*3.14159/4)*60}\n    G91\n    G3 Z0.4 I1.217 J0 P1 F60000\n    G90\n    M83\n    G29.2 S1 ; ensure z comp turn on\n;===== noozle load line end ===========================\nM104 S0 A\nM104 S{nozzle_temperature_initial_layer[initial_no_support_filament_id]}\nM1002 gcode_claim_action : 0\n\nM400\n\nM211 Z1\nG29.99\n",
+  "machine_switch_extruder_time": "4",
+  "machine_unload_filament_time": "28",
+  "master_extruder_id": "1",
+  "max_bridge_length": "0",
+  "max_layer_height": [
+   "0.28"
+  ],
+  "max_travel_detour_distance": "0",
+  "min_bead_width": "85%",
+  "min_feature_size": "25%",
+  "min_layer_height": [
+   "0.08"
+  ],
+  "min_temperature_when_ec": [
+   "-1"
+  ],
+  "minimum_sparse_infill_area": "15",
+  "mmu_segmented_region_interlocking_depth": "0",
+  "mmu_segmented_region_max_width": "0",
+  "modifier_ignore_infill": "0",
+  "monotonic_travel_into_wall": "45%",
+  "name": "project_settings",
+  "no_slow_down_for_cooling_on_outwalls": [
+   "0"
+  ],
+  "nozzle_diameter": [
+   "0.4"
+  ],
+  "nozzle_flush_dataset": [
+   "1",
+   "2",
+   "2"
+  ],
+  "nozzle_height": "4",
+  "nozzle_temperature": [
+   "220"
+  ],
+  "nozzle_temperature_initial_layer": [
+   "220"
+  ],
+  "nozzle_temperature_range_high": [
+   "240"
+  ],
+  "nozzle_temperature_range_low": [
+   "190"
+  ],
+  "nozzle_volume": [
+   "125.9",
+   "125.9",
+   "125.9"
+  ],
+  "nozzle_volume_type": [
+   "Standard"
+  ],
+  "only_one_wall_first_layer": "0",
+  "ooze_prevention": "0",
+  "optional_cooling_fan_speed": [
+   "75"
+  ],
+  "optional_fan_full_speed_layer": [
+   "0"
+  ],
+  "other_layers_print_sequence": [
+   "0"
+  ],
+  "other_layers_print_sequence_nums": "0",
+  "outer_wall_acceleration": [
+   "4000",
+   "4000",
+   "4000"
+  ],
+  "outer_wall_jerk": "9",
+  "outer_wall_line_width": "0.42",
+  "outer_wall_speed": [
+   "60",
+   "60",
+   "60"
+  ],
+  "overhang_1_4_speed": [
+   "60",
+   "60",
+   "60"
+  ],
+  "overhang_2_4_speed": [
+   "30",
+   "30",
+   "30"
+  ],
+  "overhang_3_4_speed": [
+   "10",
+   "10",
+   "10"
+  ],
+  "overhang_4_4_speed": [
+   "10",
+   "10",
+   "10"
+  ],
+  "overhang_fan_speed": [
+   "100"
+  ],
+  "overhang_fan_threshold": [
+   "50%"
+  ],
+  "overhang_threshold_participating_cooling": [
+   "95%"
+  ],
+  "overhang_totally_speed": [
+   "10",
+   "10",
+   "10"
+  ],
+  "override_filament_scarf_seam_setting": "0",
+  "override_process_overhang_speed": [
+   "0"
+  ],
+  "periodic_modifier": "0",
+  "periodic_modifier_apply_layers": "1",
+  "periodic_modifier_skip_layers": "1",
+  "physical_extruder_map": [
+   "0"
+  ],
+  "post_process": [],
+  "pre_start_fan_time": [
+   "2"
+  ],
+  "precise_outer_wall": "0",
+  "precise_z_height": "0",
+  "pressure_advance": [
+   "0.02"
+  ],
+  "prime_tower_acceleration": "20000",
+  "prime_tower_brim_width": "-1",
+  "prime_tower_enable_framework": "0",
+  "prime_tower_extra_rib_length": "0",
+  "prime_tower_feedrate_factor": "1",
+  "prime_tower_fillet_wall": "1",
+  "prime_tower_flat_ironing": "0",
+  "prime_tower_infill_gap": "150%",
+  "prime_tower_ironing_speed": "10",
+  "prime_tower_lift_height": "-1",
+  "prime_tower_lift_speed": "90",
+  "prime_tower_line_ironing": "0",
+  "prime_tower_line_width": "0.8",
+  "prime_tower_max_speed": "90",
+  "prime_tower_ramming_line_width": "0",
+  "prime_tower_rib_wall": "1",
+  "prime_tower_rib_width": "8",
+  "prime_tower_side_scrape": "1",
+  "prime_tower_side_scrape_along_length": "2",
+  "prime_tower_side_scrape_face": "front_back",
+  "prime_tower_side_scrape_height": "1.5",
+  "prime_tower_side_scrape_length": "2",
+  "prime_tower_side_scrape_point_spacing": "1",
+  "prime_tower_side_scrape_speed": "1400",
+  "prime_tower_side_scrape_wall_gap": "0.2",
+  "prime_tower_skip_points": "1",
+  "prime_tower_tail_slowdown_volume": "3",
+  "prime_tower_tail_speed_factor": "50%",
+  "prime_tower_width": "60",
+  "prime_tower_wipe_distance": "0",
+  "prime_tower_wipe_speed": "0",
+  "prime_volume_mode": "Default",
+  "print_compatible_printers": [
+   "Bambu Lab P3C 0.4 nozzle"
+  ],
+  "print_extruder_id": [
+   "1",
+   "1",
+   "1"
+  ],
+  "print_extruder_variant": [
+   "Direct Drive Standard",
+   "Direct Drive High Flow",
+   "Direct Drive TPU285"
+  ],
+  "print_flow_ratio": "1",
+  "print_in_clockwise": "0",
+  "print_sequence": "by layer",
+  "print_settings_id": "0.20mm High Quality @BBL P3C",
+  "printable_area": [
+   "0x0",
+   "256x0",
+   "256x256",
+   "0x256"
+  ],
+  "printable_height": "260",
+  "printer_extruder_id": [
+   "1",
+   "1",
+   "1"
+  ],
+  "printer_extruder_variant": [
+   "Direct Drive Standard",
+   "Direct Drive High Flow",
+   "Direct Drive TPU285"
+  ],
+  "printer_model": "Bambu Lab P3C",
+  "printer_notes": "",
+  "printer_settings_id": "Bambu Lab P3C 0.4 nozzle",
+  "printer_structure": "corexy",
+  "printer_technology": "FFF",
+  "printer_variant": "0.4",
+  "printhost_authorization_type": "key",
+  "printhost_ssl_ignore_revoke": "0",
+  "printing_by_object_gcode": "",
+  "process_notes": "",
+  "raft_contact_distance": "0.1",
+  "raft_expansion": "1.5",
+  "raft_first_layer_density": "90%",
+  "raft_first_layer_expansion": "-1",
+  "raft_layers": "0",
+  "reduce_crossing_wall": "0",
+  "reduce_fan_stop_start_freq": [
+   "1"
+  ],
+  "reduce_infill_retraction_mode": "Auto",
+  "required_nozzle_HRC": [
+   "3"
+  ],
+  "resolution": "0.012",
+  "retract_before_wipe": [
+   "0%",
+   "0%",
+   "0%"
+  ],
+  "retract_length_toolchange": [
+   "2",
+   "2",
+   "2"
+  ],
+  "retract_lift_above": [
+   "0",
+   "0",
+   "0"
+  ],
+  "retract_lift_below": [
+   "339",
+   "339",
+   "339"
+  ],
+  "retract_restart_extra": [
+   "0",
+   "0",
+   "0"
+  ],
+  "retract_restart_extra_toolchange": [
+   "0",
+   "0",
+   "0"
+  ],
+  "retract_when_changing_layer": [
+   "1",
+   "1",
+   "1"
+  ],
+  "retraction_distances_when_cut": [
+   "18",
+   "18",
+   "18"
+  ],
+  "retraction_distances_when_ec": [
+   "0"
+  ],
+  "retraction_length": [
+   "0.8",
+   "0.8",
+   "0.8"
+  ],
+  "retraction_minimum_travel": [
+   "1",
+   "1",
+   "1"
+  ],
+  "retraction_speed": [
+   "30",
+   "30",
+   "30"
+  ],
+  "role_base_wipe_speed": "1",
+  "scan_first_layer": "0",
+  "scarf_angle_threshold": "155",
+  "seam_embedded_headroom": "10",
+  "seam_gap": "15%",
+  "seam_placement_away_from_overhangs": "0",
+  "seam_position": "back",
+  "seam_slope_conditional": "1",
+  "seam_slope_entire_loop": "0",
+  "seam_slope_gap": "0",
+  "seam_slope_inner_walls": "1",
+  "seam_slope_min_length": "10",
+  "seam_slope_start_height": "10%",
+  "seam_slope_steps": "10",
+  "seam_slope_type": "none",
+  "silent_mode": "0",
+  "single_extruder_multi_material": "1",
+  "skeleton_infill_density": "20%",
+  "skeleton_infill_line_width": "0.45",
+  "skin_infill_density": "20%",
+  "skin_infill_depth": "2",
+  "skin_infill_line_width": "0.45",
+  "skirt_distance": "2",
+  "skirt_height": "1",
+  "skirt_loops": "0",
+  "skirt_per_object": "1",
+  "slice_closing_radius": "0.049",
+  "slicing_mode": "regular",
+  "slow_down_for_layer_cooling": [
+   "1"
+  ],
+  "slow_down_layer_time": [
+   "4"
+  ],
+  "slow_down_min_speed": [
+   "20"
+  ],
+  "slowdown_end_acc": [
+   "100000",
+   "100000",
+   "100000"
+  ],
+  "slowdown_end_height": [
+   "400",
+   "400",
+   "400"
+  ],
+  "slowdown_end_speed": [
+   "1000",
+   "1000",
+   "1000"
+  ],
+  "slowdown_start_acc": [
+   "100000",
+   "100000",
+   "100000"
+  ],
+  "slowdown_start_height": [
+   "0",
+   "0",
+   "0"
+  ],
+  "slowdown_start_speed": [
+   "1000",
+   "1000",
+   "1000"
+  ],
+  "small_perimeter_speed": [
+   "50%",
+   "50%",
+   "50%"
+  ],
+  "small_perimeter_threshold": [
+   "0",
+   "0",
+   "0"
+  ],
+  "smooth_coefficient": "4",
+  "smooth_speed_discontinuity_area": "1",
+  "solid_infill_filament": "0",
+  "sparse_infill_acceleration": [
+   "100%",
+   "100%",
+   "100%"
+  ],
+  "sparse_infill_anchor": "400%",
+  "sparse_infill_anchor_max": "20",
+  "sparse_infill_density": "20%",
+  "sparse_infill_filament": "0",
+  "sparse_infill_lattice_angle_1": "-45",
+  "sparse_infill_lattice_angle_2": "45",
+  "sparse_infill_line_width": "0.45",
+  "sparse_infill_pattern": "cubic",
+  "sparse_infill_speed": [
+   "200",
+   "200",
+   "200"
+  ],
+  "spiral_mode": "0",
+  "spiral_mode_max_xy_smoothing": "200%",
+  "spiral_mode_smooth": "0",
+  "standby_temperature_delta": "-5",
+  "start_end_points": [
+   "30x-3",
+   "54x245"
+  ],
+  "sub_top_surface_pattern": "monotonic",
+  "supertack_plate_temp": [
+   "45"
+  ],
+  "supertack_plate_temp_initial_layer": [
+   "45"
+  ],
+  "support_air_filtration": "0",
+  "support_angle": "0",
+  "support_base_pattern": "default",
+  "support_base_pattern_spacing": "2.5",
+  "support_bottom_interface_spacing": "0.5",
+  "support_bottom_z_distance": "0.2",
+  "support_chamber_temp_control": "1",
+  "support_cooling_filter": "0",
+  "support_critical_regions_only": "0",
+  "support_expansion": "0",
+  "support_fast_purge_mode": "0",
+  "support_filament": "0",
+  "support_interface_bottom_layers": "2",
+  "support_interface_filament": "0",
+  "support_interface_loop_pattern": "0",
+  "support_interface_not_for_body": "1",
+  "support_interface_pattern": "auto",
+  "support_interface_spacing": "0.5",
+  "support_interface_speed": [
+   "80",
+   "80",
+   "80"
+  ],
+  "support_interface_top_layers": "2",
+  "support_ironing_direction": "0",
+  "support_ironing_flow": "10%",
+  "support_ironing_inset": "0",
+  "support_ironing_pattern": "zig-zag",
+  "support_ironing_spacing": "0.15",
+  "support_ironing_speed": "30",
+  "support_line_width": "0.42",
+  "support_object_first_layer_gap": "0.2",
+  "support_object_skip_flush": "0",
+  "support_object_xy_distance": "0.35",
+  "support_on_build_plate_only": "0",
+  "support_remove_small_overhang": "1",
+  "support_speed": [
+   "150",
+   "150",
+   "150"
+  ],
+  "support_style": "default",
+  "support_threshold_angle": "30",
+  "support_top_z_distance": "0.2",
+  "support_type": "tree(auto)",
+  "symmetric_infill_y_axis": "0",
+  "sync_auxiliary_fan_to_second_fan": "1",
+  "temperature_vitrification": [
+   "45"
+  ],
+  "template_custom_gcode": "",
+  "textured_plate_temp": [
+   "55"
+  ],
+  "textured_plate_temp_initial_layer": [
+   "55"
+  ],
+  "thick_bridges": "0",
+  "thumbnail_size": [
+   "50x50"
+  ],
+  "time_lapse_gcode": ";========Date 20260812========\n; SKIPPABLE_START\n; SKIPTYPE: timelapse\nM622.1 S1 ; for prev firmware, default turned on\n\nM1002 judge_flag timelapse_record_flag\nM622 J1\n\n{if timelapse_type == 0} ; timelapse without wipe tower\n    {if !spiral_mode && !timelapse_inline_photo}\n        M400\n    {endif}\n    M971 S11 C10 O0 T0\n    M1004 S5 P1  ; external shutter\n{elsif timelapse_type == 1} ; timelapse with wipe tower\n\n    G150.3 ; move to garbage can\n    M400\n\n    M1004 S5 P1  ; external shutter\n    M400 P300\n\n    M971 S11 C10 O0\n    M400 P350\n\n    G90\n    G1 Z{max_layer_z + 3.0} F1200\n    G1 Y256 F30000\n    G387 Y240 J1 F60000\n    M400\n    G387 Y185 J1 F18000\n    M400\n{endif}\nM623\n\n; SKIPPABLE_END\n",
+  "timelapse_type": "0",
+  "top_area_threshold": "200%",
+  "top_color_penetration_layers": "5",
+  "top_one_wall_type": "all top",
+  "top_shell_layers": "5",
+  "top_shell_thickness": "1",
+  "top_solid_infill_flow_ratio": [
+   "1",
+   "1",
+   "1"
+  ],
+  "top_surface_acceleration": [
+   "2000",
+   "2000",
+   "2000"
+  ],
+  "top_surface_density": "100%",
+  "top_surface_jerk": "9",
+  "top_surface_line_width": "0.42",
+  "top_surface_pattern": "monotonicline",
+  "top_surface_speed": [
+   "150",
+   "150",
+   "150"
+  ],
+  "top_z_overrides_xy_distance": "0",
+  "travel_acceleration": [
+   "25000",
+   "25000",
+   "25000"
+  ],
+  "travel_jerk": "9",
+  "travel_short_distance_acceleration": [
+   "250",
+   "250",
+   "250"
+  ],
+  "travel_speed": [
+   "1400",
+   "1400",
+   "1400"
+  ],
+  "travel_speed_z": [
+   "0",
+   "0",
+   "0"
+  ],
+  "tree_support_branch_angle": "45",
+  "tree_support_branch_diameter": "2",
+  "tree_support_branch_diameter_angle": "5",
+  "tree_support_branch_distance": "5",
+  "tree_support_tip_diameter": "0.8",
+  "tree_support_wall_count": "-1",
+  "upward_compatible_machine": [
+   "Bambu Lab H2S 0.4 nozzle",
+   "Bambu Lab H2D 0.4 nozzle",
+   "Bambu Lab H2D Pro 0.4 nozzle",
+   "Bambu Lab H2C 0.4 nozzle",
+   "Bambu Lab A2L 0.4 nozzle",
+   "Bambu Lab H3C 0.4 nozzle"
+  ],
+  "use_firmware_retraction": "0",
+  "use_relative_e_distances": "1",
+  "version": "02.09.02.62",
+  "vertical_shell_speed": [
+   "80%",
+   "80%",
+   "80%"
+  ],
+  "volumetric_speed_coefficients": [
+   "0 0 0 0 0 0"
+  ],
+  "wall_distribution_count": "1",
+  "wall_filament": "0",
+  "wall_generator": "classic",
+  "wall_loops": "3",
+  "wall_sequence": "inner wall/outer wall",
+  "wall_transition_angle": "10",
+  "wall_transition_filter_deviation": "25%",
+  "wall_transition_length": "100%",
+  "wipe": [
+   "1",
+   "1",
+   "1"
+  ],
+  "wipe_distance": [
+   "2",
+   "2",
+   "2"
+  ],
+  "wipe_speed": "80%",
+  "wipe_tower_no_sparse_layers": "0",
+  "wipe_tower_rotation_angle": "0",
+  "wipe_tower_x": [
+   "165"
+  ],
+  "wipe_tower_y": [
+   "214.804"
+  ],
+  "wrapping_detection_gcode": "",
+  "wrapping_detection_layers": "20",
+  "wrapping_exclude_area": [],
+  "xy_contour_compensation": "0",
+  "xy_hole_compensation": "0",
+  "z_direction_outwall_speed_continuous": "0",
+  "z_hop": [
+   "0.4",
+   "0.4",
+   "0.4"
+  ],
+  "z_hop_types": [
+   "Auto Lift",
+   "Auto Lift",
+   "Auto Lift"
+  ]
+ }
+}

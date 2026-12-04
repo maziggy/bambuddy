@@ -315,6 +315,60 @@ async def test_configuring_a_slot_files_the_spools_row_under_that_slots_nozzle_a
     assert (row.cali_idx, row.nozzle_pos, row.nozzle_type) == (9, 23, "HT")
 
 
+async def test_no_k_profile_on_a_rack_slot_keeps_another_hotends_row(async_client, db_session, printer_factory):
+    """Configure Slot's "No K profile" (#3857) on slot 1 clears hotend 1's row, not hotend 3's."""
+    from sqlalchemy import select
+
+    from backend.app.models.spool import Spool
+    from backend.app.models.spool_assignment import SpoolAssignment
+    from backend.app.models.spool_k_profile import SpoolKProfile
+
+    printer = await printer_factory(model="H3C")
+    spool = Spool(material="PETG", color_name="Black", rgba="000000FF")
+    db_session.add(spool)
+    await db_session.flush()
+    db_session.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=32, tray_id=0))
+    for nozzle_pos, cali_idx in ((16, 3), (18, 1)):
+        db_session.add(
+            SpoolKProfile(
+                spool_id=spool.id,
+                printer_id=printer.id,
+                extruder=0,
+                nozzle_diameter="0.4",
+                nozzle_type="HS",
+                nozzle_pos=nozzle_pos,
+                k_value=0.02,
+                cali_idx=cali_idx,
+            )
+        )
+    await db_session.commit()
+    spool_id, printer_id = spool.id, printer.id
+
+    with patch("backend.app.api.routes.printers.printer_manager") as pm:
+        pm.get_client.return_value = MagicMock()
+        pm.get_status.return_value = _h3c_state(0)
+        pm.get_model.return_value = "H3C"
+        response = await async_client.post(
+            f"/api/v1/printers/{printer_id}/slots/32/0/configure",
+            params={
+                "tray_info_idx": "GFG99",
+                "tray_type": "PETG",
+                "tray_sub_brands": "Generic PETG",
+                "tray_color": "000000FF",
+                "nozzle_temp_min": 220,
+                "nozzle_temp_max": 260,
+                "cali_idx": -1,
+                "clear_k_profile": True,
+                "nozzle_diameter": "0.4",
+            },
+        )
+
+    assert response.status_code == 200
+    db_session.expire_all()
+    rows = (await db_session.execute(select(SpoolKProfile).where(SpoolKProfile.spool_id == spool_id))).scalars().all()
+    assert [(row.nozzle_pos, row.cali_idx) for row in rows] == [(18, 1)]
+
+
 async def test_configuring_a_slot_without_a_rack_stores_the_row_as_before(async_client, db_session, printer_factory):
     """An H2D slot: no rack nozzle on the row, and the flow it was stored with is left alone."""
     from sqlalchemy import select

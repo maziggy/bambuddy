@@ -3422,14 +3422,17 @@ async def configure_ams_slot(
             )
 
             # A clear removes only what the next RFID read would apply: rows for
-            # the nozzle flow fitted now (NULL fits any). A spool keeps a
-            # high-flow and a standard profile side by side, and clearing one
-            # with the standard nozzle fitted must not lose the other.
-            from backend.app.services.slot_kprofile import _flow_applies
-            from backend.app.services.slot_nozzle import resolve_slot_nozzle
+            # the nozzle flow fitted now and, on a rack printer, for this slot's
+            # hotend (NULL fits any). A spool keeps a high-flow and a standard
+            # profile side by side, and clearing one with the standard nozzle
+            # fitted must not lose the other; nor another hotend's (#3828).
+            from backend.app.services import slot_nozzle as slot_nozzle_service
+            from backend.app.services.slot_kprofile import _applies
 
             fitted_flow = (
-                resolve_slot_nozzle(slot_state, ams_id, tray_id, printer_manager.get_model(printer_id)).flow
+                slot_nozzle_service.resolve_slot_nozzle(
+                    slot_state, ams_id, tray_id, printer_manager.get_model(printer_id)
+                ).flow
                 if clear_stored_k_profile
                 else None
             )
@@ -3466,7 +3469,7 @@ async def configure_ams_slot(
                 )
                 kp = existing.scalar_one_or_none()
                 if clear_stored_k_profile:
-                    if kp and _flow_applies(kp.nozzle_type, fitted_flow):
+                    if kp and _applies(kp, fitted_flow, kp_nozzle_pos):
                         await db.delete(kp)
                 elif kp:
                     kp.cali_idx = cali_idx
@@ -3535,7 +3538,7 @@ async def configure_ams_slot(
                         # Every row for this nozzle, duplicates included: a
                         # leftover one would be re-applied just the same.
                         for row in rows:
-                            if _flow_applies(row.nozzle_type, fitted_flow):
+                            if _applies(row, fitted_flow, kp_nozzle_pos):
                                 await db.delete(row)
                     elif kp:
                         kp.cali_idx = cali_idx

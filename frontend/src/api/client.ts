@@ -125,9 +125,22 @@ function parseContentDispositionFilename(header: string | null): string | null {
   return standardMatch?.[1] || null;
 }
 
-function buildSlicerUrlFilename(filename: string): string {
+/** Extensions the desktop slicers open over the handoff (`DESKTOP_SLICEABLE_FILE_TYPES`). */
+const SLICER_URL_EXTENSIONS = ['3mf', 'stl', 'step', 'stp'];
+
+/**
+ * The name at the end of a slicer download URL. The slicer picks its loader
+ * from this name, not from the bytes, so it has to end in the file's real
+ * extension: an STL named `x.stl.3mf` is read as a 3MF and fails (#3849).
+ * A display name without one (#1413) gets the file's type, or `.3mf` when the
+ * type is not known.
+ */
+function buildSlicerUrlFilename(filename: string, fileType?: string | null): string {
   const safe = filename.replace(/[/\\?#]/g, '_');
-  return safe.toLowerCase().endsWith('.3mf') ? safe : `${safe}.3mf`;
+  const lower = safe.toLowerCase();
+  const type = (fileType || '').toLowerCase();
+  if (type) return lower.endsWith(`.${type}`) ? safe : `${safe}.${type}`;
+  return SLICER_URL_EXTENSIONS.some((ext) => lower.endsWith(`.${ext}`)) ? safe : `${safe}.3mf`;
 }
 
 /** POST JSON and return the response body as a Blob (label PDFs and images). */
@@ -8940,8 +8953,8 @@ export const api = {
   getLibraryFileDownloadUrl: (id: number) => `${API_BASE}/library/files/${id}/download`,
   createLibrarySlicerToken: (fileId: number) =>
     request<{ token: string }>(`/library/files/${fileId}/slicer-token`, { method: 'POST' }),
-  getLibrarySlicerDownloadUrl: (fileId: number, token: string, filename: string) =>
-    `${API_BASE}/library/files/${fileId}/dl/${token}/${encodeURIComponent(buildSlicerUrlFilename(filename))}`,
+  getLibrarySlicerDownloadUrl: (fileId: number, token: string, filename: string, fileType?: string | null) =>
+    `${API_BASE}/library/files/${fileId}/dl/${token}/${encodeURIComponent(buildSlicerUrlFilename(filename, fileType))}`,
   downloadLibraryFile: async (id: number, filename?: string): Promise<void> => {
     const headers: Record<string, string> = {};
     if (authToken) {

@@ -2305,7 +2305,7 @@ describe('FileManagerPage', () => {
 
       await waitFor(() => {
         expect(openInSlicer).toHaveBeenCalledWith(
-          expect.stringContaining('/library/files/2/dl/test-token/'),
+          expect.stringMatching(/\/library\/files\/2\/dl\/test-token\/bracket\.stl$/),
           'orcaslicer',
         );
       });
@@ -2534,7 +2534,7 @@ describe('FileManagerPage', () => {
 
       await waitFor(() => {
         expect(openInSlicer).toHaveBeenCalledWith(
-          expect.stringContaining('/library/files/2/dl/test-token/'),
+          expect.stringMatching(/\/library\/files\/2\/dl\/test-token\/bracket\.stl$/),
           'orcaslicer',
         );
       });

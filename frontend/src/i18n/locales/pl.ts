@@ -7362,7 +7362,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Zapisz mapowanie AMS',
-      description: 'Zapisuj w archiwum wybór slotu AMS dokonany przez slicer (z polecenia MQTT project_file), aby późniejszy ponowny wydruk użył dokładnie tej samej fizycznej szpuli zamiast wyznaczać ją ponownie na podstawie typu/koloru z pliku. Domyślnie wyłączone.',
+      description: 'Zachowuj przy zadaniu w kolejce wybór slotu AMS dokonany przez slicer (z polecenia MQTT project_file); przy drukowaniu trafia do archiwum, aby późniejszy ponowny wydruk użył dokładnie tej samej fizycznej szpuli zamiast wyznaczać ją ponownie na podstawie typu/koloru z pliku. Domyślnie wyłączone.',
     },
     gcodeInjection: {
       title: 'Wstrzykiwanie G-code',
@@ -7397,7 +7397,7 @@ export default {
     howItWorks: {
       title: 'Jak to działa',
       step1: 'W tej samej sieci LAN wirtualne drukarki pojawiają się w slicerze (Bambu Studio / OrcaSlicer) automatycznie dzięki wykrywaniu. Z innych sieci dodaj je ręcznie, podając adres IP i kod dostępu.',
-      step2: 'W trybach Archiwum, Przegląd i Kolejka użyj przycisku „Wyślij” w slicerze, aby przesłać pliki 3MF do Bambuddy. Slicer pokaże „Print success” — plik zostaje zapisany, a nie wydrukowany.',
+      step2: 'W trybach Menedżer plików, Przegląd i Kolejka użyj przycisku „Wyślij” w slicerze, aby przesłać pliki 3MF do Bambuddy. Slicer pokaże „Print success” — plik zostaje zapisany, a nie wydrukowany.',
       step3: 'W trybie Proxy wirtualna drukarka przekazuje cały ruch do prawdziwej drukarki — wydruki startują od razu, jak przy bezpośrednim połączeniu.',
     },
     toast: {

@@ -7309,7 +7309,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS-Zuordnung speichern',
-      description: 'Speichert die vom Slicer selbst gewählte AMS-Steckplatz-Zuordnung (aus dem MQTT-Befehl project_file) im Archiv, sodass ein späterer erneuter Druck dieselbe physische Spule verwendet, anstatt sie erneut aus Typ/Farbe der Datei abzuleiten. Standardmäßig deaktiviert.',
+      description: 'Behält die vom Slicer selbst gewählte AMS-Steckplatz-Zuordnung (aus dem MQTT-Befehl project_file) am Warteschlangen-Auftrag; beim Druck geht sie ins Archiv, sodass ein späterer erneuter Druck dieselbe physische Spule verwendet, anstatt sie erneut aus Typ/Farbe der Datei abzuleiten. Standardmäßig deaktiviert.',
     },
     gcodeInjection: {
       title: 'G-code-Injektion',
@@ -7344,7 +7344,7 @@ export default {
     howItWorks: {
       title: 'So funktioniert es',
       step1: 'Im selben LAN erscheinen virtuelle Drucker automatisch in Ihrem Slicer (Bambu Studio / OrcaSlicer). Aus anderen Netzwerken fügen Sie sie manuell per IP-Adresse und Zugangscode hinzu.',
-      step2: 'Verwenden Sie im Archiv-, Überprüfungs- und Warteschlangen-Modus die "Senden"-Funktion im Slicer, um 3MF-Dateien an Bambuddy zu senden. Der Slicer zeigt "Druck erfolgreich" — die Datei wird gespeichert, nicht gedruckt.',
+      step2: 'Verwenden Sie im Dateimanager-, Überprüfen- und Warteschlangen-Modus die "Senden"-Funktion im Slicer, um 3MF-Dateien an Bambuddy zu senden. Der Slicer zeigt "Druck erfolgreich" — die Datei wird gespeichert, nicht gedruckt.',
       step3: 'Im Proxy-Modus leitet der virtuelle Drucker den gesamten Datenverkehr an einen echten Drucker weiter — Drucke starten sofort wie bei einer direkten Verbindung.',
     },
     toast: {

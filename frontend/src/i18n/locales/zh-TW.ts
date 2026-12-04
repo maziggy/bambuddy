@@ -7296,7 +7296,7 @@ export default {
     },
     saveAmsMapping: {
       title: '儲存 AMS 對應',
-      description: '將切片軟體自行選擇的 AMS 槽位（來自 project_file MQTT 指令）儲存到封存中，讓之後的重新列印能重複使用同一捲實體線材，而不是依檔案的類型/顏色重新推導。預設關閉。',
+      description: '將切片軟體自行選擇的 AMS 槽位（來自 project_file MQTT 指令）保留在佇列工作上；列印時寫入封存，讓之後的重新列印能重複使用同一捲實體線材，而不是依檔案的類型/顏色重新推導。預設關閉。',
     },
     gcodeInjection: {
       title: 'G-code 注入',
@@ -7331,7 +7331,7 @@ export default {
     howItWorks: {
       title: '工作原理',
       step1: '在同一區域網路中，虛擬印表機會透過發現機制自動出現在您的切片軟體（Bambu Studio / OrcaSlicer）中。從其他網路，透過 IP 位址和存取碼手動新增。',
-      step2: '在歸檔、審核和佇列模式下，使用切片軟體中的"傳送"按鈕將 3MF 檔案上傳到 Bambuddy。切片軟體會顯示"列印成功"— 檔案已儲存，未列印。',
+      step2: '在檔案管理器、審核和佇列模式下，使用切片軟體中的"傳送"按鈕將 3MF 檔案上傳到 Bambuddy。切片軟體會顯示"列印成功"— 檔案已儲存，未列印。',
       step3: '在代理模式下，虛擬印表機將所有流量中繼到真實印表機 — 列印會立即開始，就像直接連線一樣。',
     },
     toast: {

@@ -7296,7 +7296,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Salvar mapeamento de AMS',
-      description: 'Persiste a escolha de slot AMS feita pelo próprio fatiador (do comando MQTT project_file) no arquivo, para que uma reimpressão posterior reutilize o mesmo carretel físico em vez de derivá-lo novamente do tipo/cor do arquivo. Desativado por padrão.',
+      description: 'Mantém no trabalho da fila a escolha de slot AMS feita pelo próprio fatiador (do comando MQTT project_file); ela vai para o arquivo quando o trabalho é impresso, para que uma reimpressão posterior reutilize o mesmo carretel físico em vez de derivá-lo novamente do tipo/cor do arquivo. Desativado por padrão.',
     },
     gcodeInjection: {
       title: 'Injeção de G-code',
@@ -7314,7 +7314,7 @@ export default {
     howItWorks: {
       title: 'Como funciona',
       step1: 'Complete o guia de configuração para sua plataforma',
-      step2: 'Ative a impressora virtual e defina um código de acesso',
+      step2: 'Nos modos Gerenciador de Arquivos, Revisar e Fila, use o botão "Enviar" do seu fatiador para enviar arquivos 3MF ao Bambuddy. O fatiador mostrará "Impressão bem-sucedida" — o arquivo é armazenado, não impresso.',
       step3: 'No Bambu Studio ou OrcaSlicer, vá para "Adicionar Impressora"',
     },
     toast: {

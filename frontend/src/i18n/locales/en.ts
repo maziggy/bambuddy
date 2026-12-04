@@ -7362,7 +7362,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Save AMS mapping',
-      description: 'Persist the slicer\'s own AMS-slot pick (from the project_file MQTT command) onto the archive, so a later reprint reuses the exact physical spool instead of re-deriving one from the file\'s type/color. Off by default.',
+      description: 'Keep the slicer\'s own AMS-slot pick (from the project_file MQTT command) on the queued job; it goes onto the archive when the job prints, so a later reprint reuses the exact physical spool instead of re-deriving one from the file\'s type/color. Off by default.',
     },
     gcodeInjection: {
       title: 'G-code injection',
@@ -7397,7 +7397,7 @@ export default {
     howItWorks: {
       title: 'How it works',
       step1: 'On the same LAN, virtual printers appear in your slicer (Bambu Studio / OrcaSlicer) automatically via discovery. From other networks, add them manually by IP address and access code.',
-      step2: 'In Archive, Review, and Queue modes, use the "Send" button in your slicer to upload 3MF files to Bambuddy. The slicer will show "Print success" — the file is stored, not printed.',
+      step2: 'In File Manager, Review, and Queue modes, use the "Send" button in your slicer to upload 3MF files to Bambuddy. The slicer will show "Print success" — the file is stored, not printed.',
       step3: 'In Proxy mode, the virtual printer relays all traffic to a real printer — prints start immediately as if connected directly.',
     },
     toast: {

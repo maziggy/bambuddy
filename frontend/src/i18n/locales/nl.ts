@@ -7360,7 +7360,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS-toewijzing opslaan',
-      description: 'Sla de AMS-slotkeuze van de slicer zelf (uit de MQTT-opdracht project_file) op in het archief, zodat bij later opnieuw afdrukken exact dezelfde fysieke spoel wordt gebruikt in plaats van opnieuw een keuze af te leiden uit type/kleur van het bestand. Standaard uit.',
+      description: 'Bewaar de AMS-slotkeuze van de slicer zelf (uit de MQTT-opdracht project_file) bij de wachtrijtaak; bij het afdrukken gaat die naar het archief, zodat bij later opnieuw afdrukken exact dezelfde fysieke spoel wordt gebruikt in plaats van opnieuw een keuze af te leiden uit type/kleur van het bestand. Standaard uit.',
     },
     gcodeInjection: {
       title: 'G-code-injectie',
@@ -7395,7 +7395,7 @@ export default {
     howItWorks: {
       title: 'Hoe het werkt',
       step1: 'Op hetzelfde LAN verschijnen virtuele printers automatisch in je slicer (Bambu Studio / OrcaSlicer) via detectie. Vanaf andere netwerken voeg je ze handmatig toe met IP-adres en toegangscode.',
-      step2: 'Gebruik in de modi Archief, Beoordelen en Wachtrij de knop "Verzenden" in je slicer om 3MF-bestanden naar Bambuddy te uploaden. De slicer toont "Afdruk geslaagd" — het bestand wordt opgeslagen, niet afgedrukt.',
+      step2: 'Gebruik in de modi Bestandsbeheer, Beoordelen en Wachtrij de knop "Verzenden" in je slicer om 3MF-bestanden naar Bambuddy te uploaden. De slicer toont "Afdruk geslaagd" — het bestand wordt opgeslagen, niet afgedrukt.',
       step3: 'In proxymodus stuurt de virtuele printer al het verkeer door naar een echte printer — afdrukken starten direct alsof je rechtstreeks verbonden bent.',
     },
     toast: {

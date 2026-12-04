@@ -7391,7 +7391,7 @@ errors: {
     },
     saveAmsMapping: {
       title: 'Spara AMS-mappning',
-      description: 'Bevara slicerns egna AMS-facksval (från project_file MQTT-kommando) i arkivet, så att en senare omutskrift återanvänder den exakta fysiska rullen istället för att härleda en ny från filens typ/färg. Avstängd som standard.',
+      description: 'Behåll slicerns egna AMS-facksval (från project_file MQTT-kommando) på köjobbet; vid utskrift följer det med till arkivet, så att en senare omutskrift återanvänder den exakta fysiska rullen istället för att härleda en ny från filens typ/färg. Avstängd som standard.',
     },
     gcodeInjection: {
       title: 'G-kod-injektering',
@@ -7426,7 +7426,7 @@ errors: {
     howItWorks: {
       title: 'Hur det fungerar',
       step1: 'På samma subnät visas virtuella skrivare automatiskt i din slicer (Bambu Studio / OrcaSlicer) via upptäckt. Från andra nätverk lägger du till dem manuellt via IP-adress och åtkomstkod.',
-      step2: 'I Arkiv-, Gransknings- och Kölägen, använd knappen "Skicka" i din slicer för att ladda upp 3MF-filer till Bambuddy. Slicern kommer att visa "Utskrift lyckades" — filen lagras, inte skrivs ut.',
+      step2: 'I lägena Filhanterare, Granskning och Kö, använd knappen "Skicka" i din slicer för att ladda upp 3MF-filer till Bambuddy. Slicern kommer att visa "Utskrift lyckades" — filen lagras, inte skrivs ut.',
       step3: 'I Proxyläge vidarebefordrar den virtuella skrivaren all trafik till en riktig skrivare — utskrifter startar omedelbart som om den vore ansluten direkt.',
     },
     toast: {

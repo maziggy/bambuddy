@@ -865,6 +865,47 @@ class TestSettingsAPI:
         assert result["default_bed_levelling"] == "auto"
         assert result["default_flow_cali"] == "on"  # Should remain from previous update
 
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_default_schedule_type_defaults_to_asap(self, async_client: AsyncClient):
+        """#3861: the print dialog keeps opening on ASAP unless the user changes it."""
+        response = await async_client.get("/api/v1/settings/")
+        assert response.json()["default_schedule_type"] == "asap"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("value", ["queue", "scheduled", "asap"])
+    async def test_default_schedule_type_persists(self, async_client: AsyncClient, value: str):
+        """#3861: each "When to print" option saves and reads back."""
+        response = await async_client.put("/api/v1/settings/", json={"default_schedule_type": value})
+        assert response.status_code == 200
+        assert response.json()["default_schedule_type"] == value
+
+        response = await async_client.get("/api/v1/settings/")
+        assert response.json()["default_schedule_type"] == value
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_default_schedule_type_rejects_unknown_value(self, async_client: AsyncClient):
+        """#3861: only the dialog's three options are accepted."""
+        response = await async_client.put("/api/v1/settings/", json={"default_schedule_type": "later"})
+        assert response.status_code == 422
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_default_schedule_type_bad_row_reads_as_default(self, async_client: AsyncClient, db_session):
+        """#3861: a hand-edited row falls back to ASAP instead of failing the
+        whole settings response."""
+        from backend.app.models.settings import Settings
+
+        db_session.add(Settings(key="default_schedule_type", value="soon"))
+        await db_session.commit()
+
+        response = await async_client.get("/api/v1/settings/")
+
+        assert response.status_code == 200
+        assert response.json()["default_schedule_type"] == "asap"
+
     # ========================================================================
     # Home Assistant environment variable tests
     # ========================================================================

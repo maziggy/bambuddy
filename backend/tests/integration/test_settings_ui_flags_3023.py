@@ -177,6 +177,7 @@ class TestWhatItExposes:
             "default_timelapse",
             "default_nozzle_offset_cali",
             "default_confirm_outcome",
+            "default_schedule_type",
             "stagger_group_size",
             "stagger_interval_minutes",
             "library_disk_warning_gb",

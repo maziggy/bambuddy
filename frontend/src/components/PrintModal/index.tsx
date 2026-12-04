@@ -441,13 +441,16 @@ export function PrintModal({
     }));
   }, [settings, mode, resumedSettings]);
 
-  // Sync stagger defaults from settings once available
+  // Sync schedule defaults (when to print, stagger) from settings once available
   const staggerDefaultsApplied = useRef(false);
   useEffect(() => {
     if (!settings || staggerDefaultsApplied.current || mode === 'edit-queue-item' || resumedSettings) return;
     staggerDefaultsApplied.current = true;
     setScheduleOptions((prev) => ({
       ...prev,
+      // Open on the configured "When to print" option (#3861). "Schedule"
+      // starts with an empty time; ScheduleOptions fills in the next hour.
+      scheduleType: settings.default_schedule_type ?? prev.scheduleType,
       staggerGroupSize: settings.stagger_group_size ?? prev.staggerGroupSize,
       staggerIntervalMinutes: settings.stagger_interval_minutes ?? prev.staggerIntervalMinutes,
     }));

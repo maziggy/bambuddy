@@ -2849,6 +2849,8 @@ export default {
     historyRetentionDescription: '较旧的湿度和温度数据将被自动删除',
     defaultPrintOptions: '默认打印选项',
     defaultPrintOptionsDescription: '设置新打印的默认选项值。可在打印对话框中逐次覆盖。',
+    defaultScheduleType: '打印时间',
+    defaultScheduleTypeDesc: '打印对话框默认选中的选项',
     defaultBedLevelling: '热床调平',
     defaultBedLevellingDesc: '打印前自动调平热床',
     defaultFlowCali: '流量校准',

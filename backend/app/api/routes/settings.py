@@ -353,6 +353,13 @@ async def _build_settings_response(db: AsyncSession, is_api_key: bool = False, m
                     settings_dict[setting.key] = hours
                 else:
                     logger.warning("Setting %s has an unusable value; using the default", setting.key)
+        elif setting.key == "default_schedule_type":
+            # A hand-edited or unknown value keeps the default ("asap") rather
+            # than failing the whole settings response (#3861).
+            if setting.value in ("asap", "queue", "scheduled"):
+                settings_dict[setting.key] = setting.value
+            else:
+                logger.warning("Setting %s has an unknown value; using the default", setting.key)
         elif setting.key == "open_in_slicer":
             # None means "inherit from preferred_slicer" (#1329). The PUT path
             # serializes None as the literal string "None"; strip it back so
@@ -839,6 +846,7 @@ _UI_FLAG_FIELDS: tuple[str, ...] = (
     "default_timelapse",
     "default_nozzle_offset_cali",
     "default_confirm_outcome",
+    "default_schedule_type",
     "stagger_group_size",
     "stagger_interval_minutes",
     "library_disk_warning_gb",

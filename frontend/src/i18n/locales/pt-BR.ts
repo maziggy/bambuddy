@@ -2804,6 +2804,8 @@ export default {
     historyRetentionDescription: 'Dados antigos de umidade e temperatura serão automaticamente excluídos',
     defaultPrintOptions: 'Opções de impressão padrão',
     defaultPrintOptionsDescription: 'Defina valores padrão para opções de impressão. Podem ser alterados no diálogo de impressão.',
+    defaultScheduleType: 'Quando imprimir',
+    defaultScheduleTypeDesc: 'Qual opção o diálogo de impressão seleciona de início',
     defaultBedLevelling: 'Nivelamento da mesa',
     defaultBedLevellingDesc: 'Nivelar automaticamente a mesa antes da impressão',
     defaultFlowCali: 'Calibração de fluxo',

@@ -2869,6 +2869,8 @@ export default {
     historyRetentionDescription: 'Oudere gegevens over luchtvochtigheid en temperatuur worden automatisch verwijderd',
     defaultPrintOptions: 'Standaard afdrukopties',
     defaultPrintOptionsDescription: 'Stel standaardwaarden in voor afdrukopties bij het starten van nieuwe afdrukken. Deze kunnen per afdruk in het afdrukdialoogvenster worden overschreven.',
+    defaultScheduleType: 'Wanneer afdrukken',
+    defaultScheduleTypeDesc: 'Welke optie het afdrukdialoogvenster vooraf selecteert',
     defaultBedLevelling: 'Bednivellering',
     defaultBedLevellingDesc: 'Bed automatisch nivelleren voor afdruk',
     defaultFlowCali: 'Flowkalibratie',

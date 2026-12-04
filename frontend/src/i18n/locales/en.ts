@@ -2871,6 +2871,8 @@ export default {
     historyRetentionDescription: 'Older humidity and temperature data will be automatically deleted',
     defaultPrintOptions: 'Default Print Options',
     defaultPrintOptionsDescription: 'Set default values for print options when starting new prints. These can be overridden per print in the print dialog.',
+    defaultScheduleType: 'When to Print',
+    defaultScheduleTypeDesc: 'Which option the print dialog starts on',
     defaultBedLevelling: 'Bed Levelling',
     defaultBedLevellingDesc: 'Auto-level bed before print',
     defaultFlowCali: 'Flow Calibration',

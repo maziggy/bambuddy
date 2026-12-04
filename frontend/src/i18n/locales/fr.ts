@@ -2332,7 +2332,9 @@ export default {
       notifications: 'Notifications',
       queue: 'Flux de travail',
       queueDispatch: 'File & Distribution',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impression',
+      queueFilament: 'Correspondance du filament',
+      queuePipelines: 'Slicer et pipelines',
       filament: 'Filament',
       camera: 'Caméra',
       network: 'Réseau',
@@ -3580,7 +3582,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines du Trancheur',
       subtitle: 'Lots de préréglages réutilisables (imprimante + processus + filaments + type de plateau). Enregistrez-en un depuis le dialogue Trancher et appliquez-le en un clic au fichier suivant.',
@@ -6266,6 +6268,8 @@ export default {
     kProfilesPerPrinter: 'Profils K',
     kProfileNotSet: 'Non défini',
     kProfileFlowMismatch: 'Ce profil a été mesuré avec une buse {{profile}} alors qu\'une buse {{fitted}} est installée : il ne sera pas appliqué',
+    kProfileStoredMismatchTag: 'ne correspond pas à ce filament',
+    kProfileStoredMismatch: 'Ce profil K est enregistré sur la bobine mais ne correspond pas à son filament. Choisissez Non défini pour le retirer.',
     nozzle: 'Buse',
     unknownModel: 'Modèle inconnu',
     onePrinter: '1 imprimante',
@@ -6560,6 +6564,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}} : nécessite {{required}}g, {{remaining}}g disponibles sur les bobines correspondantes (AMS Filament Backup)',
     printAnyway: 'Imprimer quand même',
     forceColorMatch: 'Forcer correspondance des couleurs',
+    forcedColorStandIn: 'Attend {{color}} ; la bobine affichée ne sera pas utilisée. Choisissez un emplacement pour imprimer avec cette bobine à la place.',
     overrideGroupLoaded: 'Chargé actuellement',
     overrideGroupInventory: 'En inventaire, non chargé',
     overrideGroupSaved: 'Enregistré avec cette tâche',
@@ -7299,7 +7304,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Enregistrer le mappage AMS',
-      description: 'Conserve dans l\'archive le choix d\'emplacement AMS propre au slicer (depuis la commande MQTT project_file), afin qu\'une réimpression ultérieure réutilise la même bobine physique au lieu de la redéduire à partir du type/de la couleur du fichier. Désactivé par défaut.',
+      description: 'Conserve sur la tâche en file le choix d\'emplacement AMS propre au slicer (depuis la commande MQTT project_file) ; il passe dans l\'archive à l\'impression, afin qu\'une réimpression ultérieure réutilise la même bobine physique au lieu de la redéduire à partir du type/de la couleur du fichier. Désactivé par défaut.',
     },
     gcodeInjection: {
       title: 'Injection G-code',
@@ -7317,7 +7322,7 @@ export default {
     howItWorks: {
       title: 'Fonctionnement',
       step1: 'Sur le même LAN, les imprimantes virtuelles apparaissent automatiquement dans votre slicer (Bambu Studio / OrcaSlicer). Depuis d\'autres réseaux, ajoutez-les manuellement par adresse IP et code d\'accès.',
-      step2: 'En mode Archive, Revue et File d\'attente, utilisez le bouton "Envoyer" dans votre slicer pour envoyer des fichiers 3MF à Bambuddy. Le slicer affichera "Impression réussie" — le fichier est stocké, pas imprimé.',
+      step2: 'En mode Gestionnaire de fichiers, Revue et File, utilisez le bouton "Envoyer" dans votre slicer pour envoyer des fichiers 3MF à Bambuddy. Le slicer affichera "Impression réussie" — le fichier est stocké, pas imprimé.',
       step3: 'En mode Proxy, l\'imprimante virtuelle relaie tout le trafic vers une vraie imprimante — les impressions démarrent immédiatement comme en connexion directe.',
     },
     toast: {
@@ -7559,6 +7564,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Vous n\'avez pas la permission de commander les prises connectées',
+      noUpdate: 'Vous n\'avez pas la permission de modifier les prises connectées',
+      noDelete: 'Vous n\'avez pas la permission de supprimer les prises connectées',
+      noCreate: 'Vous n\'avez pas la permission d\'ajouter des prises connectées',
+    },
     offline: 'Hors ligne',
     admin: 'Administrateur',
     openPlugAdminPage: 'Page admin de la prise',

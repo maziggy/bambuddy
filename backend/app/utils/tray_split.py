@@ -168,6 +168,46 @@ def tray_filaments_from_raw(raw_data: object, layout) -> dict[int, tuple[str, st
 _SHARED = -1  # owner of a tray two used slots are mapped to
 
 
+def drop_empty_external_entries(
+    tray_changes: list,
+    mapped_trays: list,
+    tray_filaments: dict[int, tuple[str, str]],
+) -> list:
+    """The log without external-holder entries that fed nothing (#3860).
+
+    An X2D whose AMS tray runs out reports ``tray_now`` 254 for the few
+    layers until the backup is loaded: the run-out tray's filament still in
+    the tube, not a spool on the external holder. Split as it stands, that
+    entry took those layers to a holder with no spool, and when it opened
+    the log it also kept the run-out tray out of the split. Dropped, its
+    layers stay with the tray before it. Only while the print maps no
+    external spool, the printer reports the holder with no filament, and
+    another tray is loaded after it (the backup): a fed external spool, an
+    H2S or A2L logging its idle AMS slot while the external one feeds, or a
+    spool of no set type fed from a sensorless holder (A1, P1, X1) after a
+    runout without backup, which is the last entry, keep the log as it is.
+    """
+    if not tray_changes or any(
+        isinstance(tray, int) and not isinstance(tray, bool) and tray in RACK_EXTERNAL_IDS
+        for tray in mapped_trays or []
+    ):
+        return tray_changes
+    kept = []
+    last = len(tray_changes) - 1
+    for index, entry in enumerate(tray_changes):
+        try:
+            tray = int(entry[0])
+        except (TypeError, ValueError, IndexError):
+            kept.append(entry)
+            continue
+        # Empty by the printer's own report: a holder the state does not show
+        # is unknown, and unknown never decides here.
+        if index < last and tray in RACK_EXTERNAL_IDS and tray in tray_filaments and not tray_filaments[tray][0]:
+            continue
+        kept.append(entry)
+    return kept
+
+
 def slot_filaments_from_usage(filament_usage: list | None) -> dict[int, tuple[str, str]]:
     """``{slot_id: (TYPE, RRGGBB)}`` from the slicer's per-slot usage (``type``, ``color``)."""
     filaments: dict[int, tuple[str, str]] = {}
@@ -251,16 +291,15 @@ def single_slot_backup_start(
     the mapped tray, opens at layer 0 (a tray left loaded from the previous
     print), with an external spool on either side (an H2S or A2L logs its idle
     AMS slot while the external spool feeds a mixed print), or with a tray of
-    another filament.
+    another filament. An empty external holder's entry is dropped first
+    (:func:`drop_empty_external_entries`, #3860), so a tray that ran out
+    mid-print with the X2D's passing 254 before its backup still comes first.
     """
     mapped = slot_to_tray[slot_id - 1] if slot_to_tray and 0 < slot_id <= len(slot_to_tray) else None
-    if (
-        not isinstance(mapped, int)
-        or isinstance(mapped, bool)
-        or mapped < 0
-        or mapped in RACK_EXTERNAL_IDS
-        or not tray_changes
-    ):
+    if not isinstance(mapped, int) or isinstance(mapped, bool) or mapped < 0 or mapped in RACK_EXTERNAL_IDS:
+        return tray_changes
+    tray_changes = drop_empty_external_entries(tray_changes, [mapped], tray_filaments)
+    if not tray_changes:
         return tray_changes
     try:
         trays = [int(entry[0]) for entry in tray_changes]
@@ -352,7 +391,7 @@ def slot_tray_changes(
     started = False
 
     entries: list[tuple[int, int]] = []
-    for entry in tray_changes or []:
+    for entry in drop_empty_external_entries(tray_changes or [], list(mapped.values()), tray_filaments):
         try:
             entries.append((int(entry[0]), int(entry[1])))
         except (TypeError, ValueError, IndexError):

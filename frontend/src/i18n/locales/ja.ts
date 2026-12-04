@@ -2332,7 +2332,9 @@ export default {
       notifications: '通知',
       queue: 'ワークフロー',
       queueDispatch: 'キューとディスパッチ',
-      queuePipelines: 'パイプライン',
+      queuePrinting: '印刷',
+      queueFilament: 'フィラメントの照合',
+      queuePipelines: 'スライサーとパイプライン',
       filament: 'フィラメント',
       camera: 'カメラ',
       network: 'ネットワーク',
@@ -3592,7 +3594,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'スライサーパイプライン',
       subtitle: '再利用可能なプリセットバンドル（プリンター + プロセス + フィラメント + ベッドタイプ）。スライスダイアログから保存し、次のファイルにワンクリックで適用できます。',
@@ -6279,6 +6281,8 @@ export default {
     kProfilesPerPrinter: 'Kプロファイル',
     kProfileNotSet: '未設定',
     kProfileFlowMismatch: 'このプロファイルは{{profile}}ノズルで測定されましたが、装着されているのは{{fitted}}ノズルのため適用されません',
+    kProfileStoredMismatchTag: 'このフィラメントと一致しません',
+    kProfileStoredMismatch: 'このKプロファイルはスプールに保存されていますが、フィラメントと一致しません。削除するには未設定を選択してください。',
     nozzle: 'ノズル',
     unknownModel: '不明なモデル',
     onePrinter: 'プリンター1台',
@@ -6573,6 +6577,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: 必要 {{required}}g、一致するスプール合計で {{remaining}}g（AMSフィラメントバックアップ）',
     printAnyway: 'それでも印刷',
     forceColorMatch: 'カラーマッチを強制',
+    forcedColorStandIn: '{{color}} を待機中。表示中のスプールは使用されません。代わりにそのスプールで印刷するにはスロットを選択してください。',
     overrideGroupLoaded: '現在装着中',
     overrideGroupInventory: '在庫あり（未装着）',
     overrideGroupSaved: 'このジョブに保存済み',
@@ -7312,7 +7317,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMSマッピングを保存',
-      description: 'スライサー自身が選択したAMSスロット（project_file MQTTコマンドから）をアーカイブに保存し、後で再印刷する際にファイルのタイプ/色から再導出するのではなく、同じ物理スプールを再利用できるようにします。デフォルトはオフです。',
+      description: 'スライサー自身が選択したAMSスロット（project_file MQTTコマンドから）をキューのジョブに保持し、印刷時にアーカイブへ引き継ぎます。後で再印刷する際にファイルのタイプ/色から再導出するのではなく、同じ物理スプールを再利用できるようにします。デフォルトはオフです。',
     },
     gcodeInjection: {
       title: 'G-codeインジェクション',
@@ -7330,7 +7335,7 @@ export default {
     howItWorks: {
       title: '仕組み',
       step1: '同じLAN上では、仮想プリンターはスライサー（Bambu Studio / OrcaSlicer）に自動的に表示されます。他のネットワークからは、IPアドレスとアクセスコードで手動で追加してください。',
-      step2: 'アーカイブ、レビュー、キューモードでは、スライサーの「送信」ボタンを使用して3MFファイルをBambuddyにアップロードします。スライサーは「印刷成功」と表示しますが、ファイルは保存され、印刷はされません。',
+      step2: 'ファイル管理、レビュー、キューモードでは、スライサーの「送信」ボタンを使用して3MFファイルをBambuddyにアップロードします。スライサーは「印刷成功」と表示しますが、ファイルは保存され、印刷はされません。',
       step3: 'プロキシモードでは、仮想プリンターはすべてのトラフィックを実際のプリンターに転送します。直接接続されているかのように印刷がすぐに開始されます。',
     },
     toast: {
@@ -7572,6 +7577,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'スマートプラグを操作する権限がありません',
+      noUpdate: 'スマートプラグを変更する権限がありません',
+      noDelete: 'スマートプラグを削除する権限がありません',
+      noCreate: 'スマートプラグを追加する権限がありません',
+    },
     offline: 'オフライン',
     admin: '管理',
     openPlugAdminPage: 'プラグ管理ページを開く',

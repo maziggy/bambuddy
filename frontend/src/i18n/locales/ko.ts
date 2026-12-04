@@ -2245,7 +2245,9 @@ export default {
       notifications: '알림',
       queue: '워크플로우',
       queueDispatch: '큐 및 디스패치',
-      queuePipelines: '파이프라인',
+      queuePrinting: '인쇄',
+      queueFilament: '필라멘트 매칭',
+      queuePipelines: '슬라이서 및 파이프라인',
       filament: '필라멘트',
       camera: '카메라',
       network: '네트워크',
@@ -3446,7 +3448,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: '슬라이서 파이프라인',
       subtitle: '재사용 가능한 프리셋 묶음(프린터 + 프로세스 + 필라멘트 + 베드 유형). 슬라이스 대화상자에서 저장한 후 다음 파일에 한 번의 클릭으로 적용하세요.',
@@ -6059,6 +6061,8 @@ export default {
     kProfilesPerPrinter: 'K 프로파일',
     kProfileNotSet: '설정 안 됨',
     kProfileFlowMismatch: '이 프로파일은 {{profile}} 노즐에서 측정되었지만 장착된 노즐은 {{fitted}}이므로 적용되지 않습니다',
+    kProfileStoredMismatchTag: '이 필라멘트와 일치하지 않음',
+    kProfileStoredMismatch: '이 K 프로파일은 스풀에 저장되어 있지만 필라멘트와 일치하지 않습니다. 제거하려면 설정 안 됨을 선택하세요.',
     nozzle: '노즐',
     unknownModel: '알 수 없는 모델',
     onePrinter: '프린터 1대',
@@ -6343,6 +6347,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: {{required}}g 필요, 일치하는 스풀 합계 {{remaining}}g (AMS 필라멘트 백업)',
     printAnyway: '그래도 인쇄',
     forceColorMatch: '색상 일치 강제',
+    forcedColorStandIn: '{{color}} 대기 중. 표시된 스풀은 사용되지 않습니다. 대신 해당 스풀로 인쇄하려면 슬롯을 선택하세요.',
     overrideGroupLoaded: '현재 장착됨',
     overrideGroupInventory: '재고 있음, 미장착',
     overrideGroupSaved: '이 작업에 저장됨',
@@ -7048,7 +7053,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS 매핑 저장',
-      description: '슬라이서가 직접 선택한 AMS 슬롯(project_file MQTT 명령에서)을 아카이브에 저장하여, 이후 재인쇄 시 파일의 유형/색상에서 다시 유추하지 않고 동일한 실물 스풀을 재사용하도록 합니다. 기본값은 꺼짐입니다.',
+      description: '슬라이서가 직접 선택한 AMS 슬롯(project_file MQTT 명령에서)을 대기열 작업에 보관하고, 인쇄할 때 아카이브로 넘겨 이후 재인쇄 시 파일의 유형/색상에서 다시 유추하지 않고 동일한 실물 스풀을 재사용하도록 합니다. 기본값은 꺼짐입니다.',
     },
     gcodeInjection: {
       title: 'G-code 주입',
@@ -7072,7 +7077,7 @@ export default {
     howItWorks: {
       title: '작동 방식',
       step1: '같은 LAN에서 가상 프린터는 검색을 통해 슬라이서(Bambu Studio / OrcaSlicer)에 자동으로 나타납니다. 다른 네트워크에서는 IP 주소와 액세스 코드로 수동으로 추가하세요.',
-      step2: '아카이브, 검토, 대기열 모드에서 슬라이서의 "전송" 버튼을 사용하여 3MF 파일을 Bambuddy에 업로드하세요. 슬라이서는 "인쇄 성공"을 표시하지만 파일은 저장되고 인쇄되지 않습니다.',
+      step2: '파일 관리자, 검토, 대기열 모드에서 슬라이서의 "전송" 버튼을 사용하여 3MF 파일을 Bambuddy에 업로드하세요. 슬라이서는 "인쇄 성공"을 표시하지만 파일은 저장되고 인쇄되지 않습니다.',
       step3: '프록시 모드에서 가상 프린터는 모든 트래픽을 실제 프린터로 릴레이합니다 — 직접 연결된 것처럼 즉시 인쇄가 시작됩니다.'
     },
     toast: {
@@ -7302,6 +7307,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: '스마트 플러그를 제어할 권한이 없습니다',
+      noUpdate: '스마트 플러그를 변경할 권한이 없습니다',
+      noDelete: '스마트 플러그를 삭제할 권한이 없습니다',
+      noCreate: '스마트 플러그를 추가할 권한이 없습니다',
+    },
     offline: '오프라인',
     admin: '관리자',
     openPlugAdminPage: '플러그 관리 페이지 열기',

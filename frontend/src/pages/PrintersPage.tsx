@@ -7169,12 +7169,14 @@ function PrinterCard({
 
               <div className="flex items-center gap-2">
                 {/* Auto-off */}
+                {/* Saved as a plug setting, so it needs smart_plugs:update like
+                    any other edit, not smart_plugs:control (#3855). */}
                 <button
                   onClick={() => toggleAutoOffMutation.mutate(!smartPlug.auto_off)}
-                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:control')}
-                  title={!hasPermission('smart_plugs:control') ? t('printers.permission.noSmartPlugControl') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
+                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:update')}
+                  title={!hasPermission('smart_plugs:update') ? t('smartPlugs.permission.noUpdate') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
                   className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                    !hasPermission('smart_plugs:control')
+                    !hasPermission('smart_plugs:update')
                       ? 'bg-bambu-dark-tertiary/50 text-bambu-gray/50'
                       : smartPlug.auto_off || smartPlug.auto_off_executed
                         ? 'bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30'
@@ -7225,9 +7227,14 @@ function PrinterCard({
                             setHaToggleConfirm(script);
                           }
                         }}
-                        disabled={runScriptMutation.isPending}
-                        title={isScript ? t('printers.haRunEntity', { entity: script.ha_entity_id }) : t('printers.haToggleEntity', { entity: script.ha_entity_id })}
-                        className="px-2 py-0.5 text-xs bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 hover:bg-blue-500/30 rounded transition-colors flex items-center gap-1"
+                        // Runs through the plug's /control, which needs smart_plugs:control (#3855).
+                        disabled={runScriptMutation.isPending || !hasPermission('smart_plugs:control')}
+                        title={
+                          !hasPermission('smart_plugs:control')
+                            ? t('printers.permission.noSmartPlugControl')
+                            : isScript ? t('printers.haRunEntity', { entity: script.ha_entity_id }) : t('printers.haToggleEntity', { entity: script.ha_entity_id })
+                        }
+                        className="px-2 py-0.5 text-xs bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 hover:bg-blue-500/30 rounded transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Play className="w-[var(--pc-i25,0.625rem)] h-[var(--pc-i25,0.625rem)]" />
                         {script.name}
@@ -9745,7 +9752,7 @@ export function PrintersPage() {
     queryFn: api.getPrinters,
   });
 
-  // /printers#printer-card-<id> (the queue "To do" list, #3615): once the
+  // /#printer-card-<id> (the queue "To do" list, #3615): once the
   // printers are loaded, bring that card into view; in S mode open it.
   // Keyed on the navigation (location.key), so following the same link again
   // scrolls again; marked handled only once the card was there to act on, so
@@ -10594,7 +10601,11 @@ export function PrintersPage() {
         <div className={`relative ${inMenu ? 'w-full' : ''}`}>
           <button
             onClick={() => setShowPowerDropdown(!showPowerDropdown)}
-            className={`h-8 flex items-center gap-1.5 px-2 text-sm rounded-lg border transition-colors ${
+            // Every entry switches a plug on, which the server refuses without
+            // smart_plugs:control (#3855).
+            disabled={!hasPermission('smart_plugs:control')}
+            title={hasPermission('smart_plugs:control') ? undefined : t('printers.permission.noSmartPlugControl')}
+            className={`h-8 flex items-center gap-1.5 px-2 text-sm rounded-lg border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
               inMenu
                 ? 'w-full justify-between bg-bambu-dark border-bambu-dark-tertiary text-white hover:bg-bambu-dark-tertiary hover:text-white'
                 : 'bg-bambu-dark border-bambu-dark-tertiary text-white hover:bg-bambu-dark-tertiary'

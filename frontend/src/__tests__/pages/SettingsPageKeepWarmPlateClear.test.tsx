@@ -35,7 +35,7 @@ function serve(current: Record<string, unknown>) {
 }
 
 beforeEach(() => {
-  window.history.replaceState({}, '', '/?tab=queue');
+  window.history.replaceState({}, '', '/?tab=queue&sub=printing');
   vi.mocked(localStorage.getItem).mockReset();
   setAuthToken(null);
 });

@@ -2332,7 +2332,9 @@ export default {
       notifications: '通知',
       queue: '工作流程',
       queueDispatch: '佇列與分派',
-      queuePipelines: '管線',
+      queuePrinting: '列印',
+      queueFilament: '線材匹配',
+      queuePipelines: '切片器與管線',
       filament: '耗材',
       camera: '攝影機',
       network: '網路',
@@ -3579,7 +3581,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: '切片機管線',
       subtitle: '可重複使用的預設組合（印表機 + 製程 + 耗材 + 熱床類型）。在切片對話框中儲存一個，下次切片檔案時一鍵套用。',
@@ -6271,6 +6273,8 @@ export default {
     kProfilesPerPrinter: 'K 值設定檔',
     kProfileNotSet: '未設定',
     kProfileFlowMismatch: '此設定檔是在 {{profile}} 噴嘴上測得的，但目前裝的是 {{fitted}} 噴嘴，因此不會套用',
+    kProfileStoredMismatchTag: '與此線材不符',
+    kProfileStoredMismatch: '此 K 設定檔已儲存在料盤上，但與其線材不符。選擇「未設定」即可移除。',
     nozzle: '噴嘴',
     unknownModel: '未知機型',
     onePrinter: '1 台印表機',
@@ -6559,6 +6563,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}：需要 {{required}}g，相符料卷共剩餘 {{remaining}}g（AMS 備用料盤）',
     printAnyway: '仍然列印',
     forceColorMatch: '強制顏色匹配',
+    forcedColorStandIn: '等待 {{color}}；不會使用所示耗材。選擇一個槽位以改用該耗材列印。',
     overrideGroupLoaded: '目前已載入',
     overrideGroupInventory: '庫存中，未載入',
     overrideGroupSaved: '隨此工作儲存',
@@ -7298,7 +7303,7 @@ export default {
     },
     saveAmsMapping: {
       title: '儲存 AMS 對應',
-      description: '將切片軟體自行選擇的 AMS 槽位（來自 project_file MQTT 指令）儲存到封存中，讓之後的重新列印能重複使用同一捲實體線材，而不是依檔案的類型/顏色重新推導。預設關閉。',
+      description: '將切片軟體自行選擇的 AMS 槽位（來自 project_file MQTT 指令）保留在佇列工作上；列印時寫入封存，讓之後的重新列印能重複使用同一捲實體線材，而不是依檔案的類型/顏色重新推導。預設關閉。',
     },
     gcodeInjection: {
       title: 'G-code 注入',
@@ -7333,7 +7338,7 @@ export default {
     howItWorks: {
       title: '工作原理',
       step1: '在同一區域網路中，虛擬印表機會透過發現機制自動出現在您的切片軟體（Bambu Studio / OrcaSlicer）中。從其他網路，透過 IP 位址和存取碼手動新增。',
-      step2: '在歸檔、審核和佇列模式下，使用切片軟體中的"傳送"按鈕將 3MF 檔案上傳到 Bambuddy。切片軟體會顯示"列印成功"— 檔案已儲存，未列印。',
+      step2: '在檔案管理器、審核和佇列模式下，使用切片軟體中的"傳送"按鈕將 3MF 檔案上傳到 Bambuddy。切片軟體會顯示"列印成功"— 檔案已儲存，未列印。',
       step3: '在代理模式下，虛擬印表機將所有流量中繼到真實印表機 — 列印會立即開始，就像直接連線一樣。',
     },
     toast: {
@@ -7557,6 +7562,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: '您沒有控制智慧插座的權限',
+      noUpdate: '您沒有修改智慧插座的權限',
+      noDelete: '您沒有刪除智慧插座的權限',
+      noCreate: '您沒有新增智慧插座的權限',
+    },
     offline: '離線',
     admin: '管理',
     openPlugAdminPage: '開啟插座管理頁面',

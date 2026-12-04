@@ -2383,7 +2383,9 @@ export default {
       notifications: 'Notiser',
       queue: 'Arbetsflöde',
       queueDispatch: 'Kö och utskick',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Utskrift',
+      queueFilament: 'Filamentmatchning',
+      queuePipelines: 'Slicer och pipelines',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Nätverk',
@@ -3647,7 +3649,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicer-pipelines',
       subtitle: 'Återanvändbara inställningspaket (skrivare + process + filament + byggplattstyp). Spara en från slicing-dialogrutan och använd den med ett klick på nästa fil.',
@@ -6355,6 +6357,8 @@ errors: {
     kProfilesPerPrinter: 'K-profiler',
     kProfileNotSet: 'Ej inställt',
     kProfileFlowMismatch: 'Denna profil mättes på ett {{profile}} munstycke men ett {{fitted}} munstycke är monterat, så det kommer inte att appliceras',
+    kProfileStoredMismatchTag: 'matchar inte detta filament',
+    kProfileStoredMismatch: 'Denna K-profil är sparad på spolen men matchar inte dess filament. Välj Ej inställt för att ta bort den.',
     nozzle: 'Munstycke',
     unknownModel: 'Okänd modell',
     onePrinter: '1 skrivare',
@@ -6649,6 +6653,7 @@ errors: {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: behöver {{required}}g, {{remaining}}g tillgängligt över matchande rullar (AMS-filamentbackup)',
     printAnyway: 'Skriv ut ändå',
     forceColorMatch: 'Tvinga färgmatchning',
+    forcedColorStandIn: 'Väntar på {{color}}; den visade spolen används inte. Välj ett fack för att skriva ut med den spolen i stället.',
     overrideGroupLoaded: 'Laddat nu',
     overrideGroupInventory: 'I lager, inte laddat',
     overrideGroupSaved: 'Sparat med det här jobbet',
@@ -7393,7 +7398,7 @@ errors: {
     },
     saveAmsMapping: {
       title: 'Spara AMS-mappning',
-      description: 'Bevara slicerns egna AMS-facksval (från project_file MQTT-kommando) i arkivet, så att en senare omutskrift återanvänder den exakta fysiska rullen istället för att härleda en ny från filens typ/färg. Avstängd som standard.',
+      description: 'Behåll slicerns egna AMS-facksval (från project_file MQTT-kommando) på köjobbet; vid utskrift följer det med till arkivet, så att en senare omutskrift återanvänder den exakta fysiska rullen istället för att härleda en ny från filens typ/färg. Avstängd som standard.',
     },
     gcodeInjection: {
       title: 'G-kod-injektering',
@@ -7428,7 +7433,7 @@ errors: {
     howItWorks: {
       title: 'Hur det fungerar',
       step1: 'På samma subnät visas virtuella skrivare automatiskt i din slicer (Bambu Studio / OrcaSlicer) via upptäckt. Från andra nätverk lägger du till dem manuellt via IP-adress och åtkomstkod.',
-      step2: 'I Arkiv-, Gransknings- och Kölägen, använd knappen "Skicka" i din slicer för att ladda upp 3MF-filer till Bambuddy. Slicern kommer att visa "Utskrift lyckades" — filen lagras, inte skrivs ut.',
+      step2: 'I lägena Filhanterare, Granskning och Kö, använd knappen "Skicka" i din slicer för att ladda upp 3MF-filer till Bambuddy. Slicern kommer att visa "Utskrift lyckades" — filen lagras, inte skrivs ut.',
       step3: 'I Proxyläge vidarebefordrar den virtuella skrivaren all trafik till en riktig skrivare — utskrifter startar omedelbart som om den vore ansluten direkt.',
     },
     toast: {
@@ -7653,6 +7658,12 @@ errors: {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Du har inte behörighet att styra smarta kontakter',
+      noUpdate: 'Du har inte behörighet att ändra smarta kontakter',
+      noDelete: 'Du har inte behörighet att ta bort smarta kontakter',
+      noCreate: 'Du har inte behörighet att lägga till smarta kontakter',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Öppna kontakt-adminsida',

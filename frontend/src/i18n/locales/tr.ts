@@ -6542,6 +6542,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: {{required}}g gerekli, eşleşen makaralarda toplam {{remaining}}g (AMS Filament Backup)',
     printAnyway: 'Yine de yazdır',
     forceColorMatch: 'Renk eşleşmesini zorla',
+    forcedColorStandIn: '{{color}} bekleniyor; gösterilen makara kullanılmayacak. Bunun yerine o makarayla yazdırmak için bir yuva seçin.',
     overrideGroupLoaded: 'Şu an yüklü',
     overrideGroupInventory: 'Envanterde, yüklü değil',
     overrideGroupSaved: 'Bu işle birlikte kaydedildi',

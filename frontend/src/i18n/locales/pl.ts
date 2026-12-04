@@ -6613,6 +6613,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: wymagane {{required}}g, dostępne {{remaining}}g łącznie na pasujących szpulach (AMS Filament Backup)',
     printAnyway: 'Drukuj mimo to',
     forceColorMatch: 'Wymuś dopasowanie koloru',
+    forcedColorStandIn: 'Czeka na {{color}}; pokazana szpula nie zostanie użyta. Wybierz slot, aby zamiast tego drukować tą szpulą.',
     overrideGroupLoaded: 'Aktualnie załadowane',
     overrideGroupInventory: 'W magazynie, niezaładowane',
     overrideGroupSaved: 'Zapisane z tym zadaniem',

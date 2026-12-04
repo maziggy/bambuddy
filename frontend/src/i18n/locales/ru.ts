@@ -6325,6 +6325,7 @@ export default {
     insufficientFilamentLinePooled: "{{printer}} — {{slot}}: требуется {{required}} г, доступно {{remaining}} г на подходящих катушках (резервный филамент AMS)",
     printAnyway: "Всё равно печатать",
     forceColorMatch: "Обязательно учитывать цвет",
+    forcedColorStandIn: 'Ожидает {{color}}; показанная катушка не будет использована. Выберите слот, чтобы печатать этой катушкой.',
     overrideGroupLoaded: 'Загружено сейчас',
     overrideGroupInventory: 'В запасе, не загружено',
     overrideGroupSaved: 'Сохранено с этим заданием',

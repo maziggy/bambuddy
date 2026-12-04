@@ -6566,6 +6566,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: 必要 {{required}}g、一致するスプール合計で {{remaining}}g（AMSフィラメントバックアップ）',
     printAnyway: 'それでも印刷',
     forceColorMatch: 'カラーマッチを強制',
+    forcedColorStandIn: '{{color}} を待機中。表示中のスプールは使用されません。代わりにそのスプールで印刷するにはスロットを選択してください。',
     overrideGroupLoaded: '現在装着中',
     overrideGroupInventory: '在庫あり（未装着）',
     overrideGroupSaved: 'このジョブに保存済み',

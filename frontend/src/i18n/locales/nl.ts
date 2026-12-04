@@ -6611,6 +6611,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: vereist {{required}}g, {{remaining}}g beschikbaar over overeenkomende spoelen (AMS Filament Backup)',
     printAnyway: 'Toch afdrukken',
     forceColorMatch: 'Kleurmatch afdwingen',
+    forcedColorStandIn: 'Wacht op {{color}}; de getoonde spoel wordt niet gebruikt. Kies een slot om in plaats daarvan met die spoel te printen.',
     overrideGroupLoaded: 'Nu geladen',
     overrideGroupInventory: 'In voorraad, niet geladen',
     overrideGroupSaved: 'Opgeslagen bij deze taak',

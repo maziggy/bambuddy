@@ -6552,6 +6552,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}：需要 {{required}}g，匹配料卷共剩余 {{remaining}}g（AMS 备用料盘）',
     printAnyway: '仍然打印',
     forceColorMatch: '强制颜色匹配',
+    forcedColorStandIn: '等待 {{color}}；不会使用所示耗材。选择一个槽位以改用该耗材打印。',
     overrideGroupLoaded: '当前已装载',
     overrideGroupInventory: '库存中，未装载',
     overrideGroupSaved: '随此任务保存',

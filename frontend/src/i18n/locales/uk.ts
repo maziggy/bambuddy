@@ -6606,6 +6606,7 @@ export default {
     insufficientFilamentLinePooled: "{{printer}} - {{slot}}: потрібно {{required}}g, доступно {{remaining}}g на відповідних котушках (резервне перемикання філаменту AMS)",
     printAnyway: "Усе одно друкувати",
     forceColorMatch: "Примусовий збіг кольорів",
+    forcedColorStandIn: 'Очікує {{color}}; показану котушку не буде використано. Виберіть слот, щоб друкувати цією котушкою.',
     overrideGroupLoaded: 'Завантажено зараз',
     overrideGroupInventory: 'У запасі, не завантажено',
     overrideGroupSaved: 'Збережено з цим завданням',

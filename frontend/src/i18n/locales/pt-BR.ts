@@ -6552,6 +6552,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: necessário {{required}}g, {{remaining}}g disponíveis entre bobinas correspondentes (AMS Filament Backup)',
     printAnyway: 'Imprimir mesmo assim',
     forceColorMatch: 'Forçar correspondência de cor',
+    forcedColorStandIn: 'Aguardando {{color}}; o carretel mostrado não será usado. Escolha um slot para imprimir com esse carretel.',
     overrideGroupLoaded: 'Carregado agora',
     overrideGroupInventory: 'No estoque, não carregado',
     overrideGroupSaved: 'Salvo com este trabalho',

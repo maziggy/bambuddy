@@ -6613,6 +6613,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: needs {{required}}g, {{remaining}}g available across matching spools (AMS Filament Backup)',
     printAnyway: 'Print anyway',
     forceColorMatch: 'Force color match',
+    forcedColorStandIn: 'Waits for {{color}}; the spool shown will not be used. Pick a slot to print with that spool instead.',
     overrideGroupLoaded: 'Loaded now',
     overrideGroupInventory: 'In inventory, not loaded',
     overrideGroupSaved: 'Saved with this job',

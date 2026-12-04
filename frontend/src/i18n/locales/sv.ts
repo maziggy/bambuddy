@@ -6642,6 +6642,7 @@ errors: {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: behöver {{required}}g, {{remaining}}g tillgängligt över matchande rullar (AMS-filamentbackup)',
     printAnyway: 'Skriv ut ändå',
     forceColorMatch: 'Tvinga färgmatchning',
+    forcedColorStandIn: 'Väntar på {{color}}; den visade spolen används inte. Välj ett fack för att skriva ut med den spolen i stället.',
     overrideGroupLoaded: 'Laddat nu',
     overrideGroupInventory: 'I lager, inte laddat',
     overrideGroupSaved: 'Sparat med det här jobbet',

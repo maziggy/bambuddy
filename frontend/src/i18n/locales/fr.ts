@@ -6553,6 +6553,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}} : nécessite {{required}}g, {{remaining}}g disponibles sur les bobines correspondantes (AMS Filament Backup)',
     printAnyway: 'Imprimer quand même',
     forceColorMatch: 'Forcer correspondance des couleurs',
+    forcedColorStandIn: 'Attend {{color}} ; la bobine affichée ne sera pas utilisée. Choisissez un emplacement pour imprimer avec cette bobine à la place.',
     overrideGroupLoaded: 'Chargé actuellement',
     overrideGroupInventory: 'En inventaire, non chargé',
     overrideGroupSaved: 'Enregistré avec cette tâche',

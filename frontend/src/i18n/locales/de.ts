@@ -6566,6 +6566,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: benötigt {{required}}g, {{remaining}}g über passende Spulen verfügbar (AMS Filament Backup)',
     printAnyway: 'Trotzdem drucken',
     forceColorMatch: 'Farbe erzwingen',
+    forcedColorStandIn: 'Wartet auf {{color}}; die angezeigte Spule wird nicht verwendet. Wähle einen Slot, um stattdessen mit dieser Spule zu drucken.',
     overrideGroupLoaded: 'Aktuell geladen',
     overrideGroupInventory: 'Im Lager, nicht geladen',
     overrideGroupSaved: 'Mit diesem Auftrag gespeichert',

@@ -6336,6 +6336,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: {{required}}g 필요, 일치하는 스풀 합계 {{remaining}}g (AMS 필라멘트 백업)',
     printAnyway: '그래도 인쇄',
     forceColorMatch: '색상 일치 강제',
+    forcedColorStandIn: '{{color}} 대기 중. 표시된 스풀은 사용되지 않습니다. 대신 해당 스풀로 인쇄하려면 슬롯을 선택하세요.',
     overrideGroupLoaded: '현재 장착됨',
     overrideGroupInventory: '재고 있음, 미장착',
     overrideGroupSaved: '이 작업에 저장됨',

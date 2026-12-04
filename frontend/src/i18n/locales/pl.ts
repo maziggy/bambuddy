@@ -7076,6 +7076,23 @@ export default {
     close: 'Zamknij',
   },
 
+  filamentSplit: {
+    title: 'Gdzie trafia filament',
+    model: 'W modelu',
+    support: 'Podpory',
+    primeTower: 'Wieża czyszcząca',
+    purges: 'Płukanie',
+    primeLine: 'Linia startowa',
+    brimSkirt: 'Brim i obwódka',
+    notInPart: 'Poza modelem: {{grams}} ({{percent}})',
+    asSliced: 'Według slicera, odczytane z G-code.',
+    chartLabel: 'Filament według przeznaczenia: {{summary}}',
+    statsPrints: 'Ukończone wydruki z podziałem: {{count}}',
+    mostWaste: 'Najwięcej filamentu poza modelem',
+    wasteOf: '{{waste}} z {{total}}',
+    none: 'Żaden ukończony wydruk w tym okresie nie ma jeszcze podziału.',
+  },
+
   confirmOutcome: {
     title: 'Jak wyszedł Twój wydruk?',
     good: 'Dobry',

@@ -7063,6 +7063,23 @@ export default {
     close: 'Закрити',
   },
 
+  filamentSplit: {
+    title: 'Куди йде філамент',
+    model: 'У деталі',
+    support: 'Підтримки',
+    primeTower: 'Чорнова вежа',
+    purges: 'Промивки',
+    primeLine: 'Лінія очищення сопла',
+    brimSkirt: 'Кайма та спідниця',
+    notInPart: 'Не в деталі: {{grams}} ({{percent}})',
+    asSliced: 'За даними слайсера, з G-code.',
+    chartLabel: 'Філамент за призначенням: {{summary}}',
+    statsPrints: 'Завершені друки з розподілом: {{count}}',
+    mostWaste: 'Найбільше філаменту поза деталлю',
+    wasteOf: '{{waste}} з {{total}}',
+    none: 'Жоден завершений друк за цей період ще не має розподілу.',
+  },
+
   confirmOutcome: {
     title: "Як вийшов ваш друк?",
     good: "Добре",

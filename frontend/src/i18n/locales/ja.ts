@@ -7023,6 +7023,23 @@ export default {
     close: '閉じる',
   },
 
+  filamentSplit: {
+    title: 'フィラメントの行き先',
+    model: '造形物',
+    support: 'サポート',
+    primeTower: 'プライムタワー',
+    purges: 'パージ',
+    primeLine: 'プライムライン',
+    brimSkirt: 'ブリムとスカート',
+    notInPart: '造形物以外: {{grams}} ({{percent}})',
+    asSliced: 'スライス時の値（G-codeから読み取り）。',
+    chartLabel: '用途別のフィラメント: {{summary}}',
+    statsPrints: '内訳のある完了済み印刷: {{count}}',
+    mostWaste: '造形物以外のフィラメントが多い印刷',
+    wasteOf: '{{total}} 中 {{waste}}',
+    none: 'この期間の完了済み印刷にはまだ内訳がありません。',
+  },
+
   confirmOutcome: {
     title: '印刷の仕上がりはいかがでしたか？',
     good: '良品',

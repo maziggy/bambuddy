@@ -7076,6 +7076,24 @@ export default {
     close: 'Close',
   },
 
+  // Where a print's filament goes, as sliced (#3781)
+  filamentSplit: {
+    title: 'Where the filament goes',
+    model: 'In the part',
+    support: 'Support',
+    primeTower: 'Prime tower',
+    purges: 'Purges',
+    primeLine: 'Prime line',
+    brimSkirt: 'Brim and skirt',
+    notInPart: 'Not in the part: {{grams}} ({{percent}})',
+    asSliced: 'As sliced, read from the G-code.',
+    chartLabel: 'Filament by where it goes: {{summary}}',
+    statsPrints: 'Completed prints with a breakdown: {{count}}',
+    mostWaste: 'Most filament not in the part',
+    wasteOf: '{{waste}} of {{total}}',
+    none: 'No completed print in this range has a breakdown yet.',
+  },
+
   confirmOutcome: {
     title: 'How did your print come out?',
     good: 'Good',

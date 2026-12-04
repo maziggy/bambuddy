@@ -6222,6 +6222,11 @@ async def _run_migrations(conn):
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN gcode_hash VARCHAR(64)")
     await _safe_execute(conn, "CREATE INDEX IF NOT EXISTS ix_print_archives_gcode_hash ON print_archives (gcode_hash)")
 
+    # Migration: where each archive's filament goes, as sliced (#3781).
+    # Nullable, no default; filled from the archived file in the background
+    # after startup (``archive_filament_breakdown``).
+    await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN filament_breakdown JSON")
+
     # Migration: who assigned a spool to a slot, whose cloud sign-in the replay
     # on insert resolves a custom preset with (#3519). Nullable, no backfill:
     # earlier assignments replay as before.

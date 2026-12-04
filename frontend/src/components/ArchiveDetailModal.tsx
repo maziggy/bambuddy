@@ -31,6 +31,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { ConfirmOutcomeDialog } from './ConfirmOutcomeDialog';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { EditArchiveModal } from './EditArchiveModal';
+import { FilamentBreakdown } from './FilamentBreakdown';
 import { PhotoGalleryModal } from './PhotoGalleryModal';
 import { PrintModal } from './PrintModal';
 import { SliceModal } from './SliceModal';
@@ -494,6 +495,21 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
           </CardContent>
         </Card>
       </Section>
+
+      {archive.filament_breakdown && (
+        <Section title={t('filamentSplit.title')}>
+          <Card>
+            <CardContent className="p-4 space-y-2">
+              <FilamentBreakdown
+                parts={archive.filament_breakdown.parts}
+                totalGrams={archive.filament_breakdown.total_grams}
+                wasteGrams={archive.filament_breakdown.waste_grams}
+              />
+              <p className="text-xs text-bambu-gray">{t('filamentSplit.asSliced')}</p>
+            </CardContent>
+          </Card>
+        </Section>
+      )}
 
       {plates.length > 1 && (
         <Section title={t('archivePage.plates')}>

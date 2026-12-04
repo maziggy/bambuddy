@@ -7105,6 +7105,23 @@ errors: {
     close: 'Stäng',
   },
 
+  filamentSplit: {
+    title: 'Vart filamentet tar vägen',
+    model: 'I detaljen',
+    support: 'Stöd',
+    primeTower: 'Primetorn',
+    purges: 'Spolningar',
+    primeLine: 'Startlinje',
+    brimSkirt: 'Brätte och kjol',
+    notInPart: 'Inte i detaljen: {{grams}} ({{percent}})',
+    asSliced: 'Som slicat, läst från G-koden.',
+    chartLabel: 'Filament efter användning: {{summary}}',
+    statsPrints: 'Slutförda utskrifter med fördelning: {{count}}',
+    mostWaste: 'Mest filament utanför detaljen',
+    wasteOf: '{{waste}} av {{total}}',
+    none: 'Ingen slutförd utskrift i perioden har en fördelning än.',
+  },
+
   confirmOutcome: {
     title: 'Hur blev din utskrift?',
     good: 'Godkänd',

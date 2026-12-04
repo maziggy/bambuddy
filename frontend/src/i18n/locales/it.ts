@@ -7009,6 +7009,23 @@ export default {
     close: 'Chiudi',
   },
 
+  filamentSplit: {
+    title: 'Dove va il filamento',
+    model: 'Nel pezzo',
+    support: 'Supporti',
+    primeTower: 'Torre di spurgo',
+    purges: 'Spurghi',
+    primeLine: 'Linea di spurgo iniziale',
+    brimSkirt: 'Tesa e gonna',
+    notInPart: 'Fuori dal pezzo: {{grams}} ({{percent}})',
+    asSliced: 'Come da slicing, letto dal G-code.',
+    chartLabel: 'Filamento per destinazione: {{summary}}',
+    statsPrints: 'Stampe completate con ripartizione: {{count}}',
+    mostWaste: 'Più filamento fuori dal pezzo',
+    wasteOf: '{{waste}} su {{total}}',
+    none: 'Nessuna stampa completata in questo periodo ha ancora una ripartizione.',
+  },
+
   confirmOutcome: {
     title: 'Com\'è venuta la tua stampa?',
     good: 'Buona',

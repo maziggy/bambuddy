@@ -7009,6 +7009,23 @@ export default {
     close: '关闭',
   },
 
+  filamentSplit: {
+    title: '耗材去向',
+    model: '模型',
+    support: '支撑',
+    primeTower: '擦拭塔',
+    purges: '冲刷',
+    primeLine: '预挤出线',
+    brimSkirt: '边缘与裙边',
+    notInPart: '未用于模型：{{grams}}（{{percent}}）',
+    asSliced: '切片数据，读取自 G-code。',
+    chartLabel: '按去向划分的耗材：{{summary}}',
+    statsPrints: '有明细的已完成打印：{{count}}',
+    mostWaste: '未用于模型的耗材最多',
+    wasteOf: '{{total}} 中的 {{waste}}',
+    none: '此时间段内的已完成打印尚无明细。',
+  },
+
   confirmOutcome: {
     title: '这次打印的成品如何？',
     good: '良品',

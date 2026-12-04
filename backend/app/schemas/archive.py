@@ -81,6 +81,52 @@ def _per_print(default: Any = ..., description: str = _PER_PRINT) -> Any:
     return Field(default, description=description, json_schema_extra={"deprecated": True})
 
 
+class FilamentParts(BaseModel):
+    """Grams of filament by where it goes, as sliced (#3781)."""
+
+    model: float = Field(0.0, description="In the part: walls, infill, surfaces, bridges")
+    support: float = Field(0.0, description="Support, its interface and transition, and a raft")
+    prime_tower: float = 0.0
+    purges: float = Field(0.0, description="Pushed out on filament and nozzle changes")
+    brim_skirt: float = Field(0.0, description="Brim and skirt")
+    prime_line: float = Field(0.0, description="The start-of-print purge line, and custom G-code")
+
+
+class FilamentBreakdown(BaseModel):
+    """Where an archive's filament goes, read from its G-code (#3781)."""
+
+    parts: FilamentParts
+    # Per filament slot, 1-based as in the slicer.
+    filaments: dict[str, FilamentParts] = {}
+    # The plate of the file it was read from; None for a plain G-code file.
+    plate: int | None = None
+    total_grams: float
+    # Everything but ``model``: what does not end up in the part.
+    waste_grams: float
+
+
+class FilamentWastePrint(BaseModel):
+    """One archive's completed prints in the Statistics breakdown."""
+
+    archive_id: int
+    print_name: str | None
+    prints: int
+    total_grams: float
+    waste_grams: float
+
+
+class FilamentBreakdownStats(BaseModel):
+    """Where the filament of the completed prints in range went (#3781)."""
+
+    # Completed prints counted: those whose file has a breakdown.
+    prints: int
+    parts: FilamentParts
+    total_grams: float
+    waste_grams: float
+    # The archives that wasted the most, most first.
+    top_waste: list[FilamentWastePrint] = []
+
+
 class ArchiveResponse(BaseModel):
     id: int
     printer_id: int | None = _per_print()
@@ -190,6 +236,10 @@ class ArchiveResponse(BaseModel):
     total_energy_cost: float | None = None
     total_wear_cost: float | None = None
 
+    # Where its filament goes, as sliced (#3781). None until its file has been
+    # read, and for a file without G-code: no breakdown, never zeros.
+    filament_breakdown: FilamentBreakdown | None = None
+
     @model_validator(mode="after")
     def compute_object_count(self) -> "ArchiveResponse":
         """Compute object_count from extra_data.printable_objects if not set."""
@@ -257,6 +307,9 @@ class ArchiveStats(BaseModel):
     # incomplete snapshot history — e.g. right after a fresh upgrade before the
     # hourly snapshot loop has built up a baseline. Frontend shows a tooltip.
     energy_data_warming_up: bool = False
+    # Where the filament of completed prints went, as sliced (#3781). None
+    # when no completed print in range has a breakdown.
+    filament_breakdown: FilamentBreakdownStats | None = None
 
 
 class ProjectPageImage(BaseModel):

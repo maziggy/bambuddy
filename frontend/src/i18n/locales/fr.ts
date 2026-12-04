@@ -7010,6 +7010,23 @@ export default {
     close: 'Fermer',
   },
 
+  filamentSplit: {
+    title: 'Où va le filament',
+    model: 'Dans la pièce',
+    support: 'Supports',
+    primeTower: 'Tour de purge',
+    purges: 'Purge',
+    primeLine: 'Ligne d\'amorçage',
+    brimSkirt: 'Bordure et jupe',
+    notInPart: 'Hors de la pièce : {{grams}} ({{percent}})',
+    asSliced: 'Tel que tranché, lu dans le G-code.',
+    chartLabel: 'Filament par destination : {{summary}}',
+    statsPrints: 'Impressions terminées avec répartition : {{count}}',
+    mostWaste: 'Le plus de filament hors de la pièce',
+    wasteOf: '{{waste}} sur {{total}}',
+    none: 'Aucune impression terminée sur cette période n\'a encore de répartition.',
+  },
+
   confirmOutcome: {
     title: 'Comment votre impression est-elle sortie ?',
     good: 'Bonne',

@@ -13,10 +13,11 @@ import math
 import re
 import zipfile
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
+from typing import NamedTuple
 
 # Parsing goes through defusedxml; the element type it hands back is the stdlib
 # one, and defusedxml does not re-export it, so annotations name it directly.
@@ -53,29 +54,144 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
         - Layer 1: filament 0 used 250mm cumulative, filament 1 used 50mm
         - Layer 2: filament 0 used 375mm cumulative, filament 1 used 150mm
 
-    G-code commands parsed:
-        - M73 L<layer>: Layer change marker
-        - M620 S<filament>: Filament/tool change (S255 = unload)
-        - M82/M83: Absolute or relative E coordinates (default: relative)
-        - G92 E<position>: Set the E coordinate without feeding filament
-        - G0/G1/G2/G3 E<amount>: Net length fed, including retractions
+    The commands it reads are listed on ``_read_extrusion``. Only real moves
+    count here: a flush the firmware runs itself (``FilamentFeed.virtual``)
+    feeds nothing this G-code commands, and per-layer usage has always been
+    what the moves feed.
     """
     layer_filaments: dict[int, dict[int, float]] = {}
     current_layer = 0
+    cumulative_extrusion: dict[int, float] = {}  # filament_id -> total mm
+
+    for event in _read_extrusion(gcode_content.splitlines()):
+        if isinstance(event, int):
+            # Layer change: save the state the previous layer ended with.
+            if cumulative_extrusion:
+                layer_filaments[current_layer] = _snapshot(cumulative_extrusion)
+            current_layer = event
+        elif event.filament is not None and not event.virtual:
+            current = cumulative_extrusion.get(event.filament, 0)
+            cumulative_extrusion[event.filament] = current + event.mm
+
+    # Save final layer state
+    if cumulative_extrusion:
+        layer_filaments[current_layer] = _snapshot(cumulative_extrusion)
+
+    return layer_filaments
+
+
+# Where a length of filament goes (#3781), in the order they are shown.
+# ``model`` is what ends up in the part; the others are what does not.
+FILAMENT_PARTS: tuple[str, ...] = ("model", "support", "prime_tower", "purges", "brim_skirt", "prime_line")
+WASTE_PARTS = FILAMENT_PARTS[1:]
+
+# ``; FEATURE:`` names that are not the part. Bambu Studio and OrcaSlicer name
+# them alike; "wipe tower" is the name slicers of the PrusaSlicer family use.
+# A raft is support material under the part.
+_FEATURE_PARTS = {
+    "support": "support",
+    "support interface": "support",
+    "support transition": "support",
+    "raft": "support",
+    "brim": "brim_skirt",
+    "skirt": "brim_skirt",
+    "prime tower": "prime_tower",
+    "wipe tower": "prime_tower",
+    "custom": "prime_line",
+}
+
+# A float after E, in a move or in the commented-out moves of a virtual flush.
+_E_WORD = re.compile(r"(?:^|\s)E(-?\d*\.?\d+)", re.IGNORECASE)
+
+
+class FilamentFeed(NamedTuple):
+    """One E move of a G-code file, as ``_read_extrusion`` reads it.
+
+    ``filament`` is the 0-based slot loaded (None when none is), ``mm`` the
+    net length fed, negative for a retraction. ``part`` is where the length
+    goes (one of ``FILAMENT_PARTS``). ``reload`` marks a move between
+    ``M628 S1`` and ``M629``: after the filament cut, the length the cutter
+    pulled back (``M620.11``, which is no move) is fed again, so it nets to
+    nothing. ``virtual`` marks a flush the firmware runs on its own
+    (``M620.10 ... L<mm>`` on the H2D and H2C), which the G-code records only
+    as commented-out ``;VG1 E..`` lines between ``; VFLUSH_START`` and
+    ``; VFLUSH_END``.
+    """
+
+    filament: int | None
+    mm: float
+    part: str
+    reload: bool = False
+    virtual: bool = False
+
+
+def _read_extrusion(lines: Iterable[str]) -> Iterator[int | FilamentFeed]:
+    """Walk G-code once: yield the layer number at each layer change, and a
+    ``FilamentFeed`` for each E move.
+
+    G-code commands read:
+        - M73 L<layer>: Layer change marker
+        - M620 S<filament>: Filament/tool change (S255 = unload)
+        - M628 S1 ... M629: the reload after the filament cut
+        - M82/M83: Absolute or relative E coordinates (default: relative)
+        - G92 E<position>: Set the E coordinate without feeding filament
+        - G0/G1/G2/G3 E<amount>: Net length fed, including retractions
+
+    Comments read, as Bambu Studio and OrcaSlicer write them:
+        - ``; FEATURE: <name>``: what the moves after it print
+        - ``; FLUSH_START`` / ``; FLUSH_END``: a purge on a filament change
+        - ``; NOZZLE_CHANGE_START`` / ``; NOZZLE_CHANGE_END``: the purge a
+          dual-nozzle printer prints on the prime tower before it changes
+          nozzles
+        - ``;VG1 E<amount>`` between ``; VFLUSH_START`` and ``; VFLUSH_END``:
+          a purge the firmware runs itself (``FilamentFeed.virtual``)
+    """
     active_filament: int | None = None
     relative_e = True
     e_position = 0.0
-    cumulative_extrusion: dict[int, float] = {}  # filament_id -> total mm
+    feature: str | None = None  # None: before the first ``; FEATURE:``
+    purging = False  # between FLUSH_START and FLUSH_END
+    nozzle_change = False  # between NOZZLE_CHANGE_START and NOZZLE_CHANGE_END
+    virtual_flush = False  # between VFLUSH_START and VFLUSH_END
+    reload = False  # between M628 S1 and M629
 
-    for line in gcode_content.splitlines():
+    def part() -> str:
+        if purging or nozzle_change:
+            return "purges"
+        if feature is None:
+            return "prime_line"
+        return _FEATURE_PARTS.get(feature, "model")
+
+    current_part = part()  # kept up to date when a marker changes it
+
+    for line in lines:
         line = line.strip()
         if not line:
             continue
 
-        # Handle comments - skip but check for layer markers
         if line.startswith(";"):
-            # Some slicers use comment-based layer markers
-            # e.g., "; CHANGE_LAYER" or ";LAYER_CHANGE"
+            if line.startswith("; FEATURE:"):
+                feature = line[len("; FEATURE:") :].strip().lower()
+            elif line.startswith("; FLUSH_START"):
+                purging = True
+            elif line.startswith("; FLUSH_END"):
+                purging = False
+            elif line.startswith("; NOZZLE_CHANGE_START"):
+                nozzle_change = True
+            elif line.startswith("; NOZZLE_CHANGE_END"):
+                nozzle_change = False
+            elif line.startswith("; VFLUSH_START"):
+                virtual_flush = True
+            elif line.startswith("; VFLUSH_END"):
+                virtual_flush = False
+            elif virtual_flush and line.startswith(";VG1 "):
+                match = _E_WORD.search(line[len(";VG1") :])
+                if match:
+                    yield FilamentFeed(active_filament, float(match.group(1)), "purges", virtual=True)
+                continue
+            else:
+                continue
+            current_part = part()
             continue
 
         # Split line into command and inline comment
@@ -91,15 +207,10 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
         # Layer change: M73 L<layer>
         # Bambu printers use M73 with L parameter for layer indication
         if cmd == "M73":
-            for part in parts[1:]:
-                part_upper = part.upper()
-                if part_upper.startswith("L"):
+            for part_word in parts[1:]:
+                if part_word.upper().startswith("L"):
                     try:
-                        new_layer = int(part[1:])
-                        # Save current state before layer change
-                        if cumulative_extrusion:
-                            layer_filaments[current_layer] = _snapshot(cumulative_extrusion)
-                        current_layer = new_layer
+                        yield int(part_word[1:])
                     except ValueError:
                         pass  # Skip G-code lines with unparseable layer numbers
 
@@ -107,30 +218,30 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
         # Bambu uses M620 for AMS filament switching
         # S255 means full unload (no active filament)
         elif cmd == "M620":
-            for part in parts[1:]:
-                part_upper = part.upper()
-                if part_upper.startswith("S"):
-                    filament_str = part[1:]
+            for part_word in parts[1:]:
+                if part_word.upper().startswith("S"):
+                    filament_str = part_word[1:]
                     if filament_str == "255":
                         # Full unload - no active filament
                         active_filament = None
                     else:
-                        try:
-                            # Extract digits (e.g., "0A" -> 0, "1" -> 1)
-                            match = re.match(r"(\d+)", filament_str)
-                            if match:
-                                active_filament = int(match.group(1))
-                        except (ValueError, AttributeError):
-                            pass  # Skip unparseable filament switch commands
+                        # Extract digits (e.g., "0A" -> 0, "1" -> 1)
+                        match = re.match(r"(\d+)", filament_str)
+                        if match:
+                            active_filament = int(match.group(1))
 
+        elif cmd == "M628":
+            reload = any(word.upper() == "S1" for word in parts[1:])
+        elif cmd == "M629":
+            reload = False
         elif cmd in ("M82", "M83"):
             relative_e = cmd == "M83"
         elif cmd in ("G0", "G1", "G2", "G3", "G92"):
-            for part in parts[1:]:
-                if not part.upper().startswith("E"):
+            for part_word in parts[1:]:
+                if not part_word.upper().startswith("E"):
                     continue
                 try:
-                    e = float(part[1:])
+                    e = float(part_word[1:])
                 except ValueError:
                     continue
                 if cmd == "G92":
@@ -140,15 +251,7 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
                 # The E coordinate advances even when no spool is selected.
                 delta = e if relative_e else e - e_position
                 e_position = e_position + e if relative_e else e
-                if active_filament is not None:
-                    current = cumulative_extrusion.get(active_filament, 0)
-                    cumulative_extrusion[active_filament] = current + delta
-
-    # Save final layer state
-    if cumulative_extrusion:
-        layer_filaments[current_layer] = _snapshot(cumulative_extrusion)
-
-    return layer_filaments
+                yield FilamentFeed(active_filament, delta, current_part, reload=reload)
 
 
 def _snapshot(cumulative_extrusion: dict[int, float]) -> dict[int, float]:
@@ -182,6 +285,101 @@ def mm_to_grams(
     length_cm = length_mm / 10  # Convert mm to cm
     volume_cm3 = math.pi * radius_cm * radius_cm * length_cm
     return volume_cm3 * density_g_cm3
+
+
+# ``; filament_density: 1.24,1.26`` in the header block, or ``= ...`` in the
+# settings block at the end. Values separated by commas (OrcaSlicer adds a space).
+_FILAMENT_PROPERTY = re.compile(r";\s*(filament_density|filament_diameter)\s*[:=]\s*(.+)")
+
+
+def parse_gcode_filament_breakdown(lines: Iterable[str]) -> dict | None:
+    """Where the filament of a sliced G-code goes (#3781), in grams.
+
+    Splits every length fed into ``FILAMENT_PARTS``, per filament slot, with
+    the file's own ``filament_diameter`` and ``filament_density``:
+
+    - ``purges``: what a filament or nozzle change pushes out, including a
+      flush the firmware runs itself (see ``_read_extrusion``)
+    - ``prime_tower``: ``; FEATURE: Prime tower``
+    - ``support``: ``; FEATURE: Support`` and its interface and transition,
+      and a raft
+    - ``brim_skirt``: ``; FEATURE: Brim`` and ``; FEATURE: Skirt``
+    - ``prime_line``: before the first ``; FEATURE:``, and ``; FEATURE: Custom``
+    - ``model``: every other feature: walls, infill, surfaces, bridges...
+
+    The reload after a filament cut is left out: it feeds back what the cut
+    pulled, so it nets to nothing.
+
+    Returns ``{"parts": {part: g}, "filaments": {"<slot>": {part: g}}}``
+    with 1-based slots, or None when the G-code feeds no filament (no G-code,
+    or not a print). As sliced: what a print stopped part way used is not
+    known from it.
+    """
+    properties: dict[str, list[float]] = {}
+    lengths: dict[int, dict[str, float]] = {}
+
+    def read_properties(source: Iterable[str]) -> Iterator[str]:
+        for line in source:
+            if "filament_d" in line and len(properties) < 2:
+                match = _FILAMENT_PROPERTY.match(line.strip())
+                if match and match.group(1) not in properties:
+                    values = []
+                    for value in re.split(r"[,;]", match.group(2)):
+                        try:
+                            values.append(float(value))
+                        except ValueError:
+                            continue
+                    if values:
+                        properties[match.group(1)] = values
+            yield line
+
+    for event in _read_extrusion(read_properties(lines)):
+        if isinstance(event, int) or event.filament is None or event.reload:
+            continue
+        slot = lengths.setdefault(event.filament, dict.fromkeys(FILAMENT_PARTS, 0.0))
+        slot[event.part] += event.mm
+
+    if not any(mm > 0 for slot in lengths.values() for mm in slot.values()):
+        return None
+
+    def property_of(name: str, filament: int, default: float) -> float:
+        values = properties.get(name) or [default]
+        value = values[filament] if filament < len(values) else values[0]
+        return value if value > 0 else default
+
+    filaments: dict[str, dict[str, float]] = {}
+    totals: dict[str, float] = dict.fromkeys(FILAMENT_PARTS, 0.0)
+    for filament, parts in sorted(lengths.items()):
+        diameter = property_of("filament_diameter", filament, DEFAULT_FILAMENT_DIAMETER)
+        density = property_of("filament_density", filament, DEFAULT_FILAMENT_DENSITY)
+        # A part can end on a retraction it never fed (the end G-code's), so
+        # nothing reads below zero.
+        grams = {part: max(mm_to_grams(mm, diameter, density), 0.0) for part, mm in parts.items()}
+        filaments[str(filament + 1)] = {part: round(g, 2) for part, g in grams.items()}
+        for part, g in grams.items():
+            totals[part] += g
+    return {"parts": {part: round(g, 2) for part, g in totals.items()}, "filaments": filaments}
+
+
+def extract_filament_breakdown(file_path: Path, plate_id: int | None = None) -> dict | None:
+    """``parse_gcode_filament_breakdown`` for a sliced 3MF's plate, or a plain
+    ``.gcode`` file, with ``"plate"``: the number of the plate read (None for
+    a plain G-code file). None when the file holds no G-code for that plate.
+
+    The G-code is streamed from the file rather than read into memory: a large
+    print's runs to hundreds of MB.
+    """
+    if file_path.suffix.lower() == ".gcode":
+        with file_path.open(encoding="utf-8", errors="ignore") as handle:
+            breakdown = parse_gcode_filament_breakdown(handle)
+        return {**breakdown, "plate": None} if breakdown else None
+    with zipfile.ZipFile(file_path, "r") as zf:
+        gcode_path = _printed_plate_gcode_name(zf.namelist(), plate_id)
+        if gcode_path is None:
+            return None
+        with zf.open(gcode_path) as raw:
+            breakdown = parse_gcode_filament_breakdown(io.TextIOWrapper(raw, encoding="utf-8", errors="ignore"))
+    return {**breakdown, "plate": _plate_number_of(gcode_path)} if breakdown else None
 
 
 def extract_layer_filament_usage_from_3mf(

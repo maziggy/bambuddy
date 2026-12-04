@@ -2871,6 +2871,8 @@ export default {
     historyRetentionDescription: 'Starsze dane o wilgotności i temperaturze będą automatycznie usuwane',
     defaultPrintOptions: 'Domyślne opcje druku',
     defaultPrintOptionsDescription: 'Ustaw domyślne wartości opcji druku przy uruchamianiu nowych wydruków. Można je zmienić dla każdego wydruku w oknie druku.',
+    defaultScheduleType: 'Kiedy drukować',
+    defaultScheduleTypeDesc: 'Opcja wybrana domyślnie w oknie druku',
     defaultBedLevelling: 'Poziomowanie stołu',
     defaultBedLevellingDesc: 'Automatycznie poziomuj stół przed wydrukiem',
     defaultFlowCali: 'Kalibracja przepływu',

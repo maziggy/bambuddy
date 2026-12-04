@@ -2726,6 +2726,8 @@ export default {
     historyRetentionDescription: '오래된 습도 및 온도 데이터가 자동으로 삭제됩니다',
     defaultPrintOptions: '기본 인쇄 옵션',
     defaultPrintOptionsDescription: '새 인쇄 시작 시 기본값을 설정하세요. 인쇄 대화 상자에서 인쇄별로 재정의할 수 있습니다.',
+    defaultScheduleType: '인쇄 시점',
+    defaultScheduleTypeDesc: '인쇄 대화 상자에서 처음 선택되는 옵션',
     defaultBedLevelling: '베드 레벨링',
     defaultBedLevellingDesc: '인쇄 전 자동 베드 레벨링',
     defaultFlowCali: '유량 캘리브레이션',

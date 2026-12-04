@@ -2853,6 +2853,8 @@ export default {
     historyRetentionDescription: 'Daha eski nem ve sıcaklık verileri otomatik olarak silinecek',
     defaultPrintOptions: 'Varsayılan Baskı Seçenekleri',
     defaultPrintOptionsDescription: 'Yeni baskılar başlatılırken baskı seçenekleri için varsayılan değerleri ayarlayın. Bunlar baskı iletişim kutusunda baskı başına geçersiz kılınabilir.',
+    defaultScheduleType: 'Ne Zaman Yazdırılacak',
+    defaultScheduleTypeDesc: 'Baskı iletişim kutusunda önceden seçili olan seçenek',
     defaultBedLevelling: 'Tabla Seviyelendirme',
     defaultBedLevellingDesc: 'Baskıdan önce tablayı otomatik seviyelendir',
     defaultFlowCali: 'Akış Kalibrasyonu',

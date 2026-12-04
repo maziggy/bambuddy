@@ -2849,6 +2849,8 @@ export default {
     historyRetentionDescription: '較舊的濕度和溫度資料將被自動刪除',
     defaultPrintOptions: '預設列印選項',
     defaultPrintOptionsDescription: '設定新列印的預設選項值。可在列印對話方塊中逐次覆蓋。',
+    defaultScheduleType: '列印時間',
+    defaultScheduleTypeDesc: '列印對話方塊預設選取的選項',
     defaultBedLevelling: '熱床調平',
     defaultBedLevellingDesc: '列印前自動調平熱床',
     defaultFlowCali: '流量校準',

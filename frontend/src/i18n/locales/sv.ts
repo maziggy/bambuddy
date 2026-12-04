@@ -2901,6 +2901,8 @@ export default {
     historyRetentionDescription: 'Äldre luftfuktighets- och temperaturdata kommer att tas bort automatiskt',
     defaultPrintOptions: 'Standardutskriftsalternativ',
     defaultPrintOptionsDescription: 'Sätt standardvärden för utskriftsalternativ när nya utskrifter startas. Dessa kan åsidosättas per utskrift i utskriftsdialogrutan.',
+    defaultScheduleType: 'När utskrift sker',
+    defaultScheduleTypeDesc: 'Vilket alternativ utskriftsdialogen förväljer',
     defaultBedLevelling: 'Byggplattsnivåinställning',
     defaultBedLevellingDesc: 'Ställer in byggplattan automatiskt före utskrift',
     defaultFlowCali: 'Flödeskalibrering',

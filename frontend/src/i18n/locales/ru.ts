@@ -2729,6 +2729,8 @@ export default {
     historyRetentionDescription: "Более старые данные влажности и температуры будут удаляться автоматически",
     defaultPrintOptions: "Параметры печати по умолчанию",
     defaultPrintOptionsDescription: "Задайте значения по умолчанию для новых заданий. Их можно изменить отдельно в диалоге запуска печати.",
+    defaultScheduleType: "Когда печатать",
+    defaultScheduleTypeDesc: "Какой вариант выбран в диалоге печати при открытии",
     defaultBedLevelling: "Калибровка стола",
     defaultBedLevellingDesc: "Автоматически выровнять стол перед печатью",
     defaultFlowCali: "Калибровка потока",

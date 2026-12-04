@@ -2804,6 +2804,8 @@ export default {
     historyRetentionDescription: 'Les anciennes données seront supprimées.',
     defaultPrintOptions: 'Options d\'impression par défaut',
     defaultPrintOptionsDescription: 'Définir les valeurs par défaut des options d\'impression. Modifiables dans la boîte de dialogue d\'impression.',
+    defaultScheduleType: 'Quand imprimer',
+    defaultScheduleTypeDesc: 'Option présélectionnée dans la boîte de dialogue d\'impression',
     defaultBedLevelling: 'Nivellement du lit',
     defaultBedLevellingDesc: 'Niveler automatiquement le lit avant l\'impression',
     defaultFlowCali: 'Calibration du flux',

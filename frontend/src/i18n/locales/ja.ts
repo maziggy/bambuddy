@@ -2848,6 +2848,8 @@ export default {
     historyRetentionDescription: '古い湿度と温度データは自動的に削除されます',
     defaultPrintOptions: 'デフォルト印刷オプション',
     defaultPrintOptionsDescription: '新しい印刷のデフォルト値を設定します。印刷ダイアログで個別に変更できます。',
+    defaultScheduleType: '印刷タイミング',
+    defaultScheduleTypeDesc: '印刷ダイアログで最初に選択されるオプション',
     defaultBedLevelling: 'ベッドレベリング',
     defaultBedLevellingDesc: '印刷前にベッドを自動レベリング',
     defaultFlowCali: 'フローキャリブレーション',

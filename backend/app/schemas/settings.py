@@ -506,6 +506,10 @@ class AppSettings(BaseModel):
         default=False,
         description="Default for asking for a post-print outcome verdict on new prints (#1898)",
     )
+    default_schedule_type: Literal["asap", "queue", "scheduled"] = Field(
+        default="asap",
+        description='Which "When to print" option the print dialog opens on for new prints (#3861)',
+    )
     confirm_outcome_external_prints: bool = Field(
         default=False,
         description=(
@@ -996,6 +1000,7 @@ class AppSettingsUpdate(BaseModel):
     default_timelapse: bool | None = None
     default_nozzle_offset_cali: TriState | None = None
     default_confirm_outcome: bool | None = None
+    default_schedule_type: Literal["asap", "queue", "scheduled"] | None = None
     confirm_outcome_external_prints: bool | None = None
     confirm_default_good_on_plate_clear: bool | None = None
     stagger_group_size: int | None = Field(default=None, ge=1, le=50)

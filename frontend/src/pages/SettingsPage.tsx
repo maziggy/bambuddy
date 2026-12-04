@@ -97,7 +97,7 @@ registerSettingsSearch({ labelKey: 'haSensors.sectionTitle', tab: 'sensors', key
 registerSettingsSearch({ labelKey: 'locationHaSensors.sectionTitle', tab: 'sensors', keywords: 'home assistant sensor location storage box temperature humidity battery alert notify', anchor: 'card-location-sensors' });
 registerSettingsSearch({ labelKey: 'settings.providers', tab: 'notifications', keywords: 'telegram discord email notification providers webhook', anchor: 'card-providers' });
 registerSettingsSearch({ labelKey: 'settings.messageTemplates', tab: 'notifications', keywords: 'message templates notification text edit', anchor: 'card-templates' });
-registerSettingsSearch({ labelKey: 'settings.defaultPrintOptions', labelFallback: 'Default Print Options', tab: 'queue', keywords: 'print bed leveling flow calibration vibration first layer timelapse', anchor: 'card-print-options' });
+registerSettingsSearch({ labelKey: 'settings.defaultPrintOptions', labelFallback: 'Default Print Options', tab: 'queue', keywords: 'print bed leveling flow calibration vibration first layer timelapse when to print asap queue schedule', anchor: 'card-print-options' });
 registerSettingsSearch({ labelKey: 'settings.tempFanPresetsTitle', labelFallback: 'Temperature & Fan Presets', tab: 'queue', keywords: 'temperature fan presets nozzle bed chamber quick buttons popover', anchor: 'card-temp-fan-presets' });
 registerSettingsSearch({ labelKey: 'settings.staggeredStart', labelFallback: 'Staggered Start', tab: 'queue', keywords: 'staggered batch delay start queue group', anchor: 'card-staggered' });
 registerSettingsSearch({ labelKey: 'settings.plateClear', labelFallback: 'Plate-Clear Confirmation', tab: 'queue', keywords: 'plate clear confirm auto queue', anchor: 'card-plate' });
@@ -1459,6 +1459,7 @@ export function SettingsPage() {
       (baseline.default_timelapse ?? false) !== (localSettings.default_timelapse ?? false) ||
       (baseline.default_nozzle_offset_cali ?? 'auto') !== (localSettings.default_nozzle_offset_cali ?? 'auto') ||
       (baseline.default_confirm_outcome ?? false) !== (localSettings.default_confirm_outcome ?? false) ||
+      (baseline.default_schedule_type ?? 'asap') !== (localSettings.default_schedule_type ?? 'asap') ||
       (baseline.confirm_outcome_external_prints ?? false) !== (localSettings.confirm_outcome_external_prints ?? false) ||
       (baseline.confirm_default_good_on_plate_clear ?? false) !== (localSettings.confirm_default_good_on_plate_clear ?? false) ||
       (baseline.stagger_group_size ?? 2) !== (localSettings.stagger_group_size ?? 2) ||
@@ -1609,6 +1610,7 @@ export function SettingsPage() {
         default_timelapse: localSettings.default_timelapse,
         default_nozzle_offset_cali: localSettings.default_nozzle_offset_cali,
         default_confirm_outcome: localSettings.default_confirm_outcome,
+        default_schedule_type: localSettings.default_schedule_type,
         confirm_outcome_external_prints: localSettings.confirm_outcome_external_prints,
         confirm_default_good_on_plate_clear: localSettings.confirm_default_good_on_plate_clear,
         stagger_group_size: localSettings.stagger_group_size,
@@ -6085,6 +6087,36 @@ export function SettingsPage() {
               <p className="text-xs text-bambu-gray">
                 {t('settings.defaultPrintOptionsDescription', 'Set default values for print options when starting new prints. These can be overridden per print in the print dialog.')}
               </p>
+              {/* Which "When to print" button the print dialog opens on (#3861). */}
+              <div className="flex items-center justify-between">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">{t('settings.defaultScheduleType', 'When to Print')}</p>
+                  <p className="text-xs text-bambu-gray mt-0.5">
+                    {t('settings.defaultScheduleTypeDesc', 'Which option the print dialog starts on')}
+                  </p>
+                </div>
+                <div className="flex gap-1 shrink-0">
+                  {([
+                    { value: 'asap', label: t('printModal.asap') },
+                    { value: 'queue', label: t('printModal.queue') },
+                    { value: 'scheduled', label: t('printModal.schedule') },
+                  ] as const).map(({ value, label }) => {
+                    const current = localSettings.default_schedule_type ?? 'asap';
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => updateSetting('default_schedule_type', value)}
+                        className={`px-2.5 py-1 text-xs rounded transition-colors ${
+                          current === value ? CALIBRATION_MODE_ACTIVE.on : CALIBRATION_MODE_INACTIVE
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               {[
                 { key: 'default_bed_levelling' as const, label: t('settings.defaultBedLevelling', 'Bed Levelling'), desc: t('settings.defaultBedLevellingDesc', 'Auto-level bed before print'), fallback: true, dualNozzleOnly: false, tristate: true },
                 { key: 'default_flow_cali' as const, label: t('settings.defaultFlowCali', 'Flow Calibration'), desc: t('settings.defaultFlowCaliDesc', 'Calibrate extrusion flow'), fallback: false, dualNozzleOnly: false, tristate: true },

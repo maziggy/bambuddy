@@ -2849,6 +2849,8 @@ export default {
     historyRetentionDescription: 'Ältere Feuchtigkeits- und Temperaturdaten werden automatisch gelöscht',
     defaultPrintOptions: 'Standard-Druckoptionen',
     defaultPrintOptionsDescription: 'Standardwerte für Druckoptionen bei neuen Drucken festlegen. Diese können im Druckdialog pro Druck überschrieben werden.',
+    defaultScheduleType: 'Druckzeitpunkt',
+    defaultScheduleTypeDesc: 'Welche Option der Druckdialog vorauswählt',
     defaultBedLevelling: 'Bett-Nivellierung',
     defaultBedLevellingDesc: 'Bett vor dem Druck automatisch nivellieren',
     defaultFlowCali: 'Fluss-Kalibrierung',

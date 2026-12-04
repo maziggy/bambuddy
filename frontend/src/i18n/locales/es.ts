@@ -2852,6 +2852,8 @@ export default {
     historyRetentionDescription: 'Los datos de humedad y temperatura más antiguos se eliminarán automáticamente',
     defaultPrintOptions: 'Opciones de impresión predeterminadas',
     defaultPrintOptionsDescription: 'Establezca valores predeterminados para las opciones de impresión al iniciar nuevas impresiones. Se pueden anular por impresión en el diálogo de impresión.',
+    defaultScheduleType: 'Cuándo imprimir',
+    defaultScheduleTypeDesc: 'Qué opción selecciona de entrada el diálogo de impresión',
     defaultBedLevelling: 'Nivelación de la cama',
     defaultBedLevellingDesc: 'Nivelar automáticamente la cama antes de imprimir',
     defaultFlowCali: 'Calibración del flujo',

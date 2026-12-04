@@ -2804,6 +2804,8 @@ export default {
     historyRetentionDescription: 'I dati più vecchi saranno eliminati automaticamente',
     defaultPrintOptions: 'Opzioni di stampa predefinite',
     defaultPrintOptionsDescription: 'Imposta i valori predefiniti per le opzioni di stampa. Possono essere modificati nella finestra di stampa.',
+    defaultScheduleType: 'Quando stampare',
+    defaultScheduleTypeDesc: 'L\'opzione preselezionata nella finestra di stampa',
     defaultBedLevelling: 'Livellamento piatto',
     defaultBedLevellingDesc: 'Livellamento automatico del piatto prima della stampa',
     defaultFlowCali: 'Calibrazione flusso',

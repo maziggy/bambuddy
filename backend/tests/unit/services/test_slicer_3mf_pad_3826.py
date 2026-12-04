@@ -131,6 +131,25 @@ def test_mismatched_length_key_left_alone(caplog):
     assert any("filament_cost" in r.getMessage() for r in caplog.records)
 
 
+def test_ams_drying_tables_left_alone_without_warning(caplog):
+    # As a real 1-filament P3C project from Bambu Studio 02.09.02.62 has them: sized
+    # by the AMS model, and still this size in the CLI's own 2-filament output.
+    tables = {
+        "filament_dev_ams_drying_ams_limitations": ["1", "0", "2", "3"],
+        "filament_dev_ams_drying_heat_distortion_temperature": ["75", "75", "70", "70"],
+        "filament_dev_ams_drying_temperature": ["65", "65", "55", "55", "65", "65", "65", "65"],
+        "filament_dev_ams_drying_time": ["12"] * 8,
+        "filament_dev_drying_softening_temperature": ["60", "60", "75", "75"],
+    }
+    config = load_config("p3c_single") | tables
+    data = make_3mf("p3c_single", extra={CONFIG: json.dumps(config).encode()})
+    with caplog.at_level(logging.WARNING, logger="backend.app.services.slicer_3mf_pad"):
+        after = _config(pad_project_filaments(data, _slots(1)))
+    for key, value in tables.items():
+        assert after[key] == value, key
+    assert not [r.getMessage() for r in caplog.records if "filament_dev_" in r.getMessage()]
+
+
 def test_sliced_3mf_other_entries_byte_identical():
     extra = {"Metadata/plate_1.gcode": b"G1", "Metadata/slice_info.config": b"<config/>"}
     source = make_3mf("p3c_single", extra=extra)

@@ -6043,6 +6043,8 @@ export default {
     kProfilesPerPrinter: 'K-профили',
     kProfileNotSet: 'Не задан',
     kProfileFlowMismatch: 'Этот профиль измерен на сопле {{profile}}, но установлено сопло {{fitted}}, поэтому он не будет применён',
+    kProfileStoredMismatchTag: 'не подходит к этому филаменту',
+    kProfileStoredMismatch: 'Этот K-профиль сохранён у катушки, но не подходит к её филаменту. Выберите «Не задан», чтобы удалить его.',
     nozzle: 'Сопло',
     unknownModel: 'Неизвестная модель',
     onePrinter: '1 принтер',

@@ -6264,6 +6264,8 @@ export default {
     kProfilesPerPrinter: 'K 值設定檔',
     kProfileNotSet: '未設定',
     kProfileFlowMismatch: '此設定檔是在 {{profile}} 噴嘴上測得的，但目前裝的是 {{fitted}} 噴嘴，因此不會套用',
+    kProfileStoredMismatchTag: '與此線材不符',
+    kProfileStoredMismatch: '此 K 設定檔已儲存在料盤上，但與其線材不符。選擇「未設定」即可移除。',
     nozzle: '噴嘴',
     unknownModel: '未知機型',
     onePrinter: '1 台印表機',

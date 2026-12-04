@@ -6254,6 +6254,8 @@ export default {
     kProfilesPerPrinter: 'K profilleri',
     kProfileNotSet: 'Ayarlanmadı',
     kProfileFlowMismatch: 'Bu profil {{profile}} nozul ile ölçüldü ancak takılı nozul {{fitted}}, bu yüzden uygulanmayacak',
+    kProfileStoredMismatchTag: 'bu filamentle eşleşmiyor',
+    kProfileStoredMismatch: 'Bu K profili makarada kayıtlı ancak filamentiyle eşleşmiyor. Kaldırmak için Ayarlanmadı\'yı seçin.',
     nozzle: 'Nozul',
     unknownModel: 'Bilinmeyen model',
     onePrinter: '1 yazıcı',

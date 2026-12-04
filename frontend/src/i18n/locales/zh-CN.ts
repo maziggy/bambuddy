@@ -6264,6 +6264,8 @@ export default {
     kProfilesPerPrinter: 'K 值配置',
     kProfileNotSet: '未设置',
     kProfileFlowMismatch: '此配置是在 {{profile}} 喷嘴上测得的，但当前装的是 {{fitted}} 喷嘴，因此不会应用',
+    kProfileStoredMismatchTag: '与此耗材不匹配',
+    kProfileStoredMismatch: '此 K 配置已保存在料盘上，但与其耗材不匹配。选择“未设置”即可移除。',
     nozzle: '喷嘴',
     unknownModel: '未知机型',
     onePrinter: '1 台打印机',

@@ -6272,6 +6272,8 @@ export default {
     kProfilesPerPrinter: 'K-Profile',
     kProfileNotSet: 'Nicht gesetzt',
     kProfileFlowMismatch: 'Dieses Profil wurde mit einer {{profile}}-Düse gemessen, eingebaut ist aber eine {{fitted}}-Düse — es wird daher nicht angewendet',
+    kProfileStoredMismatchTag: 'passt nicht zu diesem Filament',
+    kProfileStoredMismatch: 'Dieses K-Profil ist an der Spule gespeichert, passt aber nicht zu ihrem Filament. Wählen Sie Nicht gesetzt, um es zu entfernen.',
     nozzle: 'Düse',
     unknownModel: 'Unbekanntes Modell',
     onePrinter: '1 Drucker',

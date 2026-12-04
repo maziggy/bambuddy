@@ -6272,6 +6272,8 @@ export default {
     kProfilesPerPrinter: 'Kプロファイル',
     kProfileNotSet: '未設定',
     kProfileFlowMismatch: 'このプロファイルは{{profile}}ノズルで測定されましたが、装着されているのは{{fitted}}ノズルのため適用されません',
+    kProfileStoredMismatchTag: 'このフィラメントと一致しません',
+    kProfileStoredMismatch: 'このKプロファイルはスプールに保存されていますが、フィラメントと一致しません。削除するには未設定を選択してください。',
     nozzle: 'ノズル',
     unknownModel: '不明なモデル',
     onePrinter: 'プリンター1台',

@@ -7673,6 +7673,9 @@ export const api = {
       nozzle_temp_min: number;
       nozzle_temp_max: number;
       cali_idx: number;
+      // "No K profile" picked by the user: also removes the profile stored
+      // on the slot's spool for this nozzle (#3857).
+      clear_k_profile?: boolean;
       nozzle_diameter: string;
       setting_id?: string;
       kprofile_filament_id?: string;
@@ -7707,6 +7710,9 @@ export const api = {
     }
     if (config.orca_profile_id) {
       params.set('orca_profile_id', config.orca_profile_id);
+    }
+    if (config.clear_k_profile) {
+      params.set('clear_k_profile', 'true');
     }
     return request<{
       success: boolean;

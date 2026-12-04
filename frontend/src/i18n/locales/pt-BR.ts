@@ -6258,6 +6258,8 @@ export default {
     kProfilesPerPrinter: 'Perfis K',
     kProfileNotSet: 'Não definido',
     kProfileFlowMismatch: 'Este perfil foi medido com um bico {{profile}}, mas há um bico {{fitted}} instalado, portanto não será aplicado',
+    kProfileStoredMismatchTag: 'não corresponde a este filamento',
+    kProfileStoredMismatch: 'Este perfil K está salvo no carretel, mas não corresponde ao filamento. Escolha Não definido para removê-lo.',
     nozzle: 'Bico',
     unknownModel: 'Modelo desconhecido',
     onePrinter: '1 impressora',

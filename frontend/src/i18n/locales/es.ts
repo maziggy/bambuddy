@@ -6279,6 +6279,8 @@ export default {
     kProfilesPerPrinter: 'Perfiles K',
     kProfileNotSet: 'Sin definir',
     kProfileFlowMismatch: 'Este perfil se midió con una boquilla {{profile}} pero hay montada una {{fitted}}, así que no se aplicará',
+    kProfileStoredMismatchTag: 'no coincide con este filamento',
+    kProfileStoredMismatch: 'Este perfil K está guardado en la bobina pero no coincide con su filamento. Elija Sin definir para quitarlo.',
     nozzle: 'Boquilla',
     unknownModel: 'Modelo desconocido',
     onePrinter: '1 impresora',

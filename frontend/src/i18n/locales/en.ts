@@ -6319,6 +6319,8 @@ export default {
     kProfilesPerPrinter: 'K profiles',
     kProfileNotSet: 'Not set',
     kProfileFlowMismatch: 'This profile was measured on a {{profile}} nozzle but a {{fitted}} nozzle is fitted, so it will not be applied',
+    kProfileStoredMismatchTag: 'doesn\'t match this filament',
+    kProfileStoredMismatch: 'This K profile is stored on the spool but does not match its filament. Choose Not set to remove it.',
     nozzle: 'Nozzle',
     unknownModel: 'Unknown model',
     onePrinter: '1 printer',

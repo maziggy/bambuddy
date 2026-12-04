@@ -6258,6 +6258,8 @@ export default {
     kProfilesPerPrinter: 'Profili K',
     kProfileNotSet: 'Non impostato',
     kProfileFlowMismatch: 'Questo profilo è stato misurato con un ugello {{profile}} ma è montato un ugello {{fitted}}, quindi non verrà applicato',
+    kProfileStoredMismatchTag: 'non corrisponde a questo filamento',
+    kProfileStoredMismatch: 'Questo profilo K è salvato sulla bobina ma non corrisponde al suo filamento. Scegli Non impostato per rimuoverlo.',
     nozzle: 'Ugello',
     unknownModel: 'Modello sconosciuto',
     onePrinter: '1 stampante',

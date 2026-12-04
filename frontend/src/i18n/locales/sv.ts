@@ -6348,6 +6348,8 @@ errors: {
     kProfilesPerPrinter: 'K-profiler',
     kProfileNotSet: 'Ej inställt',
     kProfileFlowMismatch: 'Denna profil mättes på ett {{profile}} munstycke men ett {{fitted}} munstycke är monterat, så det kommer inte att appliceras',
+    kProfileStoredMismatchTag: 'matchar inte detta filament',
+    kProfileStoredMismatch: 'Denna K-profil är sparad på spolen men matchar inte dess filament. Välj Ej inställt för att ta bort den.',
     nozzle: 'Munstycke',
     unknownModel: 'Okänd modell',
     onePrinter: '1 skrivare',

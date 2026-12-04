@@ -6319,6 +6319,8 @@ export default {
     kProfilesPerPrinter: 'Profile K',
     kProfileNotSet: 'Nie ustawiono',
     kProfileFlowMismatch: 'Ten profil zmierzono na dyszy {{profile}}, ale zamontowana jest dysza {{fitted}}, więc nie zostanie zastosowany',
+    kProfileStoredMismatchTag: 'nie pasuje do tego filamentu',
+    kProfileStoredMismatch: 'Ten profil K jest zapisany przy szpuli, ale nie pasuje do jej filamentu. Wybierz Nie ustawiono, aby go usunąć.',
     nozzle: 'Dysza',
     unknownModel: 'Nieznany model',
     onePrinter: '1 drukarka',

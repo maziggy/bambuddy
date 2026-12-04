@@ -6259,6 +6259,8 @@ export default {
     kProfilesPerPrinter: 'Profils K',
     kProfileNotSet: 'Non défini',
     kProfileFlowMismatch: 'Ce profil a été mesuré avec une buse {{profile}} alors qu\'une buse {{fitted}} est installée : il ne sera pas appliqué',
+    kProfileStoredMismatchTag: 'ne correspond pas à ce filament',
+    kProfileStoredMismatch: 'Ce profil K est enregistré sur la bobine mais ne correspond pas à son filament. Choisissez Non défini pour le retirer.',
     nozzle: 'Buse',
     unknownModel: 'Modèle inconnu',
     onePrinter: '1 imprimante',

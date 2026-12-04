@@ -7551,6 +7551,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: '您沒有控制智慧插座的權限',
+      noUpdate: '您沒有修改智慧插座的權限',
+      noDelete: '您沒有刪除智慧插座的權限',
+      noCreate: '您沒有新增智慧插座的權限',
+    },
     offline: '離線',
     admin: '管理',
     openPlugAdminPage: '開啟插座管理頁面',

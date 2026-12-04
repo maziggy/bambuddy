@@ -7553,6 +7553,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Vous n\'avez pas la permission de commander les prises connectées',
+      noUpdate: 'Vous n\'avez pas la permission de modifier les prises connectées',
+      noDelete: 'Vous n\'avez pas la permission de supprimer les prises connectées',
+      noCreate: 'Vous n\'avez pas la permission d\'ajouter des prises connectées',
+    },
     offline: 'Hors ligne',
     admin: 'Administrateur',
     openPlugAdminPage: 'Page admin de la prise',

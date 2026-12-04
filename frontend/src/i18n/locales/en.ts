@@ -7618,6 +7618,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'You do not have permission to control smart plugs',
+      noUpdate: 'You do not have permission to change smart plugs',
+      noDelete: 'You do not have permission to delete smart plugs',
+      noCreate: 'You do not have permission to add smart plugs',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Open plug admin page',

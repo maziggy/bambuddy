@@ -7618,6 +7618,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Nie masz uprawnień do sterowania inteligentnymi gniazdkami',
+      noUpdate: 'Nie masz uprawnień do zmiany inteligentnych gniazdek',
+      noDelete: 'Nie masz uprawnień do usuwania inteligentnych gniazdek',
+      noCreate: 'Nie masz uprawnień do dodawania inteligentnych gniazdek',
+    },
     offline: 'Offline',
     admin: 'Administracja',
     openPlugAdminPage: 'Otwórz stronę administracyjną gniazdka',

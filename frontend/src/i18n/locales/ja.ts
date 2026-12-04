@@ -7566,6 +7566,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'スマートプラグを操作する権限がありません',
+      noUpdate: 'スマートプラグを変更する権限がありません',
+      noDelete: 'スマートプラグを削除する権限がありません',
+      noCreate: 'スマートプラグを追加する権限がありません',
+    },
     offline: 'オフライン',
     admin: '管理',
     openPlugAdminPage: 'プラグ管理ページを開く',

@@ -7573,6 +7573,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'No tiene permiso para controlar enchufes inteligentes',
+      noUpdate: 'No tiene permiso para modificar enchufes inteligentes',
+      noDelete: 'No tiene permiso para eliminar enchufes inteligentes',
+      noCreate: 'No tiene permiso para añadir enchufes inteligentes',
+    },
     offline: 'Desconectado',
     admin: 'Administración',
     openPlugAdminPage: 'Abrir la página de administración del enchufe',

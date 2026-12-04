@@ -7565,6 +7565,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Sie haben keine Berechtigung, Smart Plugs zu steuern',
+      noUpdate: 'Sie haben keine Berechtigung, Smart Plugs zu ändern',
+      noDelete: 'Sie haben keine Berechtigung, Smart Plugs zu löschen',
+      noCreate: 'Sie haben keine Berechtigung, Smart Plugs hinzuzufügen',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Plug-Admin-Seite öffnen',

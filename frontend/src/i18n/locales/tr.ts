@@ -7529,6 +7529,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Akıllı prizleri kontrol etme izniniz yok',
+      noUpdate: 'Akıllı prizleri değiştirme izniniz yok',
+      noDelete: 'Akıllı prizleri silme izniniz yok',
+      noCreate: 'Akıllı priz ekleme izniniz yok',
+    },
     offline: 'Çevrimdışı',
     admin: 'Yönetici',
     openPlugAdminPage: 'Priz yönetici sayfasını aç',

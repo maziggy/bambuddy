@@ -7647,6 +7647,12 @@ errors: {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Du har inte behörighet att styra smarta kontakter',
+      noUpdate: 'Du har inte behörighet att ändra smarta kontakter',
+      noDelete: 'Du har inte behörighet att ta bort smarta kontakter',
+      noCreate: 'Du har inte behörighet att lägga till smarta kontakter',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Öppna kontakt-adminsida',

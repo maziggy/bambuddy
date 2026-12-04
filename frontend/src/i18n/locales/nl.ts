@@ -7616,6 +7616,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Je hebt geen toestemming om slimme stekkers te bedienen',
+      noUpdate: 'Je hebt geen toestemming om slimme stekkers te wijzigen',
+      noDelete: 'Je hebt geen toestemming om slimme stekkers te verwijderen',
+      noCreate: 'Je hebt geen toestemming om slimme stekkers toe te voegen',
+    },
     offline: 'Offline',
     admin: 'Beheerder',
     openPlugAdminPage: 'Beheerpagina van stekker openen',

@@ -7552,6 +7552,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Você não tem permissão para controlar tomadas inteligentes',
+      noUpdate: 'Você não tem permissão para alterar tomadas inteligentes',
+      noDelete: 'Você não tem permissão para excluir tomadas inteligentes',
+      noCreate: 'Você não tem permissão para adicionar tomadas inteligentes',
+    },
     offline: 'Offline',
     admin: 'Administrador',
     openPlugAdminPage: 'Abrir o painel de administração da tomada inteligente',

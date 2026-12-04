@@ -7296,6 +7296,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: '스마트 플러그를 제어할 권한이 없습니다',
+      noUpdate: '스마트 플러그를 변경할 권한이 없습니다',
+      noDelete: '스마트 플러그를 삭제할 권한이 없습니다',
+      noCreate: '스마트 플러그를 추가할 권한이 없습니다',
+    },
     offline: '오프라인',
     admin: '관리자',
     openPlugAdminPage: '플러그 관리 페이지 열기',

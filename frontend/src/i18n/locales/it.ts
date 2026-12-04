@@ -7552,6 +7552,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Non hai il permesso di controllare le prese smart',
+      noUpdate: 'Non hai il permesso di modificare le prese smart',
+      noDelete: 'Non hai il permesso di eliminare le prese smart',
+      noCreate: 'Non hai il permesso di aggiungere prese smart',
+    },
     offline: 'Offline',
     admin: 'Amministrazione',
     openPlugAdminPage: 'Apri pagina amministrazione presa',

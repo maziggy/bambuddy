@@ -3929,8 +3929,8 @@ export function SettingsPage() {
                     size="sm"
                     className="whitespace-nowrap"
                     onClick={() => setShowBulkPlugConfirm('on')}
-                    disabled={bulkPlugActionMutation.isPending}
-                    title={t('settings.turnAllPlugsOn')}
+                    disabled={bulkPlugActionMutation.isPending || !hasPermission('smart_plugs:control')}
+                    title={hasPermission('smart_plugs:control') ? t('settings.turnAllPlugsOn') : t('smartPlugs.permission.noControl')}
                   >
                     {bulkPlugActionMutation.isPending ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -3944,8 +3944,8 @@ export function SettingsPage() {
                     size="sm"
                     className="whitespace-nowrap"
                     onClick={() => setShowBulkPlugConfirm('off')}
-                    disabled={bulkPlugActionMutation.isPending}
-                    title={t('settings.turnAllPlugsOff')}
+                    disabled={bulkPlugActionMutation.isPending || !hasPermission('smart_plugs:control')}
+                    title={hasPermission('smart_plugs:control') ? t('settings.turnAllPlugsOff') : t('smartPlugs.permission.noControl')}
                   >
                     {bulkPlugActionMutation.isPending ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -3962,6 +3962,8 @@ export function SettingsPage() {
                   setEditingPlug(null);
                   setShowPlugModal(true);
                 }}
+                disabled={!hasPermission('smart_plugs:create')}
+                title={hasPermission('smart_plugs:create') ? undefined : t('smartPlugs.permission.noCreate')}
               >
                 <Plus className="w-4 h-4" />
                 {t('settings.addSmartPlug')}
@@ -4088,6 +4090,8 @@ export function SettingsPage() {
                       setEditingPlug(null);
                       setShowPlugModal(true);
                     }}
+                    disabled={!hasPermission('smart_plugs:create')}
+                    title={hasPermission('smart_plugs:create') ? undefined : t('smartPlugs.permission.noCreate')}
                   >
                     <Plus className="w-4 h-4" />
                     {t('settings.addFirstSmartPlug')}

@@ -108,12 +108,12 @@ def _catalog_filament_id(preset_name: str) -> str:
     slicer both know -- OrcaSlicer since 2.5 translates the Bambu catalog ids
     at the printer boundary -- so it beats a generic for the material.
     """
-    from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
+    from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
     base = preset_name.split("@")[0].strip().lstrip("#").strip().lower()
     if not base:
         return ""
-    for fid, fname in _BUILTIN_FILAMENT_NAMES.items():
+    for fid, fname in BUILTIN_FILAMENT_NAMES.items():
         if fname.lower() == base:
             return fid
     return ""
@@ -128,11 +128,11 @@ def realign_builtin_filament_id(tray_info_idx: str, slicer_filament_name: str | 
     """
     if not tray_info_idx or not slicer_filament_name:
         return tray_info_idx
-    from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
+    from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
-    expected_name = _BUILTIN_FILAMENT_NAMES.get(tray_info_idx, "")
+    expected_name = BUILTIN_FILAMENT_NAMES.get(tray_info_idx, "")
     if expected_name and expected_name != slicer_filament_name:
-        for fid, fname in _BUILTIN_FILAMENT_NAMES.items():
+        for fid, fname in BUILTIN_FILAMENT_NAMES.items():
             if fname == slicer_filament_name:
                 return fid
     return tray_info_idx

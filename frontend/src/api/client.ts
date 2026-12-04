@@ -1707,6 +1707,10 @@ export interface AppSettings {
   ha_env_managed: boolean;
   // File Manager / Library settings
   library_disk_warning_gb: number;
+  // Hidden system files in external folders (#3142), JSON arrays.
+  // Presets: '' = all of them. Patterns: '' = none.
+  library_hidden_presets: string;
+  library_hidden_patterns: string;
   // Camera view settings
   camera_view_mode: 'window' | 'embedded';
   // Chamber light while the camera is in use (#1655)
@@ -8767,6 +8771,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  // Linked root only. Applies at once to what the library has; a scan adds the rest.
+  updateExternalFolder: (folderId: number, data: { show_hidden: boolean }) =>
+    request<{ status: string; external_show_hidden: boolean }>(`/library/folders/${folderId}/external`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+  getHiddenFilePresets: () => request<HiddenFilePreset[]>('/library/hidden-file-presets'),
   scanExternalFolder: (folderId: number) =>
     request<{ status: string; added: number; removed: number }>(`/library/folders/${folderId}/scan`, {
       method: 'POST',
@@ -9516,6 +9527,9 @@ export interface LibraryFolderTree {
   is_external: boolean;
   external_path: string | null;
   external_readonly: boolean;
+  external_show_hidden: boolean;
+  // The root of an external tree, not a subfolder of one.
+  is_external_root: boolean;
   file_count: number;
   // max(folder.updated_at, max(immediate-child file.updated_at)). Used by
   // the File Manager folder tree's "sort by recent activity" mode (#1770).
@@ -9568,6 +9582,13 @@ export interface ExternalFolderCreate {
   readonly?: boolean;
   show_hidden?: boolean;
   parent_id?: number | null;
+}
+
+// A platform's system files, hidden in external folders when enabled.
+export interface HiddenFilePreset {
+  id: string;
+  label: string;
+  patterns: string[];
 }
 
 export interface LibraryFolderUpdate {

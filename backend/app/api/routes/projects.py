@@ -59,6 +59,7 @@ from backend.app.schemas.project import (
     TimelineEvent,
 )
 from backend.app.services.library_folder_access import load_folder_index, visible_folder_ids
+from backend.app.services.library_hidden import load_hidden_entries
 from backend.app.utils.http import build_content_disposition
 from backend.app.utils.safe_path import PathTraversalError, safe_join_under
 
@@ -2008,6 +2009,9 @@ async def export_project(
             linked_folders = [f for f in linked_folders if visible is None or f.id in visible]
         else:
             linked_folders = []
+    # Hidden entries of external folders are not exported, as not listed (#3142).
+    hidden = await load_hidden_entries(db)
+    linked_folders = [f for f in linked_folders if not hidden.is_folder_hidden(f.id)]
 
     folders_export = []
     files_to_include = []  # (archive_path, zip_path)
@@ -2018,7 +2022,7 @@ async def export_project(
         files_result = await db.execute(
             LibraryFile.active().where(LibraryFile.folder_id == folder.id, *own_files).order_by(LibraryFile.filename)
         )
-        files = files_result.scalars().all()
+        files = hidden.visible_files(files_result.scalars().all())
 
         folder_files = []
         for f in files:

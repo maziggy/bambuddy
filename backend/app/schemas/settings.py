@@ -6,6 +6,12 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 from backend.app.schemas.print_queue import TriState
+from backend.app.utils.hidden_files import (
+    normalize_hidden_patterns,
+    normalize_hidden_presets,
+    read_hidden_patterns,
+    read_hidden_presets,
+)
 from backend.app.utils.printer_models import MAX_CHAMBER_TEMP_C
 
 # Outbound service URLs validated on save, so a bad value is rejected at
@@ -358,6 +364,18 @@ class AppSettings(BaseModel):
     library_disk_warning_gb: float = Field(
         default=5.0,
         description="Show warning when free disk space falls below this threshold (GB)",
+    )
+
+    # System files external folders hide (#3142), unless the folder shows
+    # hidden files: a scan skips them and the listings leave them out.
+    # Dotfiles are hidden regardless.
+    library_hidden_presets: str = Field(
+        default="",
+        description="JSON array of platform preset ids whose system files are hidden (empty = all presets)",
+    )
+    library_hidden_patterns: str = Field(
+        default="",
+        description="JSON array of name globs hidden in external folders (empty = none)",
     )
 
     # Chamber light while the camera is in use (#1655): "off", "all" printers,
@@ -890,6 +908,17 @@ class AppSettings(BaseModel):
             return 2.0
         return min(max(0.0, seconds), 5.0)
 
+    @field_validator("library_hidden_presets", mode="before")
+    @classmethod
+    def _known_hidden_presets(cls, value):
+        return json.dumps(read_hidden_presets(value)) if value else ""
+
+    @field_validator("library_hidden_patterns", mode="before")
+    @classmethod
+    def _usable_hidden_patterns(cls, value):
+        patterns = read_hidden_patterns(value)
+        return json.dumps(patterns) if patterns else ""
+
 
 class AppSettingsUpdate(BaseModel):
     """Schema for updating settings (all fields optional)."""
@@ -970,6 +999,8 @@ class AppSettingsUpdate(BaseModel):
     ha_url: str | None = None
     ha_token: str | None = None
     library_disk_warning_gb: float | None = None
+    library_hidden_presets: str | None = None
+    library_hidden_patterns: str | None = None
     camera_view_mode: str | None = None
     camera_light_mode: Literal["off", "all", "selected"] | None = None
     # Capped by camera_light.MAX_DELAY_SECONDS: the finish photo's budget
@@ -1148,6 +1179,18 @@ class AppSettingsUpdate(BaseModel):
         if candidate.endswith("\\"):
             raise ValueError("Compose directory must not end with a backslash")
         return candidate
+
+    # An explicit null clears either list: the settings updater would store it
+    # as the literal "None".
+    @field_validator("library_hidden_presets")
+    @classmethod
+    def validate_library_hidden_presets(cls, v: str | None) -> str:
+        return normalize_hidden_presets(v or "")
+
+    @field_validator("library_hidden_patterns")
+    @classmethod
+    def validate_library_hidden_patterns(cls, v: str | None) -> str:
+        return normalize_hidden_patterns(v or "")
 
     @field_validator("gcode_snippets")
     @classmethod

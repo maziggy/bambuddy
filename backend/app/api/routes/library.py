@@ -71,6 +71,7 @@ from backend.app.schemas.library import (
     ClientThumbnailResponse,
     CombineFilesRequest,
     ExternalFolderCreate,
+    ExternalFolderUpdate,
     FileDuplicate,
     FileListResponse,
     FileMoveRequest,
@@ -82,6 +83,7 @@ from backend.app.schemas.library import (
     FolderResponse,
     FolderTreeItem,
     FolderUpdate,
+    HiddenPresetResponse,
     TagSummary,
     ZipExtractError,
     ZipExtractResponse,
@@ -109,6 +111,13 @@ from backend.app.services.library_folder_access import (
     sees_all_folders,
     visible_folder_ids,
 )
+from backend.app.services.library_hidden import (
+    folder_file_activity,
+    hidden_below,
+    is_external_root,
+    is_mount_subfolder,
+    load_hidden_entries,
+)
 from backend.app.services.pdf_thumbnail import generate_pdf_thumbnail
 from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
 from backend.app.services.print_confirmation import confirm_outcome_for_new_queue_item
@@ -127,6 +136,12 @@ from backend.app.utils.filename import (
     InvalidFilenameError,
     safe_path_component,
     validate_print_filename,
+)
+from backend.app.utils.hidden_files import (
+    HIDDEN_PATTERNS_KEY,
+    HIDDEN_PRESETS,
+    HIDDEN_PRESETS_KEY,
+    HiddenNames,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
 from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_rack_model
@@ -243,6 +258,34 @@ def _folder_access_fields(index: FolderIndex, folder: LibraryFolder, user: User 
         "can_rename": can_rename_folder(folder, user),
         "can_delete": folder_delete_blocker(index, folder, user) is None,
     }
+
+
+async def _external_root_folder(db: AsyncSession, folder: LibraryFolder) -> LibraryFolder:
+    """The linked root of the external tree ``folder`` belongs to."""
+    current = folder
+    seen = {folder.id}
+    while current.parent_id is not None:
+        parent = await db.get(LibraryFolder, current.parent_id)
+        if parent is None or parent.id in seen or is_external_root(current, parent):
+            break
+        seen.add(parent.id)
+        current = parent
+    return current
+
+
+def _same_mount_ids(folder: LibraryFolder, children: dict[int, list[LibraryFolder]]) -> set[int]:
+    """``folder`` and the scan-created folders below it, without folders linked
+    separately inside the tree. ``children`` maps a parent id to its external
+    subfolders."""
+    ids = {folder.id}
+    stack = [folder]
+    while stack:
+        parent = stack.pop()
+        for child in children.get(parent.id, []):
+            if child.id not in ids and not is_external_root(child, parent):
+                ids.add(child.id)
+                stack.append(child)
+    return ids
 
 
 def get_library_dir() -> Path:
@@ -1103,7 +1146,8 @@ async def list_folders(
     """Get all folders as a tree structure.
 
     A library:read_own user gets only the folders they may see (#3201), and
-    the file counts and activity times of their own files only.
+    the file counts and activity times of their own files only. Hidden
+    entries of external folders are left out (#3142).
     """
     user, _ = auth_result
     # Prevent browser caching of folder list
@@ -1118,32 +1162,22 @@ async def list_folders(
         .outerjoin(Project, LibraryFolder.project_id == Project.id)
         .order_by(LibraryFolder.name)
     )
-    rows = [row for row in result.all() if visible is None or row[0].id in visible]
+    hidden = await load_hidden_entries(db)
+    rows = [
+        row
+        for row in result.all()
+        if (visible is None or row[0].id in visible) and not hidden.is_folder_hidden(row[0].id)
+    ]
     archives = await _linkable_archives(db, [row[0].archive_id for row in rows], printer_scope, actor)
     own_files = _own_files_filter(user)
 
-    # Get file counts per folder
-    file_counts_result = await db.execute(
-        select(LibraryFile.folder_id, func.count(LibraryFile.id))
-        .where(LibraryFile.folder_id.isnot(None), LibraryFile.deleted_at.is_(None), *own_files)
-        .group_by(LibraryFile.folder_id)
-    )
-    file_counts = dict(file_counts_result.all())
-
-    # Latest immediate-child file activity per folder (#1770/#2680). Real on-disk
-    # mtime when we have it (external scans populate ``fs_modified_at``), else the
-    # DB ``updated_at`` — COALESCE so external rows scanned before this field
-    # existed, and internal uploads, still contribute a signal. This is the
-    # per-folder *leaf* value; subtree descent is aggregated recursively below.
-    latest_file_activity_result = await db.execute(
-        select(
-            LibraryFile.folder_id,
-            func.max(func.coalesce(LibraryFile.fs_modified_at, LibraryFile.updated_at)),
-        )
-        .where(LibraryFile.folder_id.isnot(None), LibraryFile.deleted_at.is_(None), *own_files)
-        .group_by(LibraryFile.folder_id)
-    )
-    latest_file_activity = dict(latest_file_activity_result.all())
+    # File count and latest immediate-child file activity per folder
+    # (#1770/#2680). Real on-disk mtime when we have it (external scans
+    # populate ``fs_modified_at``), else the DB ``updated_at``, so external
+    # rows scanned before this field existed, and internal uploads, still
+    # contribute a signal. This is the per-folder *leaf* value; subtree
+    # descent is aggregated recursively below.
+    folder_files = await folder_file_activity(db, hidden, *own_files)
 
     # Build tree structure. Each folder's initial ``latest_activity_at`` is its own
     # leaf activity: the newer of its real directory mtime (fallback updated_at)
@@ -1153,9 +1187,10 @@ async def list_folders(
     folder_map = {}
     root_folders = []
 
+    folders_by_id = {row[0].id: row[0] for row in rows}
     for folder, project_name in rows:
         own_activity = folder.fs_modified_at or folder.updated_at
-        latest_file = latest_file_activity.get(folder.id)
+        file_count, latest_file = folder_files.get(folder.id, (0, None))
         if latest_file is not None and latest_file > own_activity:
             own_activity = latest_file
         folder_item = FolderTreeItem(
@@ -1168,7 +1203,11 @@ async def list_folders(
             is_external=folder.is_external,
             external_path=folder.external_path,
             external_readonly=folder.external_readonly,
-            file_count=file_counts.get(folder.id, 0),
+            external_show_hidden=bool(folder.external_show_hidden),
+            is_external_root=is_external_root(
+                folder, folders_by_id.get(folder.parent_id) if folder.parent_id is not None else None
+            ),
+            file_count=file_count,
             latest_activity_at=own_activity,
             **_folder_access_fields(index, folder, user),
             children=[],
@@ -1232,25 +1271,22 @@ async def get_folders_by_project(
         .where(LibraryFolder.project_id == project_id)
         .order_by(LibraryFolder.name)
     )
-    rows = [row for row in result.all() if visible is None or row[0].id in visible]
+    hidden = await load_hidden_entries(db)
+    rows = [
+        row
+        for row in result.all()
+        if (visible is None or row[0].id in visible) and not hidden.is_folder_hidden(row[0].id)
+    ]
     archives = await _linkable_archives(db, [row[0].archive_id for row in rows], printer_scope, actor)
 
     folders = []
     for folder, project_name in rows:
-        # Get file count + latest file activity (#1770/#2680) in one trip. Prefer
-        # the real on-disk mtime (external scans), fall back to the DB updated_at.
-        agg_result = await db.execute(
-            select(
-                func.count(LibraryFile.id),
-                func.max(func.coalesce(LibraryFile.fs_modified_at, LibraryFile.updated_at)),
-            ).where(
-                LibraryFile.folder_id == folder.id,
-                LibraryFile.deleted_at.is_(None),
-                *own_files,
-            )
-        )
-        file_count, latest_file = agg_result.one()
-        file_count = file_count or 0
+        # File count + latest file activity (#1770/#2680), without hidden
+        # files (#3142). Prefer the real on-disk mtime (external scans), fall
+        # back to the DB updated_at.
+        file_count, latest_file = (
+            await folder_file_activity(db, hidden, LibraryFile.folder_id == folder.id, *own_files)
+        ).get(folder.id, (0, None))
         own_activity = folder.fs_modified_at or folder.updated_at
         latest_activity_at = max(own_activity, latest_file) if latest_file is not None else own_activity
 
@@ -1317,23 +1353,20 @@ async def _folders_by_archive(
     result = await db.execute(
         select(LibraryFolder).where(LibraryFolder.archive_id.in_(list(archives))).order_by(LibraryFolder.name)
     )
-    rows = [folder for folder in result.scalars().all() if visible is None or folder.id in visible]
+    hidden = await load_hidden_entries(db)
+    rows = [
+        folder
+        for folder in result.scalars().all()
+        if (visible is None or folder.id in visible) and not hidden.is_folder_hidden(folder.id)
+    ]
 
     for folder in rows:
-        # Get file count + latest file activity (#1770/#2680) in one trip. Prefer
-        # the real on-disk mtime (external scans), fall back to the DB updated_at.
-        agg_result = await db.execute(
-            select(
-                func.count(LibraryFile.id),
-                func.max(func.coalesce(LibraryFile.fs_modified_at, LibraryFile.updated_at)),
-            ).where(
-                LibraryFile.folder_id == folder.id,
-                LibraryFile.deleted_at.is_(None),
-                *own_files,
-            )
-        )
-        file_count, latest_file = agg_result.one()
-        file_count = file_count or 0
+        # File count + latest file activity (#1770/#2680), without hidden
+        # files (#3142). Prefer the real on-disk mtime (external scans), fall
+        # back to the DB updated_at.
+        file_count, latest_file = (
+            await folder_file_activity(db, hidden, LibraryFile.folder_id == folder.id, *own_files)
+        ).get(folder.id, (0, None))
         own_activity = folder.fs_modified_at or folder.updated_at
         latest_activity_at = max(own_activity, latest_file) if latest_file is not None else own_activity
 
@@ -1437,11 +1470,15 @@ async def get_folder(
     printer_scope: PrinterScope = RequestPrinterScope,
     actor: User | ApiKeyActor | None = RequestActor,
 ):
-    """Get a folder by ID; 404 for a folder the user may not see (#3201)."""
+    """Get a folder by ID; 404 for a folder the user may not see (#3201) and
+    for a hidden folder of an external tree, which the tree leaves out (#3142)."""
     user, _ = auth_result
     index = await _load_index(db, user)
     visible = visible_folder_ids(index, user)
     if visible is not None and folder_id not in visible:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    hidden = await load_hidden_entries(db)
+    if hidden.is_folder_hidden(folder_id):
         raise HTTPException(status_code=404, detail="Folder not found")
     result = await db.execute(
         select(LibraryFolder, Project.name)
@@ -1456,19 +1493,11 @@ async def get_folder(
     folder, project_name = row
     archives = await _linkable_archives(db, [folder.archive_id], printer_scope, actor)
 
-    # Get file count + latest file activity (#1770) in one trip
-    agg_result = await db.execute(
-        select(
-            func.count(LibraryFile.id),
-            func.max(LibraryFile.updated_at),
-        ).where(
-            LibraryFile.folder_id == folder_id,
-            LibraryFile.deleted_at.is_(None),
-            *_own_files_filter(user),
-        )
-    )
-    file_count, latest_file = agg_result.one()
-    file_count = file_count or 0
+    # File count and latest file activity (#1770) as in the tree: hidden
+    # files leave out (#3142), on-disk mtime when known (#2680).
+    file_count, latest_file = (
+        await folder_file_activity(db, hidden, LibraryFile.folder_id == folder_id, *_own_files_filter(user))
+    ).get(folder_id, (0, None))
     latest_activity_at = max(folder.updated_at, latest_file) if latest_file is not None else folder.updated_at
 
     return FolderResponse(
@@ -1522,7 +1551,8 @@ async def get_folder_readme(
     if user is not None and not can_read_all:
         query = query.where(LibraryFile.created_by_id == user.id)
     result = await db.execute(query)
-    candidates = result.scalars().all()
+    # A hidden file is not the folder's description (#3142).
+    candidates = (await load_hidden_entries(db)).visible_files(result.scalars().all())
     if not candidates:
         raise HTTPException(status_code=404, detail="No markdown description in folder")
 
@@ -1841,6 +1871,9 @@ def _path_within(child: Path, parent: Path) -> bool:
     return True
 
 
+# Rows a scan removes per statement; SQLite binds at most 32766 values in one.
+_SCAN_REMOVAL_BATCH = 10_000
+
 # Supported file extensions for external folder scanning
 _SCANNABLE_EXTENSIONS = {
     ".3mf",
@@ -1957,8 +1990,17 @@ async def create_external_folder(
     # Verify parent exists if specified
     if data.parent_id is not None:
         parent_result = await db.execute(select(LibraryFolder).where(LibraryFolder.id == data.parent_id))
-        if not parent_result.scalar_one_or_none():
+        parent = parent_result.scalar_one_or_none()
+        if not parent:
             raise HTTPException(status_code=404, detail="Parent folder not found")
+        if is_mount_subfolder(str(resolved), parent):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"This path is directly inside the parent external folder '{parent.name}', "
+                    "which adds it when scanned. Scan that folder instead."
+                ),
+            )
 
     folder = LibraryFolder(
         name=data.name,
@@ -2005,6 +2047,55 @@ def _mtime_to_datetime(mtime: float) -> datetime:
     return datetime.fromtimestamp(mtime, tz=timezone.utc).replace(tzinfo=None)
 
 
+@router.get("/hidden-file-presets", response_model=list[HiddenPresetResponse])
+async def list_hidden_file_presets(
+    _: User | None = Depends(require_permission_if_auth_enabled(Permission.SETTINGS_READ)),
+):
+    """Platform presets of system files an external folder scan can hide."""
+    return [
+        HiddenPresetResponse(id=preset.id, label=preset.label, patterns=list(preset.patterns))
+        for preset in HIDDEN_PRESETS.values()
+    ]
+
+
+@router.patch("/folders/{folder_id}/external")
+async def update_external_folder(
+    folder_id: int,
+    data: ExternalFolderUpdate,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    # Same gate as linking the folder, where the option is first set.
+    _: User | None = Depends(require_permission_if_auth_enabled(Permission.SETTINGS_UPDATE)),
+    actor: User | ApiKeyActor | None = RequestActor,
+):
+    """Change whether a linked external folder shows hidden and system files.
+
+    Set on the linked root for its whole tree. The listings apply it at once
+    to the entries already in the library; a scan adds the hidden files that
+    are not in it yet.
+    """
+    folder = await get_visible_folder(db, folder_id, actor)
+    if not folder.is_external or (await _external_root_folder(db, folder)).id != folder.id:
+        raise HTTPException(
+            status_code=400,
+            detail="Hidden files can only be shown or hidden on a linked external folder, not on its subfolders",
+        )
+
+    external_result = await db.execute(select(LibraryFolder).where(LibraryFolder.is_external.is_(True)))
+    external_folders = external_result.scalars().all()
+    children: dict[int, list[LibraryFolder]] = {}
+    for row in external_folders:
+        if row.parent_id is not None:
+            children.setdefault(row.parent_id, []).append(row)
+    # The scan reads the root's flag; the rows below keep a copy for the API.
+    mount_ids = _same_mount_ids(folder, children)
+    for row in external_folders:
+        if row.id in mount_ids:
+            row.external_show_hidden = data.show_hidden
+    await db.commit()
+
+    return {"status": "success", "external_show_hidden": data.show_hidden}
+
+
 @router.post("/folders/{folder_id}/scan")
 async def scan_external_folder(
     folder_id: int,
@@ -2014,8 +2105,10 @@ async def scan_external_folder(
 ):
     """Scan an external folder and sync files to the database.
 
-    Discovers new files, removes DB entries for deleted files.
-    Does not copy files — stores the external path directly.
+    Discovers new files, removes DB entries for deleted files. Does not copy
+    files — stores the external path directly. Hidden names are not added;
+    rows of hidden files still on disk are kept, and the listings leave them
+    out (#3142).
     """
     # A mount the user can't see is 404, like a missing one (#3201).
     folder = await get_visible_folder(db, folder_id, actor)
@@ -2025,6 +2118,23 @@ async def scan_external_folder(
     ext_path = Path(folder.external_path)
     if not ext_path.exists() or not ext_path.is_dir():
         raise HTTPException(status_code=400, detail=f"External path is not accessible: {folder.external_path}")
+
+    # Hidden files follow the linked root, also when a subfolder is rescanned:
+    # dotfiles, the enabled presets and the custom patterns, matched against
+    # every name below the root.
+    from backend.app.api.routes.settings import get_setting
+
+    root_folder = await _external_root_folder(db, folder)
+    root_path = Path(root_folder.external_path or folder.external_path)
+    hidden: HiddenNames | None = None
+    if not root_folder.external_show_hidden:
+        hidden = HiddenNames.from_settings(
+            await get_setting(db, HIDDEN_PRESETS_KEY), await get_setting(db, HIDDEN_PATTERNS_KEY)
+        )
+
+    def _is_hidden_path(path: Path) -> bool:
+        # The same check as the listings (library_hidden), on native paths.
+        return hidden is not None and hidden_below(hidden, root_path, path)
 
     # Collect all existing child external subfolder IDs (single query)
     all_folder_ids = [folder_id]
@@ -2047,6 +2157,7 @@ async def scan_external_folder(
         for child in parent_to_children.get(pid, []):
             all_folder_ids.append(child.id)
             queue.append(child.id)
+    mount_ids = _same_mount_ids(folder, parent_to_children)
 
     # Get existing DB files across root and all subfolders
     existing_result = await db.execute(
@@ -2081,10 +2192,12 @@ async def scan_external_folder(
     # Real on-disk mtime per visited folder id (#2680), applied after the walk.
     folder_mtimes: dict[int, datetime] = {}
 
-    for dirpath, dirnames, filenames in os.walk(ext_path):
+    # A subfolder that is hidden itself has nothing to index.
+    walk = () if _is_hidden_path(ext_path) else os.walk(ext_path)
+    for dirpath, dirnames, filenames in walk:
         # Filter hidden directories unless configured
-        if not folder.external_show_hidden:
-            dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        if hidden is not None:
+            dirnames[:] = [d for d in dirnames if not hidden.matches(d)]
 
         rel_dir = str(Path(dirpath).relative_to(ext_path))
         if rel_dir == ".":
@@ -2120,7 +2233,7 @@ async def scan_external_folder(
                                 ext_path / current_path
                             ),  # SEC-PATH-OK: current_path built from Path(rel_dir).parts of an os.walk descent under ext_path
                             external_readonly=folder.external_readonly,
-                            external_show_hidden=folder.external_show_hidden,
+                            external_show_hidden=root_folder.external_show_hidden,
                             # A scanned subfolder belongs with the mount (#3201).
                             created_by_id=folder.created_by_id,
                             shared=folder.shared,
@@ -2143,7 +2256,7 @@ async def scan_external_folder(
 
         for filename in filenames:
             # Skip hidden files unless configured
-            if not folder.external_show_hidden and filename.startswith("."):
+            if hidden is not None and hidden.matches(filename):
                 continue
 
             filepath = (
@@ -2279,6 +2392,10 @@ async def scan_external_folder(
     # every scan even though the file is still there. os.path.exists keeps
     # such records; genuinely-deleted files (absent from disk) are still
     # cleaned up. External file_path is the absolute on-disk path.
+    #
+    # The same keeps the rows of files that are hidden now but still on disk
+    # (#3142): the walk skips them, the listings leave them out, and showing
+    # hidden files again brings them back with their notes, photos and tags.
     vanished_ids: list[int] = []
     for path_str, db_file in existing_files.items():
         if path_str not in found_paths and not os.path.exists(path_str):
@@ -2296,22 +2413,30 @@ async def scan_external_folder(
             remove_library_photos_dir(db_file.id)
             vanished_ids.append(db_file.id)
     if vanished_ids:
-        # Same clean-up as every other hard delete of library rows, once for
-        # all of them: a share that lost thousands of files must not run it
-        # per file while holding the SQLite write lock.
+        # Same clean-up as every other hard delete of library rows, in large
+        # batches: a share that lost thousands of files must not run it per
+        # file while holding the SQLite write lock, nor bind more ids than one
+        # statement may.
         from backend.app.services.library_trash import delete_dependent_variants, release_queue_references
 
-        await delete_dependent_variants(db, vanished_ids)
-        await release_queue_references(db, vanished_ids)
-        await db.execute(delete(LibraryFile).where(LibraryFile.id.in_(vanished_ids)))
+        for start in range(0, len(vanished_ids), _SCAN_REMOVAL_BATCH):
+            batch = vanished_ids[start : start + _SCAN_REMOVAL_BATCH]
+            await delete_dependent_variants(db, batch)
+            await release_queue_references(db, batch)
+            await db.execute(delete(LibraryFile).where(LibraryFile.id.in_(batch)))
         removed += len(vanished_ids)
 
-    # Remove empty subfolders whose directories no longer exist on disk
+    # Remove empty subfolders whose directories are gone from disk, but not a
+    # folder linked separately inside this one. A hidden directory still on
+    # disk keeps its row, as its files do.
     # Process deepest-first by sorting on path depth (descending)
-    subfolder_entries = [(rel, fid) for rel, fid in folder_cache.items() if rel and fid != folder_id]
+    subfolder_entries = [
+        (rel, fid) for rel, fid in folder_cache.items() if rel and fid != folder_id and fid in mount_ids
+    ]
     subfolder_entries.sort(key=lambda x: x[0].count("/"), reverse=True)
     for rel_path, sub_fid in subfolder_entries:
-        if rel_path in seen_rel_dirs:
+        on_disk = ext_path / rel_path  # SEC-PATH-OK: a stored subfolder's path, relative to ext_path
+        if rel_path in seen_rel_dirs or on_disk.is_dir():
             continue  # Directory still exists on disk
         # Check if subfolder has any remaining files
         file_count_result = await db.execute(
@@ -2467,6 +2592,10 @@ async def list_files(
     query = query.order_by(LibraryFile.filename)
     result = await db.execute(query)
     files = result.scalars().unique().all() if tag_ids else result.scalars().all()
+    # Hidden entries of external folders stay in the library but out of every
+    # listing (#3142).
+    hidden = await load_hidden_entries(db)
+    files = hidden.visible_files(files)
 
     # Variant group members the filters left out (#3628): one query for the
     # members, one for the group names, one for their folder names.
@@ -2488,7 +2617,7 @@ async def list_files(
                 extra_query = extra_query.where(LibraryFile.is_external.is_(False))
             elif external_only:
                 extra_query = extra_query.where(LibraryFile.is_external.is_(True))
-            extra_members = (await db.execute(extra_query)).scalars().all()
+            extra_members = hidden.visible_files((await db.execute(extra_query)).scalars().all())
             extras = [m for m in extra_members if m.id not in shown_ids]
             elsewhere_ids = {m.id for m in extras}
             files = [*files, *extras]
@@ -6841,6 +6970,25 @@ async def get_library_stats(
     # Total prints
     total_prints_result = await db.execute(select(func.sum(LibraryFile.print_count)).where(*file_filters))
     total_prints = total_prints_result.scalar() or 0
+
+    # Hidden entries of external folders are not shown, so not counted (#3142).
+    hidden = await load_hidden_entries(db)
+    if hidden.active:
+        total_folders -= len(hidden.hidden_folder_ids if visible is None else hidden.hidden_folder_ids & visible)
+        # Read in later statements than the totals above: a file added in
+        # between may be among them without being counted, so nothing drops
+        # below zero and a type the totals did not see is skipped.
+        for file_type, file_size, print_count in await hidden.hidden_file_rows(
+            db, (LibraryFile.file_type, LibraryFile.file_size, LibraryFile.print_count), *file_filters
+        ):
+            if file_type not in files_by_type:
+                continue
+            total_files = max(total_files - 1, 0)
+            total_size = max(total_size - (file_size or 0), 0)
+            total_prints = max(total_prints - (print_count or 0), 0)
+            files_by_type[file_type] -= 1
+            if files_by_type[file_type] <= 0:
+                del files_by_type[file_type]
 
     # Disk space info
     library_dir = get_library_dir()

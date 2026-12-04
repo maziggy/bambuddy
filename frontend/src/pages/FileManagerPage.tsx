@@ -54,6 +54,7 @@ import {
   StickyNote,
   Camera,
   Eye,
+  EyeOff,
   Combine,
   Columns,
   ChevronRight as ChevronRightIcon,
@@ -103,7 +104,7 @@ import { VariantGroupListRow } from '../components/fileManager/VariantGroupListR
 import { VariantGroupColumnRow } from '../components/fileManager/VariantGroupColumnRow';
 import { draggedMemberIds, selectableMembers } from './fileManager/variantSelection';
 import { useBulkVariantPrint } from './fileManager/useBulkVariantPrint';
-import { invalidateAfterLibraryDelete } from './fileManager/invalidate';
+import { invalidateAfterLibraryDelete, invalidateLibraryListings } from './fileManager/invalidate';
 import { useVariantGroupActions } from '../components/fileManager/useVariantGroupActions';
 
 type TFunction = (key: string, options?: Record<string, unknown>) => string;
@@ -394,6 +395,7 @@ function ExternalFolderModal({ onClose, onSave, isLoading, t }: ExternalFolderMo
               />
               <span className="text-sm text-white">{t('fileManager.showHiddenFiles')}</span>
             </label>
+            <p className="text-xs text-bambu-gray pl-6">{t('fileManager.showHiddenFilesHelp')}</p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={onClose}>
@@ -916,6 +918,7 @@ interface FolderTreeItemProps {
   onRename: (folder: LibraryFolderTree) => void;
   onMove?: (folder: LibraryFolderTree) => void;
   onToggleShared?: (folder: LibraryFolderTree) => void;
+  onToggleShowHidden?: (folder: LibraryFolderTree) => void;
   folderDrag?: FolderDragProps;
   depth?: number;
   wrapNames?: boolean;
@@ -939,6 +942,9 @@ interface FolderActionsMenuProps {
   onMove?: (folder: LibraryFolderTree) => void;
   // Share with every library:read_own user, or stop (#3201). library:update_all only.
   onToggleShared?: (folder: LibraryFolderTree) => void;
+  // Show or hide dotfiles and system files (#3142). Linked external root only,
+  // with the permission linking takes.
+  onToggleShowHidden?: (folder: LibraryFolderTree) => void;
   hasPermission: (permission: Permission) => boolean;
   // Hide the kebab until its `group` row is hovered or focused — only for
   // pointers that can hover (#2865). The menu is a DOM descendant, so the
@@ -949,7 +955,7 @@ interface FolderActionsMenuProps {
   t: TFunction;
 }
 
-function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggleShared, hasPermission, revealOnHover = false, tabIndex, t }: FolderActionsMenuProps) {
+function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggleShared, onToggleShowHidden, hasPermission, revealOnHover = false, tabIndex, t }: FolderActionsMenuProps) {
   const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -1017,6 +1023,23 @@ function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggl
           },
         ]
       : []),
+    // Showing scans the folder, which takes library:upload; hiding asks for
+    // the same, so the entry does not come and go with the folder's state.
+    ...(onToggleShowHidden &&
+    folder.is_external_root &&
+    hasPermission('settings:update') &&
+    hasPermission('library:upload')
+      ? [
+          {
+            label: folder.external_show_hidden ? t('fileManager.hideHiddenFiles') : t('fileManager.showHiddenFiles'),
+            icon: folder.external_show_hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />,
+            onClick: () => onToggleShowHidden(folder),
+            title: folder.external_show_hidden
+              ? t('fileManager.hideHiddenFilesHelp')
+              : t('fileManager.showHiddenFilesHelp'),
+          },
+        ]
+      : []),
     {
       label: t('common.delete'),
       icon: <Trash2 className="w-3.5 h-3.5" />,
@@ -1064,7 +1087,7 @@ function FolderActionsMenu({ folder, onDelete, onLink, onRename, onMove, onToggl
   );
 }
 
-function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, onRename, onMove, onToggleShared, folderDrag, depth = 0, wrapNames = false, defaultExpanded = true, showModified = false, hasPermission, t }: FolderTreeItemProps) {
+function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, onRename, onMove, onToggleShared, onToggleShowHidden, folderDrag, depth = 0, wrapNames = false, defaultExpanded = true, showModified = false, hasPermission, t }: FolderTreeItemProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const hasChildren = folder.children.length > 0;
   const isLinked = folder.project_id || folder.archive_id;
@@ -1167,6 +1190,7 @@ function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, 
           onRename={onRename}
           onMove={onMove}
           onToggleShared={onToggleShared}
+          onToggleShowHidden={onToggleShowHidden}
           hasPermission={hasPermission}
           revealOnHover={!wrapNames}
           t={t}
@@ -1185,6 +1209,7 @@ function FolderTreeItem({ folder, selectedFolderId, onSelect, onDelete, onLink, 
               onRename={onRename}
               onMove={onMove}
               onToggleShared={onToggleShared}
+              onToggleShowHidden={onToggleShowHidden}
               folderDrag={folderDrag}
               depth={depth + 1}
               wrapNames={wrapNames}
@@ -1810,6 +1835,9 @@ export function FileManagerPage() {
   // (not one flag per target) so a column can never stay lit after a row
   // inside it took the drag or the drop (#3305 review).
   const [folderDropTarget, setFolderDropTarget] = useState<string | null>(null);
+  // A linked folder about to hide its hidden files again (#3142): asked first,
+  // saying that the entries are only hidden and come back when shown.
+  const [hideConfirm, setHideConfirm] = useState<LibraryFolderTree | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: 'file' | 'folder' | 'bulk'; id: number; count?: number } | null>(null);
   const [printFile, setPrintFile] = useState<LibraryFileListItem | null>(null);
   // A separate-jobs run (#3462) that was partly queued: what is in the queue,
@@ -2237,13 +2265,35 @@ export function FileManagerPage() {
   const scanExternalFolderMutation = useMutation({
     mutationFn: (folderId: number) => api.scanExternalFolder(folderId),
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['library-files'] });
-      queryClient.invalidateQueries({ queryKey: ['library-folders'] });
-      queryClient.invalidateQueries({ queryKey: ['library-stats'] });
+      invalidateLibraryListings(queryClient);
       showToast(t('fileManager.toast.folderScanned', { added: result.added, removed: result.removed }), 'success');
     },
     onError: (error: Error) => showToast(error.message, 'error'),
   });
+
+  const showHiddenMutation = useMutation({
+    mutationFn: ({ id, showHidden }: { id: number; showHidden: boolean }) =>
+      api.updateExternalFolder(id, { show_hidden: showHidden }),
+    onSuccess: (_, { id, showHidden }) => {
+      // The listings apply it at once to what the library has.
+      invalidateLibraryListings(queryClient);
+      // Showing also indexes the hidden files that were never added.
+      if (showHidden) scanExternalFolderMutation.mutate(id);
+      // Hidden rows stay in the library, so a ticked one would still reach
+      // Delete, Move or Tag without being listed.
+      else setSelectedFiles([]);
+    },
+    onError: (error: Error) => showToast(error.message, 'error'),
+  });
+  // Not offered again until the change and its scan are done: a second
+  // change during the scan could be overtaken by it.
+  const toggleFolderShowHidden =
+    showHiddenMutation.isPending || scanExternalFolderMutation.isPending
+      ? undefined
+      : (folder: LibraryFolderTree) =>
+          folder.external_show_hidden
+            ? setHideConfirm(folder)
+            : showHiddenMutation.mutate({ id: folder.id, showHidden: true });
 
   const deleteFolderMutation = useMutation({
     mutationFn: (id: number) => api.deleteLibraryFolder(id),
@@ -3616,6 +3666,7 @@ export function FileManagerPage() {
                 onRename={(f) => setRenameItem({ type: 'folder', id: f.id, name: f.name })}
                 onMove={setMoveFolder}
                 onToggleShared={toggleFolderShared}
+                onToggleShowHidden={toggleFolderShowHidden}
                 folderDrag={folderDrag}
                 wrapNames={wrapFolderNames}
                 defaultExpanded={!collapseFoldersByDefault}
@@ -4064,6 +4115,7 @@ export function FileManagerPage() {
                             onRename={(f) => setRenameItem({ type: 'folder', id: f.id, name: f.name })}
                             onMove={setMoveFolder}
                             onToggleShared={toggleFolderShared}
+                            onToggleShowHidden={toggleFolderShowHidden}
                             hasPermission={hasPermission}
                             revealOnHover={!isSelectedFolder}
                             tabIndex={isSelectedFolder ? 0 : -1}
@@ -4465,6 +4517,19 @@ export function FileManagerPage() {
           onLink={(data) => updateFolderMutation.mutate({ id: linkFolder.id, data })}
           isLoading={updateFolderMutation.isPending}
           t={t}
+        />
+      )}
+
+      {hideConfirm && (
+        <ConfirmModal
+          title={`${t('fileManager.hideHiddenFiles')}: ${hideConfirm.name}`}
+          message={t('fileManager.hideHiddenFilesHelp')}
+          confirmText={t('fileManager.hideHiddenFiles')}
+          onConfirm={() => {
+            showHiddenMutation.mutate({ id: hideConfirm.id, showHidden: false });
+            setHideConfirm(null);
+          }}
+          onCancel={() => setHideConfirm(null)}
         />
       )}
 

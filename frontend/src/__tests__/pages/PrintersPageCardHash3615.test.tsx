@@ -1,5 +1,5 @@
 /**
- * /printers#printer-card-<id> (linked from the queue "To do" list, #3615)
+ * /#printer-card-<id> (linked from the queue "To do" list, #3615)
  * scrolls to that card once the printers are loaded; in S mode it opens it.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -99,7 +99,7 @@ describe('PrintersPage card hash (#3615)', () => {
 
   it('scrolls to the linked card once printers are loaded', async () => {
     localStorage.setItem('printerCardSize', '2');
-    window.history.pushState(null, '', '/printers#printer-card-2');
+    window.history.pushState(null, '', '/#printer-card-2');
     mockApi([workshopPrinter, officePrinter]);
     render(<PrintersPage />);
     await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' })));
@@ -107,7 +107,7 @@ describe('PrintersPage card hash (#3615)', () => {
 
   it('opens the compact card in S mode', async () => {
     localStorage.setItem('printerCardSize', '1');
-    window.history.pushState(null, '', '/printers#printer-card-2');
+    window.history.pushState(null, '', '/#printer-card-2');
     mockApi([workshopPrinter, officePrinter]);
     render(<PrintersPage />);
     await waitFor(() => expect(localStorage.getItem('printerCardSize')).toBe('2'));
@@ -119,7 +119,7 @@ describe('PrintersPage card hash (#3615)', () => {
     mockApi([workshopPrinter, officePrinter]);
     render(
       <>
-        <Link to="/printers#printer-card-2">go to card</Link>
+        <Link to="/#printer-card-2">go to card</Link>
         <PrintersPage />
       </>,
     );

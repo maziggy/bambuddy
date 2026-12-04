@@ -9752,7 +9752,7 @@ export function PrintersPage() {
     queryFn: api.getPrinters,
   });
 
-  // /printers#printer-card-<id> (the queue "To do" list, #3615): once the
+  // /#printer-card-<id> (the queue "To do" list, #3615): once the
   // printers are loaded, bring that card into view; in S mode open it.
   // Keyed on the navigation (location.key), so following the same link again
   // scrolls again; marked handled only once the card was there to act on, so

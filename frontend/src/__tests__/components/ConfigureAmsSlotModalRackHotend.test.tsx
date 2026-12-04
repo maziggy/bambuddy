@@ -31,6 +31,7 @@ vi.mock('../../api/client', () => ({
     getColorCatalog: vi.fn(),
     resetAmsSlot: vi.fn(),
     getPrinterStatus: vi.fn(),
+    getSlotSpoolDefaults: vi.fn(),
   },
 }));
 
@@ -80,6 +81,11 @@ const slot = (trayId: number, caliIdx: number | null = null) => ({
   caliIdx,
 });
 
+const NO_STORED_PROFILE = {
+  slicer_filament: null, slicer_filament_name: null, cali_idx: null, k_value: null,
+  profile_name: null, extruder: null, nozzle_diameter: '0.4',
+};
+
 const props = { isOpen: true, onClose: vi.fn(), printerId: 1, nozzleDiameter: '0.4', onSuccess: vi.fn() };
 
 const matches = () =>
@@ -103,6 +109,7 @@ describe('ConfigureAmsSlotModal on a hotend rack printer', () => {
     ]);
     (api.searchColors as ReturnType<typeof vi.fn>).mockResolvedValue([]);
     (api.getColorCatalog as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (api.getSlotSpoolDefaults as ReturnType<typeof vi.fn>).mockResolvedValue(NO_STORED_PROFILE);
   });
 
   it('names the hotend the slot feeds, with its size and flow', async () => {
@@ -145,6 +152,19 @@ describe('ConfigureAmsSlotModal on a hotend rack printer', () => {
     });
     expect(matches()).toEqual([]);
     expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('');
+  });
+
+  it("does not offer a spool's stored profile from another hotend as a match (#3857)", async () => {
+    // The spool remembers hotend 3's profile; it now sits in the slot fed by hotend 1.
+    (api.getSlotSpoolDefaults as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...NO_STORED_PROFILE, cali_idx: N3.slot_id, extruder: 0,
+    });
+    render(<ConfigureAmsSlotModal {...props} slotInfo={slot(0)} />);
+
+    await waitFor(() => {
+      expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('0|n1|Polymaker PETG 0.4 N1|0.016');
+    });
+    expect(matches()).toEqual(['[S] Polymaker PETG 0.4 N1 (K=0.016) \u00b7 Nozzle 1']);
   });
 
   it('keeps two hotends\' profiles of one name and K apart', async () => {

@@ -659,6 +659,9 @@ export function PrinterProfilesSection({
                                   && !(isRackPrinterModel(entry.printer.model)
                                     && kProfileHotendNumber(chosen.nozzle_pos) !== null)
                                   && !flowApplies(chosen.nozzle_id, fitted);
+                                // Offline, nothing can be matched; the stored
+                                // choice is shown without calling it wrong.
+                                const notMatching = chosenUnlisted && entry.printer.connected;
                                 return (
                                   <select
                                     key={key}

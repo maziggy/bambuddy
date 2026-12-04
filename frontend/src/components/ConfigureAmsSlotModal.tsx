@@ -1076,12 +1076,12 @@ export function ConfigureAmsSlotModal({
     // and another hotend of the same size is not this one. A profile filed
     // under no rack nozzle still matches. The others stay under "Other",
     // labelled with their nozzle number.
-    const onThisNozzle = slotHotend
-      ? sameFlow.filter(p => {
-          const hotend = kProfileHotendNumber(p.nozzle_pos);
-          return hotend === null || hotend === slotHotend.position + 1;
-        })
-      : sameFlow;
+    const onSlotsNozzle = (p: KProfile) => {
+      if (!slotHotend) return true;
+      const hotend = kProfileHotendNumber(p.nozzle_pos);
+      return hotend === null || hotend === slotHotend.position + 1;
+    };
+    const onThisNozzle = sameFlow.filter(onSlotsNozzle);
 
     // Deduplicate genuine duplicates — same nozzle, same name, same K.
     const seen = new Map<string, KProfile>();
@@ -1114,7 +1114,8 @@ export function ConfigureAmsSlotModal({
     }
     // Likewise the profile stored on the slot's spool (#3857). Left out, the
     // dialog opened on "No K profile" while the next RFID read applied it.
-    // Only one measured on the nozzle flow fitted now, like the matches.
+    // Only one measured on the nozzle flow fitted now, and on a rack printer on
+    // the slot's own hotend, like the matches.
     const storedIdx = slotSpoolDefaults?.cali_idx;
     if (onSlotsOwnPreset && storedIdx != null && storedIdx >= 0 && !result.some(p => p.slot_id === storedIdx)) {
       const stored = findProfileByCaliIdx(
@@ -1125,6 +1126,7 @@ export function ConfigureAmsSlotModal({
       if (
         stored
         && flowApplies(stored.nozzle_id, fittedFlow)
+        && onSlotsNozzle(stored)
         && !result.some(p => kProfileOptionValue(p) === kProfileOptionValue(stored))
       ) {
         result.unshift(stored);
@@ -1132,7 +1134,7 @@ export function ConfigureAmsSlotModal({
     }
 
     return result;
-  }, [kprofilesData?.profiles, selectedPresetInfo, slotInfo.extruderId, slotInfo.caliIdx, slotInfo.trayInfoIdx, selectedPresetId, openedPresetId, fittedFlow, slotHotend]);
+  }, [kprofilesData?.profiles, selectedPresetInfo, slotInfo.extruderId, slotInfo.caliIdx, slotInfo.trayInfoIdx, selectedPresetId, openedPresetId, fittedFlow, slotHotend, slotSpoolDefaults?.cali_idx, slotSpoolDefaults?.extruder]);
 
   // Every remaining K-profile the printer holds, offered under a separate group
   // after the matching ones (#2710). The matcher works off preset names and

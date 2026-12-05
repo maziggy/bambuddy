@@ -36,6 +36,7 @@ from backend.app.models.local_preset import LocalPreset
 from backend.app.models.user import User
 from backend.app.services.orca_profiles import extract_core_fields, fetch_and_cache_base_profile, resolve_preset
 from backend.app.utils.filament_ids import setting_id_to_filament_id
+from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
 logger = logging.getLogger(__name__)
 
@@ -118,10 +119,7 @@ async def _cloud_range(db: AsyncSession, user: User | None, setting_id: str) -> 
 
 async def _system_range(db: AsyncSession, setting_id: str) -> PresetNozzleRange | None:
     """The range of a Bambu system filament, through Orca's base profile for its name."""
-    # Imported here: the cloud routes import this package's services.
-    from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
-
-    name = _BUILTIN_FILAMENT_NAMES.get(setting_id_to_filament_id(setting_id))
+    name = BUILTIN_FILAMENT_NAMES.get(setting_id_to_filament_id(setting_id))
     if not name:
         return None
     # Orca names the per-printer variants "<name> @BBL X1C" and keeps the one

@@ -2,7 +2,7 @@
 
 All notable changes to Bambuddy will be documented in this file.
 
-## [1.3.3b1] - Unreleased
+## [1.4.0] - Unreleased
 
 ### Added
 - **Pushover notifications can play a chosen sound (#1637, requested by @brianharwell, contributed by @JnRDesign)** — The Pushover provider has a new optional **Notification Sound** field. It suggests Pushover's built-in sounds (**cashregister**, **siren**, **spacealarm** and the rest) and also takes the name of a custom sound uploaded to your Pushover account. The name is sent as Pushover's `sound` parameter. Left empty, nothing changes: no `sound` parameter is sent and the phone plays its own default sound.

@@ -2316,6 +2316,9 @@ export interface SliceRequest {
   // values, so they apply on the embedded-settings path too.
   auto_orient?: boolean;
   auto_arrange?: boolean;
+  // 3MF only (#3865): copies of the plate on one bed. Above 1 the backend
+  // repeats the plate's objects and slices with arrange on. One plate only.
+  copies?: number;
   // One flow per slicer extruder (#3136); omitted, the backend reads it from
   // the printers, and slices for Standard when none says.
   nozzle_volume_type?: ('Standard' | 'High Flow')[];

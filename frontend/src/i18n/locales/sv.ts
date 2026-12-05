@@ -5676,6 +5676,8 @@ errors: {
     autoOrientHint: 'Låt slicern vända varje objekt till dess bästa utskriftssida först. Åsidosätter det sätt modellen lades ner i filen.',
     autoArrange: 'Auto-placera på plattan',
     autoArrangeHint: 'Låt slicern positionera objekten så att de inte längre överlappar. Ersätter layouten som filen kom med.',
+    copies: 'Kopior av plattan',
+    copiesHint: 'Skriver ut plattan så här många gånger på en bädd. Slicern placerar kopiorna, och slicningen misslyckas om alla inte får plats.',
     enqueuing: 'Skickar slicing-jobb…',
     queued: 'Köad…',
     failed: 'Slicing misslyckades. Kontrollera slicer-sidecar-loggarna.',

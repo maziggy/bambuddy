@@ -328,6 +328,20 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    copies: int = Field(
+        default=1,
+        ge=1,
+        le=100,
+        description=(
+            "3MF only. How many copies of the plate to print on one bed (#3865). "
+            "Above 1, Bambuddy repeats every object on the plate that many times "
+            "(painting, modifiers and per-object settings kept) and slices with "
+            "auto-arrange on, whatever ``auto_arrange`` says: the slicer lays the "
+            "copies out, and the slice fails when they do not fit on the bed. "
+            "Needs one plate, so not ``plate=0``."
+        ),
+    )
+
     @field_validator("bed_type")
     @classmethod
     def check_bed_type(cls, value: str | None) -> str | None:
@@ -393,6 +407,9 @@ class SliceRequest(BaseModel):
                 raise ValueError(f"filament_colours[{i}] must be '#RRGGBB' or '#RRGGBBAA', got {colour!r}")
             normalised.append("#" + value[1:].upper())
         self.filament_colours = normalised
+
+        if self.copies > 1 and self.plate == 0:
+            raise ValueError("copies need one plate: pick a plate instead of slicing all of them")
 
         # The slicer pairs the map with the loaded filaments index by index,
         # so a map of another length cannot mean what the caller intended.

@@ -5646,6 +5646,8 @@ export default {
     autoOrientHint: 'Pozwól slicerowi najpierw obrócić każdy obiekt na najlepszą do druku stronę. Zastępuje ułożenie modelu zapisane w pliku.',
     autoArrange: 'Automatyczne rozmieszczenie na płycie',
     autoArrangeHint: 'Pozwól slicerowi rozmieścić obiekty tak, aby na siebie nie nachodziły. Zastępuje układ zapisany w pliku.',
+    copies: 'Kopie płyty',
+    copiesHint: 'Drukuje płytę tyle razy na jednym stole. Slicer rozmieszcza kopie, a cięcie kończy się błędem, jeśli nie mieszczą się wszystkie.',
     enqueuing: 'Wysyłanie zadania cięcia…',
     queued: 'W kolejce…',
     failed: 'Cięcie nie powiodło się. Sprawdź logi sidecara slicera.',

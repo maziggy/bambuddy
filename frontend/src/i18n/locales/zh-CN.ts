@@ -5596,6 +5596,8 @@ export default {
     autoOrientHint: '切片前由切片器把每个模型转到最适合打印的一面，会覆盖文件中保存的朝向。',
     autoArrange: '自动排布在热床上',
     autoArrangeHint: '由切片器重新摆放模型，使其不再重叠，会替换文件自带的布局。',
+    copies: '盘面份数',
+    copiesHint: '在同一热床上将该盘面打印这么多份。切片器会排列各份，若无法全部放下，切片将失败。',
     enqueuing: '提交切片任务中…',
     queued: '已排队…',
     failed: '切片失败。请检查切片器 sidecar 日志。',

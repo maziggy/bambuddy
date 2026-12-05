@@ -857,6 +857,67 @@ describe('SliceModal', () => {
     });
   });
 
+  it('sends the copies of a 3MF plate and shows auto-arrange as on (#3865)', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Eyes.3mf' },
+      onClose: vi.fn(),
+    });
+
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+    const arrange = screen.getByRole('checkbox', { name: /Auto-arrange/ });
+    expect(arrange).not.toBeChecked();
+
+    const user = userEvent.setup();
+    const copies = screen.getByRole('spinbutton', { name: /Copies of the plate/ });
+    await user.clear(copies);
+    await user.type(copies, '12');
+
+    // The copies are arranged whatever the box said, so it says so.
+    expect(arrange).toBeChecked();
+    expect(arrange).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body).toHaveProperty('copies', 12);
+    });
+  });
+
+  it('sends no copies for one copy, and offers none for an STL (#3865)', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+
+    const first = renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Eyes.3mf' },
+      onClose: vi.fn(),
+    });
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body).not.toHaveProperty('copies');
+      expect(body).not.toHaveProperty('auto_arrange');
+    });
+    first.unmount();
+
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' },
+      onClose: vi.fn(),
+    });
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+    expect(screen.queryByRole('spinbutton', { name: /Copies of the plate/ })).toBeNull();
+  });
+
   it('lets the user override the default and pick a Standard preset', async () => {
     const onClose = vi.fn();
     mockApi.sliceLibraryFile.mockResolvedValue({

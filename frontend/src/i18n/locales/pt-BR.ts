@@ -5596,6 +5596,8 @@ export default {
     autoOrientHint: 'O fatiador gira cada objeto para o lado que imprime melhor antes de fatiar. Substitui a orientação salva no arquivo.',
     autoArrange: 'Organizar automaticamente na mesa',
     autoArrangeHint: 'O fatiador posiciona os objetos para que não se sobreponham. Substitui a disposição do arquivo.',
+    copies: 'Cópias da bandeja',
+    copiesHint: 'Imprime a bandeja este número de vezes em uma única mesa. O fatiador organiza as cópias, e o fatiamento falha se nem todas couberem.',
     enqueuing: 'Enviando trabalho de fatiamento…',
     queued: 'Na fila…',
     failed: 'Falha ao fatiar. Verifique os logs do sidecar.',

@@ -23,8 +23,14 @@ from backend.app.core.auth import (
     RequirePrinterPermissionIfAuthEnabled,
     require_auth_if_enabled,
 )
-from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG, DEFAULT_SPOOL_CATALOG
+from backend.app.core.catalog_defaults import (
+    COLOR_CATALOG_SEEDED_KEY,
+    DEFAULT_SPOOL_CATALOG,
+    color_key,
+    default_colors,
+)
 from backend.app.core.database import get_db, is_sqlite
+from backend.app.core.db_dialect import upsert_setting
 from backend.app.core.permissions import Permission
 from backend.app.core.printer_scope import PrinterScope
 from backend.app.core.websocket import ws_manager
@@ -1092,12 +1098,16 @@ async def get_color_name_map(
     rows: that is the printer's palette, and another brand's name for a
     neighbouring hex would be a guess.
 
+    A row with colour stops (a gradient or multi-colour roll) is left out of
+    all three: its hex is only its first stop, and a plain red slot must not be
+    named "Solar Breeze" after a gradient that starts there (#3850).
+
     ``preset_materials`` maps each Bambu preset id to its product line
     (``GFA00`` -> ``PLA Basic``). A slot without RFID reports the preset picked
     on the printer's screen but an empty ``tray_sub_brands``, and the product
     line is what the nearest search looks in first.
     """
-    from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
+    from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
     result = await db.execute(
         select(
@@ -1106,7 +1116,7 @@ async def get_color_name_map(
             ColorCatalogEntry.manufacturer,
             ColorCatalogEntry.is_default,
             ColorCatalogEntry.material,
-        )
+        ).where(ColorCatalogEntry.extra_colors.is_(None) | (ColorCatalogEntry.extra_colors == ""))
     )
     # hex → (name, priority, manufacturer); higher priority wins, first on a tie
     mapping: dict[str, tuple[str, int, str]] = {}
@@ -1146,7 +1156,7 @@ async def get_color_name_map(
             qualified_colors[qualified] = name
     preset_materials = {
         preset: name.removeprefix("Bambu ").strip()
-        for preset, name in _BUILTIN_FILAMENT_NAMES.items()
+        for preset, name in BUILTIN_FILAMENT_NAMES.items()
         if name.startswith("Bambu ")
     }
     return {
@@ -1240,20 +1250,19 @@ async def reset_color_catalog(
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Reset color catalog to defaults."""
+    """Reset color catalog to defaults.
+
+    Every default is seeded again, so the record of seeded colours (#3850)
+    lists them all.
+    """
     result = await db.execute(select(ColorCatalogEntry))
     for row in result.scalars().all():
         await db.delete(row)
-    for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
-        db.add(
-            ColorCatalogEntry(
-                manufacturer=manufacturer,
-                color_name=color_name,
-                hex_color=hex_color,
-                material=material,
-                is_default=True,
-            )
-        )
+    defaults = default_colors()
+    for color in defaults:
+        db.add(ColorCatalogEntry(**color._asdict(), is_default=True))
+    seeded = json.dumps(sorted({color_key(c.manufacturer, c.material, c.color_name) for c in defaults}))
+    await upsert_setting(db, Settings, COLOR_CATALOG_SEEDED_KEY, seeded)
     await db.commit()
     return {"status": "reset"}
 

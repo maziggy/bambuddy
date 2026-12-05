@@ -2091,7 +2091,7 @@ async def apply_spoolman_spool_to_slot(
     for kp in kp_rows:
         if kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
             continue
-        if not slot_nozzle.flow_matches(kp.nozzle_type):
+        if not slot_nozzle.applies(kp):
             continue
         if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
             exact_kp = kp
@@ -2397,6 +2397,7 @@ def _k_profile_to_dict(p: SpoolmanKProfile) -> dict:
         "extruder": p.extruder,
         "nozzle_diameter": p.nozzle_diameter,
         "nozzle_type": p.nozzle_type,
+        "nozzle_pos": p.nozzle_pos,
         "k_value": p.k_value,
         "name": p.name,
         "cali_idx": p.cali_idx,
@@ -2767,6 +2768,7 @@ async def save_spoolman_k_profiles(
                 extruder=profile.extruder,
                 nozzle_diameter=profile.nozzle_diameter,
                 nozzle_type=profile.nozzle_type,
+                nozzle_pos=profile.nozzle_pos,
                 k_value=profile.k_value,
                 name=profile.name,
                 cali_idx=profile.cali_idx,

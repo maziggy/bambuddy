@@ -451,6 +451,11 @@ class AppSettings(BaseModel):
         default="", description="Bearer token for Prometheus metrics authentication (optional)"
     )
 
+    # MCP endpoint for AI assistants (#3818)
+    mcp_enabled: bool = Field(
+        default=False, description="Enable the MCP endpoint at /mcp for AI assistants (authenticated by API keys)"
+    )
+
     # Inventory low stock threshold
     low_stock_threshold: float = Field(
         default=20.0,
@@ -985,6 +990,7 @@ class AppSettingsUpdate(BaseModel):
     slicer_stall_timeout_minutes: int | None = Field(default=None, ge=1, le=240)
     prometheus_enabled: bool | None = None
     prometheus_token: str | None = None
+    mcp_enabled: bool | None = None
     low_stock_threshold: float | None = Field(default=None, ge=0.1, le=99.9)
     session_max_hours: int | None = Field(default=None, ge=1, le=720)
     user_notifications_enabled: bool | None = None
@@ -1318,7 +1324,7 @@ class AppSettingsUpdate(BaseModel):
 # Settings that decide who can sign in or where credential material goes: a
 # directory server that hands out groups, local sign-in, the session length,
 # the address password-reset and welcome links point at, the metrics
-# endpoint's token, the folder full backups (every password hash) are
+# endpoint's token, whether the MCP endpoint answers (#3818), the folder full backups (every password hash) are
 # written to, and whether print notifications carry the submitter's email. Admin-only to change (routes/settings.update_settings, and a
 # GitHub restore by a non-admin skips them); the settings permissions keep
 # everything else.
@@ -1330,6 +1336,7 @@ ADMIN_ONLY_SETTING_KEYS = frozenset(
         "external_url",
         "prometheus_enabled",
         "prometheus_token",
+        "mcp_enabled",
         "local_backup_path",
         "notification_submitter_email_enabled",
     }

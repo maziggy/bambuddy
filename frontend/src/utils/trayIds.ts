@@ -45,6 +45,11 @@ const RACK_PRINTER_MODELS: Record<string, number> = {
   N11: AmsType.ZMULTI_B,
 };
 
+/** Whether `model` is a printer with a hotend rack fed one slot per hotend (H3C, P3C). */
+export function isRackPrinterModel(model: string | null | undefined): boolean {
+  return !!model && model.toUpperCase() in RACK_PRINTER_MODELS;
+}
+
 export const EXTERNAL_AMS_ID = 255;
 const EXTERNAL_MAIN_ID = 255;
 const EXTERNAL_DEPUTY_ID = 254;

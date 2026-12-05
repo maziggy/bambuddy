@@ -21,6 +21,8 @@ import {
 } from '../../utils/slicerPrinterMatch';
 import { flowApplies, flowLabel, normaliseFlow } from '../../utils/nozzleFlow';
 import type { NozzleFlow } from '../../utils/nozzleFlow';
+import { kProfileHotendNumber } from '../../utils/rackHotend';
+import { isRackPrinterModel } from '../../utils/trayIds';
 
 /**
  * The spool form's Printers tab: which filament preset this spool uses on each
@@ -647,7 +649,16 @@ export function PrinterProfilesSection({
                                 // look configured and quietly do nothing.
                                 const fitted = fittedFlow(entry, column.extruder);
                                 const chosenFlow = normaliseFlow(chosen?.nozzle_id);
-                                const flowMismatch = !!chosen && !flowApplies(chosen.nozzle_id, fitted);
+                                // Not where each slot has a hotend of its own
+                                // (H3C, P3C): the profile is one rack hotend's
+                                // there, and the nozzle on the toolhead says
+                                // nothing about that one. An H2C's profile names
+                                // a rack nozzle too, but its slots feed the
+                                // toolhead, so the assign skips it on flow.
+                                const flowMismatch = !!chosen
+                                  && !(isRackPrinterModel(entry.printer.model)
+                                    && kProfileHotendNumber(chosen.nozzle_pos) !== null)
+                                  && !flowApplies(chosen.nozzle_id, fitted);
                                 // Offline, nothing can be matched; the stored
                                 // choice is shown without calling it wrong.
                                 const notMatching = chosenUnlisted && entry.printer.connected;
@@ -694,9 +705,14 @@ export function PrinterProfilesSection({
                                       // declares none (an X1C declares none at
                                       // all), since there is nothing to say.
                                       const label = flowLabel(normaliseFlow(cal.nozzle_id));
+                                      // On a hotend rack, which hotend it is
+                                      // filed under: two of one size each have
+                                      // their own.
+                                      const hotend = kProfileHotendNumber(cal.nozzle_pos);
+                                      const hotendSuffix = hotend === null ? '' : ` \u00b7 ${t('printers.temperatures.mounted', { n: hotend })}`;
                                       return (
                                         <option key={cal.cali_idx} value={cal.cali_idx}>
-                                          {`${label ? `[${label}] ` : ''}${cal.name || cal.filament_id}  K=${cal.k_value.toFixed(3)}`}
+                                          {`${label ? `[${label}] ` : ''}${cal.name || cal.filament_id}  K=${cal.k_value.toFixed(3)}${hotendSuffix}`}
                                         </option>
                                       );
                                     })}

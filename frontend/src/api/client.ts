@@ -1732,6 +1732,8 @@ export interface AppSettings {
   // Prometheus metrics
   prometheus_enabled: boolean;
   prometheus_token: string;
+  // MCP endpoint at /mcp for AI assistants (#3818)
+  mcp_enabled: boolean;
   // Bed cooled threshold
   bed_cooled_threshold: number;
   // Minutes before a slicer pause to send the pause heads-up (#2984)
@@ -3536,6 +3538,10 @@ export interface KProfile {
   ams_id: number;
   tray_id: number;
   setting_id: string | null;
+  // The one nozzle the profile was measured on, where the printer files it per
+  // nozzle (a hotend rack): 16 + rack position, and that hotend's serial.
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfileCreate {
@@ -3550,6 +3556,8 @@ export interface KProfileCreate {
   ams_id?: number;
   tray_id?: number;
   setting_id?: string | null;
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfileDelete {
@@ -3559,6 +3567,8 @@ export interface KProfileDelete {
   nozzle_diameter: string;  // e.g., "0.4"
   filament_id: string;  // Bambu filament identifier
   setting_id?: string | null;  // Setting ID (for X1C series)
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfilesResponse {
@@ -4709,6 +4719,8 @@ export interface SpoolKProfile {
   extruder: number;
   nozzle_diameter: string;
   nozzle_type: string | null;
+  /** The rack hotend the profile is for (16 + rack position); null off a rack printer. */
+  nozzle_pos?: number | null;
   k_value: number;
   name: string | null;
   cali_idx: number | null;
@@ -4721,6 +4733,7 @@ export interface SpoolKProfileInput {
   extruder?: number;
   nozzle_diameter?: string;
   nozzle_type?: string | null;
+  nozzle_pos?: number | null;
   k_value: number;
   name?: string | null;
   cali_idx?: number | null;
@@ -4751,6 +4764,13 @@ export interface SpoolFilamentPresetInput {
   nozzle_diameter: string;
   slicer_filament: string | null;
   slicer_filament_name: string | null;
+}
+
+// The nozzle range a spool's slicer preset carries (#3769).
+export interface PresetNozzleRange {
+  nozzle_temp_min: number | null;
+  nozzle_temp_max: number | null;
+  source: 'local' | 'cloud' | 'system' | null;
 }
 
 export interface SpoolFilamentPreset extends SpoolFilamentPresetInput {
@@ -7975,6 +7995,13 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(presets),
     }),
+  /**
+   * The nozzle temperature range the slicer preset `slicerFilament` names carries (#3769),
+   * resolved for the signed-in user. All fields are null when the preset is unknown, has no
+   * range or cannot be looked up; nothing is stored.
+   */
+  getPresetNozzleRange: (slicerFilament: string) =>
+    request<PresetNozzleRange>(`/inventory/preset-nozzle-range?${new URLSearchParams({ slicer_filament: slicerFilament })}`),
   getProfileDefaults: () => request<ProfileDefault[]>('/inventory/profile-defaults'),
   resolveProfileDefault: (key: ProfileDefaultKey) => {
     const params = new URLSearchParams({

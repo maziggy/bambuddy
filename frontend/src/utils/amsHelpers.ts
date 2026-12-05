@@ -17,6 +17,8 @@ import {
   trayLayoutOf,
   unitAmsType,
 } from './trayIds';
+import { rackHotendForSlot } from './rackHotend';
+import type { NozzleRackSlot } from '../api/client';
 
 /**
  * Normalize color format from various sources for CSS rendering.
@@ -772,14 +774,25 @@ export function installedNozzleDiameters(
  * undefined when the printer hasn't reported nozzle hardware yet, letting the
  * caller keep its own default.
  * Diameter is the bare decimal string the status carries, e.g. "0.4" / "0.6".
+ *
+ * On a printer with a hotend rack (H3C, P3C) the slot `trayId` feeds its own
+ * hotend, whose diameter is the answer whichever hotend is on the toolhead.
  */
 export function resolveSlotNozzleDiameter(
   status: {
     nozzles?: { nozzle_diameter?: string }[];
     ams_extruder_map?: Record<string, number>;
+    ams?: ReadonlyArray<{ id: number; ams_type?: number | null }> | null;
+    vt_tray?: ReadonlyArray<{ id?: number | null }> | null;
+    nozzle_rack?: NozzleRackSlot[] | null;
   } | null | undefined,
   amsId: number,
+  trayId?: number,
 ): string | undefined {
+  if (trayId !== undefined) {
+    const hotendDiameter = rackHotendForSlot(status, amsId, trayId)?.nozzle?.nozzle_diameter;
+    if (hotendDiameter) return hotendDiameter;
+  }
   const nozzles = status?.nozzles;
   if (!nozzles || nozzles.length === 0) return undefined;
   const extruderIdx = status?.ams_extruder_map?.[String(amsId)] ?? 0;

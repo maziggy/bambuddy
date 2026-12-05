@@ -179,6 +179,34 @@ def test_rack_accepts_the_serialised_key_name():
     assert _rack_nozzle_diameters(status) == [0.2]
 
 
+def test_rack_reads_an_h3c_s_seventh_to_ninth_positions():
+    # An H3C has nine rack positions, ids 16-24; the H2C's six stop at 21 (#3828).
+    status = SimpleNamespace(
+        nozzle_rack=[
+            {"id": 0, "diameter": "0.4", "addr_id": 0},
+            *({"id": i, "diameter": "0.4"} for i in range(17, 22)),
+            {"id": 22, "diameter": "0.6"},
+            {"id": 24, "diameter": "0.8"},
+            {"id": 25, "diameter": "0.2"},
+        ]
+    )
+    assert _rack_nozzle_diameters(status) == [0.4] * 5 + [0.6, 0.8]
+
+
+def test_a_rack_of_only_high_positions_is_still_a_rack():
+    # Nozzles in positions 7 and 8 only: the parked carriage's stale size must not count.
+    status = SimpleNamespace(
+        nozzles=[SimpleNamespace(nozzle_diameter="0.4")],
+        nozzle_rack=[
+            {"id": 0, "diameter": "0.4", "max_temp": 0, "serial_number": "N/A"},
+            {"id": 22, "diameter": "0.6", "max_temp": 350, "serial_number": "SN22"},
+            {"id": 23, "diameter": "0.6", "max_temp": 350, "serial_number": "SN23"},
+        ],
+    )
+    assert _installed_nozzle_diameters(status) == []
+    assert _rack_nozzle_diameters(status) == [0.6, 0.6]
+
+
 # A dock entry: what makes a machine a rack machine.
 _DOCK = {"id": 16, "diameter": "0.4", "max_temp": 350, "serial_number": "20D06A630222856"}
 

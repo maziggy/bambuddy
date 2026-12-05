@@ -21,7 +21,7 @@ from backend.app.schemas.kprofile import (
     KProfileNoteResponse,
     KProfilesResponse,
 )
-from backend.app.services.bambu_mqtt import CALI_ACK_UNCONFIRMED, KProfileReadError
+from backend.app.services.bambu_mqtt import CALI_ACK_UNCONFIRMED, KProfileReadError, kprofile_nozzle_pos
 from backend.app.services.printer_manager import printer_manager
 
 logger = logging.getLogger(__name__)
@@ -75,6 +75,8 @@ async def get_kprofiles(
                 ams_id=p.ams_id,
                 tray_id=p.tray_id,
                 setting_id=p.setting_id,
+                nozzle_pos=p.nozzle_pos,
+                nozzle_sn=p.nozzle_sn,
             )
             for p in profiles
         ],
@@ -138,6 +140,8 @@ async def set_kprofile(
             nozzle_diameter=profile.nozzle_diameter,
             nozzle_id=profile.nozzle_id,
             extruder_id=profile.extruder_id,
+            nozzle_pos=profile.nozzle_pos,
+            nozzle_sn=profile.nozzle_sn,
             setting_id=None,
             slot_id=0,
             cali_idx=profile.slot_id,  # Pass the original slot for in-place edit
@@ -151,6 +155,8 @@ async def set_kprofile(
             nozzle_id=profile.nozzle_id,
             nozzle_diameter=profile.nozzle_diameter,
             extruder_id=profile.extruder_id,
+            nozzle_pos=profile.nozzle_pos,
+            nozzle_sn=profile.nozzle_sn,
             setting_id=profile.setting_id,
         )
         if not delete_success:
@@ -171,6 +177,8 @@ async def set_kprofile(
             nozzle_diameter=profile.nozzle_diameter,
             nozzle_id=profile.nozzle_id,
             extruder_id=profile.extruder_id,
+            nozzle_pos=profile.nozzle_pos,
+            nozzle_sn=profile.nozzle_sn,
             setting_id=None,  # Generate new setting_id for add
             slot_id=0,  # Always 0 for add (new profile)
         )
@@ -183,6 +191,8 @@ async def set_kprofile(
             nozzle_diameter=profile.nozzle_diameter,
             nozzle_id=profile.nozzle_id,
             extruder_id=profile.extruder_id,
+            nozzle_pos=profile.nozzle_pos,
+            nozzle_sn=profile.nozzle_sn,
             setting_id=None,  # Generate new setting_id for add
             slot_id=0,  # Always 0 for add (new profile)
         )
@@ -231,11 +241,15 @@ def _is_saved_profile(stored, profile: KProfileCreate) -> bool:
         same_k = abs(float(stored.k_value) - float(profile.k_value)) < 1e-6
     except (TypeError, ValueError):
         return False
+    # -1 is "no nozzle" too, and was sent as none.
+    wanted_pos = kprofile_nozzle_pos(profile.nozzle_pos)
     return (
         same_k
         and stored.name == profile.name
         and stored.filament_id == profile.filament_id
         and stored.extruder_id == profile.extruder_id
+        # Two rack nozzles can hold the same name and K; unset on other printers.
+        and (wanted_pos is None or stored.nozzle_pos == wanted_pos)
     )
 
 
@@ -283,6 +297,8 @@ async def set_kprofiles_batch(
             "extruder_id": p.extruder_id,
             "setting_id": p.setting_id,
             "slot_id": p.slot_id,
+            "nozzle_pos": p.nozzle_pos,
+            "nozzle_sn": p.nozzle_sn,
         }
         for p in profiles
     ]
@@ -342,6 +358,8 @@ async def delete_kprofile(
         nozzle_diameter=profile.nozzle_diameter,
         extruder_id=profile.extruder_id,
         setting_id=profile.setting_id,
+        nozzle_pos=profile.nozzle_pos,
+        nozzle_sn=profile.nozzle_sn,
     )
 
     if not success:

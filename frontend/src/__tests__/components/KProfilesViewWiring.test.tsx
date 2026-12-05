@@ -418,3 +418,202 @@ describe('KProfilesView: a printer that did not answer (#3404)', () => {
     expect(screen.queryByText("Couldn't read K-Profiles")).not.toBeInTheDocument();
   });
 });
+
+describe('KProfilesView on a hotend rack printer', () => {
+  // The printer files each profile under one hotend: nozzle_pos = 16 + rack position.
+  const RACK_PROFILES = [
+    { ...PROFILES[0], slot_id: 0, name: 'Polymaker PETG 0.4 N1', filament_id: 'GFG99', setting_id: 'PFUS-n1', nozzle_pos: 16, nozzle_sn: 'SN-HOTEND-1' },
+    { ...PROFILES[0], slot_id: 1, name: 'Polymaker PETG 0.4 N3', filament_id: 'GFG99', setting_id: 'PFUS-n3', nozzle_pos: 18, nozzle_sn: 'SN-HOTEND-3' },
+    { ...PROFILES[0], slot_id: 2, name: 'Unfiled PLA', setting_id: 'PFUS-plain' },
+  ];
+  const rackNozzle = (id: number, diameter: string, type: string, addrId: number | null = null) => ({
+    id, nozzle_diameter: diameter, nozzle_type: type, addr_id: addrId, wear: null, stat: null,
+    max_temp: 0, serial_number: `SN-HOTEND-${addrId ?? id - 15}`, filament_color: '', filament_id: '', filament_type: '',
+  });
+
+  beforeEach(() => {
+    server.use(
+      http.get('*/api/v1/printers/:id/kprofiles/', () => HttpResponse.json({ profiles: RACK_PROFILES, nozzle_diameter: '0.4' })),
+      http.get('*/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          nozzles: [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }],
+          ams: [{ id: 32, ams_type: 6, tray: [] }],
+          vt_tray: [],
+          nozzle_rack: [rackNozzle(0, '0.4', 'HS01', 0), rackNozzle(18, '0.4', 'HS01'), rackNozzle(19, '0.6', 'HH01')],
+        }),
+      ),
+    );
+  });
+
+  async function renderRack() {
+    const user = userEvent.setup();
+    render(<KProfilesView />);
+    await screen.findByText('Polymaker PETG 0.4 N1');
+    return user;
+  }
+
+  it('shows the nozzle number on each profile filed under a hotend', async () => {
+    await renderRack();
+
+    expect(screen.getAllByTestId('kprofile-hotend').map((el) => el.textContent)).toEqual(['Nozzle 1', 'Nozzle 3']);
+  });
+
+  it('an edit keeps the profile under its hotend', async () => {
+    const user = await renderRack();
+    await user.click(screen.getByText('Polymaker PETG 0.4 N3'));
+    await screen.findByText('Edit K-Profile');
+
+    const k = kInput();
+    await user.clear(k);
+    await user.type(k, '0.017');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({ slot_id: 1, k_value: '0.017000', nozzle_pos: 18, nozzle_sn: 'SN-HOTEND-3' });
+  });
+
+  it('a delete names the hotend', async () => {
+    const user = await renderRack();
+    await user.click(screen.getByText('Polymaker PETG 0.4 N3'));
+    await screen.findByText('Edit K-Profile');
+    await user.click(modalTrash());
+    await screen.findByText('Delete Profile');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].method).toBe('DELETE');
+    expect(writes()[0].body).toMatchObject({ slot_id: 1, nozzle_pos: 18, nozzle_sn: 'SN-HOTEND-3' });
+  });
+
+  it('a new profile is filed under the chosen hotend, with that hotend\'s size and flow', async () => {
+    const user = await renderRack();
+    await user.click(screen.getByRole('button', { name: 'Add Profile' }));
+    await screen.findByText('Add K-Profile');
+
+    const hotend = await screen.findByLabelText('Nozzle');
+    expect(within(hotend).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Nozzle 1 · 0.4 mm S',
+      'Nozzle 3 · 0.4 mm S',
+      'Nozzle 4 · 0.6 mm HF',
+    ]);
+    await user.selectOptions(hotend, 'Nozzle 4 · 0.6 mm HF');
+    await user.click(await screen.findByRole('button', { name: 'My Custom PLA' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({
+      name: 'HF My Custom PLA',
+      nozzle_id: 'HH00-0.6',
+      nozzle_diameter: '0.6',
+      nozzle_pos: 19,
+      nozzle_sn: 'SN-HOTEND-4',
+      slot_id: 0,
+    });
+  });
+
+  it('a TPU 2.85 mm hotend files its profile under its own flow, not Standard', async () => {
+    server.use(
+      http.get('*/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          nozzles: [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }],
+          ams: [{ id: 32, ams_type: 6, tray: [] }],
+          vt_tray: [],
+          nozzle_rack: [rackNozzle(16, '0.4', 'HS01'), rackNozzle(23, '0.4', 'HT01')],
+        }),
+      ),
+    );
+    const user = await renderRack();
+    await user.click(screen.getByRole('button', { name: 'Add Profile' }));
+    await screen.findByText('Add K-Profile');
+
+    const hotend = await screen.findByLabelText('Nozzle');
+    await user.selectOptions(hotend, 'Nozzle 8 \u00b7 0.4 mm TPU 2.85');
+    await user.click(await screen.findByRole('button', { name: 'My Custom PLA' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({
+      name: 'TPU 2.85 My Custom PLA',
+      nozzle_id: 'HT00-0.4',
+      nozzle_pos: 23,
+      nozzle_sn: 'SN-HOTEND-8',
+    });
+  });
+
+  it('a hotend whose flow is not known leaves Flow Type to the user', async () => {
+    server.use(
+      http.get('*/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          nozzles: [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }],
+          ams: [{ id: 32, ams_type: 6, tray: [] }],
+          vt_tray: [],
+          nozzle_rack: [rackNozzle(16, '0.4', 'HS01'), rackNozzle(20, '0.4', 'HE01')],
+        }),
+      ),
+    );
+    const user = await renderRack();
+    await user.click(screen.getByRole('button', { name: 'Add Profile' }));
+    await screen.findByText('Add K-Profile');
+
+    const hotend = await screen.findByLabelText('Nozzle');
+    const flow = screen.getByDisplayValue('Standard') as HTMLSelectElement;
+    expect(flow.disabled).toBe(true); // nozzle 1 is a Standard one
+
+    await user.selectOptions(hotend, String(4));
+    expect(flow.disabled).toBe(false);
+    await user.selectOptions(flow, 'HH00');
+    await user.click(await screen.findByRole('button', { name: 'My Custom PLA' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].body).toMatchObject({ nozzle_id: 'HH00-0.4', nozzle_pos: 20 });
+  });
+
+  it('adding waits for the hotends of a rack printer to be known', async () => {
+    server.use(
+      http.get('*/api/v1/printers/', () => HttpResponse.json([{ id: 1, name: 'H3C', model: 'H3C', is_active: true, nozzle_count: 1, supports_nozzle_flow_type: true }])),
+      http.get('*/api/v1/printers/:id/status', () => new Promise(() => {})),
+    );
+    await renderRack();
+
+    expect(screen.getByRole('button', { name: 'Add Profile' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled();
+  });
+
+  it('an import keeps a rack nozzle only when its serial is one of this printer\'s hotends', async () => {
+    let fileInput: HTMLInputElement | null = null;
+    const realCreate = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation(((tag: string, options?: ElementCreationOptions) => {
+      const el = realCreate(tag, options);
+      if (tag === 'input') {
+        fileInput = el as HTMLInputElement;
+        vi.spyOn(el, 'click').mockImplementation(() => undefined);
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    const user = await renderRack();
+    await user.click(screen.getByRole('button', { name: 'Import' }));
+    const base = { k_value: '0.02', filament_id: 'GFG99', nozzle_id: 'HS00-0.4', nozzle_diameter: '0.4', extruder_id: 0 };
+    const data = {
+      version: 1,
+      profiles: [
+        // This printer's hotend 3, exported while it sat in holder 2.
+        { ...base, name: 'Own hotend', nozzle_pos: 17, nozzle_sn: 'SN-HOTEND-3' },
+        { ...base, name: 'Other printer', nozzle_pos: 18, nozzle_sn: 'SN-ELSEWHERE' },
+      ],
+    };
+    const file = { name: 'kprofiles.json', text: async () => JSON.stringify(data) };
+    const input = fileInput as unknown as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [file] });
+    await (input.onchange as unknown as (e: { target: HTMLInputElement }) => Promise<void>)({ target: input });
+
+    await waitFor(() => expect(writes()).toHaveLength(2), { timeout: 3000 });
+    expect(writes()[0].body).toMatchObject({ name: 'Own hotend', nozzle_pos: 18, nozzle_sn: 'SN-HOTEND-3' });
+    expect(writes()[1].body).not.toHaveProperty('nozzle_pos');
+    expect(writes()[1].body).not.toHaveProperty('nozzle_sn');
+  });
+});

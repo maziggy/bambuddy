@@ -2504,6 +2504,46 @@ class TestSliceCopies:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_copies_the_slicer_cannot_arrange_say_to_try_fewer(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        """What Bambu Studio 02.09.01.70 answers when the copies do not fit on
+        the bed: exit -21 with only this sentence."""
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            calls["n"] += 1
+            return httpx.Response(
+                status_code=500,
+                json={
+                    "message": (
+                        "Slicing failed with error from slicer: An error occurred when auto-arranging object(s)."
+                    ),
+                    "details": "Slicer process failed (exit code 235)",
+                },
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            json={**self._presets(slice_test_setup), "copies": 40},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+
+        assert final["status"] == "failed", final
+        assert final["error_status"] == 400
+        assert "could not arrange 40 copies" in final["error_detail"]
+        assert "Try fewer copies" in final["error_detail"]
+        assert "auto-arranging object(s)" in final["error_detail"]
+        assert calls["n"] == 1, "no retry with the file's own settings"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_copies_of_an_stl_point_to_combine(self, async_client: AsyncClient, slice_test_setup):
         _install_mock_sidecar(lambda request: httpx.Response(404))
         response = await async_client.post(

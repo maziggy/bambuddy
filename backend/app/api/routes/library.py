@@ -5354,6 +5354,14 @@ async def _run_slicer_with_fallback(
                 # source 3MF's original printer and hide the real problem
                 # (e.g. re-slicing an H2D model for an X1C: the object is off
                 # the smaller bed). Surface the slicer's reason instead.
+                if request.copies > 1 and "arrang" in rejection.lower():
+                    # Bambu Studio only says "An error occurred when
+                    # auto-arranging object(s)." when an object lands off the
+                    # plate; with copies that is nearly always too many (#3865).
+                    rejection = (
+                        f"The slicer could not arrange {request.copies} copies on the plate: "
+                        f"they may not all fit. Try fewer copies. ({rejection})"
+                    )
                 raise HTTPException(status_code=400, detail=rejection) from exc
             if not is_3mf or embedded_mode:
                 # embedded_mode already sliced with the file's own settings —

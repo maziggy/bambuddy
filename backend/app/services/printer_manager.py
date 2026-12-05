@@ -632,9 +632,37 @@ class PrinterManager:
                 setting = setting_is_true(await get_setting(db, "require_plate_clear"))
                 if not plate_clear.applies(printer_id, setting):
                     return
-                await notification_service.on_plate_clear_required(printer_id, printer.name, db)
+                job_name = await self._finished_job_name(db, printer_id, state)
+                await notification_service.on_plate_clear_required(printer_id, printer.name, db, job_name=job_name)
         except Exception as e:
             logger.warning("Failed to send plate-clear notification for printer %d: %s", printer_id, e)
+
+    async def _finished_job_name(self, db: AsyncSession, printer_id: int, state: PrinterState | None) -> str | None:
+        """The job that just ended on a printer, for the plate-clear notification (#3641).
+
+        The archive of that print as ``running_print_archive`` finds it (#3327),
+        named by its file the way the other notifications are. A print with no
+        archive (archiving off for the printer or globally) is named by the
+        printer's own subtask name, never by an older archive or queue item.
+        Left for the notification to tidy (extension, folder). None when
+        nothing is known.
+        """
+        if state is None:
+            return None
+        try:
+            from backend.app.main import running_print_archive
+
+            # The print has ended: its archive need no longer be printing.
+            archive = await running_print_archive(db, printer_id, state, printing_only=False, by_name=True)
+            filename = getattr(archive, "filename", None)
+            if isinstance(filename, str) and filename.strip():
+                return filename
+        except Exception as e:
+            logger.debug("Could not look up the archive of the print that ended on printer %d: %s", printer_id, e)
+        subtask = getattr(state, "subtask_name", None)
+        if isinstance(subtask, str) and subtask.strip():
+            return subtask.strip()
+        return None
 
     async def _printer_info_from_db(self, printer_id: int) -> PrinterInfo | None:
         """Name and serial for a printer with no registered client."""

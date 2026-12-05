@@ -281,7 +281,7 @@ async def test_system_filament_listed_only_under_its_plain_name(db_session, orca
 
 async def test_system_filament_without_a_range_in_its_chain_gives_none(db_session, orca):
     """Print temperatures alone are not the filament's range: 215 to 230 would be made up."""
-    with patch.dict("backend.app.api.routes.cloud._BUILTIN_FILAMENT_NAMES", {"GFX01": "Plain"}):
+    with patch.dict("backend.app.utils.filament_names.BUILTIN_FILAMENT_NAMES", {"GFX01": "Plain"}):
         assert await _resolve(db_session, "GFX01") is None
 
 

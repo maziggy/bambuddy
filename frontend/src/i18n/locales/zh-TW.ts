@@ -551,6 +551,9 @@ export default {
     nozzleFlow: '流量',
     nozzleHighFlow: '高流量',
     nozzleStandardFlow: '標準',
+    nozzleTpuHighFlow: 'TPU 高流量',
+    nozzleTpu285: 'TPU 2.85 公釐',
+    nozzleE3dHighFlow: 'E3D 高流量',
     // Firmware
     firmwareUpdate: '韌體更新',
     firmwareInstructions: '在印表機觸控式螢幕上，前往',
@@ -2332,7 +2335,9 @@ export default {
       notifications: '通知',
       queue: '工作流程',
       queueDispatch: '佇列與分派',
-      queuePipelines: '管線',
+      queuePrinting: '列印',
+      queueFilament: '線材匹配',
+      queuePipelines: '切片器與管線',
       filament: '耗材',
       camera: '攝影機',
       network: '網路',
@@ -3408,6 +3413,15 @@ export default {
       prefixWildcard: "探索前綴不能包含 + 或 #。",
     },
     prometheusMetrics: 'Prometheus 指標',
+    mcp: {
+      title: 'MCP 伺服器（AI 助理）',
+      description: '讓 Claude、ChatGPT 等 AI 助理透過 Model Context Protocol 使用 Bambuddy。每個助理使用一組 API 金鑰連線，金鑰的權限決定它能檢視和執行的內容。',
+      enable: '啟用 MCP 端點',
+      enableHint: '預設為關閉。',
+      needsAuth: '需要身份驗證：請先在「身份驗證」分頁中開啟。',
+      urlLabel: '伺服器 URL',
+      keyHint: '以 "Authorization: Bearer <key>" 或 X-API-Key 標頭傳送 API 金鑰。啟動、停止、加熱或移動印表機的工具需要具有印表機控制權限的金鑰。',
+    },
     prometheusEndpointDescription: '在 <code>/api/v1/metrics</code> 公開印表機指標，用於Prometheus/Grafana監控。',
     bearerTokenOptional: 'Bearer權杖（可選）',
     bearerTokenHint: '設定後，請求必須包含 <code>Authorization: Bearer <token></code>',
@@ -3579,7 +3593,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: '切片機管線',
       subtitle: '可重複使用的預設組合（印表機 + 製程 + 耗材 + 熱床類型）。在切片對話框中儲存一個，下次切片檔案時一鍵套用。',
@@ -6013,6 +6027,13 @@ export default {
     storageLocationNone: '未設定位置',
     lowStockThresholdOverride: '低庫存閾值（此料盤）',
     lowStockThresholdOverrideHelp: '留空以使用全域閾值（{{global}}%）。',
+    nozzleTemp: '噴嘴溫度',
+    nozzleTempMin: '最低',
+    nozzleTempMax: '最高',
+    nozzleTempFromPreset: '來自預設',
+    nozzleTempHelp: '選填。會列印在標籤上，並在耗材盤指派到 AMS 插槽時傳送給列印機。',
+    nozzleTempIncomplete: '請同時填寫最低與最高溫度，或將兩者都留空。',
+    nozzleTempInvalid: '請輸入 1 到 500 之間的整數，最低溫度不可高於最高溫度。',
     // Internal material / article number (#2870)
     materialNumber: '料號',
     materialNumberPlaceholder: '例如：15',
@@ -6264,6 +6285,8 @@ export default {
     kProfilesPerPrinter: 'K 值設定檔',
     kProfileNotSet: '未設定',
     kProfileFlowMismatch: '此設定檔是在 {{profile}} 噴嘴上測得的，但目前裝的是 {{fitted}} 噴嘴，因此不會套用',
+    kProfileStoredMismatchTag: '與此線材不符',
+    kProfileStoredMismatch: '此 K 設定檔已儲存在料盤上，但與其線材不符。選擇「未設定」即可移除。',
     nozzle: '噴嘴',
     unknownModel: '未知機型',
     onePrinter: '1 台印表機',
@@ -6552,6 +6575,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}：需要 {{required}}g，相符料卷共剩餘 {{remaining}}g（AMS 備用料盤）',
     printAnyway: '仍然列印',
     forceColorMatch: '強制顏色匹配',
+    forcedColorStandIn: '等待 {{color}}；不會使用所示耗材。選擇一個槽位以改用該耗材列印。',
     overrideGroupLoaded: '目前已載入',
     overrideGroupInventory: '庫存中，未載入',
     overrideGroupSaved: '隨此工作儲存',
@@ -7136,6 +7160,7 @@ export default {
     leftOnly: '僅左側',
     rightOnly: '僅右側',
     allFlow: '所有流量',
+    waitingForNozzles: '正在等待列印機回報噴嘴',
     hfOnly: '僅高流量',
     sOnly: '僅標準',
     sortName: '排序：名稱',
@@ -7291,7 +7316,7 @@ export default {
     },
     saveAmsMapping: {
       title: '儲存 AMS 對應',
-      description: '將切片軟體自行選擇的 AMS 槽位（來自 project_file MQTT 指令）儲存到封存中，讓之後的重新列印能重複使用同一捲實體線材，而不是依檔案的類型/顏色重新推導。預設關閉。',
+      description: '將切片軟體自行選擇的 AMS 槽位（來自 project_file MQTT 指令）保留在佇列工作上；列印時寫入封存，讓之後的重新列印能重複使用同一捲實體線材，而不是依檔案的類型/顏色重新推導。預設關閉。',
     },
     gcodeInjection: {
       title: 'G-code 注入',
@@ -7326,7 +7351,7 @@ export default {
     howItWorks: {
       title: '工作原理',
       step1: '在同一區域網路中，虛擬印表機會透過發現機制自動出現在您的切片軟體（Bambu Studio / OrcaSlicer）中。從其他網路，透過 IP 位址和存取碼手動新增。',
-      step2: '在歸檔、審核和佇列模式下，使用切片軟體中的"傳送"按鈕將 3MF 檔案上傳到 Bambuddy。切片軟體會顯示"列印成功"— 檔案已儲存，未列印。',
+      step2: '在檔案管理器、審核和佇列模式下，使用切片軟體中的"傳送"按鈕將 3MF 檔案上傳到 Bambuddy。切片軟體會顯示"列印成功"— 檔案已儲存，未列印。',
       step3: '在代理模式下，虛擬印表機將所有流量中繼到真實印表機 — 列印會立即開始，就像直接連線一樣。',
     },
     toast: {
@@ -7550,6 +7575,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: '您沒有控制智慧插座的權限',
+      noUpdate: '您沒有修改智慧插座的權限',
+      noDelete: '您沒有刪除智慧插座的權限',
+      noCreate: '您沒有新增智慧插座的權限',
+    },
     offline: '離線',
     admin: '管理',
     openPlugAdminPage: '開啟插座管理頁面',
@@ -7968,6 +7999,9 @@ export default {
     priority: '優先順序',
     pushoverRetry: '緊急重試 (秒)',
     pushoverExpire: '緊急逾時 (秒)',
+    pushoverSound: '通知音效',
+    pushoverSoundPlaceholder: '裝置預設',
+    pushoverSoundHelp: '選擇內建音效，或輸入你 Pushover 帳戶中自訂音效的名稱，然後用「測試設定」確認。清空此欄可查看全部內建音效。留空則使用裝置的預設音效。',
     botToken: '機器人權杖',
     chatId: '聊天 ID',
     telegramThreadId: '論壇主題 ID',

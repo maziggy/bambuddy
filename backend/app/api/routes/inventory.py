@@ -23,8 +23,14 @@ from backend.app.core.auth import (
     RequirePrinterPermissionIfAuthEnabled,
     require_auth_if_enabled,
 )
-from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG, DEFAULT_SPOOL_CATALOG
+from backend.app.core.catalog_defaults import (
+    COLOR_CATALOG_SEEDED_KEY,
+    DEFAULT_SPOOL_CATALOG,
+    color_key,
+    default_colors,
+)
 from backend.app.core.database import get_db, is_sqlite
+from backend.app.core.db_dialect import upsert_setting
 from backend.app.core.permissions import Permission
 from backend.app.core.printer_scope import PrinterScope
 from backend.app.core.websocket import ws_manager
@@ -51,6 +57,7 @@ from backend.app.schemas.location import LocationCreate, LocationResponse, Locat
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 from backend.app.schemas.spool import (
     MaterialNumberStats,
+    PresetNozzleRangeResponse,
     SpoolAssignmentCreate,
     SpoolAssignmentResponse,
     SpoolBulkCreate,
@@ -86,6 +93,7 @@ from backend.app.services.location_service import (
     rename_location as rename_location_record,
 )
 from backend.app.services.material_number import apply_material_number_inheritance
+from backend.app.services.preset_nozzle_range import resolve_preset_nozzle_range
 from backend.app.services.slicer_filament_resolver import resolve_slicer_filament, reusable_slot_filament_id
 from backend.app.services.slot_assignment import assign_local_spool
 from backend.app.services.slot_nozzle import resolve_slot_nozzle
@@ -305,7 +313,7 @@ async def apply_spool_to_slot_via_mqtt(
         # standard one. Rows with no stored flow -- everything saved before
         # this, and everything from a printer whose table declares none --
         # still match, see SlotNozzle.flow_matches.
-        if not slot_nozzle.flow_matches(kp.nozzle_type):
+        if not slot_nozzle.applies(kp):
             continue
         if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
             exact_kp = kp
@@ -1090,12 +1098,16 @@ async def get_color_name_map(
     rows: that is the printer's palette, and another brand's name for a
     neighbouring hex would be a guess.
 
+    A row with colour stops (a gradient or multi-colour roll) is left out of
+    all three: its hex is only its first stop, and a plain red slot must not be
+    named "Solar Breeze" after a gradient that starts there (#3850).
+
     ``preset_materials`` maps each Bambu preset id to its product line
     (``GFA00`` -> ``PLA Basic``). A slot without RFID reports the preset picked
     on the printer's screen but an empty ``tray_sub_brands``, and the product
     line is what the nearest search looks in first.
     """
-    from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
+    from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
     result = await db.execute(
         select(
@@ -1104,7 +1116,7 @@ async def get_color_name_map(
             ColorCatalogEntry.manufacturer,
             ColorCatalogEntry.is_default,
             ColorCatalogEntry.material,
-        )
+        ).where(ColorCatalogEntry.extra_colors.is_(None) | (ColorCatalogEntry.extra_colors == ""))
     )
     # hex → (name, priority, manufacturer); higher priority wins, first on a tie
     mapping: dict[str, tuple[str, int, str]] = {}
@@ -1144,7 +1156,7 @@ async def get_color_name_map(
             qualified_colors[qualified] = name
     preset_materials = {
         preset: name.removeprefix("Bambu ").strip()
-        for preset, name in _BUILTIN_FILAMENT_NAMES.items()
+        for preset, name in BUILTIN_FILAMENT_NAMES.items()
         if name.startswith("Bambu ")
     }
     return {
@@ -1238,20 +1250,19 @@ async def reset_color_catalog(
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Reset color catalog to defaults."""
+    """Reset color catalog to defaults.
+
+    Every default is seeded again, so the record of seeded colours (#3850)
+    lists them all.
+    """
     result = await db.execute(select(ColorCatalogEntry))
     for row in result.scalars().all():
         await db.delete(row)
-    for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
-        db.add(
-            ColorCatalogEntry(
-                manufacturer=manufacturer,
-                color_name=color_name,
-                hex_color=hex_color,
-                material=material,
-                is_default=True,
-            )
-        )
+    defaults = default_colors()
+    for color in defaults:
+        db.add(ColorCatalogEntry(**color._asdict(), is_default=True))
+    seeded = json.dumps(sorted({color_key(c.manufacturer, c.material, c.color_name) for c in defaults}))
+    await upsert_setting(db, Settings, COLOR_CATALOG_SEEDED_KEY, seeded)
     await db.commit()
     return {"status": "reset"}
 
@@ -1692,6 +1703,36 @@ async def get_spool(
     if not spool:
         raise HTTPException(404, "Spool not found")
     return spool
+
+
+@router.get("/preset-nozzle-range", response_model=PresetNozzleRangeResponse)
+async def get_preset_nozzle_range(
+    slicer_filament: str = Query(..., min_length=1, max_length=200),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+    actor: User | ApiKeyActor | None = RequestActor,
+):
+    """The nozzle temperature range the preset ``slicer_filament`` names carries (#3769).
+
+    Resolved for the caller, with their own Bambu Cloud sign-in for a custom
+    cloud preset, and nothing is stored: the spool dialog prefills its optional
+    range from this and saves the numbers only when the user touches the field.
+    A preset that is unknown, has no range or cannot be looked up answers with
+    empty values, never an error.
+    """
+    # An API key has no signed-in user; its owner's cloud sign-in is the one to
+    # use, as when it assigns a spool (#3519), but only when the key itself may
+    # reach the cloud ("Allow Cloud Access"), as /cloud/* requires. The key's
+    # permissions are the owner's narrowed by its scope flags, so asking the
+    # actor covers both.
+    preset_user = current_user
+    if preset_user is None and isinstance(actor, ApiKeyActor) and actor.has_permission(Permission.CLOUD_AUTH.value):
+        preset_user = await load_preset_lookup_user(db, actor.id)
+
+    found = await resolve_preset_nozzle_range(db=db, user=preset_user, slicer_filament=slicer_filament)
+    if found is None:
+        return PresetNozzleRangeResponse()
+    return PresetNozzleRangeResponse(nozzle_temp_min=found.min, nozzle_temp_max=found.max, source=found.source)
 
 
 async def _release_tags_from_archived_spools(db: AsyncSession, tag_uid: str | None, tray_uuid: str | None) -> None:

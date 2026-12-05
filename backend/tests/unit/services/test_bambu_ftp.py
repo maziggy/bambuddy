@@ -392,6 +392,43 @@ class TestUpload:
         assert downloaded == content
         client2.disconnect()
 
+    def test_upload_is_binary(self, ftp_client_factory, ftp_server, tmp_path):
+        """CR LF and lone CR / LF bytes arrive unchanged (#3853).
+
+        Without TYPE I the manual STOR runs in the FTP default type, ASCII, and
+        an RFC 959 server (pyftpdlib here) rewrites line endings: a 3MF (zip)
+        loses bytes and no longer opens.
+        """
+        content = b"PK\x03\x04" + bytes(range(256)) + b"\r\n" * 64 + b"\n\r" * 64 + b"\r" + b"\n"
+        local = tmp_path / "binary.3mf"
+        local.write_bytes(content)
+        client = ftp_client_factory()
+        client.connect()
+        assert client.upload_file(local, "/cache/binary.3mf") is True
+        client.disconnect()
+        time.sleep(_UPLOAD_FLUSH_DELAY)
+        client2 = ftp_client_factory()
+        client2.connect()
+        downloaded = client2.download_file("/cache/binary.3mf")
+        client2.disconnect()
+        assert downloaded == content
+
+    def test_upload_is_binary_after_listing(self, ftp_client_factory, ftp_server, tmp_path):
+        """A LIST earlier on the same session leaves TYPE A; the upload is still binary (#3853)."""
+        content = b"PK\x03\x04" + b"\r\n" * 32 + bytes(range(256))
+        local = tmp_path / "after_list.3mf"
+        local.write_bytes(content)
+        client = ftp_client_factory()
+        client.connect()
+        client.list_files("/cache")
+        assert client.upload_file(local, "/cache/after_list.3mf") is True
+        client.disconnect()
+        time.sleep(_UPLOAD_FLUSH_DELAY)
+        client2 = ftp_client_factory()
+        client2.connect()
+        assert client2.download_file("/cache/after_list.3mf") == content
+        client2.disconnect()
+
     def test_upload_progress_callback(self, ftp_client_factory, ftp_server, tmp_path):
         """Progress callback receives updates during upload."""
         content = b"P" * 2048

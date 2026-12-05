@@ -528,6 +528,9 @@ export default {
     nozzleFlow: '유량',
     nozzleHighFlow: '고유량',
     nozzleStandardFlow: '표준',
+    nozzleTpuHighFlow: 'TPU 고유량',
+    nozzleTpu285: 'TPU 2.85mm',
+    nozzleE3dHighFlow: 'E3D 고유량',
     firmwareUpdate: '펌웨어 업데이트',
     firmwareInstructions: '프린터 터치스크린에서',
     firmwareNav: '이동',
@@ -2245,7 +2248,9 @@ export default {
       notifications: '알림',
       queue: '워크플로우',
       queueDispatch: '큐 및 디스패치',
-      queuePipelines: '파이프라인',
+      queuePrinting: '인쇄',
+      queueFilament: '필라멘트 매칭',
+      queuePipelines: '슬라이서 및 파이프라인',
       filament: '필라멘트',
       camera: '카메라',
       network: '네트워크',
@@ -3275,6 +3280,15 @@ export default {
       prefixWildcard: "검색 접두사에는 + 또는 #를 사용할 수 없습니다.",
     },
     prometheusMetrics: 'Prometheus 메트릭',
+    mcp: {
+      title: 'MCP 서버 (AI 어시스턴트)',
+      description: 'Claude나 ChatGPT 같은 AI 어시스턴트가 Model Context Protocol로 Bambuddy를 사용할 수 있게 합니다. 각 어시스턴트는 API 키로 연결하며, 키의 권한이 볼 수 있는 것과 할 수 있는 것을 결정합니다.',
+      enable: 'MCP 엔드포인트 활성화',
+      enableHint: '기본값은 꺼짐입니다.',
+      needsAuth: '인증이 필요합니다. 먼저 인증 탭에서 켜세요.',
+      urlLabel: '서버 URL',
+      keyHint: 'API 키를 "Authorization: Bearer <key>" 또는 X-API-Key 헤더로 보내세요. 프린터를 시작, 정지, 가열하거나 움직이는 도구에는 프린터 제어 권한이 있는 키가 필요합니다.',
+    },
     prometheusEndpointDescription: 'Prometheus/Grafana 모니터링을 위해 <code>/api/v1/metrics</code>에서 프린터 메트릭을 노출합니다.',
     bearerTokenOptional: '베어러 토큰 (선택사항)',
     bearerTokenHint: '설정하면 요청에 <code>Authorization: Bearer <token></code>을 포함해야 합니다',
@@ -3446,7 +3460,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: '슬라이서 파이프라인',
       subtitle: '재사용 가능한 프리셋 묶음(프린터 + 프로세스 + 필라멘트 + 베드 유형). 슬라이스 대화상자에서 저장한 후 다음 파일에 한 번의 클릭으로 적용하세요.',
@@ -5812,6 +5826,13 @@ export default {
     categoryNone: '미분류',
     lowStockThresholdOverride: '재고 부족 임계값 (이 스풀)',
     lowStockThresholdOverrideHelp: '전역 임계값({{global}}%)을 사용하려면 비워두세요.',
+    nozzleTemp: '노즐 온도',
+    nozzleTempMin: '최소',
+    nozzleTempMax: '최대',
+    nozzleTempFromPreset: '프리셋에서',
+    nozzleTempHelp: '선택 사항입니다. 라벨에 인쇄되며, 스풀을 AMS 슬롯에 지정할 때 프린터로 전송됩니다.',
+    nozzleTempIncomplete: '최소값과 최대값을 모두 입력하거나 둘 다 비워 두세요.',
+    nozzleTempInvalid: '1~500 사이의 정수를 입력하세요. 최소값은 최대값보다 클 수 없습니다.',
     // Internal material / article number (#2870)
     materialNumber: '자재 번호',
     materialNumberPlaceholder: '예: 15',
@@ -6052,6 +6073,8 @@ export default {
     kProfilesPerPrinter: 'K 프로파일',
     kProfileNotSet: '설정 안 됨',
     kProfileFlowMismatch: '이 프로파일은 {{profile}} 노즐에서 측정되었지만 장착된 노즐은 {{fitted}}이므로 적용되지 않습니다',
+    kProfileStoredMismatchTag: '이 필라멘트와 일치하지 않음',
+    kProfileStoredMismatch: '이 K 프로파일은 스풀에 저장되어 있지만 필라멘트와 일치하지 않습니다. 제거하려면 설정 안 됨을 선택하세요.',
     nozzle: '노즐',
     unknownModel: '알 수 없는 모델',
     onePrinter: '프린터 1대',
@@ -6336,6 +6359,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: {{required}}g 필요, 일치하는 스풀 합계 {{remaining}}g (AMS 필라멘트 백업)',
     printAnyway: '그래도 인쇄',
     forceColorMatch: '색상 일치 강제',
+    forcedColorStandIn: '{{color}} 대기 중. 표시된 스풀은 사용되지 않습니다. 대신 해당 스풀로 인쇄하려면 슬롯을 선택하세요.',
     overrideGroupLoaded: '현재 장착됨',
     overrideGroupInventory: '재고 있음, 미장착',
     overrideGroupSaved: '이 작업에 저장됨',
@@ -6894,6 +6918,7 @@ export default {
     leftOnly: '왼쪽만',
     rightOnly: '오른쪽만',
     allFlow: '모든 유량',
+    waitingForNozzles: '프린터가 노즐 목록을 보고할 때까지 기다리는 중',
     hfOnly: 'HF만',
     sOnly: 'S만',
     sortName: '정렬: 이름',
@@ -7041,7 +7066,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS 매핑 저장',
-      description: '슬라이서가 직접 선택한 AMS 슬롯(project_file MQTT 명령에서)을 아카이브에 저장하여, 이후 재인쇄 시 파일의 유형/색상에서 다시 유추하지 않고 동일한 실물 스풀을 재사용하도록 합니다. 기본값은 꺼짐입니다.',
+      description: '슬라이서가 직접 선택한 AMS 슬롯(project_file MQTT 명령에서)을 대기열 작업에 보관하고, 인쇄할 때 아카이브로 넘겨 이후 재인쇄 시 파일의 유형/색상에서 다시 유추하지 않고 동일한 실물 스풀을 재사용하도록 합니다. 기본값은 꺼짐입니다.',
     },
     gcodeInjection: {
       title: 'G-code 주입',
@@ -7065,7 +7090,7 @@ export default {
     howItWorks: {
       title: '작동 방식',
       step1: '같은 LAN에서 가상 프린터는 검색을 통해 슬라이서(Bambu Studio / OrcaSlicer)에 자동으로 나타납니다. 다른 네트워크에서는 IP 주소와 액세스 코드로 수동으로 추가하세요.',
-      step2: '아카이브, 검토, 대기열 모드에서 슬라이서의 "전송" 버튼을 사용하여 3MF 파일을 Bambuddy에 업로드하세요. 슬라이서는 "인쇄 성공"을 표시하지만 파일은 저장되고 인쇄되지 않습니다.',
+      step2: '파일 관리자, 검토, 대기열 모드에서 슬라이서의 "전송" 버튼을 사용하여 3MF 파일을 Bambuddy에 업로드하세요. 슬라이서는 "인쇄 성공"을 표시하지만 파일은 저장되고 인쇄되지 않습니다.',
       step3: '프록시 모드에서 가상 프린터는 모든 트래픽을 실제 프린터로 릴레이합니다 — 직접 연결된 것처럼 즉시 인쇄가 시작됩니다.'
     },
     toast: {
@@ -7295,6 +7320,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: '스마트 플러그를 제어할 권한이 없습니다',
+      noUpdate: '스마트 플러그를 변경할 권한이 없습니다',
+      noDelete: '스마트 플러그를 삭제할 권한이 없습니다',
+      noCreate: '스마트 플러그를 추가할 권한이 없습니다',
+    },
     offline: '오프라인',
     admin: '관리자',
     openPlugAdminPage: '플러그 관리 페이지 열기',
@@ -7694,6 +7725,9 @@ export default {
     priority: '우선순위',
     pushoverRetry: '긴급 재알림 (초)',
     pushoverExpire: '긴급 만료 (초)',
+    pushoverSound: '알림음',
+    pushoverSoundPlaceholder: '기기 기본값',
+    pushoverSoundHelp: '기본 제공 사운드를 선택하거나 Pushover 계정의 사용자 지정 사운드 이름을 입력한 뒤 \'구성 테스트\'로 확인하세요. 필드를 비우면 모든 기본 제공 사운드가 표시됩니다. 비워 두면 기기의 기본 사운드가 사용됩니다.',
     botToken: '봇 토큰',
     chatId: '채팅 ID',
     telegramThreadId: '포럼 주제 ID',

@@ -1135,7 +1135,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 <div className="space-y-4 min-w-0">
               {/* Slicer Pipelines (#1425): apply a saved preset bundle to all
                   four slots, or save the current selection as a pipeline.
-                  Pipelines are managed in Settings → Workflow → Pipelines. */}
+                  Pipelines are managed in Settings → Workflow → Slicer & Pipelines. */}
               <div className="flex flex-wrap items-center gap-2 px-2 py-1.5 rounded-md bg-bambu-dark/40 border border-bambu-dark-tertiary">
                 <span className="text-xs font-medium text-bambu-gray flex items-center gap-1">
                   <Cog className="w-3.5 h-3.5" /> {t('slice.pipelines.label', 'Pipeline')}

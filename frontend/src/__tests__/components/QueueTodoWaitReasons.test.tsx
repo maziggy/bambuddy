@@ -87,7 +87,7 @@ describe('a spool that holds too little', () => {
       'Not enough PLA Red: A2 has 20 g, the job needs 300 g',
     );
     // Still a link to the printer, and no start button: the job is not staged.
-    expect(within(row).getByRole('link', { name: 'Open printer' })).toHaveAttribute('href', '/printers#printer-card-1');
+    expect(within(row).getByRole('link', { name: 'Open printer' })).toHaveAttribute('href', '/#printer-card-1');
     expect(within(row).queryByRole('button')).toBeNull();
   });
 
@@ -169,7 +169,7 @@ describe('a spool that holds too little', () => {
     const row = screen.getByTestId('todo-entry-load_filament');
     expect(row).toHaveTextContent('Replace spool on X1C-1 or X1C-2');
     expect(screen.getByTestId('todo-short')).toHaveTextContent('Not enough PLA Red');
-    expect(screen.getByRole('link', { name: 'X1C-2' })).toHaveAttribute('href', '/printers#printer-card-6');
+    expect(screen.getByRole('link', { name: 'X1C-2' })).toHaveAttribute('href', '/#printer-card-6');
   });
 
   it('leaves the start of a staged job to its own entry', () => {

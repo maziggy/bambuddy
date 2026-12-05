@@ -139,7 +139,7 @@ describe('QueueTodoList', () => {
   it('links filament/interlock entries to the printer or the queue', () => {
     render(<QueueTodoList todo={todo} />);
     const links = screen.getAllByRole('link');
-    expect(links.some((l) => l.getAttribute('href') === '/printers#printer-card-1')).toBe(true);
+    expect(links.some((l) => l.getAttribute('href') === '/#printer-card-1')).toBe(true);
     expect(links.some((l) => l.getAttribute('href') === '/queue')).toBe(true);
   });
 
@@ -249,8 +249,8 @@ describe('QueueTodoList', () => {
     render(<QueueTodoList todo={todo} />);
     const entry = screen.getAllByTestId('todo-entry-load_filament')[1];
     expect(entry).toHaveTextContent('Load filament on A1-01 or A1-02');
-    expect(screen.getByRole('link', { name: 'A1-01' })).toHaveAttribute('href', '/printers#printer-card-5');
-    expect(screen.getByRole('link', { name: 'A1-02' })).toHaveAttribute('href', '/printers#printer-card-6');
+    expect(screen.getByRole('link', { name: 'A1-01' })).toHaveAttribute('href', '/#printer-card-5');
+    expect(screen.getByRole('link', { name: 'A1-02' })).toHaveAttribute('href', '/#printer-card-6');
   });
 
   it('labels a swatch with its colour when the name is empty', () => {

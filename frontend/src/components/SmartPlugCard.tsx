@@ -8,6 +8,7 @@ import { Card, CardContent } from './Card';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
+import { useAuth } from '../contexts/AuthContext';
 import { NumberInput } from './NumberInput';
 
 // What temperature-based auto-off can wait for (#3464), in display order.
@@ -25,6 +26,12 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const { hasPermission } = useAuth();
+  // The server refuses each of these without its permission; the card says so
+  // up front, as the printer card does, instead of offering them (#3855).
+  const canControl = hasPermission('smart_plugs:control');
+  const canUpdate = hasPermission('smart_plugs:update');
+  const canDelete = hasPermission('smart_plugs:delete');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
@@ -253,8 +260,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               <Button
                 size="sm"
                 variant={isOn ? 'primary' : 'secondary'}
-                disabled={!isReachable || isPending}
+                disabled={!isReachable || isPending || !canControl}
                 onClick={() => setShowPowerOnConfirm(true)}
+                title={canControl ? undefined : t('smartPlugs.permission.noControl')}
                 className="flex-1"
               >
                 {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />}
@@ -263,8 +271,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               <Button
                 size="sm"
                 variant={!isOn ? 'primary' : 'secondary'}
-                disabled={!isReachable || isPending}
+                disabled={!isReachable || isPending || !canControl}
                 onClick={() => setShowPowerOffConfirm(true)}
+                title={canControl ? undefined : t('smartPlugs.permission.noControl')}
                 className="flex-1"
               >
                 {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <PowerOff className="w-4 h-4" />}
@@ -306,6 +315,18 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
           {/* Expanded Settings */}
           {isExpanded && (
             <div className="pt-3 border-t border-bambu-dark-tertiary space-y-4">
+              {!canUpdate && (
+                <p className="text-xs text-bambu-gray" data-testid="smart-plug-no-update">
+                  {t('smartPlugs.permission.noUpdate')}
+                </p>
+              )}
+              {/* Every setting below saves at once; without smart_plugs:update
+                  the fieldset disables them all, inputs and buttons alike. */}
+              <fieldset
+                disabled={!canUpdate}
+                title={canUpdate ? undefined : t('smartPlugs.permission.noUpdate')}
+                className="space-y-4 min-w-0 disabled:opacity-50"
+              >
               {/* Show in Switchbar Toggle */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -559,6 +580,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               )}
                 </>
               )}
+              </fieldset>
 
               {/* Action Buttons */}
               <div className="flex gap-2 pt-2">
@@ -566,6 +588,8 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                   size="sm"
                   variant="secondary"
                   onClick={() => onEdit(plug)}
+                  disabled={!canUpdate}
+                  title={canUpdate ? undefined : t('smartPlugs.permission.noUpdate')}
                   className="flex-1"
                 >
                   <Edit2 className="w-4 h-4" />
@@ -575,6 +599,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                   size="sm"
                   variant="secondary"
                   onClick={() => setShowDeleteConfirm(true)}
+                  disabled={!canDelete}
+                  title={canDelete ? t('smartPlugs.deleteSmartPlug') : t('smartPlugs.permission.noDelete')}
+                  aria-label={t('smartPlugs.deleteSmartPlug')}
                   className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
                 >
                   <Trash2 className="w-4 h-4" />

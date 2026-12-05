@@ -1292,3 +1292,80 @@ describe('AddNotificationModal — filament out of stock (#3590)', () => {
     expect((captured as Record<string, unknown>).on_filament_out_of_stock).toBe(true);
   });
 });
+
+describe('AddNotificationModal — Pushover sound (#1637)', () => {
+  const pushoverProvider = (config: Record<string, string> = {}) =>
+    buildProvider({
+      name: 'My Pushover',
+      provider_type: 'pushover',
+      config: { user_key: 'Ukey', app_token: 'Atoken', ...config },
+    });
+
+  const captureSave = () => {
+    const captured: { body: { config: Record<string, unknown> } | null } = { body: null };
+    server.use(
+      http.patch('*/api/v1/notifications/1', async ({ request }) => {
+        captured.body = (await request.json()) as { config: Record<string, unknown> };
+        return HttpResponse.json({ id: 1 });
+      }),
+    );
+    return captured;
+  };
+
+  it('is an empty text field that suggests the built-in sounds', async () => {
+    render(<AddNotificationModal provider={pushoverProvider()} onClose={() => undefined} />);
+
+    const input = (await screen.findByLabelText(/notification sound/i)) as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
+    expect(input.value).toBe('');
+    expect(input.placeholder).toBe('Device default');
+
+    const list = document.getElementById(input.getAttribute('list') ?? '') as HTMLDataListElement;
+    const suggestions = Array.from(list.options).map((o) => o.value);
+    expect(suggestions).toContain('cashregister');
+    expect(suggestions).toContain('siren');
+  });
+
+  it('pre-fills and saves a built-in sound', async () => {
+    const captured = captureSave();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={pushoverProvider({ sound: 'siren' })} onClose={onClose} />);
+
+    const input = (await screen.findByLabelText(/notification sound/i)) as HTMLInputElement;
+    expect(input.value).toBe('siren');
+    await user.clear(input);
+    await user.type(input, 'bugle');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(captured.body!.config).toMatchObject({ sound: 'bugle' });
+  });
+
+  it('saves a custom sound name that is not in the suggestions', async () => {
+    const captured = captureSave();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={pushoverProvider()} onClose={onClose} />);
+
+    const input = await screen.findByLabelText(/notification sound/i);
+    await user.type(input, 'printer_done_chime');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(captured.body!.config).toMatchObject({ sound: 'printer_done_chime' });
+  });
+
+  it('saves the sound name without surrounding spaces', async () => {
+    const captured = captureSave();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={pushoverProvider()} onClose={onClose} />);
+
+    await user.type(await screen.findByLabelText(/notification sound/i), '  siren ');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(captured.body!.config).toMatchObject({ sound: 'siren' });
+  });
+});

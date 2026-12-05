@@ -551,6 +551,9 @@ export default {
     nozzleFlow: 'Fluxo',
     nozzleHighFlow: 'Alto Fluxo',
     nozzleStandardFlow: 'Fluxo Padrão',
+    nozzleTpuHighFlow: 'TPU Alto Fluxo',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Alto Fluxo',
     // Firmware
     firmwareUpdate: 'Atualização de Firmware',
     firmwareInstructions: 'No visor da impressora, vá para',
@@ -2332,7 +2335,9 @@ export default {
       notifications: 'Notificações',
       queue: 'Fluxo',
       queueDispatch: 'Fila e Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impressão',
+      queueFilament: 'Correspondência de filamento',
+      queuePipelines: 'Slicer e Pipelines',
       filament: 'Filamento',
       camera: 'Câmera',
       network: 'Rede',
@@ -3363,6 +3368,15 @@ export default {
       prefixWildcard: "O prefixo de descoberta não pode conter + nem #.",
     },
     prometheusMetrics: 'Métricas Prometheus',
+    mcp: {
+      title: 'Servidor MCP (assistentes de IA)',
+      description: 'Permite que assistentes de IA como Claude ou ChatGPT usem o Bambuddy pelo Model Context Protocol. Cada assistente se conecta com uma chave de API, e as permissões da chave decidem o que ele pode ver e fazer.',
+      enable: 'Ativar endpoint MCP',
+      enableHint: 'Desativado por padrão.',
+      needsAuth: 'Requer autenticação: ative-a primeiro na aba Autenticação.',
+      urlLabel: 'URL do servidor',
+      keyHint: 'Envie uma chave de API como "Authorization: Bearer <key>" ou no cabeçalho X-API-Key. Ferramentas que iniciam, param, aquecem ou movem uma impressora precisam de uma chave com controle da impressora.',
+    },
     prometheusEndpointDescription: 'Expor métricas da impressora em <code>/api/v1/metrics</code> para monitoramento Prometheus/Grafana.',
     bearerTokenOptional: 'Token Bearer (opcional)',
     bearerTokenHint: 'Se definido, as requisições devem incluir <code>Authorization: Bearer <token></code>',
@@ -3579,7 +3593,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines do Slicer',
       subtitle: 'Pacotes de predefinições reutilizáveis (impressora + processo + filamentos + tipo de mesa). Salve um a partir do diálogo Cortar e aplique com um clique no próximo arquivo.',
@@ -6013,6 +6027,13 @@ export default {
     storageLocationNone: 'Sem local definido',
     lowStockThresholdOverride: 'Limite de estoque baixo (este carretel)',
     lowStockThresholdOverrideHelp: 'Deixe em branco para usar o limite global ({{global}}%).',
+    nozzleTemp: 'Temperatura do bico',
+    nozzleTempMin: 'Mín.',
+    nozzleTempMax: 'Máx.',
+    nozzleTempFromPreset: 'do predefinido',
+    nozzleTempHelp: 'Opcional. Impressa nas etiquetas e enviada à impressora quando o carretel é atribuído a um slot do AMS.',
+    nozzleTempIncomplete: 'Informe o mínimo e o máximo, ou deixe ambos em branco.',
+    nozzleTempInvalid: 'Informe graus inteiros de 1 a 500, com o mínimo não superior ao máximo.',
     // Internal material / article number (#2870)
     materialNumber: 'Nº do Material',
     materialNumberPlaceholder: 'ex. 15',
@@ -6258,6 +6279,8 @@ export default {
     kProfilesPerPrinter: 'Perfis K',
     kProfileNotSet: 'Não definido',
     kProfileFlowMismatch: 'Este perfil foi medido com um bico {{profile}}, mas há um bico {{fitted}} instalado, portanto não será aplicado',
+    kProfileStoredMismatchTag: 'não corresponde a este filamento',
+    kProfileStoredMismatch: 'Este perfil K está salvo no carretel, mas não corresponde ao filamento. Escolha Não definido para removê-lo.',
     nozzle: 'Bico',
     unknownModel: 'Modelo desconhecido',
     onePrinter: '1 impressora',
@@ -6552,6 +6575,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: necessário {{required}}g, {{remaining}}g disponíveis entre bobinas correspondentes (AMS Filament Backup)',
     printAnyway: 'Imprimir mesmo assim',
     forceColorMatch: 'Forçar correspondência de cor',
+    forcedColorStandIn: 'Aguardando {{color}}; o carretel mostrado não será usado. Escolha um slot para imprimir com esse carretel.',
     overrideGroupLoaded: 'Carregado agora',
     overrideGroupInventory: 'No estoque, não carregado',
     overrideGroupSaved: 'Salvo com este trabalho',
@@ -7136,6 +7160,7 @@ export default {
     leftOnly: 'Apenas Esquerdo',
     rightOnly: 'Apenas Direito',
     allFlow: 'Todo Fluxo',
+    waitingForNozzles: 'Aguardando a impressora listar seus bicos',
     hfOnly: 'Apenas HF',
     sOnly: 'Apenas S',
     sortName: 'Ordenar: Nome',
@@ -7291,7 +7316,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Salvar mapeamento de AMS',
-      description: 'Persiste a escolha de slot AMS feita pelo próprio fatiador (do comando MQTT project_file) no arquivo, para que uma reimpressão posterior reutilize o mesmo carretel físico em vez de derivá-lo novamente do tipo/cor do arquivo. Desativado por padrão.',
+      description: 'Mantém no trabalho da fila a escolha de slot AMS feita pelo próprio fatiador (do comando MQTT project_file); ela vai para o arquivo quando o trabalho é impresso, para que uma reimpressão posterior reutilize o mesmo carretel físico em vez de derivá-lo novamente do tipo/cor do arquivo. Desativado por padrão.',
     },
     gcodeInjection: {
       title: 'Injeção de G-code',
@@ -7309,7 +7334,7 @@ export default {
     howItWorks: {
       title: 'Como funciona',
       step1: 'Complete o guia de configuração para sua plataforma',
-      step2: 'Ative a impressora virtual e defina um código de acesso',
+      step2: 'Nos modos Gerenciador de Arquivos, Revisar e Fila, use o botão "Enviar" do seu fatiador para enviar arquivos 3MF ao Bambuddy. O fatiador mostrará "Impressão bem-sucedida" — o arquivo é armazenado, não impresso.',
       step3: 'No Bambu Studio ou OrcaSlicer, vá para "Adicionar Impressora"',
     },
     toast: {
@@ -7551,6 +7576,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Você não tem permissão para controlar tomadas inteligentes',
+      noUpdate: 'Você não tem permissão para alterar tomadas inteligentes',
+      noDelete: 'Você não tem permissão para excluir tomadas inteligentes',
+      noCreate: 'Você não tem permissão para adicionar tomadas inteligentes',
+    },
     offline: 'Offline',
     admin: 'Administrador',
     openPlugAdminPage: 'Abrir o painel de administração da tomada inteligente',
@@ -7969,6 +8000,9 @@ export default {
     priority: 'Prioridade',
     pushoverRetry: 'Repetição de emergência (s)',
     pushoverExpire: 'Expiração de emergência (s)',
+    pushoverSound: 'Som da notificação',
+    pushoverSoundPlaceholder: 'Padrão do dispositivo',
+    pushoverSoundHelp: 'Escolha um som integrado ou digite o nome de um som personalizado da sua conta Pushover e confira com "Testar Configuração". Limpe o campo para ver todos os sons integrados. Deixe vazio para usar o som padrão do dispositivo.',
     botToken: 'Token do Bot',
     chatId: 'ID do Chat',
     telegramThreadId: 'ID do tópico do fórum',

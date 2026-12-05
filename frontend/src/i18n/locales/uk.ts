@@ -554,6 +554,9 @@ export default {
     nozzleFlow: "Потік",
     nozzleHighFlow: "Високий потік",
     nozzleStandardFlow: "Стандартний",
+    nozzleTpuHighFlow: "TPU Високий потік",
+    nozzleTpu285: "TPU 2,85 mm",
+    nozzleE3dHighFlow: "E3D Високий потік",
     // Firmware
     firmwareUpdate: "Оновлення прошивки",
     firmwareInstructions: "На сенсорному екрані принтера перейдіть до",
@@ -2349,7 +2352,9 @@ export default {
       notifications: "Сповіщення",
       queue: "Робочий процес",
       queueDispatch: "Черга та відправка",
-      queuePipelines: "Конвеєри",
+      queuePrinting: "Друк",
+      queueFilament: "Підбір філаменту",
+      queuePipelines: "Слайсер і конвеєри",
       filament: "Філамент",
       camera: 'Камера',
       network: "Мережа",
@@ -3437,6 +3442,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: "Prometheus Метрики",
+    mcp: {
+      title: "MCP-сервер (ШІ-асистенти)",
+      description: "Дозволяє ШІ-асистентам, як-от Claude або ChatGPT, працювати з Bambuddy через Model Context Protocol. Кожен асистент підключається з API-ключем, і права ключа визначають, що він може бачити й робити.",
+      enable: "Увімкнути кінцеву точку MCP",
+      enableHint: "Типово вимкнено.",
+      needsAuth: "Потрібна автентифікація: спершу увімкніть її на вкладці «Автентифікація».",
+      urlLabel: "URL сервера",
+      keyHint: "Надсилайте API-ключ як \"Authorization: Bearer <key>\" або в заголовку X-API-Key. Інструментам, які запускають, зупиняють, нагрівають або рухають принтер, потрібен ключ із керуванням принтером.",
+    },
     prometheusEndpointDescription: "Показати показники принтера на <code>/api/v1/metrics</code> для моніторингу Prometheus/Grafana.",
     bearerTokenOptional: "Токен Bearer (необов’язково)",
     bearerTokenHint: "Якщо встановлено, запити мають містити <code>Авторизація: носій <token></code>",
@@ -3612,7 +3626,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: "Конвеєри слайсера",
       subtitle: "Багаторазові набори профілів — принтер, процес, філаменти й тип столу. Збережіть набір у вікні нарізання та застосовуйте його до наступного файлу одним натисканням.",
@@ -6062,6 +6076,13 @@ export default {
     storageLocationNone: "Місцезнаходження не встановлено",
     lowStockThresholdOverride: "Поріг низького запасу (ця котушка)",
     lowStockThresholdOverrideHelp: "Залиште поле порожнім, щоб використовувати глобальне порогове значення ({{global}}%).",
+    nozzleTemp: "Температура сопла",
+    nozzleTempMin: "Мін.",
+    nozzleTempMax: "Макс.",
+    nozzleTempFromPreset: "з пресету",
+    nozzleTempHelp: "Необов'язково. Друкується на етикетках і надсилається на принтер, коли котушку призначають у слот AMS.",
+    nozzleTempIncomplete: "Вкажіть і мінімум, і максимум або залиште обидва поля порожніми.",
+    nozzleTempInvalid: "Вкажіть цілі градуси від 1 до 500; мінімум не повинен перевищувати максимум.",
     // Internal material / article number (#2870)
     materialNumber: 'Мат. №',
     materialNumberPlaceholder: 'напр. 15',
@@ -6312,6 +6333,8 @@ export default {
     kProfilesPerPrinter: 'K-профілі',
     kProfileNotSet: 'Не задано',
     kProfileFlowMismatch: 'Цей профіль виміряно на соплі {{profile}}, але встановлено сопло {{fitted}}, тому його не буде застосовано',
+    kProfileStoredMismatchTag: 'не відповідає цьому філаменту',
+    kProfileStoredMismatch: 'Цей K-профіль збережено для котушки, але він не відповідає її філаменту. Виберіть «Не задано», щоб видалити його.',
     nozzle: 'Сопло',
     unknownModel: 'Невідома модель',
     onePrinter: '1 принтер',
@@ -6606,6 +6629,7 @@ export default {
     insufficientFilamentLinePooled: "{{printer}} - {{slot}}: потрібно {{required}}g, доступно {{remaining}}g на відповідних котушках (резервне перемикання філаменту AMS)",
     printAnyway: "Усе одно друкувати",
     forceColorMatch: "Примусовий збіг кольорів",
+    forcedColorStandIn: 'Очікує {{color}}; показану котушку не буде використано. Виберіть слот, щоб друкувати цією котушкою.',
     overrideGroupLoaded: 'Завантажено зараз',
     overrideGroupInventory: 'У запасі, не завантажено',
     overrideGroupSaved: 'Збережено з цим завданням',
@@ -7190,6 +7214,7 @@ export default {
     leftOnly: "Тільки зліва",
     rightOnly: "Тільки право",
     allFlow: "Весь потік",
+    waitingForNozzles: "Очікування списку сопел від принтера",
     hfOnly: "Тільки HF",
     sOnly: "Тільки S",
     sortName: "Сортувати за назвою",
@@ -7345,7 +7370,7 @@ export default {
     },
     saveAmsMapping: {
       title: "Зберігати зіставлення AMS",
-      description: "Зберігати в записі вибір слота AMS, зроблений самим слайсером (з MQTT-команди project_file), щоб пізніший повторний друк використав ту саму фізичну котушку замість повторного визначення за типом/кольором файлу. Типово вимкнено.",
+      description: "Зберігати в завданні черги вибір слота AMS, зроблений самим слайсером (з MQTT-команди project_file); під час друку він переходить до архіву, щоб пізніший повторний друк використав ту саму фізичну котушку замість повторного визначення за типом/кольором файлу. Типово вимкнено.",
     },
     gcodeInjection: {
       title: "Вставлення G-коду",
@@ -7380,7 +7405,7 @@ export default {
     howItWorks: {
       title: "Як це працює",
       step1: "У тій самій локальній мережі віртуальні принтери автоматично з’являються в слайсері (Bambu Studio або OrcaSlicer). З інших мереж додайте їх вручну за IP-адресою та кодом доступу.",
-      step2: "У режимах архівування, перевірки та черги натисніть «Надіслати» у слайсері, щоб вивантажити файли 3MF до Bambuddy. Слайсер покаже повідомлення про успішний друк, але файл буде лише збережено, а не надруковано.",
+      step2: "У режимах «Менеджер файлів», «Перевірка» та «Черга» натисніть «Надіслати» у слайсері, щоб вивантажити файли 3MF до Bambuddy. Слайсер покаже повідомлення про успішний друк, але файл буде лише збережено, а не надруковано.",
       step3: "У режимі проксі-сервера віртуальний принтер передає весь трафік на справжній принтер — друк починається негайно, ніби підключений безпосередньо.",
     },
     toast: {
@@ -7605,6 +7630,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'У вас немає дозволу керувати розумними розетками',
+      noUpdate: 'У вас немає дозволу змінювати розумні розетки',
+      noDelete: 'У вас немає дозволу видаляти розумні розетки',
+      noCreate: 'У вас немає дозволу додавати розумні розетки',
+    },
     offline: "Не в мережі",
     admin: "Адміністрування",
     openPlugAdminPage: "Відкрити сторінку адміністратора розетки",
@@ -8023,6 +8054,9 @@ export default {
     priority: "Пріоритет",
     pushoverRetry: "Інтервал повторення екстреного сповіщення (с)",
     pushoverExpire: "Термін дії екстреного сповіщення (с)",
+    pushoverSound: "Звук сповіщення",
+    pushoverSoundPlaceholder: "За замовчуванням на пристрої",
+    pushoverSoundHelp: "Виберіть вбудований звук або введіть назву власного звуку з облікового запису Pushover, а потім перевірте його кнопкою «Перевірити конфігурацію». Очистіть поле, щоб побачити всі вбудовані звуки. Залиште порожнім, щоб використовувати звук пристрою за замовчуванням.",
     botToken: "Токен бота",
     chatId: "Ідентифікатор чату",
     telegramThreadId: "ID теми форуму",

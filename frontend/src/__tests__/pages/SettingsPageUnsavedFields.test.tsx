@@ -67,7 +67,8 @@ describe('SettingsPage fields that were never saved', () => {
   }
 
   it('saves the maximum copies per pipeline run', async () => {
-    await open('Workflow');
+    const user = await open('Workflow');
+    await user.click(screen.getByText('Slicer & Pipelines'));
 
     const input = await screen.findByLabelText('Max copies per run');
     fireEvent.change(input, { target: { value: '200' } });

@@ -551,6 +551,9 @@ export default {
     nozzleFlow: 'Akış',
     nozzleHighFlow: 'Yüksek Akış',
     nozzleStandardFlow: 'Standart',
+    nozzleTpuHighFlow: 'TPU Yüksek Akış',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Yüksek Akış',
     // Firmware
     firmwareUpdate: 'Firmware Güncellemesi',
     firmwareInstructions: 'Yazıcının dokunmatik ekranında şuraya gidin:',
@@ -2334,7 +2337,9 @@ export default {
       notifications: 'Bildirimler',
       queue: 'İş Akışı',
       queueDispatch: 'Kuyruk ve Sevkıyat',
-      queuePipelines: 'Pipeline\'lar',
+      queuePrinting: 'Baskı',
+      queueFilament: 'Filament eşleştirme',
+      queuePipelines: 'Dilimleyici ve Pipeline\'lar',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Ağ',
@@ -3423,6 +3428,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus Metrikleri',
+    mcp: {
+      title: 'MCP sunucusu (yapay zekâ asistanları)',
+      description: 'Claude veya ChatGPT gibi yapay zekâ asistanlarının Bambuddy\'yi Model Context Protocol üzerinden kullanmasını sağlar. Her asistan bir API anahtarıyla bağlanır ve anahtarın izinleri neyi görüp yapabileceğini belirler.',
+      enable: 'MCP uç noktasını etkinleştir',
+      enableHint: 'Varsayılan olarak kapalı.',
+      needsAuth: 'Kimlik doğrulama gerekir: önce Kimlik Doğrulama sekmesinden açın.',
+      urlLabel: 'Sunucu URL\'si',
+      keyHint: 'API anahtarını "Authorization: Bearer <key>" olarak veya X-API-Key başlığında gönderin. Bir yazıcıyı başlatan, durduran, ısıtan veya hareket ettiren araçlar yazıcı kontrolü olan bir anahtar gerektirir.',
+    },
     prometheusEndpointDescription: 'Prometheus/Grafana izleme için yazıcı metriklerini <code>/api/v1/metrics</code> adresinde sun.',
     bearerTokenOptional: 'Bearer Belirteci (isteğe bağlı)',
     bearerTokenHint: 'Ayarlandıysa, isteklerin <code>Authorization: Bearer <token></code> içermesi gerekir',
@@ -3595,7 +3609,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Dilimleyici Pipeline\'ları',
       subtitle: 'Yeniden kullanılabilir ön ayar paketleri (yazıcı + işlem + filamentler + tabla türü). Dilimleme diyalogundan bir tane kaydedin ve bir sonraki dosyaya tek tıkla uygulayın.',
@@ -6014,6 +6028,13 @@ export default {
     storageLocationNone: 'Konum ayarlanmamış',
     lowStockThresholdOverride: 'Düşük stok eşiği (bu makara)',
     lowStockThresholdOverrideHelp: 'Global eşiği kullanmak için boş bırakın (%{{global}}).',
+    nozzleTemp: 'Nozul sıcaklığı',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Maks.',
+    nozzleTempFromPreset: 'ön ayardan',
+    nozzleTempHelp: 'İsteğe bağlı. Etiketlere basılır ve makara bir AMS yuvasına atandığında yazıcıya gönderilir.',
+    nozzleTempIncomplete: 'Hem en düşük hem de en yüksek değeri girin veya ikisini de boş bırakın.',
+    nozzleTempInvalid: '1 ile 500 arasında tam derece girin; en düşük değer en yüksek değerden büyük olamaz.',
     // Internal material / article number (#2870)
     materialNumber: 'Malzeme No.',
     materialNumberPlaceholder: 'örn. 15',
@@ -6254,6 +6275,8 @@ export default {
     kProfilesPerPrinter: 'K profilleri',
     kProfileNotSet: 'Ayarlanmadı',
     kProfileFlowMismatch: 'Bu profil {{profile}} nozul ile ölçüldü ancak takılı nozul {{fitted}}, bu yüzden uygulanmayacak',
+    kProfileStoredMismatchTag: 'bu filamentle eşleşmiyor',
+    kProfileStoredMismatch: 'Bu K profili makarada kayıtlı ancak filamentiyle eşleşmiyor. Kaldırmak için Ayarlanmadı\'yı seçin.',
     nozzle: 'Nozul',
     unknownModel: 'Bilinmeyen model',
     onePrinter: '1 yazıcı',
@@ -6542,6 +6565,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: {{required}}g gerekli, eşleşen makaralarda toplam {{remaining}}g (AMS Filament Backup)',
     printAnyway: 'Yine de yazdır',
     forceColorMatch: 'Renk eşleşmesini zorla',
+    forcedColorStandIn: '{{color}} bekleniyor; gösterilen makara kullanılmayacak. Bunun yerine o makarayla yazdırmak için bir yuva seçin.',
     overrideGroupLoaded: 'Şu an yüklü',
     overrideGroupInventory: 'Envanterde, yüklü değil',
     overrideGroupSaved: 'Bu işle birlikte kaydedildi',
@@ -7119,6 +7143,7 @@ export default {
     leftOnly: 'Yalnızca Sol',
     rightOnly: 'Yalnızca Sağ',
     allFlow: 'Tüm Akış',
+    waitingForNozzles: 'Yazıcının nozullarını bildirmesi bekleniyor',
     hfOnly: 'Yalnızca HF',
     sOnly: 'Yalnızca S',
     sortName: 'Sırala: Ad',
@@ -7268,7 +7293,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS eşlemesini kaydet',
-      description: 'Dilimleyicinin kendi seçtiği AMS yuvasını (project_file MQTT komutundan) arşive kalıcı olarak kaydeder, böylece daha sonraki bir yeniden yazdırma dosyanın türünden/renginden yeniden türetmek yerine tam olarak aynı fiziksel makarayı yeniden kullanır. Varsayılan olarak kapalı.',
+      description: 'Dilimleyicinin kendi seçtiği AMS yuvasını (project_file MQTT komutundan) kuyruktaki işte tutar; iş yazdırılınca arşive geçer, böylece daha sonraki bir yeniden yazdırma dosyanın türünden/renginden yeniden türetmek yerine tam olarak aynı fiziksel makarayı yeniden kullanır. Varsayılan olarak kapalı.',
     },
     gcodeInjection: {
       title: 'G-code enjeksiyonu',
@@ -7303,7 +7328,7 @@ export default {
     howItWorks: {
       title: 'Nasıl çalışır',
       step1: "Aynı LAN'da, sanal yazıcılar dilimleyicinizde (Bambu Studio / OrcaSlicer) keşif yoluyla otomatik olarak görünür. Diğer ağlardan, IP adresi ve erişim koduyla manuel olarak ekleyin.",
-      step2: '3MF dosyalarını Bambuddy\'ye yüklemek için Arşiv, İnceleme ve Kuyruk modlarında dilimleyicinizdeki "Gönder" düğmesini kullanın. Dilimleyici "Baskı başarılı" gösterecek — dosya saklanır, yazdırılmaz.',
+      step2: '3MF dosyalarını Bambuddy\'ye yüklemek için Dosya Yöneticisi, İnceleme ve Kuyruk modlarında dilimleyicinizdeki "Gönder" düğmesini kullanın. Dilimleyici "Baskı başarılı" gösterecek — dosya saklanır, yazdırılmaz.',
       step3: 'Proxy modunda, sanal yazıcı tüm trafiği gerçek bir yazıcıya iletir — baskılar doğrudan bağlıymış gibi hemen başlar.',
     },
     toast: {
@@ -7528,6 +7553,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Akıllı prizleri kontrol etme izniniz yok',
+      noUpdate: 'Akıllı prizleri değiştirme izniniz yok',
+      noDelete: 'Akıllı prizleri silme izniniz yok',
+      noCreate: 'Akıllı priz ekleme izniniz yok',
+    },
     offline: 'Çevrimdışı',
     admin: 'Yönetici',
     openPlugAdminPage: 'Priz yönetici sayfasını aç',
@@ -7930,6 +7961,9 @@ export default {
     priority: 'Öncelik',
     pushoverRetry: 'Acil yeniden deneme (sn)',
     pushoverExpire: 'Acil sona erme (sn)',
+    pushoverSound: 'Bildirim sesi',
+    pushoverSoundPlaceholder: 'Cihaz varsayılanı',
+    pushoverSoundHelp: 'Yerleşik bir ses seçin veya Pushover hesabınızdaki özel bir sesin adını yazın, ardından "Yapılandırmayı Test Et" ile kontrol edin. Tüm yerleşik sesleri görmek için alanı temizleyin. Cihazın varsayılan sesini kullanmak için boş bırakın.',
     botToken: 'Bot Belirteci',
     chatId: 'Sohbet ID',
     telegramThreadId: 'Forum Konu Kimliği',

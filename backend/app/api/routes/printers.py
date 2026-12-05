@@ -2926,6 +2926,7 @@ async def get_slot_spool_defaults(
         slot_nozzle.diameter,
         model,
         slot_nozzle.flow,
+        slot_nozzle.nozzle_pos,
     )
 
     slicer_filament: str | None = None
@@ -3012,6 +3013,7 @@ async def configure_ams_slot(
     nozzle_temp_min: int = Query(...),
     nozzle_temp_max: int = Query(...),
     cali_idx: int = Query(-1),
+    clear_k_profile: bool = Query(False),
     nozzle_diameter: str = Query("0.4"),
     setting_id: str = Query(""),
     kprofile_filament_id: str = Query(""),
@@ -3038,6 +3040,10 @@ async def configure_ams_slot(
         nozzle_temp_min: Minimum nozzle temperature
         nozzle_temp_max: Maximum nozzle temperature
         cali_idx: K profile calibration index (-1 for default 0.020)
+        clear_k_profile: With cali_idx -1, also remove the K profile stored on
+            the slot's spool for this nozzle (#3857). Sent only when the user
+            picked "No K profile"; a -1 because no profile could be read or
+            matched leaves the stored one alone.
         nozzle_diameter: Nozzle diameter string (e.g., "0.4")
         setting_id: Full setting ID with version (e.g., "GFSL05_07") - optional
         kprofile_filament_id: K profile's filament_id for proper K profile linking
@@ -3048,6 +3054,11 @@ async def configure_ams_slot(
     """
     logger = logging.getLogger(__name__)
     logger.info("[configure_ams_slot] printer_id=%s, ams_id=%s, tray_id=%s", printer_id, ams_id, tray_id)
+    # "No K profile" picked in the dialog (#3857): the spool's stored profile
+    # for this nozzle has to go with it, or the next RFID re-read selects it
+    # again. A plain -1 is also what the dialog sends when it could not read or
+    # match any profile, so only the explicit flag clears.
+    clear_stored_k_profile = clear_k_profile and cali_idx < 0
     logger.info(
         f"[configure_ams_slot] tray_info_idx={tray_info_idx!r}, tray_type={tray_type!r}, tray_sub_brands={tray_sub_brands!r}"
     )
@@ -3366,7 +3377,7 @@ async def configure_ams_slot(
     # session restarts. Pre-Phase-13 this was ephemeral — the MQTT command
     # took effect on the printer but bambuddy never recorded it, so the next
     # `_apply_pa_after_refresh` cycle had no stored profile to re-assert.
-    if cali_idx >= 0:
+    if cali_idx >= 0 or clear_stored_k_profile:
         try:
             from sqlalchemy.orm import selectinload
 
@@ -3391,6 +3402,40 @@ async def configure_ams_slot(
             # printer — the resolver only returns None when it genuinely cannot
             # tell, and on those machines extruder 0 is the only one there is.
             kp_extruder = resolved_extruder if resolved_extruder is not None else 0
+            # On a printer with a hotend rack, the hotend this slot feeds: the
+            # choice is this hotend's, and another hotend of the same size has
+            # its own calibration (#3828). None on every other printer.
+            from backend.app.services.slot_nozzle import RACK_NOZZLE_ID_BASE, rack_position_for_slot
+
+            kp_rack_position = rack_position_for_slot(slot_state, ams_id, tray_id) if slot_state else None
+            kp_nozzle_pos = RACK_NOZZLE_ID_BASE + kp_rack_position if kp_rack_position is not None else None
+            # And that hotend's flow, when the printer says it: the row is
+            # looked up by flow, so one first saved on a Standard nozzle and
+            # now chosen for a TPU or High Flow one of the same size has to
+            # say so, or the choice just made is never applied again. Unknown
+            # leaves the row's own value alone. Rack slots only: on every other
+            # printer the row is written exactly as before.
+            kp_flow = (
+                resolve_slot_nozzle(slot_state, ams_id, tray_id, printer_manager.get_model(printer_id)).flow
+                if slot_state and kp_nozzle_pos is not None
+                else None
+            )
+
+            # A clear removes only what the next RFID read would apply: rows for
+            # the nozzle flow fitted now and, on a rack printer, for this slot's
+            # hotend (NULL fits any). A spool keeps a high-flow and a standard
+            # profile side by side, and clearing one with the standard nozzle
+            # fitted must not lose the other; nor another hotend's (#3828).
+            from backend.app.services import slot_nozzle as slot_nozzle_service
+            from backend.app.services.slot_kprofile import _applies
+
+            fitted_flow = (
+                slot_nozzle_service.resolve_slot_nozzle(
+                    slot_state, ams_id, tray_id, printer_manager.get_model(printer_id)
+                ).flow
+                if clear_stored_k_profile
+                else None
+            )
 
             # Only the active mode's assignment table decides where this
             # K-profile is stored. Reading Spoolman first and falling through
@@ -3423,11 +3468,17 @@ async def configure_ams_slot(
                     )
                 )
                 kp = existing.scalar_one_or_none()
-                if kp:
+                if clear_stored_k_profile:
+                    if kp and _applies(kp, fitted_flow, kp_nozzle_pos):
+                        await db.delete(kp)
+                elif kp:
                     kp.cali_idx = cali_idx
                     kp.k_value = k_value or 0.0
                     kp.setting_id = kprofile_setting_id or None
                     kp.name = tray_sub_brands or None
+                    kp.nozzle_pos = kp_nozzle_pos
+                    if kp_flow:
+                        kp.nozzle_type = kp_flow
                 else:
                     db.add(
                         SpoolmanKProfile(
@@ -3439,11 +3490,14 @@ async def configure_ams_slot(
                             name=tray_sub_brands or None,
                             cali_idx=cali_idx,
                             setting_id=kprofile_setting_id or None,
+                            nozzle_pos=kp_nozzle_pos,
+                            nozzle_type=kp_flow,
                         )
                     )
                 await db.commit()
                 logger.info(
-                    "[configure_ams_slot] Persisted Spoolman K-profile spool=%d printer=%d ams=%d tray=%d cali_idx=%d",
+                    "[configure_ams_slot] %s Spoolman K-profile spool=%d printer=%d ams=%d tray=%d cali_idx=%d",
+                    "Cleared" if clear_stored_k_profile else "Persisted",
                     sm_assignment.spoolman_spool_id,
                     printer_id,
                     ams_id,
@@ -3478,12 +3532,22 @@ async def configure_ams_slot(
                     # multiple rows could theoretically exist (shouldn't, but
                     # don't crash if they do). Update the first match, leave
                     # any duplicates alone.
-                    kp = existing.scalars().first()
-                    if kp:
+                    rows = existing.scalars().all()
+                    kp = rows[0] if rows else None
+                    if clear_stored_k_profile:
+                        # Every row for this nozzle, duplicates included: a
+                        # leftover one would be re-applied just the same.
+                        for row in rows:
+                            if _applies(row, fitted_flow, kp_nozzle_pos):
+                                await db.delete(row)
+                    elif kp:
                         kp.cali_idx = cali_idx
                         kp.k_value = k_value or 0.0
                         kp.setting_id = kprofile_setting_id or None
                         kp.name = tray_sub_brands or None
+                        kp.nozzle_pos = kp_nozzle_pos
+                        if kp_flow:
+                            kp.nozzle_type = kp_flow
                     else:
                         db.add(
                             SpoolKProfile(
@@ -3495,11 +3559,14 @@ async def configure_ams_slot(
                                 name=tray_sub_brands or None,
                                 cali_idx=cali_idx,
                                 setting_id=kprofile_setting_id or None,
+                                nozzle_pos=kp_nozzle_pos,
+                                nozzle_type=kp_flow,
                             )
                         )
                     await db.commit()
                     logger.info(
-                        "[configure_ams_slot] Persisted local K-profile spool=%d printer=%d ams=%d tray=%d cali_idx=%d",
+                        "[configure_ams_slot] %s local K-profile spool=%d printer=%d ams=%d tray=%d cali_idx=%d",
+                        "Cleared" if clear_stored_k_profile else "Persisted",
                         local_assignment.spool.id,
                         printer_id,
                         ams_id,
@@ -4855,7 +4922,7 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
                 exact_kp = None
                 fallback_kp = None
                 for kp in spool.k_profiles:
-                    if not slot_nozzle.flow_matches(kp.nozzle_type):
+                    if not slot_nozzle.applies(kp):
                         continue
                     if kp.printer_id != printer_id or kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
                         continue
@@ -4893,6 +4960,8 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
                     )
                     for kp in kp_result.scalars().all():
                         if kp.nozzle_diameter == nozzle_diameter:
+                            if not slot_nozzle.hotend_matches(kp.nozzle_pos):
+                                continue
                             if (
                                 resolved_extruder is not None
                                 and kp.extruder is not None

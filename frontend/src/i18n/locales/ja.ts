@@ -550,6 +550,9 @@ export default {
     nozzleFlow: 'フロー',
     nozzleHighFlow: 'ハイフロー',
     nozzleStandardFlow: 'スタンダード',
+    nozzleTpuHighFlow: 'TPU ハイフロー',
+    nozzleTpu285: 'TPU 2.85mm',
+    nozzleE3dHighFlow: 'E3D ハイフロー',
     // Firmware
     firmwareUpdate: 'ファームウェアアップデート',
     firmwareInstructions: 'プリンターのタッチスクリーンで',
@@ -2332,7 +2335,9 @@ export default {
       notifications: '通知',
       queue: 'ワークフロー',
       queueDispatch: 'キューとディスパッチ',
-      queuePipelines: 'パイプライン',
+      queuePrinting: '印刷',
+      queueFilament: 'フィラメントの照合',
+      queuePipelines: 'スライサーとパイプライン',
       filament: 'フィラメント',
       camera: 'カメラ',
       network: 'ネットワーク',
@@ -3419,6 +3424,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheusメトリクス',
+    mcp: {
+      title: 'MCPサーバー（AIアシスタント）',
+      description: 'ClaudeやChatGPTなどのAIアシスタントがModel Context Protocol経由でBambuddyを利用できるようにします。各アシスタントはAPIキーで接続し、そのキーの権限で閲覧・操作できる範囲が決まります。',
+      enable: 'MCPエンドポイントを有効化',
+      enableHint: 'デフォルトはオフです。',
+      needsAuth: '認証が必要です。先に「認証」タブで有効にしてください。',
+      urlLabel: 'サーバーURL',
+      keyHint: 'APIキーは "Authorization: Bearer <key>" またはX-API-Keyヘッダーで送信します。プリンターの開始・停止・加熱・移動を行うツールには、プリンター制御権限のあるキーが必要です。',
+    },
     prometheusEndpointDescription: 'Prometheus/Grafanaモニタリング用に<code>/api/v1/metrics</code>でプリンターメトリクスを公開。',
     bearerTokenOptional: 'Bearerトークン（オプション）',
     bearerTokenHint: '設定時、リクエストに<code>Authorization: Bearer <token></code>が必要',
@@ -3592,7 +3606,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'スライサーパイプライン',
       subtitle: '再利用可能なプリセットバンドル（プリンター + プロセス + フィラメント + ベッドタイプ）。スライスダイアログから保存し、次のファイルにワンクリックで適用できます。',
@@ -6026,6 +6040,13 @@ export default {
     storageLocationNone: '保管場所未設定',
     lowStockThresholdOverride: '在庫低下のしきい値（このスプール）',
     lowStockThresholdOverrideHelp: '空欄の場合、グローバル設定（{{global}}%）を使用します。',
+    nozzleTemp: 'ノズル温度',
+    nozzleTempMin: '最小',
+    nozzleTempMax: '最大',
+    nozzleTempFromPreset: 'プリセットから',
+    nozzleTempHelp: '任意。ラベルに印刷され、スプールをAMSスロットに割り当てるとプリンターに送信されます。',
+    nozzleTempIncomplete: '最小値と最大値の両方を入力するか、両方を空欄にしてください。',
+    nozzleTempInvalid: '1〜500の整数で入力してください。最小値は最大値以下にする必要があります。',
     // Internal material / article number (#2870)
     materialNumber: '資材番号',
     materialNumberPlaceholder: '例：15',
@@ -6272,6 +6293,8 @@ export default {
     kProfilesPerPrinter: 'Kプロファイル',
     kProfileNotSet: '未設定',
     kProfileFlowMismatch: 'このプロファイルは{{profile}}ノズルで測定されましたが、装着されているのは{{fitted}}ノズルのため適用されません',
+    kProfileStoredMismatchTag: 'このフィラメントと一致しません',
+    kProfileStoredMismatch: 'このKプロファイルはスプールに保存されていますが、フィラメントと一致しません。削除するには未設定を選択してください。',
     nozzle: 'ノズル',
     unknownModel: '不明なモデル',
     onePrinter: 'プリンター1台',
@@ -6566,6 +6589,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: 必要 {{required}}g、一致するスプール合計で {{remaining}}g（AMSフィラメントバックアップ）',
     printAnyway: 'それでも印刷',
     forceColorMatch: 'カラーマッチを強制',
+    forcedColorStandIn: '{{color}} を待機中。表示中のスプールは使用されません。代わりにそのスプールで印刷するにはスロットを選択してください。',
     overrideGroupLoaded: '現在装着中',
     overrideGroupInventory: '在庫あり（未装着）',
     overrideGroupSaved: 'このジョブに保存済み',
@@ -7150,6 +7174,7 @@ export default {
     leftOnly: '左のみ',
     rightOnly: '右のみ',
     allFlow: 'すべてのフロー',
+    waitingForNozzles: 'プリンターがノズルを報告するのを待っています',
     hfOnly: 'HFのみ',
     sOnly: 'Sのみ',
     sortName: 'ソート: 名前',
@@ -7305,7 +7330,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMSマッピングを保存',
-      description: 'スライサー自身が選択したAMSスロット（project_file MQTTコマンドから）をアーカイブに保存し、後で再印刷する際にファイルのタイプ/色から再導出するのではなく、同じ物理スプールを再利用できるようにします。デフォルトはオフです。',
+      description: 'スライサー自身が選択したAMSスロット（project_file MQTTコマンドから）をキューのジョブに保持し、印刷時にアーカイブへ引き継ぎます。後で再印刷する際にファイルのタイプ/色から再導出するのではなく、同じ物理スプールを再利用できるようにします。デフォルトはオフです。',
     },
     gcodeInjection: {
       title: 'G-codeインジェクション',
@@ -7323,7 +7348,7 @@ export default {
     howItWorks: {
       title: '仕組み',
       step1: '同じLAN上では、仮想プリンターはスライサー（Bambu Studio / OrcaSlicer）に自動的に表示されます。他のネットワークからは、IPアドレスとアクセスコードで手動で追加してください。',
-      step2: 'アーカイブ、レビュー、キューモードでは、スライサーの「送信」ボタンを使用して3MFファイルをBambuddyにアップロードします。スライサーは「印刷成功」と表示しますが、ファイルは保存され、印刷はされません。',
+      step2: 'ファイル管理、レビュー、キューモードでは、スライサーの「送信」ボタンを使用して3MFファイルをBambuddyにアップロードします。スライサーは「印刷成功」と表示しますが、ファイルは保存され、印刷はされません。',
       step3: 'プロキシモードでは、仮想プリンターはすべてのトラフィックを実際のプリンターに転送します。直接接続されているかのように印刷がすぐに開始されます。',
     },
     toast: {
@@ -7565,6 +7590,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'スマートプラグを操作する権限がありません',
+      noUpdate: 'スマートプラグを変更する権限がありません',
+      noDelete: 'スマートプラグを削除する権限がありません',
+      noCreate: 'スマートプラグを追加する権限がありません',
+    },
     offline: 'オフライン',
     admin: '管理',
     openPlugAdminPage: 'プラグ管理ページを開く',
@@ -7983,6 +8014,9 @@ export default {
     priority: '優先度',
     pushoverRetry: '緊急再通知 (秒)',
     pushoverExpire: '緊急有効期限 (秒)',
+    pushoverSound: '通知音',
+    pushoverSoundPlaceholder: 'デバイスのデフォルト',
+    pushoverSoundHelp: '組み込みのサウンドを選ぶか、Pushover アカウントのカスタムサウンド名を入力し、「設定をテスト」で確認してください。欄を空にするとすべての組み込みサウンドが表示されます。空欄の場合はデバイスのデフォルトのサウンドが使われます。',
     botToken: 'ボットトークン',
     chatId: 'チャットID',
     telegramThreadId: 'フォーラムトピック ID',

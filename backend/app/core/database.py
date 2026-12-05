@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import DeclarativeBase
 
 from backend.app.core.config import settings
-from backend.app.core.db_dialect import is_sqlite
+from backend.app.core.db_dialect import is_sqlite, upsert_setting
 
 logger = logging.getLogger(__name__)
 
@@ -4909,6 +4909,11 @@ async def _run_migrations(conn):
         "CREATE INDEX IF NOT EXISTS ix_spoolman_k_profile_spool ON spoolman_k_profile (spoolman_spool_id)",
     )
 
+    # Migration: the rack hotend a stored K profile is for (#3828). An H3C or
+    # P3C files each calibration under one rack nozzle; NULL matches any.
+    for _k_table in ("spool_k_profile", "spoolman_k_profile", "filament_profile_default_k_profile"):
+        await _safe_execute(conn, f"ALTER TABLE {_k_table} ADD COLUMN nozzle_pos INTEGER")
+
     # Migration: Add provider column to github_backup_config for multi-provider support
     await _safe_execute(conn, "ALTER TABLE github_backup_config ADD COLUMN provider VARCHAR(30) DEFAULT 'github'")
 
@@ -8629,34 +8634,69 @@ async def seed_spool_catalog():
 
 
 async def seed_color_catalog():
-    """Seed the color catalog with default entries if empty."""
+    """Add the default colours this install has not had yet (#3850).
+
+    Add-only: a default whose manufacturer, material and name a row already has
+    is not added again, and no row is ever changed. The keys of every default
+    seeded are kept in Settings (``COLOR_CATALOG_SEEDED_KEY``), so only colours
+    new since then are offered: one the user deleted does not come back.
+
+    An install seeded before the record existed has only the hand-kept list
+    (``DEFAULT_COLOR_CATALOG``), which was seeded once into an empty catalogue;
+    it counts as seeded, and what is new is Bambu Studio's colours. An empty
+    catalogue without the record is a new install and gets every default.
+    """
+    import json
     import logging
 
     from sqlalchemy import func, select
 
-    from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG
+    from backend.app.core.catalog_defaults import (
+        COLOR_CATALOG_SEEDED_KEY,
+        DEFAULT_COLOR_CATALOG,
+        color_key,
+        default_colors,
+    )
     from backend.app.models.color_catalog import ColorCatalogEntry
+    from backend.app.models.settings import Settings
 
     logger = logging.getLogger(__name__)
 
+    defaults = {color_key(c.manufacturer, c.material, c.color_name): c for c in default_colors()}
     async with async_session() as session:
-        result = await session.execute(select(func.count()).select_from(ColorCatalogEntry))
-        count = result.scalar() or 0
-        if count > 0:
-            return  # Already seeded
+        record = (
+            await session.execute(select(Settings).where(Settings.key == COLOR_CATALOG_SEEDED_KEY))
+        ).scalar_one_or_none()
+        seeded: set[tuple[str, ...]] | None = None
+        if record is not None:
+            try:
+                seeded = {tuple(key) for key in json.loads(record.value)}
+            except (TypeError, ValueError) as e:
+                # A damaged record must not stop startup: read it as no record,
+                # and the record is written again below.
+                logger.warning("Ignoring unreadable %s: %s", COLOR_CATALOG_SEEDED_KEY, e)
+        recorded = seeded is not None
+        if seeded is None:
+            if (await session.execute(select(func.count()).select_from(ColorCatalogEntry))).scalar():
+                seeded = {color_key(m, mat, name) for m, name, _hex, mat in DEFAULT_COLOR_CATALOG}
+            else:
+                seeded = set()
 
-        for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
-            session.add(
-                ColorCatalogEntry(
-                    manufacturer=manufacturer,
-                    color_name=color_name,
-                    hex_color=hex_color,
-                    material=material,
-                    is_default=True,
-                )
-            )
+        new = [key for key in defaults if key not in seeded]
+        if not new and recorded:
+            return
+
+        rows = await session.execute(
+            select(ColorCatalogEntry.manufacturer, ColorCatalogEntry.material, ColorCatalogEntry.color_name)
+        )
+        present = {color_key(*row) for row in rows.all()}
+        added = [key for key in new if key not in present]
+        for key in added:
+            session.add(ColorCatalogEntry(**defaults[key]._asdict(), is_default=True))
+        await upsert_setting(session, Settings, COLOR_CATALOG_SEEDED_KEY, json.dumps(sorted(seeded | set(defaults))))
         await session.commit()
-        logger.info("Seeded %d default color catalog entries", len(DEFAULT_COLOR_CATALOG))
+        if added:
+            logger.info("Added %d default color catalog entries", len(added))
 
 
 async def repair_wallet_ledger_internal(session: AsyncSession):

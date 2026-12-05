@@ -2340,6 +2340,24 @@ export function PrintModal({
   // is on screen is also whether a blocked filament already has its banner
   // there (#3522).
   const singleMappingPanelShown = !!showFilamentMapping && !archiveDataMissing && selectedPrinters.length === 1;
+  // A reopened job keeps its forced colour on a slot still on the tray it was
+  // saved with (`chosenTray` in handleSubmit), so that slot waits for the
+  // colour just like one the dialog filled itself (#3711).
+  const keptForcedSlots = useMemo(() => {
+    if (mode !== 'edit-queue-item' || !singleMappingPanelShown || isMultiPlateSelection || effectivePrinterId == null) {
+      return [];
+    }
+    if (sharedMappingPrinterId !== null && sharedMappingPrinterId !== effectivePrinterId) return [];
+    return (queueItem?.filament_overrides ?? [])
+      .filter((o) => o.force_color_match === true)
+      .map((o) => o.slot_id)
+      .filter((slotId) => {
+        const tray = manualMappings[slotId];
+        return tray != null && openedWithTray(effectivePrinterId, selectedPlate, slotId) === tray;
+      });
+    // openedWithTray reads only mode, queueItem and initialPlateId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, singleMappingPanelShown, isMultiPlateSelection, effectivePrinterId, sharedMappingPrinterId, queueItem, manualMappings, selectedPlate, initialPlateId]);
   const perPlateMappingPanelsShown = showPerPlateFilamentMapping && !archiveDataMissing;
   const mappingPanelShown = singleMappingPanelShown || perPlateMappingPanelsShown;
 
@@ -2763,6 +2781,7 @@ export function PrintModal({
                 defaultCostPerKg={defaultCostPerKg}
                 forceColorMatch={forceColorMatch}
                 onForceColorMatchChange={handleForceColorMatchChange}
+                keptForcedSlots={keptForcedSlots}
                 archiveAmsMapping={archiveSlicerAmsMapping}
                 nozzleRackChoice={nozzleRackChoice}
                 onNozzleRackChoiceChange={setNozzleRackChoice}

@@ -551,6 +551,9 @@ export default {
     nozzleFlow: 'Débit',
     nozzleHighFlow: 'Haut débit',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Haut débit',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Haut débit',
     // Firmware
     firmwareUpdate: 'Mise à jour Firmware',
     firmwareInstructions: 'Sur l\'écran de l\'imprimante, allez dans',
@@ -2332,7 +2335,9 @@ export default {
       notifications: 'Notifications',
       queue: 'Flux de travail',
       queueDispatch: 'File & Distribution',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impression',
+      queueFilament: 'Correspondance du filament',
+      queuePipelines: 'Slicer et pipelines',
       filament: 'Filament',
       camera: 'Caméra',
       network: 'Réseau',
@@ -3364,6 +3369,15 @@ export default {
       prefixWildcard: "Le préfixe de découverte ne peut pas contenir + ni #.",
     },
     prometheusMetrics: 'Métriques Prometheus',
+    mcp: {
+      title: 'Serveur MCP (assistants IA)',
+      description: 'Permet aux assistants IA comme Claude ou ChatGPT d\'utiliser Bambuddy via le Model Context Protocol. Chaque assistant se connecte avec une clé API, dont les permissions décident de ce qu\'il peut voir et faire.',
+      enable: 'Activer le point de terminaison MCP',
+      enableHint: 'Désactivé par défaut.',
+      needsAuth: 'Nécessite l\'authentification : activez-la d\'abord dans l\'onglet Authentification.',
+      urlLabel: 'URL du serveur',
+      keyHint: 'Envoyez une clé API en "Authorization: Bearer <key>" ou dans l\'en-tête X-API-Key. Les outils qui démarrent, arrêtent, chauffent ou déplacent une imprimante exigent une clé avec le contrôle de l\'imprimante.',
+    },
     prometheusEndpointDescription: 'Exposer les métriques imprimante sur <code>/api/v1/metrics</code> pour la surveillance Prometheus/Grafana.',
     bearerTokenOptional: 'Token Bearer (optionnel)',
     bearerTokenHint: 'Si défini, les requêtes doivent inclure <code>Authorization: Bearer <token></code>',
@@ -3580,7 +3594,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines du Trancheur',
       subtitle: 'Lots de préréglages réutilisables (imprimante + processus + filaments + type de plateau). Enregistrez-en un depuis le dialogue Trancher et appliquez-le en un clic au fichier suivant.',
@@ -6014,6 +6028,13 @@ export default {
     storageLocationNone: 'Aucun emplacement défini',
     lowStockThresholdOverride: 'Seuil bas (cette bobine)',
     lowStockThresholdOverrideHelp: 'Laisser vide pour utiliser le seuil global ({{global}} %).',
+    nozzleTemp: 'Température de la buse',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Max.',
+    nozzleTempFromPreset: 'du preset',
+    nozzleTempHelp: 'Facultatif. Imprimée sur les étiquettes et envoyée à l\'imprimante lorsque la bobine est affectée à un emplacement AMS.',
+    nozzleTempIncomplete: 'Saisissez le minimum et le maximum, ou laissez les deux champs vides.',
+    nozzleTempInvalid: 'Saisissez des degrés entiers de 1 à 500, le minimum ne devant pas dépasser le maximum.',
     // Internal material / article number (#2870)
     materialNumber: 'N° matière',
     materialNumberPlaceholder: 'ex. 15',
@@ -6259,6 +6280,8 @@ export default {
     kProfilesPerPrinter: 'Profils K',
     kProfileNotSet: 'Non défini',
     kProfileFlowMismatch: 'Ce profil a été mesuré avec une buse {{profile}} alors qu\'une buse {{fitted}} est installée : il ne sera pas appliqué',
+    kProfileStoredMismatchTag: 'ne correspond pas à ce filament',
+    kProfileStoredMismatch: 'Ce profil K est enregistré sur la bobine mais ne correspond pas à son filament. Choisissez Non défini pour le retirer.',
     nozzle: 'Buse',
     unknownModel: 'Modèle inconnu',
     onePrinter: '1 imprimante',
@@ -6553,6 +6576,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}} : nécessite {{required}}g, {{remaining}}g disponibles sur les bobines correspondantes (AMS Filament Backup)',
     printAnyway: 'Imprimer quand même',
     forceColorMatch: 'Forcer correspondance des couleurs',
+    forcedColorStandIn: 'Attend {{color}} ; la bobine affichée ne sera pas utilisée. Choisissez un emplacement pour imprimer avec cette bobine à la place.',
     overrideGroupLoaded: 'Chargé actuellement',
     overrideGroupInventory: 'En inventaire, non chargé',
     overrideGroupSaved: 'Enregistré avec cette tâche',
@@ -7137,6 +7161,7 @@ export default {
     leftOnly: 'Gauche uniquement',
     rightOnly: 'Droite uniquement',
     allFlow: 'Tout débit',
+    waitingForNozzles: 'En attente de la liste des buses de l\'imprimante',
     hfOnly: 'HF uniquement',
     sOnly: 'S uniquement',
     sortName: 'Tri : Nom',
@@ -7292,7 +7317,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Enregistrer le mappage AMS',
-      description: 'Conserve dans l\'archive le choix d\'emplacement AMS propre au slicer (depuis la commande MQTT project_file), afin qu\'une réimpression ultérieure réutilise la même bobine physique au lieu de la redéduire à partir du type/de la couleur du fichier. Désactivé par défaut.',
+      description: 'Conserve sur la tâche en file le choix d\'emplacement AMS propre au slicer (depuis la commande MQTT project_file) ; il passe dans l\'archive à l\'impression, afin qu\'une réimpression ultérieure réutilise la même bobine physique au lieu de la redéduire à partir du type/de la couleur du fichier. Désactivé par défaut.',
     },
     gcodeInjection: {
       title: 'Injection G-code',
@@ -7310,7 +7335,7 @@ export default {
     howItWorks: {
       title: 'Fonctionnement',
       step1: 'Sur le même LAN, les imprimantes virtuelles apparaissent automatiquement dans votre slicer (Bambu Studio / OrcaSlicer). Depuis d\'autres réseaux, ajoutez-les manuellement par adresse IP et code d\'accès.',
-      step2: 'En mode Archive, Revue et File d\'attente, utilisez le bouton "Envoyer" dans votre slicer pour envoyer des fichiers 3MF à Bambuddy. Le slicer affichera "Impression réussie" — le fichier est stocké, pas imprimé.',
+      step2: 'En mode Gestionnaire de fichiers, Revue et File, utilisez le bouton "Envoyer" dans votre slicer pour envoyer des fichiers 3MF à Bambuddy. Le slicer affichera "Impression réussie" — le fichier est stocké, pas imprimé.',
       step3: 'En mode Proxy, l\'imprimante virtuelle relaie tout le trafic vers une vraie imprimante — les impressions démarrent immédiatement comme en connexion directe.',
     },
     toast: {
@@ -7552,6 +7577,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Vous n\'avez pas la permission de commander les prises connectées',
+      noUpdate: 'Vous n\'avez pas la permission de modifier les prises connectées',
+      noDelete: 'Vous n\'avez pas la permission de supprimer les prises connectées',
+      noCreate: 'Vous n\'avez pas la permission d\'ajouter des prises connectées',
+    },
     offline: 'Hors ligne',
     admin: 'Administrateur',
     openPlugAdminPage: 'Page admin de la prise',
@@ -7970,6 +8001,9 @@ export default {
     priority: 'Priorité',
     pushoverRetry: 'Réessai urgence (s)',
     pushoverExpire: 'Expiration urgence (s)',
+    pushoverSound: 'Son de notification',
+    pushoverSoundPlaceholder: 'Par défaut de l\'appareil',
+    pushoverSoundHelp: 'Choisissez un son intégré ou saisissez le nom d\'un son personnalisé de votre compte Pushover, puis vérifiez-le avec « Tester la configuration ». Videz le champ pour voir tous les sons intégrés. Laissez vide pour utiliser le son par défaut de l\'appareil.',
     botToken: 'Jeton du bot',
     chatId: 'ID du chat',
     telegramThreadId: 'ID du sujet de forum',

@@ -60,4 +60,23 @@ describe('resolveSlotNozzleDiameter', () => {
     };
     expect(resolveSlotNozzleDiameter(status, 1)).toBe('0.4');
   });
+
+  it('gives a hotend rack slot its own hotend, not the one on the toolhead', () => {
+    // An H3C with a 0.4 mounted: AMS 3H slot 4 feeds the 0.6 hotend.
+    const rackNozzle = (id: number, diameter: string, addrId: number | null = null) => ({
+      id, nozzle_diameter: diameter, nozzle_type: 'HS01', addr_id: addrId, wear: null, stat: null,
+      max_temp: 0, serial_number: '', filament_color: '', filament_id: '', filament_type: '',
+    });
+    const status = {
+      nozzles: [{ nozzle_diameter: '0.4' }],
+      ams: [{ id: 32, ams_type: 6 }],
+      nozzle_rack: [rackNozzle(0, '0.4', 0), rackNozzle(19, '0.6')],
+    };
+    expect(resolveSlotNozzleDiameter(status, 32, 3)).toBe('0.6');
+    expect(resolveSlotNozzleDiameter(status, 32, 0)).toBe('0.4');
+    // A hotend the printer has not listed: the toolhead nozzle, as before.
+    expect(resolveSlotNozzleDiameter(status, 32, 5)).toBe('0.4');
+    // Callers that do not name the slot keep the old answer.
+    expect(resolveSlotNozzleDiameter(status, 32)).toBe('0.4');
+  });
 });

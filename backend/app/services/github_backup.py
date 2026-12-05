@@ -22,6 +22,7 @@ from backend.app.models.settings import Settings
 from backend.app.models.spool import Spool
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.models.user import User
+from backend.app.services.bambu_mqtt import kprofile_nozzle_fields
 from backend.app.services.git_providers.factory import get_provider_backend
 from backend.app.services.github_restore import is_restorable_setting_key
 from backend.app.services.printer_manager import printer_manager
@@ -461,6 +462,11 @@ class GitHubBackupService:
                                     "extruder_id": p.extruder_id,
                                     "setting_id": p.setting_id,
                                     "n_coef": p.n_coef,
+                                    # The rack nozzle a profile belongs to; absent
+                                    # on printers that file none.
+                                    **kprofile_nozzle_fields(
+                                        getattr(p, "nozzle_pos", None), getattr(p, "nozzle_sn", None)
+                                    ),
                                 }
                                 for p in profiles
                             ],

@@ -3447,6 +3447,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus Metrics',
+    mcp: {
+      title: 'MCP server (AI assistants)',
+      description: 'Lets AI assistants such as Claude or ChatGPT use Bambuddy over the Model Context Protocol. Each assistant connects with an API key, and the key\'s permissions decide what it can see and do.',
+      enable: 'Enable MCP endpoint',
+      enableHint: 'Off by default.',
+      needsAuth: 'Needs authentication: turn it on in the Authentication tab first.',
+      urlLabel: 'Server URL',
+      keyHint: 'Send an API key as "Authorization: Bearer <key>" or in the X-API-Key header. Tools that start, stop, heat or move a printer need a key with printer control.',
+    },
     prometheusEndpointDescription: 'Expose printer metrics at <code>/api/v1/metrics</code> for Prometheus/Grafana monitoring.',
     bearerTokenOptional: 'Bearer Token (optional)',
     bearerTokenHint: 'If set, requests must include <code>Authorization: Bearer <token></code>',
@@ -6073,6 +6082,14 @@ export default {
     storageLocationNone: 'No location set',
     lowStockThresholdOverride: 'Low-stock threshold (this spool)',
     lowStockThresholdOverrideHelp: 'Leave blank to use the global threshold ({{global}}%).',
+    // Optional nozzle temperature range, filled in from the slicer preset (#3769)
+    nozzleTemp: 'Nozzle temperature',
+    nozzleTempMin: 'Min',
+    nozzleTempMax: 'Max',
+    nozzleTempFromPreset: 'from preset',
+    nozzleTempHelp: 'Optional. Printed on labels and sent to the printer when the spool is assigned to an AMS slot.',
+    nozzleTempIncomplete: 'Enter both the minimum and the maximum, or leave both empty.',
+    nozzleTempInvalid: 'Enter whole degrees from 1 to 500, with the minimum not above the maximum.',
     // Internal material / article number (#2870)
     materialNumber: 'Material No.',
     materialNumberPlaceholder: 'e.g. 15',

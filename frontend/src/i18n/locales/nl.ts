@@ -1823,6 +1823,7 @@ export default {
       unassigned: 'Niet toegewezen',
       allStatus: 'Alle statussen',
       allLocations: 'Alle locaties',
+      label: 'Filteren op label',
       any: 'Elke',
     },
     // Sort
@@ -1878,6 +1879,8 @@ export default {
       description: 'Alleen gewijzigde instellingen worden toegepast op de geselecteerde items.',
       printer: 'Printer',
       noChange: '— Geen wijziging —',
+      labelSet: 'Instellen op',
+      labelClear: 'Verwijderen',
       queueOptions: 'Wachtrijopties',
       staged: 'Gereed voor handmatige start',
       autoPowerOff: 'Automatisch uitschakelen na afdruk',
@@ -2348,7 +2351,9 @@ export default {
       notifications: 'Meldingen',
       queue: 'Workflow',
       queueDispatch: 'Wachtrij en verzending',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Printen',
+      queueFilament: 'Filamentkoppeling',
+      queuePipelines: 'Slicer en pipelines',
       filament: 'Filament',
       camera: 'Camera',
       network: 'Netwerk',
@@ -3621,7 +3626,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicerpipelines',
       subtitle: 'Herbruikbare bundels met presets (printer + proces + filamenten + bedtype). Sla er een op vanuit het Slice-dialoogvenster en pas deze met één klik toe op het volgende bestand.',
@@ -6072,6 +6077,13 @@ export default {
     storageLocationNone: 'Geen locatie ingesteld',
     lowStockThresholdOverride: 'Drempel lage voorraad (deze spoel)',
     lowStockThresholdOverrideHelp: 'Laat leeg om de globale drempel ({{global}}%) te gebruiken.',
+    nozzleTemp: 'Nozzletemperatuur',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Max.',
+    nozzleTempFromPreset: 'uit preset',
+    nozzleTempHelp: 'Optioneel. Wordt op labels gedrukt en naar de printer gestuurd wanneer de spoel aan een AMS-slot wordt toegewezen.',
+    nozzleTempIncomplete: 'Vul zowel het minimum als het maximum in, of laat beide leeg.',
+    nozzleTempInvalid: 'Vul hele graden in van 1 tot 500, waarbij het minimum niet hoger is dan het maximum.',
     // Internal material / article number (#2870)
     materialNumber: 'Materiaalnr.',
     materialNumberPlaceholder: 'bijv. 15',
@@ -6323,6 +6335,8 @@ export default {
     kProfilesPerPrinter: 'K-profielen',
     kProfileNotSet: 'Niet ingesteld',
     kProfileFlowMismatch: 'Dit profiel is gemeten met een {{profile}}-nozzle, maar er is een {{fitted}}-nozzle gemonteerd; het wordt dus niet toegepast',
+    kProfileStoredMismatchTag: 'past niet bij dit filament',
+    kProfileStoredMismatch: 'Dit K-profiel is bij de spoel opgeslagen maar past niet bij het filament. Kies Niet ingesteld om het te verwijderen.',
     nozzle: 'Nozzle',
     unknownModel: 'Onbekend model',
     onePrinter: '1 printer',
@@ -6588,6 +6602,8 @@ export default {
     invalidDateTime: 'Voer een geldige datum en tijd in',
     openCalendar: 'Kalender openen',
     requireManualStart: 'Handmatige start vereisen',
+    label: 'Label',
+    labelPlaceholder: 'bijv. Bestelling #7652',
     awaitingReviewNote: 'Je afdruk wacht op beoordeling: hij begint zodra iemand die de wachtrij beheert hem start.',
     requirePreviousSuccess: 'Alleen starten als vorige afdruk is geslaagd',
     autoOffAfter: 'Printer uitschakelen wanneer klaar',
@@ -6615,6 +6631,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: vereist {{required}}g, {{remaining}}g beschikbaar over overeenkomende spoelen (AMS Filament Backup)',
     printAnyway: 'Toch afdrukken',
     forceColorMatch: 'Kleurmatch afdwingen',
+    forcedColorStandIn: 'Wacht op {{color}}; de getoonde spoel wordt niet gebruikt. Kies een slot om in plaats daarvan met die spoel te printen.',
     overrideGroupLoaded: 'Nu geladen',
     overrideGroupInventory: 'In voorraad, niet geladen',
     overrideGroupSaved: 'Opgeslagen bij deze taak',
@@ -7359,7 +7376,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS-toewijzing opslaan',
-      description: 'Sla de AMS-slotkeuze van de slicer zelf (uit de MQTT-opdracht project_file) op in het archief, zodat bij later opnieuw afdrukken exact dezelfde fysieke spoel wordt gebruikt in plaats van opnieuw een keuze af te leiden uit type/kleur van het bestand. Standaard uit.',
+      description: 'Bewaar de AMS-slotkeuze van de slicer zelf (uit de MQTT-opdracht project_file) bij de wachtrijtaak; bij het afdrukken gaat die naar het archief, zodat bij later opnieuw afdrukken exact dezelfde fysieke spoel wordt gebruikt in plaats van opnieuw een keuze af te leiden uit type/kleur van het bestand. Standaard uit.',
     },
     gcodeInjection: {
       title: 'G-code-injectie',
@@ -7394,7 +7411,7 @@ export default {
     howItWorks: {
       title: 'Hoe het werkt',
       step1: 'Op hetzelfde LAN verschijnen virtuele printers automatisch in je slicer (Bambu Studio / OrcaSlicer) via detectie. Vanaf andere netwerken voeg je ze handmatig toe met IP-adres en toegangscode.',
-      step2: 'Gebruik in de modi Archief, Beoordelen en Wachtrij de knop "Verzenden" in je slicer om 3MF-bestanden naar Bambuddy te uploaden. De slicer toont "Afdruk geslaagd" — het bestand wordt opgeslagen, niet afgedrukt.',
+      step2: 'Gebruik in de modi Bestandsbeheer, Beoordelen en Wachtrij de knop "Verzenden" in je slicer om 3MF-bestanden naar Bambuddy te uploaden. De slicer toont "Afdruk geslaagd" — het bestand wordt opgeslagen, niet afgedrukt.',
       step3: 'In proxymodus stuurt de virtuele printer al het verkeer door naar een echte printer — afdrukken starten direct alsof je rechtstreeks verbonden bent.',
     },
     toast: {
@@ -7619,6 +7636,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Je hebt geen toestemming om slimme stekkers te bedienen',
+      noUpdate: 'Je hebt geen toestemming om slimme stekkers te wijzigen',
+      noDelete: 'Je hebt geen toestemming om slimme stekkers te verwijderen',
+      noCreate: 'Je hebt geen toestemming om slimme stekkers toe te voegen',
+    },
     offline: 'Offline',
     admin: 'Beheerder',
     openPlugAdminPage: 'Beheerpagina van stekker openen',

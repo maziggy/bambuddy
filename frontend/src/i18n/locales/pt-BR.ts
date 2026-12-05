@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Não Atribuído',
       allStatus: 'Todos os Status',
       allLocations: 'Todos os Locais',
+      label: 'Filtrar por rótulo',
       any: 'Qualquer',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: 'Apenas as configurações alteradas serão aplicadas aos itens selecionados.',
       printer: 'Impressora',
       noChange: '— Sem alterações —',
+      labelSet: 'Definir como',
+      labelClear: 'Remover',
       queueOptions: 'Opções de Fila',
       staged: 'Preparado (início manual)',
       autoPowerOff: 'Desligamento automático após impressão',
@@ -2329,7 +2332,9 @@ export default {
       notifications: 'Notificações',
       queue: 'Fluxo',
       queueDispatch: 'Fila e Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impressão',
+      queueFilament: 'Correspondência de filamento',
+      queuePipelines: 'Slicer e Pipelines',
       filament: 'Filamento',
       camera: 'Câmera',
       network: 'Rede',
@@ -3585,7 +3590,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines do Slicer',
       subtitle: 'Pacotes de predefinições reutilizáveis (impressora + processo + filamentos + tipo de mesa). Salve um a partir do diálogo Cortar e aplique com um clique no próximo arquivo.',
@@ -6019,6 +6024,13 @@ export default {
     storageLocationNone: 'Sem local definido',
     lowStockThresholdOverride: 'Limite de estoque baixo (este carretel)',
     lowStockThresholdOverrideHelp: 'Deixe em branco para usar o limite global ({{global}}%).',
+    nozzleTemp: 'Temperatura do bico',
+    nozzleTempMin: 'Mín.',
+    nozzleTempMax: 'Máx.',
+    nozzleTempFromPreset: 'do predefinido',
+    nozzleTempHelp: 'Opcional. Impressa nas etiquetas e enviada à impressora quando o carretel é atribuído a um slot do AMS.',
+    nozzleTempIncomplete: 'Informe o mínimo e o máximo, ou deixe ambos em branco.',
+    nozzleTempInvalid: 'Informe graus inteiros de 1 a 500, com o mínimo não superior ao máximo.',
     // Internal material / article number (#2870)
     materialNumber: 'Nº do Material',
     materialNumberPlaceholder: 'ex. 15',
@@ -6264,6 +6276,8 @@ export default {
     kProfilesPerPrinter: 'Perfis K',
     kProfileNotSet: 'Não definido',
     kProfileFlowMismatch: 'Este perfil foi medido com um bico {{profile}}, mas há um bico {{fitted}} instalado, portanto não será aplicado',
+    kProfileStoredMismatchTag: 'não corresponde a este filamento',
+    kProfileStoredMismatch: 'Este perfil K está salvo no carretel, mas não corresponde ao filamento. Escolha Não definido para removê-lo.',
     nozzle: 'Bico',
     unknownModel: 'Modelo desconhecido',
     onePrinter: '1 impressora',
@@ -6529,6 +6543,8 @@ export default {
     invalidDateTime: 'Digite uma data e hora válidas',
     openCalendar: 'Abrir calendário',
     requireManualStart: 'Exigir início manual',
+    label: 'Rótulo',
+    labelPlaceholder: 'ex.: Pedido #7652',
     awaitingReviewNote: 'Sua impressão aguarda revisão: ela começa quando alguém que gerencia a fila a iniciar.',
     requirePreviousSuccess: 'Iniciar somente se a impressão anterior foi concluída com sucesso',
     autoOffAfter: 'Desligar impressora ao finalizar',
@@ -6556,6 +6572,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: necessário {{required}}g, {{remaining}}g disponíveis entre bobinas correspondentes (AMS Filament Backup)',
     printAnyway: 'Imprimir mesmo assim',
     forceColorMatch: 'Forçar correspondência de cor',
+    forcedColorStandIn: 'Aguardando {{color}}; o carretel mostrado não será usado. Escolha um slot para imprimir com esse carretel.',
     overrideGroupLoaded: 'Carregado agora',
     overrideGroupInventory: 'No estoque, não carregado',
     overrideGroupSaved: 'Salvo com este trabalho',
@@ -7295,7 +7312,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Salvar mapeamento de AMS',
-      description: 'Persiste a escolha de slot AMS feita pelo próprio fatiador (do comando MQTT project_file) no arquivo, para que uma reimpressão posterior reutilize o mesmo carretel físico em vez de derivá-lo novamente do tipo/cor do arquivo. Desativado por padrão.',
+      description: 'Mantém no trabalho da fila a escolha de slot AMS feita pelo próprio fatiador (do comando MQTT project_file); ela vai para o arquivo quando o trabalho é impresso, para que uma reimpressão posterior reutilize o mesmo carretel físico em vez de derivá-lo novamente do tipo/cor do arquivo. Desativado por padrão.',
     },
     gcodeInjection: {
       title: 'Injeção de G-code',
@@ -7313,7 +7330,7 @@ export default {
     howItWorks: {
       title: 'Como funciona',
       step1: 'Complete o guia de configuração para sua plataforma',
-      step2: 'Ative a impressora virtual e defina um código de acesso',
+      step2: 'Nos modos Gerenciador de Arquivos, Revisar e Fila, use o botão "Enviar" do seu fatiador para enviar arquivos 3MF ao Bambuddy. O fatiador mostrará "Impressão bem-sucedida" — o arquivo é armazenado, não impresso.',
       step3: 'No Bambu Studio ou OrcaSlicer, vá para "Adicionar Impressora"',
     },
     toast: {
@@ -7555,6 +7572,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Você não tem permissão para controlar tomadas inteligentes',
+      noUpdate: 'Você não tem permissão para alterar tomadas inteligentes',
+      noDelete: 'Você não tem permissão para excluir tomadas inteligentes',
+      noCreate: 'Você não tem permissão para adicionar tomadas inteligentes',
+    },
     offline: 'Offline',
     admin: 'Administrador',
     openPlugAdminPage: 'Abrir o painel de administração da tomada inteligente',

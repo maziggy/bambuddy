@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Non assegnato',
       allStatus: 'Tutti gli stati',
       allLocations: 'Tutte le posizioni',
+      label: 'Filtra per etichetta',
       any: 'Qualsiasi',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: 'Solo le impostazioni modificate saranno applicate agli elementi selezionati.',
       printer: 'Stampante',
       noChange: '— Nessun cambio —',
+      labelSet: 'Imposta',
+      labelClear: 'Rimuovi',
       queueOptions: 'Opzioni coda',
       staged: 'In staging (avvio manuale)',
       autoPowerOff: 'Spegnimento automatico dopo stampa',
@@ -2329,7 +2332,9 @@ export default {
       notifications: 'Notifiche',
       queue: 'Flusso',
       queueDispatch: 'Coda e Dispatch',
-      queuePipelines: 'Pipeline',
+      queuePrinting: 'Stampa',
+      queueFilament: 'Abbinamento filamento',
+      queuePipelines: 'Slicer e Pipeline',
       filament: 'Filamento',
       camera: 'Telecamera',
       network: 'Rete',
@@ -3585,7 +3590,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipeline dello Slicer',
       subtitle: 'Bundle di preset riutilizzabili (stampante + processo + filamenti + tipo di piatto). Salvane uno dal dialogo Slice e applicalo con un clic al file successivo.',
@@ -6019,6 +6024,13 @@ export default {
     storageLocationNone: 'Nessuna posizione impostata',
     lowStockThresholdOverride: 'Soglia scorte basse (questa bobina)',
     lowStockThresholdOverrideHelp: 'Lascia vuoto per usare la soglia globale ({{global}}%).',
+    nozzleTemp: 'Temperatura ugello',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Max.',
+    nozzleTempFromPreset: 'dal preset',
+    nozzleTempHelp: 'Facoltativa. Stampata sulle etichette e inviata alla stampante quando la bobina viene assegnata a uno slot AMS.',
+    nozzleTempIncomplete: 'Inserisci sia il minimo sia il massimo, oppure lascia vuoti entrambi i campi.',
+    nozzleTempInvalid: 'Inserisci gradi interi da 1 a 500, con il minimo non superiore al massimo.',
     // Internal material / article number (#2870)
     materialNumber: 'N. materiale',
     materialNumberPlaceholder: 'es. 15',
@@ -6264,6 +6276,8 @@ export default {
     kProfilesPerPrinter: 'Profili K',
     kProfileNotSet: 'Non impostato',
     kProfileFlowMismatch: 'Questo profilo è stato misurato con un ugello {{profile}} ma è montato un ugello {{fitted}}, quindi non verrà applicato',
+    kProfileStoredMismatchTag: 'non corrisponde a questo filamento',
+    kProfileStoredMismatch: 'Questo profilo K è salvato sulla bobina ma non corrisponde al suo filamento. Scegli Non impostato per rimuoverlo.',
     nozzle: 'Ugello',
     unknownModel: 'Modello sconosciuto',
     onePrinter: '1 stampante',
@@ -6529,6 +6543,8 @@ export default {
     invalidDateTime: 'Inserisci data e ora valide',
     openCalendar: 'Apri calendario',
     requireManualStart: 'Richiedi avvio manuale',
+    label: 'Etichetta',
+    labelPlaceholder: 'es. Ordine #7652',
     awaitingReviewNote: 'La tua stampa attende la revisione: parte quando qualcuno che gestisce la coda la avvia.',
     requirePreviousSuccess: 'Avvia solo se la stampa precedente è riuscita',
     autoOffAfter: 'Spegni la stampante al termine',
@@ -6556,6 +6572,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: necessita di {{required}}g, {{remaining}}g disponibili tra le bobine corrispondenti (AMS Filament Backup)',
     printAnyway: 'Stampa comunque',
     forceColorMatch: 'Forza corrispondenza colore',
+    forcedColorStandIn: 'Attende {{color}}; la bobina mostrata non verrà usata. Scegli uno slot per stampare invece con quella bobina.',
     overrideGroupLoaded: 'Caricato ora',
     overrideGroupInventory: 'In inventario, non caricato',
     overrideGroupSaved: 'Salvato con questo lavoro',
@@ -7295,7 +7312,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Salva mappatura AMS',
-      description: 'Salva nell\'archivio la scelta dello slot AMS effettuata dallo slicer stesso (dal comando MQTT project_file), in modo che una ristampa successiva riutilizzi la stessa bobina fisica invece di ricavarla di nuovo dal tipo/colore del file. Disattivato per impostazione predefinita.',
+      description: 'Mantiene sul lavoro in coda la scelta dello slot AMS effettuata dallo slicer stesso (dal comando MQTT project_file); passa nell\'archivio quando il lavoro viene stampato, in modo che una ristampa successiva riutilizzi la stessa bobina fisica invece di ricavarla di nuovo dal tipo/colore del file. Disattivato per impostazione predefinita.',
     },
     gcodeInjection: {
       title: 'Iniezione G-code',
@@ -7313,7 +7330,7 @@ export default {
     howItWorks: {
       title: 'Come funziona',
       step1: 'Sulla stessa LAN, le stampanti virtuali appaiono automaticamente nel tuo slicer (Bambu Studio / OrcaSlicer). Da altre reti, aggiungile manualmente tramite indirizzo IP e codice di accesso.',
-      step2: 'In modalità Archivio, Revisione e Coda, usa il pulsante "Invia" nel tuo slicer per caricare file 3MF su Bambuddy. Lo slicer mostrerà "Stampa riuscita" — il file viene salvato, non stampato.',
+      step2: 'In modalità Gestore file, Revisione e Coda, usa il pulsante "Invia" nel tuo slicer per caricare file 3MF su Bambuddy. Lo slicer mostrerà "Stampa riuscita" — il file viene salvato, non stampato.',
       step3: 'In modalità Proxy, la stampante virtuale inoltra tutto il traffico a una stampante reale — le stampe partono immediatamente come con una connessione diretta.',
     },
     toast: {
@@ -7555,6 +7572,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Non hai il permesso di controllare le prese smart',
+      noUpdate: 'Non hai il permesso di modificare le prese smart',
+      noDelete: 'Non hai il permesso di eliminare le prese smart',
+      noCreate: 'Non hai il permesso di aggiungere prese smart',
+    },
     offline: 'Offline',
     admin: 'Amministrazione',
     openPlugAdminPage: 'Apri pagina amministrazione presa',

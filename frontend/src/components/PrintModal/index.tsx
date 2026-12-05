@@ -284,6 +284,7 @@ export function PrintModal({
         requirePreviousSuccess: queueItem.require_previous_success,
         autoOffAfter: queueItem.auto_off_after,
         gcodeInjection: queueItem.gcode_injection ?? false,
+        label: queueItem.label ?? '',
         staggerEnabled: false,
         staggerGroupSize: DEFAULT_SCHEDULE_OPTIONS.staggerGroupSize,
         staggerIntervalMinutes: DEFAULT_SCHEDULE_OPTIONS.staggerIntervalMinutes,
@@ -1667,6 +1668,7 @@ export function PrintModal({
           require_previous_success: scheduleOptions.requirePreviousSuccess,
           auto_off_after: scheduleOptions.autoOffAfter,
           gcode_injection: scheduleOptions.gcodeInjection,
+          label: scheduleOptions.label ?? '',
           manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
           scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
             ? new Date(scheduleOptions.scheduledTime).toISOString()
@@ -1754,6 +1756,7 @@ export function PrintModal({
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
+              label: scheduleOptions.label ?? '',
               manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
               scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
                 ? new Date(scheduleOptions.scheduledTime).toISOString()
@@ -1934,6 +1937,7 @@ export function PrintModal({
       require_previous_success: scheduleOptions.requirePreviousSuccess,
       auto_off_after: scheduleOptions.autoOffAfter,
       gcode_injection: scheduleOptions.gcodeInjection,
+      label: scheduleOptions.label ?? '',
       manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
       // When the user clicks "Print Anyway" on the frontend deficit warning,
       // persist that acknowledgement so the scheduler doesn't immediately
@@ -1982,6 +1986,7 @@ export function PrintModal({
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
+              label: scheduleOptions.label ?? '',
               manual_start: editManualStart,
               ams_mapping: undefined,
               plate_id: plateId,
@@ -2045,6 +2050,7 @@ export function PrintModal({
                 require_previous_success: scheduleOptions.requirePreviousSuccess,
                 auto_off_after: scheduleOptions.autoOffAfter,
                 gcode_injection: scheduleOptions.gcodeInjection,
+                label: scheduleOptions.label ?? '',
                 manual_start: editManualStart,
                 ams_mapping: printerMapping,
                 // Only ever set here, never cleared: an earlier "Print Anyway"
@@ -2334,6 +2340,24 @@ export function PrintModal({
   // is on screen is also whether a blocked filament already has its banner
   // there (#3522).
   const singleMappingPanelShown = !!showFilamentMapping && !archiveDataMissing && selectedPrinters.length === 1;
+  // A reopened job keeps its forced colour on a slot still on the tray it was
+  // saved with (`chosenTray` in handleSubmit), so that slot waits for the
+  // colour just like one the dialog filled itself (#3711).
+  const keptForcedSlots = useMemo(() => {
+    if (mode !== 'edit-queue-item' || !singleMappingPanelShown || isMultiPlateSelection || effectivePrinterId == null) {
+      return [];
+    }
+    if (sharedMappingPrinterId !== null && sharedMappingPrinterId !== effectivePrinterId) return [];
+    return (queueItem?.filament_overrides ?? [])
+      .filter((o) => o.force_color_match === true)
+      .map((o) => o.slot_id)
+      .filter((slotId) => {
+        const tray = manualMappings[slotId];
+        return tray != null && openedWithTray(effectivePrinterId, selectedPlate, slotId) === tray;
+      });
+    // openedWithTray reads only mode, queueItem and initialPlateId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, singleMappingPanelShown, isMultiPlateSelection, effectivePrinterId, sharedMappingPrinterId, queueItem, manualMappings, selectedPlate, initialPlateId]);
   const perPlateMappingPanelsShown = showPerPlateFilamentMapping && !archiveDataMissing;
   const mappingPanelShown = singleMappingPanelShown || perPlateMappingPanelsShown;
 
@@ -2757,6 +2781,7 @@ export function PrintModal({
                 defaultCostPerKg={defaultCostPerKg}
                 forceColorMatch={forceColorMatch}
                 onForceColorMatchChange={handleForceColorMatchChange}
+                keptForcedSlots={keptForcedSlots}
                 archiveAmsMapping={archiveSlicerAmsMapping}
                 nozzleRackChoice={nozzleRackChoice}
                 onNozzleRackChoiceChange={setNozzleRackChoice}

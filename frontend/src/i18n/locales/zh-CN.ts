@@ -1807,6 +1807,7 @@ export default {
       unassigned: '未分配',
       allStatus: '所有状态',
       allLocations: '所有位置',
+      label: '按标签筛选',
       any: '任意',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: '仅更改的设置将应用于所选项目。',
       printer: '打印机',
       noChange: '— 不更改 —',
+      labelSet: '设置为',
+      labelClear: '移除',
       queueOptions: '队列选项',
       staged: '暂存（手动开始）',
       autoPowerOff: '打印后自动关机',
@@ -2329,7 +2332,9 @@ export default {
       notifications: '通知',
       queue: '工作流',
       queueDispatch: '队列与调度',
-      queuePipelines: '流水线',
+      queuePrinting: '打印',
+      queueFilament: '耗材匹配',
+      queuePipelines: '切片器与流水线',
       filament: '耗材',
       camera: '摄像头',
       network: '网络',
@@ -3585,7 +3590,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: '切片机流水线',
       subtitle: '可复用的预设捆绑包（打印机 + 工艺 + 耗材 + 热床类型）。在切片对话框中保存一个，下次切片文件时一键应用。',
@@ -6019,6 +6024,13 @@ export default {
     storageLocationNone: '未设置位置',
     lowStockThresholdOverride: '低库存阈值（此料盘）',
     lowStockThresholdOverrideHelp: '留空以使用全局阈值（{{global}}%）。',
+    nozzleTemp: '喷嘴温度',
+    nozzleTempMin: '最低',
+    nozzleTempMax: '最高',
+    nozzleTempFromPreset: '来自预设',
+    nozzleTempHelp: '可选。会打印在标签上，并在耗材盘分配到 AMS 槽位时发送给打印机。',
+    nozzleTempIncomplete: '请同时填写最低和最高温度，或将两者都留空。',
+    nozzleTempInvalid: '请输入 1 到 500 之间的整数，最低温度不能高于最高温度。',
     // Internal material / article number (#2870)
     materialNumber: '物料号',
     materialNumberPlaceholder: '例如 15',
@@ -6270,6 +6282,8 @@ export default {
     kProfilesPerPrinter: 'K 值配置',
     kProfileNotSet: '未设置',
     kProfileFlowMismatch: '此配置是在 {{profile}} 喷嘴上测得的，但当前装的是 {{fitted}} 喷嘴，因此不会应用',
+    kProfileStoredMismatchTag: '与此耗材不匹配',
+    kProfileStoredMismatch: '此 K 配置已保存在料盘上，但与其耗材不匹配。选择“未设置”即可移除。',
     nozzle: '喷嘴',
     unknownModel: '未知机型',
     onePrinter: '1 台打印机',
@@ -6529,6 +6543,8 @@ export default {
     invalidDateTime: '请输入有效的日期和时间',
     openCalendar: '打开日历',
     requireManualStart: '要求手动开始',
+    label: '标签',
+    labelPlaceholder: '例如：订单 #7652',
     awaitingReviewNote: '你的打印正在等待审核：管理队列的人启动后才会开始。',
     requirePreviousSuccess: '仅在上一次打印成功后开始',
     autoOffAfter: '完成后关闭打印机',
@@ -6556,6 +6572,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}：需要 {{required}}g，匹配料卷共剩余 {{remaining}}g（AMS 备用料盘）',
     printAnyway: '仍然打印',
     forceColorMatch: '强制颜色匹配',
+    forcedColorStandIn: '等待 {{color}}；不会使用所示耗材。选择一个槽位以改用该耗材打印。',
     overrideGroupLoaded: '当前已装载',
     overrideGroupInventory: '库存中，未装载',
     overrideGroupSaved: '随此任务保存',
@@ -7295,7 +7312,7 @@ export default {
     },
     saveAmsMapping: {
       title: '保存 AMS 映射',
-      description: '将切片软件自身选择的 AMS 槽位（来自 project_file MQTT 命令）保存到存档中，以便之后重新打印时复用同一卷实体线材，而不是根据文件的类型/颜色重新推导。默认关闭。',
+      description: '将切片软件自身选择的 AMS 槽位（来自 project_file MQTT 命令）保留在队列任务上；打印时写入存档，以便之后重新打印时复用同一卷实体线材，而不是根据文件的类型/颜色重新推导。默认关闭。',
     },
     gcodeInjection: {
       title: 'G-code 注入',
@@ -7330,7 +7347,7 @@ export default {
     howItWorks: {
       title: '工作原理',
       step1: '在同一局域网中，虚拟打印机会通过发现机制自动出现在您的切片软件（Bambu Studio / OrcaSlicer）中。从其他网络，通过 IP 地址和访问码手动添加。',
-      step2: '在归档、审核和队列模式下，使用切片软件中的"发送"按钮将 3MF 文件上传到 Bambuddy。切片软件会显示"打印成功"— 文件已存储，未打印。',
+      step2: '在文件管理器、审核和队列模式下，使用切片软件中的"发送"按钮将 3MF 文件上传到 Bambuddy。切片软件会显示"打印成功"— 文件已存储，未打印。',
       step3: '在代理模式下，虚拟打印机将所有流量中继到真实打印机 — 打印会立即开始，就像直接连接一样。',
     },
     toast: {
@@ -7554,6 +7571,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: '您没有控制智能插座的权限',
+      noUpdate: '您没有修改智能插座的权限',
+      noDelete: '您没有删除智能插座的权限',
+      noCreate: '您没有添加智能插座的权限',
+    },
     offline: '离线',
     admin: '管理',
     openPlugAdminPage: '打开插座管理页面',

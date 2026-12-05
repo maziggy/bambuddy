@@ -1822,6 +1822,7 @@ export default {
       unassigned: "Не призначено",
       allStatus: "Усі статуси",
       allLocations: "Усі розташування",
+      label: 'Фільтр за міткою',
       any: "Будь-який",
     },
     // Sort
@@ -1877,6 +1878,8 @@ export default {
       description: "Лише змінені параметри будуть застосовані до вибраних елементів.",
       printer: "Принтер",
       noChange: "— Без змін —",
+      labelSet: 'Задати',
+      labelClear: 'Видалити',
       queueOptions: "Параметри черги",
       staged: "Очікує ручного запуску",
       autoPowerOff: "Автоматичне вимкнення після друку",
@@ -2346,7 +2349,9 @@ export default {
       notifications: "Сповіщення",
       queue: "Робочий процес",
       queueDispatch: "Черга та відправка",
-      queuePipelines: "Конвеєри",
+      queuePrinting: "Друк",
+      queueFilament: "Підбір філаменту",
+      queuePipelines: "Слайсер і конвеєри",
       filament: "Філамент",
       camera: 'Камера',
       network: "Мережа",
@@ -3618,7 +3623,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: "Конвеєри слайсера",
       subtitle: "Багаторазові набори профілів — принтер, процес, філаменти й тип столу. Збережіть набір у вікні нарізання та застосовуйте його до наступного файлу одним натисканням.",
@@ -6068,6 +6073,13 @@ export default {
     storageLocationNone: "Місцезнаходження не встановлено",
     lowStockThresholdOverride: "Поріг низького запасу (ця котушка)",
     lowStockThresholdOverrideHelp: "Залиште поле порожнім, щоб використовувати глобальне порогове значення ({{global}}%).",
+    nozzleTemp: "Температура сопла",
+    nozzleTempMin: "Мін.",
+    nozzleTempMax: "Макс.",
+    nozzleTempFromPreset: "з пресету",
+    nozzleTempHelp: "Необов'язково. Друкується на етикетках і надсилається на принтер, коли котушку призначають у слот AMS.",
+    nozzleTempIncomplete: "Вкажіть і мінімум, і максимум або залиште обидва поля порожніми.",
+    nozzleTempInvalid: "Вкажіть цілі градуси від 1 до 500; мінімум не повинен перевищувати максимум.",
     // Internal material / article number (#2870)
     materialNumber: 'Мат. №',
     materialNumberPlaceholder: 'напр. 15',
@@ -6318,6 +6330,8 @@ export default {
     kProfilesPerPrinter: 'K-профілі',
     kProfileNotSet: 'Не задано',
     kProfileFlowMismatch: 'Цей профіль виміряно на соплі {{profile}}, але встановлено сопло {{fitted}}, тому його не буде застосовано',
+    kProfileStoredMismatchTag: 'не відповідає цьому філаменту',
+    kProfileStoredMismatch: 'Цей K-профіль збережено для котушки, але він не відповідає її філаменту. Виберіть «Не задано», щоб видалити його.',
     nozzle: 'Сопло',
     unknownModel: 'Невідома модель',
     onePrinter: '1 принтер',
@@ -6583,6 +6597,8 @@ export default {
     invalidDateTime: "Введіть дійсну дату й час",
     openCalendar: "Відкрити календар",
     requireManualStart: "Потрібен ручний запуск",
+    label: 'Мітка',
+    labelPlaceholder: 'наприклад, Замовлення #7652',
     awaitingReviewNote: "Ваш друк очікує перевірки: він почнеться, коли його запустить той, хто керує чергою.",
     requirePreviousSuccess: "Починати, лише якщо попередній друк вдався",
     autoOffAfter: "Вимкнути принтер після завершення",
@@ -6610,6 +6626,7 @@ export default {
     insufficientFilamentLinePooled: "{{printer}} - {{slot}}: потрібно {{required}}g, доступно {{remaining}}g на відповідних котушках (резервне перемикання філаменту AMS)",
     printAnyway: "Усе одно друкувати",
     forceColorMatch: "Примусовий збіг кольорів",
+    forcedColorStandIn: 'Очікує {{color}}; показану котушку не буде використано. Виберіть слот, щоб друкувати цією котушкою.',
     overrideGroupLoaded: 'Завантажено зараз',
     overrideGroupInventory: 'У запасі, не завантажено',
     overrideGroupSaved: 'Збережено з цим завданням',
@@ -7349,7 +7366,7 @@ export default {
     },
     saveAmsMapping: {
       title: "Зберігати зіставлення AMS",
-      description: "Зберігати в записі вибір слота AMS, зроблений самим слайсером (з MQTT-команди project_file), щоб пізніший повторний друк використав ту саму фізичну котушку замість повторного визначення за типом/кольором файлу. Типово вимкнено.",
+      description: "Зберігати в завданні черги вибір слота AMS, зроблений самим слайсером (з MQTT-команди project_file); під час друку він переходить до архіву, щоб пізніший повторний друк використав ту саму фізичну котушку замість повторного визначення за типом/кольором файлу. Типово вимкнено.",
     },
     gcodeInjection: {
       title: "Вставлення G-коду",
@@ -7384,7 +7401,7 @@ export default {
     howItWorks: {
       title: "Як це працює",
       step1: "У тій самій локальній мережі віртуальні принтери автоматично з’являються в слайсері (Bambu Studio або OrcaSlicer). З інших мереж додайте їх вручну за IP-адресою та кодом доступу.",
-      step2: "У режимах архівування, перевірки та черги натисніть «Надіслати» у слайсері, щоб вивантажити файли 3MF до Bambuddy. Слайсер покаже повідомлення про успішний друк, але файл буде лише збережено, а не надруковано.",
+      step2: "У режимах «Менеджер файлів», «Перевірка» та «Черга» натисніть «Надіслати» у слайсері, щоб вивантажити файли 3MF до Bambuddy. Слайсер покаже повідомлення про успішний друк, але файл буде лише збережено, а не надруковано.",
       step3: "У режимі проксі-сервера віртуальний принтер передає весь трафік на справжній принтер — друк починається негайно, ніби підключений безпосередньо.",
     },
     toast: {
@@ -7609,6 +7626,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'У вас немає дозволу керувати розумними розетками',
+      noUpdate: 'У вас немає дозволу змінювати розумні розетки',
+      noDelete: 'У вас немає дозволу видаляти розумні розетки',
+      noCreate: 'У вас немає дозволу додавати розумні розетки',
+    },
     offline: "Не в мережі",
     admin: "Адміністрування",
     openPlugAdminPage: "Відкрити сторінку адміністратора розетки",

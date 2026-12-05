@@ -261,6 +261,28 @@ describe('Slicer download URLs', () => {
 
     expect(path).toBe('/api/v1/library/files/12/dl/token-abc/folder_model_bad_name.3mf');
   });
+
+  it('keeps an STL or STEP extension instead of adding .3mf (#3849)', () => {
+    expect(api.getLibrarySlicerDownloadUrl(12, 'token-abc', 'bracket.stl', 'stl')).toBe(
+      '/api/v1/library/files/12/dl/token-abc/bracket.stl'
+    );
+    expect(api.getLibrarySlicerDownloadUrl(12, 'token-abc', 'Housing.STEP', 'step')).toBe(
+      '/api/v1/library/files/12/dl/token-abc/Housing.STEP'
+    );
+    // Without a type, a name the slicer can already read is left alone.
+    expect(api.getLibrarySlicerDownloadUrl(12, 'token-abc', 'bracket.stl')).toBe(
+      '/api/v1/library/files/12/dl/token-abc/bracket.stl'
+    );
+  });
+
+  it("gives a display name without an extension the file's own type (#3849)", () => {
+    expect(api.getLibrarySlicerDownloadUrl(12, 'token-abc', 'Bracket v2', 'stl')).toBe(
+      '/api/v1/library/files/12/dl/token-abc/Bracket%20v2.stl'
+    );
+    expect(api.getLibrarySlicerDownloadUrl(12, 'token-abc', 'Statue', '3mf')).toBe(
+      '/api/v1/library/files/12/dl/token-abc/Statue.3mf'
+    );
+  });
 });
 
 describe('FormData requests include auth header', () => {

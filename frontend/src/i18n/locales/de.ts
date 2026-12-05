@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Nicht zugewiesen',
       allStatus: 'Alle Status',
       allLocations: 'Alle Standorte',
+      label: 'Nach Bezeichnung filtern',
       any: 'Beliebig',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: 'Nur geänderte Einstellungen werden auf ausgewählte Elemente angewendet.',
       printer: 'Drucker',
       noChange: '— Keine Änderung —',
+      labelSet: 'Setzen auf',
+      labelClear: 'Entfernen',
       queueOptions: 'Warteschlangenoptionen',
       staged: 'Bereitgestellt (manueller Start)',
       autoPowerOff: 'Nach Druck automatisch ausschalten',
@@ -2330,7 +2333,9 @@ export default {
       notifications: 'Benachrichtigungen',
       queue: 'Workflow',
       queueDispatch: 'Warteschlange & Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Drucken',
+      queueFilament: 'Filamentzuordnung',
+      queuePipelines: 'Slicer und Pipelines',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Netzwerk',
@@ -3598,7 +3603,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicer-Pipelines',
       subtitle: 'Wiederverwendbare Preset-Bundles (Drucker + Prozess + Filamente + Druckplatte). Speichern Sie eines aus dem Slice-Dialog und wenden Sie es beim nächsten Datei-Slice mit einem Klick an.',
@@ -6032,6 +6037,13 @@ export default {
     storageLocationNone: 'Kein Lagerort',
     lowStockThresholdOverride: 'Niedrigbestandsschwelle (diese Spule)',
     lowStockThresholdOverrideHelp: 'Leer lassen, um den globalen Schwellenwert ({{global}}%) zu verwenden.',
+    nozzleTemp: 'Düsentemperatur',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Max.',
+    nozzleTempFromPreset: 'aus Preset',
+    nozzleTempHelp: 'Optional. Wird auf Etiketten gedruckt und an den Drucker gesendet, wenn die Spule einem AMS-Slot zugewiesen wird.',
+    nozzleTempIncomplete: 'Gib Minimum und Maximum an oder lass beide Felder leer.',
+    nozzleTempInvalid: 'Gib ganze Grad von 1 bis 500 an, das Minimum darf das Maximum nicht überschreiten.',
     // Internal material / article number (#2870)
     materialNumber: 'Material-Nr.',
     materialNumberPlaceholder: 'z. B. 15',
@@ -6278,6 +6290,8 @@ export default {
     kProfilesPerPrinter: 'K-Profile',
     kProfileNotSet: 'Nicht gesetzt',
     kProfileFlowMismatch: 'Dieses Profil wurde mit einer {{profile}}-Düse gemessen, eingebaut ist aber eine {{fitted}}-Düse — es wird daher nicht angewendet',
+    kProfileStoredMismatchTag: 'passt nicht zu diesem Filament',
+    kProfileStoredMismatch: 'Dieses K-Profil ist an der Spule gespeichert, passt aber nicht zu ihrem Filament. Wählen Sie Nicht gesetzt, um es zu entfernen.',
     nozzle: 'Düse',
     unknownModel: 'Unbekanntes Modell',
     onePrinter: '1 Drucker',
@@ -6543,6 +6557,8 @@ export default {
     invalidDateTime: 'Bitte ein gültiges Datum und eine gültige Uhrzeit eingeben',
     openCalendar: 'Kalender öffnen',
     requireManualStart: 'Manuellen Start erfordern',
+    label: 'Bezeichnung',
+    labelPlaceholder: 'z. B. Bestellung #7652',
     awaitingReviewNote: 'Ihr Druck wartet auf Freigabe: Er beginnt, sobald jemand, der die Warteschlange verwaltet, ihn startet.',
     requirePreviousSuccess: 'Nur starten, wenn der vorherige Druck erfolgreich war',
     autoOffAfter: 'Drucker nach Abschluss ausschalten',
@@ -6570,6 +6586,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: benötigt {{required}}g, {{remaining}}g über passende Spulen verfügbar (AMS Filament Backup)',
     printAnyway: 'Trotzdem drucken',
     forceColorMatch: 'Farbe erzwingen',
+    forcedColorStandIn: 'Wartet auf {{color}}; die angezeigte Spule wird nicht verwendet. Wähle einen Slot, um stattdessen mit dieser Spule zu drucken.',
     overrideGroupLoaded: 'Aktuell geladen',
     overrideGroupInventory: 'Im Lager, nicht geladen',
     overrideGroupSaved: 'Mit diesem Auftrag gespeichert',
@@ -7308,7 +7325,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS-Zuordnung speichern',
-      description: 'Speichert die vom Slicer selbst gewählte AMS-Steckplatz-Zuordnung (aus dem MQTT-Befehl project_file) im Archiv, sodass ein späterer erneuter Druck dieselbe physische Spule verwendet, anstatt sie erneut aus Typ/Farbe der Datei abzuleiten. Standardmäßig deaktiviert.',
+      description: 'Behält die vom Slicer selbst gewählte AMS-Steckplatz-Zuordnung (aus dem MQTT-Befehl project_file) am Warteschlangen-Auftrag; beim Druck geht sie ins Archiv, sodass ein späterer erneuter Druck dieselbe physische Spule verwendet, anstatt sie erneut aus Typ/Farbe der Datei abzuleiten. Standardmäßig deaktiviert.',
     },
     gcodeInjection: {
       title: 'G-code-Injektion',
@@ -7343,7 +7360,7 @@ export default {
     howItWorks: {
       title: 'So funktioniert es',
       step1: 'Im selben LAN erscheinen virtuelle Drucker automatisch in Ihrem Slicer (Bambu Studio / OrcaSlicer). Aus anderen Netzwerken fügen Sie sie manuell per IP-Adresse und Zugangscode hinzu.',
-      step2: 'Verwenden Sie im Archiv-, Überprüfungs- und Warteschlangen-Modus die "Senden"-Funktion im Slicer, um 3MF-Dateien an Bambuddy zu senden. Der Slicer zeigt "Druck erfolgreich" — die Datei wird gespeichert, nicht gedruckt.',
+      step2: 'Verwenden Sie im Dateimanager-, Überprüfen- und Warteschlangen-Modus die "Senden"-Funktion im Slicer, um 3MF-Dateien an Bambuddy zu senden. Der Slicer zeigt "Druck erfolgreich" — die Datei wird gespeichert, nicht gedruckt.',
       step3: 'Im Proxy-Modus leitet der virtuelle Drucker den gesamten Datenverkehr an einen echten Drucker weiter — Drucke starten sofort wie bei einer direkten Verbindung.',
     },
     toast: {
@@ -7568,6 +7585,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Sie haben keine Berechtigung, Smart Plugs zu steuern',
+      noUpdate: 'Sie haben keine Berechtigung, Smart Plugs zu ändern',
+      noDelete: 'Sie haben keine Berechtigung, Smart Plugs zu löschen',
+      noCreate: 'Sie haben keine Berechtigung, Smart Plugs hinzuzufügen',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Plug-Admin-Seite öffnen',

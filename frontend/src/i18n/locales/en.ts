@@ -1825,6 +1825,7 @@ export default {
       unassigned: 'Unassigned',
       allStatus: 'All Status',
       allLocations: 'All Locations',
+      label: 'Filter by label',
       any: 'Any',
     },
     // Sort
@@ -1880,6 +1881,8 @@ export default {
       description: 'Only changed settings will be applied to selected items.',
       printer: 'Printer',
       noChange: '— No change —',
+      labelSet: 'Set to',
+      labelClear: 'Remove',
       queueOptions: 'Queue Options',
       staged: 'Staged (manual start)',
       autoPowerOff: 'Auto power off after print',
@@ -2350,7 +2353,9 @@ export default {
       notifications: 'Notifications',
       queue: 'Workflow',
       queueDispatch: 'Queue & Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Printing',
+      queueFilament: 'Filament Matching',
+      queuePipelines: 'Slicer & Pipelines',
       filament: 'Filament',
       camera: 'Camera',
       network: 'Network',
@@ -3623,7 +3628,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicer Pipelines',
       subtitle: 'Reusable preset bundles (printer + process + filaments + bed type). Save one from the Slice dialog and apply it with a single click on the next file.',
@@ -6074,6 +6079,14 @@ export default {
     storageLocationNone: 'No location set',
     lowStockThresholdOverride: 'Low-stock threshold (this spool)',
     lowStockThresholdOverrideHelp: 'Leave blank to use the global threshold ({{global}}%).',
+    // Optional nozzle temperature range, filled in from the slicer preset (#3769)
+    nozzleTemp: 'Nozzle temperature',
+    nozzleTempMin: 'Min',
+    nozzleTempMax: 'Max',
+    nozzleTempFromPreset: 'from preset',
+    nozzleTempHelp: 'Optional. Printed on labels and sent to the printer when the spool is assigned to an AMS slot.',
+    nozzleTempIncomplete: 'Enter both the minimum and the maximum, or leave both empty.',
+    nozzleTempInvalid: 'Enter whole degrees from 1 to 500, with the minimum not above the maximum.',
     // Internal material / article number (#2870)
     materialNumber: 'Material No.',
     materialNumberPlaceholder: 'e.g. 15',
@@ -6325,6 +6338,8 @@ export default {
     kProfilesPerPrinter: 'K profiles',
     kProfileNotSet: 'Not set',
     kProfileFlowMismatch: 'This profile was measured on a {{profile}} nozzle but a {{fitted}} nozzle is fitted, so it will not be applied',
+    kProfileStoredMismatchTag: 'doesn\'t match this filament',
+    kProfileStoredMismatch: 'This K profile is stored on the spool but does not match its filament. Choose Not set to remove it.',
     nozzle: 'Nozzle',
     unknownModel: 'Unknown model',
     onePrinter: '1 printer',
@@ -6590,6 +6605,8 @@ export default {
     invalidDateTime: 'Please enter a valid date and time',
     openCalendar: 'Open calendar',
     requireManualStart: 'Require manual start',
+    label: 'Label',
+    labelPlaceholder: 'e.g. Order #7652',
     awaitingReviewNote: 'Your print waits for review: it starts once someone who manages the queue starts it.',
     requirePreviousSuccess: 'Only start if previous print succeeded',
     autoOffAfter: 'Power off printer when done',
@@ -6617,6 +6634,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: needs {{required}}g, {{remaining}}g available across matching spools (AMS Filament Backup)',
     printAnyway: 'Print anyway',
     forceColorMatch: 'Force color match',
+    forcedColorStandIn: 'Waits for {{color}}; the spool shown will not be used. Pick a slot to print with that spool instead.',
     overrideGroupLoaded: 'Loaded now',
     overrideGroupInventory: 'In inventory, not loaded',
     overrideGroupSaved: 'Saved with this job',
@@ -7361,7 +7379,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Save AMS mapping',
-      description: 'Persist the slicer\'s own AMS-slot pick (from the project_file MQTT command) onto the archive, so a later reprint reuses the exact physical spool instead of re-deriving one from the file\'s type/color. Off by default.',
+      description: 'Keep the slicer\'s own AMS-slot pick (from the project_file MQTT command) on the queued job; it goes onto the archive when the job prints, so a later reprint reuses the exact physical spool instead of re-deriving one from the file\'s type/color. Off by default.',
     },
     gcodeInjection: {
       title: 'G-code injection',
@@ -7396,7 +7414,7 @@ export default {
     howItWorks: {
       title: 'How it works',
       step1: 'On the same LAN, virtual printers appear in your slicer (Bambu Studio / OrcaSlicer) automatically via discovery. From other networks, add them manually by IP address and access code.',
-      step2: 'In Archive, Review, and Queue modes, use the "Send" button in your slicer to upload 3MF files to Bambuddy. The slicer will show "Print success" — the file is stored, not printed.',
+      step2: 'In File Manager, Review, and Queue modes, use the "Send" button in your slicer to upload 3MF files to Bambuddy. The slicer will show "Print success" — the file is stored, not printed.',
       step3: 'In Proxy mode, the virtual printer relays all traffic to a real printer — prints start immediately as if connected directly.',
     },
     toast: {
@@ -7621,6 +7639,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'You do not have permission to control smart plugs',
+      noUpdate: 'You do not have permission to change smart plugs',
+      noDelete: 'You do not have permission to delete smart plugs',
+      noCreate: 'You do not have permission to add smart plugs',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Open plug admin page',

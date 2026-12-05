@@ -713,6 +713,9 @@ describe('ModelViewerModal', () => {
     });
 
     it('offers the desktop handoff for an STL library file, naming the slicer', async () => {
+      server.use(
+        http.post('/api/v1/library/files/:id/slicer-token', () => HttpResponse.json({ token: 'tok' })),
+      );
       // Default settings mean Bambu Studio is preferred, and its protocol
       // handler takes 3MF only (#3029) -- so OrcaSlicer becomes the primary
       // action. It is named rather than hidden behind a generic "Open in
@@ -737,6 +740,27 @@ describe('ModelViewerModal', () => {
       await waitFor(() => {
         expect(openInSlicer).toHaveBeenCalledWith(expect.any(String), 'orcaslicer');
       });
+      // The slicer picks its loader from the URL's name: an STL must not be
+      // handed over as Model.stl.3mf (#3849).
+      expect(vi.mocked(openInSlicer).mock.calls[0][0]).toMatch(/\/Model\.stl$/);
+    });
+
+    it('hands an STL whose display name has no extension over as .stl (#3849)', async () => {
+      server.use(
+        http.post('/api/v1/library/files/:id/slicer-token', () => HttpResponse.json({ token: 'tok' })),
+      );
+      render(
+        <ModelViewerModal
+          libraryFileId={1}
+          title="Bracket v2"
+          fileType="stl"
+          onClose={mockOnClose}
+        />
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Open in OrcaSlicer' }));
+      await waitFor(() => expect(openInSlicer).toHaveBeenCalled());
+      expect(vi.mocked(openInSlicer).mock.calls[0][0]).toMatch(/\/Bracket%20v2\.stl$/);
     });
 
     it('does not offer Bambu Studio a file its handler will refuse', async () => {

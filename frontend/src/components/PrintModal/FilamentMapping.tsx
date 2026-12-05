@@ -5,7 +5,7 @@ import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palett
 import { api } from '../../api/client';
 import type { SlotSpoolIdentity } from '../../api/client';
 import { useFilamentMapping } from '../../hooks/useFilamentMapping';
-import { effectivePreferLowest, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
+import { effectivePreferLowest, filamentTypesCompatible, forcedColorsMatch, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
@@ -34,6 +34,7 @@ export function FilamentMapping({
   defaultExpanded = false,
   forceColorMatch,
   onForceColorMatchChange,
+  keptForcedSlots,
   plateLabel,
   archiveAmsMapping,
   nozzleRackChoice,
@@ -438,6 +439,16 @@ export function FilamentMapping({
               { name: colorLabel, hex: item.color },
               { name: item.loaded?.colorName, hex: item.loaded?.color },
             );
+            // A forced slot the dialog filled with a spool of another colour on
+            // its own waits for its colour: the job is saved asking for it, and
+            // the scheduler will not print from that spool (#3711). Picking a
+            // slot here makes its spool the slot's filament. Judged on type and
+            // colour only, the part of the scheduler's rule a user can see.
+            const waitsForForcedColor =
+              (forceColorMatch?.[slotId] ?? false) &&
+              (!item.isManual || (keptForcedSlots?.includes(slotId) ?? false)) &&
+              !!item.loaded &&
+              !(filamentTypesCompatible(item.loaded.type, item.type) && forcedColorsMatch(item.loaded.color, item.color));
             return (
             <div key={idx} className="space-y-1">
               {/*
@@ -622,6 +633,11 @@ export function FilamentMapping({
                   <Palette className="w-3 h-3" />
                   {t('printModal.forceColorMatch')}
                 </label>
+              )}
+              {canForceMatch && waitsForForcedColor && (
+                <p className="text-xs text-yellow-600 dark:text-yellow-400 pl-5" data-testid="forced-stand-in">
+                  {t('printModal.forcedColorStandIn', { color: requiredColorLabel })}
+                </p>
               )}
             </div>
             );

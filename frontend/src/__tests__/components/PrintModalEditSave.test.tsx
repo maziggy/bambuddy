@@ -90,4 +90,33 @@ describe('PrintModal edit-queue-item save', () => {
     expect(mockShowToast.mock.calls[0][1]).toBe('error');
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  it("prefills the job's label and saves the edited one (#3847)", async () => {
+    let sent: Record<string, unknown> | undefined;
+    server.use(
+      http.patch('/api/v1/queue/:id', async ({ request }) => {
+        sent = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 9, status: 'pending' });
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <PrintModal
+        mode="edit-queue-item"
+        archiveId={1}
+        archiveName="Edit Print"
+        queueItem={{ ...queueItem, label: 'Order #5' } as never}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    const input = await screen.findByLabelText('Label');
+    expect(input).toHaveValue('Order #5');
+    await user.clear(input);
+    await user.type(input, 'Order #6');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => expect(sent?.label).toBe('Order #6'));
+  });
 });

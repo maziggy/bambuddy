@@ -1978,7 +1978,7 @@ export function FileManagerPage() {
   const handleOpenInSlicer = useCallback(async (file: LibraryFileListItem) => {
     try {
       const { token } = await api.createLibrarySlicerToken(file.id);
-      const path = api.getLibrarySlicerDownloadUrl(file.id, token, file.filename);
+      const path = api.getLibrarySlicerDownloadUrl(file.id, token, file.filename, file.file_type);
       openInSlicer(`${window.location.origin}${path}`, preferredSlicer);
     } catch {
       // Fallback to direct URL (works when auth is disabled). With auth on the

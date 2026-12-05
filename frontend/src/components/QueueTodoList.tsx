@@ -180,7 +180,7 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
   } else if (group.printer_id != null) {
     action = (
       <Link
-        to={`/printers#printer-card-${group.printer_id}`}
+        to={`/#printer-card-${group.printer_id}`}
         onClick={onNavigate}
         className="text-sm text-bambu-green hover:underline"
       >
@@ -212,7 +212,7 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
               {modelPrinters.map((p, i) => (
                 <span key={p.id}>
                   {i > 0 && ` ${t('queueTodo.or')} `}
-                  <Link to={`/printers#printer-card-${p.id}`} onClick={onNavigate} className="text-bambu-green hover:underline">
+                  <Link to={`/#printer-card-${p.id}`} onClick={onNavigate} className="text-bambu-green hover:underline">
                     {p.name}
                   </Link>
                 </span>

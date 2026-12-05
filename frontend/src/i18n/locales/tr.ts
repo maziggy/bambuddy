@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Atanmamış',
       allStatus: 'Tüm Durumlar',
       allLocations: 'Tüm Konumlar',
+      label: 'Etikete göre filtrele',
       any: 'Herhangi',
     },
     // Sıralama
@@ -1862,6 +1863,8 @@ export default {
       description: 'Yalnızca değiştirilen ayarlar seçili öğelere uygulanacak.',
       printer: 'Yazıcı',
       noChange: '— Değişiklik yok —',
+      labelSet: 'Şuna ayarla',
+      labelClear: 'Kaldır',
       queueOptions: 'Kuyruk Seçenekleri',
       staged: 'Hazırlandı (manuel başlatma)',
       autoPowerOff: 'Baskı sonrası otomatik kapanma',
@@ -2331,7 +2334,9 @@ export default {
       notifications: 'Bildirimler',
       queue: 'İş Akışı',
       queueDispatch: 'Kuyruk ve Sevkıyat',
-      queuePipelines: 'Pipeline\'lar',
+      queuePrinting: 'Baskı',
+      queueFilament: 'Filament eşleştirme',
+      queuePipelines: 'Dilimleyici ve Pipeline\'lar',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Ağ',
@@ -3601,7 +3606,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Dilimleyici Pipeline\'ları',
       subtitle: 'Yeniden kullanılabilir ön ayar paketleri (yazıcı + işlem + filamentler + tabla türü). Dilimleme diyalogundan bir tane kaydedin ve bir sonraki dosyaya tek tıkla uygulayın.',
@@ -6020,6 +6025,13 @@ export default {
     storageLocationNone: 'Konum ayarlanmamış',
     lowStockThresholdOverride: 'Düşük stok eşiği (bu makara)',
     lowStockThresholdOverrideHelp: 'Global eşiği kullanmak için boş bırakın (%{{global}}).',
+    nozzleTemp: 'Nozul sıcaklığı',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Maks.',
+    nozzleTempFromPreset: 'ön ayardan',
+    nozzleTempHelp: 'İsteğe bağlı. Etiketlere basılır ve makara bir AMS yuvasına atandığında yazıcıya gönderilir.',
+    nozzleTempIncomplete: 'Hem en düşük hem de en yüksek değeri girin veya ikisini de boş bırakın.',
+    nozzleTempInvalid: '1 ile 500 arasında tam derece girin; en düşük değer en yüksek değerden büyük olamaz.',
     // Internal material / article number (#2870)
     materialNumber: 'Malzeme No.',
     materialNumberPlaceholder: 'örn. 15',
@@ -6260,6 +6272,8 @@ export default {
     kProfilesPerPrinter: 'K profilleri',
     kProfileNotSet: 'Ayarlanmadı',
     kProfileFlowMismatch: 'Bu profil {{profile}} nozul ile ölçüldü ancak takılı nozul {{fitted}}, bu yüzden uygulanmayacak',
+    kProfileStoredMismatchTag: 'bu filamentle eşleşmiyor',
+    kProfileStoredMismatch: 'Bu K profili makarada kayıtlı ancak filamentiyle eşleşmiyor. Kaldırmak için Ayarlanmadı\'yı seçin.',
     nozzle: 'Nozul',
     unknownModel: 'Bilinmeyen model',
     onePrinter: '1 yazıcı',
@@ -6519,6 +6533,8 @@ export default {
     invalidDateTime: 'Lütfen geçerli bir tarih ve saat girin',
     openCalendar: 'Takvimi aç',
     requireManualStart: 'Manuel başlatma gerektir',
+    label: 'Etiket',
+    labelPlaceholder: 'ör. Sipariş #7652',
     awaitingReviewNote: 'Baskınız incelemeyi bekliyor: kuyruğu yöneten biri başlattığında başlar.',
     requirePreviousSuccess: 'Yalnızca önceki baskı başarılıysa başlat',
     autoOffAfter: 'Bittiğinde yazıcıyı kapat',
@@ -6546,6 +6562,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: {{required}}g gerekli, eşleşen makaralarda toplam {{remaining}}g (AMS Filament Backup)',
     printAnyway: 'Yine de yazdır',
     forceColorMatch: 'Renk eşleşmesini zorla',
+    forcedColorStandIn: '{{color}} bekleniyor; gösterilen makara kullanılmayacak. Bunun yerine o makarayla yazdırmak için bir yuva seçin.',
     overrideGroupLoaded: 'Şu an yüklü',
     overrideGroupInventory: 'Envanterde, yüklü değil',
     overrideGroupSaved: 'Bu işle birlikte kaydedildi',
@@ -7272,7 +7289,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS eşlemesini kaydet',
-      description: 'Dilimleyicinin kendi seçtiği AMS yuvasını (project_file MQTT komutundan) arşive kalıcı olarak kaydeder, böylece daha sonraki bir yeniden yazdırma dosyanın türünden/renginden yeniden türetmek yerine tam olarak aynı fiziksel makarayı yeniden kullanır. Varsayılan olarak kapalı.',
+      description: 'Dilimleyicinin kendi seçtiği AMS yuvasını (project_file MQTT komutundan) kuyruktaki işte tutar; iş yazdırılınca arşive geçer, böylece daha sonraki bir yeniden yazdırma dosyanın türünden/renginden yeniden türetmek yerine tam olarak aynı fiziksel makarayı yeniden kullanır. Varsayılan olarak kapalı.',
     },
     gcodeInjection: {
       title: 'G-code enjeksiyonu',
@@ -7307,7 +7324,7 @@ export default {
     howItWorks: {
       title: 'Nasıl çalışır',
       step1: "Aynı LAN'da, sanal yazıcılar dilimleyicinizde (Bambu Studio / OrcaSlicer) keşif yoluyla otomatik olarak görünür. Diğer ağlardan, IP adresi ve erişim koduyla manuel olarak ekleyin.",
-      step2: '3MF dosyalarını Bambuddy\'ye yüklemek için Arşiv, İnceleme ve Kuyruk modlarında dilimleyicinizdeki "Gönder" düğmesini kullanın. Dilimleyici "Baskı başarılı" gösterecek — dosya saklanır, yazdırılmaz.',
+      step2: '3MF dosyalarını Bambuddy\'ye yüklemek için Dosya Yöneticisi, İnceleme ve Kuyruk modlarında dilimleyicinizdeki "Gönder" düğmesini kullanın. Dilimleyici "Baskı başarılı" gösterecek — dosya saklanır, yazdırılmaz.',
       step3: 'Proxy modunda, sanal yazıcı tüm trafiği gerçek bir yazıcıya iletir — baskılar doğrudan bağlıymış gibi hemen başlar.',
     },
     toast: {
@@ -7532,6 +7549,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Akıllı prizleri kontrol etme izniniz yok',
+      noUpdate: 'Akıllı prizleri değiştirme izniniz yok',
+      noDelete: 'Akıllı prizleri silme izniniz yok',
+      noCreate: 'Akıllı priz ekleme izniniz yok',
+    },
     offline: 'Çevrimdışı',
     admin: 'Yönetici',
     openPlugAdminPage: 'Priz yönetici sayfasını aç',

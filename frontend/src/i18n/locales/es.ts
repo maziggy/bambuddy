@@ -1807,6 +1807,7 @@ export default {
       unassigned: 'Sin asignar',
       allStatus: 'Todos los estados',
       allLocations: 'Todas las ubicaciones',
+      label: 'Filtrar por etiqueta',
       any: 'Cualquiera',
     },
     // Sort
@@ -1862,6 +1863,8 @@ export default {
       description: 'Solo se aplicarán los ajustes modificados a los elementos seleccionados.',
       printer: 'Impresora',
       noChange: '— Sin cambios —',
+      labelSet: 'Establecer en',
+      labelClear: 'Quitar',
       queueOptions: 'Opciones de la cola',
       staged: 'Preparado (inicio manual)',
       autoPowerOff: 'Apagado automático tras la impresión',
@@ -2331,7 +2334,9 @@ export default {
       notifications: 'Notificaciones',
       queue: 'Flujo de trabajo',
       queueDispatch: 'Cola y Despacho',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impresión',
+      queueFilament: 'Asignación de filamento',
+      queuePipelines: 'Slicer y Pipelines',
       filament: 'Filamento',
       camera: 'Cámara',
       network: 'Red',
@@ -3600,7 +3605,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines del Cortador',
       subtitle: 'Paquetes reutilizables de preajustes (impresora + proceso + filamentos + tipo de placa). Guarda uno desde el diálogo Cortar y aplícalo con un clic al siguiente archivo.',
@@ -6035,6 +6040,13 @@ export default {
     storageLocationNone: 'Sin ubicación establecida',
     lowStockThresholdOverride: 'Umbral de existencias bajas (esta bobina)',
     lowStockThresholdOverrideHelp: 'Déjelo en blanco para usar el umbral global ({{global}}%).',
+    nozzleTemp: 'Temperatura de la boquilla',
+    nozzleTempMin: 'Mín.',
+    nozzleTempMax: 'Máx.',
+    nozzleTempFromPreset: 'del preajuste',
+    nozzleTempHelp: 'Opcional. Se imprime en las etiquetas y se envía a la impresora cuando la bobina se asigna a una ranura del AMS.',
+    nozzleTempIncomplete: 'Introduzca el mínimo y el máximo, o deje ambos vacíos.',
+    nozzleTempInvalid: 'Introduzca grados enteros de 1 a 500; el mínimo no puede superar el máximo.',
     // Internal material / article number (#2870)
     materialNumber: 'N.º de material',
     materialNumberPlaceholder: 'p. ej. 15',
@@ -6285,6 +6297,8 @@ export default {
     kProfilesPerPrinter: 'Perfiles K',
     kProfileNotSet: 'Sin definir',
     kProfileFlowMismatch: 'Este perfil se midió con una boquilla {{profile}} pero hay montada una {{fitted}}, así que no se aplicará',
+    kProfileStoredMismatchTag: 'no coincide con este filamento',
+    kProfileStoredMismatch: 'Este perfil K está guardado en la bobina pero no coincide con su filamento. Elija Sin definir para quitarlo.',
     nozzle: 'Boquilla',
     unknownModel: 'Modelo desconocido',
     onePrinter: '1 impresora',
@@ -6550,6 +6564,8 @@ export default {
     invalidDateTime: 'Introduzca una fecha y hora válidas',
     openCalendar: 'Abrir calendario',
     requireManualStart: 'Requerir inicio manual',
+    label: 'Etiqueta',
+    labelPlaceholder: 'p. ej. Pedido #7652',
     awaitingReviewNote: 'Tu impresión espera revisión: empieza cuando alguien que gestiona la cola la inicie.',
     requirePreviousSuccess: 'Iniciar solo si la impresión anterior se completó correctamente',
     autoOffAfter: 'Apagar la impresora al terminar',
@@ -6577,6 +6593,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: necesita {{required}} g, {{remaining}} g disponibles entre bobinas equivalentes (AMS Filament Backup)',
     printAnyway: 'Imprimir de todos modos',
     forceColorMatch: 'Forzar la coincidencia de color',
+    forcedColorStandIn: 'Espera {{color}}; la bobina mostrada no se usará. Elige una ranura para imprimir con esa bobina.',
     overrideGroupLoaded: 'Cargado ahora',
     overrideGroupInventory: 'En inventario, no cargado',
     overrideGroupSaved: 'Guardado con este trabajo',
@@ -7316,7 +7333,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Guardar mapeo de AMS',
-      description: 'Guarda en el archivo la selección de ranura AMS propia del slicer (del comando MQTT project_file), de modo que una reimpresión posterior reutilice el mismo carrete físico en lugar de volver a derivarlo del tipo/color del archivo. Desactivado de forma predeterminada.',
+      description: 'Guarda en el trabajo de la cola la selección de ranura AMS propia del slicer (del comando MQTT project_file); pasa al archivo cuando el trabajo se imprime, de modo que una reimpresión posterior reutilice el mismo carrete físico en lugar de volver a derivarlo del tipo/color del archivo. Desactivado de forma predeterminada.',
     },
     gcodeInjection: {
       title: 'Inyección de G-code',
@@ -7351,7 +7368,7 @@ export default {
     howItWorks: {
       title: 'Cómo funciona',
       step1: 'En la misma LAN, las impresoras virtuales aparecen automáticamente en su laminador (Bambu Studio / OrcaSlicer) mediante detección. Desde otras redes, añádalas manualmente por dirección IP y código de acceso.',
-      step2: 'En los modos Archivar, Revisar y Encolar, use el botón «Enviar» de su laminador para subir archivos 3MF a Bambuddy. El laminador mostrará «Impresión correcta» — el archivo se almacena, no se imprime.',
+      step2: 'En los modos Gestor de archivos, Revisar y Encolar, use el botón «Enviar» de su laminador para subir archivos 3MF a Bambuddy. El laminador mostrará «Impresión correcta» — el archivo se almacena, no se imprime.',
       step3: 'En el modo Proxy, la impresora virtual retransmite todo el tráfico a una impresora real — las impresiones comienzan inmediatamente como si estuviera conectada directamente.',
     },
     toast: {
@@ -7576,6 +7593,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'No tiene permiso para controlar enchufes inteligentes',
+      noUpdate: 'No tiene permiso para modificar enchufes inteligentes',
+      noDelete: 'No tiene permiso para eliminar enchufes inteligentes',
+      noCreate: 'No tiene permiso para añadir enchufes inteligentes',
+    },
     offline: 'Desconectado',
     admin: 'Administración',
     openPlugAdminPage: 'Abrir la página de administración del enchufe',

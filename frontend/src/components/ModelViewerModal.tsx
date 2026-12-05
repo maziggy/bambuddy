@@ -415,7 +415,7 @@ export function ModelViewerModal({ archiveId, libraryFileId, title, fileType, on
     try {
       if (isLibrary) {
         const { token } = await api.createLibrarySlicerToken(libraryFileId!);
-        const path = api.getLibrarySlicerDownloadUrl(libraryFileId!, token, filename);
+        const path = api.getLibrarySlicerDownloadUrl(libraryFileId!, token, filename, fileType);
         openInSlicer(`${window.location.origin}${path}`, slicer);
       } else {
         const { token } = await api.createArchiveSlicerToken(archiveId!);

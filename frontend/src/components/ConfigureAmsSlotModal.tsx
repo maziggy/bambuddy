@@ -300,6 +300,10 @@ export function ConfigureAmsSlotModal({
   // here would inherit the very flush ordering this exists to escape.
   const selectedKProfileRef = useRef<KProfile | null>(null);
   selectedKProfileRef.current = selectedKProfile;
+  // True only after the user picks "No K profile" themselves (#3857). That is
+  // what removes the profile stored on the slot's spool; no selection for any
+  // other reason (profiles not read, nothing matching) leaves it alone.
+  const kProfileClearedRef = useRef(false);
   const [colorHex, setColorHex] = useState<string>(''); // Just the 6-char hex, no alpha
   const [colorInput, setColorInput] = useState<string>(''); // User's text input (name or hex)
   const [searchQuery, setSearchQuery] = useState('');
@@ -619,6 +623,7 @@ export function ConfigureAmsSlotModal({
         nozzle_temp_min: tempMin,
         nozzle_temp_max: tempMax,
         cali_idx: caliIdx,
+        clear_k_profile: caliIdx < 0 && kProfileClearedRef.current,
         nozzle_diameter: nozzleDiameter,
         setting_id: settingId, // Full setting ID for slicer compatibility (empty for local)
         // Pass K profile's filament_id and setting_id for proper linking
@@ -1063,9 +1068,27 @@ export function ConfigureAmsSlotModal({
       const active = findProfileByCaliIdx(kprofilesData.profiles, activeIdx, slotInfo.extruderId);
       if (active) result.unshift(active);
     }
+    // Likewise the profile stored on the slot's spool (#3857). Left out, the
+    // dialog opened on "No K profile" while the next RFID read applied it.
+    // Only one measured on the nozzle flow fitted now, like the matches.
+    const storedIdx = slotSpoolDefaults?.cali_idx;
+    if (onSlotsOwnPreset && storedIdx != null && storedIdx >= 0 && !result.some(p => p.slot_id === storedIdx)) {
+      const stored = findProfileByCaliIdx(
+        kprofilesData.profiles,
+        storedIdx,
+        slotSpoolDefaults?.extruder ?? slotInfo.extruderId,
+      );
+      if (
+        stored
+        && flowApplies(stored.nozzle_id, fittedFlow)
+        && !result.some(p => kProfileOptionValue(p) === kProfileOptionValue(stored))
+      ) {
+        result.unshift(stored);
+      }
+    }
 
     return result;
-  }, [kprofilesData?.profiles, selectedPresetInfo, slotInfo.extruderId, slotInfo.caliIdx, slotInfo.trayInfoIdx, selectedPresetId, openedPresetId, fittedFlow]);
+  }, [kprofilesData?.profiles, selectedPresetInfo, slotInfo.extruderId, slotInfo.caliIdx, slotInfo.trayInfoIdx, selectedPresetId, openedPresetId, fittedFlow, slotSpoolDefaults?.cali_idx, slotSpoolDefaults?.extruder]);
 
   // Every remaining K-profile the printer holds, offered under a separate group
   // after the matching ones (#2710). The matcher works off preset names and
@@ -1092,6 +1115,7 @@ export function ConfigureAmsSlotModal({
   const hasAnyKProfile = matchingKProfiles.length > 0 || otherKProfiles.length > 0;
 
   const selectKProfileByValue = useCallback((value: string) => {
+    kProfileClearedRef.current = !value;
     if (!value) {
       setSelectedKProfile(null);
       return;
@@ -1150,6 +1174,7 @@ export function ConfigureAmsSlotModal({
       setSelectedPresetId('');
       setOpenedPresetId('');
       setSelectedKProfile(null);
+      kProfileClearedRef.current = false;
       setColorHex('');
       setColorInput('');
       setSearchQuery('');
@@ -1168,6 +1193,7 @@ export function ConfigureAmsSlotModal({
 
   // Auto-select best matching K profile when preset changes
   useEffect(() => {
+    kProfileClearedRef.current = false;
     if (matchingKProfiles.length > 0) {
       // The profile the spool is configured with for THIS hotend, if it still
       // exists on the printer. Ahead of the slot's live cali_idx, which is

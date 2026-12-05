@@ -452,6 +452,16 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   }, [source.kind, source.id]);
   const changeRotationEdits = (next: ObjectRotationMap) => setRotationEdits(next);
 
+  // Copies of the plate on one bed (#3865), 3MF only: the backend repeats the
+  // plate's objects and has the slicer arrange them, so arrange is on, and
+  // shown as on, whenever there is more than one copy. Not for a slice of all
+  // plates, which the backend refuses with copies.
+  // Kept as typed, so the field can be emptied on the way to another number.
+  const [copiesText, setCopiesText] = useState('1');
+  const copies = Math.min(100, Math.max(1, Math.floor(Number(copiesText)) || 1));
+  const canCopy = /\.3mf$/i.test(source.filename);
+  const copiesActive = canCopy && copies > 1 && !sliceAllPlates;
+
   // #2622: process settings the designer changed away from the stock preset,
   // carried onto the picked process profile so a cross-printer re-slice keeps
   // the model's intended wall count / infill / first layer instead of losing
@@ -1380,6 +1390,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ...(autoOrient ? { auto_orient: true } : {}),
       ...(objectRotations.length > 0 ? { object_rotations: objectRotations } : {}),
       ...(autoArrange ? { auto_arrange: true } : {}),
+      ...(canCopy && copies > 1 && plate !== 0 ? { copies } : {}),
       ...(sendNozzleFlows ? { nozzle_volume_type: nozzleFlows } : {}),
       // Sent only when a side was picked; all Auto is the same as none.
       ...(showNozzleSide && nozzleSides.some((side) => side !== 0)
@@ -1868,9 +1879,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 <label className="flex items-start gap-2 text-sm text-bambu-gray cursor-pointer select-none">
                   <input
                     type="checkbox"
-                    checked={autoArrange}
+                    checked={autoArrange || copiesActive}
                     onChange={(e) => setAutoArrange(e.target.checked)}
-                    disabled={isEnqueuing}
+                    disabled={isEnqueuing || copiesActive}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>
@@ -1880,6 +1891,27 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     </span>
                   </span>
                 </label>
+                {canCopy && (
+                  <label className="flex items-start gap-2 text-sm text-bambu-gray select-none">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      value={copiesText}
+                      onChange={(e) => setCopiesText(e.target.value)}
+                      onBlur={() => setCopiesText(String(copies))}
+                      disabled={isEnqueuing || sliceAllPlates}
+                      className="w-16 px-2 py-0.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm disabled:opacity-50"
+                    />
+                    <span>
+                      {t('slice.copies')}
+                      <span className="block text-xs text-bambu-gray/70">
+                        {t('slice.copiesHint')}
+                      </span>
+                    </span>
+                  </label>
+                )}
               </div>
               <div className="rounded-md border border-bambu-dark-tertiary bg-bambu-dark/20">
                 <button

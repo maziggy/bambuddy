@@ -5780,6 +5780,8 @@ export default {
       previewUpdating: 'Updating the preview with the slicer…',
       previewFailed: 'Could not load the orientation preview: {{error}}',
     },
+    copies: 'Copies of the plate',
+    copiesHint: 'Prints the plate this many times on one bed. The slicer arranges the copies, and the slice fails if they do not all fit.',
     enqueuing: 'Submitting slice job…',
     queued: 'Queued…',
     failed: 'Slicing failed. Check the slicer sidecar logs.',

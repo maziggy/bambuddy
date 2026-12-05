@@ -5745,6 +5745,8 @@ export default {
       previewUpdating: 'Actualizando la vista previa con el laminador…',
       previewFailed: 'No se pudo cargar la vista previa de orientación: {{error}}',
     },
+    copies: 'Copias de la bandeja',
+    copiesHint: 'Imprime la bandeja este número de veces en una sola base. El laminador coloca las copias, y el laminado falla si no caben todas.',
     enqueuing: 'Enviando el trabajo de laminado…',
     queued: 'En cola…',
     failed: 'Error al laminar. Consulte los registros del contenedor auxiliar del laminador.',

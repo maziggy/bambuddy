@@ -5732,6 +5732,8 @@ export default {
       previewUpdating: 'Önizleme dilimleyiciyle güncelleniyor…',
       previewFailed: 'Yönlendirme önizlemesi yüklenemedi: {{error}}',
     },
+    copies: 'Plaka kopyaları',
+    copiesHint: 'Plakayı tek bir tablada bu sayıda basar. Kopyaları dilimleyici yerleştirir ve hepsi sığmazsa dilimleme başarısız olur.',
     enqueuing: 'Dilimleme işi gönderiliyor…',
     queued: 'Kuyrukta…',
     failed: 'Dilimleme başarısız. Dilimleyici yardımcı bileşen günlüklerini kontrol edin.',

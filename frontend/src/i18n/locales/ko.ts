@@ -5527,6 +5527,8 @@ export default {
       previewUpdating: '슬라이서를 사용해 미리 보기를 업데이트하는 중…',
       previewFailed: '방향 미리 보기를 불러올 수 없습니다: {{error}}',
     },
+    copies: '플레이트 복사본 수',
+    copiesHint: '플레이트를 이 횟수만큼 한 베드에 출력합니다. 슬라이서가 복사본을 배치하며, 모두 들어가지 않으면 슬라이싱이 실패합니다.',
     enqueuing: '슬라이싱 작업 제출 중…',
     queued: '대기 중…',
     failed: '슬라이싱 실패. 슬라이서 사이드카 로그를 확인하세요.',

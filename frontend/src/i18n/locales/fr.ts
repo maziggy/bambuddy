@@ -5731,6 +5731,8 @@ export default {
       previewUpdating: "Mise à jour de l'aperçu avec le trancheur…",
       previewFailed: "Impossible de charger l'aperçu d'orientation : {{error}}",
     },
+    copies: 'Copies du plateau',
+    copiesHint: 'Imprime le contenu du plateau autant de fois sur un seul plateau. Le trancheur dispose les copies, et le tranchage échoue si elles ne tiennent pas toutes.',
     enqueuing: 'Envoi du travail de découpage…',
     queued: 'En file d\'attente…',
     failed: 'Échec du découpage. Vérifiez les journaux du sidecar.',

@@ -5810,6 +5810,8 @@ errors: {
       previewUpdating: 'Uppdaterar förhandsgranskningen med slicern…',
       previewFailed: 'Kunde inte ladda förhandsgranskningen av orienteringen: {{error}}',
     },
+    copies: 'Kopior av plattan',
+    copiesHint: 'Skriver ut plattan så här många gånger på en bädd. Slicern placerar kopiorna, och slicningen misslyckas om alla inte får plats.',
     enqueuing: 'Skickar slicing-jobb…',
     queued: 'Köad…',
     failed: 'Slicing misslyckades. Kontrollera slicer-sidecar-loggarna.',

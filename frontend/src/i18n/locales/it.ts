@@ -5730,6 +5730,8 @@ export default {
       previewUpdating: "Aggiornamento dell'anteprima con lo slicer…",
       previewFailed: "Impossibile caricare l'anteprima dell'orientamento: {{error}}",
     },
+    copies: 'Copie del piatto',
+    copiesHint: 'Stampa il contenuto del piatto questo numero di volte su un solo piatto. Lo slicer dispone le copie e lo slicing fallisce se non ci stanno tutte.',
     enqueuing: 'Invio lavoro di slicing…',
     queued: 'In coda…',
     failed: 'Slicing fallito. Controlla i log del sidecar.',

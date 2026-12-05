@@ -5778,6 +5778,8 @@ export default {
       previewUpdating: 'De slicer werkt het voorbeeld bij…',
       previewFailed: 'Kon het voorbeeld van de oriëntatie niet laden: {{error}}',
     },
+    copies: 'Kopieën van de plaat',
+    copiesHint: 'Print de plaat zo vaak op één bed. De slicer schikt de kopieën, en het slicen mislukt als ze niet allemaal passen.',
     enqueuing: 'Slicetaak indienen…',
     queued: 'In wachtrij…',
     failed: 'Slicen mislukt. Controleer de logboeken van de slicer-sidecar.',

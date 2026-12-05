@@ -5730,6 +5730,8 @@ export default {
       previewUpdating: 'O fatiador está atualizando a pré-visualização…',
       previewFailed: 'Não foi possível carregar a pré-visualização da orientação: {{error}}',
     },
+    copies: 'Cópias da bandeja',
+    copiesHint: 'Imprime a bandeja este número de vezes em uma única mesa. O fatiador organiza as cópias, e o fatiamento falha se nem todas couberem.',
     enqueuing: 'Enviando trabalho de fatiamento…',
     queued: 'Na fila…',
     failed: 'Falha ao fatiar. Verifique os logs do sidecar.',

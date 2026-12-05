@@ -5743,6 +5743,8 @@ export default {
       previewUpdating: 'Die Vorschau wird mit dem Slicer aktualisiert…',
       previewFailed: 'Die Ausrichtungsvorschau konnte nicht geladen werden: {{error}}',
     },
+    copies: 'Kopien der Plate',
+    copiesHint: 'Druckt die Plate so oft auf einem Druckbett. Der Slicer ordnet die Kopien an, und das Slicen schlägt fehl, wenn nicht alle Platz finden.',
     enqueuing: 'Slice-Auftrag wird übermittelt…',
     queued: 'In Warteschlange…',
     failed: 'Slicen fehlgeschlagen. Logs des Slicer-Sidecars prüfen.',

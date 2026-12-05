@@ -5730,6 +5730,8 @@ export default {
       previewUpdating: '正在使用切片器更新预览…',
       previewFailed: '无法加载朝向预览：{{error}}',
     },
+    copies: '盘面份数',
+    copiesHint: '在同一热床上将该盘面打印这么多份。切片器会排列各份，若无法全部放下，切片将失败。',
     enqueuing: '提交切片任务中…',
     queued: '已排队…',
     failed: '切片失败。请检查切片器 sidecar 日志。',

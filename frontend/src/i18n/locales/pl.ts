@@ -5780,6 +5780,8 @@ export default {
       previewUpdating: 'Slicer aktualizuje podgląd…',
       previewFailed: 'Nie udało się wczytać podglądu orientacji: {{error}}',
     },
+    copies: 'Kopie płyty',
+    copiesHint: 'Drukuje płytę tyle razy na jednym stole. Slicer rozmieszcza kopie, a cięcie kończy się błędem, jeśli nie mieszczą się wszystkie.',
     enqueuing: 'Wysyłanie zadania cięcia…',
     queued: 'W kolejce…',
     failed: 'Cięcie nie powiodło się. Sprawdź logi sidecara slicera.',

@@ -4800,6 +4800,20 @@ async def _run_slicer_with_fallback(
     # specific fields the user changed (printer/process/filament) while
     # the embedded plate / model definitions remain intact.
     is_3mf = model_filename.lower().endswith(".3mf")
+    # Copies of the plate (#3865): one more build item per copy, laid out by
+    # the slicer's own arrange, which is forced on further down.
+    if request.copies > 1:
+        from backend.app.services.plate_copies import PlateCopiesError, repeat_plate
+
+        if not is_3mf:
+            raise HTTPException(
+                status_code=400,
+                detail="Copies are for 3MF files. Use Combine to 3MF to put copies of an STL on one plate.",
+            )
+        try:
+            model_bytes = await asyncio.to_thread(repeat_plate, model_bytes, request.plate or 1, request.copies)
+        except PlateCopiesError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     primary_bytes = model_bytes
     manual_edits = []
     manual_edited_instance_indices: set[int] = set()
@@ -5095,7 +5109,8 @@ async def _run_slicer_with_fallback(
     # is a union with the cross-class decision above — a user opt-out must
     # not be able to switch off the flag that keeps a class-crossing slice
     # from crashing — while orient is user-driven only.
-    arrange_flag = cross_class_arrange or request.auto_arrange
+    # Copies sit on top of each other until they are arranged (#3865).
+    arrange_flag = cross_class_arrange or request.auto_arrange or request.copies > 1
     orient_flag = request.auto_orient
     manual_placement_active = any(
         rotation.x != 0

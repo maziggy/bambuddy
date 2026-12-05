@@ -245,6 +245,10 @@ export function LoginPage() {
 
     if (!oidcToken && !oidcError) return;
 
+    // The provider callback is already a sign-in attempt for this visit.
+    // Clearing its query or fragment must not start another authorization.
+    autologinAttemptedRef.current = true;
+
     const savedRememberMe = consumeSavedRememberMe();
 
     if (oidcError) {

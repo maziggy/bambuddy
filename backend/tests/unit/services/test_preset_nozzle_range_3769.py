@@ -12,6 +12,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.permissions import Permission
@@ -319,3 +320,26 @@ async def test_system_filament_lookup_failure_gives_none(db_session):
 async def test_references_that_name_no_known_preset_give_none(db_session, orca, slicer_filament):
     assert await _resolve(db_session, slicer_filament, _user()) is None
     assert orca == []
+
+
+# ── a database error inside the lookup ───────────────────────────────────────
+
+
+async def test_database_error_in_the_lookup_leaves_the_session_usable(db_session):
+    """The lookup swallows the error, so it must not take the request's session with it."""
+    db_session.add(LocalPreset(name="Taken", preset_type="filament", setting="{}"))
+    await db_session.commit()
+
+    async def failing_flush(db, *_args):
+        # A failed flush, as a cache write that collides would raise.
+        db.add(
+            LocalPreset(id=(await db.scalar(select(LocalPreset.id))), name="Dup", preset_type="filament", setting="{}")
+        )
+        await db.flush()
+
+    with patch("backend.app.services.preset_nozzle_range._local_range", new=failing_flush):
+        assert await _resolve(db_session, "12") is None
+
+    # The request goes on with the same session, and commits.
+    assert await db_session.scalar(select(func.count()).select_from(LocalPreset)) == 1
+    await db_session.commit()

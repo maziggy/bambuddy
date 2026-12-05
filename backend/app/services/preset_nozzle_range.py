@@ -146,12 +146,16 @@ async def resolve_preset_nozzle_range(
     base_sf = sf.split("_")[0]
 
     try:
-        if sf.isdecimal():
-            return await _local_range(db, int(sf))
-        if base_sf.startswith(("PFUS", "PFCN")):
-            return await _cloud_range(db, user, base_sf)
-        if base_sf.startswith("GF"):
-            return await _system_range(db, sf)
+        # In a savepoint: a database error swallowed below must not leave the
+        # session it shares with its request broken, or the request would still
+        # fail when it commits (Postgres refuses every statement after one).
+        async with db.begin_nested():
+            if sf.isdecimal():
+                return await _local_range(db, int(sf))
+            if base_sf.startswith(("PFUS", "PFCN")):
+                return await _cloud_range(db, user, base_sf)
+            if base_sf.startswith("GF"):
+                return await _system_range(db, sf)
     except Exception as e:
         # Bambu Cloud or GitHub down, a token Bambu refused: no range, not a failed request.
         logger.warning("Nozzle range of preset %r not resolved: %s", sf, e)

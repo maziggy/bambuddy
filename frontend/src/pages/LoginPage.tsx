@@ -245,8 +245,8 @@ export function LoginPage() {
 
     if (!oidcToken && !oidcError) return;
 
-    // This visit already returned from the provider. Once the callback URL is
-    // cleared, a late auth-status response must not start another sign-in.
+    // The provider callback is already a sign-in attempt for this visit.
+    // Clearing its query or fragment must not start another authorization.
     autologinAttemptedRef.current = true;
 
     const savedRememberMe = consumeSavedRememberMe();

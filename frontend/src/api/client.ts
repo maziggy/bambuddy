@@ -1732,6 +1732,8 @@ export interface AppSettings {
   // Prometheus metrics
   prometheus_enabled: boolean;
   prometheus_token: string;
+  // MCP endpoint at /mcp for AI assistants (#3818)
+  mcp_enabled: boolean;
   // Bed cooled threshold
   bed_cooled_threshold: number;
   // Minutes before a slicer pause to send the pause heads-up (#2984)

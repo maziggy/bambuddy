@@ -3439,6 +3439,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: "Prometheus Метрики",
+    mcp: {
+      title: "MCP-сервер (ШІ-асистенти)",
+      description: "Дозволяє ШІ-асистентам, як-от Claude або ChatGPT, працювати з Bambuddy через Model Context Protocol. Кожен асистент підключається з API-ключем, і права ключа визначають, що він може бачити й робити.",
+      enable: "Увімкнути кінцеву точку MCP",
+      enableHint: "Типово вимкнено.",
+      needsAuth: "Потрібна автентифікація: спершу увімкніть її на вкладці «Автентифікація».",
+      urlLabel: "URL сервера",
+      keyHint: "Надсилайте API-ключ як \"Authorization: Bearer <key>\" або в заголовку X-API-Key. Інструментам, які запускають, зупиняють, нагрівають або рухають принтер, потрібен ключ із керуванням принтером.",
+    },
     prometheusEndpointDescription: "Показати показники принтера на <code>/api/v1/metrics</code> для моніторингу Prometheus/Grafana.",
     bearerTokenOptional: "Токен Bearer (необов’язково)",
     bearerTokenHint: "Якщо встановлено, запити мають містити <code>Авторизація: носій <token></code>",

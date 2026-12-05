@@ -3474,6 +3474,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus-mätvärden',
+    mcp: {
+      title: 'MCP-server (AI-assistenter)',
+      description: 'Låter AI-assistenter som Claude eller ChatGPT använda Bambuddy via Model Context Protocol. Varje assistent ansluter med en API-nyckel, och nyckelns behörigheter avgör vad den kan se och göra.',
+      enable: 'Aktivera MCP-slutpunkt',
+      enableHint: 'Av som standard.',
+      needsAuth: 'Kräver autentisering: slå först på den på fliken Autentisering.',
+      urlLabel: 'Serveradress',
+      keyHint: 'Skicka en API-nyckel som "Authorization: Bearer <key>" eller i rubriken X-API-Key. Verktyg som startar, stoppar, värmer eller flyttar en skrivare kräver en nyckel med skrivarstyrning.',
+    },
     prometheusEndpointDescription: 'Exponera skrivarmätvärden på <code>/api/v1/metrics</code> för Prometheus/Grafana-övervakning.',
     bearerTokenOptional: 'Bärar-token (valfritt)',
     bearerTokenHint: 'Om inställt måste förfrågningar inkludera <code>Authorization: Bearer <token></code>',

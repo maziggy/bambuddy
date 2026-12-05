@@ -68,7 +68,7 @@ export async function fetchPrinterCalibrations(
 }
 
 // Fallback filament presets when cloud is not available. Each code is the
-// filament id Bambu gives that name (the table in backend/app/api/routes/cloud.py).
+// filament id Bambu gives that name (the table in backend/app/utils/filament_names.py).
 // Most of them used to be wrong -- Bambu PLA-CF was filed under GFS00, which is
 // Support W, and the slot it configured would now come out as support (#3559).
 const FALLBACK_PRESETS: FilamentOption[] = [

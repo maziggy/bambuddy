@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES, get_slicer_settings
+from backend.app.api.routes.cloud import get_slicer_settings
 from backend.app.utils.filament_id_tables import ORCA_FILAMENT_IDS, SETTING_ID_FILAMENT_IDS
 from backend.app.utils.filament_ids import (
     derived_filament_id,
@@ -21,6 +21,7 @@ from backend.app.utils.filament_ids import (
     orca_to_bambu_filament_id,
     setting_id_to_filament_id,
 )
+from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -88,7 +89,7 @@ class TestOrcaIds:
     def test_every_filament_orca_knows_has_a_builtin_name(self):
         """The Orca lookup finds a system parent's id by name in the builtin
         table; SUNLU missing from it sent those profiles out as Generic PLA."""
-        assert set(ORCA_FILAMENT_IDS.values()) <= set(_BUILTIN_FILAMENT_NAMES)
+        assert set(ORCA_FILAMENT_IDS.values()) <= set(BUILTIN_FILAMENT_NAMES)
 
 
 class TestTheGeneratedTables:
@@ -100,7 +101,7 @@ class TestTheGeneratedTables:
         """See test_a_bare_id_bambuddy_builds_keeps_the_rule."""
         for setting_id in SETTING_ID_FILAMENT_IDS:
             if "_" not in setting_id:
-                assert derived_filament_id(setting_id) not in _BUILTIN_FILAMENT_NAMES, setting_id
+                assert derived_filament_id(setting_id) not in BUILTIN_FILAMENT_NAMES, setting_id
 
     def test_the_frontend_copy_matches(self):
         ts = (REPO_ROOT / "frontend" / "src" / "utils" / "filamentIdTables.ts").read_text()

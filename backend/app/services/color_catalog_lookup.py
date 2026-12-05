@@ -74,10 +74,19 @@ async def resolve_bambu_color(db: AsyncSession, rgba: str | None, sub_brand: str
         query = query.where(func.upper(ColorCatalogEntry.material) == sub_brand.upper())
     # Deterministic tiebreak for the case the sub-brand filter cannot settle --
     # a roll reporting no sub-brand at all.
-    query = query.order_by(ColorCatalogEntry.id).limit(1)
-    entry = (await db.execute(query)).scalar_one_or_none()
-    if entry is None:
+    entries = (await db.execute(query.order_by(ColorCatalogEntry.id))).scalars().all()
+    if not entries:
         return None
+    # Within one product line, rows with different names at this hex leave it
+    # undecided: PLA Silk's Neon City and Midnight Blaze both start at #0047BB
+    # (#3850), and the lowest id would hand one roll the other's name and second
+    # colour. No name is the answer then, as for a brand's ambiguous hex in
+    # ``resolve_brand_color``. Without a sub-brand the lowest id still decides,
+    # as it always has: there #FFFFFF is many colours, and Jade White, seeded
+    # first, is the long-standing answer.
+    if sub_brand and len({e.color_name for e in entries}) > 1:
+        return None
+    entry = entries[0]
     return CatalogColor(entry.color_name, entry.extra_colors, entry.effect_type)
 
 

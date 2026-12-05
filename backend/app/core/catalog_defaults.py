@@ -1,5 +1,10 @@
 """Default spool and color catalog entries."""
 
+import re
+from typing import NamedTuple
+
+from backend.app.core.catalog_studio_colors import STUDIO_COLOR_CATALOG
+
 # (name, weight_in_grams)
 DEFAULT_SPOOL_CATALOG: list[tuple[str, int]] = [
     ("3D FilaPrint - Cardboard", 210),
@@ -828,3 +833,46 @@ DEFAULT_COLOR_CATALOG: list[tuple[str, str, str, str]] = [
     ("Sakata3D", "Silk Sunset", "#F49545", "PLA"),
     ("Sakata3D", "Surf Green", "#00C1A8", "PLA"),
 ]
+
+
+class DefaultColor(NamedTuple):
+    manufacturer: str
+    color_name: str
+    hex_color: str
+    material: str
+    extra_colors: str | None = None
+    effect_type: str | None = None
+
+
+def default_colors() -> list[DefaultColor]:
+    """Every default colour: the hand-kept list, then Bambu Studio's that it lacks (#3850).
+
+    ``STUDIO_COLOR_CATALOG`` is generated without the colours above, so the two
+    never name the same colour; the hand-kept names and hexes stay as they are.
+    """
+    return [DefaultColor(*entry) for entry in DEFAULT_COLOR_CATALOG] + [
+        DefaultColor(*entry) for entry in STUDIO_COLOR_CATALOG
+    ]
+
+
+def color_key(manufacturer: str | None, material: str | None, color_name: str | None) -> tuple[str, str, str]:
+    """What makes a catalogue colour the same colour: manufacturer, material and name (#3850).
+
+    Case and spacing do not count, nor a space before a bracket, so a row added
+    by hand as "TPU 75A (2.85mm)" is the default "TPU 75A(2.85mm)".
+
+    These keys are stored (``COLOR_CATALOG_SEEDED_KEY``). Changing how they are
+    normalised changes every key, so the record no longer names the defaults it
+    holds, and defaults users deleted would be added again: leave it as it is,
+    or migrate the stored keys with it.
+    """
+
+    def norm(value: str | None) -> str:
+        return re.sub(r"\s+\(", "(", " ".join((value or "").split())).casefold()
+
+    return norm(manufacturer), norm(material), norm(color_name)
+
+
+# Settings key holding the colour keys (``color_key``) seeded so far, as a JSON
+# list. A default the user deleted stays in it and is not added again.
+COLOR_CATALOG_SEEDED_KEY = "_color_catalog_seeded"

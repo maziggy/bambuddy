@@ -12,6 +12,7 @@ import { compareFwVersions } from '../utils/firmwareVersion';
 import { mapModelCode } from '../utils/printerModel';
 import { formatPrintName } from '../utils/printName';
 import { isBedSlinger } from '../utils/bedSlinger';
+import { FLOW_NAME_KEYS, normaliseFlow } from '../utils/nozzleFlow';
 import { computePopoverPosition, type PopoverPosition } from '../utils/popoverPosition';
 import {
   isStandaloneWebApp,
@@ -393,13 +394,11 @@ function nozzleTypeName(type: string, t: (key: string) => string): string {
   return type;
 }
 
-// Parse flow type from nozzle type code
-// HH = high flow, HS = standard/normal
+// The flow a nozzle type code names: HS standard, HH high flow, HU / HT the TPU
+// nozzles, HB E3D high flow.
 function nozzleFlowName(type: string, t: (key: string) => string): string {
-  if (!type) return '';
-  if (type.startsWith('HH')) return t('printers.nozzleHighFlow');
-  if (type.startsWith('HS')) return t('printers.nozzleStandardFlow');
-  return '';
+  const flow = normaliseFlow(type);
+  return flow ? t(FLOW_NAME_KEYS[flow]) : '';
 }
 
 // Per-slot hover card for nozzle rack
@@ -7957,7 +7956,7 @@ function PrinterCard({
           printerId={printer.id}
           slotInfo={configureSlotModal}
           printerModel={mapModelCode(printer.model) || undefined}
-          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId)}
+          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId, configureSlotModal.trayId)}
           printerState={status?.state}
           onSuccess={() => {
             // Refresh slot presets to show updated profile name

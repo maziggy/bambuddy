@@ -539,6 +539,24 @@ describe('PrinterProfilesSection — auto-match', () => {
 });
 
 describe('PrinterProfilesSection — K profiles', () => {
+  it.each([
+    // An H2C's slots feed the toolhead: the assign skips the profile on flow, so say so.
+    ['H2C', true],
+    // On an H3C the profile is one rack hotend's; the toolhead nozzle says nothing about it.
+    ['H3C', false],
+  ])('a rack nozzle\'s profile of another flow on an %s warns: %s', (model, warns) => {
+    const chosen = cal({ cali_idx: 5, nozzle_id: 'HH00-0.4', nozzle_pos: 18 });
+    render(
+      <Harness
+        printers={[printer(7, 'Rack-1', model, { nozzles: [{ nozzle_diameter: '0.4', nozzle_type: 'HS01' }], calibrations: [chosen] })]}
+        profiles={new Map([[hotendKey(7, 0, '0.4'), chosen]])}
+      />,
+    );
+
+    const select = screen.getByLabelText(/^Rack-1 .*0\.4mm$/);
+    expect(!!select.getAttribute('title')).toBe(warns);
+  });
+
   it('keys a chosen profile by printer, extruder and diameter', () => {
     let latest: Map<string, CalibrationProfile> = new Map();
     render(<Harness onProfiles={next => { latest = next; }} />);

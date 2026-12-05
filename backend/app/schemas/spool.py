@@ -261,6 +261,8 @@ class SpoolKProfileBase(BaseModel):
     extruder: int = 0
     nozzle_diameter: str = "0.4"
     nozzle_type: str | None = None
+    # The rack hotend the profile is for (16 + rack position); see SpoolKProfile.
+    nozzle_pos: int | None = None
     k_value: float
     name: str | None = None
     cali_idx: int | None = None

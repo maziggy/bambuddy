@@ -554,6 +554,9 @@ export default {
     nozzleFlow: 'Flöde',
     nozzleHighFlow: 'Högt flöde',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Högt flöde',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Högt flöde',
     // Firmware
     firmwareUpdate: 'Firmwareuppdatering',
     firmwareInstructions: 'På skrivarens pekskärm, gå till',
@@ -7252,6 +7255,7 @@ errors: {
     leftOnly: 'Endast vänster',
     rightOnly: 'Endast höger',
     allFlow: 'Allt flöde',
+    waitingForNozzles: 'Väntar på att skrivaren ska lista sina munstycken',
     hfOnly: 'Endast HF',
     sOnly: 'Endast S',
     sortName: 'Sortera: Namn',

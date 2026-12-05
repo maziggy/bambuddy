@@ -551,6 +551,9 @@ export default {
     nozzleFlow: 'Flusso',
     nozzleHighFlow: 'Alto Flusso',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Alto Flusso',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Alto Flusso',
     // Firmware
     firmwareUpdate: 'Aggiornamento Firmware',
     firmwareInstructions: 'Sul touchscreen della stampante, vai a',
@@ -7157,6 +7160,7 @@ export default {
     leftOnly: 'Solo sinistro',
     rightOnly: 'Solo destro',
     allFlow: 'Tutto flow',
+    waitingForNozzles: 'In attesa che la stampante elenchi i suoi ugelli',
     hfOnly: 'Solo HF',
     sOnly: 'Solo S',
     sortName: 'Ordina: Nome',

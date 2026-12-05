@@ -556,6 +556,9 @@ export default {
     nozzleFlow: 'Przepływ',
     nozzleHighFlow: 'Wysoki przepływ',
     nozzleStandardFlow: 'Standardowy',
+    nozzleTpuHighFlow: 'TPU Wysoki przepływ',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Wysoki przepływ',
     // Firmware
     firmwareUpdate: 'Aktualizacja firmware',
     firmwareInstructions: 'Na ekranie dotykowym drukarki przejdź do',
@@ -7223,6 +7226,7 @@ export default {
     leftOnly: 'Tylko lewy',
     rightOnly: 'Tylko prawy',
     allFlow: 'Każdy przepływ',
+    waitingForNozzles: 'Oczekiwanie, aż drukarka poda swoje dysze',
     hfOnly: 'Tylko HF',
     sOnly: 'Tylko S',
     sortName: 'Sortuj: nazwa',

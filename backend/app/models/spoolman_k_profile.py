@@ -22,6 +22,10 @@ class SpoolmanKProfile(Base):
     extruder: Mapped[int] = mapped_column(Integer, default=0)
     nozzle_diameter: Mapped[str] = mapped_column(String(10), default="0.4")
     nozzle_type: Mapped[str | None] = mapped_column(String(50))
+    # The rack hotend this profile is for on a printer with a hotend rack, as the
+    # printer names it (16 + rack position); NULL on every other printer and on
+    # rows stored before it was recorded, which match any hotend.
+    nozzle_pos: Mapped[int | None] = mapped_column(Integer)
     k_value: Mapped[float] = mapped_column(Float)
     name: Mapped[str | None] = mapped_column(String(100))
     cali_idx: Mapped[int | None] = mapped_column(Integer)

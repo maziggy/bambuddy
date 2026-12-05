@@ -551,6 +551,9 @@ export default {
     nozzleFlow: 'Durchfluss',
     nozzleHighFlow: 'Hoher Durchfluss',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Hoher Durchfluss',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Hoher Durchfluss',
     // Firmware
     firmwareUpdate: 'Firmware-Update',
     firmwareInstructions: 'Gehen Sie auf dem Touchscreen des Druckers zu',
@@ -7170,6 +7173,7 @@ export default {
     leftOnly: 'Nur links',
     rightOnly: 'Nur rechts',
     allFlow: 'Alle Flusstypen',
+    waitingForNozzles: 'Warte, bis der Drucker seine Düsen meldet',
     hfOnly: 'Nur HF',
     sOnly: 'Nur S',
     sortName: 'Sortieren: Name',

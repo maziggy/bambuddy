@@ -1372,8 +1372,8 @@ def _rack_nozzle_diameters(status) -> list[float]:
     """Diameters sitting in the tool-changer rack, nearest dock first (#2885).
 
     Keyed off the nozzle ids themselves rather than the printer model: only a
-    rack machine ever reports ids 16-21, so there is no model registry to keep
-    in sync. An empty dock is simply absent from the payload — measured on an
+    rack machine ever reports ids 16 and up (16-21 on an H2C, 16-24 on an H3C),
+    so there is no model registry to keep in sync. An empty dock is simply absent from the payload — measured on an
     H2C whose R2 (id 17) was empty and unlisted while R1/R3/R4/R5/R6 were all
     present — so appearing here already means "a nozzle is in that dock".
 

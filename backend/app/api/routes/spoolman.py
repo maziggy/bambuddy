@@ -1126,7 +1126,7 @@ async def link_spool(
                 for kp in kp_rows:
                     if kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
                         continue
-                    if not slot_nozzle.flow_matches(kp.nozzle_type):
+                    if not slot_nozzle.applies(kp):
                         continue
                     if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
                         exact_kp = kp

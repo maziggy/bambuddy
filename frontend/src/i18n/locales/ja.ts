@@ -550,6 +550,9 @@ export default {
     nozzleFlow: 'フロー',
     nozzleHighFlow: 'ハイフロー',
     nozzleStandardFlow: 'スタンダード',
+    nozzleTpuHighFlow: 'TPU ハイフロー',
+    nozzleTpu285: 'TPU 2.85mm',
+    nozzleE3dHighFlow: 'E3D ハイフロー',
     // Firmware
     firmwareUpdate: 'ファームウェアアップデート',
     firmwareInstructions: 'プリンターのタッチスクリーンで',
@@ -7171,6 +7174,7 @@ export default {
     leftOnly: '左のみ',
     rightOnly: '右のみ',
     allFlow: 'すべてのフロー',
+    waitingForNozzles: 'プリンターがノズルを報告するのを待っています',
     hfOnly: 'HFのみ',
     sOnly: 'Sのみ',
     sortName: 'ソート: 名前',

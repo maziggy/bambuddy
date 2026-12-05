@@ -556,6 +556,9 @@ export default {
     nozzleFlow: 'Flow',
     nozzleHighFlow: 'High Flow',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU High Flow',
+    nozzleTpu285: 'TPU 2.85 mm',
+    nozzleE3dHighFlow: 'E3D High Flow',
     // Firmware
     firmwareUpdate: 'Firmware Update',
     firmwareInstructions: 'On the printer\'s touchscreen, go to',
@@ -7224,6 +7227,7 @@ export default {
     leftOnly: 'Left Only',
     rightOnly: 'Right Only',
     allFlow: 'All Flow',
+    waitingForNozzles: 'Waiting for the printer to list its nozzles',
     hfOnly: 'HF Only',
     sOnly: 'S Only',
     sortName: 'Sort: Name',

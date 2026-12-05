@@ -32,7 +32,17 @@ logger = logging.getLogger(__name__)
 
 ProductKey = tuple[str, str, str, str]  # (brand, material, subtype, color_name)
 
-K_FIELDS = ("printer_id", "extruder", "nozzle_diameter", "nozzle_type", "k_value", "name", "cali_idx", "setting_id")
+K_FIELDS = (
+    "printer_id",
+    "extruder",
+    "nozzle_diameter",
+    "nozzle_type",
+    "nozzle_pos",
+    "k_value",
+    "name",
+    "cali_idx",
+    "setting_id",
+)
 PRESET_FIELDS = ("printer_model", "nozzle_diameter", "slicer_filament", "slicer_filament_name")
 
 

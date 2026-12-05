@@ -9,15 +9,18 @@ import contextlib
 import io
 import json
 import zipfile
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from backend.app.api.routes import library
 from backend.app.api.routes.library import _run_slicer_with_fallback
 from backend.app.core.printer_scope import ALL_PRINTERS
 from backend.app.schemas.slicer import PresetRef, SliceRequest
+from backend.app.schemas.slicer_pipeline import SlicerPipelineCreate, SlicerPipelineResponse, SlicerPipelineUpdate
 from backend.app.services.slicer_3mf_pad import slot_count_for_slice
 from backend.tests._fixtures.filament_padding_3826 import make_3mf
 
@@ -43,6 +46,45 @@ def test_slot_count_for_slice(file_slots, process_slots, requested, expected):
 
 def test_slot_count_without_readable_process_slots():
     assert slot_count_for_slice(1, None, 3) == 1
+
+
+def _refs(count: int) -> list[dict]:
+    return [{"source": "standard", "id": PLA}] * count
+
+
+class TestFilamentCap:
+    """Every requested slot's preset is resolved before the trim, so the list
+    is capped at the dialog's 16."""
+
+    _PRESETS = {
+        "printer_preset": {"source": "standard", "id": "Bambu Lab P3C 0.4 nozzle"},
+        "process_preset": {"source": "standard", "id": "0.20mm Standard @BBL P3C"},
+    }
+
+    def test_slice_takes_16(self):
+        assert len(SliceRequest(**self._PRESETS, filament_presets=_refs(16)).filament_presets) == 16
+
+    def test_slice_refuses_17(self):
+        with pytest.raises(ValidationError, match="filament_presets"):
+            SliceRequest(**self._PRESETS, filament_presets=_refs(17))
+
+    def test_pipeline_create_and_update_refuse_17(self):
+        with pytest.raises(ValidationError, match="filament_presets"):
+            SlicerPipelineCreate(name="p", **self._PRESETS, filament_presets=_refs(17))
+        with pytest.raises(ValidationError, match="filament_presets"):
+            SlicerPipelineUpdate(filament_presets=_refs(17))
+
+    def test_a_stored_pipeline_over_the_cap_still_reads_back(self):
+        response = SlicerPipelineResponse(
+            id=1,
+            created_by=None,
+            created_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(timezone.utc),
+            name="p",
+            **self._PRESETS,
+            filament_presets=_refs(17),
+        )
+        assert len(response.filament_presets) == 17
 
 
 def _project_config(data: bytes) -> dict:

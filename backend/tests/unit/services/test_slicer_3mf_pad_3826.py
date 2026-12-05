@@ -104,6 +104,18 @@ def test_different_settings_layout(key):
     assert after[key][2:5] == ["", "", ""]
 
 
+@pytest.mark.parametrize("key", ["different_settings_to_system", "inherits_group"])
+def test_new_slots_go_before_the_printer_entry(key):
+    # The fixture's filament and printer entries are both "", so appending the
+    # new slots after the printer would pass the layout test above. Here every
+    # entry differs: [process, filament 1, printer].
+    config = load_config("p3c_single")
+    config[key] = ["process-entry", "filament-1-entry", "printer-entry"]
+    data = make_3mf("p3c_single", extra={CONFIG: json.dumps(config).encode()})
+    after = _config(pad_project_filaments(data, _slots(2)))
+    assert after[key] == ["process-entry", "filament-1-entry", "", "", "printer-entry"]
+
+
 def test_flush_matrix_removed_when_slots_added():
     before, after, _ = _padded(1)
     assert "flush_volumes_matrix" in before

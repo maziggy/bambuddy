@@ -3442,6 +3442,7 @@ export default {
       description: 'Laat AI-assistenten zoals Claude of ChatGPT Bambuddy gebruiken via het Model Context Protocol. Elke assistent verbindt met een API-sleutel, en de rechten van die sleutel bepalen wat hij kan zien en doen.',
       enable: 'MCP-endpoint inschakelen',
       enableHint: 'Standaard uit.',
+      needsAuth: 'Vereist authenticatie: zet die eerst aan op het tabblad Authenticatie.',
       urlLabel: 'Server-URL',
       keyHint: 'Stuur een API-sleutel als "Authorization: Bearer <key>" of in de header X-API-Key. Tools die een printer starten, stoppen, verwarmen of bewegen hebben een sleutel met printerbediening nodig.',
     },

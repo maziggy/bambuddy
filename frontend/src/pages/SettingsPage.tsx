@@ -5437,15 +5437,23 @@ export function SettingsPage() {
                         {t('settings.adminOnlySetting')}
                       </p>
                     )}
+                    {/* /mcp refuses every request while auth is off: the routes
+                        would hand an assistant printer access codes. A stored
+                        "on" can still be switched off. */}
+                    {!authEnabled && (
+                      <p id="mcp-needs-auth" className="text-xs text-amber-400 mt-1">
+                        {t('settings.mcp.needsAuth')}
+                      </p>
+                    )}
                   </div>
                   <label className="relative inline-flex items-center cursor-pointer">
                     <input
                       type="checkbox"
                       checked={localSettings?.mcp_enabled ?? false}
                       onChange={(e) => updateSetting('mcp_enabled', e.target.checked)}
-                      disabled={!isAdmin}
+                      disabled={!isAdmin || (!authEnabled && !(localSettings?.mcp_enabled ?? false))}
                       aria-label={t('settings.mcp.enable')}
-                      aria-describedby={!isAdmin ? 'mcp-admin-only' : undefined}
+                      aria-describedby={!authEnabled ? 'mcp-needs-auth' : !isAdmin ? 'mcp-admin-only' : undefined}
                       className="sr-only peer"
                     />
                     <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>

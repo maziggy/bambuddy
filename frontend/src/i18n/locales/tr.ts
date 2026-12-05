@@ -3425,6 +3425,7 @@ export default {
       description: 'Claude veya ChatGPT gibi yapay zekâ asistanlarının Bambuddy\'yi Model Context Protocol üzerinden kullanmasını sağlar. Her asistan bir API anahtarıyla bağlanır ve anahtarın izinleri neyi görüp yapabileceğini belirler.',
       enable: 'MCP uç noktasını etkinleştir',
       enableHint: 'Varsayılan olarak kapalı.',
+      needsAuth: 'Kimlik doğrulama gerekir: önce Kimlik Doğrulama sekmesinden açın.',
       urlLabel: 'Sunucu URL\'si',
       keyHint: 'API anahtarını "Authorization: Bearer <key>" olarak veya X-API-Key başlığında gönderin. Bir yazıcıyı başlatan, durduran, ısıtan veya hareket ettiren araçlar yazıcı kontrolü olan bir anahtar gerektirir.',
     },

@@ -1,6 +1,6 @@
 """The MCP endpoint at /mcp (#3818).
 
-Off until the mcp_enabled setting is on; with auth on it takes Bambuddy API
+Off until the mcp_enabled setting is on and refused while auth is off; it takes Bambuddy API
 keys, lists only the tools a key can use, and sends every call through the
 REST route, so the key's scope flags and printer_ids hold as they do over HTTP.
 """
@@ -128,10 +128,22 @@ class TestGate:
         assert response.status_code == 503
         assert "SELECT" not in response.text
 
-    async def test_open_without_a_key_when_auth_is_off(self, async_client, db_session):
+    async def test_refused_while_auth_is_off(self, async_client, db_session, printers):
+        """With auth off the routes give any caller the printers' access codes."""
         await _set(db_session, "mcp_enabled", "true")
-        tools = await _tools(async_client)
-        assert {"printer_overview", "queue_overview", "list_printers", "stop_print"} <= tools.keys()
+        response = await _rpc(async_client, "tools/call", {"name": "list_printers", "arguments": {}})
+        assert response.status_code == 403
+        assert "12345678" not in response.text
+        assert (await _rpc(async_client, "tools/list")).status_code == 403
+
+    async def test_refused_once_auth_is_turned_off(self, async_client, db_session, auth_on):
+        key = await _key(db_session)
+        assert (await _rpc(async_client, "tools/list", headers=key)).status_code == 200
+        from backend.app.core.auth import invalidate_auth_enabled_cache
+
+        await _set(db_session, "auth_enabled", "false")
+        invalidate_auth_enabled_cache()  # as the route that turns auth off does
+        assert (await _rpc(async_client, "tools/list", headers=key)).status_code == 403
 
 
 class TestTransport:
@@ -168,11 +180,11 @@ class TestOrigin:
     async def test_no_origin_is_allowed(self, async_client, db_session, external_url):
         assert "printer_overview" in await _tools(async_client, await _key(db_session))
 
-    async def test_without_an_external_url_every_origin_is_refused(self, async_client, db_session):
-        await _set(db_session, "mcp_enabled", "true")
-        response = await _rpc(async_client, "tools/list", headers={"Origin": "http://localhost:8000"})
+    async def test_without_an_external_url_every_origin_is_refused(self, async_client, db_session, auth_on):
+        key = await _key(db_session)
+        response = await _rpc(async_client, "tools/list", headers={**key, "Origin": "http://localhost:8000"})
         assert response.status_code == 403
-        assert (await _rpc(async_client, "tools/list")).status_code == 200
+        assert (await _rpc(async_client, "tools/list", headers=key)).status_code == 200
 
     async def test_the_origin_is_checked_before_the_key(self, async_client, external_url):
         # A page on a foreign origin learns nothing, not even whether a key is needed.
@@ -324,9 +336,35 @@ class TestCalls:
 
 
 class TestSetting:
+    async def _admin(self, db_session) -> dict[str, str]:
+        from backend.app.core.auth import create_access_token, get_password_hash
+        from backend.app.models.user import User
+
+        db_session.add(User(username="mcp_admin", password_hash=get_password_hash("password"), role="admin"))
+        await db_session.commit()
+        return {"Authorization": f"Bearer {create_access_token(data={'sub': 'mcp_admin'})}"}
+
     async def test_settings_report_and_store_the_toggle(self, async_client, db_session):
-        assert (await async_client.get("/api/v1/settings/")).json()["mcp_enabled"] is False
-        response = await async_client.put("/api/v1/settings/", json={"mcp_enabled": True})
+        admin = await self._admin(db_session)
+        await _set(db_session, "auth_enabled", "true")
+        assert (await async_client.get("/api/v1/settings/", headers=admin)).json()["mcp_enabled"] is False
+        response = await async_client.put("/api/v1/settings/", json={"mcp_enabled": True}, headers=admin)
         assert response.status_code == 200, response.text
         assert response.json()["mcp_enabled"] is True
-        assert (await _rpc(async_client, "tools/list")).status_code == 200
+        assert (await _rpc(async_client, "tools/list", headers=await _key(db_session))).status_code == 200
+
+    async def test_cannot_be_switched_on_while_auth_is_off(self, async_client, db_session):
+        response = await async_client.put("/api/v1/settings/", json={"mcp_enabled": True})
+        assert response.status_code == 400
+        assert "authentication" in response.json()["detail"]
+        assert (await async_client.get("/api/v1/settings/")).json()["mcp_enabled"] is False
+
+    async def test_a_stored_on_does_not_block_other_saves_after_auth_is_turned_off(self, async_client, db_session):
+        """The settings page sends every field on each save."""
+        await _set(db_session, "mcp_enabled", "true")
+        response = await async_client.put("/api/v1/settings/", json={"mcp_enabled": True, "low_stock_threshold": 15.0})
+        assert response.status_code == 200, response.text
+        # Switching it off is always allowed.
+        response = await async_client.put("/api/v1/settings/", json={"mcp_enabled": False})
+        assert response.status_code == 200, response.text
+        assert response.json()["mcp_enabled"] is False

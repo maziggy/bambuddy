@@ -3474,6 +3474,7 @@ export default {
       description: 'Låter AI-assistenter som Claude eller ChatGPT använda Bambuddy via Model Context Protocol. Varje assistent ansluter med en API-nyckel, och nyckelns behörigheter avgör vad den kan se och göra.',
       enable: 'Aktivera MCP-slutpunkt',
       enableHint: 'Av som standard.',
+      needsAuth: 'Kräver autentisering: slå först på den på fliken Autentisering.',
       urlLabel: 'Serveradress',
       keyHint: 'Skicka en API-nyckel som "Authorization: Bearer <key>" eller i rubriken X-API-Key. Verktyg som startar, stoppar, värmer eller flyttar en skrivare kräver en nyckel med skrivarstyrning.',
     },

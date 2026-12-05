@@ -3365,6 +3365,7 @@ export default {
       description: 'Permite que assistentes de IA como Claude ou ChatGPT usem o Bambuddy pelo Model Context Protocol. Cada assistente se conecta com uma chave de API, e as permissões da chave decidem o que ele pode ver e fazer.',
       enable: 'Ativar endpoint MCP',
       enableHint: 'Desativado por padrão.',
+      needsAuth: 'Requer autenticação: ative-a primeiro na aba Autenticação.',
       urlLabel: 'URL do servidor',
       keyHint: 'Envie uma chave de API como "Authorization: Bearer <key>" ou no cabeçalho X-API-Key. Ferramentas que iniciam, param, aquecem ou movem uma impressora precisam de uma chave com controle da impressora.',
     },

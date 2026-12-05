@@ -2,10 +2,12 @@
 
 Requests are refused with 404 until the ``mcp_enabled`` setting is on. A
 request that carries an ``Origin`` header is refused unless it is the
-configured external URL (the MCP transport rules; with auth off it is what
-stops DNS rebinding). With auth enabled, the caller must present a Bambuddy
-API key, as ``X-API-Key`` or ``Authorization: Bearer bb_...``, the same two
-ways the REST API accepts one.
+configured external URL (the MCP transport rules). Auth must be enabled:
+with it off every request is refused, since the REST routes would then hand
+any caller secrets (printer access codes, camera and plug URLs) that must not
+reach a model provider. The caller must present a Bambuddy API key, as
+``X-API-Key`` or ``Authorization: Bearer bb_...``, the same two ways the REST
+API accepts one.
 
 A tool call is not run in here: it becomes a request to the matching REST
 route, made in-process with the caller's own credentials. The route's
@@ -120,12 +122,12 @@ class MCPEndpoint:
         async with manager.run():
             await manager.handle_request(scope, receive, send)
 
-    async def _authorize(self, headers: Headers) -> frozenset[str] | None:
-        """The caller's API-key permissions; ``None`` when auth is off.
+    async def _authorize(self, headers: Headers) -> frozenset[str]:
+        """The caller's API-key permissions.
 
-        Raises 404 while the endpoint is disabled, 403 for a foreign Origin,
-        401/403 as the REST API would for a missing, invalid or unusable key,
-        and 503 when the database cannot be read.
+        Raises 404 while the endpoint is disabled, 403 for a foreign Origin or
+        while auth is off, 401/403 as the REST API would for a missing, invalid
+        or unusable key, and 503 when the database cannot be read.
         """
         try:
             return await self._check(headers)
@@ -135,7 +137,7 @@ class MCPEndpoint:
             logger.error("MCP request refused: the gate could not be checked: %s", exc, exc_info=exc)
             raise HTTPException(status_code=503, detail="Service temporarily unavailable") from exc
 
-    async def _check(self, headers: Headers) -> frozenset[str] | None:
+    async def _check(self, headers: Headers) -> frozenset[str]:
         async with database.async_session() as db:
             from backend.app.api.routes.settings import get_setting
 
@@ -146,7 +148,10 @@ class MCPEndpoint:
             if origin is not None and not origin_allowed(origin, await get_setting(db, "external_url")):
                 raise HTTPException(status_code=403, detail="Origin not allowed")
             if not await is_auth_enabled(db):
-                return None
+                # With auth off the REST routes hand every caller secrets (printer
+                # access codes, camera and plug URLs) that must not reach a model
+                # provider, and nothing would limit what an assistant may do.
+                raise HTTPException(status_code=403, detail="The MCP endpoint needs authentication to be enabled")
             credentials, x_api_key = _api_key_credentials(headers)
             if credentials is None and x_api_key is None:
                 raise HTTPException(

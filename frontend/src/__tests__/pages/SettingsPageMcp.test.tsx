@@ -1,6 +1,7 @@
 /**
  * The MCP endpoint switch on the API Keys tab (#3818): it saves mcp_enabled,
- * and once on shows the address an assistant connects to.
+ * can only be switched on with auth on, and once on shows the address an
+ * assistant connects to.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -56,6 +57,19 @@ describe('SettingsPage: MCP endpoint', () => {
     );
   });
 
+  // /mcp needs auth (#3818), so the switch is only live for a signed-in admin.
+  const signInAsAdmin = () => {
+    server.use(
+      http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+      http.get('/api/v1/auth/me', () => HttpResponse.json({
+        id: 1, username: 'admin', role: 'admin', is_active: true, is_admin: true,
+        groups: [{ id: 1, name: 'Administrators' }], permissions: ['settings:read', 'settings:update', 'api_keys:read'],
+        created_at: '2026-01-01T00:00:00Z',
+      })),
+    );
+    setAuthToken('test-token');
+  };
+
   async function openApiKeys() {
     const user = userEvent.setup();
     render(<SettingsPage />);
@@ -77,12 +91,34 @@ describe('SettingsPage: MCP endpoint', () => {
 
   it('switching it on saves mcp_enabled', async () => {
     serve(false);
+    signInAsAdmin();
     const user = await openApiKeys();
 
     await user.click(screen.getByRole('checkbox', { name: 'Enable MCP endpoint' }));
 
     await waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 });
     expect(saves.at(-1)).toMatchObject({ mcp_enabled: true });
+  });
+
+  it('cannot be switched on while auth is off, and says why', async () => {
+    serve(false);
+    await openApiKeys();
+
+    const toggle = screen.getByRole('checkbox', { name: 'Enable MCP endpoint' });
+    expect(toggle).toBeDisabled();
+    expect(screen.getByText('Needs authentication: turn it on in the Authentication tab first.')).toBeInTheDocument();
+  });
+
+  it('a stored "on" can still be switched off while auth is off', async () => {
+    serve(true);
+    const user = await openApiKeys();
+
+    const toggle = screen.getByRole('checkbox', { name: 'Enable MCP endpoint' });
+    expect(toggle).toBeEnabled();
+    await user.click(toggle);
+
+    await waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 });
+    expect(saves.at(-1)).toMatchObject({ mcp_enabled: false });
   });
 
   it('switched on, it shows the server address', async () => {

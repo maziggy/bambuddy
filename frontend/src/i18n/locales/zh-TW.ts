@@ -3410,6 +3410,7 @@ export default {
       description: '讓 Claude、ChatGPT 等 AI 助理透過 Model Context Protocol 使用 Bambuddy。每個助理使用一組 API 金鑰連線，金鑰的權限決定它能檢視和執行的內容。',
       enable: '啟用 MCP 端點',
       enableHint: '預設為關閉。',
+      needsAuth: '需要身份驗證：請先在「身份驗證」分頁中開啟。',
       urlLabel: '伺服器 URL',
       keyHint: '以 "Authorization: Bearer <key>" 或 X-API-Key 標頭傳送 API 金鑰。啟動、停止、加熱或移動印表機的工具需要具有印表機控制權限的金鑰。',
     },

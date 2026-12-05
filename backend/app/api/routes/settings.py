@@ -477,6 +477,19 @@ async def update_settings(
                 detail=f"Only an administrator can change these settings: {', '.join(changed)}",
             )
 
+    # The MCP endpoint needs auth (#3818): with auth off the REST routes trust
+    # every caller with secrets (printer access codes, camera and plug URLs),
+    # and through MCP those reach the model provider. Only switching it on is
+    # refused: the page sends every field on each save, and a stored "on" from
+    # before auth was turned off must not block an unrelated save (/mcp itself
+    # refuses requests while auth is off).
+    if (
+        update_data.get("mcp_enabled")
+        and not _same_setting_value(True, stored.get("mcp_enabled"))
+        and not await is_auth_enabled(db)
+    ):
+        raise HTTPException(status_code=400, detail="The MCP endpoint needs authentication to be enabled first.")
+
     # Like an API key's or a provider's printers: a page still open from before
     # a printer delete would save the deleted id, which SQLite gives to the next
     # printer created (the validator has already checked it is a list of ints).

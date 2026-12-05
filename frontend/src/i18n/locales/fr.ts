@@ -3366,6 +3366,7 @@ export default {
       description: 'Permet aux assistants IA comme Claude ou ChatGPT d\'utiliser Bambuddy via le Model Context Protocol. Chaque assistant se connecte avec une clé API, dont les permissions décident de ce qu\'il peut voir et faire.',
       enable: 'Activer le point de terminaison MCP',
       enableHint: 'Désactivé par défaut.',
+      needsAuth: 'Nécessite l\'authentification : activez-la d\'abord dans l\'onglet Authentification.',
       urlLabel: 'URL du serveur',
       keyHint: 'Envoyez une clé API en "Authorization: Bearer <key>" ou dans l\'en-tête X-API-Key. Les outils qui démarrent, arrêtent, chauffent ou déplacent une imprimante exigent une clé avec le contrôle de l\'imprimante.',
     },

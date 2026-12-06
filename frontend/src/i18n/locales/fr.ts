@@ -8368,6 +8368,34 @@ export default {
   accountMenu: {
     title: 'Compte',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: 'Applications connectées',
+    subtitle: 'Les applications que vous autorisez à vous connecter avec votre compte Bambuddy. En révoquer une lui retire aussitôt l\'accès à votre compte.',
+    requiresAuth: 'Les applications connectées nécessitent l\'authentification Bambuddy, qui est désactivée.',
+    loadFailed: 'Impossible de charger vos applications connectées.',
+    empty: 'Vous n\'avez autorisé aucune application.',
+    typeServer: 'Application serveur',
+    typeNative: 'Application mobile ou de bureau',
+    disabledBadge: 'Désactivée par un administrateur',
+    actsAsUser: 'Peut agir en votre nom : elle dispose d\'une session Bambuddy et peut faire tout ce que vous pouvez faire.',
+    identityOnly: 'Sait qui vous êtes : votre nom d\'utilisateur, votre adresse e-mail, vos groupes et vos autorisations.',
+    allowed: 'Autorisée',
+    asksEveryTime: 'Vous demande à chaque connexion',
+    lastSignIn: 'Dernière connexion',
+    signedInUntil: 'Connectée jusqu\'au',
+    revoke: 'Révoquer',
+    revokeApp: 'Révoquer {{app}}',
+    confirm: {
+      title: 'Révoquer {{app}} ?',
+      bodyActsAsUser: '{{app}} est aussitôt déconnectée de votre compte Bambuddy. Si vous l\'utilisez à nouveau, elle vous redemandera l\'autorisation.',
+      bodyIdentityOnly: '{{app}} devra vous redemander l\'autorisation lors de sa prochaine connexion. Elle n\'a jamais eu votre session Bambuddy ; si elle vous garde connecté chez elle, déconnectez-vous aussi là-bas.',
+    },
+    toast: {
+      revoked: 'Accès de {{app}} révoqué',
+      failed: 'Impossible de révoquer l\'accès',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: 'Langue',

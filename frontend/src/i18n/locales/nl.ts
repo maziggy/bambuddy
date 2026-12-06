@@ -8431,6 +8431,34 @@ export default {
   accountMenu: {
     title: 'Account',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: 'Gekoppelde apps',
+    subtitle: 'Apps die je laat inloggen met je Bambuddy-account. Als je er een intrekt, verliest die meteen de toegang tot je account.',
+    requiresAuth: 'Gekoppelde apps hebben Bambuddy-authenticatie nodig, en die staat uit.',
+    loadFailed: 'Je gekoppelde apps konden niet worden geladen.',
+    empty: 'Je hebt nog geen apps toegestaan.',
+    typeServer: 'Server-app',
+    typeNative: 'Mobiele of desktop-app',
+    disabledBadge: 'Uitgeschakeld door een beheerder',
+    actsAsUser: 'Kan namens jou handelen: heeft een Bambuddy-sessie en kan alles wat jij kunt.',
+    identityOnly: 'Weet wie je bent: je gebruikersnaam, e-mailadres, groepen en rechten.',
+    allowed: 'Toegestaan',
+    asksEveryTime: 'Vraagt het bij elke aanmelding',
+    lastSignIn: 'Laatste aanmelding',
+    signedInUntil: 'Aangemeld tot',
+    revoke: 'Intrekken',
+    revokeApp: '{{app}} intrekken',
+    confirm: {
+      title: '{{app}} intrekken?',
+      bodyActsAsUser: '{{app}} wordt meteen afgemeld van je Bambuddy-account. Gebruik je de app opnieuw, dan vraagt die opnieuw om toestemming.',
+      bodyIdentityOnly: '{{app}} moet bij de volgende aanmelding opnieuw om toestemming vragen. De app heeft nooit je Bambuddy-sessie gehad; houdt hij je bij zichzelf aangemeld, meld je daar dan ook af.',
+    },
+    toast: {
+      revoked: 'Toegang van {{app}} ingetrokken',
+      failed: 'De toegang kon niet worden ingetrokken',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: 'Taal',

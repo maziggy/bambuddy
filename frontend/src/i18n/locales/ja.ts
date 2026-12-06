@@ -8381,6 +8381,34 @@ export default {
   accountMenu: {
     title: 'アカウント',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: '連携アプリ',
+    subtitle: 'Bambuddy アカウントでのサインインを許可したアプリです。取り消すと、そのアプリはすぐにアカウントへアクセスできなくなります。',
+    requiresAuth: '連携アプリには Bambuddy の認証が必要ですが、現在オフになっています。',
+    loadFailed: '連携アプリを読み込めませんでした。',
+    empty: '許可したアプリはありません。',
+    typeServer: 'サーバーアプリ',
+    typeNative: 'モバイル・デスクトップアプリ',
+    disabledBadge: '管理者により無効化',
+    actsAsUser: 'あなたとして操作できます：Bambuddy のセッションを持ち、あなたができることをすべて行えます。',
+    identityOnly: 'あなたが誰かを知っています：ユーザー名、メールアドレス、グループ、権限。',
+    allowed: '許可日時',
+    asksEveryTime: 'サインインのたびに確認',
+    lastSignIn: '最終サインイン',
+    signedInUntil: 'サインインの有効期限',
+    revoke: '取り消す',
+    revokeApp: '{{app}} を取り消す',
+    confirm: {
+      title: '{{app}} を取り消しますか？',
+      bodyActsAsUser: '{{app}} はすぐに Bambuddy アカウントからサインアウトされます。再び使う場合は、改めて許可を求められます。',
+      bodyIdentityOnly: '{{app}} は次回のサインイン時に改めて許可を求めます。このアプリが Bambuddy のセッションを持ったことはありません。アプリ内でサインインしたままの場合は、そちらでもサインアウトしてください。',
+    },
+    toast: {
+      revoked: '{{app}} のアクセスを取り消しました',
+      failed: 'アクセスを取り消せませんでした',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: '言語',

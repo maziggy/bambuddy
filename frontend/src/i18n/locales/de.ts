@@ -8380,6 +8380,34 @@ export default {
   accountMenu: {
     title: 'Konto',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: 'Verbundene Apps',
+    subtitle: 'Apps, die Sie mit Ihrem Bambuddy-Konto anmelden lassen. Wenn Sie eine widerrufen, verliert sie sofort den Zugriff auf Ihr Konto.',
+    requiresAuth: 'Verbundene Apps brauchen die Bambuddy-Authentifizierung, und die ist ausgeschaltet.',
+    loadFailed: 'Ihre verbundenen Apps konnten nicht geladen werden.',
+    empty: 'Sie haben noch keiner App etwas erlaubt.',
+    typeServer: 'Server-App',
+    typeNative: 'Mobil- oder Desktop-App',
+    disabledBadge: 'Von einem Admin deaktiviert',
+    actsAsUser: 'Kann als Sie handeln: Sie hat eine Bambuddy-Sitzung und kann alles, was Sie können.',
+    identityOnly: 'Weiß, wer Sie sind: Benutzername, E-Mail-Adresse, Gruppen und Berechtigungen.',
+    allowed: 'Erlaubt',
+    asksEveryTime: 'Fragt bei jeder Anmeldung',
+    lastSignIn: 'Letzte Anmeldung',
+    signedInUntil: 'Angemeldet bis',
+    revoke: 'Widerrufen',
+    revokeApp: '{{app}} widerrufen',
+    confirm: {
+      title: '{{app}} widerrufen?',
+      bodyActsAsUser: '{{app}} wird sofort von Ihrem Bambuddy-Konto abgemeldet. Wenn Sie die App wieder nutzen, fragt sie erneut um Erlaubnis.',
+      bodyIdentityOnly: '{{app}} muss bei der nächsten Anmeldung erneut um Erlaubnis fragen. Ihre Bambuddy-Sitzung hatte die App nie; hält sie Sie bei sich selbst angemeldet, melden Sie sich auch dort ab.',
+    },
+    toast: {
+      revoked: 'Zugriff für {{app}} widerrufen',
+      failed: 'Der Zugriff konnte nicht widerrufen werden',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: 'Sprache',

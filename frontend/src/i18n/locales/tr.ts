@@ -8324,6 +8324,34 @@ export default {
   accountMenu: {
     title: 'Hesap',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: 'Bağlı uygulamalar',
+    subtitle: 'Bambuddy hesabınızla oturum açmasına izin verdiğiniz uygulamalar. Birini iptal ettiğinizde hesabınıza erişimi hemen sona erer.',
+    requiresAuth: 'Bağlı uygulamalar Bambuddy kimlik doğrulamasını gerektirir, ancak bu kapalı.',
+    loadFailed: 'Bağlı uygulamalarınız yüklenemedi.',
+    empty: 'Henüz hiçbir uygulamaya izin vermediniz.',
+    typeServer: 'Sunucu uygulaması',
+    typeNative: 'Mobil veya masaüstü uygulaması',
+    disabledBadge: 'Bir yönetici tarafından devre dışı bırakıldı',
+    actsAsUser: 'Sizin adınıza işlem yapabilir: bir Bambuddy oturumu vardır ve sizin yapabildiğiniz her şeyi yapabilir.',
+    identityOnly: 'Kim olduğunuzu bilir: kullanıcı adınız, e-posta adresiniz, gruplarınız ve izinleriniz.',
+    allowed: 'İzin verildi',
+    asksEveryTime: 'Her oturum açışta sorar',
+    lastSignIn: 'Son oturum açma',
+    signedInUntil: 'Oturum geçerlilik sonu',
+    revoke: 'Erişimi iptal et',
+    revokeApp: '{{app}} erişimini iptal et',
+    confirm: {
+      title: '{{app}} erişimi iptal edilsin mi?',
+      bodyActsAsUser: '{{app}} Bambuddy hesabınızdan hemen çıkış yapar. Tekrar kullanırsanız yeniden izin ister.',
+      bodyIdentityOnly: '{{app}} bir sonraki oturum açışında yeniden izin istemek zorunda. Bambuddy oturumunuz hiçbir zaman onda olmadı; sizi kendi içinde oturum açık tutuyorsa orada da çıkış yapın.',
+    },
+    toast: {
+      revoked: '{{app}} erişimi iptal edildi',
+      failed: 'Erişim iptal edilemedi',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: 'Dil',

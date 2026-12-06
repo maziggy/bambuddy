@@ -8365,6 +8365,34 @@ export default {
   accountMenu: {
     title: '账户',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: '已连接的应用',
+    subtitle: '你允许使用 Bambuddy 账户登录的应用。撤销后，该应用会立即失去对你账户的访问权限。',
+    requiresAuth: '已连接的应用需要启用 Bambuddy 身份验证，但它当前已关闭。',
+    loadFailed: '无法加载你已连接的应用。',
+    empty: '你还没有允许任何应用。',
+    typeServer: '服务器应用',
+    typeNative: '移动或桌面应用',
+    disabledBadge: '已被管理员禁用',
+    actsAsUser: '可以以你的身份操作：它拥有 Bambuddy 会话，能做你能做的一切。',
+    identityOnly: '知道你是谁：你的用户名、电子邮件地址、组和权限。',
+    allowed: '允许时间',
+    asksEveryTime: '每次登录都会询问',
+    lastSignIn: '上次登录',
+    signedInUntil: '登录有效期至',
+    revoke: '撤销',
+    revokeApp: '撤销 {{app}}',
+    confirm: {
+      title: '撤销 {{app}}？',
+      bodyActsAsUser: '{{app}} 会立即从你的 Bambuddy 账户中退出。如果你再次使用它，它会重新请求你的许可。',
+      bodyIdentityOnly: '{{app}} 下次登录时必须重新请求你的许可。它从未拥有你的 Bambuddy 会话；如果它在自身保持你的登录状态，请也在那里退出。',
+    },
+    toast: {
+      revoked: '已撤销 {{app}} 的访问权限',
+      failed: '无法撤销访问权限',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: '语言',

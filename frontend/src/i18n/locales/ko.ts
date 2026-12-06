@@ -8074,6 +8074,34 @@ export default {
   accountMenu: {
     title: '계정',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: '연결된 앱',
+    subtitle: 'Bambuddy 계정으로 로그인하도록 허용한 앱입니다. 취소하면 해당 앱은 즉시 계정에 접근할 수 없습니다.',
+    requiresAuth: '연결된 앱을 사용하려면 Bambuddy 인증이 필요하지만 현재 꺼져 있습니다.',
+    loadFailed: '연결된 앱을 불러오지 못했습니다.',
+    empty: '허용한 앱이 없습니다.',
+    typeServer: '서버 앱',
+    typeNative: '모바일 또는 데스크톱 앱',
+    disabledBadge: '관리자가 비활성화함',
+    actsAsUser: '사용자로서 작업 가능: Bambuddy 세션을 가지고 있어 사용자가 할 수 있는 모든 작업을 할 수 있습니다.',
+    identityOnly: '사용자가 누구인지 압니다: 사용자 이름, 이메일 주소, 그룹 및 권한.',
+    allowed: '허용 시각',
+    asksEveryTime: '로그인할 때마다 확인',
+    lastSignIn: '마지막 로그인',
+    signedInUntil: '로그인 유지 기한',
+    revoke: '접근 취소',
+    revokeApp: '{{app}} 접근 취소',
+    confirm: {
+      title: '{{app}}의 접근을 취소할까요?',
+      bodyActsAsUser: '{{app}}은(는) 즉시 Bambuddy 계정에서 로그아웃됩니다. 다시 사용하면 다시 허용을 요청합니다.',
+      bodyIdentityOnly: '{{app}}은(는) 다음 로그인 시 다시 허용을 요청해야 합니다. 이 앱은 Bambuddy 세션을 가진 적이 없습니다. 앱 자체에 로그인 상태가 남아 있다면 그곳에서도 로그아웃하세요.',
+    },
+    toast: {
+      revoked: '{{app}}의 접근을 취소했습니다',
+      failed: '접근을 취소하지 못했습니다',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: '언어',

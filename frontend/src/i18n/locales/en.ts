@@ -8434,6 +8434,34 @@ export default {
   accountMenu: {
     title: 'Account',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: 'Connected apps',
+    subtitle: 'Apps you let sign in with your Bambuddy account. Revoking one takes away its access to your account at once.',
+    requiresAuth: 'Connected apps need Bambuddy authentication, which is turned off.',
+    loadFailed: 'Your connected apps could not be loaded.',
+    empty: 'You haven\'t allowed any apps.',
+    typeServer: 'Server app',
+    typeNative: 'Mobile or desktop app',
+    disabledBadge: 'Disabled by an admin',
+    actsAsUser: 'Can act as you: it has a Bambuddy session and can do everything you can.',
+    identityOnly: 'Knows who you are: your username, email address, groups and permissions.',
+    allowed: 'Allowed',
+    asksEveryTime: 'Asks you at every sign-in',
+    lastSignIn: 'Last sign-in',
+    signedInUntil: 'Signed in until',
+    revoke: 'Revoke',
+    revokeApp: 'Revoke {{app}}',
+    confirm: {
+      title: 'Revoke {{app}}?',
+      bodyActsAsUser: '{{app}} is signed out of your Bambuddy account at once. If you use it again, it asks for your permission again.',
+      bodyIdentityOnly: '{{app}} has to ask for your permission again at its next sign-in. It never had your Bambuddy session; if it keeps you signed in to itself, sign out there too.',
+    },
+    toast: {
+      revoked: 'Access for {{app}} revoked',
+      failed: 'The access could not be revoked',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: 'Language',

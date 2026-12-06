@@ -391,6 +391,20 @@ export interface ConnectedApp {
   client_secret?: string | null;
 }
 
+// A connected app the signed-in user let in, as their account shows it (#3293).
+// granted_at: when they allowed a server app (a native app asks every time).
+// last_sign_in_at / signed_in_until: the login tokens it holds for them, if any.
+export interface ConnectedAppGrant {
+  app_id: number;
+  app_name: string;
+  client_type: ConnectedAppClientType;
+  acts_as_user: boolean;
+  enabled: boolean;
+  granted_at: string | null;
+  last_sign_in_at: string | null;
+  signed_in_until: string | null;
+}
+
 export interface ConnectAuthorizeInfo {
   app_name: string;
   username: string;
@@ -8530,6 +8544,9 @@ export const api = {
   rotateConnectedAppSecret: (id: number) =>
     request<ConnectedApp>(`/connect/apps/${id}/rotate-secret`, { method: 'POST' }),
   deleteConnectedApp: (id: number) => request<void>(`/connect/apps/${id}`, { method: 'DELETE' }),
+  // The signed-in user's own apps: which they let in, and taking that back
+  listMyConnectedApps: () => request<ConnectedAppGrant[]>('/connect/grants'),
+  revokeMyConnectedApp: (appId: number) => request<void>(`/connect/grants/${appId}`, { method: 'DELETE' }),
   getConnectAuthorizeInfo: (clientId: string, redirectUri: string) =>
     request<ConnectAuthorizeInfo>(
       `/connect/authorize/info?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}`,

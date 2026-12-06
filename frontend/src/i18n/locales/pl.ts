@@ -8433,6 +8433,34 @@ export default {
   accountMenu: {
     title: 'Konto',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: 'Połączone aplikacje',
+    subtitle: 'Aplikacje, którym pozwalasz logować się kontem Bambuddy. Cofnięcie dostępu od razu odbiera aplikacji dostęp do Twojego konta.',
+    requiresAuth: 'Połączone aplikacje wymagają uwierzytelniania Bambuddy, które jest wyłączone.',
+    loadFailed: 'Nie udało się wczytać połączonych aplikacji.',
+    empty: 'Nie zezwoliłeś jeszcze żadnej aplikacji.',
+    typeServer: 'Aplikacja serwerowa',
+    typeNative: 'Aplikacja mobilna lub desktopowa',
+    disabledBadge: 'Wyłączona przez administratora',
+    actsAsUser: 'Może działać w Twoim imieniu: ma sesję Bambuddy i może zrobić wszystko, co Ty.',
+    identityOnly: 'Wie, kim jesteś: nazwa użytkownika, adres e-mail, grupy i uprawnienia.',
+    allowed: 'Zezwolono',
+    asksEveryTime: 'Pyta przy każdym logowaniu',
+    lastSignIn: 'Ostatnie logowanie',
+    signedInUntil: 'Zalogowana do',
+    revoke: 'Cofnij dostęp',
+    revokeApp: 'Cofnij dostęp dla {{app}}',
+    confirm: {
+      title: 'Cofnąć dostęp dla {{app}}?',
+      bodyActsAsUser: '{{app}} zostanie od razu wylogowana z Twojego konta Bambuddy. Jeśli użyjesz jej ponownie, znów poprosi o zgodę.',
+      bodyIdentityOnly: '{{app}} przy następnym logowaniu musi ponownie poprosić o zgodę. Nigdy nie miała Twojej sesji Bambuddy; jeśli utrzymuje Cię zalogowanym u siebie, wyloguj się także tam.',
+    },
+    toast: {
+      revoked: 'Cofnięto dostęp dla {{app}}',
+      failed: 'Nie udało się cofnąć dostępu',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: 'Język',

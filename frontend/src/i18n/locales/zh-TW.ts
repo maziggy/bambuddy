@@ -8365,6 +8365,34 @@ export default {
   accountMenu: {
     title: '帳戶',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: '已連結的應用程式',
+    subtitle: '你允許使用 Bambuddy 帳戶登入的應用程式。撤銷後，該應用程式會立即失去對你帳戶的存取權。',
+    requiresAuth: '已連結的應用程式需要啟用 Bambuddy 驗證，但目前已關閉。',
+    loadFailed: '無法載入你已連結的應用程式。',
+    empty: '你尚未允許任何應用程式。',
+    typeServer: '伺服器應用程式',
+    typeNative: '行動或桌面應用程式',
+    disabledBadge: '已被管理員停用',
+    actsAsUser: '可以以你的身分操作：它擁有 Bambuddy 工作階段，能做你能做的一切。',
+    identityOnly: '知道你是誰：你的使用者名稱、電子郵件地址、群組和權限。',
+    allowed: '允許時間',
+    asksEveryTime: '每次登入都會詢問',
+    lastSignIn: '上次登入',
+    signedInUntil: '登入有效期至',
+    revoke: '撤銷',
+    revokeApp: '撤銷 {{app}}',
+    confirm: {
+      title: '撤銷 {{app}}？',
+      bodyActsAsUser: '{{app}} 會立即從你的 Bambuddy 帳戶登出。如果你再次使用它，它會重新請求你的許可。',
+      bodyIdentityOnly: '{{app}} 下次登入時必須重新請求你的許可。它從未擁有你的 Bambuddy 工作階段；如果它在自身保持你的登入狀態，請也在那裡登出。',
+    },
+    toast: {
+      revoked: '已撤銷 {{app}} 的存取權',
+      failed: '無法撤銷存取權',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: '語言',

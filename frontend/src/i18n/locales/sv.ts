@@ -8462,6 +8462,34 @@ errors: {
   accountMenu: {
     title: 'Konto',
   },
+  // The signed-in user's own connected apps, from the account menu (#3293).
+  myConnectedApps: {
+    title: 'Anslutna appar',
+    subtitle: 'Appar som du låter logga in med ditt Bambuddy-konto. Om du återkallar en förlorar den genast åtkomsten till ditt konto.',
+    requiresAuth: 'Anslutna appar kräver Bambuddy-autentisering, som är avstängd.',
+    loadFailed: 'Dina anslutna appar kunde inte läsas in.',
+    empty: 'Du har inte tillåtit några appar.',
+    typeServer: 'Serverapp',
+    typeNative: 'Mobil- eller datorapp',
+    disabledBadge: 'Inaktiverad av en administratör',
+    actsAsUser: 'Kan agera som du: den har en Bambuddy-session och kan göra allt du kan.',
+    identityOnly: 'Vet vem du är: ditt användarnamn, din e-postadress, grupper och behörigheter.',
+    allowed: 'Tillåten',
+    asksEveryTime: 'Frågar vid varje inloggning',
+    lastSignIn: 'Senaste inloggning',
+    signedInUntil: 'Inloggad till',
+    revoke: 'Återkalla',
+    revokeApp: 'Återkalla {{app}}',
+    confirm: {
+      title: 'Återkalla {{app}}?',
+      bodyActsAsUser: '{{app}} loggas genast ut från ditt Bambuddy-konto. Om du använder den igen ber den om ditt tillstånd på nytt.',
+      bodyIdentityOnly: '{{app}} måste be om ditt tillstånd igen vid nästa inloggning. Den har aldrig haft din Bambuddy-session; om den håller dig inloggad hos sig, logga ut där också.',
+    },
+    toast: {
+      revoked: 'Åtkomsten för {{app}} återkallad',
+      failed: 'Åtkomsten kunde inte återkallas',
+    },
+  },
   // Per-browser interface language in the user menu (#3623).
   languageMenu: {
     label: 'Språk',

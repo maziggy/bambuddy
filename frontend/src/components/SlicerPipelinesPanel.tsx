@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, Edit2, Loader2, Printer as PrinterIcon, Search, Trash2, Workflow, X } from 'lucide-react';
 import {
   api,
+  type NozzleSide,
   type PipelineRun,
   type PresetRef,
   type PresetSource,
@@ -14,6 +15,8 @@ import {
 import { Card, CardContent, CardHeader } from './Card';
 import { useToast } from '../contexts/ToastContext';
 import { listedRef } from '../utils/slicePresetPicker';
+import { printerProfileModel } from '../utils/sliceLoadedSpools';
+import { hasNozzleSideChoice } from '../utils/sliceNozzleFlow';
 
 // Resolve a PresetRef back to its pretty name via the unified-presets listing.
 // Returns null when the ref no longer points at a known preset — render a
@@ -66,6 +69,7 @@ export function SlicerPipelinesPanel() {
       target_kind,
       target_model_class,
       fanout_strategy,
+      filament_map,
     }: {
       id: number;
       name?: string;
@@ -74,6 +78,7 @@ export function SlicerPipelinesPanel() {
       target_kind?: 'specific_printer' | 'printer_class';
       target_model_class?: string | null;
       fanout_strategy?: 'max_parallel' | 'fill_one_first' | 'round_robin';
+      filament_map?: NozzleSide[] | null;
     }) =>
       api.updateSlicerPipeline(id, {
         name,
@@ -82,6 +87,8 @@ export function SlicerPipelinesPanel() {
         target_kind,
         target_model_class,
         fanout_strategy,
+        // Left out unless the editor offered it, so it is kept as it is.
+        ...(filament_map !== undefined ? { filament_map } : {}),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['slicer-pipelines'] });
@@ -304,6 +311,7 @@ function PipelineRow({
     target_kind?: 'specific_printer' | 'printer_class';
     target_model_class?: string | null;
     fanout_strategy?: 'max_parallel' | 'fill_one_first' | 'round_robin';
+    filament_map?: NozzleSide[] | null;
   }) => void;
   onDelete: () => void;
   saving: boolean;
@@ -326,6 +334,14 @@ function PipelineRow({
   const [draftFanout, setDraftFanout] = useState<'max_parallel' | 'fill_one_first' | 'round_robin'>(
     pipeline.fanout_strategy ?? 'max_parallel',
   );
+  // The nozzle side per filament on a dual-nozzle printer (#3814).
+  const savedSides = (): NozzleSide[] => pipeline.filament_presets.map((_, i) => pipeline.filament_map?.[i] ?? 0);
+  const [draftSides, setDraftSides] = useState<NozzleSide[]>(savedSides);
+  const { data: printerModels } = useQuery({
+    queryKey: ['slicerPrinterModels'],
+    queryFn: api.getSlicerPrinterModels,
+    staleTime: Infinity,
+  });
   // Installed model classes — derived from the loaded printers list so the
   // dropdown only offers models the user actually has. Same data the row
   // header uses, no second fetch.
@@ -346,12 +362,33 @@ function PipelineRow({
   const printerName = resolveName(presets, 'printer', pipeline.printer_preset);
   const processName = resolveName(presets, 'process', pipeline.process_preset);
   const filamentResolutions = pipeline.filament_presets.map((f) => resolveName(presets, 'filament', f));
+  const printerParent = useMemo(() => {
+    if (!presets || !printerName) return {};
+    for (const tier of [presets.local, presets.orca_cloud, presets.cloud, presets.standard]) {
+      const hit = tier.printer.find((p) => p.name === printerName && p.inherits);
+      if (hit?.inherits) return { [printerName]: hit.inherits };
+    }
+    return {};
+  }, [presets, printerName]);
+  // Offered for a dual-nozzle printer profile, and kept editable on one that
+  // already has sides saved.
+  const canPickSide =
+    hasNozzleSideChoice(printerProfileModel(printerName, printerModels ?? {}, printerParent)) ||
+    (pipeline.filament_map ?? []).some((side) => side !== 0);
+  const sideName = (side: NozzleSide) =>
+    side === 1
+      ? t('slice.nozzleFlow.left')
+      : side === 2
+        ? t('slice.nozzleFlow.right')
+        : t('slice.nozzleSide.auto');
+  const hasSides = (pipeline.filament_map ?? []).some((side) => side !== 0);
   // Collapse identical filaments into a single "All N slots" line — most
   // production pipelines load the same filament into every AMS slot, and
   // listing the same line three times is just noise. Compares raw preset
   // refs (source + id) rather than resolved names so the dedup is correct
   // even when ``presets`` hasn't loaded yet.
   const filamentsAllIdentical =
+    !hasSides &&
     pipeline.filament_presets.length > 1 &&
     pipeline.filament_presets.every(
       (f) =>
@@ -383,6 +420,7 @@ function PipelineRow({
       target_model_class:
         draftTargetKind === 'printer_class' ? (draftTargetModelClass || null) : null,
       fanout_strategy: draftFanout,
+      ...(canPickSide ? { filament_map: draftSides.some((side) => side !== 0) ? draftSides : null } : {}),
     });
     setEditing(false);
   };
@@ -394,6 +432,7 @@ function PipelineRow({
     setDraftTargetKind(pipeline.target_kind === 'printer_class' ? 'printer_class' : 'specific_printer');
     setDraftTargetModelClass(pipeline.target_model_class ?? '');
     setDraftFanout(pipeline.fanout_strategy ?? 'max_parallel');
+    setDraftSides(savedSides());
     setEditing(false);
   };
 
@@ -522,6 +561,36 @@ function PipelineRow({
                   </div>
                 </div>
               )}
+              {canPickSide && (
+                <div data-testid="pipeline-nozzle-sides">
+                  <label className="text-xs text-bambu-gray block mb-1" title={t('slice.nozzleSide.hint')}>
+                    {t('slice.nozzleSide.label')}
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {draftSides.map((side, i) => (
+                      <label key={i} className="flex items-center gap-1 text-xs text-bambu-gray">
+                        {draftSides.length > 1 && (
+                          <span>{t('settings.pipelines.slot.filamentN', 'Filament {{n}}', { n: i + 1 })}</span>
+                        )}
+                        <select
+                          value={side}
+                          onChange={(e) => {
+                            const next = [...draftSides];
+                            next[i] = Number(e.target.value) as NozzleSide;
+                            setDraftSides(next);
+                          }}
+                          aria-label={`${t('slice.nozzleSide.label')}: ${t('settings.pipelines.slot.filamentN', 'Filament {{n}}', { n: i + 1 })}`}
+                          className="px-2 py-1 text-xs bg-bambu-dark border border-bambu-dark-tertiary rounded text-white"
+                        >
+                          <option value={0}>{t('slice.nozzleSide.auto')}</option>
+                          <option value={1}>{t('slice.nozzleFlow.left')}</option>
+                          <option value={2}>{t('slice.nozzleFlow.right')}</option>
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <>
@@ -589,7 +658,11 @@ function PipelineRow({
           ) : (
             <>
               <button
-                onClick={() => setEditing(true)}
+                onClick={() => {
+                  // The sides as saved now: the filament list may have changed since.
+                  setDraftSides(savedSides());
+                  setEditing(true);
+                }}
                 aria-label={t('settings.pipelines.action.rename', 'Rename')}
                 className="p-1.5 text-bambu-gray hover:text-white hover:bg-bambu-dark-tertiary rounded"
               >
@@ -663,9 +736,10 @@ function PipelineRow({
                 <PresetLine
                   key={i}
                   label={
-                    pipeline.filament_presets.length > 1
+                    (pipeline.filament_presets.length > 1
                       ? t('settings.pipelines.slot.filamentN', 'Filament {{n}}', { n: i + 1 })
-                      : t('settings.pipelines.slot.filament', 'Filament')
+                      : t('settings.pipelines.slot.filament', 'Filament')) +
+                    (hasSides ? ` (${sideName(pipeline.filament_map?.[i] ?? 0)})` : '')
                   }
                   ref={f}
                   name={filamentResolutions[i]}

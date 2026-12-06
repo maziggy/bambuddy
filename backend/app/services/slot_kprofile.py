@@ -40,11 +40,11 @@ class SlotKProfile:
     filament_id: str | None
 
 
-def _flow_applies(stored_flow: str | None, fitted_flow: str | None) -> bool:
-    """``SlotNozzle.flow_matches`` for callers that hold only the two strings."""
+def _applies(stored, fitted_flow: str | None, nozzle_pos: int | None) -> bool:
+    """``SlotNozzle.applies`` for callers that hold only the flow and the rack nozzle."""
     from backend.app.services.slot_nozzle import SlotNozzle
 
-    return SlotNozzle(extruder=None, diameter="", flow=fitted_flow).flow_matches(stored_flow)
+    return SlotNozzle(extruder=None, diameter="", flow=fitted_flow, nozzle_pos=nozzle_pos).applies(stored)
 
 
 async def find_slot_kprofile_for_extruder(
@@ -56,12 +56,15 @@ async def find_slot_kprofile_for_extruder(
     nozzle_diameter: str,
     printer_model: str | None = None,
     flow: str | None = None,
+    nozzle_pos: int | None = None,
 ) -> SlotKProfile | None:
     """Stored profile for whatever is in this slot, calibrated for ``extruder``.
 
     Returns None when the slot holds no known spool, or when that spool has no
     profile for this nozzle — an operator who calibrated only one side should
     keep the binding they set by hand rather than have it swapped for a guess.
+    ``nozzle_pos`` is the rack hotend the slot feeds (``SlotNozzle.nozzle_pos``):
+    a row stored for another hotend of the same size is not this slot's.
 
     Only the table the current inventory mode uses is consulted. Before #2812
     the inactive one was emptied on every mode toggle, so reading the built-in
@@ -105,7 +108,7 @@ async def find_slot_kprofile_for_extruder(
         # Flow is filtered here rather than in SQL: a stored NULL matches any
         # fitted nozzle (see SlotNozzle.flow_matches), which is not an equality
         # test and would need an OR IS NULL that reads worse than this.
-        profile = next((p for p in profile if _flow_applies(p.nozzle_type, flow)), None)
+        profile = next((p for p in profile if _applies(p, flow, nozzle_pos)), None)
         if profile is not None:
             spool = (await db.execute(select(Spool).where(Spool.id == assignment.spool_id))).scalar_one_or_none()
             # The preset this profile was calibrated under, through the
@@ -163,7 +166,7 @@ async def find_slot_kprofile_for_extruder(
         .scalars()
         .all()
     )
-    sm_profile = next((p for p in sm_profile if _flow_applies(p.nozzle_type, flow)), None)
+    sm_profile = next((p for p in sm_profile if _applies(p, flow, nozzle_pos)), None)
     if sm_profile is None:
         return None
 

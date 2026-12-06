@@ -56,12 +56,15 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     G-code commands parsed:
         - M73 L<layer>: Layer change marker
         - M620 S<filament>: Filament/tool change (S255 = unload)
-        - G0/G1/G2/G3 E<amount>: Extrusion moves (relative E; retractions
-          are subtracted, so each layer holds the net length fed)
+        - M82/M83: Absolute or relative E coordinates (default: relative)
+        - G92 E<position>: Set the E coordinate without feeding filament
+        - G0/G1/G2/G3 E<amount>: Net length fed, including retractions
     """
     layer_filaments: dict[int, dict[int, float]] = {}
     current_layer = 0
     active_filament: int | None = None
+    relative_e = True
+    e_position = 0.0
     cumulative_extrusion: dict[int, float] = {}  # filament_id -> total mm
 
     for line in gcode_content.splitlines():
@@ -120,25 +123,26 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
                         except (ValueError, AttributeError):
                             pass  # Skip unparseable filament switch commands
 
-        # Extrusion moves: G0/G1/G2/G3 with E parameter
-        # Only G1 typically has extrusion, but check all for safety
-        elif cmd in ("G0", "G1", "G2", "G3"):
-            if active_filament is None:
-                continue
+        elif cmd in ("M82", "M83"):
+            relative_e = cmd == "M83"
+        elif cmd in ("G0", "G1", "G2", "G3", "G92"):
             for part in parts[1:]:
-                part_upper = part.upper()
-                if part_upper.startswith("E"):
-                    try:
-                        extrusion = float(part[1:])
-                        # Net sum, retractions included (#3317). Bambu G-code is
-                        # relative (M83): every retract is followed by an
-                        # un-retract of the same length, so counting only the
-                        # positive half added each pair to the total and put a
-                        # print 1.1-1.7x above the slicer's weight.
-                        current = cumulative_extrusion.get(active_filament, 0)
-                        cumulative_extrusion[active_filament] = current + extrusion
-                    except ValueError:
-                        pass  # Skip G-code lines with unparseable extrusion values
+                if not part.upper().startswith("E"):
+                    continue
+                try:
+                    e = float(part[1:])
+                except ValueError:
+                    continue
+                if cmd == "G92":
+                    e_position = e
+                    continue
+
+                # The E coordinate advances even when no spool is selected.
+                delta = e if relative_e else e - e_position
+                e_position = e_position + e if relative_e else e
+                if active_filament is not None:
+                    current = cumulative_extrusion.get(active_filament, 0)
+                    cumulative_extrusion[active_filament] = current + delta
 
     # Save final layer state
     if cumulative_extrusion:
@@ -789,9 +793,16 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
         # #N is the count of physical nozzles of that type (0 = none installed).
         # Types: Standard, High Flow, Hybrid, TPU High Flow
 
+        # Only an entry per extruder describes this printer: a project made
+        # for another model keeps that model's value through a slice (an H3C
+        # project sliced for an H2D carries the H3C's one entry), and read as
+        # this printer's it put the plate on the left nozzle (#3814).
+        stats = data.get("extruder_nozzle_stats")
+        if not isinstance(stats, list) or len(stats) != len(physical_extruder_map):
+            stats = []
         active_extruders = []
-        for stats_str in data.get("extruder_nozzle_stats") or []:
-            nozzle_counts = [n.partition("#")[2] for n in stats_str.split("|")]
+        for stats_str in stats:
+            nozzle_counts = [n.partition("#")[2] for n in str(stats_str).split("|")]
             active_extruders.append(1 if any(c not in ("0", "") for c in nozzle_counts) else 0)
 
         # Parse slice_info once: needed by both the single-active shortcut
@@ -922,6 +933,119 @@ def extract_nozzle_mapping_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = 
         return nozzle_mapping if nozzle_mapping else None
     except Exception:
         return None
+
+
+def extract_build_volume_from_3mf(zf: zipfile.ZipFile) -> dict[str, float] | None:
+    """The printer's bed as the 3MF was prepared for it, or None (#3813).
+
+    ``{"x", "y", "z"}`` in mm, from ``project_settings.config``: the size of
+    ``printable_area`` (a list like ``["0x0", "350x0", "350x320", "0x320"]``,
+    corners that may carry decimals or start below 0) and
+    ``printable_height``. A side the file does not state is 256, the viewers'
+    default; None when it states neither, so a viewer keeps its own. Never
+    raises.
+    """
+    try:
+        data = json.loads(zf.read("Metadata/project_settings.config").decode("utf-8"))
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    xs: list[float] = []
+    ys: list[float] = []
+    area = data.get("printable_area")
+    for corner in area if isinstance(area, list) else []:
+        parts = corner.split("x") if isinstance(corner, str) else []
+        if len(parts) != 2:
+            continue
+        try:
+            x, y = float(parts[0]), float(parts[1])
+        except ValueError:
+            continue
+        if math.isfinite(x) and math.isfinite(y):
+            xs.append(x)
+            ys.append(y)
+    width = max(xs) - min(xs) if xs else 0.0
+    depth = max(ys) - min(ys) if ys else 0.0
+    has_area = width > 0 and depth > 0
+    height = data.get("printable_height")
+    if isinstance(height, list):
+        height = height[0] if height else None
+    try:
+        z = float(str(height))
+    except (TypeError, ValueError):
+        z = 0.0
+    has_height = math.isfinite(z) and z > 0
+    if not has_area and not has_height:
+        return None
+    return {
+        "x": width if has_area else 256.0,
+        "y": depth if has_area else 256.0,
+        "z": z if has_height else 256.0,
+    }
+
+
+def extract_extruder_nozzles_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, float] | None:
+    """The nozzle size each extruder the plate prints with was sliced for (#3814).
+
+    Keyed by MQTT extruder id (0 right, 1 left on a dual-nozzle printer), for
+    the extruders the plate's filaments are on and no other. A single-nozzle
+    file, an unreadable one, and one whose filaments carry no ``group_id``
+    (the slicer's own placement) give None: the assignment is then only the
+    project's preference (``extract_nozzle_mapping_from_3mf`` priority 2),
+    which "Auto For Flush" can override, and a print must not be held on it.
+
+    The size is the filament's own ``nozzle_diameter`` in ``slice_info.config``
+    where the slicer writes one, else the project's ``nozzle_diameter`` for
+    that extruder. Never raises.
+    """
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            names = zf.namelist()
+            if "Metadata/slice_info.config" not in names or "Metadata/project_settings.config" not in names:
+                return None
+            plates = _plates_in_scope(ET.fromstring(zf.read("Metadata/slice_info.config").decode()), plate_id)
+            filament_elems = [elem for plate in plates for elem in plate.findall(".//filament")]
+            if not filament_elems or any(elem.get("group_id") is None for elem in filament_elems):
+                return None
+            by_slot = extract_nozzle_mapping_from_3mf(zf, plate_id=plate_id)
+            data = json.loads(zf.read("Metadata/project_settings.config").decode())
+    except Exception as exc:
+        logger.warning("Failed to read extruder nozzle sizes from %s: %s", file_path, exc)
+        return None
+    if not by_slot or not isinstance(data, dict):
+        return None
+    sizes = data.get("nozzle_diameter")
+    physical = data.get("physical_extruder_map")
+    if not isinstance(sizes, list) or not isinstance(physical, list) or len(physical) != len(sizes):
+        return None
+    try:
+        physical_ids = [int(str(entry)) for entry in physical]
+    except ValueError:
+        return None
+
+    def _size(value: object) -> float | None:
+        try:
+            size = float(str(value))
+        except (TypeError, ValueError):
+            return None
+        return size if size > 0 else None
+
+    needed: dict[int, float] = {}
+    for elem in filament_elems:
+        try:
+            extruder_id = by_slot[int(elem.get("id") or "")]
+        except (KeyError, ValueError):
+            return None
+        size = _size(elem.get("nozzle_diameter"))
+        if size is None and extruder_id in physical_ids:
+            size = _size(sizes[physical_ids.index(extruder_id)])
+        if size is None:
+            return None
+        # Two filaments on one extruder that disagree on its size: no answer.
+        if abs(needed.setdefault(extruder_id, size) - size) > 1e-6:
+            return None
+    return needed or None
 
 
 @dataclass(frozen=True)
@@ -1929,12 +2053,39 @@ def extract_support_filament_slots_from_3mf(zf: zipfile.ZipFile) -> set[int]:
         return set()
     if not isinstance(cfg, dict):
         return set()
-    if not supports_enabled_in_config(cfg):
-        return set()
+    return process_slots_in_config(cfg)
+
+
+# Process keys whose value names a filament slot (1..N, 0 = "the object's own
+# filament"). The support pair only counts while supports are on; the region
+# pickers (walls, surfaces, infill) count whenever they name a slot (#3736).
+SUPPORT_SLOT_KEYS = ("support_filament", "support_interface_filament")
+REGION_SLOT_KEYS = (
+    "outer_wall_filament_id",
+    "inner_wall_filament_id",
+    "top_surface_filament_id",
+    "bottom_surface_filament_id",
+    "internal_solid_filament_id",
+    "sparse_infill_filament_id",
+)
+
+
+def process_slots_in_config(cfg: dict[str, object]) -> set[int]:
+    """The slots a set of process settings prints with beyond the object geometry.
+
+    Support / support-interface slots while supports are on, and the slots
+    the region pickers name (walls, surfaces, infill). Read from a 3MF's
+    ``project_settings.config`` above, and by the slice route from the
+    settings the slice really runs with (#3736): a slot picked in the slice
+    dialog lives only there.
+    """
+    # A preset JSON may carry a value as a one-element list.
+    cfg = {k: v[0] if isinstance(v, list) and len(v) == 1 else v for k, v in cfg.items()}
+    keys = REGION_SLOT_KEYS + (SUPPORT_SLOT_KEYS if supports_enabled_in_config(cfg) else ())
     out: set[int] = set()
-    for key in ("support_filament", "support_interface_filament"):
+    for key in keys:
         raw = cfg.get(key)
-        if raw is None:
+        if not isinstance(raw, (int, str)):
             continue
         try:
             slot = int(raw)
@@ -1947,6 +2098,13 @@ def extract_support_filament_slots_from_3mf(zf: zipfile.ZipFile) -> set[int]:
 
 
 _PAINT_COLOR_ATTR_RE = re.compile(rb'paint_color="([0-9A-Fa-f]+)"')
+# The tags and attributes Pass 2 of extract_plate_extruder_set_from_3mf reads
+# out of 3D/3dmodel.model, with or without a namespace prefix (``p:path``).
+# ``component\b`` leaves ``<components>`` alone.
+_MODEL_OBJECT_TAG_RE = re.compile(rb"<(?:[\w.-]+:)?object\b([^>]*)>")
+_MODEL_COMPONENT_TAG_RE = re.compile(rb"<(?:[\w.-]+:)?component\b([^>]*)>")
+_MODEL_ID_ATTR_RE = re.compile(rb'\sid="([^"]+)"')
+_MODEL_PATH_ATTR_RE = re.compile(rb'\s(?:[\w.-]+:)?path="([^"]+)"')
 
 
 def _painted_states(paint_color: bytes) -> set[int]:
@@ -2009,6 +2167,8 @@ def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> s
     3. ``3D/Objects/object_*.model`` — ``paint_color`` attributes on
        individual ``<triangle>`` elements (used when the user "painted" a
        face with a different filament), decoded by :func:`_painted_states`.
+       An object whose mesh is inline in ``3D/3dmodel.model`` keeps them
+       there instead (#3792).
        Every painted leaf counts, however small: the slicer prints it with
        that filament, so the slot is used.
 
@@ -2055,34 +2215,41 @@ def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> s
         object_extruders[obj_id] = extruders
 
     # Pass 2: 3dmodel.model maps each <object id="N"> to its component
-    # .model file path(s). Bambu wraps object IDs that match
+    # .model file path(s): Bambu wraps object IDs that match
     # model_settings.config IDs around <components><component
     # path="/3D/Objects/object_K.model" objectid="..." /></components>.
-    # Strip xmlns prefixes on attributes so ElementTree can find them
-    # without namespace gymnastics — `p:path` becomes `path` etc.
+    # An object can carry its <mesh> inline here instead, and then its
+    # paint is here too (#3792). Read as bytes with the same kind of
+    # regex as Pass 3, never as a tree: for an inline mesh this entry is
+    # the whole model, and decoding it and building an ElementTree took
+    # about 18 times its size (1.9 GB for a 104 MB mesh).
+    object_inline_paint: dict[str, set[int]] = {}
     if "3D/3dmodel.model" in zf.namelist():
         try:
-            raw = zf.read("3D/3dmodel.model").decode()
-            stripped = re.sub(r'xmlns:?\w*="[^"]*"', "", raw)
-            stripped = re.sub(r"<(/?)\w+:", r"<\1", stripped)
-            stripped = re.sub(r" \w+:(\w+=)", r" \1", stripped)
-            model_root = ET.fromstring(stripped)
-            for obj_elem in model_root.findall(".//object"):
-                oid = obj_elem.get("id")
-                if not oid:
-                    continue
-                comps = obj_elem.find("components")
-                if comps is None:
-                    continue
-                paths = []
-                for c in comps.findall("component"):
-                    p = c.get("path")
-                    if p:
-                        paths.append(p.lstrip("/"))
-                if paths:
-                    object_model_paths[oid] = paths
-        except (ET.ParseError, OSError):
-            pass  # No 3dmodel — paint scan just won't apply
+            data = zf.read("3D/3dmodel.model")
+        except OSError:
+            data = b""  # No 3dmodel — paint scan just won't apply
+        objects = list(_MODEL_OBJECT_TAG_RE.finditer(data))
+        for index, obj_match in enumerate(objects):
+            id_match = _MODEL_ID_ATTR_RE.search(obj_match.group(1))
+            if not id_match:
+                continue
+            oid = id_match.group(1).decode(errors="ignore")
+            # Objects are not nested in a 3MF: this one runs to the next.
+            body_end = objects[index + 1].start() if index + 1 < len(objects) else len(data)
+            paths = []
+            for comp in _MODEL_COMPONENT_TAG_RE.finditer(data, obj_match.end(), body_end):
+                path_match = _MODEL_PATH_ATTR_RE.search(comp.group(1))
+                if path_match:
+                    paths.append(path_match.group(1).decode(errors="ignore").lstrip("/"))
+            if paths:
+                object_model_paths[oid] = paths
+            painted: set[int] = set()
+            # Whole-triangle paints repeat: decode each string once.
+            for paint in {m.group(1) for m in _PAINT_COLOR_ATTR_RE.finditer(data, obj_match.end(), body_end)}:
+                painted |= _painted_states(paint)
+            if painted:
+                object_inline_paint[oid] = painted
 
     # Pass 3: scan paint_color attrs in each per-object .model file. Cache
     # by file path because two objects often share the same component tree.
@@ -2127,6 +2294,7 @@ def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> s
                 if not obj_id:
                     continue
                 used.update(object_extruders.get(obj_id, set()))
+                used.update(object_inline_paint.get(obj_id, set()))
                 for path in object_model_paths.get(obj_id, []):
                     used.update(_scan_paint(path))
         break

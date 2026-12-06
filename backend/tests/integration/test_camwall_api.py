@@ -144,6 +144,8 @@ class TestCamWallFeedPayload:
             "layer_num",
             "total_layers",
             "hms_errors",
+            # The preheat stage and its soak, no job name (#3839).
+            "queue_preheat",
         }
 
     async def test_disconnected_printer_reports_connected_false(self, async_client: AsyncClient, printer_row):

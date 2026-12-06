@@ -42,6 +42,49 @@ def create_mock_3mf(slice_info_content: str) -> io.BytesIO:
 class TestParseGcodeLayerFilamentUsage:
     """Tests for parse_gcode_layer_filament_usage()."""
 
+    @pytest.mark.parametrize(
+        ("mode", "moves"),
+        [("M82", (100, 98, 200, 300)), ("M83", (100, -2, 102, 100)), ("", (100, -2, 102, 100))],
+    )
+    def test_equivalent_extrusion_at_each_layer(self, mode, moves):
+        gcode = f"""
+M620 S0A
+{mode}
+M73 L1
+G1 E{moves[0]}
+G1 E{moves[1]}
+M73 L2
+G1 E{moves[2]}
+M73 L3
+G1 E{moves[3]}
+"""
+        assert parse_gcode_layer_filament_usage(gcode) == {1: {0: 98}, 2: {0: 200}, 3: {0: 300}}
+
+    def test_extruder_position_across_modes_resets_and_tool_changes(self):
+        gcode = """
+M83
+G1 E10 ; before any slot is selected
+M620 S0
+M82
+G91 ; relative XYZ
+G1 E15
+G92 X0 ; keep E position
+G2 E17
+M73 L1
+G92 X0 E100
+G3 E103
+M620 S255
+G1 E110 ; unloaded
+M620 S1
+G0 E112
+M83
+G90 ; absolute XYZ
+G1 E4
+M82
+G1 E117
+"""
+        assert parse_gcode_layer_filament_usage(gcode) == {0: {0: 7}, 1: {0: 10, 1: 7}}
+
     def test_single_filament_single_layer(self):
         """Single filament extruding on one layer."""
         gcode = """
@@ -770,6 +813,75 @@ class TestExtractPlateExtruderSetFrom3mf:
         # Split in two but only one child present: the child still counts.
         with self._painted(["81", "C"]) as zf:
             assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {2}
+
+    @staticmethod
+    def _inline(paints: list[str], *, object_extruder: int = 1, prefix: str = "") -> zipfile.ZipFile:
+        """One object on plate 1 whose mesh, and paint, are inline in 3dmodel.model (#3792)."""
+        triangles = "".join(f'<{prefix}triangle v1="0" v2="1" v3="2" paint_color="{p}"/>' for p in paints)
+        ns = f' xmlns:{prefix[:-1]}="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"' if prefix else ""
+        threed = (
+            '<?xml version="1.0"?>'
+            f'<{prefix}model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"{ns}>'
+            f'<{prefix}resources><{prefix}object id="10" type="model"><{prefix}mesh>'
+            f'<{prefix}vertices><{prefix}vertex x="0" y="0" z="0"/></{prefix}vertices>'
+            f"<{prefix}triangles>{triangles}</{prefix}triangles>"
+            f"</{prefix}mesh></{prefix}object></{prefix}resources>"
+            f'<{prefix}build><{prefix}item objectid="10"/></{prefix}build></{prefix}model>'
+        )
+        ms = _model_settings(plate_id=1, objects=[{"id": "10", "extruder": object_extruder}])
+        return _make_3mf_with({"Metadata/model_settings.config": ms, "3D/3dmodel.model": threed})
+
+    def test_paint_on_an_inline_mesh_counts(self):
+        # The reporter's dragon: one object, mesh in 3dmodel.model, painted
+        # with filaments 2 and 3 over its default 1. Reading {1} gave slots
+        # 2 and 3 slot 1's profile.
+        with self._inline(["4", "8", "0C"]) as zf:
+            assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {1, 2, 3}
+
+    def test_paint_on_an_inline_mesh_with_prefixed_tags_counts(self):
+        with self._inline(["8"], prefix="m:") as zf:
+            assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {1, 2}
+
+    def test_inline_paint_belongs_to_its_own_object(self):
+        # Two objects inline, only the one on the plate is painted with 2:
+        # the other's paint (3) must not leak across.
+        threed = (
+            '<?xml version="1.0"?><model><resources>'
+            '<object id="10" type="model"><mesh><triangles>'
+            '<triangle v1="0" v2="1" v3="2" paint_color="8"/></triangles></mesh></object>'
+            '<object id="20" type="model"><mesh><triangles>'
+            '<triangle v1="0" v2="1" v3="2" paint_color="0C"/></triangles></mesh></object>'
+            "</resources><build/></model>"
+        )
+        ms = (
+            '<?xml version="1.0"?><config>'
+            '<object id="10"><metadata key="extruder" value="1"/></object>'
+            '<object id="20"><metadata key="extruder" value="1"/></object>'
+            '<plate><metadata key="plater_id" value="1"/>'
+            '<model_instance><metadata key="object_id" value="10"/></model_instance></plate>'
+            '<plate><metadata key="plater_id" value="2"/>'
+            '<model_instance><metadata key="object_id" value="20"/></model_instance></plate>'
+            "</config>"
+        )
+        with _make_3mf_with({"Metadata/model_settings.config": ms, "3D/3dmodel.model": threed}) as zf:
+            assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {1, 2}
+            assert extract_plate_extruder_set_from_3mf(zf, plate_id=2) == {1, 3}
+
+    def test_an_inline_mesh_is_not_held_as_a_tree(self):
+        """The reporter's 104 MB mesh peaked at 1.9 GB: decoded, rewritten three
+        times and parsed whole. Now it is scanned as the bytes it is."""
+        import tracemalloc
+
+        paints = ["4", "8", "0C"] * 20_000
+        with self._inline(paints) as zf:
+            size = zf.getinfo("3D/3dmodel.model").file_size
+            tracemalloc.start()
+            try:
+                assert extract_plate_extruder_set_from_3mf(zf, plate_id=1) == {1, 2, 3}
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+        assert peak < 3 * size, (peak, size)
 
     def test_missing_per_object_model_file_silently_skipped(self):
         ms = (

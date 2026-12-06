@@ -30,6 +30,7 @@ class MappedSpoolFields(TypedDict):
     color_name_is_synthesized: bool
     rgba: str | None
     extra_colors: str | None
+    multi_color_direction: str | None
     effect_type: None
     label_weight: int | None
     core_weight: int | None
@@ -569,6 +570,9 @@ def _map_spoolman_spool(spool: dict) -> MappedSpoolFields:
         "color_name_is_synthesized": color_name_is_synthesized,
         "rgba": rgba,
         "extra_colors": extra_colors,
+        # How the stops lie in the strand: "coaxial" (side by side) or
+        # "longitudinal" (one after the other). The slot's ctype (#3767).
+        "multi_color_direction": filament.get("multi_color_direction") or None,
         "effect_type": None,
         "brand": vendor.get("name") or None,
         "label_weight": label_weight,

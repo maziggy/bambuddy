@@ -39,7 +39,7 @@ interface OverlayConfig {
   showChamber: boolean;
 }
 
-function formatPrintName(name: string | null, gcodeFile: string | null | undefined, t: (key: string, fallback: string, opts?: Record<string, unknown>) => string): string {
+function formatPrintName(name: string | null, gcodeFile: string | null | undefined, t: (key: string, fallback: string, opts: Record<string, unknown>) => string): string {
   if (!name) return '';
   if (!gcodeFile) return name;
   const match = gcodeFile.match(/plate_(\d+)\.gcode/);
@@ -255,7 +255,7 @@ export function StreamOverlayPage() {
     config.showModel ? mapModelCode(printer?.model ?? null) : null,
   ].filter(Boolean).join(' · ');
   const status = kiosk ? overlay : statusData;
-  const { imageKey, closing, imgRef, handleStreamError } = useOverlayCameraRecovery(id > 0 && config.showCamera && status != null);
+  const { imageKey, closing, imgRef, handleStreamError, handleStreamLoad, frozenRef, frozen } = useOverlayCameraRecovery(id > 0 && config.showCamera && status != null);
   const timeFormat: TimeFormat = (kiosk ? overlay?.time_format : settings?.time_format) || 'system';
 
   // WebSocket for real-time updates (JWT-authenticated; skipped in kiosk mode,
@@ -434,7 +434,7 @@ export function StreamOverlayPage() {
       customLogo={customLogo}
       progressBackground={progressBackground}
       size={config.size}
-      camera={config.showCamera ? { url: closing ? undefined : streamUrl, rotation: printer?.camera_rotation ?? 0, onError: handleStreamError, imgRef } : null}
+      camera={config.showCamera ? { url: closing ? undefined : streamUrl, rotation: printer?.camera_rotation ?? 0, onError: handleStreamError, onLoad: handleStreamLoad, imgRef, frozenRef, frozen } : null}
       name={config.showPrinter ? printer?.name ?? null : null}
       model={config.showModel ? mapModelCode(printer?.model ?? null) || null : null}
       filename={config.showFilename && status.current_print ? formatPrintName(status.current_print.replace(/\.gcode\.3mf$|\.3mf$|\.gcode$/i, ''), status.gcode_file, t) : null}
@@ -451,6 +451,17 @@ export function StreamOverlayPage() {
 
   const dimensions = config.layout ? OVERLAY_DIMENSIONS[config.layout] : null;
   const rotation = printer?.camera_rotation ?? 0;
+  const cameraStyle: React.CSSProperties | undefined = dimensions ? {
+    left: '50%', top: '50%', maxWidth: 'none',
+    width: sideways ? dimensions.height : dimensions.width,
+    height: sideways ? dimensions.width : dimensions.height,
+    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+  } : windowBox ? {
+    left: '50%', top: '50%', maxWidth: 'none',
+    width: windowBox.height,
+    height: windowBox.width,
+    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+  } : rotation ? { transform: `rotate(${rotation}deg)` } : undefined;
   const artwork = (
     <div ref={artworkRef} className="classic-overlay min-h-screen bg-black relative overflow-hidden" data-layout={config.layout ?? undefined} data-size={config.size}>
       {/* Camera feed - fullscreen background (optional) */}
@@ -460,18 +471,19 @@ export function StreamOverlayPage() {
           key={imageKey}
           alt={t('streamOverlay.cameraStream')}
           className="absolute inset-0 w-full h-full object-contain"
-          style={dimensions ? {
-            left: '50%', top: '50%', maxWidth: 'none',
-            width: sideways ? dimensions.height : dimensions.width,
-            height: sideways ? dimensions.width : dimensions.height,
-            transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-          } : windowBox ? {
-            left: '50%', top: '50%', maxWidth: 'none',
-            width: windowBox.height,
-            height: windowBox.width,
-            transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-          } : rotation ? { transform: `rotate(${rotation}deg)` } : undefined}
+          style={cameraStyle}
+          onLoad={handleStreamLoad}
           onError={handleStreamError}
+        />
+      )}
+      {/* The last frame, over the camera while a renewal reopens it (#3837). */}
+      {config.showCamera && (
+        <canvas
+          ref={frozenRef}
+          hidden={!frozen}
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-contain"
+          style={cameraStyle}
         />
       )}
 

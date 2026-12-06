@@ -98,6 +98,13 @@ export function GCodeViewerPage() {
     return colors.length > 0 ? colors : undefined;
   }, [archiveId, archiveColorsQuery.data, plates, activePlate]);
 
+  // The bed the file was prepared for (#3813): an archive reports it through
+  // its capabilities, a library file with its plates. Not waited for, like the
+  // colours: the viewer redraws its scene when it arrives, without fetching
+  // the G-code again, and keeps its 256 mm default when the file does not say.
+  const buildVolume =
+    (archiveId ? archiveColorsQuery.data?.build_volume : libraryPlatesQuery.data?.build_volume) ?? undefined;
+
   const gcodeUrl = useMemo(() => {
     // Multi-plate sources need the plate carried through, or the viewer shows
     // whichever plate the backend defaults to rather than the one picked.
@@ -166,6 +173,7 @@ export function GCodeViewerPage() {
         <GcodeToolpathViewer
           gcodeUrl={gcodeUrl}
           filamentColors={filamentColors}
+          buildVolume={buildVolume}
           className="flex-1 min-h-0"
         />
       ) : (

@@ -4,6 +4,8 @@ import io
 import json
 import logging
 import os
+import shutil
+import tempfile
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.api.routes._label_printer_helpers import deliver_job_http, load_label_printer_config
 from backend.app.core.auth import (
     RequestPrinterScope,
     RequireAdminIfAuthEnabled,
@@ -36,8 +39,10 @@ from backend.app.schemas.settings import (
     QUEUE_MAX_WAIT_HOURS_MIN,
     AppSettings,
     AppSettingsUpdate,
+    LabelPrinterTestRequest,
 )
 from backend.app.services import camera_light
+from backend.app.services.label_printers.base import get_driver
 from backend.app.services.secret_fields import SETTINGS_SECRETS, SecretConfigError, mask_fields, merge_partial
 
 logger = logging.getLogger(__name__)
@@ -201,10 +206,12 @@ _BOOL_SETTING_KEYS = frozenset(
         "ftp_retry_enabled",
         "mqtt_enabled",
         "mqtt_use_tls",
+        "mqtt_ha_discovery_enabled",
         "panda_breath_enabled",
         "ha_enabled",
         "per_printer_mapping_expanded",
         "prometheus_enabled",
+        "mcp_enabled",
         "user_notifications_enabled",
         "notification_submitter_email_enabled",
         "queue_drying_enabled",
@@ -214,6 +221,8 @@ _BOOL_SETTING_KEYS = frozenset(
         "require_plate_clear",
         "queue_shortest_first",
         "queue_loaded_filament_first",
+        "queue_reread_unidentified_spools",
+        "filament_override_inventory",
         # default_bed_levelling / default_flow_cali / default_nozzle_offset_cali
         # are tri-state strings (off/on/auto) — parsed via the raw-string else
         # branch; the TriState validator coerces legacy "true"/"false" rows.
@@ -356,6 +365,14 @@ async def _build_settings_response(db: AsyncSession, is_api_key: bool = False, m
     ha_settings = await get_homeassistant_settings(db)
     settings_dict.update(ha_settings)
 
+    # An empty saved model or tape shows the default (the select would be blank otherwise).
+    settings_dict["label_printer_model"] = settings_dict["label_printer_model"].strip() or "QL-820NWB"
+    settings_dict["label_printer_tape"] = settings_dict["label_printer_tape"].strip() or "50"
+    # Derived (#3612): type and host set. Not stored, not writable.
+    settings_dict["label_printer_configured"] = bool(
+        settings_dict["label_printer_type"].strip() and settings_dict["label_printer_host"].strip()
+    )
+
     # ldap_bind_password is never returned to any caller (mask=False is
     # server-side only)
     if mask or is_api_key:
@@ -460,6 +477,19 @@ async def update_settings(
                 detail=f"Only an administrator can change these settings: {', '.join(changed)}",
             )
 
+    # The MCP endpoint needs auth (#3818): with auth off the REST routes trust
+    # every caller with secrets (printer access codes, camera and plug URLs),
+    # and through MCP those reach the model provider. Only switching it on is
+    # refused: the page sends every field on each save, and a stored "on" from
+    # before auth was turned off must not block an unrelated save (/mcp itself
+    # refuses requests while auth is off).
+    if (
+        update_data.get("mcp_enabled")
+        and not _same_setting_value(True, stored.get("mcp_enabled"))
+        and not await is_auth_enabled(db)
+    ):
+        raise HTTPException(status_code=400, detail="The MCP endpoint needs authentication to be enabled first.")
+
     # Like an API key's or a provider's printers: a page still open from before
     # a printer delete would save the deleted id, which SQLite gives to the next
     # printer created (the validator has already checked it is a list of ints).
@@ -515,9 +545,45 @@ async def update_settings(
         "mqtt_password",
         "mqtt_topic_prefix",
         "mqtt_use_tls",
+        "mqtt_ha_discovery_enabled",
+        "mqtt_ha_discovery_prefix",
+        # The link on the Home Assistant device.
+        "external_url",
         "panda_breath_enabled",
     }
     mqtt_updated = bool(mqtt_keys & set(update_data.keys()))
+
+    # Home Assistant discovery (#3724). Checked against what will be stored,
+    # whichever of these this save changes: the page sends every field on each save.
+    discovery_keys = {"mqtt_enabled", "mqtt_topic_prefix", "mqtt_ha_discovery_enabled", "mqtt_ha_discovery_prefix"}
+    if discovery_keys & set(update_data.keys()):
+        from backend.app.services.mqtt_ha_discovery import DEFAULT_DISCOVERY_PREFIX, normalize_prefix
+
+        async def _effective(key: str) -> str:
+            if key in update_data:
+                value = update_data[key]
+                return ("true" if value else "false") if isinstance(value, bool) else str(value)
+            return await get_setting(db, key) or ""
+
+        discovery_prefix = normalize_prefix(await _effective("mqtt_ha_discovery_prefix"), DEFAULT_DISCOVERY_PREFIX)
+        # MQTT wildcards: the relay could neither publish under it nor subscribe to it.
+        if "+" in discovery_prefix or "#" in discovery_prefix:
+            raise HTTPException(
+                status_code=400,
+                detail="The Home Assistant discovery prefix cannot contain + or #.",
+            )
+        # Printer status under Home Assistant's own discovery topics would be read
+        # as broken discovery messages. Only while discovery will be on: an install
+        # whose topic prefix is already "homeassistant" must still save its settings.
+        discovery_on = (
+            await _effective("mqtt_enabled") == "true" and await _effective("mqtt_ha_discovery_enabled") == "true"
+        )
+        topic_prefix = normalize_prefix(await _effective("mqtt_topic_prefix"), "bambuddy")
+        if discovery_on and topic_prefix == discovery_prefix:
+            raise HTTPException(
+                status_code=400,
+                detail="The MQTT topic prefix must differ from the Home Assistant discovery prefix.",
+            )
 
     # The page saves every field it shows on each change, so compare against
     # what is stored: only a real change of price source is worth a read.
@@ -574,6 +640,9 @@ async def update_settings(
                 "mqtt_password": await get_setting(db, "mqtt_password") or "",
                 "mqtt_topic_prefix": await get_setting(db, "mqtt_topic_prefix") or "bambuddy",
                 "mqtt_use_tls": (await get_setting(db, "mqtt_use_tls") or "false") == "true",
+                "mqtt_ha_discovery_enabled": (await get_setting(db, "mqtt_ha_discovery_enabled") or "false") == "true",
+                "mqtt_ha_discovery_prefix": await get_setting(db, "mqtt_ha_discovery_prefix") or "homeassistant",
+                "external_url": await get_setting(db, "external_url") or "",
                 "panda_breath_enabled": (await get_setting(db, "panda_breath_enabled") or "false") == "true",
             }
             await mqtt_relay.configure(mqtt_settings)
@@ -582,6 +651,31 @@ async def update_settings(
 
     # Return updated settings, secrets as the placeholder
     return await _build_settings_response(db, is_api_key=False)
+
+
+@router.post("/label-printer/test")
+async def test_label_printer(
+    body: LabelPrinterTestRequest | None = None,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
+):
+    """Print a small test label (#3612), with the given values or the saved ones.
+
+    Returns the status the printer answered with, if it answered, so the page
+    can say what tape it found.
+    """
+    overrides = body.model_dump() if body is not None else None
+    config = await load_label_printer_config(db, overrides)
+    if config is None:
+        raise HTTPException(400, "No label printer is set up")
+    driver = get_driver(config.type)
+    job = await asyncio.to_thread(driver.test_job, config)
+    # One small label, so a short bound without any cooling allowance. The test is
+    # for whoever may change the address, so errors may name it.
+    status = await deliver_job_http(
+        driver, job, config, bound=driver.timeout_s(job), reveal_address=True, lock_timeout=0
+    )
+    return {"status": status.to_dict() if status is not None else None}
 
 
 @router.patch("/", response_model=AppSettings)
@@ -744,6 +838,7 @@ _UI_FLAG_FIELDS: tuple[str, ...] = (
     # all to their defaults (with billing on, the print dialog hid the cost
     # centre picker and the print was then refused for lacking one).
     "queue_shortest_first",
+    "filament_override_inventory",
     "use_slicer_api",
     "open_in_slicer",
     "preferred_slicer",
@@ -808,6 +903,11 @@ async def get_ui_flags(
         flags["default_printer_id"] = None
     # Whether G-code snippets are set up, not the snippets themselves.
     flags["has_gcode_snippets"] = bool(dumped.get("gcode_snippets"))
+    # Whether a label printer is set up (the Print button and the add-spool
+    # checkbox), not where it is: the address stays behind settings:read (#3612).
+    flags["label_printer_configured"] = bool(dumped.get("label_printer_configured"))
+    # The tape id is not secret: the label dialog needs it to enable Print.
+    flags["label_printer_tape"] = dumped.get("label_printer_tape", "") if flags["label_printer_configured"] else ""
     return flags
 
 
@@ -991,47 +1091,57 @@ def _copy_sqlite_database(src: Path, dest: Path) -> None:
 _BACKUP_SKIP = {"archive": {"temp"}}
 
 
-def _copy_backup_dirs(dirs_to_backup: list[tuple[str, Path]], temp_path: Path) -> list[str]:
-    """Copy the data directories into the backup staging folder (worker thread).
+def _copy_backup_file(source: str, destination: str) -> str:
+    try:
+        return shutil.copy2(source, destination)
+    except OSError:
+        # A failed copy may already have written part of the file. Discard
+        # it before copytree applies the source folder's (possibly read-only) mode.
+        Path(destination).unlink(missing_ok=True)
+        raise
 
-    Returns what could not be copied, as paths inside the backup. The app goes
-    on writing during the copy. A file it deleted meanwhile is simply gone and
-    was never part of the data; a file that is still there but could not be
-    copied is missing from the backup, which is then still made but must not
-    pass for complete.
-    """
-    import shutil
 
+def _copy_backup_dirs(dirs_to_backup: list[tuple[str, Path]], temp_path: Path) -> tuple[list[str], list[str]]:
+    """Stage the data directories. Return the directories captured in full and any missing paths."""
+    captured_dirs: list[str] = []
     copy_warnings: list[str] = []
     for name, src_dir in dirs_to_backup:
-        if src_dir.exists() and any(src_dir.iterdir()):
-            skip = _BACKUP_SKIP.get(name, set())
+        skip = _BACKUP_SKIP.get(name, set())
 
-            def ignore(directory: str, entries: list[str], src_dir: Path = src_dir, skip: set[str] = skip) -> set[str]:
-                # Only directly below the backed-up directory: a folder named
-                # "temp" deeper down is user data like any other.
-                return skip.intersection(entries) if Path(directory) == src_dir else set()
+        def ignore(directory: str, entries: list[str], src_dir: Path = src_dir, skip: set[str] = skip) -> set[str]:
+            # Only directly below the backed-up directory: a folder named
+            # "temp" deeper down is user data like any other.
+            return skip.intersection(entries) if Path(directory) == src_dir else set()
 
-            try:
-                shutil.copytree(
-                    src_dir, temp_path / name, ignore=ignore
-                )  # SEC-PATH-OK: name iterates the dirs_to_backup tuple of constant strings ("archive", "virtual_printer", ...)
-            except shutil.Error as e:
-                # One (source, destination, reason) per file.
-                missing = [
-                    f"{name}/{Path(source).relative_to(src_dir).as_posix()}"
-                    for source, _dest, _why in e.args[0]
-                    if Path(source).exists()
-                ]
-                if missing:
-                    logger.warning("Some files in %s could not be copied: %s", name, e)
-                else:
-                    logger.debug("Files in %s were deleted during the backup copy: %s", name, e)
+        try:
+            shutil.copytree(
+                src_dir, temp_path / name, ignore=ignore, copy_function=_copy_backup_file
+            )  # SEC-PATH-OK: name iterates the dirs_to_backup tuple of constant strings ("archive", "virtual_printer", ...)
+        except FileNotFoundError:
+            continue
+        except PermissionError as e:
+            logger.warning("Permission denied copying %s: %s", name, e)
+            copy_warnings.append(f"{name}/")
+            continue
+        except shutil.Error as e:
+            # copytree collects errors below the root. Only a file the app
+            # actually removed during the copy can be absent from a complete snapshot.
+            missing = []
+            for source, _dest, _why in e.args[0]:
+                try:
+                    Path(source).lstat()
+                except FileNotFoundError:
+                    continue
+                except OSError:
+                    pass  # A path we cannot inspect still counts as missing from the backup.
+                missing.append(f"{name}/{Path(source).relative_to(src_dir).as_posix()}")
+            if missing:
+                logger.warning("Some files in %s could not be copied: %s", name, e)
                 copy_warnings.extend(missing)
-            except PermissionError as e:
-                logger.warning("Permission denied copying %s: %s", name, e)
-                copy_warnings.append(f"{name}/")
-    return copy_warnings
+                continue
+            logger.debug("Files in %s were deleted during the backup copy: %s", name, e)
+        captured_dirs.append(name)
+    return captured_dirs, copy_warnings
 
 
 def _export_rows(dst, insert_sql: str, rows) -> None:
@@ -1043,11 +1153,16 @@ def _export_rows(dst, insert_sql: str, rows) -> None:
 
 def _write_backup_zip(temp_path: Path, zip_file: Path) -> None:
     """Deflate the staging folder into the backup ZIP (worker thread)."""
+
+    def raise_walk_error(error: OSError) -> None:
+        # A silently skipped staging folder would look like a captured empty folder on restore.
+        raise error
+
     with zipfile.ZipFile(zip_file, "w", zipfile.ZIP_DEFLATED) as zf:
-        for file_path in temp_path.rglob("*"):
-            if file_path.is_file():
-                arcname = file_path.relative_to(temp_path)
-                zf.write(file_path, arcname)
+        for directory, _subdirs, filenames in os.walk(temp_path, onerror=raise_walk_error):
+            for filename in filenames:
+                file_path = Path(directory) / filename  # SEC-PATH-OK: os.walk lists this private staging tree.
+                zf.write(file_path, file_path.relative_to(temp_path))
 
 
 def _extract_backup_zip(content: bytes, temp_path: Path) -> None:
@@ -1078,31 +1193,67 @@ def _extract_backup_zip(content: bytes, temp_path: Path) -> None:
         raise HTTPException(400, "Invalid backup file: not a valid ZIP")
 
 
-def _restore_data_dirs(dirs_to_restore: list[tuple[str, Path]], temp_path: Path) -> list[str]:
-    """Replace each data directory's contents with the backup's.
+def _restore_partial_dir(src: Path, dest: Path) -> None:
+    """Restore readable files without deleting destination-only files or following destination links."""
+    dest.mkdir(parents=True, exist_ok=True)
+    for item in src.iterdir():
+        target = dest / item.name
+        try:
+            if target.is_symlink():
+                continue
+            if item.is_dir():
+                _restore_partial_dir(item, target)
+            elif not target.exists() or target.is_file():
+                # Publish only a finished copy, without writing through hard links.
+                with tempfile.TemporaryDirectory(dir=dest) as staging:
+                    staged = Path(staging) / "file"
+                    shutil.copy2(item, staged)
+                    staged.replace(target)
+        except OSError as e:
+            logger.warning("Could not restore %s from the incomplete backup: %s", target, e)
+
+
+def _restore_data_dirs(
+    dirs_to_restore: list[tuple[str, Path]], temp_path: Path, captured_dirs: list[str] | None
+) -> list[str]:
+    """Replace captured directories in place and merge files from partially captured directories.
 
     Clears the contents, not the directory itself, which may be a Docker
     mount. Returns the names of the directories that could not be restored.
     """
-    import shutil
-
     skipped_dirs = []
     for name, dest_dir in dirs_to_restore:
         src_dir = (
             temp_path / name
         )  # SEC-PATH-OK: name iterates the dirs_to_restore tuple of constant strings ("archive", "virtual_printer", ...)
-        if src_dir.exists():
+        if captured_dirs is not None and name not in captured_dirs:
+            if src_dir.is_dir():
+                # Some files made it into this ZIP, but an incomplete tree
+                # cannot tell us which destination files to delete.
+                skipped_dirs.append(name)
+                try:
+                    _restore_partial_dir(src_dir, dest_dir)
+                except OSError as e:
+                    logger.warning("Could not restore files from incomplete %s directory: %s", name, e)
+            continue
+        if not src_dir.exists() and captured_dirs is not None:
+            # The ZIP only stores files. Recreate the empty staging directory
+            # so the normal replacement also clears a mounted destination.
+            src_dir.mkdir()
+        if src_dir.is_dir():
             logger.info("Restoring %s directory...", name)
             try:
                 if dest_dir.exists():
                     for item in dest_dir.iterdir():
                         try:
-                            if item.is_dir():
+                            if item.is_dir() and (captured_dirs is None or not item.is_symlink()):
                                 shutil.rmtree(item)
                             else:
                                 item.unlink()
                         except OSError as e:
                             logger.warning("Could not delete %s: %s", item, e)
+                            if captured_dirs is not None and name not in skipped_dirs:
+                                skipped_dirs.append(name)
                 else:
                     dest_dir.mkdir(parents=True, exist_ok=True)
                 # Copy contents from backup
@@ -1114,7 +1265,8 @@ def _restore_data_dirs(dirs_to_restore: list[tuple[str, Path]], temp_path: Path)
                         shutil.copy2(item, dest_item)
             except OSError as e:
                 logger.warning("Could not restore %s directory: %s", name, e)
-                skipped_dirs.append(name)
+                if name not in skipped_dirs:
+                    skipped_dirs.append(name)
     return skipped_dirs
 
 
@@ -1205,8 +1357,6 @@ async def _build_backup_zip(output_path: Path | None) -> tuple[Path, str, list[s
     install, so that file work runs in worker threads. On the event loop it
     stalled the whole app for as long: no printer status, no queue, no API.
     """
-    import shutil
-    import tempfile
 
     from backend.app.core.db_dialect import is_sqlite
 
@@ -1293,7 +1443,7 @@ async def _build_backup_zip(output_path: Path | None) -> tuple[Path, str, list[s
                         columns = list(result.keys())
                         placeholders = ", ".join(["?"] * len(columns))
                         col_list = ", ".join(columns)
-                        insert_sql = f"INSERT INTO {table.name} ({col_list}) VALUES ({placeholders})"  # noqa: S608  # nosec B608 — table/column names from ORM metadata, not user input
+                        insert_sql = f"INSERT INTO {table.name} ({col_list}) VALUES ({placeholders})"  # noqa: S608  # nosec B608  # table/column names from ORM metadata, not user input
 
                         await in_thread(_export_rows, dst, insert_sql, rows)
 
@@ -1314,7 +1464,7 @@ async def _build_backup_zip(output_path: Path | None) -> tuple[Path, str, list[s
             ("overlay-branding", base_dir / "overlay-branding"),
         ]
 
-        copy_warnings = await in_thread(_copy_backup_dirs, dirs_to_backup, temp_path)
+        captured_dirs, copy_warnings = await in_thread(_copy_backup_dirs, dirs_to_backup, temp_path)
 
         # Say which version made this, so a restore that cannot import it can
         # name the versions rather than a list of columns. Backups from before
@@ -1324,6 +1474,7 @@ async def _build_backup_zip(output_path: Path | None) -> tuple[Path, str, list[s
 
         manifest = {
             "format": 1,
+            "captured_dirs": captured_dirs,
             "app_version": APP_VERSION,
             "created_at": datetime.now().isoformat(timespec="seconds"),
             "database": "sqlite" if is_sqlite() else "postgresql",
@@ -1508,7 +1659,7 @@ def check_backup_schema_compatible(sqlite_path: Path, backup_version: str | None
                 continue
             # An empty table inserts nothing, so a column it cannot supply
             # cannot fail. Refusing a restore over one would be a false alarm.
-            if src.execute(f'SELECT 1 FROM "{name}" LIMIT 1').fetchone() is None:  # noqa: S608  # nosec B608 — name comes from ORM metadata
+            if src.execute(f'SELECT 1 FROM "{name}" LIMIT 1').fetchone() is None:  # noqa: S608  # nosec B608  # name comes from ORM metadata
                 continue
             src_columns = {row[1] for row in src.execute(f'PRAGMA table_info("{name}")')}
             _, _, unfillable = _missing_required_columns(pg_table, src_columns)
@@ -1881,7 +2032,6 @@ async def restore_backup(
 
 async def _restore_backup_zip(file: UploadFile, db: AsyncSession):
     """The work of restore_backup, which holds the backup lock around it."""
-    import tempfile
 
     from fastapi import HTTPException
 
@@ -1920,6 +2070,11 @@ async def _restore_backup_zip(file: UploadFile, db: AsyncSession):
         import sqlite3
 
         manifest = _read_backup_manifest(temp_path)
+        captured_dirs = manifest.get("captured_dirs")
+        if "captured_dirs" in manifest and not (
+            isinstance(captured_dirs, list) and all(isinstance(name, str) for name in captured_dirs)
+        ):
+            raise HTTPException(400, "Invalid backup: captured_dirs must be a list of directory names")
         backup_version = manifest.get("app_version")
         if backup_version:
             logger.info("Backup was created by Bambuddy %s; this install runs %s", backup_version, APP_VERSION)
@@ -2068,7 +2223,7 @@ async def _restore_backup_zip(file: UploadFile, db: AsyncSession):
                 ("overlay-branding", base_dir / "overlay-branding"),
             ]
 
-            skipped_dirs = await asyncio.to_thread(_restore_data_dirs, dirs_to_restore, temp_path)
+            skipped_dirs = await asyncio.to_thread(_restore_data_dirs, dirs_to_restore, temp_path, captured_dirs)
 
             # 7. Reset the encryption singleton so the migration that runs
             # inside init_db() picks up the restored key file (if a new one
@@ -2129,7 +2284,10 @@ async def _restore_backup_zip(file: UploadFile, db: AsyncSession):
             logger.info("Restore complete - restart required")
             message = "Backup restored successfully. Please restart Bambuddy for changes to take effect."
             if skipped_dirs:
-                message += f" Note: Some directories could not be restored ({', '.join(skipped_dirs)})."
+                if captured_dirs is None:
+                    message += f" Note: Some directories could not be restored ({', '.join(skipped_dirs)})."
+                else:
+                    message += f" Note: Some directories could not be fully restored ({', '.join(skipped_dirs)})."
             return {
                 "success": True,
                 "message": message,

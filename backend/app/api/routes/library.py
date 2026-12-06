@@ -23,7 +23,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.api.routes.cloud import resolve_api_key_cloud_owner
-from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
+from backend.app.api.routes.library_variants import (
+    changeable_group_ids,
+    masked_group_names,
+    normalize_model_name,
+    resolve_variant_model,
+    visible_members_query,
+)
 from backend.app.api.routes.print_queue import (
     _extract_filament_types_from_3mf,
     printed_plate_of_multi_plate_file,
@@ -35,6 +41,7 @@ from backend.app.core.auth import (
     RequestActor,
     RequestPrinterScope,
     require_actor_still_exists,
+    require_clear_plate_permission,
     require_media_token_ownership,
     require_ownership_permission,
     require_permission_if_auth_enabled,
@@ -46,7 +53,7 @@ from backend.app.core.printer_scope import PrinterScope, ensure_model_target_all
 from backend.app.core.row_visibility import visible_row_clauses
 from backend.app.core.tasks import spawn_background_task
 from backend.app.models.archive import PrintArchive
-from backend.app.models.library import LibraryFile, LibraryFileTag, LibraryFolder
+from backend.app.models.library import FileVariantGroup, LibraryFile, LibraryFileTag, LibraryFolder
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.project import Project
@@ -122,17 +129,21 @@ from backend.app.utils.filename import (
     validate_print_filename,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
-from backend.app.utils.printer_models import is_gcode_compatible
+from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_rack_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.slicer_strings import first_slicer_string
 from backend.app.utils.threemf_tools import (
+    REGION_SLOT_KEYS,
+    SUPPORT_SLOT_KEYS,
     carries_gcode,
     default_plate_gcode_name,
     expand_to_project_slots,
+    extract_build_volume_from_3mf,
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
     is_unsliced_3mf,
+    process_slots_in_config,
     sanitize_project_settings_sentinels,
     select_plate_gcode_name,
     supports_enabled_in_config,
@@ -2362,6 +2373,7 @@ async def list_files(
     external_only: bool = False,
     recursive: bool = False,
     tag_ids: list[int] = Query(default_factory=list),
+    with_variant_members: bool = False,
     db: AsyncSession = Depends(get_db, scope="function"),
     auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
         require_ownership_permission(
@@ -2369,6 +2381,7 @@ async def list_files(
             Permission.LIBRARY_READ_OWN,
         )
     ),
+    actor: User | ApiKeyActor | None = RequestActor,
 ):
     """List files, optionally filtered by folder or project.
 
@@ -2393,6 +2406,13 @@ async def list_files(
                  intentionally bypassed — tags are cross-cutting and the user
                  wants "every file with this tag" regardless of where it lives.
                  ``recursive`` becomes irrelevant in that case.
+        with_variant_members: For every variant group present in the result, also
+                 return the visible members that the filters left out (other
+                 folders), flagged ``variant_elsewhere`` and carrying their
+                 ``folder_name``. Every row of a group then reports
+                 ``variant_group_name``, ``variant_position`` and
+                 ``variant_group_editable``, whether the caller may ungroup it
+                 or take a version out of it (#3628).
     """
     if internal_only and external_only:
         raise HTTPException(
@@ -2448,6 +2468,53 @@ async def list_files(
     result = await db.execute(query)
     files = result.scalars().unique().all() if tag_ids else result.scalars().all()
 
+    # Variant group members the filters left out (#3628): one query for the
+    # members, one for the group names, one for their folder names.
+    group_names: dict[int, str | None] = {}
+    editable_groups: set[int] = set()
+    elsewhere_ids: set[int] = set()
+    folder_names: dict[int, str] = {}
+    if with_variant_members:
+        shown_group_ids = {f.variant_group_id for f in files if f.variant_group_id}
+        if shown_group_ids:
+            shown_ids = {f.id for f in files}
+            extra_query = (
+                visible_members_query(shown_group_ids, user, can_read_all)
+                .options(selectinload(LibraryFile.created_by), selectinload(LibraryFile.tags))
+                .order_by(LibraryFile.variant_group_id, LibraryFile.variant_position, LibraryFile.id)
+            )
+            # Same internal/external restriction as the list itself.
+            if internal_only:
+                extra_query = extra_query.where(LibraryFile.is_external.is_(False))
+            elif external_only:
+                extra_query = extra_query.where(LibraryFile.is_external.is_(True))
+            extra_members = (await db.execute(extra_query)).scalars().all()
+            extras = [m for m in extra_members if m.id not in shown_ids]
+            elsewhere_ids = {m.id for m in extras}
+            files = [*files, *extras]
+            raw_names = dict(
+                (
+                    await db.execute(
+                        select(FileVariantGroup.id, FileVariantGroup.name).where(
+                            FileVariantGroup.id.in_(shown_group_ids)
+                        )
+                    )
+                ).all()
+            )
+            # A name equal to a file the caller cannot see is withheld (#3628).
+            group_names = await masked_group_names(db, raw_names, user, can_read_all)
+            # Said up front, so the client can disable what the server would refuse.
+            editable_groups = await changeable_group_ids(db, shown_group_ids, actor)
+            extra_folder_ids = {m.folder_id for m in extras if m.folder_id is not None}
+            if extra_folder_ids:
+                folder_names = dict(
+                    (
+                        await db.execute(
+                            select(LibraryFolder.id, LibraryFolder.name).where(LibraryFolder.id.in_(extra_folder_ids))
+                        )
+                    ).all()
+                )
+
     # Get duplicate counts
     hash_counts = {}
     if files:
@@ -2467,9 +2534,11 @@ async def list_files(
     variant_counts: dict[int, int] = {}
     group_ids = {f.variant_group_id for f in files if f.variant_group_id}
     if group_ids:
+        # Only members the caller may see (#3628), so the count never reveals
+        # files an *_OWN user cannot open.
         count_result = await db.execute(
-            select(LibraryFile.variant_group_id, func.count(LibraryFile.id))
-            .where(LibraryFile.variant_group_id.in_(group_ids), LibraryFile.deleted_at.is_(None))
+            visible_members_query(group_ids, user, can_read_all)
+            .with_only_columns(LibraryFile.variant_group_id, func.count(LibraryFile.id))
             .group_by(LibraryFile.variant_group_id)
         )
         variant_counts = dict(count_result.all())
@@ -2512,7 +2581,17 @@ async def list_files(
                 tags=[TagSummary(id=t.id, name=t.name) for t in f.tags],
                 variant_group_id=f.variant_group_id,
                 variant_count=variant_counts.get(f.variant_group_id, 0) if f.variant_group_id else 0,
+                variant_group_name=group_names.get(f.variant_group_id)
+                if with_variant_members and f.variant_group_id
+                else None,
+                variant_position=f.variant_position if with_variant_members and f.variant_group_id else None,
+                variant_group_editable=f.variant_group_id in editable_groups
+                if with_variant_members and f.variant_group_id
+                else None,
+                variant_elsewhere=f.id in elsewhere_ids,
+                folder_name=folder_names.get(f.folder_id) if f.id in elsewhere_ids and f.folder_id else None,
                 external_url=f.external_url,
+                clears_plate=bool(f.clears_plate),
                 has_notes=bool(f.notes),
                 photo_count=len(f.photos or []),
             )
@@ -2527,11 +2606,18 @@ async def upload_file(
     file: UploadFile = File(...),
     folder_id: int | None = None,
     generate_stl_thumbnails: bool = Query(default=True),
+    clears_plate: bool = Query(default=False),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
     actor: User | ApiKeyActor | None = RequestActor,
 ):
-    """Upload a file to the library."""
+    """Upload a file to the library.
+
+    ``clears_plate`` marks a file that clears its own plate (#3576); switching
+    it on takes printers:clear_plate.
+    """
+    if clears_plate:
+        require_clear_plate_permission(actor)
     try:
         if not file.filename:
             raise HTTPException(status_code=400, detail="Filename is required")
@@ -2676,6 +2762,7 @@ async def upload_file(
             thumbnail_path=to_relative_path(thumbnail_path) if thumbnail_path else None,
             file_metadata=_without_print_name(metadata) if metadata else None,
             created_by_id=actor.id if actor else None,
+            clears_plate=clears_plate,
         )
         db.add(library_file)
         await db.commit()
@@ -2704,6 +2791,7 @@ async def extract_zip_file(
     preserve_structure: bool = Query(default=True),
     create_folder_from_zip: bool = Query(default=False),
     generate_stl_thumbnails: bool = Query(default=True),
+    clears_plate: bool = Query(default=False),
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
     actor: User | ApiKeyActor | None = RequestActor,
@@ -2718,6 +2806,10 @@ async def extract_zip_file(
         generate_stl_thumbnails: If True, generate thumbnails for STL files
     """
     import tempfile
+
+    # Marking the extracted files as clearing their plate takes printers:clear_plate (#3576)
+    if clears_plate:
+        require_clear_plate_permission(actor)
 
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are supported")
@@ -2970,6 +3062,7 @@ async def extract_zip_file(
                         thumbnail_path=to_relative_path(thumbnail_path) if thumbnail_path else None,
                         file_metadata=_without_print_name(metadata) if metadata else None,
                         created_by_id=actor.id if actor else None,
+                        clears_plate=clears_plate,
                     )
                     db.add(library_file)
                     await db.flush()
@@ -3277,6 +3370,7 @@ async def add_files_to_queue(
     if request.printer_id is not None and target_model_norm:
         raise HTTPException(400, "Cannot specify both printer_id and target_model")
 
+    printer_row: Printer | None = None
     if request.printer_id is not None:
         printer_scope.ensure(request.printer_id)
         printer_row = (await db.execute(select(Printer).where(Printer.id == request.printer_id))).scalar_one_or_none()
@@ -3410,21 +3504,14 @@ async def add_files_to_queue(
             # when some active printer answers to it.
             item_printer_id = request.printer_id
             item_target_model: str | None = None
+            sliced_for = (lib_file.file_metadata or {}).get("sliced_for_model")
+            # A named printer runs whatever it is sent (#3843), as a model does.
+            gate_model = printer_row.model if item_printer_id is not None and printer_row else target_model_norm
+            if mismatch := gcode_mismatch_message(sliced_for, gate_model):
+                errors.append(AddToQueueError(file_id=file_id, filename=lib_file.filename, error=mismatch))
+                continue
             if item_printer_id is None:
                 if target_model_norm:
-                    sliced_for = (lib_file.file_metadata or {}).get("sliced_for_model")
-                    if not is_gcode_compatible(sliced_for, target_model_norm):
-                        errors.append(
-                            AddToQueueError(
-                                file_id=file_id,
-                                filename=lib_file.filename,
-                                error=(
-                                    f"File was sliced for {sliced_for} and cannot be dispatched to "
-                                    f"{target_model_norm} printers"
-                                ),
-                            )
-                        )
-                        continue
                     item_target_model = target_model_norm
                 else:
                     inferred = resolve_variant_model(lib_file)
@@ -3466,6 +3553,7 @@ async def add_files_to_queue(
                 position=max_position,
                 status="pending",
                 confirm_outcome=confirm_outcome,
+                clears_plate=bool(lib_file.clears_plate),
                 # Without this the row is ownerless, and `queue:read_own` filters
                 # on `created_by_id` — so the user who queued the file could not
                 # see it in their own queue.
@@ -3544,9 +3632,17 @@ async def get_library_file_plates(
 
     # Only 3MF files have plates
     if not lib_file.filename.lower().endswith(".3mf"):
-        return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+        return {
+            "file_id": file_id,
+            "filename": lib_file.filename,
+            "plates": [],
+            "is_multi_plate": False,
+            "build_volume": None,
+        }
 
     plates = []
+    # The bed the file was prepared for, for the preview grid (#3813).
+    build_volume: dict[str, float] | None = None
     # Printer / process preset names the 3MF was prepared with — used by the
     # SliceModal to default its dropdowns (#1325). Initialised here so the
     # final return never raises NameError when the file isn't a valid zip.
@@ -3559,6 +3655,7 @@ async def get_library_file_plates(
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
+            build_volume = extract_build_volume_from_3mf(zf)
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             if _PROJECT_SETTINGS_PATH in namelist:
                 try:
@@ -3609,7 +3706,13 @@ async def get_library_file_plates(
 
             if not plate_indices:
                 # No plate metadata found
-                return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+                return {
+                    "file_id": file_id,
+                    "filename": lib_file.filename,
+                    "plates": [],
+                    "is_multi_plate": False,
+                    "build_volume": build_volume,
+                }
 
             plate_indices.sort()
 
@@ -3799,6 +3902,7 @@ async def get_library_file_plates(
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         "design_overrides": design_overrides,
+        "build_volume": build_volume,
     }
 
 
@@ -4042,16 +4146,26 @@ async def get_library_file_filament_requirements(
                 project_filaments = extract_project_filaments_from_3mf(zf)
                 used_slot_ids: set[int] = set()
                 if project_filaments and plate_id is not None:
-                    preview = await _try_preview_slice_filaments(
-                        db,
-                        kind="library_file",
-                        source_id=file_id,
-                        plate_id=plate_id,
-                        file_path=file_path,
-                        request_id=request_id,
-                    )
-                    if preview is not None:
-                        used_slot_ids = {f["slot_id"] for f in preview}
+                    # The slots the slice job keeps when the file names them:
+                    # it copies the lowest of these over every other slot, so
+                    # the modal must offer exactly these. A preview slice on
+                    # the file's own settings can disagree, and then the slot
+                    # the job printed with was the one the modal greyed out
+                    # (#3797). The preview only answers files that don't say.
+                    from backend.app.services.slicer_3mf_convert import plate_used_slots
+
+                    used_slot_ids = plate_used_slots(file_path.read_bytes(), plate_id) or set()
+                    if not used_slot_ids:
+                        preview = await _try_preview_slice_filaments(
+                            db,
+                            kind="library_file",
+                            source_id=file_id,
+                            plate_id=plate_id,
+                            file_path=file_path,
+                            request_id=request_id,
+                        )
+                        if preview is not None:
+                            used_slot_ids = {f["slot_id"] for f in preview}
                 # Default to "every slot is used" when preview-slice
                 # didn't produce data: better to over-enable dropdowns
                 # than under-enable and have the user unable to pick a
@@ -4235,6 +4349,40 @@ def _declined_source_keys(offered: list[DesignOverride], requested: list[str] | 
     if requested is None:
         return set()
     return {override.key for override in offered} - set(requested)
+
+
+_PROCESS_SLOT_KEYS = ("enable_support", *SUPPORT_SLOT_KEYS, *REGION_SLOT_KEYS)
+
+
+def _process_filament_slots(process_json: str, source_3mf_bytes: bytes) -> set[int] | None:
+    """The support and region-picker slots of the settings the slice runs with (#3736).
+
+    Starts from the source 3MF's settings for those keys and lets every key the
+    process JSON sets win: the #1881 carry, the design picks and the slice
+    dialog's own settings are all written into it. A standard preset arrives
+    as an ``inherits`` stub without these keys, so the file's values still
+    count there, as before. ``None`` when the process JSON can't be read, and
+    the caller then reads the file alone.
+    """
+    from io import BytesIO
+
+    try:
+        process_cfg = json.loads(process_json)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    if not isinstance(process_cfg, dict):
+        return None
+    merged: dict[str, object] = {}
+    try:
+        with zipfile.ZipFile(BytesIO(source_3mf_bytes), "r") as zf:
+            if "Metadata/project_settings.config" in zf.namelist():
+                src_cfg = json.loads(zf.read("Metadata/project_settings.config").decode("utf-8"))
+                if isinstance(src_cfg, dict):
+                    merged.update({k: src_cfg[k] for k in _PROCESS_SLOT_KEYS if k in src_cfg})
+    except (zipfile.BadZipFile, json.JSONDecodeError, UnicodeDecodeError, OSError, KeyError):
+        pass
+    merged.update({k: process_cfg[k] for k in _PROCESS_SLOT_KEYS if k in process_cfg})
+    return process_slots_in_config(merged)
 
 
 def _patch_process_support_settings(
@@ -4668,8 +4816,15 @@ async def _run_slicer_with_fallback(
     if is_3mf and request.plate != 0:
         from backend.app.services.slicer_3mf_convert import plate_used_slots, substitute_unused_plate_filaments
 
-        filament_jsons = substitute_unused_plate_filaments(primary_bytes, request.plate or 1, filament_jsons)
-        used_slots = plate_used_slots(primary_bytes, request.plate or 1)
+        # The support slots of the settings the slice runs with, not of the
+        # file: a support slot picked in the slice dialog is in no file, and
+        # one the dialog or an unticked design key switched off is still in
+        # it (#3736). The embedded-settings path slices with the file's own.
+        support_slots = None if embedded_mode else _process_filament_slots(presets["process"], primary_bytes)
+        filament_jsons = substitute_unused_plate_filaments(
+            primary_bytes, request.plate or 1, filament_jsons, support_slots
+        )
+        used_slots = plate_used_slots(primary_bytes, request.plate or 1, support_slots)
 
     # Dual-nozzle printers: which extruder each filament prints from. Without
     # a map the CLI puts every filament on one extruder, so the printer swaps
@@ -4684,39 +4839,108 @@ async def _run_slicer_with_fallback(
     # The embedded-settings path loads no filament profiles to map.
     # A Bambu Studio project whose plate the user already mapped by hand
     # keeps that map: a planned one would overwrite it in the plate settings.
-    filament_map = request.filament_map
+    #
+    # A side picked per filament in the Slice dialog (#3814) is kept as given;
+    # an entry of 0 ("Auto") is filled the way a missing map is. Then the map
+    # is fitted to the nozzle sizes of the printer the slice is for: a
+    # filament the slicer would print through a nozzle of another size than
+    # the profile's moves to the side that has it (``nozzle_fit``).
+    from backend.app.services.nozzle_fit import AUTO_EXTRUDER
+
+    def _allows(printer_id: int) -> bool:
+        if target_printer_id is not None and printer_id != target_printer_id:
+            return False
+        return printer_scope.allows(printer_id)
+
+    profile_model = _printer_model_from_profile(presets["printer"])
+    requested_map = request.filament_map
+    locked = {i for i, side in enumerate(requested_map or []) if side != AUTO_EXTRUDER}
+    filament_map: list[int] | None = None
+    if locked and requested_map is not None:
+        filament_map = list(requested_map)
+    # A plate mapped by hand in Bambu Studio keeps its map, read here only to
+    # fit it: a filament on it that prints through a nozzle of another size
+    # moves, the rest stays (#3814). Only the plate being sliced counts; a
+    # slice of all plates, or a file whose plate cannot be read, keeps every
+    # plate's map whenever any is Manual, as before.
     manual_plate_map = False
-    if filament_map is None and not embedded_mode and is_3mf:
-        from backend.app.services.slicer_3mf_convert import has_manual_plate_filament_map
-
-        manual_plate_map = has_manual_plate_filament_map(primary_bytes)
-    if filament_map is None and not embedded_mode and not manual_plate_map:
-        from backend.app.services.filament_map import auto_filament_map
-
-        def _allows(printer_id: int) -> bool:
-            if target_printer_id is not None and printer_id != target_printer_id:
-                return False
-            return printer_scope.allows(printer_id)
-
-        filament_map = await auto_filament_map(
-            db,
-            target_model=_printer_model_from_profile(presets["printer"]),
-            printer_json=presets["printer"],
-            filament_jsons=filament_jsons,
-            allows=_allows,
-            used_slots=used_slots,
+    plate_map: list[int] | None = None
+    if not locked and not embedded_mode and is_3mf:
+        from backend.app.services.slicer_3mf_convert import (
+            PLATE_NOT_FOUND,
+            has_manual_plate_filament_map,
+            plate_filament_map,
         )
-    map_was_planned = filament_map is not None and request.filament_map is None
+
+        own = plate_filament_map(primary_bytes, request.plate) if request.plate != 0 else PLATE_NOT_FOUND
+        if own is PLATE_NOT_FOUND:
+            manual_plate_map = has_manual_plate_filament_map(primary_bytes)
+        elif own is not None:
+            manual_plate_map = True
+            plate_map = own if len(own) == len(filament_jsons) else None
+    size_moved = False
+    if not embedded_mode and (not manual_plate_map or plate_map is not None):
+        from backend.app.services.filament_map import HOME_EXTRUDER, auto_filament_map
+        from backend.app.services.nozzle_fit import fit_for_printers, fitted_nozzles_for
+
+        if plate_map is not None:
+            filament_map = plate_map
+        elif filament_map is None or AUTO_EXTRUDER in filament_map:
+            planned = await auto_filament_map(
+                db,
+                target_model=profile_model,
+                printer_json=presets["printer"],
+                filament_jsons=filament_jsons,
+                allows=_allows,
+                used_slots=used_slots,
+            )
+            if filament_map is None:
+                filament_map = planned
+            else:
+                filament_map = [
+                    side if side != AUTO_EXTRUDER else (planned[i] if planned and i < len(planned) else HOME_EXTRUDER)
+                    for i, side in enumerate(filament_map)
+                ]
+        if len(locked) < len(filament_jsons):
+            printers = await fitted_nozzles_for(db, target_model=profile_model, allows=_allows)
+            fitted_map = fit_for_printers(
+                presets["printer"],
+                filament_map,
+                len(filament_jsons),
+                printers,
+                model=profile_model,
+                used_slots=used_slots,
+                locked=locked,
+            )
+            if fitted_map is not filament_map and fitted_map != filament_map:
+                logger.info(
+                    "Filament map %s -> %s: %s %s the profile's nozzle size on that side",
+                    filament_map,
+                    fitted_map,
+                    ", ".join(name for name, _ in printers),
+                    "has" if len(printers) == 1 else "have",
+                )
+                filament_map = fitted_map
+                size_moved = True
+        if plate_map is not None and not size_moved:
+            # Nothing to change: the plate keeps its own map, untouched.
+            filament_map = None
+    # Retried without a map only when Bambuddy planned it from the spools
+    # alone: a map that put a filament on the nozzle of the right size, or one
+    # with a side the caller picked, must not fall back to the default.
+    map_was_planned = filament_map is not None and not locked and not size_moved
 
     # The nozzle flow (#3136): without it the CLI slices every extruder for a
     # Standard nozzle, and a printer with a High Flow nozzle warns that the
     # file does not match it. One flow per extruder of the profile: the CLI
     # indexes the list by extruder, so a short one is refused here rather than
     # sent. Missing, it is read from the printers the caller may use, the
-    # target printer when there is one. The embedded-settings path keeps the
-    # file's own flow, which the CLI leaves alone there.
+    # target printer when there is one, and only the extruders the map prints
+    # from need the profile's nozzle size (#3814). The embedded-settings path
+    # keeps the file's own flow, which the CLI leaves alone there.
     nozzle_volume_type: list[str] | None = None
     if not embedded_mode:
+        from backend.app.services.nozzle_fit import used_extruders
         from backend.app.services.nozzle_volume_type import auto_nozzle_volume_type
 
         if request.nozzle_volume_type is not None:
@@ -4731,17 +4955,17 @@ async def _run_slicer_with_fallback(
                 )
             nozzle_volume_type = list(request.nozzle_volume_type)
         else:
-
-            def _flow_allows(printer_id: int) -> bool:
-                if target_printer_id is not None and printer_id != target_printer_id:
-                    return False
-                return printer_scope.allows(printer_id)
-
             nozzle_volume_type = await auto_nozzle_volume_type(
                 db,
-                target_model=_printer_model_from_profile(presets["printer"]),
+                target_model=profile_model,
                 printer_json=presets["printer"],
-                allows=_flow_allows,
+                allows=_allows,
+                # A nozzle rack (H2C) maps no filaments here, so which of its
+                # extruders the slice uses is not known: every one has to say,
+                # as the Slice dialog asks.
+                used_extruders=used_extruders(filament_map or plate_map, len(filament_jsons), used_slots)
+                if (not manual_plate_map or plate_map is not None) and not is_nozzle_rack_model(profile_model)
+                else None,
             )
 
     async def _slice_with_profiles(**kwargs):
@@ -5257,11 +5481,11 @@ async def slice_and_persist(
     # row's display falls back to its ".gcode.3mf" filename instead of the
     # source file's project title, which would make the two indistinguishable.
     metadata: dict = dict(_without_print_name(parsed_metadata) or {})
-    # Some slicer-sidecar builds leave the X-Filament-Used-* response headers
-    # unset, so result.filament_used_g/_mm arrive as 0 even for a real
-    # multi-hour print. Fall back to the totals ThreeMFParser read from the
-    # produced 3MF's own G-code header.
-    filament_g = result.filament_used_g or parsed_metadata.get("filament_used_grams") or 0.0
+    # Grams come from the produced 3MF's slice_info first: sidecar images
+    # before #3764 put only the first filament's grams in X-Filament-Used-G
+    # on a multi-colour print. Some builds leave the X-Filament-Used-*
+    # headers unset, so the length falls back to the 3MF's G-code header.
+    filament_g = parsed_metadata.get("filament_used_grams") or result.filament_used_g or 0.0
     filament_mm = result.filament_used_mm or parsed_metadata.get("filament_used_mm") or 0.0
     metadata.update(
         {
@@ -5432,10 +5656,10 @@ async def slice_and_persist_as_archive(
 
     metadata = dict(source_archive.extra_data) if source_archive.extra_data else {}
     metadata.update(parsed_metadata)
-    # Fall back to the produced 3MF's G-code-header totals when the sidecar
-    # leaves the X-Filament-Used-* headers unset (result.filament_used_g == 0
-    # even for a real multi-hour print).
-    filament_g = result.filament_used_g or parsed_metadata.get("filament_used_grams") or 0.0
+    # Grams from the produced 3MF's slice_info first (#3764, see above); the
+    # length falls back to the 3MF's G-code header when the sidecar leaves
+    # the X-Filament-Used-* headers unset.
+    filament_g = parsed_metadata.get("filament_used_grams") or result.filament_used_g or 0.0
     filament_mm = result.filament_used_mm or parsed_metadata.get("filament_used_mm") or 0.0
     metadata.update(
         {
@@ -5773,6 +5997,7 @@ async def get_file(
         last_printed_at=file.last_printed_at,
         notes=file.notes,
         external_url=file.external_url,
+        clears_plate=bool(file.clears_plate),
         photos=list(file.photos or []),
         source_url=file.source_url,
         duplicates=duplicates if duplicates else None,
@@ -5799,6 +6024,7 @@ async def update_file(
             Permission.LIBRARY_UPDATE_OWN,
         )
     ),
+    actor: User | ApiKeyActor | None = RequestActor,
 ):
     """Update a file's metadata."""
     user, can_modify_all = auth_result
@@ -5813,6 +6039,11 @@ async def update_file(
     if not can_modify_all:
         if file.created_by_id != user.id:
             raise HTTPException(status_code=403, detail="You can only update your own files")
+
+    # Switching plate clearing on takes printers:clear_plate (#3576); a file
+    # that already has it keeps it through an edit of its other fields.
+    if data.clears_plate and not file.clears_plate:
+        require_clear_plate_permission(actor)
 
     if data.filename is not None:
         # Bambu printer SD cards are FAT32/exFAT; reject the same set Bambu
@@ -5858,6 +6089,9 @@ async def update_file(
 
     if data.external_url is not None:
         file.external_url = data.external_url.strip() or None
+
+    if data.clears_plate is not None:
+        file.clears_plate = data.clears_plate
 
     await db.commit()
     await db.refresh(file)

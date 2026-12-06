@@ -107,6 +107,7 @@ interface HarnessProps {
   onPresets?: (next: Map<string, PresetChoice>) => void;
   onProfiles?: (next: Map<string, CalibrationProfile>) => void;
   slicerFilament?: string;
+  options?: FilamentOption[];
 }
 
 /**
@@ -120,6 +121,7 @@ function Harness({
   onPresets,
   onProfiles,
   slicerFilament = 'GFSA00',
+  options = OPTIONS,
 }: HarnessProps) {
   const [modelPresets, setModelPresets] = React.useState(presets);
   const [selectedProfiles, setSelectedProfiles] = React.useState(profiles);
@@ -136,7 +138,7 @@ function Harness({
     <PrinterProfilesSection
       formData={{ ...defaultFormData, material: 'PLA', brand: 'Bambu', slicer_filament: slicerFilament }}
       printersWithCalibrations={printers}
-      filamentOptions={OPTIONS}
+      filamentOptions={options}
       modelPresets={modelPresets}
       setModelPresets={setModelPresets}
       selectedProfiles={selectedProfiles}
@@ -413,6 +415,54 @@ describe('PrinterProfilesSection — presets offered per model', () => {
   });
 });
 
+describe('PrinterProfilesSection — third-party presets (#3731)', () => {
+  function local(code: string, name: string, compatiblePrinters?: string[]): FilamentOption {
+    return { code, name, displayName: name, isCustom: false, allCodes: [code], source: 'local', compatiblePrinters };
+  }
+  function namesIn(model: string, diameter: string): string[] {
+    const names = openPicker(presetPicker(model, diameter)).map(o => o.textContent ?? '');
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    return names;
+  }
+
+  it('offers an imported preset on the rows its compatible_printers names, whatever its name says', () => {
+    const options = [
+      ...OPTIONS,
+      local('77', 'Elegoo PLA Matte @BBL A1 0.2mm nozzle', ['Bambu Lab X1 Carbon 0.2 nozzle']),
+    ];
+    render(<Harness options={options} />);
+    fireEvent.click(modelRow('X1C'));
+
+    expect(namesIn('X1C', '0.2').some(n => n.includes('Elegoo PLA Matte'))).toBe(true);
+    expect(namesIn('X1C', '0.4').some(n => n.includes('Elegoo PLA Matte'))).toBe(false);
+    fireEvent.click(modelRow('H2C'));
+    expect(namesIn('H2C', '0.2').some(n => n.includes('Elegoo PLA Matte'))).toBe(false);
+  });
+
+  it('reads the model from a name that spells the size "0.2mm nozzle"', () => {
+    const options = [...OPTIONS, local('78', 'Elegoo PLA Matte @BBL H2C 0.2mm nozzle')];
+    render(<Harness options={options} />);
+
+    expect(namesIn('H2C', '0.2').some(n => n.includes('Elegoo PLA Matte'))).toBe(true);
+    fireEvent.click(modelRow('X1C'));
+    expect(namesIn('X1C', '0.2').some(n => n.includes('Elegoo PLA Matte'))).toBe(false);
+  });
+
+  it('auto-match takes a "0.2mm nozzle" variant for the 0.2 row', () => {
+    const options = [
+      ...OPTIONS,
+      local('79', 'Bambu PLA Basic @BBL X1C 0.2mm nozzle'),
+    ];
+    let latest: Map<string, PresetChoice> = new Map();
+    render(<Harness options={options} onPresets={next => { latest = next; }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /auto-match/i }));
+
+    expect(latest.get(presetKey('X1C', '0.2'))?.code).toBe('79');
+    expect(latest.get(presetKey('X1C', '0.4'))?.code).toBe('GFSA00');
+  });
+});
+
 describe('PrinterProfilesSection — every nozzle size', () => {
   it('offers a preset row for all four standard sizes, fitted or not', () => {
     // A spool is configured once and nozzles get swapped. X1C has only a 0.4
@@ -489,6 +539,24 @@ describe('PrinterProfilesSection — auto-match', () => {
 });
 
 describe('PrinterProfilesSection — K profiles', () => {
+  it.each([
+    // An H2C's slots feed the toolhead: the assign skips the profile on flow, so say so.
+    ['H2C', true],
+    // On an H3C the profile is one rack hotend's; the toolhead nozzle says nothing about it.
+    ['H3C', false],
+  ])('a rack nozzle\'s profile of another flow on an %s warns: %s', (model, warns) => {
+    const chosen = cal({ cali_idx: 5, nozzle_id: 'HH00-0.4', nozzle_pos: 18 });
+    render(
+      <Harness
+        printers={[printer(7, 'Rack-1', model, { nozzles: [{ nozzle_diameter: '0.4', nozzle_type: 'HS01' }], calibrations: [chosen] })]}
+        profiles={new Map([[hotendKey(7, 0, '0.4'), chosen]])}
+      />,
+    );
+
+    const select = screen.getByLabelText(/^Rack-1 .*0\.4mm$/);
+    expect(!!select.getAttribute('title')).toBe(warns);
+  });
+
   it('keys a chosen profile by printer, extruder and diameter', () => {
     let latest: Map<string, CalibrationProfile> = new Map();
     render(<Harness onProfiles={next => { latest = next; }} />);
@@ -697,5 +765,87 @@ describe('PrinterProfilesSection — vi sanity', () => {
     const spy = vi.fn();
     render(<Harness onPresets={spy} />);
     expect(spy).toHaveBeenCalled();
+  });
+});
+
+describe('PrinterProfilesSection — stored K profiles that match nothing (#3857)', () => {
+  /** A profile stored on the spool for another filament, as the form loads it. */
+  const stored = (overrides: Partial<CalibrationProfile> = {}) =>
+    cal({ cali_idx: 9, name: 'SUNLU PLA META GEN2', filament_id: '', k_value: 0.03, ...overrides });
+  const MISMATCH = /doesn't match this filament/;
+
+  it('shows one stored for a hotend with no matching calibration, and Not set removes it', () => {
+    let latest: Map<string, CalibrationProfile> = new Map();
+    const key = hotendKey(3, 1, '0.4');
+    render(<Harness profiles={new Map([[key, stored({ extruder_id: 1 })]])} onProfiles={next => { latest = next; }} />);
+
+    const select = screen.getByLabelText('H2C-1 Left Nozzle 0.4mm') as HTMLSelectElement;
+    expect(select.value).toBe('9');
+    expect(within(select).getByRole('option', { name: MISMATCH })).toHaveTextContent('SUNLU PLA META GEN2 K=0.030');
+    expect(select).toHaveAttribute('title', expect.stringMatching(/stored on the spool but does not match/));
+
+    fireEvent.change(select, { target: { value: '' } });
+    expect(latest.has(key)).toBe(false);
+  });
+
+  it('keeps it beside the matching ones instead of reading Not set', () => {
+    let latest: Map<string, CalibrationProfile> = new Map();
+    const key = hotendKey(3, 0, '0.4');
+    render(<Harness profiles={new Map([[key, stored()]])} onProfiles={next => { latest = next; }} />);
+
+    const select = screen.getByLabelText('H2C-1 Right Nozzle 0.4mm') as HTMLSelectElement;
+    expect(select.value).toBe('9');
+    expect(within(select).getAllByRole('option')).toHaveLength(3);
+
+    // Picking a match replaces it, and Not set clears the cell.
+    fireEvent.change(select, { target: { value: '3' } });
+    expect(latest.get(key)?.cali_idx).toBe(3);
+    fireEvent.change(select, { target: { value: '' } });
+    expect(latest.has(key)).toBe(false);
+  });
+
+  it('a stored profile that a matching calibration shares its index with is that calibration', () => {
+    const key = hotendKey(3, 0, '0.4');
+    render(<Harness profiles={new Map([[key, stored({ cali_idx: 3 })]])} />);
+
+    const select = screen.getByLabelText('H2C-1 Right Nozzle 0.4mm') as HTMLSelectElement;
+    expect(select.value).toBe('3');
+    expect(within(select).queryByRole('option', { name: MISMATCH })).not.toBeInTheDocument();
+    expect(select).not.toHaveAttribute('title');
+  });
+
+  it('shows the grid for a printer with no matching calibration at all', () => {
+    const printers = [
+      printer(5, 'X1C-PETG', 'X1C', { calibrations: [cal({ name: 'PETG HF', filament_id: 'GFG02', setting_id: '' })] }),
+    ];
+    render(<Harness printers={printers} profiles={new Map([[hotendKey(5, 0, '0.4'), stored()]])} />);
+
+    expect(screen.getByText(/No K-profiles match/)).toBeInTheDocument();
+    expect((screen.getByLabelText('X1C-PETG Nozzle 0.4mm') as HTMLSelectElement).value).toBe('9');
+  });
+
+  it('shows the stored ones of an offline printer, without calling them wrong, and lets them be cleared', () => {
+    let latest: Map<string, CalibrationProfile> = new Map();
+    const key = hotendKey(4, 0, '0.4');
+    render(<Harness profiles={new Map([[key, stored()]])} onProfiles={next => { latest = next; }} />);
+    fireEvent.click(modelRow('P1S'));
+
+    expect(screen.getByText(/printer is offline/i)).toBeInTheDocument();
+    const select = screen.getByLabelText('P1S-1 Nozzle 0.4mm') as HTMLSelectElement;
+    expect(select.value).toBe('9');
+    expect(within(select).queryByRole('option', { name: MISMATCH })).not.toBeInTheDocument();
+    expect(select).not.toHaveAttribute('title');
+
+    fireEvent.change(select, { target: { value: '' } });
+    expect(latest.has(key)).toBe(false);
+  });
+
+  it('adds a row for a stored nozzle size the model does not otherwise list', () => {
+    render(<Harness profiles={new Map([[hotendKey(1, 0, '0.25'), stored({ nozzle_diameter: '0.25' })]])} />);
+    fireEvent.click(modelRow('X1C'));
+
+    expect((screen.getByLabelText('X1C-1 Nozzle 0.25mm') as HTMLSelectElement).value).toBe('9');
+    // The other X1C has nothing at that size.
+    expect(screen.queryByLabelText('X1C-2 Nozzle 0.25mm')).not.toBeInTheDocument();
   });
 });

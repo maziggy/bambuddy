@@ -63,6 +63,11 @@ class PrintArchive(Base):
     # several (#3412). Read only alongside a non-NULL baseline, and written by
     # everything that writes one.
     timelapse_baseline_unread: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Each video's size, for a baseline read during the print rather than at
+    # its start (#3788): a P1S writes its AVI from the first layer on, so such
+    # a reading can hold this print's own video, which has grown by the end.
+    # NULL for a baseline read at print start.
+    timelapse_baseline_sizes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     source_3mf_path: Mapped[str | None] = mapped_column(String(500))  # Original project 3MF from slicer
     f3d_path: Mapped[str | None] = mapped_column(String(500))  # Fusion 360 design file
 
@@ -125,6 +130,9 @@ class PrintArchive(Base):
     # User additions
     is_favorite: Mapped[bool] = mapped_column(Boolean, default=False)
     wallet_charge_skipped: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The print clears its own plate (#3576), e.g. plate change or push-off at the end.
+    # Copied from the queue item at dispatch so a reprint from the archive inherits it.
+    clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     tags: Mapped[str | None] = mapped_column(Text)
     notes: Mapped[str | None] = mapped_column(Text)
     cost: Mapped[float | None] = mapped_column(Float)

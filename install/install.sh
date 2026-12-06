@@ -516,21 +516,22 @@ sign_python_for_tcc() {
 }
 
 check_node_version() {
-    # Returns 0 if Node.js 20+ is available, 1 otherwise
+    # Returns 0 if Node.js 22.12+ is available, 1 otherwise. Node 20 reached its
+    # end of life in April 2026; 22.12 is the floor of the frontend toolchain.
     if ! command -v node &>/dev/null; then
         return 1
     fi
 
-    local version
+    local version major minor
     version=$(node --version 2>/dev/null | sed 's/^v//')
-    local major
     major=$(echo "$version" | cut -d'.' -f1)
+    minor=$(echo "$version" | cut -d'.' -f2)
 
-    if [[ "$major" -ge 20 ]]; then
+    if [[ "$major" -gt 22 || ( "$major" -eq 22 && "$minor" -ge 12 ) ]]; then
         log_success "Found Node.js v$version"
         return 0
     else
-        log_warn "Found Node.js v$version (need 20+)"
+        log_warn "Found Node.js v$version (need 22.12+)"
         return 1
     fi
 }
@@ -560,7 +561,7 @@ install_nodejs() {
             brew link --overwrite node@22
             ;;
         *)
-            log_error "Please install Node.js 20+ manually: https://nodejs.org/"
+            log_error "Please install Node.js 22.12+ manually: https://nodejs.org/"
             exit 1
             ;;
     esac
@@ -573,12 +574,12 @@ build_frontend() {
 
     cd "$INSTALL_PATH/frontend"
 
-    # Check for Node.js 20+
+    # Check for Node.js 22.12+
     if ! check_node_version; then
         install_nodejs
         # Verify installation
         if ! check_node_version; then
-            log_error "Failed to install Node.js 20+. Please install manually."
+            log_error "Failed to install Node.js 22.12+. Please install manually."
             exit 1
         fi
     fi

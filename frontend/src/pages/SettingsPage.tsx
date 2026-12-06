@@ -1,5 +1,5 @@
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Receipt, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Cylinder, Wifi, Home, Video, Users, Lock, Unlock, ChevronDown, Save, Mail, Flame, Layers, ListOrdered, Code, Search, Scale, Settings as SettingsIcon, ScanEye, Cog, QrCode, Heart, Briefcase, Workflow, UploadCloud, MonitorPlay, Info, Lightbulb } from 'lucide-react';
+import { Loader2, Plus, Plug, AlertTriangle, RotateCcw, Bell, Download, RefreshCw, ExternalLink, Globe, Droplets, Thermometer, FileText, Edit2, Pencil, Send, CheckCircle, XCircle, History, Trash2, Zap, TrendingUp, Calendar, DollarSign, Receipt, Power, PowerOff, Key, Copy, Database, X, Shield, Printer, Cylinder, Wifi, Home, Video, Users, Lock, Unlock, ChevronDown, Save, Mail, Flame, Layers, ListOrdered, Nfc, Code, Search, Scale, Settings as SettingsIcon, ScanEye, Cog, QrCode, Heart, Briefcase, Workflow, UploadCloud, MonitorPlay, Info, Lightbulb, Bot } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
@@ -43,8 +43,10 @@ import { CreateUserAdvancedAuthModal } from '../components/CreateUserAdvancedAut
 import { LdapUserPicker } from '../components/LdapUserPicker';
 import { SpoolmanSettings } from '../components/SpoolmanSettings';
 import { SpoolCatalogSettings } from '../components/SpoolCatalogSettings';
+import { ThreeDfpSettings } from '../components/ThreeDfpSettings';
 import { ColorCatalogSettings } from '../components/ColorCatalogSettings';
 import { ProfileDefaultsSettings } from '../components/ProfileDefaultsSettings';
+import { LabelPrinterSettings } from '../components/LabelPrinterSettings';
 import { ExternalLinksSettings } from '../components/ExternalLinksSettings';
 import { VirtualPrinterList } from '../components/VirtualPrinterList';
 import { SpoolBuddySettings } from '../components/SpoolBuddySettings';
@@ -100,21 +102,65 @@ registerSettingsSearch({ labelKey: 'settings.tempFanPresetsTitle', labelFallback
 registerSettingsSearch({ labelKey: 'settings.staggeredStart', labelFallback: 'Staggered Start', tab: 'queue', keywords: 'staggered batch delay start queue group', anchor: 'card-staggered' });
 registerSettingsSearch({ labelKey: 'settings.plateClear', labelFallback: 'Plate-Clear Confirmation', tab: 'queue', keywords: 'plate clear confirm auto queue', anchor: 'card-plate' });
 registerSettingsSearch({ labelKey: 'settings.dispatchOrderTitle', labelFallback: 'Printer Order for Any-Model Jobs', tab: 'queue', keywords: 'printer order any model dispatch pick wear hours least recently used idle priority farm balance', anchor: 'card-dispatch-order' });
+registerSettingsSearch({ labelKey: 'settings.inventoryColoursTitle', labelFallback: 'Inventory Colours in the Filament Override', tab: 'queue', keywords: 'inventory colours colors filament override stock spool print dialog out of stock', anchor: 'card-inventory-colours' }); // (#3590)
 registerSettingsSearch({ labelKey: 'settings.concurrentUploadsTitle', labelFallback: 'Concurrent Uploads', tab: 'queue', keywords: 'concurrent parallel upload transfer ftp queue slow farm simultaneous', anchor: 'card-concurrent-uploads' });
 registerSettingsSearch({ labelKey: 'settings.gcodeInjection', labelFallback: 'G-code Injection', tab: 'queue', keywords: 'gcode injection start end autoprint farmloop swapmod autoclear printflow', anchor: 'card-gcode' });
 registerSettingsSearch({ labelKey: 'settings.slicerCard', labelFallback: 'Slicer', tab: 'queue', keywords: 'slicer orcaslicer bambustudio orca bambu api sidecar url docker preferred', anchor: 'card-slicer' });
+registerSettingsSearch({ labelKey: 'settings.rereadSpoolsTitle', labelFallback: 'Read New AMS Spools Before a Job', tab: 'queue', keywords: 'rfid tag read re-read reread ams spool loaded during print unidentified unknown slot queue', anchor: 'card-reread-spools' }); // (#3131)
 registerSettingsSearch({ labelKey: 'settings.loadedFilamentFirstTitle', labelFallback: 'Loaded Filament First', tab: 'queue', keywords: 'loaded filament first skip wait priority spool reserve starvation queue', anchor: 'card-loaded-filament' });
 registerSettingsSearch({ labelKey: 'settings.queueDrying', tab: 'queue', keywords: 'drying presets temperature time humidity ams', anchor: 'card-drying' });
+
+// The Workflow tab's sub-tabs, in display order, and the card anchors each
+// holds: the settings search and old #card-… links open the right one.
+type QueueSubTab = 'dispatch' | 'printing' | 'filament' | 'pipelines';
+const QUEUE_SUB_TABS: { id: QueueSubTab; icon: LucideIcon; labelKey: string; fallback: string; anchors: string[] }[] = [
+  {
+    id: 'dispatch',
+    icon: ListOrdered,
+    labelKey: 'settings.tabs.queueDispatch',
+    fallback: 'Queue & Dispatch',
+    anchors: ['card-plate', 'card-staggered', 'card-dispatch-order', 'card-concurrent-uploads', 'card-drying'],
+  },
+  {
+    id: 'printing',
+    icon: Printer,
+    labelKey: 'settings.tabs.queuePrinting',
+    fallback: 'Printing',
+    anchors: ['card-print-options', 'card-preheat', 'card-gcode', 'card-temp-fan-presets'],
+  },
+  {
+    id: 'filament',
+    icon: Cylinder,
+    labelKey: 'settings.tabs.queueFilament',
+    fallback: 'Filament Matching',
+    anchors: ['card-loaded-filament', 'card-reread-spools', 'card-inventory-colours'],
+  },
+  {
+    id: 'pipelines',
+    icon: Workflow,
+    labelKey: 'settings.tabs.queuePipelines',
+    fallback: 'Slicer & Pipelines',
+    anchors: ['card-slicer', 'card-pipelines'],
+  },
+];
+function isQueueSubTab(value: string | null): value is QueueSubTab {
+  return QUEUE_SUB_TABS.some((sub) => sub.id === value);
+}
+function queueSubTabForAnchor(anchor: string): QueueSubTab | undefined {
+  return QUEUE_SUB_TABS.find((sub) => sub.anchors.includes(anchor))?.id;
+}
 registerSettingsSearch({ labelKey: 'settings.filamentChecks', tab: 'filament', keywords: 'filament check warning runout remaining', anchor: 'card-filamentchecks' });
 registerSettingsSearch({ labelKey: 'settings.printModal', tab: 'filament', keywords: 'print modal custom mapping', anchor: 'card-printmodal' });
 registerSettingsSearch({ labelKey: 'settings.amsDisplayThresholds', tab: 'filament', keywords: 'ams humidity temperature threshold history retention', anchor: 'card-amsthresholds' });
 registerSettingsSearch({ labelKey: 'inventory.profileDefaults.title', tab: 'filament', keywords: 'profile default k-profile k factor pressure advance slicer preset new spool', anchor: 'card-profiledefaults' });
+registerSettingsSearch({ labelKey: 'settings.labelPrinter.title', labelFallback: 'Label printer', tab: 'filament', keywords: 'label printer brother ql direct print spool labels tape network', anchor: 'card-label-printer' });
 registerSettingsSearch({ labelKey: 'settings.externalUrl', tab: 'network', keywords: 'external url reverse proxy public notification link', anchor: 'card-externalurl' });
 registerSettingsSearch({ labelKey: 'settings.ftpRetry', tab: 'network', keywords: 'ftp retry upload retries backoff', anchor: 'card-ftpretry' });
 registerSettingsSearch({ labelKey: 'settings.homeAssistant', tab: 'network', keywords: 'home assistant ha hass mqtt integration', anchor: 'card-ha' });
 registerSettingsSearch({ labelKey: 'settings.mqttPublishing', tab: 'network', keywords: 'mqtt publish broker topic', anchor: 'card-mqtt' });
 registerSettingsSearch({ labelKey: 'settings.prometheusMetrics', tab: 'network', keywords: 'prometheus metrics grafana monitoring bearer token', anchor: 'card-prometheus' });
 registerSettingsSearch({ labelKey: 'settings.createNewApiKey', tab: 'apikeys', keywords: 'api key create permission scope', anchor: 'card-createapi' });
+registerSettingsSearch({ labelKey: 'settings.mcp.title', tab: 'apikeys', keywords: 'mcp model context protocol ai assistant claude chatgpt llm agent', anchor: 'card-mcp' });
 registerSettingsSearch({ labelKey: 'settings.webhookEndpoints', tab: 'apikeys', keywords: 'webhook endpoint post http', anchor: 'card-webhooks' });
 registerSettingsSearch({ labelKey: 'settings.apiBrowser', tab: 'apikeys', keywords: 'api browser endpoint documentation test', anchor: 'card-apibrowser' });
 registerSettingsSearch({ labelKey: 'connectedApps.title', tab: 'apikeys', keywords: 'connected app sign in single sign-on sso oauth login orders', anchor: 'card-connected-apps' });
@@ -135,6 +181,7 @@ registerSettingsSearch({ labelKey: 'settings.tabs.backup', tab: 'backup', keywor
 registerSettingsSearch({ labelKey: 'externalLinks.sidebarLayout', labelFallback: 'Sidebar', tab: 'general', keywords: 'sidebar layout links pages hide show external custom navigation url add', anchor: 'card-sidebar-links' });
 // Filament tab — integrations
 registerSettingsSearch({ labelKey: 'settings.filamentTracking', tab: 'filament', keywords: 'spoolman filament tracking inventory sync remote integration', anchor: 'card-spoolman' });
+registerSettingsSearch({ labelKey: 'settings.threedfp.title', tab: 'filament', keywords: '3d filament profiles 3dfp barcode lookup price reorder connect account', anchor: 'card-threedfp' });
 registerSettingsSearch({ labelKey: 'settings.catalog.spoolCatalog', labelFallback: 'Spool Catalog', tab: 'filament', keywords: 'spool catalog entries brand material reset import export', anchor: 'card-spool-catalog' });
 registerSettingsSearch({ labelKey: 'settings.colorCatalog.title', labelFallback: 'Color Catalog', tab: 'filament', keywords: 'color catalog hex swatch palette sync reset', anchor: 'card-color-catalog' });
 // Failure detection sub-cards
@@ -240,6 +287,11 @@ function settingsSecretDestinations(settings: { ha_token_from_env?: boolean }): 
     ...(settings.ha_token_from_env ? {} : { ha_token: ['ha_url'] }),
   };
 }
+
+// The write-only secrets this page saves: the server answers each with the
+// placeholder once it is set (#3809).
+const PAGE_SECRETS = ['mqtt_password', 'ha_token', 'prometheus_token'] as const;
+type PageSecret = (typeof PAGE_SECRETS)[number];
 
 /** Under a secret input showing the placeholder: kept, or to be entered again. */
 function SecretHint({ name, value, reenter }: { name: string; value: unknown; reenter: string[] }) {
@@ -353,11 +405,17 @@ export function SettingsPage() {
     ((usersSubTab === 'email' || usersSubTab === 'ldap') && !isAdmin)
       ? 'users'
       : usersSubTab;
-  // Workflow tab sub-tabs (#1425): 'dispatch' = current Workflow content,
-  // 'pipelines' = Slicer Pipelines management. URL: ?tab=queue&sub=pipelines.
-  const initialQueueSub: 'dispatch' | 'pipelines' =
-    tabParam === 'queue' && searchParams.get('sub') === 'pipelines' ? 'pipelines' : 'dispatch';
-  const [queueSubTab, setQueueSubTab] = useState<'dispatch' | 'pipelines'>(initialQueueSub);
+  // Workflow tab sub-tabs (#1425): 'dispatch' (the default, no URL param),
+  // 'printing', 'filament' and 'pipelines'. URL: ?tab=queue&sub=<sub>. A link
+  // without a sub-tab that names a card (#card-…) opens the sub-tab holding it.
+  const queueSubParam = searchParams.get('sub');
+  const initialQueueSub: QueueSubTab =
+    tabParam !== 'queue'
+      ? 'dispatch'
+      : isQueueSubTab(queueSubParam)
+        ? queueSubParam
+        : queueSubTabForAnchor(window.location.hash.slice(1)) ?? 'dispatch';
+  const [queueSubTab, setQueueSubTab] = useState<QueueSubTab>(initialQueueSub);
 
   // Update URL when tab changes
   const handleTabChange = (tab: TabType) => {
@@ -387,10 +445,10 @@ export function SettingsPage() {
   }, [authLoading, activeTab, canSeeApiKeysTab, canManageWled]);
 
   // Switch the Workflow tab's sub-tab and reflect it in the URL so deep-links work.
-  const handleQueueSubTabChange = (sub: 'dispatch' | 'pipelines') => {
+  const handleQueueSubTabChange = (sub: QueueSubTab) => {
     setQueueSubTab(sub);
-    if (sub === 'pipelines') {
-      searchParams.set('sub', 'pipelines');
+    if (sub !== 'dispatch') {
+      searchParams.set('sub', sub);
     } else {
       searchParams.delete('sub');
     }
@@ -838,6 +896,16 @@ export function SettingsPage() {
     refetchInterval: activeTab === 'network' ? 5000 : false, // Poll every 5s when on Network tab
   });
 
+  // Discovery prefixes the backend refuses (#3724), to say why next to the field.
+  const trimMqttPrefix = (value: string | undefined, fallback: string) =>
+    (value ?? '').trim().replace(/^\/+|\/+$/g, '') || fallback;
+  const mqttDiscoveryPrefix = trimMqttPrefix(localSettings?.mqtt_ha_discovery_prefix, 'homeassistant');
+  const mqttPrefixConflict = trimMqttPrefix(localSettings?.mqtt_topic_prefix, 'bambuddy') === mqttDiscoveryPrefix;
+  const mqttPrefixWildcard = /[+#]/.test(mqttDiscoveryPrefix);
+  // What the backend would refuse to save: a wildcard always, equal prefixes only with discovery on.
+  const mqttDiscoveryInvalid =
+    mqttPrefixWildcard ||
+    (localSettings?.mqtt_enabled === true && localSettings?.mqtt_ha_discovery_enabled === true && mqttPrefixConflict);
   const pandaBreathOn = activeTab === 'network' && settings?.mqtt_enabled === true && settings?.panda_breath_enabled === true;
   const { data: pandaBreathStatus } = useQuery({
     queryKey: ['panda-breath-status'],
@@ -1167,6 +1235,10 @@ export function SettingsPage() {
   // any of the ~30 other observers of the key -- indistinguishable from an edit,
   // and reverted it a few hundred ms later with no user interaction at all.
   const serverBaselineRef = useRef<AppSettings | null>(null);
+  // #3809: for each secret the server now holds, the value typed for it here.
+  // The server only ever answers the placeholder, so this is what tells the
+  // field's text apart from an unsaved change.
+  const savedSecretsRef = useRef<Partial<Record<PageSecret, string>>>({});
 
   // Sync local state when settings load
   useEffect(() => {
@@ -1213,13 +1285,24 @@ export function SettingsPage() {
 
   const updateMutation = useMutation({
     mutationFn: api.updateSettings,
-    onSuccess: (data) => {
+    onSuccess: (data, sent) => {
       // #2716: the row we just saved becomes the snapshot to diff against.
       // The setQueryData below would normally get the effect above to do this,
       // but only if react-query hands back a new object; setting it here means
       // the baseline never lags behind a save regardless.
       serverBaselineRef.current = data;
       queryClient.setQueryData(['settings'], data);
+      // A saved secret comes back as the placeholder, never as what was typed
+      // (#3809): remember what it stands for, so the typed value still in the
+      // field doesn't read as a change and get saved again every second. The
+      // field itself is left alone -- it may still have focus, and swapping in
+      // the placeholder there would turn the next keystroke into "********x".
+      for (const key of PAGE_SECRETS) {
+        const value = sent[key];
+        if (data[key] === SECRET_PLACEHOLDER && typeof value === 'string' && value !== SECRET_PLACEHOLDER) {
+          savedSecretsRef.current[key] = value;
+        }
+      }
       // Choosing a price sensor reads it on save; show that price (#1251).
       if (data.energy_price_source === 'homeassistant') {
         setLocalSettings(prev => (prev ? { ...prev, energy_cost_per_kwh: data.energy_cost_per_kwh } : prev));
@@ -1290,6 +1373,12 @@ export function SettingsPage() {
       return;
     }
 
+    // A secret field holding the text it was saved with is not a change, though
+    // the server shows it as the placeholder (#3809).
+    const secretChanged = (key: PageSecret) =>
+      baseline[key] !== localSettings[key] &&
+      !(baseline[key] === SECRET_PLACEHOLDER && localSettings[key] === savedSecretsRef.current[key]);
+
     // Check if there are actual changes
     const hasChanges =
       baseline.auto_archive !== localSettings.auto_archive ||
@@ -1340,14 +1429,16 @@ export function SettingsPage() {
       baseline.mqtt_broker !== localSettings.mqtt_broker ||
       baseline.mqtt_port !== localSettings.mqtt_port ||
       baseline.mqtt_username !== localSettings.mqtt_username ||
-      baseline.mqtt_password !== localSettings.mqtt_password ||
+      secretChanged('mqtt_password') ||
       baseline.mqtt_topic_prefix !== localSettings.mqtt_topic_prefix ||
       baseline.mqtt_use_tls !== localSettings.mqtt_use_tls ||
+      baseline.mqtt_ha_discovery_enabled !== localSettings.mqtt_ha_discovery_enabled ||
+      baseline.mqtt_ha_discovery_prefix !== localSettings.mqtt_ha_discovery_prefix ||
       baseline.panda_breath_enabled !== localSettings.panda_breath_enabled ||
       baseline.external_url !== localSettings.external_url ||
       baseline.ha_enabled !== localSettings.ha_enabled ||
       baseline.ha_url !== localSettings.ha_url ||
-      baseline.ha_token !== localSettings.ha_token ||
+      secretChanged('ha_token') ||
       Number(baseline.library_disk_warning_gb ?? 5) !== Number(localSettings.library_disk_warning_gb ?? 5) ||
       (baseline.camera_light_mode ?? 'off') !== (localSettings.camera_light_mode ?? 'off') ||
       Number(baseline.camera_light_delay ?? 2) !== Number(localSettings.camera_light_delay ?? 2) ||
@@ -1359,7 +1450,8 @@ export function SettingsPage() {
       (baseline.slicer_stall_timeout_minutes ?? 15) !== (localSettings.slicer_stall_timeout_minutes ?? 15) ||
       (baseline.bambu_studio_api_url ?? '') !== (localSettings.bambu_studio_api_url ?? '') ||
       baseline.prometheus_enabled !== localSettings.prometheus_enabled ||
-      baseline.prometheus_token !== localSettings.prometheus_token ||
+      secretChanged('prometheus_token') ||
+      (baseline.mcp_enabled ?? false) !== (localSettings.mcp_enabled ?? false) ||
       (baseline.user_notifications_enabled ?? true) !== (localSettings.user_notifications_enabled ?? true) ||
       (baseline.notification_submitter_email_enabled ?? false) !== (localSettings.notification_submitter_email_enabled ?? false) ||
       (baseline.default_bed_levelling ?? 'auto') !== (localSettings.default_bed_levelling ?? 'auto') ||
@@ -1376,8 +1468,10 @@ export function SettingsPage() {
       (baseline.require_plate_clear ?? false) !== (localSettings.require_plate_clear ?? false) ||
       (baseline.queue_max_concurrent_uploads ?? 4) !== (localSettings.queue_max_concurrent_uploads ?? 4) ||
       (baseline.queue_loaded_filament_first ?? false) !== (localSettings.queue_loaded_filament_first ?? false) ||
+      (baseline.queue_reread_unidentified_spools ?? false) !== (localSettings.queue_reread_unidentified_spools ?? false) ||
       (baseline.queue_max_wait_hours ?? null) !== (localSettings.queue_max_wait_hours ?? null) ||
       (baseline.model_dispatch_order ?? 'fewest_hours') !== (localSettings.model_dispatch_order ?? 'fewest_hours') ||
+      (baseline.filament_override_inventory ?? false) !== (localSettings.filament_override_inventory ?? false) ||
       (baseline.preheat_enabled ?? false) !== (localSettings.preheat_enabled ?? false) ||
       (baseline.preheat_filament_targets ?? '') !== (localSettings.preheat_filament_targets ?? '') ||
       (baseline.preheat_max_wait_seconds ?? 900) !== (localSettings.preheat_max_wait_seconds ?? 900) ||
@@ -1401,6 +1495,13 @@ export function SettingsPage() {
       (baseline.finance_budget_reset_timezone ?? 'UTC') !== (localSettings.finance_budget_reset_timezone ?? 'UTC');
 
     if (!hasChanges) {
+      return;
+    }
+
+    // The backend refuses these (#3724), and the page sends every field: one
+    // save refused would take the user's other edits down with it. The hint
+    // under the discovery prefix says what to fix; saving resumes once it is.
+    if (mqttDiscoveryInvalid) {
       return;
     }
 
@@ -1482,6 +1583,8 @@ export function SettingsPage() {
         mqtt_password: localSettings.mqtt_password,
         mqtt_topic_prefix: localSettings.mqtt_topic_prefix,
         mqtt_use_tls: localSettings.mqtt_use_tls,
+        mqtt_ha_discovery_enabled: localSettings.mqtt_ha_discovery_enabled,
+        mqtt_ha_discovery_prefix: localSettings.mqtt_ha_discovery_prefix,
         panda_breath_enabled: localSettings.panda_breath_enabled,
         external_url: localSettings.external_url,
         ha_enabled: localSettings.ha_enabled,
@@ -1499,6 +1602,7 @@ export function SettingsPage() {
         bambu_studio_api_url: localSettings.bambu_studio_api_url,
         prometheus_enabled: localSettings.prometheus_enabled,
         prometheus_token: localSettings.prometheus_token,
+        mcp_enabled: localSettings.mcp_enabled,
         user_notifications_enabled: localSettings.user_notifications_enabled,
         notification_submitter_email_enabled: localSettings.notification_submitter_email_enabled,
         default_bed_levelling: localSettings.default_bed_levelling,
@@ -1515,9 +1619,11 @@ export function SettingsPage() {
         require_plate_clear: localSettings.require_plate_clear,
         queue_max_concurrent_uploads: localSettings.queue_max_concurrent_uploads,
         queue_loaded_filament_first: localSettings.queue_loaded_filament_first ?? false,
+        queue_reread_unidentified_spools: localSettings.queue_reread_unidentified_spools ?? false,
         // null = no limit; never default to 48 here or clearing the field would not stick (#3587)
         queue_max_wait_hours: localSettings.queue_max_wait_hours ?? null,
         model_dispatch_order: localSettings.model_dispatch_order,
+        filament_override_inventory: localSettings.filament_override_inventory,
         preheat_enabled: localSettings.preheat_enabled,
         preheat_filament_targets: localSettings.preheat_filament_targets,
         preheat_max_wait_seconds: localSettings.preheat_max_wait_seconds,
@@ -1549,7 +1655,7 @@ export function SettingsPage() {
         clearTimeout(saveTimeoutRef.current);
       }
     };
-  }, [localSettings, settings, updateMutation, authEnabled, hasPermission, showToast, t]);
+  }, [localSettings, settings, updateMutation, authEnabled, hasPermission, showToast, t, mqttDiscoveryInvalid]);
 
   const secretsPendingReentry =
     settings && localSettings ? secretsToReenter(settings, localSettings, settingsSecretDestinations(settings)) : [];
@@ -1676,7 +1782,14 @@ export function SettingsPage() {
 
   // Cross-tab search is powered by the module-level registry in lib/settingsSearch.
   // Resolve i18n labels here so language changes take effect without re-registering.
-  const searchIndex = getSettingsSearchEntries().filter(e => e.tab !== 'wled' || canManageWled).map(e => ({
+  // The inventory-colours card is not rendered in Spoolman mode (#3590), and
+  // the MCP card only for users with api_keys:read (#3818), so their entries
+  // must not lead there either.
+  const searchIndex = getSettingsSearchEntries()
+    .filter(e => e.tab !== 'wled' || canManageWled)
+    .filter(e => e.anchor !== 'card-inventory-colours' || !localSettings?.spoolman_enabled)
+    .filter(e => e.anchor !== 'card-mcp' || hasPermission('api_keys:read'))
+    .map(e => ({
     ...e,
     label: t(e.labelKey, e.labelFallback ?? e.labelKey),
   }));
@@ -1694,6 +1807,10 @@ export function SettingsPage() {
     handleTabChange(entry.tab as TabType);
     if (entry.subTab) {
       selectUsersSubTab(entry.subTab as UsersSubTab);
+    }
+    const queueSub = entry.tab === 'queue' ? queueSubTabForAnchor(entry.anchor) : undefined;
+    if (queueSub) {
+      handleQueueSubTabChange(queueSub);
     }
     setSettingsSearch('');
     // Scroll to the card after the tab has rendered
@@ -3633,6 +3750,48 @@ export function SettingsPage() {
                     </p>
                   </div>
 
+                  {/* Home Assistant MQTT discovery (#3724) */}
+                  <div className="pt-3 mt-3 border-t border-bambu-dark-tertiary space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-white text-sm">{t('settings.haDiscovery.title')}</p>
+                        <p className="text-xs text-bambu-gray">{t('settings.haDiscovery.hint')}</p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          aria-label={t('settings.haDiscovery.title')}
+                          checked={localSettings.mqtt_ha_discovery_enabled ?? false}
+                          onChange={(e) => updateSetting('mqtt_ha_discovery_enabled', e.target.checked)}
+                          className="sr-only peer"
+                        />
+                        <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                      </label>
+                    </div>
+                    {localSettings.mqtt_ha_discovery_enabled && (
+                      <div>
+                        <label htmlFor="mqtt-ha-discovery-prefix" className="block text-sm text-bambu-gray mb-1">
+                          {t('settings.haDiscovery.prefix')}
+                        </label>
+                        <input
+                          id="mqtt-ha-discovery-prefix"
+                          type="text"
+                          value={localSettings.mqtt_ha_discovery_prefix ?? 'homeassistant'}
+                          onChange={(e) => updateSetting('mqtt_ha_discovery_prefix', e.target.value)}
+                          placeholder="homeassistant"
+                          className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                        />
+                        {mqttPrefixWildcard || mqttPrefixConflict ? (
+                          <p role="alert" className="text-xs text-red-400 mt-1">
+                            {t(mqttPrefixWildcard ? 'settings.haDiscovery.prefixWildcard' : 'settings.haDiscovery.prefixConflict')}
+                          </p>
+                        ) : (
+                          <p className="text-xs text-bambu-gray mt-1">{t('settings.haDiscovery.prefixHint')}</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Connection Info */}
                   {mqttStatus && (
                     <div className="pt-3 mt-3 border-t border-bambu-dark-tertiary">
@@ -3825,8 +3984,8 @@ export function SettingsPage() {
                     size="sm"
                     className="whitespace-nowrap"
                     onClick={() => setShowBulkPlugConfirm('on')}
-                    disabled={bulkPlugActionMutation.isPending}
-                    title={t('settings.turnAllPlugsOn')}
+                    disabled={bulkPlugActionMutation.isPending || !hasPermission('smart_plugs:control')}
+                    title={hasPermission('smart_plugs:control') ? t('settings.turnAllPlugsOn') : t('smartPlugs.permission.noControl')}
                   >
                     {bulkPlugActionMutation.isPending ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -3840,8 +3999,8 @@ export function SettingsPage() {
                     size="sm"
                     className="whitespace-nowrap"
                     onClick={() => setShowBulkPlugConfirm('off')}
-                    disabled={bulkPlugActionMutation.isPending}
-                    title={t('settings.turnAllPlugsOff')}
+                    disabled={bulkPlugActionMutation.isPending || !hasPermission('smart_plugs:control')}
+                    title={hasPermission('smart_plugs:control') ? t('settings.turnAllPlugsOff') : t('smartPlugs.permission.noControl')}
                   >
                     {bulkPlugActionMutation.isPending ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -3858,6 +4017,8 @@ export function SettingsPage() {
                   setEditingPlug(null);
                   setShowPlugModal(true);
                 }}
+                disabled={!hasPermission('smart_plugs:create')}
+                title={hasPermission('smart_plugs:create') ? undefined : t('smartPlugs.permission.noCreate')}
               >
                 <Plus className="w-4 h-4" />
                 {t('settings.addSmartPlug')}
@@ -3984,6 +4145,8 @@ export function SettingsPage() {
                       setEditingPlug(null);
                       setShowPlugModal(true);
                     }}
+                    disabled={!hasPermission('smart_plugs:create')}
+                    title={hasPermission('smart_plugs:create') ? undefined : t('smartPlugs.permission.noCreate')}
                   >
                     <Plus className="w-4 h-4" />
                     {t('settings.addFirstSmartPlug')}
@@ -5307,6 +5470,60 @@ export function SettingsPage() {
                 </div>
               </CardContent>
             </Card>
+
+            {/* MCP endpoint for AI assistants (#3818). Off by default; the
+                assistant signs in with one of the API keys above. */}
+            <Card className="mt-6">
+              <CardHeader>
+                <h3 className="text-base font-semibold text-white flex items-center gap-2" id="card-mcp">
+                  <Bot className="w-4 h-4 text-bambu-green" />
+                  {t('settings.mcp.title')}
+                </h3>
+              </CardHeader>
+              <CardContent className="space-y-3 text-sm">
+                <p className="text-bambu-gray">{t('settings.mcp.description')}</p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-white">{t('settings.mcp.enable')}</p>
+                    <p className="text-xs text-bambu-gray">{t('settings.mcp.enableHint')}</p>
+                    {!isAdmin && (
+                      <p id="mcp-admin-only" className="text-xs text-bambu-gray mt-1">
+                        {t('settings.adminOnlySetting')}
+                      </p>
+                    )}
+                    {/* /mcp refuses every request while auth is off: the routes
+                        would hand an assistant printer access codes. A stored
+                        "on" can still be switched off. */}
+                    {!authEnabled && (
+                      <p id="mcp-needs-auth" className="text-xs text-amber-400 mt-1">
+                        {t('settings.mcp.needsAuth')}
+                      </p>
+                    )}
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={localSettings?.mcp_enabled ?? false}
+                      onChange={(e) => updateSetting('mcp_enabled', e.target.checked)}
+                      disabled={!isAdmin || (!authEnabled && !(localSettings?.mcp_enabled ?? false))}
+                      aria-label={t('settings.mcp.enable')}
+                      aria-describedby={!authEnabled ? 'mcp-needs-auth' : !isAdmin ? 'mcp-admin-only' : undefined}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                  </label>
+                </div>
+                {localSettings?.mcp_enabled && (
+                  <div className="space-y-2 pt-2 border-t border-bambu-dark-tertiary">
+                    <p className="text-bambu-gray">{t('settings.mcp.urlLabel')}</p>
+                    <div className="p-2 bg-bambu-dark rounded font-mono text-xs text-white break-all">
+                      {`${window.location.origin}/mcp`}
+                    </div>
+                    <p className="text-xs text-bambu-gray">{t('settings.mcp.keyHint')}</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
             </>}
 
             {/* Connected apps: "Sign in with Bambuddy" for external applications.
@@ -5382,131 +5599,27 @@ export function SettingsPage() {
       {activeTab === 'queue' && (
         <div className="space-y-3">
           {/* Sub-tab nav, mirroring the Authentication tab pattern */}
-          <div className="flex gap-1 border-b border-bambu-dark-tertiary">
-            <button
-              onClick={() => handleQueueSubTabChange('dispatch')}
-              className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px flex items-center gap-2 ${
-                queueSubTab === 'dispatch'
-                  ? 'text-bambu-green border-bambu-green'
-                  : 'text-bambu-gray hover:text-gray-900 dark:hover:text-white border-transparent'
-              }`}
-            >
-              <ListOrdered className="w-4 h-4" />
-              {t('settings.tabs.queueDispatch', 'Queue & Dispatch')}
-            </button>
-            <button
-              onClick={() => handleQueueSubTabChange('pipelines')}
-              className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px flex items-center gap-2 ${
-                queueSubTab === 'pipelines'
-                  ? 'text-bambu-green border-bambu-green'
-                  : 'text-bambu-gray hover:text-gray-900 dark:hover:text-white border-transparent'
-              }`}
-            >
-              <Workflow className="w-4 h-4" />
-              {t('settings.tabs.queuePipelines', 'Pipelines')}
-            </button>
+          <div className="flex flex-wrap gap-1 border-b border-bambu-dark-tertiary">
+            {QUEUE_SUB_TABS.map(({ id, icon: Icon, labelKey, fallback }) => (
+              <button
+                key={id}
+                onClick={() => handleQueueSubTabChange(id)}
+                className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px flex items-center gap-2 ${
+                  queueSubTab === id
+                    ? 'text-bambu-green border-bambu-green'
+                    : 'text-bambu-gray hover:text-gray-900 dark:hover:text-white border-transparent'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                {t(labelKey, fallback)}
+              </button>
+            ))}
           </div>
 
-          {queueSubTab === 'pipelines' && <SlicerPipelinesPanel />}
           {queueSubTab === 'dispatch' && localSettings && (
         <div className="flex flex-col lg:flex-row gap-4 lg:gap-6">
           {/* Left Column */}
           <div className="lg:w-1/2 space-y-3">
-          {/* Default Print Options */}
-          <Card id="card-print-options">
-            <CardHeader>
-              <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <ListOrdered className="w-4 h-4 text-bambu-green" />
-                {t('settings.defaultPrintOptions', 'Default Print Options')}
-              </h3>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-xs text-bambu-gray">
-                {t('settings.defaultPrintOptionsDescription', 'Set default values for print options when starting new prints. These can be overridden per print in the print dialog.')}
-              </p>
-              {[
-                { key: 'default_bed_levelling' as const, label: t('settings.defaultBedLevelling', 'Bed Levelling'), desc: t('settings.defaultBedLevellingDesc', 'Auto-level bed before print'), fallback: true, dualNozzleOnly: false, tristate: true },
-                { key: 'default_flow_cali' as const, label: t('settings.defaultFlowCali', 'Flow Calibration'), desc: t('settings.defaultFlowCaliDesc', 'Calibrate extrusion flow'), fallback: false, dualNozzleOnly: false, tristate: true },
-                { key: 'default_vibration_cali' as const, label: t('settings.defaultVibrationCali', 'Vibration Calibration'), desc: t('settings.defaultVibrationCaliDesc', 'Reduce ringing artifacts'), fallback: true, dualNozzleOnly: false, tristate: false },
-                { key: 'default_layer_inspect' as const, label: t('settings.defaultLayerInspect', 'First Layer Inspection'), desc: t('settings.defaultLayerInspectDesc', 'AI inspection of first layer'), fallback: false, dualNozzleOnly: false, tristate: false },
-                { key: 'default_timelapse' as const, label: t('settings.defaultTimelapse', 'Timelapse'), desc: t('settings.defaultTimelapseDesc', 'Record timelapse video'), fallback: false, dualNozzleOnly: false, tristate: false },
-                { key: 'default_nozzle_offset_cali' as const, label: t('settings.defaultNozzleOffsetCali', 'Nozzle Offset Calibration'), desc: t('settings.defaultNozzleOffsetCaliDesc', 'Calibrate nozzle offsets between extruders'), fallback: true, dualNozzleOnly: true, tristate: true },
-                { key: 'default_confirm_outcome' as const, label: t('settings.defaultConfirmOutcome', 'Ask for Outcome'), desc: t('settings.defaultConfirmOutcomeDesc', 'Ask whether the print came out well after it completes'), fallback: false, dualNozzleOnly: false, tristate: false },
-              ]
-              .filter(({ dualNozzleOnly }) => !dualNozzleOnly || (printers || []).some(p => p.nozzle_count === 2))
-              .map(({ key, label, desc, fallback, tristate }) => (
-                <div key={key} className="flex items-center justify-between">
-                  <div className="flex-1 mr-4">
-                    <p className="text-sm text-white">{label}</p>
-                    <p className="text-xs text-bambu-gray mt-0.5">{desc}</p>
-                  </div>
-                  {tristate ? (
-                    <div className="flex gap-1 shrink-0">
-                      {CALIBRATION_MODES.map((mode) => {
-                        const current = (localSettings[key] as CalibrationMode | undefined) ?? 'auto';
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => updateSetting(key, mode)}
-                            className={`px-2.5 py-1 text-xs rounded transition-colors ${
-                              current === mode
-                                ? CALIBRATION_MODE_ACTIVE[mode]
-                                : CALIBRATION_MODE_INACTIVE
-                            }`}
-                          >
-                            {t(`settings.calibrationMode_${mode}`)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div className="flex gap-1 shrink-0">
-                      {(['off', 'on'] as const).map((mode) => {
-                        const current = ((localSettings[key] as boolean | undefined) ?? fallback) ? 'on' : 'off';
-                        return (
-                          <button
-                            key={mode}
-                            type="button"
-                            onClick={() => updateSetting(key, mode === 'on')}
-                            className={`px-2.5 py-1 text-xs rounded transition-colors ${
-                              current === mode
-                                ? CALIBRATION_MODE_ACTIVE[mode]
-                                : CALIBRATION_MODE_INACTIVE
-                            }`}
-                          >
-                            {t(`settings.calibrationMode_${mode}`)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              ))}
-              {/* Prints Bambuddy only archived, never dispatched, carry no
-                  queue item to read the ask-for-outcome flag from (#1898). */}
-              <div className="flex items-center justify-between">
-                <div className="flex-1 mr-4">
-                  <p className="text-sm text-white">
-                    {t('settings.confirmOutcomeExternalPrints', 'Also ask for prints started outside Bambuddy')}
-                  </p>
-                  <p className="text-xs text-bambu-gray mt-0.5">
-                    {t('settings.confirmOutcomeExternalPrintsDesc', 'Prints started at the printer, in Bambu Studio or in the Handy app are archived by Bambuddy too. With this on, they get the same outcome prompt as queued prints.')}
-                  </p>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={localSettings.confirm_outcome_external_prints ?? false}
-                    onChange={(e) => updateSetting('confirm_outcome_external_prints', e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
-                </label>
-              </div>
-            </CardContent>
-          </Card>
-
           {/* Plate-Clear Confirmation */}
           <Card id="card-plate">
             <CardHeader>
@@ -5559,75 +5672,6 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Temperature & Fan Presets */}
-          <Card id="card-temp-fan-presets">
-            <CardHeader>
-              <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <Thermometer className="w-4 h-4 text-bambu-green" />
-                {t('settings.tempFanPresetsTitle', 'Temperature & Fan Presets')}
-              </h3>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <p className="text-xs text-bambu-gray">
-                {t('settings.tempFanPresetsDescription', 'Customize the quick-select values shown in printer-card temperature and fan-speed popovers. The Off button is always shown.')}
-              </p>
-              {PRESET_CATEGORIES.map(category => {
-                const raw = localSettings?.[category.key] ?? '';
-                const triple = parsePresetTriple(raw, category.defaults, category.lo, category.hi);
-                const unitLabel = category.unit === 'C' ? '°C' : '%';
-                const labelKeyMap = {
-                  nozzle_temp_presets: 'tempFanPresetsNozzle',
-                  bed_temp_presets: 'tempFanPresetsBed',
-                  chamber_temp_presets: 'tempFanPresetsChamber',
-                  fan_speed_presets: 'tempFanPresetsFan',
-                } as const;
-                const fallbackLabels = {
-                  nozzle_temp_presets: 'Nozzle temperature',
-                  bed_temp_presets: 'Bed temperature',
-                  chamber_temp_presets: 'Chamber temperature',
-                  fan_speed_presets: 'Fan speed',
-                } as const;
-                const rowLabel = t(`settings.${labelKeyMap[category.key]}`, fallbackLabels[category.key]);
-                return (
-                  <div key={category.key}>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="text-sm text-white">
-                        {rowLabel} <span className="text-bambu-gray text-xs">({unitLabel} · {category.lo}–{category.hi})</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => updateSetting(category.key, '')}
-                        title={t('settings.tempFanPresetsReset', 'Reset to defaults')}
-                        className="text-bambu-gray hover:text-white transition-colors p-1 rounded hover:bg-bambu-dark-tertiary"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="flex gap-2">
-                      {[0, 1, 2].map(idx => (
-                        <input
-                          key={idx}
-                          type="number"
-                          min={category.lo}
-                          max={category.hi}
-                          value={triple[idx]}
-                          onChange={(e) => {
-                            const next: [number, number, number] = [triple[0], triple[1], triple[2]];
-                            const parsedValue = parseInt(e.target.value, 10);
-                            const clamped = Math.max(category.lo, Math.min(category.hi, Number.isFinite(parsedValue) ? parsedValue : category.lo));
-                            next[idx] = clamped;
-                            updateSetting(category.key, JSON.stringify(next));
-                          }}
-                          className="flex-1 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
-
           {/* Staggered Batch Start */}
           <Card id="card-staggered">
             <CardHeader>
@@ -5677,393 +5721,76 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Preheat & Heat Soak (#1468) */}
-          <Card id="card-preheat">
+          {/* Printer order for any-model jobs (#2915) */}
+          <Card id="card-dispatch-order">
             <CardHeader>
               <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <Flame className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                {t('settings.preheatTitle', 'Preheat & Heat Soak')}
+                <ListOrdered className="w-4 h-4 text-bambu-green" />
+                {t('settings.dispatchOrderTitle', 'Printer Order for Any-Model Jobs')}
               </h3>
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-xs text-bambu-gray">
-                {t('settings.preheatDescription', 'Heat the bed (and chamber, if supported) and hold at temperature before each queued print starts. Helpful for engineering filaments (PA, ABS) on printers without an active chamber heater — the bed warms the chamber by radiation while the soak timer runs. The bed target is read from the print file; chamber behaviour depends on printer model.')}
+                {t('settings.dispatchOrderDescription', 'When a job is queued for any printer of a model, this decides which of the printers that can take it gets it. A printer that is busy, offline or short of filament is passed over, whatever the order.')}
               </p>
-              <div className="flex items-center justify-between">
-                <div className="flex-1 mr-4">
-                  <p className="text-sm text-white">
-                    {t('settings.preheatEnabled', 'Enable preheat & soak')}
-                  </p>
-                  <p className="text-xs text-bambu-gray mt-0.5">
-                    {t('settings.preheatEnabledDesc', 'When off, queued prints dispatch immediately.')}
-                  </p>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={localSettings.preheat_enabled ?? false}
-                    onChange={(e) => updateSetting('preheat_enabled', e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+              <div className="w-full sm:w-1/2">
+                <label htmlFor="model_dispatch_order" className="block text-xs text-bambu-gray mb-1">
+                  {t('settings.dispatchOrderLabel', 'Pick the printer')}
                 </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div>
-                  <label className="block text-xs text-bambu-gray mb-1">
-                    {t('settings.preheatMaxWait', 'Max wait (seconds)')}
-                  </label>
-                  <NumberInput
-                    min={60}
-                    max={3600}
-                    value={localSettings.preheat_max_wait_seconds ?? 900}
-                    onChange={(v) => updateSetting('preheat_max_wait_seconds', v)}
-                    fallback={900}
-                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50"
-                    disabled={!(localSettings.preheat_enabled ?? false)}
-                  />
-                  <p className="text-xs text-bambu-gray mt-1">
-                    {t('settings.preheatMaxWaitHelp', 'Cap on the chamber warm-up phase before falling through.')}
-                  </p>
-                </div>
-                <div>
-                  <label className="block text-xs text-bambu-gray mb-1">
-                    {t('settings.preheatSoak', 'Soak (seconds)')}
-                  </label>
-                  <NumberInput
-                    min={0}
-                    max={1800}
-                    value={localSettings.preheat_soak_seconds ?? 300}
-                    onChange={(v) => updateSetting('preheat_soak_seconds', v)}
-                    fallback={0}
-                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50"
-                    disabled={!(localSettings.preheat_enabled ?? false)}
-                  />
-                  <p className="text-xs text-bambu-gray mt-1">
-                    {t('settings.preheatSoakHelp', 'Hold time after target reached or max-wait elapsed.')}
-                  </p>
-                </div>
-              </div>
-              {/* Keep bed warm between consecutive queue prints */}
-              <div className="flex items-center justify-between pt-2 border-t border-bambu-dark-tertiary/50">
-                <div className="flex-1 mr-4">
-                  <p className="text-sm text-white">
-                    {t('settings.keepBedWarm', 'Keep bed warm between prints')}
-                  </p>
-                  <p className="text-xs text-bambu-gray mt-0.5">
-                    {t('settings.keepBedWarmDesc', 'While awaiting plate-clear, hold the bed at the keep-warm temperature below so the chamber stays hot — or at the next print\'s own bed temperature when that is higher. Only applies when the next print needs chamber heating (ASA, ABS, PA, PC etc.). Applies to printers that wait for plate-clear confirmation, from the setting or the printer\'s own value.')}
-                  </p>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={localSettings.queue_keep_bed_warm ?? false}
-                    onChange={(e) => updateSetting('queue_keep_bed_warm', e.target.checked)}
-                    className="sr-only peer"
-                    disabled={!(localSettings.preheat_enabled ?? false)}
-                  />
-                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green peer-disabled:opacity-50 peer-disabled:cursor-not-allowed"></div>
-                </label>
-              </div>
-              <div className="grid grid-cols-2 gap-3 mt-2">
-                <div>
-                  <label className="block text-xs text-bambu-gray mb-1">
-                    {t('settings.keepWarmBedTemp', 'Keep-warm bed temperature (°C)')}
-                  </label>
-                  <NumberInput
-                    min={40}
-                    max={110}
-                    value={localSettings.queue_keep_warm_bed_temp ?? 90}
-                    onChange={(v) => updateSetting('queue_keep_warm_bed_temp', v)}
-                    fallback={90}
-                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50"
-                    disabled={!(localSettings.preheat_enabled ?? false)}
-                  />
-                  <p className="text-xs text-bambu-gray mt-1">
-                    {t('settings.keepWarmBedTempHelp', 'Used whenever the bed\'s job is to heat the chamber — the keep-warm hold, and preheat when the print file carries no bed temperature. A higher bed temperature from the print file always wins.')}
-                  </p>
-                </div>
-                <div>
-                  <label className="block text-xs text-bambu-gray mb-1">
-                    {t('settings.keepWarmMaxMinutes', 'Stop keeping warm after (minutes)')}
-                  </label>
-                  <NumberInput
-                    min={5}
-                    max={480}
-                    value={localSettings.queue_keep_warm_max_minutes ?? 120}
-                    onChange={(v) => updateSetting('queue_keep_warm_max_minutes', v)}
-                    fallback={120}
-                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50"
-                    disabled={!(localSettings.queue_keep_bed_warm ?? false) || !(localSettings.preheat_enabled ?? false)}
-                  />
-                  <p className="text-xs text-bambu-gray mt-1">
-                    {t('settings.keepWarmMaxMinutesHelp', 'If the plate is not cleared within this time, the heaters are switched off rather than held indefinitely.')}
-                  </p>
-                </div>
-              </div>
-
-              {/* Per-filament chamber target editor (#1468) */}
-              <div className="pt-2 border-t border-bambu-dark-tertiary/50">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-sm text-white">
-                    {t('settings.preheatFilamentTargetsLabel', 'Per-filament chamber target (°C)')}
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => updateSetting('preheat_filament_targets', '')}
-                    title={t('settings.preheatFilamentTargetsReset', 'Reset to defaults')}
-                    className="text-bambu-gray hover:text-white transition-colors p-1 rounded hover:bg-bambu-dark-tertiary"
+                <div className="relative">
+                  <select
+                    id="model_dispatch_order"
+                    value={localSettings.model_dispatch_order ?? 'fewest_hours'}
+                    onChange={(e) => updateSetting('model_dispatch_order', e.target.value as ModelDispatchOrder)}
+                    className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
+                    <option value="fewest_hours">{t('settings.dispatchOrderFewestHours', 'With the fewest print hours (default)')}</option>
+                    <option value="most_hours">{t('settings.dispatchOrderMostHours', 'With the most print hours')}</option>
+                    <option value="least_recently_used">{t('settings.dispatchOrderLeastRecentlyUsed', 'Idle the longest')}</option>
+                    <option value="priority">{t('settings.dispatchOrderPriority', 'By the priority set on each printer')}</option>
+                  </select>
+                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
                 </div>
-                <p className="text-xs text-bambu-gray mb-2">
-                  {t('settings.preheatFilamentTargetsHint', 'Bambuddy picks the highest target across the loaded AMS slots; PLA-only prints derive 0 and skip the chamber phase automatically.')}
-                </p>
-                <PreheatFilamentTargetsEditor
-                  value={localSettings.preheat_filament_targets ?? ''}
-                  onChange={(v) => updateSetting('preheat_filament_targets', v)}
-                  disabled={!(localSettings.preheat_enabled ?? false)}
-                />
               </div>
-              <p className="text-xs text-bambu-gray pt-1 border-t border-bambu-dark-tertiary/50">
-                <span className="font-medium text-bambu-gray/90">{t('settings.preheatHardwareTitle', 'Per-printer behaviour:')}</span>{' '}
-                {t('settings.preheatHardwareDetail', 'H2C/H2D/H2D Pro/H2S/X2D/X1E actively heat the chamber via M141. X1C/P2S read chamber temp but rely on bed-radiation heating. P1S/P1P/A1/A1 Mini have no chamber sensor — only the soak timer applies.')}
+              <p className="text-xs text-bambu-gray mt-1">
+                {t('settings.dispatchOrderHelp', "Fewest hours spreads the wear over the farm. Most hours uses up the machines near replacement first. Idle the longest goes by each printer's last finished print, and one that never printed goes first. By priority follows the Priority field in each printer's settings: the lowest number first, printers without one last.")}
               </p>
             </CardContent>
           </Card>
 
-          </div>
-          {/* Right Column */}
-          <div className="lg:w-1/2 space-y-3">
-
-          {/* Slicer Pipelines (#1425 PR C). Cap on the copies input in
-              the Run-with-pipeline modal to prevent fat-fingered queue
-              floods. Hard ceiling at 1000 enforced server-side. */}
-          <Card id="card-pipelines">
+          {/* Concurrent queue uploads (#2555) */}
+          <Card id="card-concurrent-uploads">
             <CardHeader>
               <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <Workflow className="w-4 h-4 text-bambu-green" />
-                {t('settings.pipelineLimits.title', 'Slicer Pipeline limits')}
-              </h3>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex-1">
-                  <p className="text-sm text-white">
-                    {t('settings.pipelineLimits.maxCopiesLabel', 'Max copies per run')}
-                  </p>
-                  <p className="text-xs text-bambu-gray mt-0.5">
-                    {t(
-                      'settings.pipelineLimits.maxCopiesDesc',
-                      'Upper bound on the copies operators can request when running a pipeline. Server-side hard cap is 1000.',
-                    )}
-                  </p>
-                </div>
-                <input
-                  type="number"
-                  min={1}
-                  max={1000}
-                  value={localSettings.pipeline_max_copies ?? 50}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    if (Number.isNaN(n)) return;
-                    updateSetting('pipeline_max_copies', Math.max(1, Math.min(1000, n)));
-                  }}
-                  aria-label={t('settings.pipelineLimits.maxCopiesLabel', 'Max copies per run')}
-                  className="w-24 px-2 py-1 bg-bambu-dark border border-bambu-dark-tertiary rounded text-white text-sm"
-                />
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Slicer */}
-          <Card id="card-slicer">
-            <CardHeader>
-              <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <Cog className="w-4 h-4 text-bambu-green" />
-                {t('settings.slicerCard', 'Slicer')}
+                <UploadCloud className="w-4 h-4 text-bambu-green" />
+                {t('settings.concurrentUploadsTitle', 'Concurrent Uploads')}
               </h3>
             </CardHeader>
             <CardContent className="space-y-3">
-              {/* Where slicing runs. Rendered only once more than one engine
-                  is actually usable — while the sidecar is the only one, a
-                  picker with a single entry is noise, and an entry the user
-                  can see but never select reads as a broken feature. Adding a
-                  browser engine to lib/sliceEngines.ts makes this appear. */}
-              {hasEngineChoice() && (
-                <div>
-                  <label className="block text-sm text-bambu-gray mb-1">
-                    {t('settings.sliceEngine')}
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={resolveEngine(localSettings.slice_engine)}
-                      onChange={(e) => updateSetting('slice_engine', e.target.value as SliceEngineId)}
-                      className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
-                    >
-                      {availableEngines().map((engine) => (
-                        <option key={engine.id} value={engine.id}>
-                          {t(engine.labelKey)}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
-                  </div>
-                  <p className="text-xs text-bambu-gray mt-1">
-                    {t(
-                      availableEngines().find((e) => e.id === resolveEngine(localSettings.slice_engine))?.descriptionKey
-                        ?? 'settings.sliceEngineSidecarHint',
-                    )}
-                  </p>
-                </div>
-              )}
-              <div>
-                <label className="block text-sm text-bambu-gray mb-1">
-                  {t('settings.preferredSlicer')}
+              <p className="text-xs text-bambu-gray">
+                {t('settings.concurrentUploadsDescription', 'How many printers the queue may send files to at the same time. Printers receive files slowly (a large print can take several minutes), and each one waits its turn — so on a bigger fleet, raising this is what stops the last printer in a batch from waiting out every transfer before it. Lower it if your network or Bambuddy host struggles with parallel transfers.')}
+              </p>
+              <div className="w-full sm:w-1/2">
+                <label className="block text-xs text-bambu-gray mb-1">
+                  {t('settings.concurrentUploadsLabel', 'Printers uploaded to at once')}
                 </label>
-                <div className="relative">
-                  <select
-                    value={localSettings.preferred_slicer ?? 'bambu_studio'}
-                    onChange={(e) => updateSetting('preferred_slicer', e.target.value as 'bambu_studio' | 'orcaslicer')}
-                    className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
-                  >
-                    <option value="bambu_studio">{t('settings.slicerBambuStudio')}</option>
-                    <option value="orcaslicer">{t('settings.slicerOrcaSlicer')}</option>
-                  </select>
-                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
-                </div>
+                <NumberInput
+                  min={1}
+                  max={16}
+                  value={localSettings.queue_max_concurrent_uploads ?? 4}
+                  onChange={(v) => updateSetting('queue_max_concurrent_uploads', v)}
+                  fallback={1}
+                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
+                />
                 <p className="text-xs text-bambu-gray mt-1">
-                  {t('settings.preferredSlicerDescription')}
-                </p>
-                {/* Upstream OrcaSlicer 2.3.2 / 2.4.0-dev have two known
-                    CLI bugs that block slicing many Bambu-authored 3MFs:
-                    a SIGSEGV on painted multi-extruder 3MFs (#12426) and
-                    a strict range-check on sentinel parameter values
-                    BambuStudio writes by default. Until the upstream
-                    fixes land, surface a clear warning when a user has
-                    OrcaSlicer selected so they know what to expect; we
-                    don't auto-switch them in case they're testing. */}
-                {(localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer' && (
-                  <div
-                    role="alert"
-                    className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700/40 rounded p-2 mt-2"
-                  >
-                    {t(
-                      'settings.orcaslicerKnownIssuesWarning',
-                      'OrcaSlicer 2.3.2 / 2.4.0-dev have known CLI bugs that block slicing many Bambu-authored 3MFs — see upstream issues #12426 (segfault on painted multi-extruder files) and #13386 (parameter-range strict-validation reject). Bambu Studio is recommended until the upstream fixes land.',
-                    )}
-                  </div>
-                )}
-              </div>
-              {/* Desktop "Open in Slicer" override (#1329). Independent of the
-                  API slicer so a user can slice via the Bambu Studio sidecar
-                  but open files locally in OrcaSlicer, or vice versa. */}
-              <div>
-                <label className="block text-sm text-bambu-gray mb-1">
-                  {t('settings.openInSlicerLabel', 'Open in Slicer')}
-                </label>
-                <div className="relative">
-                  <select
-                    value={localSettings.open_in_slicer ?? ''}
-                    onChange={(e) =>
-                      updateSetting(
-                        'open_in_slicer',
-                        e.target.value === '' ? null : (e.target.value as 'bambu_studio' | 'orcaslicer'),
-                      )
-                    }
-                    className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
-                  >
-                    <option value="">{t('settings.openInSlicerInherit', 'Same as API slicer')}</option>
-                    <option value="bambu_studio">{t('settings.slicerBambuStudio')}</option>
-                    <option value="orcaslicer">{t('settings.slicerOrcaSlicer')}</option>
-                  </select>
-                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
-                </div>
-                <p className="text-xs text-bambu-gray mt-1">
-                  {t(
-                    'settings.openInSlicerDescription',
-                    "Desktop slicer used by the 'Open in Slicer' button. Leave on 'Same as API slicer' to inherit, or pick a different slicer to use locally.",
-                  )}
+                  {t('settings.concurrentUploadsHelp', '1 sends to one printer at a time (the old behaviour). Default is 4.')}
                 </p>
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-white">{t('settings.useSlicerApi')}</p>
-                  <p className="text-sm text-bambu-gray">
-                    {t('settings.useSlicerApiDescription')}
-                  </p>
-                </div>
-                <label className="flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={localSettings.use_slicer_api ?? false}
-                    onChange={(e) => updateSetting('use_slicer_api', e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="relative w-11 h-6 bg-bambu-dark-tertiary rounded-full peer peer-checked:bg-bambu-green peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-bambu-green/50 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5"></div>
-                </label>
-              </div>
-              {(localSettings.use_slicer_api ?? false) && (
-                <div>
-                  <label className="block text-sm text-bambu-gray mb-1">
-                    {(localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer'
-                      ? t('settings.orcaslicerApiUrl', 'OrcaSlicer sidecar URL')
-                      : t('settings.bambuStudioApiUrl', 'Bambu Studio sidecar URL')}
-                  </label>
-                  <input
-                    type="text"
-                    value={
-                      ((localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer'
-                        ? localSettings.orcaslicer_api_url
-                        : localSettings.bambu_studio_api_url) ?? ''
-                    }
-                    onChange={(e) =>
-                      updateSetting(
-                        (localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer'
-                          ? 'orcaslicer_api_url'
-                          : 'bambu_studio_api_url',
-                        e.target.value,
-                      )
-                    }
-                    placeholder={
-                      (localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer'
-                        ? 'http://localhost:3003'
-                        : 'http://localhost:3001'
-                    }
-                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none placeholder:text-bambu-gray/40"
-                  />
-                  <p className="text-xs text-bambu-gray mt-1">
-                    {t(
-                      'settings.slicerApiUrlDescription',
-                      'URL of the slicer-API sidecar container. Leave blank to use the SLICER_API_URL / BAMBU_STUDIO_API_URL env var defaults.',
-                    )}
-                  </p>
-                </div>
-              )}
-              {(localSettings.use_slicer_api ?? false) && (
-                <div>
-                  <label className="block text-sm text-bambu-gray mb-1">
-                    {t('settings.slicerStallTimeout')}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={240}
-                    value={localSettings.slicer_stall_timeout_minutes ?? 15}
-                    onChange={(e) =>
-                      updateSetting('slicer_stall_timeout_minutes', Number(e.target.value))
-                    }
-                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-                  />
-                  <p className="text-xs text-bambu-gray mt-1">
-                    {t('settings.slicerStallTimeoutDescription')}
-                  </p>
-                </div>
-              )}
             </CardContent>
           </Card>
-
+          </div>
+          {/* Right Column */}
+          <div className="lg:w-1/2 space-y-3">
           {/* Auto-Drying */}
           <Card>
             <CardHeader>
@@ -6398,7 +6125,266 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+          </div>
+        </div>
+          )}
+          {queueSubTab === 'printing' && localSettings && (
+        <div className="flex flex-col lg:flex-row gap-4 lg:gap-6">
+          {/* Left Column */}
+          <div className="lg:w-1/2 space-y-3">
+          {/* Default Print Options */}
+          <Card id="card-print-options">
+            <CardHeader>
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <ListOrdered className="w-4 h-4 text-bambu-green" />
+                {t('settings.defaultPrintOptions', 'Default Print Options')}
+              </h3>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-xs text-bambu-gray">
+                {t('settings.defaultPrintOptionsDescription', 'Set default values for print options when starting new prints. These can be overridden per print in the print dialog.')}
+              </p>
+              {[
+                { key: 'default_bed_levelling' as const, label: t('settings.defaultBedLevelling', 'Bed Levelling'), desc: t('settings.defaultBedLevellingDesc', 'Auto-level bed before print'), fallback: true, dualNozzleOnly: false, tristate: true },
+                { key: 'default_flow_cali' as const, label: t('settings.defaultFlowCali', 'Flow Calibration'), desc: t('settings.defaultFlowCaliDesc', 'Calibrate extrusion flow'), fallback: false, dualNozzleOnly: false, tristate: true },
+                { key: 'default_vibration_cali' as const, label: t('settings.defaultVibrationCali', 'Vibration Calibration'), desc: t('settings.defaultVibrationCaliDesc', 'Reduce ringing artifacts'), fallback: true, dualNozzleOnly: false, tristate: false },
+                { key: 'default_layer_inspect' as const, label: t('settings.defaultLayerInspect', 'First Layer Inspection'), desc: t('settings.defaultLayerInspectDesc', 'AI inspection of first layer'), fallback: false, dualNozzleOnly: false, tristate: false },
+                { key: 'default_timelapse' as const, label: t('settings.defaultTimelapse', 'Timelapse'), desc: t('settings.defaultTimelapseDesc', 'Record timelapse video'), fallback: false, dualNozzleOnly: false, tristate: false },
+                { key: 'default_nozzle_offset_cali' as const, label: t('settings.defaultNozzleOffsetCali', 'Nozzle Offset Calibration'), desc: t('settings.defaultNozzleOffsetCaliDesc', 'Calibrate nozzle offsets between extruders'), fallback: true, dualNozzleOnly: true, tristate: true },
+                { key: 'default_confirm_outcome' as const, label: t('settings.defaultConfirmOutcome', 'Ask for Outcome'), desc: t('settings.defaultConfirmOutcomeDesc', 'Ask whether the print came out well after it completes'), fallback: false, dualNozzleOnly: false, tristate: false },
+              ]
+              .filter(({ dualNozzleOnly }) => !dualNozzleOnly || (printers || []).some(p => p.nozzle_count === 2))
+              .map(({ key, label, desc, fallback, tristate }) => (
+                <div key={key} className="flex items-center justify-between">
+                  <div className="flex-1 mr-4">
+                    <p className="text-sm text-white">{label}</p>
+                    <p className="text-xs text-bambu-gray mt-0.5">{desc}</p>
+                  </div>
+                  {tristate ? (
+                    <div className="flex gap-1 shrink-0">
+                      {CALIBRATION_MODES.map((mode) => {
+                        const current = (localSettings[key] as CalibrationMode | undefined) ?? 'auto';
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => updateSetting(key, mode)}
+                            className={`px-2.5 py-1 text-xs rounded transition-colors ${
+                              current === mode
+                                ? CALIBRATION_MODE_ACTIVE[mode]
+                                : CALIBRATION_MODE_INACTIVE
+                            }`}
+                          >
+                            {t(`settings.calibrationMode_${mode}`)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="flex gap-1 shrink-0">
+                      {(['off', 'on'] as const).map((mode) => {
+                        const current = ((localSettings[key] as boolean | undefined) ?? fallback) ? 'on' : 'off';
+                        return (
+                          <button
+                            key={mode}
+                            type="button"
+                            onClick={() => updateSetting(key, mode === 'on')}
+                            className={`px-2.5 py-1 text-xs rounded transition-colors ${
+                              current === mode
+                                ? CALIBRATION_MODE_ACTIVE[mode]
+                                : CALIBRATION_MODE_INACTIVE
+                            }`}
+                          >
+                            {t(`settings.calibrationMode_${mode}`)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {/* Prints Bambuddy only archived, never dispatched, carry no
+                  queue item to read the ask-for-outcome flag from (#1898). */}
+              <div className="flex items-center justify-between">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">
+                    {t('settings.confirmOutcomeExternalPrints', 'Also ask for prints started outside Bambuddy')}
+                  </p>
+                  <p className="text-xs text-bambu-gray mt-0.5">
+                    {t('settings.confirmOutcomeExternalPrintsDesc', 'Prints started at the printer, in Bambu Studio or in the Handy app are archived by Bambuddy too. With this on, they get the same outcome prompt as queued prints.')}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.confirm_outcome_external_prints ?? false}
+                    onChange={(e) => updateSetting('confirm_outcome_external_prints', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                </label>
+              </div>
+            </CardContent>
+          </Card>
 
+          {/* Preheat & Heat Soak (#1468) */}
+          <Card id="card-preheat">
+            <CardHeader>
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Flame className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                {t('settings.preheatTitle', 'Preheat & Heat Soak')}
+              </h3>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-xs text-bambu-gray">
+                {t('settings.preheatDescription', 'Heat the bed (and chamber, if supported) and hold at temperature before each queued print starts. Helpful for engineering filaments (PA, ABS) on printers without an active chamber heater — the bed warms the chamber by radiation while the soak timer runs. The bed target is read from the print file; chamber behaviour depends on printer model.')}
+              </p>
+              <div className="flex items-center justify-between">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">
+                    {t('settings.preheatEnabled', 'Enable preheat & soak')}
+                  </p>
+                  <p className="text-xs text-bambu-gray mt-0.5">
+                    {t('settings.preheatEnabledDesc', 'When off, queued prints dispatch immediately.')}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.preheat_enabled ?? false}
+                    onChange={(e) => updateSetting('preheat_enabled', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div>
+                  <label className="block text-xs text-bambu-gray mb-1">
+                    {t('settings.preheatMaxWait', 'Max wait (seconds)')}
+                  </label>
+                  <NumberInput
+                    min={60}
+                    max={3600}
+                    value={localSettings.preheat_max_wait_seconds ?? 900}
+                    onChange={(v) => updateSetting('preheat_max_wait_seconds', v)}
+                    fallback={900}
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50"
+                    disabled={!(localSettings.preheat_enabled ?? false)}
+                  />
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t('settings.preheatMaxWaitHelp', 'Cap on the chamber warm-up phase before falling through.')}
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs text-bambu-gray mb-1">
+                    {t('settings.preheatSoak', 'Soak (seconds)')}
+                  </label>
+                  <NumberInput
+                    min={0}
+                    max={1800}
+                    value={localSettings.preheat_soak_seconds ?? 300}
+                    onChange={(v) => updateSetting('preheat_soak_seconds', v)}
+                    fallback={0}
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50"
+                    disabled={!(localSettings.preheat_enabled ?? false)}
+                  />
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t('settings.preheatSoakHelp', 'Hold time after target reached or max-wait elapsed.')}
+                  </p>
+                </div>
+              </div>
+              {/* Keep bed warm between consecutive queue prints */}
+              <div className="flex items-center justify-between pt-2 border-t border-bambu-dark-tertiary/50">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">
+                    {t('settings.keepBedWarm', 'Keep bed warm between prints')}
+                  </p>
+                  <p className="text-xs text-bambu-gray mt-0.5">
+                    {t('settings.keepBedWarmDesc', 'While awaiting plate-clear, hold the bed at the keep-warm temperature below so the chamber stays hot — or at the next print\'s own bed temperature when that is higher. Only applies when the next print needs chamber heating (ASA, ABS, PA, PC etc.). Applies to printers that wait for plate-clear confirmation, from the setting or the printer\'s own value.')}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.queue_keep_bed_warm ?? false}
+                    onChange={(e) => updateSetting('queue_keep_bed_warm', e.target.checked)}
+                    className="sr-only peer"
+                    disabled={!(localSettings.preheat_enabled ?? false)}
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green peer-disabled:opacity-50 peer-disabled:cursor-not-allowed"></div>
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-3 mt-2">
+                <div>
+                  <label className="block text-xs text-bambu-gray mb-1">
+                    {t('settings.keepWarmBedTemp', 'Keep-warm bed temperature (°C)')}
+                  </label>
+                  <NumberInput
+                    min={40}
+                    max={110}
+                    value={localSettings.queue_keep_warm_bed_temp ?? 90}
+                    onChange={(v) => updateSetting('queue_keep_warm_bed_temp', v)}
+                    fallback={90}
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50"
+                    disabled={!(localSettings.preheat_enabled ?? false)}
+                  />
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t('settings.keepWarmBedTempHelp', 'Used whenever the bed\'s job is to heat the chamber — the keep-warm hold, and preheat when the print file carries no bed temperature. A higher bed temperature from the print file always wins.')}
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs text-bambu-gray mb-1">
+                    {t('settings.keepWarmMaxMinutes', 'Stop keeping warm after (minutes)')}
+                  </label>
+                  <NumberInput
+                    min={5}
+                    max={480}
+                    value={localSettings.queue_keep_warm_max_minutes ?? 120}
+                    onChange={(v) => updateSetting('queue_keep_warm_max_minutes', v)}
+                    fallback={120}
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green disabled:opacity-50"
+                    disabled={!(localSettings.queue_keep_bed_warm ?? false) || !(localSettings.preheat_enabled ?? false)}
+                  />
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t('settings.keepWarmMaxMinutesHelp', 'If the plate is not cleared within this time, the heaters are switched off rather than held indefinitely.')}
+                  </p>
+                </div>
+              </div>
+
+              {/* Per-filament chamber target editor (#1468) */}
+              <div className="pt-2 border-t border-bambu-dark-tertiary/50">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-sm text-white">
+                    {t('settings.preheatFilamentTargetsLabel', 'Per-filament chamber target (°C)')}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => updateSetting('preheat_filament_targets', '')}
+                    title={t('settings.preheatFilamentTargetsReset', 'Reset to defaults')}
+                    className="text-bambu-gray hover:text-white transition-colors p-1 rounded hover:bg-bambu-dark-tertiary"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="text-xs text-bambu-gray mb-2">
+                  {t('settings.preheatFilamentTargetsHint', 'Bambuddy picks the highest target across the loaded AMS slots; PLA-only prints derive 0 and skip the chamber phase automatically.')}
+                </p>
+                <PreheatFilamentTargetsEditor
+                  value={localSettings.preheat_filament_targets ?? ''}
+                  onChange={(v) => updateSetting('preheat_filament_targets', v)}
+                  disabled={!(localSettings.preheat_enabled ?? false)}
+                />
+              </div>
+              <p className="text-xs text-bambu-gray pt-1 border-t border-bambu-dark-tertiary/50">
+                <span className="font-medium text-bambu-gray/90">{t('settings.preheatHardwareTitle', 'Per-printer behaviour:')}</span>{' '}
+                {t('settings.preheatHardwareDetail', 'H2C/H2D/H2D Pro/H2S/X2D/X1E actively heat the chamber via M141. X1C/P2S read chamber temp but rely on bed-radiation heating. P1S/P1P/A1/A1 Mini have no chamber sensor — only the soak timer applies.')}
+              </p>
+            </CardContent>
+          </Card>
+          </div>
+          {/* Right Column */}
+          <div className="lg:w-1/2 space-y-3">
           {/* G-code Injection (#422) */}
           <Card id="card-gcode">
             <CardHeader>
@@ -6506,43 +6492,81 @@ export function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Printer order for any-model jobs (#2915) */}
-          <Card id="card-dispatch-order">
+          {/* Temperature & Fan Presets */}
+          <Card id="card-temp-fan-presets">
             <CardHeader>
               <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <ListOrdered className="w-4 h-4 text-bambu-green" />
-                {t('settings.dispatchOrderTitle', 'Printer Order for Any-Model Jobs')}
+                <Thermometer className="w-4 h-4 text-bambu-green" />
+                {t('settings.tempFanPresetsTitle', 'Temperature & Fan Presets')}
               </h3>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-4">
               <p className="text-xs text-bambu-gray">
-                {t('settings.dispatchOrderDescription', 'When a job is queued for any printer of a model, this decides which of the printers that can take it gets it. A printer that is busy, offline or short of filament is passed over, whatever the order.')}
+                {t('settings.tempFanPresetsDescription', 'Customize the quick-select values shown in printer-card temperature and fan-speed popovers. The Off button is always shown.')}
               </p>
-              <div className="w-full sm:w-1/2">
-                <label htmlFor="model_dispatch_order" className="block text-xs text-bambu-gray mb-1">
-                  {t('settings.dispatchOrderLabel', 'Pick the printer')}
-                </label>
-                <div className="relative">
-                  <select
-                    id="model_dispatch_order"
-                    value={localSettings.model_dispatch_order ?? 'fewest_hours'}
-                    onChange={(e) => updateSetting('model_dispatch_order', e.target.value as ModelDispatchOrder)}
-                    className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
-                  >
-                    <option value="fewest_hours">{t('settings.dispatchOrderFewestHours', 'With the fewest print hours (default)')}</option>
-                    <option value="most_hours">{t('settings.dispatchOrderMostHours', 'With the most print hours')}</option>
-                    <option value="least_recently_used">{t('settings.dispatchOrderLeastRecentlyUsed', 'Idle the longest')}</option>
-                    <option value="priority">{t('settings.dispatchOrderPriority', 'By the priority set on each printer')}</option>
-                  </select>
-                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
-                </div>
-              </div>
-              <p className="text-xs text-bambu-gray mt-1">
-                {t('settings.dispatchOrderHelp', "Fewest hours spreads the wear over the farm. Most hours uses up the machines near replacement first. Idle the longest goes by each printer's last finished print, and one that never printed goes first. By priority follows the Priority field in each printer's settings: the lowest number first, printers without one last.")}
-              </p>
+              {PRESET_CATEGORIES.map(category => {
+                const raw = localSettings?.[category.key] ?? '';
+                const triple = parsePresetTriple(raw, category.defaults, category.lo, category.hi);
+                const unitLabel = category.unit === 'C' ? '°C' : '%';
+                const labelKeyMap = {
+                  nozzle_temp_presets: 'tempFanPresetsNozzle',
+                  bed_temp_presets: 'tempFanPresetsBed',
+                  chamber_temp_presets: 'tempFanPresetsChamber',
+                  fan_speed_presets: 'tempFanPresetsFan',
+                } as const;
+                const fallbackLabels = {
+                  nozzle_temp_presets: 'Nozzle temperature',
+                  bed_temp_presets: 'Bed temperature',
+                  chamber_temp_presets: 'Chamber temperature',
+                  fan_speed_presets: 'Fan speed',
+                } as const;
+                const rowLabel = t(`settings.${labelKeyMap[category.key]}`, fallbackLabels[category.key]);
+                return (
+                  <div key={category.key}>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-sm text-white">
+                        {rowLabel} <span className="text-bambu-gray text-xs">({unitLabel} · {category.lo}–{category.hi})</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => updateSetting(category.key, '')}
+                        title={t('settings.tempFanPresetsReset', 'Reset to defaults')}
+                        className="text-bambu-gray hover:text-white transition-colors p-1 rounded hover:bg-bambu-dark-tertiary"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex gap-2">
+                      {[0, 1, 2].map(idx => (
+                        <input
+                          key={idx}
+                          type="number"
+                          min={category.lo}
+                          max={category.hi}
+                          value={triple[idx]}
+                          onChange={(e) => {
+                            const next: [number, number, number] = [triple[0], triple[1], triple[2]];
+                            const parsedValue = parseInt(e.target.value, 10);
+                            const clamped = Math.max(category.lo, Math.min(category.hi, Number.isFinite(parsedValue) ? parsedValue : category.lo));
+                            next[idx] = clamped;
+                            updateSetting(category.key, JSON.stringify(next));
+                          }}
+                          className="flex-1 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </CardContent>
           </Card>
-
+          </div>
+        </div>
+          )}
+          {queueSubTab === 'filament' && localSettings && (
+        <div className="flex flex-col lg:flex-row gap-4 lg:gap-6">
+          {/* Left Column */}
+          <div className="lg:w-1/2 space-y-3">
           {/* Loaded filament first with a maximum wait (#3587) */}
           <Card id="card-loaded-filament">
             <CardHeader>
@@ -6613,38 +6637,317 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
-
-          {/* Concurrent queue uploads (#2555) */}
-          <Card id="card-concurrent-uploads">
+          </div>
+          {/* Right Column */}
+          <div className="lg:w-1/2 space-y-3">
+          {/* Read the AMS spools loaded during a print before a queued job starts (#3131). */}
+          <Card id="card-reread-spools">
             <CardHeader>
               <h3 className="text-base font-semibold text-white flex items-center gap-2">
-                <UploadCloud className="w-4 h-4 text-bambu-green" />
-                {t('settings.concurrentUploadsTitle', 'Concurrent Uploads')}
+                <Nfc className="w-4 h-4 text-bambu-green" />
+                {t('settings.rereadSpoolsTitle', 'Read New AMS Spools Before a Job')}
+              </h3>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">
+                    {t('settings.rereadSpools', 'Read spools loaded during a print before the next job')}
+                  </p>
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t('settings.rereadSpoolsDescription', 'The AMS does not read the tag of a spool put in while it prints. With this on, before the queue uses a printer, the AMS reads every spool it holds but has not read yet, so jobs are matched to the spools as they are. The printer is held meanwhile, for about two minutes at most. Nothing is read while filament is loaded, and jobs start either way.')}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.queue_reread_unidentified_spools ?? false}
+                    onChange={(e) => updateSetting('queue_reread_unidentified_spools', e.target.checked)}
+                    className="sr-only peer"
+                    aria-label={t('settings.rereadSpools', 'Read spools loaded during a print before the next job')}
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                </label>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Inventory colours in the print dialog's filament override (#3590).
+              The print dialog has the same switch; this card is the other way in.
+              Not offered in Spoolman mode: the built-in inventory is not used there. */}
+          {!localSettings.spoolman_enabled && (
+          <Card id="card-inventory-colours">
+            <CardHeader>
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Palette className="w-4 h-4 text-bambu-green" />
+                {t('settings.inventoryColoursTitle', 'Inventory Colours in the Filament Override')}
               </h3>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="text-xs text-bambu-gray">
-                {t('settings.concurrentUploadsDescription', 'How many printers the queue may send files to at the same time. Printers receive files slowly (a large print can take several minutes), and each one waits its turn — so on a bigger fleet, raising this is what stops the last printer in a batch from waiting out every transfer before it. Lower it if your network or Bambuddy host struggles with parallel transfers.')}
-              </p>
-              <div className="w-full sm:w-1/2">
-                <label className="block text-xs text-bambu-gray mb-1">
-                  {t('settings.concurrentUploadsLabel', 'Printers uploaded to at once')}
+              <div className="flex items-center justify-between">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">
+                    {t('settings.inventoryColours', 'Show inventory colours')}
+                  </p>
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t('settings.inventoryColoursDescription', 'Offers colours from the built-in inventory that no printer has loaded, with their stock. A job waiting for such a colour says when none is left, and the "Filament Out of Stock" notification can be sent.')}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.filament_override_inventory ?? false}
+                    onChange={(e) => updateSetting('filament_override_inventory', e.target.checked)}
+                    aria-label={t('settings.inventoryColours', 'Show inventory colours')}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
                 </label>
-                <NumberInput
-                  min={1}
-                  max={16}
-                  value={localSettings.queue_max_concurrent_uploads ?? 4}
-                  onChange={(v) => updateSetting('queue_max_concurrent_uploads', v)}
-                  fallback={1}
-                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
-                />
+              </div>
+            </CardContent>
+          </Card>
+          )}
+          </div>
+        </div>
+          )}
+          {queueSubTab === 'pipelines' && (
+        <div className="space-y-4">
+          {localSettings && (
+        <div className="flex flex-col lg:flex-row gap-4 lg:gap-6">
+          {/* Left Column */}
+          <div className="lg:w-1/2 space-y-3">
+          {/* Slicer */}
+          <Card id="card-slicer">
+            <CardHeader>
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Cog className="w-4 h-4 text-bambu-green" />
+                {t('settings.slicerCard', 'Slicer')}
+              </h3>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {/* Where slicing runs. Rendered only once more than one engine
+                  is actually usable — while the sidecar is the only one, a
+                  picker with a single entry is noise, and an entry the user
+                  can see but never select reads as a broken feature. Adding a
+                  browser engine to lib/sliceEngines.ts makes this appear. */}
+              {hasEngineChoice() && (
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">
+                    {t('settings.sliceEngine')}
+                  </label>
+                  <div className="relative">
+                    <select
+                      value={resolveEngine(localSettings.slice_engine)}
+                      onChange={(e) => updateSetting('slice_engine', e.target.value as SliceEngineId)}
+                      className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
+                    >
+                      {availableEngines().map((engine) => (
+                        <option key={engine.id} value={engine.id}>
+                          {t(engine.labelKey)}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
+                  </div>
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t(
+                      availableEngines().find((e) => e.id === resolveEngine(localSettings.slice_engine))?.descriptionKey
+                        ?? 'settings.sliceEngineSidecarHint',
+                    )}
+                  </p>
+                </div>
+              )}
+              <div>
+                <label className="block text-sm text-bambu-gray mb-1">
+                  {t('settings.preferredSlicer')}
+                </label>
+                <div className="relative">
+                  <select
+                    value={localSettings.preferred_slicer ?? 'bambu_studio'}
+                    onChange={(e) => updateSetting('preferred_slicer', e.target.value as 'bambu_studio' | 'orcaslicer')}
+                    className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
+                  >
+                    <option value="bambu_studio">{t('settings.slicerBambuStudio')}</option>
+                    <option value="orcaslicer">{t('settings.slicerOrcaSlicer')}</option>
+                  </select>
+                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
+                </div>
                 <p className="text-xs text-bambu-gray mt-1">
-                  {t('settings.concurrentUploadsHelp', '1 sends to one printer at a time (the old behaviour). Default is 4.')}
+                  {t('settings.preferredSlicerDescription')}
                 </p>
+                {/* Upstream OrcaSlicer 2.3.2 / 2.4.0-dev have two known
+                    CLI bugs that block slicing many Bambu-authored 3MFs:
+                    a SIGSEGV on painted multi-extruder 3MFs (#12426) and
+                    a strict range-check on sentinel parameter values
+                    BambuStudio writes by default. Until the upstream
+                    fixes land, surface a clear warning when a user has
+                    OrcaSlicer selected so they know what to expect; we
+                    don't auto-switch them in case they're testing. */}
+                {(localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer' && (
+                  <div
+                    role="alert"
+                    className="text-xs text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-900/20 border border-amber-300 dark:border-amber-700/40 rounded p-2 mt-2"
+                  >
+                    {t(
+                      'settings.orcaslicerKnownIssuesWarning',
+                      'OrcaSlicer 2.3.2 / 2.4.0-dev have known CLI bugs that block slicing many Bambu-authored 3MFs — see upstream issues #12426 (segfault on painted multi-extruder files) and #13386 (parameter-range strict-validation reject). Bambu Studio is recommended until the upstream fixes land.',
+                    )}
+                  </div>
+                )}
+              </div>
+              {/* Desktop "Open in Slicer" override (#1329). Independent of the
+                  API slicer so a user can slice via the Bambu Studio sidecar
+                  but open files locally in OrcaSlicer, or vice versa. */}
+              <div>
+                <label className="block text-sm text-bambu-gray mb-1">
+                  {t('settings.openInSlicerLabel', 'Open in Slicer')}
+                </label>
+                <div className="relative">
+                  <select
+                    value={localSettings.open_in_slicer ?? ''}
+                    onChange={(e) =>
+                      updateSetting(
+                        'open_in_slicer',
+                        e.target.value === '' ? null : (e.target.value as 'bambu_studio' | 'orcaslicer'),
+                      )
+                    }
+                    className="w-full px-3 py-2 pr-10 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none appearance-none cursor-pointer"
+                  >
+                    <option value="">{t('settings.openInSlicerInherit', 'Same as API slicer')}</option>
+                    <option value="bambu_studio">{t('settings.slicerBambuStudio')}</option>
+                    <option value="orcaslicer">{t('settings.slicerOrcaSlicer')}</option>
+                  </select>
+                  <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
+                </div>
+                <p className="text-xs text-bambu-gray mt-1">
+                  {t(
+                    'settings.openInSlicerDescription',
+                    "Desktop slicer used by the 'Open in Slicer' button. Leave on 'Same as API slicer' to inherit, or pick a different slicer to use locally.",
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-white">{t('settings.useSlicerApi')}</p>
+                  <p className="text-sm text-bambu-gray">
+                    {t('settings.useSlicerApiDescription')}
+                  </p>
+                </div>
+                <label className="flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.use_slicer_api ?? false}
+                    onChange={(e) => updateSetting('use_slicer_api', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="relative w-11 h-6 bg-bambu-dark-tertiary rounded-full peer peer-checked:bg-bambu-green peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-bambu-green/50 transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:after:translate-x-5"></div>
+                </label>
+              </div>
+              {(localSettings.use_slicer_api ?? false) && (
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">
+                    {(localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer'
+                      ? t('settings.orcaslicerApiUrl', 'OrcaSlicer sidecar URL')
+                      : t('settings.bambuStudioApiUrl', 'Bambu Studio sidecar URL')}
+                  </label>
+                  <input
+                    type="text"
+                    value={
+                      ((localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer'
+                        ? localSettings.orcaslicer_api_url
+                        : localSettings.bambu_studio_api_url) ?? ''
+                    }
+                    onChange={(e) =>
+                      updateSetting(
+                        (localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer'
+                          ? 'orcaslicer_api_url'
+                          : 'bambu_studio_api_url',
+                        e.target.value,
+                      )
+                    }
+                    placeholder={
+                      (localSettings.preferred_slicer ?? 'bambu_studio') === 'orcaslicer'
+                        ? 'http://localhost:3003'
+                        : 'http://localhost:3001'
+                    }
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none placeholder:text-bambu-gray/40"
+                  />
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t(
+                      'settings.slicerApiUrlDescription',
+                      'URL of the slicer-API sidecar container. Leave blank to use the SLICER_API_URL / BAMBU_STUDIO_API_URL env var defaults.',
+                    )}
+                  </p>
+                </div>
+              )}
+              {(localSettings.use_slicer_api ?? false) && (
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">
+                    {t('settings.slicerStallTimeout')}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={240}
+                    value={localSettings.slicer_stall_timeout_minutes ?? 15}
+                    onChange={(e) =>
+                      updateSetting('slicer_stall_timeout_minutes', Number(e.target.value))
+                    }
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                  />
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t('settings.slicerStallTimeoutDescription')}
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+          </div>
+          {/* Right Column */}
+          <div className="lg:w-1/2 space-y-3">
+          {/* Slicer Pipelines (#1425 PR C). Cap on the copies input in
+              the Run-with-pipeline modal to prevent fat-fingered queue
+              floods. Hard ceiling at 1000 enforced server-side. */}
+          <Card id="card-pipelines">
+            <CardHeader>
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Workflow className="w-4 h-4 text-bambu-green" />
+                {t('settings.pipelineLimits.title', 'Slicer Pipeline limits')}
+              </h3>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex-1">
+                  <p className="text-sm text-white">
+                    {t('settings.pipelineLimits.maxCopiesLabel', 'Max copies per run')}
+                  </p>
+                  <p className="text-xs text-bambu-gray mt-0.5">
+                    {t(
+                      'settings.pipelineLimits.maxCopiesDesc',
+                      'Upper bound on the copies operators can request when running a pipeline. Server-side hard cap is 1000.',
+                    )}
+                  </p>
+                </div>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={localSettings.pipeline_max_copies ?? 50}
+                  onChange={(e) => {
+                    const n = parseInt(e.target.value, 10);
+                    if (Number.isNaN(n)) return;
+                    updateSetting('pipeline_max_copies', Math.max(1, Math.min(1000, n)));
+                  }}
+                  aria-label={t('settings.pipelineLimits.maxCopiesLabel', 'Max copies per run')}
+                  className="w-24 px-2 py-1 bg-bambu-dark border border-bambu-dark-tertiary rounded text-white text-sm"
+                />
               </div>
             </CardContent>
           </Card>
           </div>
+        </div>
+          )}
+          <SlicerPipelinesPanel />
         </div>
           )}
         </div>
@@ -6656,6 +6959,7 @@ export function SettingsPage() {
           {/* Left Column (1/3) - Mode Selector + AMS Thresholds */}
           <div className="lg:w-1/3 space-y-3">
             <SpoolmanSettings />
+            <ThreeDfpSettings />
 
             <Card id="card-filamentchecks">
               <CardHeader>
@@ -6936,6 +7240,7 @@ export function SettingsPage() {
 
           {/* Right Column (2/3) - Spool Catalog + Color Catalog */}
           <div className="lg:w-2/3 space-y-3">
+            <LabelPrinterSettings />
             <ProfileDefaultsSettings />
             <SpoolCatalogSettings />
             <ColorCatalogSettings />

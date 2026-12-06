@@ -8,7 +8,7 @@ import { settingIdToFilamentId } from './filamentIds';
 import {
   AmsType,
   EXTERNAL_AMS_ID,
-  RACK_SLOT_COUNT,
+  rackSlotCount,
   externalHotend,
   externalTrayId,
   globalTrayId as studioGlobalTrayId,
@@ -17,6 +17,8 @@ import {
   trayLayoutOf,
   unitAmsType,
 } from './trayIds';
+import { rackHotendForSlot } from './rackHotend';
+import type { NozzleRackSlot } from '../api/client';
 
 /**
  * Normalize color format from various sources for CSS rendering.
@@ -87,11 +89,12 @@ export function resolveSlotExtruder(
 }
 
 const AMS3H_LABEL = 'AMS 3H';
+const AMS3P_LABEL = 'AMS 3P';
 
 /**
  * AMS unit label using the codebase convention: "AMS-A / AMS-B / ..." for
  * regular AMS, "HT-A / HT-B / ..." for AMS-HT (single-tray modules with
- * IDs 128-135), "AMS 3H" for the H3C's. The unit id decides: a regular AMS can
+ * IDs 128-135), "AMS 3H" for the H3C's, "AMS 3P" for the P3C's. The unit id decides: a regular AMS can
  * report one tray.
  */
 export function getAmsLabel(amsId: number | string, amsType?: number | null): string {
@@ -103,6 +106,7 @@ export function getAmsLabel(amsId: number | string, amsType?: number | null): st
   // self-scoping label for the Lite's 4-slot unit.
   if (safeId === 6) return 'AMS Lite';
   if (isAms3hUnit({ id: safeId, ams_type: amsType })) return AMS3H_LABEL;
+  if (isAms3pUnit({ id: safeId, ams_type: amsType })) return AMS3P_LABEL;
   const isHt = isAmsHtUnit(safeId);
   const normalizedId = safeId >= 128 ? safeId - 128 : safeId;
   const letter = String.fromCharCode(65 + normalizedId);
@@ -114,18 +118,26 @@ export function isAms3hUnit(unit: { id: number; ams_type?: number | null } | nul
   return !!unit && unitAmsType(unit.id, unit.ams_type) === AmsType.ZMULTI_A;
 }
 
-/** Tray state of an AMS 3H slot whose filament is in its hotend (26: held at the inlet, #3531). */
-export const AMS3H_TRAY_IN_HOTEND = 27;
-
-/** Whether any slot of an AMS 3H has its filament in its hotend, i.e. Unload all has work to do. */
-export function ams3hHasLoadedSlot(unit: { tray?: { state?: number | null }[] | null }): boolean {
-  return (unit.tray ?? []).some((tray) => tray.state === AMS3H_TRAY_IN_HOTEND);
+/** The P3C's AMS 3P: one seven-slot rack AMS whose slot k feeds hotend k (#3737). */
+export function isAms3pUnit(unit: { id: number; ams_type?: number | null } | null | undefined): boolean {
+  return !!unit && unitAmsType(unit.id, unit.ams_type) === AmsType.ZMULTI_B;
 }
 
-/** How many slots a unit's card draws: nine for a rack AMS, one for an AMS-HT, else four. */
+/**
+ * Whether any slot of a rack AMS (AMS 3H, AMS 3P) has its filament in its
+ * hotend, i.e. Unload all has work to do. The backend decides per slot
+ * (`in_hotend`): the AMS 3H from its tray state (#3531), the AMS 3P from its
+ * hotends, as it reports the same state for every slot (#3737).
+ */
+export function rackHasLoadedSlot(unit: { tray?: { in_hotend?: boolean | null }[] | null }): boolean {
+  return (unit.tray ?? []).some((tray) => tray.in_hotend === true);
+}
+
+/** How many slots a unit's card draws: a rack AMS's own (AMS 3H nine, AMS 3P seven), one for an AMS-HT, else four. */
 export function amsUnitSlotCount(unit: { id: number; ams_type?: number | null }): number {
   if (isAmsHtUnit(unit.id)) return 1;
-  return isRackAms(unitAmsType(unit.id, unit.ams_type)) ? RACK_SLOT_COUNT : 4;
+  const kind = unitAmsType(unit.id, unit.ams_type);
+  return isRackAms(kind) ? rackSlotCount(kind) : 4;
 }
 
 /**
@@ -158,7 +170,7 @@ export function rackExternalLabel(trayId: number): string {
 
 /**
  * Compact slot label for a spool assignment: "B3" / "HT-A" / "Ext", "3H-7" for
- * an AMS 3H slot and "Ext-n" for a rack printer's external input.
+ * an AMS 3H slot, "3P-5" for an AMS 3P slot and "Ext-n" for a rack printer's external input.
  */
 export function formatAssignmentSlotLabel(a: { ams_id: number; tray_id: number; printer_model?: string | null }): string {
   const isExternal = a.ams_id === 254 || a.ams_id === EXTERNAL_AMS_ID;
@@ -169,11 +181,12 @@ export function formatAssignmentSlotLabel(a: { ams_id: number; tray_id: number; 
   return formatSlotLabel(a.ams_id, a.tray_id, isHt, isExternal);
 }
 
-/** SpoolBuddy's unit name: "AMS A", "AMS HT A", "AMS 3H". */
+/** SpoolBuddy's unit name: "AMS A", "AMS HT A", "AMS 3H", "AMS 3P". */
 export function spoolBuddyAmsName(amsId: number, amsType?: number | null): string {
   if (amsId <= 3) return `AMS ${String.fromCharCode(65 + amsId)}`;
   if (isAmsHtUnit(amsId)) return `AMS HT ${String.fromCharCode(65 + amsId - 128)}`;
   if (isAms3hUnit({ id: amsId, ams_type: amsType })) return AMS3H_LABEL;
+  if (isAms3pUnit({ id: amsId, ams_type: amsType })) return AMS3P_LABEL;
   return `AMS ${amsId}`;
 }
 
@@ -372,6 +385,25 @@ export function colorDistance(
   return ciede2000(lab1, lab2);
 }
 
+// Below a just-noticeable difference (CIEDE2000 ~1.0): no eye tells the two apart (#3763).
+const FORCED_COLOR_MAX_DELTA_E = 1.0;
+
+/**
+ * Whether two colours count as the same colour for a forced colour match (#3763):
+ * the same six hex digits, or a perceptual difference below a just-noticeable
+ * one. A catalog colour and a slicer preset's often differ by a shade of
+ * rounding (55B688 against 55B687). The twin of `forced_colors_match` in
+ * backend/app/utils/color_utils.py; not the looser `colorsAreSimilar`.
+ */
+export function forcedColorsMatch(color1: string | undefined, color2: string | undefined): boolean {
+  const a = (color1 ?? '').replace('#', '').toLowerCase().slice(0, 6);
+  const b = (color2 ?? '').replace('#', '').toLowerCase().slice(0, 6);
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const distance = colorDistance(a, b);
+  return distance !== null && distance < FORCED_COLOR_MAX_DELTA_E;
+}
+
 /**
  * The closest colour match among `candidates`, or undefined if none is similar
  * enough to qualify.
@@ -451,6 +483,7 @@ export function formatSlotLabel(
 ): string {
   if (isExternal) return 'Ext';
   if (!isHt && isAms3hUnit({ id: amsId, ams_type: amsType })) return `3H-${trayId + 1}`;
+  if (!isHt && isAms3pUnit({ id: amsId, ams_type: amsType })) return `3P-${trayId + 1}`;
   // Convert AMS ID to letter (A, B, C, D)
   // AMS-HT uses IDs starting at 128
   const letter = String.fromCharCode(65 + (amsId >= 128 ? amsId - 128 : amsId));
@@ -741,14 +774,25 @@ export function installedNozzleDiameters(
  * undefined when the printer hasn't reported nozzle hardware yet, letting the
  * caller keep its own default.
  * Diameter is the bare decimal string the status carries, e.g. "0.4" / "0.6".
+ *
+ * On a printer with a hotend rack (H3C, P3C) the slot `trayId` feeds its own
+ * hotend, whose diameter is the answer whichever hotend is on the toolhead.
  */
 export function resolveSlotNozzleDiameter(
   status: {
     nozzles?: { nozzle_diameter?: string }[];
     ams_extruder_map?: Record<string, number>;
+    ams?: ReadonlyArray<{ id: number; ams_type?: number | null }> | null;
+    vt_tray?: ReadonlyArray<{ id?: number | null }> | null;
+    nozzle_rack?: NozzleRackSlot[] | null;
   } | null | undefined,
   amsId: number,
+  trayId?: number,
 ): string | undefined {
+  if (trayId !== undefined) {
+    const hotendDiameter = rackHotendForSlot(status, amsId, trayId)?.nozzle?.nozzle_diameter;
+    if (hotendDiameter) return hotendDiameter;
+  }
   const nozzles = status?.nozzles;
   if (!nozzles || nozzles.length === 0) return undefined;
   const extruderIdx = status?.ams_extruder_map?.[String(amsId)] ?? 0;
@@ -772,6 +816,29 @@ export function isBambuLabSpool(tray: {
   if (tray.tray_uuid && tray.tray_uuid !== '00000000000000000000000000000000') return true;
   if (tray.tag_uid && tray.tag_uid !== '0000000000000000') return true;
   return false;
+}
+
+/**
+ * The inventory fill to show for a slot, or null to show the AMS reading.
+ *
+ * An inventory at 0% yields when the AMS measures the spool and still reads
+ * filament on it (#676). Only an RFID spool is measured: without a tag the
+ * firmware reports a placeholder `remain` (100 on an A1 with AMS lite), which
+ * showed a used-up spool as full (#3738). The queue's filament check applies
+ * the same rule, so both call the spool the same.
+ */
+export function inventoryFillOverAms(
+  inventoryFill: number | null | undefined,
+  tray: {
+    tray_type?: string | null;
+    remain?: number | null;
+    tray_uuid?: string | null;
+    tag_uid?: string | null;
+  } | null | undefined,
+): number | null {
+  if (inventoryFill == null) return null;
+  const amsSeesFilament = !!tray?.tray_type && isBambuLabSpool(tray) && tray.remain != null && tray.remain > 0;
+  return inventoryFill === 0 && amsSeesFilament ? null : inventoryFill;
 }
 
 /**

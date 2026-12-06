@@ -78,9 +78,12 @@ CLONED_SETTING_COLUMNS = (
     "use_ams",
     "nozzle_offset_cali",
     "confirm_outcome",
+    "clears_plate",
     "preheat_override",
     "preheat_chamber_target_override",
     "skip_filament_check",
+    # The user's own label, such as an order number (#3847).
+    "label",
     # The scheduler bills and budget-checks from it; dispatch_batch checks the
     # dispatcher may use it.
     "cost_center_id",
@@ -97,6 +100,7 @@ CLONED_VARIANT_COLUMNS = (
     "filament_overrides",
     "required_filament_types",
     "print_time_seconds",
+    "clears_plate",  # #3576
 )
 
 

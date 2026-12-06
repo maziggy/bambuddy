@@ -33,6 +33,14 @@ vi.mock('../../api/client', () => ({
     updateSpool: vi.fn().mockResolvedValue({ id: 1 }),
     saveSpoolKProfiles: vi.fn().mockResolvedValue([]),
     getSpoolFilamentPresets: vi.fn().mockResolvedValue([]),
+    getPresetNozzleRange: vi.fn().mockResolvedValue({ nozzle_temp_min: null, nozzle_temp_max: null, source: null }),
+    // 3D Filament Profiles (#2981): the form loads the spool's link, and
+    // its lookup section asks whether the user is connected.
+    getThreedfpSpoolLink: vi.fn().mockResolvedValue({ filament_id: null }),
+    setThreedfpSpoolLink: vi.fn().mockResolvedValue({ filament_id: null }),
+    threedfpStatus: vi.fn().mockResolvedValue({ connected: false, email: null }),
+    threedfpLookup: vi.fn().mockResolvedValue({ results: [] }),
+    threedfpGetFilament: vi.fn(),
     saveSpoolFilamentPresets: vi.fn().mockResolvedValue([]),
     resolveProfileDefault: vi.fn(),
     saveProfileDefault: vi.fn().mockResolvedValue({ id: 1 }),
@@ -156,10 +164,8 @@ describe('SpoolFormModal profile defaults (#1326)', () => {
   it('an untouched bulk add leaves every copy to the backend', async () => {
     renderForm();
     await waitFor(() => expect(mApi.resolveProfileDefault).toHaveBeenCalled());
-    const quickAddToggle = screen
-      .getAllByRole('button')
-      .find((btn) => btn.className.includes('rounded-full') && btn.closest('div')?.textContent?.includes('Quick Add'));
-    fireEvent.click(quickAddToggle!);
+    const quickAddToggle = screen.getByRole('switch', { name: /Quick Add/ });
+    fireEvent.click(quickAddToggle);
     const quantity = (await screen.findByText('Quantity')).parentElement!.querySelector('input') as HTMLInputElement;
     fireEvent.change(quantity, { target: { value: '2' } });
     submit();

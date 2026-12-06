@@ -1,9 +1,18 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { PreheatStartNowButton, PreheatTemperatures } from '../components/QueuePreheat';
+import {
+  formatCountdown,
+  preheatProgress,
+  preheatStageLabel,
+  preheatTimedOutText,
+  useSoakSecondsLeft,
+} from '../utils/queuePreheat';
 import { createPortal } from 'react-dom';
 import { compareFwVersions } from '../utils/firmwareVersion';
 import { mapModelCode } from '../utils/printerModel';
 import { formatPrintName } from '../utils/printName';
 import { isBedSlinger } from '../utils/bedSlinger';
+import { FLOW_NAME_KEYS, normaliseFlow } from '../utils/nozzleFlow';
 import { computePopoverPosition, type PopoverPosition } from '../utils/popoverPosition';
 import {
   isStandaloneWebApp,
@@ -98,6 +107,8 @@ import {
   MoreVertical,
   Trash2,
   RefreshCw,
+  PackagePlus,
+  SquareStack,
   RotateCw,
   Box,
   HardDrive,
@@ -163,7 +174,7 @@ import {
 import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
 
 // Aliased: lucide-react already exports a `Link` icon into this module.
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api, discoveryApi, firmwareApi, withMediaToken, ApiError } from '../api/client';
 import { formatDateOnly, formatDateTime, formatETA, formatDuration, formatDurationFromHours, parseUTCDate } from '../utils/date';
 import type { Printer, PrinterCreate, PrinterStatus, PandaBreathCommand, PandaBreathMode, PandaBreathState, AMSUnit, AMSTray, DiscoveredPrinter, FirmwareUpdateInfo, FirmwareUploadStatus, LinkedSpoolInfo, SpoolAssignment, HMSError, InventorySpool, SmartPlug, PrinterDiagnosticResult } from '../api/client';
@@ -189,6 +200,8 @@ import { HeaterHistoryModal } from '../components/HeaterHistoryModal';
 import type { HeaterSensorKind } from '../api/client';
 import { FilamentHoverCard, EmptySlotHoverCard } from '../components/FilamentHoverCard';
 import { AssignSpoolModal } from '../components/AssignSpoolModal';
+import { hasRfidTag, type RfidTag } from '../utils/rfidTagLink';
+import { LinkTagModal, type LinkTagTarget } from '../components/LinkTagModal';
 import { ConfigureAmsSlotModal } from '../components/ConfigureAmsSlotModal';
 import { useToast } from '../contexts/ToastContext';
 import { ChamberLight } from '../components/icons/ChamberLight';
@@ -199,8 +212,8 @@ import { PrintModal } from '../components/PrintModal';
 import { PrinterInfoModal } from '../components/PrinterInfoModal';
 import { FeedDirectionModal } from '../components/FeedDirectionModal';
 import { plateCheckFailureText } from '../utils/plateCheck';
-import { ams3hDryerGridColumns, ams3hHasLoadedSlot, ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, rackExternalLabel, amsHasLoadedTray, getAmsLabel, getEmptySlotKind, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, installedNozzleDiameters, isAmsHtUnit, isBambuLabSpool, trayForSlot, resolveSlotNozzleDiameter, resolveSlotExtruder, formatSlotLabel, slotPresetDescribesTray, FTS_INLET_SIDE } from '../utils/amsHelpers';
-import { RACK_SLOT_COUNT, externalHotend, externalSlotIndex, isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../utils/trayIds';
+import { ams3hDryerGridColumns, ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, isAms3pUnit, rackHasLoadedSlot, rackExternalLabel, amsHasLoadedTray, getAmsLabel, getEmptySlotKind, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, installedNozzleDiameters, inventoryFillOverAms, isAmsHtUnit, isBambuLabSpool, trayForSlot, resolveSlotNozzleDiameter, resolveSlotExtruder, formatSlotLabel, slotPresetDescribesTray, FTS_INLET_SIDE } from '../utils/amsHelpers';
+import { RACK_SLOT_COUNT, externalHotend, isRackAms, rackSlotCount, externalSlotIndex, isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../utils/trayIds';
 import { MAX_CHAMBER_TEMP_C, PANDA_BREATH_MAX_TARGET_C, getPrinterImage, getWifiStrength, filterCompatibleQueueItems, isPrinterCurrentlyDispatchable, IDLE_PRINTER_STATES } from '../utils/printer';
 import { FilamentSlotCircle } from '../components/FilamentSlotCircle';
 import { Collapsible } from '../components/Collapsible';
@@ -381,13 +394,11 @@ function nozzleTypeName(type: string, t: (key: string) => string): string {
   return type;
 }
 
-// Parse flow type from nozzle type code
-// HH = high flow, HS = standard/normal
+// The flow a nozzle type code names: HS standard, HH high flow, HU / HT the TPU
+// nozzles, HB E3D high flow.
 function nozzleFlowName(type: string, t: (key: string) => string): string {
-  if (!type) return '';
-  if (type.startsWith('HH')) return t('printers.nozzleHighFlow');
-  if (type.startsWith('HS')) return t('printers.nozzleStandardFlow');
-  return '';
+  const flow = normaliseFlow(type);
+  return flow ? t(FLOW_NAME_KEYS[flow]) : '';
 }
 
 // Per-slot hover card for nozzle rack
@@ -745,10 +756,10 @@ function DualNozzleHoverCard({ leftSlot, rightSlot, activeNozzle, filamentInfo, 
 }
 
 // H2C Nozzle Rack Card — compact single row showing 6-position tool-changer dock.
-// A rack printer (H3C) has one hotend per rack AMS slot, rack ids 16-24. The
-// one on the toolhead reports id 0 with `addr_id` = its rack position, so it
-// is drawn there, ringed.
-function NozzleRackCard({ slots, filamentInfo, rackPrinter = false }: { slots: import('../api/client').NozzleRackSlot[]; filamentInfo?: Record<string, { name: string; k: number | null }>; rackPrinter?: boolean }) {
+// A rack printer has one hotend per rack AMS slot (the H3C nine, rack ids
+// 16-24; the P3C seven, 16-22). The one on the toolhead reports id 0 with
+// `addr_id` = its rack position, so it is drawn there, ringed.
+function NozzleRackCard({ slots, filamentInfo, rackPrinter = false, rackSize = RACK_SLOT_COUNT }: { slots: import('../api/client').NozzleRackSlot[]; filamentInfo?: Record<string, { name: string; k: number | null }>; rackPrinter?: boolean; rackSize?: number }) {
   const { t } = useTranslation();
   // Rack nozzles only (IDs >= 2) — excludes L/R hotend nozzles (IDs 0, 1).
   // H2C rack slot IDs are fixed at 16..21. When a nozzle is picked up into the
@@ -756,7 +767,7 @@ function NozzleRackCard({ slots, filamentInfo, rackPrinter = false }: { slots: i
   // base — computing it from min(present IDs) shifts everything left when slot 16
   // is the one currently mounted (#943).
   const rackNozzles = slots.filter(s => s.id >= 2);
-  const RACK_SIZE = rackPrinter ? RACK_SLOT_COUNT : 6;
+  const RACK_SIZE = rackPrinter ? rackSize : 6;
   const RACK_BASE_ID = 16;
   const mountedAt = (i: number) =>
     rackPrinter ? slots.find(s => s.id === 0 && s.addr_id === i) : undefined;
@@ -1871,6 +1882,7 @@ const MODELS_WITH_CHAMBER_FAN: ReadonlySet<string> = new Set([
   'H2C',
   'H2S',
   'H3C',
+  'P3C',
 ]);
 
 // The enclosure fan (big_fan2 / airduct part id 3) is the chamber EXHAUST fan
@@ -1880,7 +1892,8 @@ const MODELS_WITH_CHAMBER_FAN: ReadonlySet<string> = new Set([
 // (FAN_CHAMBER_0_IDX) unless a printer's file renames it, and only the X1
 // Carbon, X1, X1E and P1S files rename it to "Chamber", so those keep that
 // label. The H2 series and the H3C were missing here (#3521); the H3C's own
-// "Chamber" fan is a different one, part 15.
+// "Chamber" fan is a different one, part 15. Studio's P3C file (N11) names
+// part 3 "Exhaust" too (#3737).
 const MODELS_WITH_EXHAUST_LABEL: ReadonlySet<string> = new Set([
   'P2S',
   'X2D',
@@ -1889,6 +1902,7 @@ const MODELS_WITH_EXHAUST_LABEL: ReadonlySet<string> = new Set([
   'H2C',
   'H2S',
   'H3C',
+  'P3C',
 ]);
 
 // Where the exhaust fan is an add-on kit rather than built in, so its badge
@@ -2221,6 +2235,7 @@ function PrinterCard({
   amsThresholds,
   spoolmanEnabled = false,
   spoolmanModeOn = false,
+  rfidActionsReady = false,
   linkedSpools,
   spoolmanUrl,
   onGetAssignment,
@@ -2263,6 +2278,7 @@ function PrinterCard({
   spoolmanEnabled?: boolean;
   /** Spoolman mode is on, connected or not: the built-in slot rows don't apply (#3430). */
   spoolmanModeOn?: boolean;
+  rfidActionsReady?: boolean;
   linkedSpools?: Record<string, LinkedSpoolInfo>;
   spoolmanUrl?: string | null;
   onGetAssignment?: (printerId: number, amsId: number, trayId: number) => SpoolAssignment | undefined;
@@ -2303,7 +2319,8 @@ function PrinterCard({
   const [showFileManager, setShowFileManager] = useState(false);
   const [showMQTTDebug, setShowMQTTDebug] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
-  const [showUnloadAllConfirm, setShowUnloadAllConfirm] = useState(false);
+  // The rack AMS ("AMS 3H" / "AMS 3P") whose Unload all awaits confirmation, else null.
+  const [unloadAllUnit, setUnloadAllUnit] = useState<string | null>(null);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
   const [haToggleConfirm, setHaToggleConfirm] = useState<SmartPlug | null>(null);
   const [showHMSModal, setShowHMSModal] = useState(false);
@@ -2429,6 +2446,33 @@ function PrinterCard({
     trayId: number;
     trayInfo: { type: string; color: string; location: string; material?: string; profile?: string; emptyKind?: 'physical' | 'reset' | null };
   } | null>(null);
+  // Linking an RFID slot's tag to a spool, or moving it to the right one (#3658).
+  const [linkTagTarget, setLinkTagTarget] = useState<LinkTagTarget | null>(null);
+  // The slot card's tag actions for a slot the AMS read an RFID tag in, in
+  // built-in inventory: link the tag when no spool is assigned (the
+  // unknown-tag prompt was missed or dismissed), or move it when the assigned
+  // spool got it from an automatic match.
+  const rfidTagActions = (
+    assignment: SpoolAssignment | undefined,
+    tray: (RfidTag & { tray_type?: string | null; tray_color?: string | null }) | null | undefined,
+    amsId: number,
+    trayId: number,
+    slotLabel: string,
+  ): { onLinkExistingSpool?: () => void; onMoveTag?: () => void } => {
+    if (!rfidActionsReady || !tray || !hasRfidTag(tray)) return {};
+    const target: LinkTagTarget = {
+      tag: tray,
+      slot: { printerId: printer.id, amsId, trayId },
+      location: `${printer.name} • ${slotLabel}`,
+      material: tray.tray_type ?? null,
+      colorHex: tray.tray_color ?? null,
+    };
+    if (!assignment) return { onLinkExistingSpool: () => setLinkTagTarget(target) };
+    if (assignment.spool?.data_origin === 'rfid_linked') {
+      return { onMoveTag: () => setLinkTagTarget({ ...target, holder: assignment.spool }) };
+    }
+    return {};
+  };
   const [configureSlotModal, setConfigureSlotModal] = useState<{
     amsId: number;
     trayId: number;
@@ -2765,8 +2809,8 @@ function PrinterCard({
   // An empty Set means no filaments are loaded — jobs requiring specific types are incompatible.
   const queueCount = useMemo(() => {
     if (!queueItems?.length) return 0;
-    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants).length;
-  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants]);
+    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model).length;
+  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model]);
 
   // Fetch currently printing queue item to show who started it (Issue #206)
   const { data: printingQueueItems } = useQuery({
@@ -2794,6 +2838,8 @@ function PrinterCard({
   });
   const isPrintingOrPaused = status?.state === 'RUNNING' || status?.state === 'PAUSE';
   const needsPlateClear = requirePlateClear && status?.awaiting_plate_clear === true;
+  const queuePreheat = status?.queue_preheat ?? null;
+  const soakSecondsLeft = useSoakSecondsLeft(queuePreheat);
   // Post-print outcome confirmation on the card (#1898): while the plate-clear
   // gate is up and the just-finished print asked for a verdict, offer
   // Good/Reject right where the operator releases the plate. Releasing the
@@ -3023,6 +3069,104 @@ function PrinterCard({
     },
     onError: (error: Error) => showToast(error.message || t('printers.toast.failedToSendCommand'), 'error'),
   });
+
+  // Plate changer count (#3575): null capacity means no counting. A missing count with
+  // a capacity set reads as empty, the same fail-safe the scheduler uses.
+  const plateCapacity = printer.plate_capacity;
+  const platesRemaining = plateCapacity != null ? Math.max(0, printer.plates_remaining ?? 0) : null;
+  const plateChangerEmpty = plateCapacity != null && platesRemaining === 0;
+  const [showRefillConfirm, setShowRefillConfirm] = useState(false);
+  const refillPlatesMutation = useMutation({
+    mutationFn: () => api.refillPlates(printer.id),
+    onSuccess: (updated: Printer) => {
+      showToast(t('printers.plateChanger.refilledToast', { capacity: updated.plate_capacity }));
+      queryClient.invalidateQueries({ queryKey: ['printers'] });
+    },
+    onError: (error: Error) => showToast(error.message || t('printers.plateChanger.refillFailed'), 'error'),
+  });
+  const plateChangerText = plateChangerEmpty
+    ? t('printers.plateChanger.empty')
+    : t('printers.plateChanger.count', { remaining: platesRemaining, capacity: plateCapacity });
+  // Same colour scheme as the sibling status chips: green with plates to spare,
+  // amber at the last one, red when empty (#3575).
+  const plateChangerPillClass = plateChangerEmpty
+    ? 'bg-status-error/20 text-status-error'
+    : platesRemaining === 1
+      ? 'bg-status-warning/20 text-status-warning'
+      : 'bg-status-ok/20 text-status-ok';
+  // Per-printer display setting; an empty changer shows regardless, the queue is blocked on it.
+  const showPlateChangerCount = plateCapacity != null && (printer.plate_changer_show_count !== false || plateChangerEmpty);
+  const canRefillPlates = hasPermission('printers:clear_plate');
+  const refillDisabled = refillPlatesMutation.isPending || !canRefillPlates;
+  const refillTitle = !canRefillPlates
+    ? t('printers.permission.noControl')
+    : t('printers.plateChanger.refillTitle', { capacity: plateCapacity });
+  // At 0 the queue holds all jobs for this printer; resetting the count releases them,
+  // so it always goes through a confirmation, never a single tap.
+  const plateChangerAction = `${plateChangerText}: ${t('printers.plateChanger.refill')}`;
+  // Chip for the header status row (expanded) and the compact header: icon and bare
+  // numbers, the full text lives in the title and aria-label. Not gated on `connected`:
+  // the count is Bambuddy-side state, like the plate-clear gate (#2864).
+  const plateChangerChip = (compact: boolean) => {
+    if (!showPlateChangerCount) return null;
+    const chipClass = compact
+      ? `inline-flex flex-shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[length:var(--pc-t10,10px)] font-medium ${plateChangerPillClass}`
+      : `flex items-center gap-1 px-2 py-1 rounded-full text-xs ${plateChangerPillClass}`;
+    const content = (
+      <>
+        {refillPlatesMutation.isPending ? (
+          <Loader2 className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)] flex-shrink-0 animate-spin" />
+        ) : (
+          <SquareStack className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)] flex-shrink-0" />
+        )}
+        <span>{`${platesRemaining}/${plateCapacity}`}</span>
+      </>
+    );
+    // Without the permission it only shows the count.
+    if (!canRefillPlates) {
+      return (
+        <span className={chipClass} title={plateChangerText} aria-label={plateChangerText}>
+          {content}
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setShowRefillConfirm(true);
+        }}
+        disabled={refillPlatesMutation.isPending}
+        className={`${chipClass} cursor-pointer hover:opacity-80 transition-opacity disabled:opacity-50`}
+        title={`${plateChangerAction} (${refillTitle})`}
+        aria-label={plateChangerAction}
+      >
+        {content}
+      </button>
+    );
+  };
+  // Expanded view: the count lives in the header chip; only an empty changer gets the
+  // prominent full-width button, next to expandedClearPlateButton in the live-status
+  // block and in the slot for a powered-down or maintenance printer.
+  const expandedRefillPlatesButton = plateChangerEmpty ? (
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={() => setShowRefillConfirm(true)}
+        disabled={refillDisabled}
+        className="w-full inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg bg-red-100 dark:bg-red-500/20 border border-red-300 dark:border-red-400/40 text-red-700 dark:text-red-400 hover:bg-red-500/30 transition-colors text-xs font-medium disabled:opacity-50"
+        title={refillTitle}
+      >
+        {refillPlatesMutation.isPending ? (
+          <Loader2 className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)] animate-spin" />
+        ) : (
+          <PackagePlus className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
+        )}
+        {t('printers.plateChanger.refill')}
+      </button>
+    </div>
+  ) : null;
 
   // Post-print outcome confirmation (#1898): one-tap "good" from the card,
   // reject goes through the dialog for the optional reason + reprint.
@@ -3419,10 +3563,11 @@ function PrinterCard({
     },
   });
 
-  // H3C: every loaded AMS 3H slot in one command (#3531).
-  const unloadAllAmsMutation = useMutation({
+  // H3C / P3C: every loaded rack AMS slot in one command (#3531, #3737).
+  // The variable is the unit's name, for the toast only.
+  const unloadAllAmsMutation = useMutation<Awaited<ReturnType<typeof api.unloadAllAms>>, Error, string>({
     mutationFn: () => api.unloadAllAms(printer.id),
-    onSuccess: () => showToast(t('printers.toast.unloadAllAms3h'), 'warning'),
+    onSuccess: (_data, unit) => showToast(t('printers.toast.unloadAllAms3h', { unit }), 'warning'),
     onError: (error: Error) => {
       showToast(error.message || t('printers.toast.failedToUnload'), 'error');
     },
@@ -4166,6 +4311,7 @@ function PrinterCard({
                       );
                     })()}
                   </div>
+                  {viewMode === 'compact' && plateChangerChip(true)}
                   {viewMode === 'compact' && showClearPlateButton && (
                     <button
                       type="button"
@@ -4404,6 +4550,8 @@ function PrinterCard({
                   {queueCount}
                 </button>
               )}
+              {/* Plate changer count (#3575) */}
+              {plateChangerChip(false)}
               {/* Firmware Version Badge */}
               {checkPrinterFirmware && firmwareInfo?.current_version && firmwareInfo?.latest_version ? (
                 <button
@@ -4430,7 +4578,7 @@ function PrinterCard({
 
               {/* Enclosure Door Badge — models with an actual door sensor.
                   P1S has an enclosure door but no sensor; P1P has no enclosure at all. */}
-              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C'].includes(printer.model ?? '') && (
+              {status?.connected && ['X1C', 'X1', 'X1E', 'X2D', 'P2S', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C', 'P3C'].includes(printer.model ?? '') && (
                 <span
                   className={`flex items-center px-2 py-1 rounded-full text-xs ${
                     status.door_open
@@ -4570,7 +4718,11 @@ function PrinterCard({
                       ? 100
                       : 0;
                 const isActiveCompactPrint = status.state === 'RUNNING' || status.state === 'PAUSE';
-                const compactProgressClass = hasProblem
+                // A queue job heating the printer before it is sent (#3839).
+                const compactPreheat = !isActiveCompactPrint ? queuePreheat : null;
+                const compactProgressClass = compactPreheat
+                  ? 'bg-orange-400'
+                  : hasProblem
                   ? 'bg-status-error'
                   : status.state === 'PAUSE'
                     ? 'bg-status-warning'
@@ -4589,7 +4741,9 @@ function PrinterCard({
                       <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-bambu-dark-tertiary">
                         <div
                           className={`${compactProgressClass} h-1.5 rounded-full transition-all`}
-                          style={{ width: `${compactProgress}%` }}
+                          style={{
+                            width: `${compactPreheat ? preheatProgress(compactPreheat, status.temperatures, soakSecondsLeft) : compactProgress}%`,
+                          }}
                         />
                       </div>
                       <span className={`w-9 shrink-0 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActiveCompactPrint ? 'text-white' : 'text-bambu-gray'}`}>
@@ -4603,6 +4757,12 @@ function PrinterCard({
                         same ETA styling so S and M read alike. The row keeps its height
                         when idle so cards don't shift as prints start and stop. */}
                     <div className="mt-1 flex min-h-[14px] items-center gap-2 overflow-hidden text-[length:var(--pc-t11,11px)] leading-none text-bambu-gray">
+                      {compactPreheat && (
+                        <span className="flex min-w-0 items-center gap-1 truncate text-orange-400" data-testid="compact-preheat">
+                          {preheatStageLabel(compactPreheat, t)}
+                          {soakSecondsLeft != null && ` · ${t('printers.queuePreheat.soakLeft', { time: formatCountdown(soakSecondsLeft) })}`}
+                        </span>
+                      )}
                       {hasCompactEta && (
                         <>
                           <span className="flex shrink-0 items-center gap-1">
@@ -4640,10 +4800,17 @@ function PrinterCard({
                 {/* Current Print or Idle Placeholder */}
                 {(() => {
                   const isActivePrint = !!(status.current_print && (status.state === 'RUNNING' || status.state === 'PAUSE'));
-                  const showRetainedPrint = !isActivePrint && needsPlateClear && retainedPrintJob;
-                  const printName = isActivePrint ? activePrintName : showRetainedPrint ? retainedPrintJob.name : null;
+                  // A queue job heating this printer before it is sent (#3839):
+                  // the card shows it instead of the finished print before it.
+                  const preheat = !isActivePrint ? queuePreheat : null;
+                  const showRetainedPrint = !isActivePrint && !preheat && needsPlateClear && retainedPrintJob;
+                  const printName = isActivePrint ? activePrintName : preheat ? preheat.job_name : showRetainedPrint ? retainedPrintJob.name : null;
                   const coverUrl = isActivePrint ? status.cover_url : showRetainedPrint ? retainedPrintJob.coverUrl : null;
-                  const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
+                  const progress = isActivePrint
+                    ? (status.progress || 0)
+                    : preheat
+                      ? preheatProgress(preheat, status.temperatures, soakSecondsLeft)
+                      : showRetainedPrint ? 100 : 0;
 
                   // A running print always has at least one object, so a count of
                   // zero means "not loaded", not "nothing to skip" — after a
@@ -4690,7 +4857,9 @@ function PrinterCard({
                         />
                         <div className="flex h-24 max-[520px]:h-20 min-w-0 flex-1 flex-col justify-between pt-1">
                           <div className="flex min-h-[18px] items-center gap-2 pr-8">
-                            <p className="min-w-0 truncate text-sm text-bambu-gray">{getStatusDisplay(status.state, status.stg_cur_name, t)}</p>
+                            <p className={`min-w-0 truncate text-sm ${preheat ? 'text-orange-400' : 'text-bambu-gray'}`}>
+                              {preheat ? preheatStageLabel(preheat, t) : getStatusDisplay(status.state, status.stg_cur_name, t)}
+                            </p>
                             {plateStatusPill}
                           </div>
                           <p className={`min-h-[18px] truncate pr-8 text-sm ${printName ? 'text-white' : 'text-bambu-gray/70'}`}>
@@ -4699,14 +4868,31 @@ function PrinterCard({
                           <div className="flex h-3 items-center gap-2 text-sm">
                             <div className="h-1.5 min-w-0 flex-1 rounded-full bg-bambu-dark-tertiary">
                               <div
-                                className={`${isActivePrint ? (status.state === 'PAUSE' ? 'bg-status-warning' : 'bg-bambu-green') : showRetainedPrint ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'} h-1.5 rounded-full transition-all`}
+                                className={`${isActivePrint ? (status.state === 'PAUSE' ? 'bg-status-warning' : 'bg-bambu-green') : preheat ? 'bg-orange-400' : showRetainedPrint ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'} h-1.5 rounded-full transition-all`}
                                 style={{ width: `${progress}%` }}
                               />
                             </div>
-                            <span className={`w-9 shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActivePrint || showRetainedPrint ? 'text-white' : 'text-bambu-gray'}`}>{isActivePrint || showRetainedPrint ? `${Math.round(progress)}%` : '---%'}</span>
+                            {preheat ? (
+                              <span className="shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none text-white" data-testid="preheat-soak-left">
+                                {soakSecondsLeft != null ? t('printers.queuePreheat.soakLeft', { time: formatCountdown(soakSecondsLeft) }) : ''}
+                              </span>
+                            ) : (
+                              <span className={`w-9 shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActivePrint || showRetainedPrint ? 'text-white' : 'text-bambu-gray'}`}>{isActivePrint || showRetainedPrint ? `${Math.round(progress)}%` : '---%'}</span>
+                            )}
                           </div>
                           <div className="flex min-h-[16px] items-center gap-2 text-xs text-bambu-gray">
-                            {isActivePrint ? (
+                            {preheat ? (
+                              <>
+                                {preheatTimedOutText(preheat, t) ? (
+                                  <span className="min-w-0 truncate text-amber-400" title={preheatTimedOutText(preheat, t) ?? undefined}>
+                                    {preheatTimedOutText(preheat, t)}
+                                  </span>
+                                ) : (
+                                  <PreheatTemperatures preheat={preheat} temperatures={status.temperatures} />
+                                )}
+                                <PreheatStartNowButton preheat={preheat} className="ml-auto" />
+                              </>
+                            ) : isActivePrint ? (
                               <>
                                 {status.remaining_time != null && status.remaining_time > 0 && (
                                   <>
@@ -5121,6 +5307,7 @@ function PrinterCard({
                         slots={status.nozzle_rack}
                         filamentInfo={filamentInfo}
                         rackPrinter={trayLayout.rack}
+                        rackSize={rackSlotCount(trayLayout.units.find((unit) => isRackAms(unit.type))?.type) || RACK_SLOT_COUNT}
                       />
                     )}
                   </div>
@@ -5161,6 +5348,7 @@ function PrinterCard({
             })()}
 
             {viewMode === 'expanded' && showClearPlateButton && expandedClearPlateButton}
+            {viewMode === 'expanded' && expandedRefillPlatesButton}
 
             {/* Controls */}
             {viewMode === 'expanded' && (() => {
@@ -5203,7 +5391,7 @@ function PrinterCard({
                       </button>
 
                       {/* Airduct Mode (P2S / X2D / H2* / H3C, an H2D Pro stored as "H2D Pro", #3335) */}
-                      {(['P2S', 'X2D', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C'].includes(printer.model ?? '')) && (() => {
+                      {(['P2S', 'X2D', 'H2D', 'H2D Pro', 'H2C', 'H2S', 'H3C', 'P3C'].includes(printer.model ?? '')) && (() => {
                         const isHeating = status.airduct_mode === 1;
                         const Icon = isHeating ? Flame : Snowflake;
                         const color = isHeating ? 'text-orange-600 dark:text-orange-400' : 'text-sky-600 dark:text-sky-400';
@@ -5659,6 +5847,8 @@ function PrinterCard({
                       const cardAms3h = isAms3hUnit(ams);
                       const cardLabel = getAmsLabel(ams.id, ams.ams_type);
                       const slotIndexes = Array.from({ length: amsUnitSlotCount(ams) }, (_, slotIdx) => slotIdx);
+                      // Slots in one row: four, or the AMS 3P's seven (#3737).
+                      const cardColumns = Math.max(4, slotIndexes.length);
                       // The AMS 3H dryer box around its two back-row slots, with the
                       // dryer's own humidity and temperature.
                       const ams3hDrySlots = cardAms3h ? (ams.dryer_slots ?? []) : [];
@@ -5673,7 +5863,7 @@ function PrinterCard({
 
                       return (
                         // The AMS 3H card is ten half-slot columns wide: five slots, nine gaps.
-                        <div key={ams.id} style={cardAms3h ? getAmsCardStyle(5, 9) : getAmsCardStyle(4)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
+                        <div key={ams.id} style={cardAms3h ? getAmsCardStyle(5, 9) : getAmsCardStyle(cardColumns)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
                             {/* Header: Label + Stats (no icon) */}
                             <div className="flex w-full min-h-7 items-center justify-between gap-2 rounded-lg bg-bambu-dark-secondary px-2 py-1">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -5763,11 +5953,11 @@ function PrinterCard({
                                       <Flame className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
                                     </button>
                                   )}
-                                  {/* H3C Unload all (#3531): only while a slot's filament is in its hotend. */}
-                                  {cardAms3h && ams3hHasLoadedSlot(ams) && hasPermission('printers:control') && (
+                                  {/* Rack AMS Unload all (H3C #3531, P3C #3737): only while a slot's filament is in its hotend. */}
+                                  {(cardAms3h || isAms3pUnit(ams)) && rackHasLoadedSlot(ams) && hasPermission('printers:control') && (
                                     <button
                                       disabled={status.state === 'RUNNING' || unloadAllAmsMutation.isPending}
-                                      onClick={() => setShowUnloadAllConfirm(true)}
+                                      onClick={() => setUnloadAllUnit(getAmsLabel(ams.id, ams.ams_type))}
                                       className={`ml-1 flex items-center gap-0.5 px-1 py-0.5 rounded text-[length:var(--pc-t9,9px)] transition-colors ${
                                         status.state === 'RUNNING'
                                           ? 'bg-bambu-dark text-bambu-gray/50 cursor-not-allowed'
@@ -5848,7 +6038,7 @@ function PrinterCard({
                               </div>
                             )}
                             {/* Slots grid: 4 columns - always render 4 slots (nine on the AMS 3H) */}
-                            <div className="grid w-full gap-1" style={cardAms3h ? ams3hSlotGridStyle : slotGridStyle(4)}>
+                            <div className="grid w-full gap-1" style={cardAms3h ? ams3hSlotGridStyle : slotGridStyle(cardColumns)}>
                               {ams3hDryer && (
                                 <div
                                   aria-hidden="true"
@@ -5916,10 +6106,8 @@ function PrinterCard({
                                   }
                                   return null;
                                 })();
-                                // If inventory says 0% but AMS reports positive remain, prefer AMS
-                                // (inventory weight_used may be stale or over-counted — #676)
-                                const resolvedInventoryFill = (inventoryFill === 0 && hasFillLevel && tray.remain > 0)
-                                  ? null : inventoryFill;
+                                // An RFID spool the AMS still reads filament on wins over an inventory at 0% (#676, #3738)
+                                const resolvedInventoryFill = inventoryFillOverAms(inventoryFill, tray);
                                 const effectiveFill = spoolmanFill ?? slotSpoolFill ?? resolvedInventoryFill ?? (hasFillLevel ? tray.remain : null);
                                 const fillSource = (spoolmanFill !== null || slotSpoolFill !== null) ? 'spoolman' as const
                                   : resolvedInventoryFill !== null ? 'inventory' as const
@@ -6122,6 +6310,7 @@ function PrinterCard({
                                               },
                                             }),
                                             onUnassignSpool: (assignment && !isBambuLabSpool(tray)) ? () => onUnassignSpool?.(printer.id, ams.id, slotIdx) : undefined,
+                                            ...rfidTagActions(assignment, tray, ams.id, slotIdx, t('configureAmsSlot.slotLabel', { ams: cardLabel, slot: slotIdx + 1 })),
                                             isAssigned: !!assignment || isBambuLabSpool(tray),
                                           };
                                         })()}
@@ -6221,9 +6410,8 @@ function PrinterCard({
                           }
                           return null;
                         })();
-                        // If inventory says 0% but AMS reports positive remain, prefer AMS (#676)
-                        const htResolvedInventoryFill = (htInventoryFill === 0 && hasFillLevel && tray.remain > 0)
-                          ? null : htInventoryFill;
+                        // An RFID spool the AMS still reads filament on wins over an inventory at 0% (#676, #3738)
+                        const htResolvedInventoryFill = inventoryFillOverAms(htInventoryFill, tray);
                         // Slot-assigned-only fill (when spool has no NFC tag but is slot-assigned)
                         const htSlotAssignmentForFill = spoolmanEnabled && !spoolmanLoading
                           ? spoolmanSlotAssignments?.find(a => a.printer_id === printer.id && a.ams_id === ams.id && a.tray_id === htSlotId)
@@ -6539,6 +6727,7 @@ function PrinterCard({
                                           },
                                         }),
                                         onUnassignSpool: (assignment && !isBambuLabSpool(tray)) ? () => onUnassignSpool?.(printer.id, ams.id, htSlotId) : undefined,
+                                        ...rfidTagActions(assignment, tray, ams.id, htSlotId, getAmsLabel(ams.id)),
                                         isAssigned: !!assignment || isBambuLabSpool(tray),
                                       };
                                     })()}
@@ -6700,9 +6889,8 @@ function PrinterCard({
                                 return null;
                               })();
                               const extHasFillLevel = extTray.tray_type && extTray.remain >= 0;
-                              // If inventory says 0% but AMS reports positive remain, prefer AMS (#676)
-                              const extResolvedInventoryFill = (extInventoryFill === 0 && extHasFillLevel && extTray.remain > 0)
-                                ? null : extInventoryFill;
+                              // An RFID spool the AMS still reads filament on wins over an inventory at 0% (#676, #3738)
+                              const extResolvedInventoryFill = inventoryFillOverAms(extInventoryFill, extTray);
                               // Slot-assigned-only fill (when spool has no NFC tag but is slot-assigned)
                               const extSlotAssignmentForFill = spoolmanEnabled && !spoolmanLoading
                                 ? spoolmanSlotAssignments?.find(a => a.printer_id === printer.id && a.ams_id === 255 && a.tray_id === slotTrayId)
@@ -6855,6 +7043,7 @@ function PrinterCard({
                                             },
                                           }),
                                           onUnassignSpool: (assignment && !isBambuLabSpool(extTray)) ? () => onUnassignSpool?.(printer.id, 255, slotTrayId) : undefined,
+                                          ...rfidTagActions(assignment, extTray, 255, slotTrayId, extLabel || t('printers.external')),
                                           isAssigned: !!assignment || isBambuLabSpool(extTray),
                                         };
                                       })()}
@@ -6929,6 +7118,10 @@ function PrinterCard({
           expandedClearPlateButton
         )}
 
+        {/* Plate changer count and refill control without live status (powered down or
+            maintenance): the count is Bambuddy-side state, so it stays reachable (#3575). */}
+        {(printer.is_active === false || !status?.connected) && viewMode === 'expanded' && expandedRefillPlatesButton}
+
         {/* The Panda Breath keeps running with the printer off, so its tile
             stays reachable on an offline card (#1466). */}
         {!status?.connected && viewMode === 'expanded' && status?.panda_breath && (
@@ -6975,12 +7168,14 @@ function PrinterCard({
 
               <div className="flex items-center gap-2">
                 {/* Auto-off */}
+                {/* Saved as a plug setting, so it needs smart_plugs:update like
+                    any other edit, not smart_plugs:control (#3855). */}
                 <button
                   onClick={() => toggleAutoOffMutation.mutate(!smartPlug.auto_off)}
-                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:control')}
-                  title={!hasPermission('smart_plugs:control') ? t('printers.permission.noSmartPlugControl') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
+                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:update')}
+                  title={!hasPermission('smart_plugs:update') ? t('smartPlugs.permission.noUpdate') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
                   className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                    !hasPermission('smart_plugs:control')
+                    !hasPermission('smart_plugs:update')
                       ? 'bg-bambu-dark-tertiary/50 text-bambu-gray/50'
                       : smartPlug.auto_off || smartPlug.auto_off_executed
                         ? 'bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30'
@@ -7031,9 +7226,14 @@ function PrinterCard({
                             setHaToggleConfirm(script);
                           }
                         }}
-                        disabled={runScriptMutation.isPending}
-                        title={isScript ? t('printers.haRunEntity', { entity: script.ha_entity_id }) : t('printers.haToggleEntity', { entity: script.ha_entity_id })}
-                        className="px-2 py-0.5 text-xs bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 hover:bg-blue-500/30 rounded transition-colors flex items-center gap-1"
+                        // Runs through the plug's /control, which needs smart_plugs:control (#3855).
+                        disabled={runScriptMutation.isPending || !hasPermission('smart_plugs:control')}
+                        title={
+                          !hasPermission('smart_plugs:control')
+                            ? t('printers.permission.noSmartPlugControl')
+                            : isScript ? t('printers.haRunEntity', { entity: script.ha_entity_id }) : t('printers.haToggleEntity', { entity: script.ha_entity_id })
+                        }
+                        className="px-2 py-0.5 text-xs bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 hover:bg-blue-500/30 rounded transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Play className="w-[var(--pc-i25,0.625rem)] h-[var(--pc-i25,0.625rem)]" />
                         {script.name}
@@ -7512,17 +7712,37 @@ function PrinterCard({
         </div>
       )}
 
-      {showUnloadAllConfirm && (
+      {/* Plate changer refill confirmation (#3575): at 0 the queue holds all jobs for this
+          printer, so resetting the count releases them and must not happen on a stray tap. */}
+      {showRefillConfirm && plateCapacity != null && (
+        // React events bubble through the portal to the card's onClick, which would
+        // switch the compact card size on a backdrop click.
+        <div onClick={(e) => e.stopPropagation()}>
+        <ConfirmModal
+          title={t('printers.plateChanger.refillConfirmTitle')}
+          message={t('printers.plateChanger.refillConfirmMessage', { capacity: plateCapacity })}
+          confirmText={t('printers.plateChanger.refill')}
+          variant="warning"
+          onConfirm={() => {
+            refillPlatesMutation.mutate();
+            setShowRefillConfirm(false);
+          }}
+          onCancel={() => setShowRefillConfirm(false)}
+        />
+        </div>
+      )}
+
+      {unloadAllUnit && (
         <ConfirmModal
           title={t('printers.ams.unloadAllTitle')}
-          message={t('printers.ams.unloadAllMessage')}
+          message={t('printers.ams.unloadAllMessage', { unit: unloadAllUnit })}
           confirmText={t('printers.ams.unloadAll')}
           variant="default"
           onConfirm={() => {
-            unloadAllAmsMutation.mutate();
-            setShowUnloadAllConfirm(false);
+            unloadAllAmsMutation.mutate(unloadAllUnit);
+            setUnloadAllUnit(null);
           }}
-          onCancel={() => setShowUnloadAllConfirm(false)}
+          onCancel={() => setUnloadAllUnit(null)}
         />
       )}
 
@@ -7726,6 +7946,8 @@ function PrinterCard({
         />
       )}
 
+      {linkTagTarget && <LinkTagModal target={linkTagTarget} onClose={() => setLinkTagTarget(null)} />}
+
       {/* Configure AMS Slot Modal */}
       {configureSlotModal && (
         <ConfigureAmsSlotModal
@@ -7734,7 +7956,7 @@ function PrinterCard({
           printerId={printer.id}
           slotInfo={configureSlotModal}
           printerModel={mapModelCode(printer.model) || undefined}
-          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId)}
+          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId, configureSlotModal.trayId)}
           printerState={status?.state}
           onSuccess={() => {
             // Refresh slot presets to show updated profile name
@@ -8535,6 +8757,7 @@ export function AddPrinterModal({
                   <option value="P1P">P1P</option>
                   <option value="P1S">P1S</option>
                   <option value="P2S">P2S</option>
+                  <option value="P3C">P3C</option>
                 </optgroup>
                 <optgroup label={t('printers.modal.seriesGroup', { series: 'X1' })}>
                   <option value="X1">X1</option>
@@ -8939,6 +9162,8 @@ function EditPrinterModal({
     dispatch_priority: printer.dispatch_priority != null ? String(printer.dispatch_priority) : '',
     // '' follows the app setting (#2860)
     require_plate_clear: printer.require_plate_clear == null ? '' : printer.require_plate_clear ? 'on' : 'off',
+    plate_capacity: printer.plate_capacity != null ? String(printer.plate_capacity) : '',
+    plate_changer_show_count: printer.plate_changer_show_count ?? true,
   });
   const { data: settings } = useUiSettings();
   const currency = getCurrencySymbol(settings?.currency || 'USD');
@@ -9010,6 +9235,17 @@ function EditPrinterModal({
       // null follows the app setting (#2860)
       require_plate_clear: form.require_plate_clear === '' ? null : form.require_plate_clear === 'on',
     };
+    // Empty, 0 or negative turns plate changer counting off (#3575); only sent when changed,
+    // and the count itself is never sent
+    const capacityRaw = Math.round(Number(form.plate_capacity));
+    const plateCapacityValue = form.plate_capacity.trim() === '' || !(capacityRaw > 0) ? null : Math.min(999, capacityRaw);
+    if (plateCapacityValue !== (printer.plate_capacity ?? null)) {
+      data.plate_capacity = plateCapacityValue;
+    }
+    // Display setting (#3575): only sent when changed
+    if (form.plate_changer_show_count !== (printer.plate_changer_show_count ?? true)) {
+      data.plate_changer_show_count = form.plate_changer_show_count;
+    }
     // Only include access_code if it was changed
     if (form.access_code) {
       data.access_code = form.access_code;
@@ -9116,6 +9352,7 @@ function EditPrinterModal({
                   <option value="P1P">P1P</option>
                   <option value="P1S">P1S</option>
                   <option value="P2S">P2S</option>
+                  <option value="P3C">P3C</option>
                 </optgroup>
                 <optgroup label={t('printers.modal.seriesGroup', { series: 'X1' })}>
                   <option value="X1">X1</option>
@@ -9210,6 +9447,41 @@ function EditPrinterModal({
                 <option value="off">{t('common.off')}</option>
               </select>
               <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.requirePlateClearHelp')}</p>
+            </div>
+            <div>
+              <label htmlFor="edit_plate_capacity" className="block text-sm text-bambu-gray mb-1">
+                {t('printers.modal.plateCapacityLabel')}
+              </label>
+              <input
+                id="edit_plate_capacity"
+                type="number"
+                min={0}
+                max={999}
+                step={1}
+                inputMode="numeric"
+                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                value={form.plate_capacity}
+                onChange={(e) => setForm({ ...form, plate_capacity: e.target.value })}
+                placeholder={t('printers.modal.plateCapacityPlaceholder')}
+              />
+              <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.plateCapacityHelp')}</p>
+              {form.plate_capacity.trim() !== '' && Number(form.plate_capacity) > 0 && (
+                <div className="mt-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="edit_plate_changer_show_count"
+                      checked={form.plate_changer_show_count}
+                      onChange={(e) => setForm({ ...form, plate_changer_show_count: e.target.checked })}
+                      className="rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green"
+                    />
+                    <label htmlFor="edit_plate_changer_show_count" className="text-sm text-bambu-gray">
+                      {t('printers.modal.plateChangerShowCount')}
+                    </label>
+                  </div>
+                  <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.plateChangerShowCountHelp')}</p>
+                </div>
+              )}
             </div>
             {/* Maintenance Mode toggle (#1476) — checkbox is the inverse of
                 is_active because the user-facing concept is "is this printer
@@ -9479,6 +9751,27 @@ export function PrintersPage() {
     queryFn: api.getPrinters,
   });
 
+  // /#printer-card-<id> (the queue "To do" list, #3615): once the
+  // printers are loaded, bring that card into view; in S mode open it.
+  // Keyed on the navigation (location.key), so following the same link again
+  // scrolls again; marked handled only once the card was there to act on, so
+  // printers still loading or a filter hiding it retry when those change.
+  const { hash: locationHash, key: locationKey } = useLocation();
+  const handledCardNav = useRef<string | null>(null);
+  useEffect(() => {
+    const match = /^#printer-card-(\d+)$/.exec(locationHash);
+    if (!match || !printers || handledCardNav.current === locationKey) return;
+    const id = Number(match[1]);
+    if (!printers.some((p) => p.id === id)) return;
+    if (viewMode === 'compact') {
+      handledCardNav.current = locationKey;
+      openCompactCard(id);
+    } else if (document.getElementById(`printer-card-${id}`)) {
+      handledCardNav.current = locationKey;
+      scrollPrinterIntoView(id);
+    }
+  }, [locationHash, locationKey, printers, statusFilter, locationFilter, viewMode, openCompactCard, scrollPrinterIntoView]);
+
   // Fetch the UI-rendering subset of settings. Uses /ui-preferences (not /settings)
   // so users with printers:read but no settings:read still get the values needed
   // to render the clear-plate button, drying presets, AMS thresholds, etc. (#1293).
@@ -9601,12 +9894,17 @@ export function PrintersPage() {
   const linkedSpools = linkedSpoolsData?.linked;
 
   // Fetch spool assignments for inventory feature
-  const { data: spoolAssignments } = useQuery({
+  const { data: inventorySettings } = useUiSettings();
+  const { data: spoolAssignments, isSuccess: assignmentsReady } = useQuery({
     queryKey: ['spool-assignments'],
     queryFn: () => api.getAssignments(),
     enabled: hasPermission('inventory:view_assignments'),
     staleTime: 30 * 1000,
   });
+
+  const rfidActionsReady = inventorySettings?.spoolman_enabled === false && !spoolmanStatus?.enabled &&
+    assignmentsReady && hasPermission('inventory:view_assignments') && hasPermission('inventory:read') &&
+    hasPermission('inventory:update');
 
   const unassignMutation = useMutation({
     mutationFn: ({ printerId, amsId, trayId }: { printerId: number; amsId: number; trayId: number }) =>
@@ -10302,7 +10600,11 @@ export function PrintersPage() {
         <div className={`relative ${inMenu ? 'w-full' : ''}`}>
           <button
             onClick={() => setShowPowerDropdown(!showPowerDropdown)}
-            className={`h-8 flex items-center gap-1.5 px-2 text-sm rounded-lg border transition-colors ${
+            // Every entry switches a plug on, which the server refuses without
+            // smart_plugs:control (#3855).
+            disabled={!hasPermission('smart_plugs:control')}
+            title={hasPermission('smart_plugs:control') ? undefined : t('printers.permission.noSmartPlugControl')}
+            className={`h-8 flex items-center gap-1.5 px-2 text-sm rounded-lg border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
               inMenu
                 ? 'w-full justify-between bg-bambu-dark border-bambu-dark-tertiary text-white hover:bg-bambu-dark-tertiary hover:text-white'
                 : 'bg-bambu-dark border-bambu-dark-tertiary text-white hover:bg-bambu-dark-tertiary'
@@ -10557,6 +10859,7 @@ export function PrintersPage() {
                       } : undefined}
                       spoolmanEnabled={spoolmanEnabled}
                       spoolmanModeOn={!!spoolmanStatus?.enabled}
+                      rfidActionsReady={rfidActionsReady}
                       linkedSpools={linkedSpools}
                       spoolmanUrl={spoolmanStatus?.url}
                       onGetAssignment={getAssignment}
@@ -10604,6 +10907,7 @@ export function PrintersPage() {
               cardSize={cardSize}
               spoolmanEnabled={spoolmanEnabled}
               spoolmanModeOn={!!spoolmanStatus?.enabled}
+              rfidActionsReady={rfidActionsReady}
               linkedSpools={linkedSpools}
               spoolmanUrl={spoolmanStatus?.url}
               onGetAssignment={getAssignment}

@@ -1,5 +1,5 @@
 /**
- * Nozzle flow type: High Flow vs Standard.
+ * Nozzle flow type: Standard, High Flow and the TPU and E3D nozzles.
  *
  * A printer files each calibration profile under a nozzle id of the form
  * `HH00-0.4` (high flow) or `HS00-0.4` (standard), so on a machine that sells
@@ -24,18 +24,65 @@
  * label and wrong for a lookup key.)
  */
 
-export type NozzleFlow = 'HH' | 'HS';
+/**
+ * The flow of a nozzle, as the two letters a calibration entry files it under
+ * (`HS00-0.4`): Standard, High Flow, TPU High Flow, TPU 2.85 mm, E3D High Flow.
+ */
+export type NozzleFlow = 'HH' | 'HS' | 'HU' | 'HT' | 'HB';
 
-/** The flow code in a nozzle id (`HH00-0.4`) or a nozzle type (`HH01`). */
+/**
+ * The second letter of a nozzle type and the flow it means, as Bambu Studio
+ * reads it (`_str2_nozzle_flow_type`). Studio also folds A and X into Standard
+ * and E into High Flow; they stay unknown here, which matches any profile, as
+ * on the backend (`slot_nozzle.py`).
+ */
+const FLOW_BY_LETTER: Record<string, NozzleFlow> = {
+  S: 'HS',
+  H: 'HH',
+  U: 'HU',
+  T: 'HT',
+  B: 'HB',
+};
+
+const FLOW_LABELS: Record<NozzleFlow, string> = {
+  HS: 'S',
+  HH: 'HF',
+  HU: 'TPU HF',
+  HT: 'TPU 2.85',
+  HB: 'E3D HF',
+};
+
+/** The translation key of each flow's full name. */
+export const FLOW_NAME_KEYS: Record<NozzleFlow, string> = {
+  HS: 'printers.nozzleStandardFlow',
+  HH: 'printers.nozzleHighFlow',
+  HU: 'printers.nozzleTpuHighFlow',
+  HT: 'printers.nozzleTpu285',
+  HB: 'printers.nozzleE3dHighFlow',
+};
+
+/**
+ * The flow in a nozzle id (`HH00-0.4`) or a nozzle type (`HH01`, `HT01`, or
+ * the bare `HH`). A nozzle material spelled out (`hardened_steel`) is none.
+ */
 export function normaliseFlow(raw: string | null | undefined): NozzleFlow | null {
-  const code = (raw ?? '').trim().toUpperCase().slice(0, 2);
-  return code === 'HH' || code === 'HS' ? code : null;
+  const text = (raw ?? '').trim().toUpperCase();
+  // Standard and High Flow by their first two letters alone, as before the
+  // other three were read, so nothing that was a flow stops being one.
+  const code = text.slice(0, 2);
+  if (code === 'HH' || code === 'HS') return code;
+  const match = /^H([A-Z])(?:\d\d|$)/.exec(text);
+  return match ? FLOW_BY_LETTER[match[1]] ?? null : null;
 }
 
 /** Short label for a flow code, or null when there is nothing to say. */
 export function flowLabel(flow: NozzleFlow | null): string | null {
-  if (!flow) return null;
-  return flow === 'HH' ? 'HF' : 'S';
+  return flow ? FLOW_LABELS[flow] : null;
+}
+
+/** The prefix a calibration entry of this flow has in its nozzle id: `HS00`. */
+export function flowNozzleIdPrefix(flow: NozzleFlow): string {
+  return `${flow}00`;
 }
 
 /**

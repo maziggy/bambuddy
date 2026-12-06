@@ -20,12 +20,14 @@ import { PrintModal } from '../../components/PrintModal';
 import type { VariantCandidate } from '../../components/PrintModal/VariantCandidates';
 import { DEFAULT_PRINT_OPTIONS, DEFAULT_SCHEDULE_OPTIONS } from '../../components/PrintModal/types';
 
-const PART_A: VariantCandidate = { id: 11, filename: 'part-a.gcode.3mf', sliced_for_model: 'A1' };
-const PART_B: VariantCandidate = { id: 12, filename: 'part-b.gcode.3mf', sliced_for_model: 'A1' };
+const PART_A: VariantCandidate = { id: 11, filename: 'part-a.gcode.3mf', sliced_for_model: 'X1C' };
+const PART_B: VariantCandidate = { id: 12, filename: 'part-b.gcode.3mf', sliced_for_model: 'X1C' };
 const PART_C: VariantCandidate = { id: 13, filename: 'part-c.gcode.3mf', sliced_for_model: 'P1S' };
+// G-code neither the X1C nor the P1S runs (the X1/P1 family does across).
+const PART_E: VariantCandidate = { id: 15, filename: 'part-e.gcode.3mf', sliced_for_model: 'A1' };
 // No sliced-for model, so the printer picker lists every printer.
 const PART_D: VariantCandidate = { id: 14, filename: 'part-d.gcode.3mf', sliced_for_model: null };
-const BY_ID: Record<number, VariantCandidate> = { 11: PART_A, 12: PART_B, 13: PART_C, 14: PART_D };
+const BY_ID: Record<number, VariantCandidate> = { 11: PART_A, 12: PART_B, 13: PART_C, 14: PART_D, 15: PART_E };
 
 type Body = Record<string, unknown>;
 
@@ -34,7 +36,7 @@ let posted: Body[];
 let respond: (body: Body, index: number) => Response | Promise<Response>;
 
 function mockBackend(printers: Array<Record<string, unknown>> = [
-  { id: 1, name: 'A1 Test', model: 'A1', ip_address: '192.0.2.1', is_active: true, enabled: true },
+  { id: 1, name: 'X1C Test', model: 'X1C', ip_address: '192.0.2.1', is_active: true, enabled: true },
   { id: 2, name: 'P1S Test', model: 'P1S', ip_address: '192.0.2.2', is_active: true, enabled: true },
 ]) {
   server.use(
@@ -141,16 +143,16 @@ describe('PrintModal with several selected files (#3462)', () => {
     expect(screen.getByRole('radio', { name: 'Alternatives' })).toBeDisabled();
     expect(screen.getByText('Queue order')).toBeInTheDocument();
     // The reason Alternatives is blocked is the one explanation shown.
-    expect(screen.getAllByText(/More than one file is sliced for A1\./)).toHaveLength(1);
+    expect(screen.getAllByText(/More than one file is sliced for X1C\./)).toHaveLength(1);
     expect(screen.queryByText(SEPARATE_HINT)).not.toBeInTheDocument();
 
     // A selected printer would bring up the first file's tray mapping; it is
     // not shown, because each file is mapped against its own 3MF at dispatch.
-    await pickPrinterAndWait(user, 'A1 Test');
+    await pickPrinterAndWait(user, 'X1C Test');
     expect(screen.queryByText(/Filament Mapping/)).not.toBeInTheDocument();
 
-    // Same for the override panel of "Any A1".
-    await user.click(screen.getByRole('button', { name: /Any A1/ }));
+    // Same for the override panel of "Any X1C".
+    await user.click(screen.getByRole('button', { name: /Any X1C/ }));
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(screen.queryByText(/Filament Override/)).not.toBeInTheDocument();
   });
@@ -160,7 +162,7 @@ describe('PrintModal with several selected files (#3462)', () => {
 
     expect(await screen.findByRole('radio', { name: 'Alternatives' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByText('Printer alternatives')).toBeInTheDocument();
-    expect(screen.queryByText('A1 Test')).not.toBeInTheDocument();
+    expect(screen.queryByText('X1C Test')).not.toBeInTheDocument();
     expect(screen.queryByText('Specific Printer')).not.toBeInTheDocument();
   });
 
@@ -168,7 +170,7 @@ describe('PrintModal with several selected files (#3462)', () => {
     const user = userEvent.setup();
     renderModal([PART_A, PART_B], { separateJobsAllowed: true });
 
-    await pickPrinterAndWait(user, 'A1 Test');
+    await pickPrinterAndWait(user, 'X1C Test');
     await user.click(printButton());
 
     await waitFor(() => expect(posted).toHaveLength(2));
@@ -188,6 +190,19 @@ describe('PrintModal with several selected files (#3462)', () => {
     }
   });
 
+  it('sends scheduled separate jobs that wait for a manual start (#3819)', async () => {
+    const user = userEvent.setup();
+    renderModal([PART_A, PART_B], { separateJobsAllowed: true });
+
+    await pickPrinterAndWait(user, 'X1C Test');
+    await user.click(screen.getByRole('button', { name: /^schedule$/i }));
+    await user.click(screen.getByLabelText(/require manual start/i));
+    await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+
+    await waitFor(() => expect(posted).toHaveLength(2));
+    for (const body of posted) expect(body.manual_start).toBe(true);
+  });
+
   it('counts the items of every listed file in the quantity hint', async () => {
     // Each file is posted with the quantity, so 2 files x 2 make 4 items.
     renderModal([PART_A, PART_B], { separateJobsAllowed: true });
@@ -205,13 +220,13 @@ describe('PrintModal with several selected files (#3462)', () => {
     renderModal([PART_A, PART_C], { separateJobsAllowed: true });
 
     await user.click(await screen.findByRole('radio', { name: 'Separate jobs' }));
-    await pickPrinterAndWait(user, 'A1 Test');
-    expect(screen.getByText('Not sliced for A1: part-c.gcode.3mf')).toBeInTheDocument();
+    await pickPrinterAndWait(user, 'X1C Test');
+    expect(screen.getByText('Not sliced for X1C: part-c.gcode.3mf')).toBeInTheDocument();
     expect(screen.queryByText(/Not sliced for P1S/)).not.toBeInTheDocument();
 
     await user.click(screen.getByText('P1S Test'));
     expect(await screen.findByText('Not sliced for P1S: part-a.gcode.3mf')).toBeInTheDocument();
-    expect(screen.getByText('Not sliced for A1: part-c.gcode.3mf')).toBeInTheDocument();
+    expect(screen.getByText('Not sliced for X1C: part-c.gcode.3mf')).toBeInTheDocument();
     expect(printButton()).toBeEnabled();
   });
 
@@ -229,7 +244,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       const user = userEvent.setup();
       renderModal([PART_A, PART_B], { separateJobsAllowed: true });
 
-      await user.click(await screen.findByText('A1 Test'));
+      await user.click(await screen.findByText('X1C Test'));
 
       await waitFor(() => expect(printButton()).toBeEnabled());
       expect(screen.queryByText(/Waiting for AMS status/)).not.toBeInTheDocument();
@@ -239,9 +254,9 @@ describe('PrintModal with several selected files (#3462)', () => {
       const user = userEvent.setup();
       renderModal([PART_A]);
 
-      await user.click(await screen.findByText('A1 Test'));
+      await user.click(await screen.findByText('X1C Test'));
 
-      expect(await screen.findByText('Waiting for AMS status from A1 Test…')).toBeInTheDocument();
+      expect(await screen.findByText('Waiting for AMS status from X1C Test…')).toBeInTheDocument();
       expect(printButton()).toBeDisabled();
     });
   });
@@ -254,7 +269,7 @@ describe('PrintModal with several selected files (#3462)', () => {
     renderModal([PART_A, PART_C], { separateJobsAllowed: true });
 
     await user.click(await screen.findByRole('radio', { name: 'Separate jobs' }));
-    await pickPrinterAndWait(user, 'A1 Test');
+    await pickPrinterAndWait(user, 'X1C Test');
     await user.click(printButton());
 
     await waitFor(() => expect(posted).toHaveLength(1));
@@ -263,7 +278,7 @@ describe('PrintModal with several selected files (#3462)', () => {
   });
 
   it('treats a file queued on one of two printers as partly queued', async () => {
-    // part-a goes onto the A1 and is refused by the P1S: one item is in the
+    // part-a goes onto the X1C and is refused by the P1S: one item is in the
     // queue, although no file went through on every printer.
     respond = (_body, index) =>
       index === 0
@@ -273,7 +288,7 @@ describe('PrintModal with several selected files (#3462)', () => {
     renderModal([PART_A, PART_C], { separateJobsAllowed: true });
 
     await user.click(await screen.findByRole('radio', { name: 'Separate jobs' }));
-    await user.click(await screen.findByText('A1 Test'));
+    await user.click(await screen.findByText('X1C Test'));
     await pickPrinterAndWait(user, 'P1S Test');
     await user.click(printButton());
 
@@ -285,7 +300,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       expect(screen.queryByRole('radiogroup', { name: 'What the selected files become' })).not.toBeInTheDocument(),
     );
 
-    // A second Print sends part-a only to the printer that refused it: the A1
+    // A second Print sends part-a only to the printer that refused it: the X1C
     // already has it, and queuing it there again would print it twice.
     respond = () => HttpResponse.json({ id: 2, status: 'pending' });
     await user.click(printButton());
@@ -301,7 +316,7 @@ describe('PrintModal with several selected files (#3462)', () => {
     const user = userEvent.setup();
     renderModal([PART_A, PART_B], { separateJobsAllowed: true });
 
-    await pickPrinterAndWait(user, 'A1 Test');
+    await pickPrinterAndWait(user, 'X1C Test');
     await user.click(screen.getAllByRole('button', { name: 'Move up' })[1]);
     await user.click(printButton());
 
@@ -339,7 +354,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       renderModal([PART_A, PART_B], { separateJobsAllowed: true });
 
       await user.selectOptions(await screen.findByLabelText('Plate for part-a.gcode.3mf'), '2');
-      await pickPrinterAndWait(user, 'A1 Test');
+      await pickPrinterAndWait(user, 'X1C Test');
       // The first file's plate summary belongs to a single-file print.
       expect(screen.queryByTestId('selected-plates-summary')).not.toBeInTheDocument();
       await user.click(printButton());
@@ -356,7 +371,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       renderModal([PART_A, PART_B], { separateJobsAllowed: true });
 
       await screen.findByLabelText('Plate for part-a.gcode.3mf');
-      await pickPrinterAndWait(user, 'A1 Test');
+      await pickPrinterAndWait(user, 'X1C Test');
       fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
       await user.click(printButton());
 
@@ -365,16 +380,32 @@ describe('PrintModal with several selected files (#3462)', () => {
     });
   });
 
-  it('blocks "any A1" while a listed file cannot run on an A1', async () => {
+  it('blocks "any X1C" while a listed file cannot run on an X1C', async () => {
     const user = userEvent.setup();
-    renderModal([PART_A, PART_C], { separateJobsAllowed: true });
+    renderModal([PART_A, PART_E], { separateJobsAllowed: true });
 
     await user.click(await screen.findByRole('radio', { name: 'Separate jobs' }));
     await user.click(screen.getByRole('button', { name: /Any Model/ }));
-    await user.selectOptions(screen.getByDisplayValue('Select a model...'), 'A1');
+    await user.selectOptions(screen.getByDisplayValue('Select a model...'), 'X1C');
 
-    expect(await screen.findByText('Cannot be dispatched to A1 printers: part-c.gcode.3mf')).toBeInTheDocument();
+    expect(await screen.findByText('Cannot be dispatched to X1C printers: part-e.gcode.3mf')).toBeInTheDocument();
     expect(printButton()).toBeDisabled();
+  });
+
+  it('blocks a printer that cannot run a listed file, as it blocks a model (#3843)', async () => {
+    const user = userEvent.setup();
+    renderModal([PART_A, PART_E], { separateJobsAllowed: true });
+
+    await user.click(await screen.findByRole('radio', { name: 'Separate jobs' }));
+    await user.click(await screen.findByText('X1C Test'));
+
+    expect(await screen.findByText('Cannot be dispatched to X1C printers: part-e.gcode.3mf')).toBeInTheDocument();
+    // Named once, in red: not again among the files merely sliced for another model.
+    expect(screen.queryByText(/Not sliced for X1C/)).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(printButton()).toBeDisabled();
+    fireEvent.click(printButton());
+    expect(posted).toHaveLength(0);
   });
 
   it('switching to separate jobs and back queues the alternatives job unchanged', async () => {
@@ -382,11 +413,11 @@ describe('PrintModal with several selected files (#3462)', () => {
     renderModal([PART_A, PART_C], { separateJobsAllowed: true });
 
     await user.click(await screen.findByRole('radio', { name: 'Separate jobs' }));
-    await pickPrinterAndWait(user, 'A1 Test');
+    await pickPrinterAndWait(user, 'X1C Test');
     await user.click(screen.getByRole('radio', { name: 'Alternatives' }));
 
     // The printer chosen for separate jobs is gone with its picker.
-    expect(screen.queryByText('A1 Test')).not.toBeInTheDocument();
+    expect(screen.queryByText('X1C Test')).not.toBeInTheDocument();
     await waitFor(() => expect(printButton()).toBeEnabled());
     expect(screen.queryByText(/Filament Mapping/)).not.toBeInTheDocument();
     await user.click(printButton());
@@ -405,7 +436,7 @@ describe('PrintModal with several selected files (#3462)', () => {
     server.use(
       http.get('/api/v1/printers/', () =>
         HttpResponse.json([
-          { id: 1, name: 'A1 Test', model: 'A1', location: 'Shop', ip_address: '192.0.2.1', is_active: true, enabled: true },
+          { id: 1, name: 'X1C Test', model: 'X1C', location: 'Shop', ip_address: '192.0.2.1', is_active: true, enabled: true },
           { id: 2, name: 'P1S Test', model: 'P1S', ip_address: '192.0.2.2', is_active: true, enabled: true },
         ]),
       ),
@@ -415,7 +446,7 @@ describe('PrintModal with several selected files (#3462)', () => {
 
     await user.click(await screen.findByRole('radio', { name: 'Separate jobs' }));
     await user.click(screen.getByRole('button', { name: /Any Model/ }));
-    await user.selectOptions(screen.getByDisplayValue('Select a model...'), 'A1');
+    await user.selectOptions(screen.getByDisplayValue('Select a model...'), 'X1C');
     await user.selectOptions(await screen.findByDisplayValue('Any location'), 'Shop');
     await user.click(screen.getByRole('radio', { name: 'Alternatives' }));
 
@@ -436,7 +467,7 @@ describe('PrintModal with several selected files (#3462)', () => {
     const user = userEvent.setup();
     renderModal([PART_A, PART_B], { separateJobsAllowed: true, onClose });
 
-    await pickPrinterAndWait(user, 'A1 Test');
+    await pickPrinterAndWait(user, 'X1C Test');
     await user.click(printButton());
 
     expect(await screen.findByText(/Not queued: part-b\.gcode\.3mf \(refused\)/)).toBeInTheDocument();
@@ -462,7 +493,7 @@ describe('PrintModal with several selected files (#3462)', () => {
 
   it('checks the model of the files still listed after the first one was queued', async () => {
     // The dialog's own file (the first one) is queued and gone; "Any P1S" for
-    // the P1S file that is left must not be judged by the A1 file's model.
+    // the P1S file that is left must not be judged by the X1C file's model.
     respond = (_body, index) =>
       index === 0
         ? HttpResponse.json({ id: 1, status: 'pending' })
@@ -509,7 +540,7 @@ describe('PrintModal with several selected files (#3462)', () => {
     const user = userEvent.setup();
     renderModal([PART_A, PART_B], { separateJobsAllowed: true });
 
-    await pickPrinterAndWait(user, 'A1 Test');
+    await pickPrinterAndWait(user, 'X1C Test');
     await user.click(screen.getByRole('button', { name: /^ASAP$/i }));
     await user.click(printButton());
     await screen.findByText(/Not queued: part-b\.gcode\.3mf/);
@@ -523,7 +554,7 @@ describe('PrintModal with several selected files (#3462)', () => {
 
   it('closes without a "0 items queued" message when nothing is left to send (#3471 review)', async () => {
     // Everything goes through except part-c on the P1S. With the P1S
-    // deselected, part-c on the A1 is already queued: nothing to post.
+    // deselected, part-c on the X1C is already queued: nothing to post.
     respond = (_body, index) =>
       index === 3
         ? HttpResponse.json({ detail: 'refused' }, { status: 400 })
@@ -534,7 +565,7 @@ describe('PrintModal with several selected files (#3462)', () => {
     renderModal([PART_A, PART_C], { separateJobsAllowed: true, onClose, onSuccess });
 
     await user.click(await screen.findByRole('radio', { name: 'Separate jobs' }));
-    await user.click(await screen.findByText('A1 Test'));
+    await user.click(await screen.findByText('X1C Test'));
     await pickPrinterAndWait(user, 'P1S Test');
     await user.click(printButton());
     await screen.findByText(/Not queued: part-c\.gcode\.3mf/);
@@ -585,7 +616,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       const user = userEvent.setup();
       renderModal([PART_A, PART_B], { separateJobsAllowed: true });
 
-      await user.click(await screen.findByText('A1 Test'));
+      await user.click(await screen.findByText('X1C Test'));
       // Long enough for the printer status; only the plate list is missing.
       await delay(300);
       expect(printButton()).toBeDisabled();
@@ -629,7 +660,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       const user = userEvent.setup();
       renderModal([PART_A, PART_B], { separateJobsAllowed: true, onSeparateJobsProgress });
 
-      await pickPrinterAndWait(user, 'A1 Test');
+      await pickPrinterAndWait(user, 'X1C Test');
       await user.click(screen.getByRole('button', { name: /^ASAP$/i }));
       await user.click(printButton());
       await screen.findByText(/Not queued: part-b\.gcode\.3mf/);
@@ -663,7 +694,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       await screen.findByText('part-b.gcode.3mf');
       expect(screen.queryByRole('radiogroup', { name: 'What the selected files become' })).not.toBeInTheDocument();
 
-      await pickPrinterAndWait(user, 'A1 Test');
+      await pickPrinterAndWait(user, 'X1C Test');
       await user.click(screen.getByRole('button', { name: /^ASAP$/i }));
       await user.click(printButton());
 
@@ -742,7 +773,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       });
 
       await screen.findByText('part-b.gcode.3mf');
-      await pickPrinterAndWait(user, 'A1 Test');
+      await pickPrinterAndWait(user, 'X1C Test');
       await user.click(screen.getByRole('button', { name: /^ASAP$/i }));
       await user.click(printButton());
 
@@ -759,7 +790,7 @@ describe('PrintModal with several selected files (#3462)', () => {
       });
 
       await screen.findByText('part-b.gcode.3mf');
-      await pickPrinterAndWait(user, 'A1 Test');
+      await pickPrinterAndWait(user, 'X1C Test');
       await user.click(screen.getByRole('button', { name: /^ASAP$/i }));
       await user.click(printButton());
 
@@ -774,7 +805,7 @@ describe('PrintModal with several selected files (#3462)', () => {
         resumeSeparateJobs: { queuedPairs: ['14:1'], asapInserted: 0 },
       });
 
-      await user.click(await screen.findByText('A1 Test'));
+      await user.click(await screen.findByText('X1C Test'));
       await pickPrinterAndWait(user, 'P1S Test');
       await user.click(printButton());
 

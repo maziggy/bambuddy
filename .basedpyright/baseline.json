@@ -92,14 +92,6 @@
                 }
             },
             {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 23,
-                    "endColumn": 49,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportOptionalMemberAccess",
                 "range": {
                     "startColumn": 40,
@@ -286,14 +278,6 @@
                 "range": {
                     "startColumn": 14,
                     "endColumn": 27,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportUnusedExcept",
-                "range": {
-                    "startColumn": 19,
-                    "endColumn": 31,
                     "lineCount": 1
                 }
             }
@@ -1208,14 +1192,6 @@
                     "endColumn": 38,
                     "lineCount": 1
                 }
-            },
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 34,
-                    "endColumn": 50,
-                    "lineCount": 1
-                }
             }
         ],
         "./backend/app/api/routes/spoolman.py": [
@@ -1386,14 +1362,6 @@
                 "range": {
                     "startColumn": 11,
                     "endColumn": 39,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportReturnType",
-                "range": {
-                    "startColumn": 11,
-                    "endColumn": 17,
                     "lineCount": 1
                 }
             },
@@ -2508,14 +2476,6 @@
                 "range": {
                     "startColumn": 18,
                     "endColumn": 24,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 46,
-                    "endColumn": 54,
                     "lineCount": 1
                 }
             }
@@ -3821,14 +3781,6 @@
                 "code": "reportAssignmentType",
                 "range": {
                     "startColumn": 27,
-                    "endColumn": 70,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 55,
                     "endColumn": 70,
                     "lineCount": 1
                 }

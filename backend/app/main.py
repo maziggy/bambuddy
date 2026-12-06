@@ -76,6 +76,7 @@ from backend.app.api.routes import (
     printer_locations,
     printer_sensor_history,
     printers,
+    project_labels,
     projects,
     scheduled_dryings,
     settings as settings_routes,
@@ -89,6 +90,7 @@ from backend.app.api.routes import (
     spoolman_inventory,
     support,
     system,
+    threedfp,
     updates,
     user_notifications,
     users,
@@ -107,6 +109,7 @@ from backend.app.core.database import async_session, engine, init_db
 from backend.app.core.static_assets import AssetStaticFiles
 from backend.app.core.tasks import spawn_background_task
 from backend.app.core.websocket import ws_manager
+from backend.app.mcp_server import install_mcp_endpoint
 from backend.app.services import kprofile_drift, pause_eta, print_dispatch_context, slot_unlink_grace
 from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
 from backend.app.services.archive import ArchiveService, peek_plate_index_in_3mf, swap_plate_suffix
@@ -145,6 +148,7 @@ from backend.app.services.notify_live_activities import notify_live_activities
 from backend.app.services.notify_widgets import notify_widgets
 from backend.app.services.obico_detection import obico_detection_service
 from backend.app.services.octoeverywhere_detection import octoeverywhere_detection_service
+from backend.app.services.plate_changer import clear_count_pending, consume_auto_cleared_plate
 from backend.app.services.plug_energy import get_plug_energy as _get_plug_energy
 from backend.app.services.print_cost_estimate import plate_scoped_run_estimate as _plate_scoped_run_estimate
 from backend.app.services.print_scheduler import scheduler as print_scheduler
@@ -188,6 +192,7 @@ from backend.app.utils.filament_types import printer_filament_type, support_fila
 from backend.app.utils.fts_routing import extruder_for_inlet
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 from backend.app.utils.print_jobs import is_internal_printer_job
+from backend.app.utils.timelapse_baseline import baseline_names_now, video_sizes
 from backend.app.utils.tray_ids import AmsType, TrayLayout, external_tray_id, unit_ams_type, unit_label
 
 
@@ -576,6 +581,10 @@ _timelapse_baselines: dict[int, set[str]] = {}
 # Printers whose baseline above was taken off a card that could not be read,
 # so it is empty without the card being empty (#3412).
 _timelapse_baselines_unread: set[int] = set()
+# Each video's size, for printers whose baseline above was read during the
+# print rather than at its start (#3788): such a reading can hold the print's
+# own video, still being written, which then counts as new once it has grown.
+_timelapse_baseline_sizes: dict[int, dict[str, int]] = {}
 
 # Track printers waiting for bed to cool after print completion.
 # Event-driven: fires when bed_temper arrives via MQTT below threshold.
@@ -744,8 +753,15 @@ async def _broadcast_unknown_tag(
     tray_color: str | None = None,
     tray_sub_brands: str | None = None,
     tray_count: int | None = None,
+    candidate_spool_ids: list[int] | None = None,
+    tray_info_idx: str | None = None,
 ) -> None:
-    """Broadcast unknown_tag, deduped so repeated MQTT pushes for the same slot+tag don't spam the UI."""
+    """Broadcast unknown_tag, deduped so repeated MQTT pushes for the same slot+tag don't spam the UI.
+
+    ``candidate_spool_ids`` lists the untagged spools that match the tag when
+    the matcher would not choose between them (#3658), so the prompt can ask
+    which one it is.
+    """
     _logger = logging.getLogger(__name__)
     slot_key = (ams_id, tray_id)
     tag_key = (tag_uid or "", tray_uuid or "")
@@ -783,6 +799,8 @@ async def _broadcast_unknown_tag(
             "tray_color": tray_color,
             "tray_sub_brands": tray_sub_brands,
             "tray_count": tray_count,
+            "candidate_spool_ids": candidate_spool_ids or [],
+            "tray_info_idx": tray_info_idx,
         }
     )
     per_printer[slot_key] = tag_key
@@ -1412,6 +1430,7 @@ async def forget_printer(printer_id: int) -> None:
         bambu_ftp,
         kprofile_drift,
         layer_timelapse,
+        plate_changer,
         plate_clear,
         plate_detection,
         print_dispatch_context,
@@ -1459,6 +1478,7 @@ async def forget_printer(printer_id: int) -> None:
         _hms_print_state,
         _hms_forget_when_gone,
         _timelapse_baselines,
+        _timelapse_baseline_sizes,
         _bed_cool_waiters,
         _printer_last_connected,
         _unknown_tag_last_broadcast,
@@ -1478,6 +1498,7 @@ async def forget_printer(printer_id: int) -> None:
         marked.discard(printer_id)
 
     printer_manager.forget_printer(printer_id)
+    plate_changer.forget_printer(printer_id)
     printer_file_cache.forget_printer(printer_id)
     print_dispatch_context.clear(printer_id)
     kprofile_drift.forget_printer(printer_id, deleted=True)
@@ -2632,6 +2653,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                 printer_info.name,
                 printer_info.serial_number,
                 printer_manager.is_awaiting_plate_clear(printer_id),
+                printer_model=printer_manager.get_model(printer_id),
             )
     except Exception:
         pass  # Don't fail status callback if MQTT fails
@@ -2909,6 +2931,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
     """
     logger = logging.getLogger(__name__)
 
+    from backend.app.utils.ams_slot_colors import slot_colors
     from backend.app.utils.color_utils import colors_similar as _colors_similar
 
     # Auto-unlink spool assignments with stale fingerprints. Under the
@@ -3021,6 +3044,21 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                                 assignment.ams_id,
                                 assignment.tray_id,
                             )
+                        # Reloaded: the tag set its own profile again. A spool
+                        # with a preset of its own gets that back (#3514).
+                        if not (printing_now and _slot_feeds_print(printer_id, assignment.ams_id, assignment.tray_id)):
+                            from backend.app.services.tag_preset import apply_internal_spool_preset
+
+                            await apply_internal_spool_preset(
+                                db,
+                                printer_id=printer_id,
+                                ams_id=assignment.ams_id,
+                                tray_id=assignment.tray_id,
+                                spool=spool,
+                                current_tray=current_tray,
+                                new_load=False,
+                                assigned_by_user_id=assignment.assigned_by_user_id,
+                            )
                         continue
                     # Different BL spool or unrecognized — unlink so auto-assign can match
                     logger.info(
@@ -3087,7 +3125,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                         continue
                     if not fp_type.strip() and loaded and assignment.spool:
                         # The fingerprint ends this replay. Not recorded when nothing
-                        # could be sent (no MQTT client while the printer reconnects),
+                        # could be sent (no MQTT client, or a printer not connected),
                         # so the next AMS change tries again. An attempt that raised is
                         # recorded as before: it may have sent part of the commands and
                         # would raise again on every change, remain% steps included.
@@ -3129,7 +3167,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                             configured = None
                         if configured is False:
                             logger.warning(
-                                "Pre-config not sent for spool %d on printer %d AMS%d-T%d (no MQTT client); "
+                                "Pre-config not sent for spool %d on printer %d AMS%d-T%d (printer not connected); "
                                 "retrying on the next AMS change",
                                 assignment.spool_id,
                                 printer_id,
@@ -3267,8 +3305,15 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                                 support_filament_type(t, spool.slicer_filament, support_name).upper()
                                 for t in spool_types
                             }
+                            # A multi-colour spool goes to a printer that reads
+                            # cols with all its colours (#3767); the slot may
+                            # report any of them. Other printers get rgba only,
+                            # so there a stop is another spool.
+                            spool_colors = [spool_color]
+                            if getattr(printer_manager.get_status(printer_id), "manual_multi_color", False) is True:
+                                spool_colors += slot_colors(spool.rgba, spool.extra_colors)[0]
                             if (
-                                _colors_similar(cur_color, spool_color)
+                                any(_colors_similar(cur_color, c) for c in spool_colors)
                                 and printer_filament_type(cur_type).upper() in spool_types
                             ):
                                 logger.info(
@@ -3406,6 +3451,126 @@ async def _expire_spoolman_empty_slots(printer_id: int, ams_data: list, printing
         logger.warning("Spoolman slot re-check failed for printer %s: %s", printer_id, e, exc_info=True)
 
 
+async def _replay_spoolman_pending_configs(printer_id: int, ams_data: list, printing_now: bool) -> None:
+    """Configure the Spoolman slots whose configuration did not reach the printer.
+
+    The Spoolman half of the built-in replay in ``_unlink_stale_assignments``:
+    a spool assigned while the printer was offline is marked ``pending_config``
+    (#3771), and the first AMS report with the slot loaded sends what the
+    assign could not. Not into the slot feeding a running print, which the
+    printer refuses (#3434). Still pending when nothing could be sent again;
+    an attempt that raised ends it, as the built-in replay does.
+    """
+    logger = logging.getLogger(__name__)
+    try:
+        async with async_session() as db:
+            from backend.app.api.routes.settings import get_setting
+            from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+
+            enabled = await get_setting(db, "spoolman_enabled")
+            if not enabled or enabled.lower() != "true":
+                return
+            rows = (
+                (
+                    await db.execute(
+                        select(SpoolmanSlotAssignment).where(
+                            SpoolmanSlotAssignment.printer_id == printer_id,
+                            SpoolmanSlotAssignment.pending_config.is_(True),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            status = printer_manager.get_status(printer_id)
+            if not rows or status is None or not status.connected:
+                return
+
+            from backend.app.api.routes.inventory import _find_tray_in_ams_data, load_preset_lookup_user
+            from backend.app.api.routes.spoolman_inventory import (
+                _get_client,
+                _map_spoolman_spool,
+                apply_spoolman_spool_to_slot,
+            )
+            from backend.app.core.auth import is_auth_enabled
+            from backend.app.services.ams_slot_presence import spool_present
+
+            auth_enabled = await is_auth_enabled(db)
+            client = None
+            for row in rows:
+                if row.ams_id == 255:
+                    ext_id = external_tray_id(row.tray_id)
+                    tray = next(
+                        (
+                            vt
+                            for vt in (status.raw_data or {}).get("vt_tray") or []
+                            if isinstance(vt, dict) and int(vt.get("id", 254)) == ext_id
+                        ),
+                        None,
+                    )
+                else:
+                    tray = _find_tray_in_ams_data(ams_data, row.ams_id, row.tray_id)
+                if not tray:
+                    continue
+                # "Loaded" as the built-in replay reads it.
+                tray_state = tray.get("state")
+                loaded = spool_present(tray) is True or (
+                    tray_state == 11 or (tray_state not in (9, 10) and (tray.get("tray_type") or "").strip())
+                )
+                if not loaded or (printing_now and _slot_feeds_print(printer_id, row.ams_id, row.tray_id)):
+                    continue
+                if client is None:
+                    client = await _get_client(db)
+                user = None
+                if row.assigned_by_user_id is not None and auth_enabled:
+                    user = await load_preset_lookup_user(db, row.assigned_by_user_id)
+                configured: bool | None
+                try:
+                    spool = await client.get_spool(row.spoolman_spool_id)
+                    configured = await apply_spoolman_spool_to_slot(
+                        db,
+                        current_user=user,
+                        mapped=_map_spoolman_spool(spool),
+                        spoolman_spool_id=row.spoolman_spool_id,
+                        printer_id=printer_id,
+                        ams_id=row.ams_id,
+                        tray_id=row.tray_id,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Pending config failed for Spoolman spool %d on printer %d AMS%d-T%d",
+                        row.spoolman_spool_id,
+                        printer_id,
+                        row.ams_id,
+                        row.tray_id,
+                    )
+                    configured = None
+                if configured is False:
+                    continue
+                if configured:
+                    logger.info(
+                        "Pending config sent: Spoolman spool %d → printer %d AMS%d-T%d",
+                        row.spoolman_spool_id,
+                        printer_id,
+                        row.ams_id,
+                        row.tray_id,
+                    )
+                # Only while the slot still holds that spool: an assign made
+                # meanwhile has its own pending state.
+                await db.execute(
+                    update(SpoolmanSlotAssignment)
+                    .where(
+                        SpoolmanSlotAssignment.id == row.id,
+                        SpoolmanSlotAssignment.spoolman_spool_id == row.spoolman_spool_id,
+                    )
+                    .values(pending_config=False)
+                    .execution_options(synchronize_session=False)
+                )
+                await db.commit()
+    except Exception as e:
+        logger.warning("Spoolman pending-config replay failed for printer %s: %s", printer_id, e)
+
+
 async def _recheck_held_unlinks(printer_id: int) -> None:
     """Re-run just the slot cleanup against the printer's current AMS state.
 
@@ -3452,6 +3617,11 @@ async def on_ams_change(printer_id: int, ams_data: list):
     # session registers none for the print that is running.
     _print_active = _print_active or printing_now
 
+    # A slot that reports empty starts a new load for the preset-over-tag check (#3514).
+    from backend.app.services.tag_preset import forget_empty_slots
+
+    forget_empty_slots(printer_id, ams_data)
+
     # MQTT relay - publish AMS change
     try:
         printer_info = printer_manager.get_printer(printer_id)
@@ -3479,6 +3649,7 @@ async def on_ams_change(printer_id: int, ams_data: list):
         logger.warning("Failed to broadcast AMS change for printer %s: %s", printer_id, e)
 
     await _unlink_stale_assignments(printer_id, ams_data, printing_now)
+    await _replay_spoolman_pending_configs(printer_id, ams_data, printing_now)
 
     # Spools whose tag this pass assigned to a slot; their other slots are
     # released below, once this printer's lock is let go (#3427).
@@ -3501,12 +3672,13 @@ async def on_ams_change(printer_id: int, ams_data: list):
             from backend.app.services.spool_tag_matcher import (
                 auto_assign_spool,
                 create_spool_from_tray,
-                find_matching_untagged_spool,
+                find_untagged_candidates,
                 get_spool_by_tag,
                 is_bambu_tag,
                 is_valid_tag,
                 link_tag_to_inventory_spool,
                 tag_belongs_to_archived_spool,
+                untagged_match_is_ambiguous,
             )
 
             _spoolman_on = await get_setting(db, "spoolman_enabled")
@@ -3606,7 +3778,27 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 continue
                             if not spool:
                                 # Try matching an untagged inventory spool (same material/color)
-                                spool = await find_matching_untagged_spool(db, tray)
+                                candidates = await find_untagged_candidates(db, tray)
+                                if untagged_match_is_ambiguous(candidates):
+                                    # Several spools match and they differ: only the
+                                    # user knows which one is in the slot. Ask, whatever
+                                    # the auto-add setting says, and leave the slot
+                                    # unassigned until they answer (#3658).
+                                    await _broadcast_unknown_tag(
+                                        printer_id=printer_id,
+                                        ams_id=ams_id,
+                                        tray_id=tray_id,
+                                        tag_uid=tag_uid,
+                                        tray_uuid=tray_uuid,
+                                        tray_type=tray.get("tray_type"),
+                                        tray_color=tray.get("tray_color"),
+                                        tray_sub_brands=tray.get("tray_sub_brands"),
+                                        tray_info_idx=tray_info_idx,
+                                        tray_count=len(ams_unit.get("tray", [])),
+                                        candidate_spool_ids=[s.id for s in candidates],
+                                    )
+                                    continue
+                                spool = candidates[0] if candidates else None
                                 if spool:
                                     await link_tag_to_inventory_spool(db, spool, tray)
                                 elif _auto_add_unknown:
@@ -3623,6 +3815,7 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                         tray_type=tray.get("tray_type"),
                                         tray_color=tray.get("tray_color"),
                                         tray_sub_brands=tray.get("tray_sub_brands"),
+                                        tray_info_idx=tray_info_idx,
                                         tray_count=len(ams_unit.get("tray", [])),
                                     )
                                     continue
@@ -3640,6 +3833,20 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 tray_info_idx=tray_info_idx,
                             )
                             await db.commit()
+                            # The tag set its own profile; a spool with a preset of
+                            # its own gets that one, as on a manual assign (#3514).
+                            if not (printing_now and _slot_feeds_print(printer_id, ams_id, tray_id)):
+                                from backend.app.services.tag_preset import apply_internal_spool_preset
+
+                                await apply_internal_spool_preset(
+                                    db,
+                                    printer_id=printer_id,
+                                    ams_id=ams_id,
+                                    tray_id=tray_id,
+                                    spool=spool,
+                                    current_tray=tray,
+                                    new_load=True,
+                                )
                             if known_by_tag:
                                 rfid_assigned.append((spool.id, (printer_id, ams_id, tray_id)))
                             await ws_manager.broadcast(
@@ -3672,6 +3879,7 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 tray_type=tray.get("tray_type"),
                                 tray_color=tray.get("tray_color"),
                                 tray_sub_brands=tray.get("tray_sub_brands"),
+                                tray_info_idx=tray_info_idx,
                                 tray_count=len(ams_unit.get("tray", [])),
                             )
                         # No-tag slots (generic non-RFID filament) are left alone:
@@ -3932,6 +4140,23 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                     ams_id=ams_id,
                                     tray_id=tray.tray_id,
                                 )
+                                # A tag read: the spool's own preset over the
+                                # tag's profile, once per load (#3514).
+                                if spool_tag and not (
+                                    printing_now and _slot_feeds_print(printer_id, ams_id, tray.tray_id)
+                                ):
+                                    from backend.app.services.tag_preset import apply_spoolman_spool_preset
+
+                                    await apply_spoolman_spool_preset(
+                                        db,
+                                        printer_id=printer_id,
+                                        ams_id=ams_id,
+                                        tray_id=tray.tray_id,
+                                        spoolman_spool=result,
+                                        current_tray_info_idx=tray.tray_info_idx or "",
+                                        # A spool new to this slot was just loaded.
+                                        new_load=spoolman_slot_map.get((ams_id, tray.tray_id)) != result["id"],
+                                    )
                     except Exception as e:
                         logger.error("Error syncing AMS %s tray %s: %s", ams_id, tray.tray_id, e)
 
@@ -7089,6 +7314,13 @@ def _timelapse_scan_max_attempts() -> int:
 
 async def _read_timelapse_baseline(printer) -> tuple[set[str], bool]:
     """The video names on *printer*'s card, and whether the card was read.
+    See :func:`_read_timelapse_card`."""
+    sizes, read = await _read_timelapse_card(printer)
+    return set(sizes), read
+
+
+async def _read_timelapse_card(printer) -> tuple[dict[str, int], bool]:
+    """Each video on *printer*'s card with its size, and whether the card was read.
 
     ``_list_timelapse_videos`` answers ``[]`` when its connect fails rather
     than raising, so a card behind the FTPS handshake cool-off, or one whose
@@ -7116,16 +7348,16 @@ async def _read_timelapse_baseline(printer) -> tuple[set[str], bool]:
     ip_address = getattr(printer, "ip_address", None)
     printer_id = getattr(printer, "id", None)
     if not ip_address:
-        return set(), True
+        return {}, True
     # No card in the slot: nothing to read, and nothing a video could land on.
     if printer_id is not None and not external_storage_present(printer_manager.get_status(printer_id)):
-        return set(), True
+        return {}, True
 
     read = True
     for timelapse_path in _TIMELAPSE_DIRECTORIES:
         if ftps_background_blocked(ip_address):
             # Below any path: every remaining one would fail the same way.
-            return set(), False
+            return {}, False
         listing = await list_files_result_async(
             ip_address, printer.access_code, timelapse_path, printer_model=printer.model
         )
@@ -7138,8 +7370,8 @@ async def _read_timelapse_baseline(printer) -> tuple[set[str], bool]:
             if not f.get("is_directory") and f.get("name", "").lower().endswith(_TIMELAPSE_VIDEO_EXTENSIONS)
         ]
         if videos:
-            return {f.get("name", "") for f in videos}, True
-    return set(), read
+            return video_sizes(videos), True
+    return {}, read
 
 
 async def _list_timelapse_videos(printer) -> tuple[list[dict], str | None]:
@@ -7220,6 +7452,7 @@ async def _capture_timelapse_baseline_at_start(
     names: set[str] | None = None
     unread = False
     _timelapse_baselines_unread.discard(printer_id)
+    _timelapse_baseline_sizes.pop(printer_id, None)
     try:
         names, read = await _read_timelapse_baseline(printer)
         unread = not read
@@ -7267,6 +7500,7 @@ async def _capture_timelapse_baseline_at_start(
                     baseline = sorted(names) if names is not None else None
                     archive.timelapse_baseline = baseline
                     archive.timelapse_baseline_unread = unread
+                    archive.timelapse_baseline_sizes = None
                     run_started_at = archive.started_at
                     # And on the run this print opened, whose scan reads it:
                     # the archive's is its latest start's, which another plate
@@ -7275,6 +7509,7 @@ async def _capture_timelapse_baseline_at_start(
                     if run is not None and run.archive_id == archive_id:
                         run.timelapse_baseline = baseline
                         run.timelapse_baseline_unread = unread
+                        run.timelapse_baseline_sizes = None
                         run_id = run.id
                     await db.commit()
         except Exception as e:
@@ -7294,15 +7529,22 @@ _BASELINE_REREAD_STATES = _ACTIVE_PRINT_STATES | {"PREPARE", "SLICING"}
 
 
 def _schedule_timelapse_scan(
-    archive_id: int, printer_id: int, *, plate_id: int | None, run_id: int | None = None
+    archive_id: int,
+    printer_id: int,
+    *,
+    plate_id: int | None,
+    run_id: int | None = None,
+    keep_on_printer: bool = False,
 ) -> None:
     """Start the completion scan with the print-start baseline: the names, and
     whether they were taken off a card that could not be read. Taking them
     ends any re-read still running for it. ``run_id`` is the print that
-    ended, whose video it looks for."""
+    ended, whose video it looks for. ``keep_on_printer`` leaves the video on
+    the printer after archiving it (a layer timelapse will replace it, #3787)."""
     unread = printer_id in _timelapse_baselines_unread
     _timelapse_baselines_unread.discard(printer_id)
     baseline = _timelapse_baselines.pop(printer_id, None)
+    sizes = _timelapse_baseline_sizes.pop(printer_id, None)
     from backend.app.services import archive_work
 
     # Held while it looks: it finds its print by the archive's id, which a
@@ -7311,7 +7553,13 @@ def _schedule_timelapse_scan(
         archive_work.held_while(
             archive_id,
             _scan_for_timelapse_with_retries(
-                archive_id, baseline, plate_id=plate_id, baseline_unread=unread, run_id=run_id
+                archive_id,
+                baseline,
+                plate_id=plate_id,
+                baseline_unread=unread,
+                run_id=run_id,
+                baseline_sizes=sizes,
+                keep_on_printer=keep_on_printer,
             ),
         ),
         name=f"scan-timelapse-{archive_id}",
@@ -7353,11 +7601,14 @@ async def _reread_unread_timelapse_baseline(
 ) -> None:
     """Read again a print-start baseline the card could not give (#3412).
 
-    The printer writes the video only once the print has ended, so the card
-    read at any point during the print holds exactly what it held at the
-    start. Each round stops once the print is no longer the one the baseline
-    was taken for or has stopped printing, and checks that again after the
-    listing returns, before anything is recorded.
+    Most printers write the video only once the print has ended, but a P1S
+    creates its AVI at the first layer and writes it all print long (#3788),
+    so the card read during the print can already hold this print's video.
+    The reading therefore keeps each video's size, and the completion scan
+    counts one that has grown since as new. Each round stops once the print
+    is no longer the one the baseline was taken for or has stopped printing,
+    and checks that again after the listing returns, before anything is
+    recorded.
 
     A round that cannot read the card doubles the wait before the next one,
     and enough of them in a row end the re-read (#3474): see
@@ -7382,10 +7633,10 @@ async def _reread_unread_timelapse_baseline(
                 printer = await db.get(Printer, printer_id)
             if printer is None:
                 return
-            fresh, read = await _read_timelapse_baseline(printer)
+            fresh, read = await _read_timelapse_card(printer)
         except Exception as e:
             logger.debug("[TIMELAPSE] Re-reading the baseline for printer %s failed: %s", printer_id, e)
-            fresh, read = set(), False
+            fresh, read = {}, False
         if not read:
             failed_rounds += 1
             if failed_rounds >= _TIMELAPSE_BASELINE_REREAD_MAX_FAILED_ROUNDS:
@@ -7408,6 +7659,8 @@ async def _reread_unread_timelapse_baseline(
             continue
 
         names.update(fresh)
+        sizes = dict(fresh)
+        _timelapse_baseline_sizes[printer_id] = sizes
         _timelapse_baselines_unread.discard(printer_id)
         logger.info(
             "[TIMELAPSE] Baseline for printer %s read during the print: %s video files",
@@ -7424,10 +7677,12 @@ async def _reread_unread_timelapse_baseline(
                 if archive is not None and archive.started_at == run_started_at and archive.timelapse_baseline_unread:
                     archive.timelapse_baseline = sorted(names)
                     archive.timelapse_baseline_unread = False
+                    archive.timelapse_baseline_sizes = sizes
                 run = await run_of(db, archive_id, run_id) if run_id is not None else None
                 if run is not None and run.timelapse_baseline_unread:
                     run.timelapse_baseline = sorted(names)
                     run.timelapse_baseline_unread = False
+                    run.timelapse_baseline_sizes = sizes
                 await db.commit()
         except Exception as e:
             # The in-memory baseline is read now, which covers completion
@@ -7456,6 +7711,8 @@ async def _scan_for_timelapse_with_retries(
     plate_id: int | None = None,
     baseline_unread: bool = False,
     run_id: int | None = None,
+    baseline_sizes: dict[str, int] | None = None,
+    keep_on_printer: bool = False,
 ):
     """Poll the printer for this print's timelapse and attach it.
 
@@ -7473,7 +7730,10 @@ async def _scan_for_timelapse_with_retries(
     is all that is available for a print that began before Bambuddy started.
 
     On success the video is deleted from the printer, which keeps ``/timelapse``
-    down to the unclaimed files and makes the next diff unambiguous.
+    down to the unclaimed files and makes the next diff unambiguous. Not with
+    ``keep_on_printer``: a layer timelapse is being recorded for this run and
+    replaces the video on the archive, so the printer's copy is the only one
+    left (#3787).
 
     ``baseline_unread`` marks the caller's baseline as taken off a card that
     could not be read; a stored one carries the same mark on the archive.
@@ -7521,17 +7781,20 @@ async def _scan_for_timelapse_with_retries(
             run_started_at = run.started_at if run is not None else archive.started_at
             # The baseline stored for it: the run's own, else the archive's
             # while that is still this run's start's.
-            stored_baseline, stored_unread = None, False
+            stored_baseline, stored_unread, stored_sizes = None, False, None
             if run is not None and run.timelapse_baseline is not None:
                 stored_baseline, stored_unread = run.timelapse_baseline, bool(run.timelapse_baseline_unread)
+                stored_sizes = run.timelapse_baseline_sizes
             elif archive.started_at == run_started_at:
                 stored_baseline, stored_unread = archive.timelapse_baseline, archive.timelapse_baseline_unread
+                stored_sizes = archive.timelapse_baseline_sizes
 
             if baseline_names is not None and baseline_unread and stored_baseline is not None and not stored_unread:
                 # The card was read at print start, and the in-memory copy is
                 # one Bambuddy took after a restart off a card it could not
                 # read: the stored one is this run's and is evidence.
                 baseline_names = set(stored_baseline)
+                baseline_sizes = stored_sizes
                 logger.info(
                     "[TIMELAPSE] Using stored baseline over an unread one: %s existing video files for archive %s",
                     len(baseline_names),
@@ -7547,6 +7810,7 @@ async def _scan_for_timelapse_with_retries(
             elif stored_baseline is not None:
                 # Persisted at print start — survives a restart mid-print.
                 baseline_names = set(stored_baseline)
+                baseline_sizes = stored_sizes
                 baseline_trusted = not stored_unread
                 logger.info(
                     "[TIMELAPSE] Using stored baseline: %s existing video files for archive %s",
@@ -7650,7 +7914,7 @@ async def _scan_for_timelapse_with_retries(
                     archive_id,
                     printer,
                     video_files,
-                    baseline_names,
+                    baseline_names_now(baseline_names, baseline_sizes, video_files),
                     claimed,
                     attempt,
                     logger,
@@ -7659,6 +7923,7 @@ async def _scan_for_timelapse_with_retries(
                     plate_id=plate_id,
                     run_started_at=run_started_at,
                     run_id=run_id,
+                    keep_on_printer=keep_on_printer,
                 )
                 if attached:
                     return
@@ -7768,6 +8033,7 @@ async def _attach_first_unclaimed_timelapse(
     plate_id: int | None = None,
     run_started_at: datetime | None | object = _ANY_RUN,
     run_id: int | None = None,
+    keep_on_printer: bool = False,
 ) -> bool:
     """Download and attach the one video that belongs to this print.
 
@@ -7779,7 +8045,8 @@ async def _attach_first_unclaimed_timelapse(
     the printer's unsynced clock.
 
     Returns True once a video is attached. The printer's copy is deleted only
-    after the attach succeeds on bytes whose length matched the listing.
+    after the attach succeeds on bytes whose length matched the listing, and
+    not at all with ``keep_on_printer`` (#3787).
 
     ``quiet`` downgrades the "nothing yet" lines to DEBUG when the caller has
     already seen this exact listing — the poll runs for many rounds and only the
@@ -7900,6 +8167,17 @@ async def _attach_first_unclaimed_timelapse(
         return False
 
     logger.info("[TIMELAPSE] Successfully attached timelapse to archive %s", archive_id)
+
+    if keep_on_printer:
+        # The layer timelapse replaces this video on the archive and removes
+        # the downloaded file, so the printer's copy is the one that survives.
+        logger.info(
+            "[TIMELAPSE] Keeping %s on printer %s: a layer timelapse replaces it on archive %s",
+            remote_path,
+            printer.name,
+            archive_id,
+        )
+        return True
 
     await delete_archived_timelapse(
         printer.ip_address,
@@ -8160,6 +8438,11 @@ async def _restore_usage_tracking_session(printer_id: int, state, db, logger) ->
                     restored.append(tuple(entry))
             state.tray_change_log = restored
 
+        # The pushall's tray_now was read before the mapping was restored, so
+        # an external-only print may still show the idle AMS slot (#3832).
+        client = printer_manager.get_client(printer_id)
+        if client is not None:
+            client.apply_external_feed()
         tray_now = state.tray_now
         if 0 <= tray_now <= 254:
             if not state.tray_change_log:
@@ -9379,6 +9662,63 @@ async def _completion_belongs_to_queue_item(db, item, data: dict) -> bool:
     return False
 
 
+async def _finishing_job_clears_plate(printer_id: int, data: dict) -> bool:
+    """Whether the queue job this completion closes clears its own plate (#3576).
+
+    Lifting the plate-clear gate is a safety relaxation, so unlike the
+    permissive ``_completion_belongs_to_queue_item`` this needs a positive name
+    match: an empty subtask name, a row without archive or an archive without
+    file name cannot be verified and keep the gate. Fail-safe False.
+    """
+    try:
+        from backend.app.models.print_queue import PrintQueueItem
+
+        async with async_session() as db:
+            result = await db.execute(
+                select(PrintQueueItem)
+                .where(PrintQueueItem.printer_id == printer_id)
+                .where(PrintQueueItem.status == "printing")
+            )
+            printing_items = list(result.scalars().all())
+            if len(printing_items) != 1:
+                return False
+            item = printing_items[0]
+            if not item.clears_plate:
+                return False
+            reconciled_id = data.get("_reconciled_archive_id")
+            if reconciled_id is not None:
+                # The archive id is a stronger match than the name (reconciled payloads carry
+                # archive.print_name, which need not equal the file stem).
+                return item.archive_id == reconciled_id
+            observed = (data.get("subtask_name") or "").strip()
+            expected = await _queue_item_dispatched_name(db, item)
+            if not observed or not expected:
+                return False
+            return _dispatched_name_matches_echo(expected, observed)
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Could not tell whether the job on printer %s clears its plate: %s", printer_id, e
+        )
+        return False
+
+
+async def _job_skips_plate_confirmation(printer_id: int) -> bool:
+    """A job that clears its own plate lifts the confirmation only where the setting would ask for it (#3576)."""
+    # True only for a printer that follows the app setting, and only when that asks;
+    # a printer with its own setting (#2860) decides on its own.
+    try:
+        from backend.app.services.print_scheduler import finish_needs_plate_confirmation, load_plate_clear_policy
+
+        async with async_session() as db:
+            override, require_plate_clear = await load_plate_clear_policy(db, printer_id)
+        return finish_needs_plate_confirmation(override, require_plate_clear) and not finish_needs_plate_confirmation(
+            override, require_plate_clear, job_clears_plate=True
+        )
+    except Exception as e:
+        logging.getLogger(__name__).warning("Could not read the plate-clear policy of printer %s: %s", printer_id, e)
+        return False
+
+
 async def _recover_fallback_from_cache_before_eviction(printer_id: int, data: dict) -> None:
     """Spend the 3MF download cache on a still-empty fallback archive.
 
@@ -9530,13 +9870,23 @@ async def on_print_complete(printer_id: int, data: dict):
     ends), so the AMS remain% weight sync can't charge it a second time while
     the usage tracker works (WU-3). Marked before the first await.
     """
+    from backend.app.services.plate_changer import clear_count_pending, mark_count_pending
     from backend.app.services.usage_tracker import done_completing, mark_completing
 
     mark_completing(printer_id)
+    # The plate count is booked in there (#3575): the queue waits for it.
+    mark_count_pending(printer_id)
     try:
         await _close_out_print(printer_id, data)
     finally:
         done_completing(printer_id)
+        clear_count_pending(printer_id)
+
+
+# After which prints the maintenance check runs: every print that ran counts
+# towards a print or filament interval and adds print hours, whatever its
+# outcome (#3086).
+MAINTENANCE_CHECK_STATUSES = frozenset({"completed", "failed", "stopped", "aborted", "cancelled"})
 
 
 async def _close_out_print(printer_id: int, data: dict):
@@ -9628,8 +9978,43 @@ async def _close_out_print(printer_id: int, data: dict):
     except Exception:
         logger.exception("Notify Live Activity completion hook failed for printer %s", printer_id)
     _final_status = data.get("status", "completed")
+    # A successful job whose file clears its own plate leaves nothing to confirm (#3576);
+    # a failure or cancel still raises the gate, and a printer set to always require it (#2860) still waits.
+    _job_clears_plate = _final_status == "completed" and await _finishing_job_clears_plate(printer_id, data)
     if _final_status in ("completed", "failed", "aborted", "cancelled"):
-        printer_manager.set_awaiting_plate_clear(printer_id, True)
+        if _job_clears_plate and await _job_skips_plate_confirmation(printer_id):
+            # (#3576) Dispatch clears the gate at start, so a gate that is up at a positively
+            # matched flagged success was raised during this same run (e.g. by the printer's own
+            # calibration run); this run's successful end cleared the plate.
+            printer_manager.set_awaiting_plate_clear(printer_id, False)
+        else:
+            printer_manager.set_awaiting_plate_clear(printer_id, True)
+    if _final_status == "completed":
+        # A plate changer spent a plate on a finish nobody has to clear (#3575).
+        # Counted here, before the queue row below leaves 'printing', so no queue
+        # pass can dispatch on the old count; prints started outside Bambuddy count too.
+        # Not for the printer's own calibration runs (pressure-advance line,
+        # levelling): they complete too but never use a plate (#3575). Same rule
+        # as the print-start skip; on any doubt the plate is counted (safe side).
+        _internal = False
+        try:
+            _fn, _sub = data.get("filename") or "", data.get("subtask_name") or ""
+            if is_internal_printer_job(_fn, _sub):
+                if _fn.startswith("/usr/"):
+                    _internal = True
+                else:
+                    async with async_session() as _db:
+                        _internal = not await _dispatched_by_bambuddy(_db, printer_id, _fn, _sub)
+        except Exception:
+            logger.exception("internal-job check failed for printer %s; counting the plate", printer_id)
+            _internal = False
+        if _internal:
+            clear_count_pending(printer_id)
+        else:
+            # A job that clears its own plate (#3576) swapped it, so it spent a plate
+            # whatever the printer's plate-clear setting says, even where the
+            # confirmation is still asked for.
+            await consume_auto_cleared_plate(printer_id, job_clears_plate=_job_clears_plate)
 
     # MQTT relay - publish print complete
     try:
@@ -10089,6 +10474,16 @@ async def _close_out_print(printer_id: int, data: dict):
             return
 
         logger.warning("Could not find archive for print complete: filename=%s, subtask=%s", filename, subtask_name)
+
+        # It still ran on the printer: maintenance counted in prints sees it (#3086).
+        try:
+            from backend.app.services.print_log import count_print_without_run
+
+            async with async_session() as db:
+                await count_print_without_run(db, printer_id, data.get("status", "completed"))
+                await db.commit()
+        except Exception as e:
+            logger.warning("Could not count the print on printer %s: %s", printer_id, e)
 
         # Still send print-complete/failed/stopped notifications even without an archive.
         # Try to enrich with queue/library-file data so user-specific emails work too.
@@ -11165,7 +11560,7 @@ async def _close_out_print(printer_id: int, data: dict):
 
     async def _background_maintenance_check():
         """Check for maintenance due in background."""
-        if print_status != "completed":
+        if print_status not in MAINTENANCE_CHECK_STATUSES:
             return
         try:
             logger.info("[MAINT-BG] Starting maintenance check for printer %s", printer_id)
@@ -11258,6 +11653,18 @@ async def _close_out_print(printer_id: int, data: dict):
     # Stitch external camera layer timelapse if session was active
     print_status = data.get("status", "completed")
 
+    # Decided now, while the session is still there: the stitch below takes it
+    # out of _active_sessions long before the printer's video is downloaded.
+    # A completed print with captured frames gets a layer timelapse that
+    # replaces the printer's video on the archive, so the printer keeps its
+    # own copy instead of losing it everywhere (#3787).
+    from backend.app.services.layer_timelapse import get_session as get_layer_timelapse_session
+
+    layer_session = get_layer_timelapse_session(printer_id)
+    keep_timelapse_on_printer = (
+        print_status == "completed" and layer_session is not None and layer_session.frame_count > 0
+    )
+
     async def _background_layer_timelapse():
         """Stitch layer timelapse and attach to archive."""
         from backend.app.services.layer_timelapse import cancel_session, on_print_complete as tl_complete
@@ -11317,7 +11724,13 @@ async def _close_out_print(printer_id: int, data: dict):
         logger.info("[TIMELAPSE] Timelapse was active during print, scheduling auto-scan for archive %s", archive_id)
         # Schedule timelapse scan as background task with retries
         # The printer needs time to encode the video after print completion
-        _schedule_timelapse_scan(archive_id, printer_id, plate_id=notify_plate_id, run_id=completed_run_id)
+        _schedule_timelapse_scan(
+            archive_id,
+            printer_id,
+            plate_id=notify_plate_id,
+            run_id=completed_run_id,
+            keep_on_printer=keep_timelapse_on_printer,
+        )
         log_timing("Timelapse scan scheduled")
 
     logger.info("[CALLBACK] on_print_complete finished for printer %s, archive %s", printer_id, archive_id)
@@ -12558,6 +12971,7 @@ async def lifespan(app: FastAPI):
     from backend.app.services.orca_cloud import (
         set_shared_http_client as set_shared_orca_http_client,
     )
+    from backend.app.services.threedfp import set_shared_http_client as set_shared_threedfp_http_client
 
     _shared_cloud_http_client = _httpx.AsyncClient(timeout=30.0)
     set_shared_http_client(_shared_cloud_http_client)
@@ -12567,6 +12981,7 @@ async def lifespan(app: FastAPI):
     # Same for Orca Cloud — without this the per-request OrcaCloudService()
     # each spun up (and never closed) its own client, leaking sockets.
     set_shared_orca_http_client(_shared_cloud_http_client)
+    set_shared_threedfp_http_client(_shared_cloud_http_client)
 
     # Fix queue items stuck with invalid "aborted" status (should be "cancelled").
     # This can happen when a print was cancelled mid-print on versions before this fix.
@@ -12597,6 +13012,10 @@ async def lifespan(app: FastAPI):
     printer_manager.set_finish_photo_moment_callback(on_finish_photo_moment)
     printer_manager.set_ams_change_callback(on_ams_change)
     printer_manager.set_fts_inlet_change_callback(on_fts_inlet_change)
+    # A SpoolBuddy pending load waits for a slot to be loaded (#3756).
+    from backend.app.services.pending_load import pending_loads
+
+    printer_manager.set_ams_presence_change_callback(pending_loads.on_presence_change)
 
     # Rehydrate persisted awaiting-plate-clear gate (#961) so prompts survive restarts
     await printer_manager.load_awaiting_plate_clear_from_db()
@@ -12849,6 +13268,9 @@ async def lifespan(app: FastAPI):
             "mqtt_password": await get_setting(db, "mqtt_password") or "",
             "mqtt_topic_prefix": await get_setting(db, "mqtt_topic_prefix") or "bambuddy",
             "mqtt_use_tls": (await get_setting(db, "mqtt_use_tls") or "false") == "true",
+            "mqtt_ha_discovery_enabled": (await get_setting(db, "mqtt_ha_discovery_enabled") or "false") == "true",
+            "mqtt_ha_discovery_prefix": await get_setting(db, "mqtt_ha_discovery_prefix") or "homeassistant",
+            "external_url": await get_setting(db, "external_url") or "",
             "panda_breath_enabled": (await get_setting(db, "panda_breath_enabled") or "false") == "true",
         }
         await mqtt_relay.configure(mqtt_settings)
@@ -13015,6 +13437,12 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     print_scheduler.stop()
+    try:
+        from backend.app.services.label_print_jobs import label_print_service
+
+        await label_print_service.shutdown()  # label print jobs (#3612): cancelled jobs become failed
+    except Exception as e:
+        logging.warning("Failed to stop the label print workers: %s", e)
     smart_plug_manager.stop_scheduler()
     ha_sensor_manager.stop()
     location_ha_sensor_manager.stop()
@@ -13081,6 +13509,7 @@ async def lifespan(app: FastAPI):
     set_shared_http_client(None)
     set_shared_makerworld_http_client(None)
     set_shared_orca_http_client(None)
+    set_shared_threedfp_http_client(None)
     await _shared_cloud_http_client.aclose()
 
     # Checkpoint WAL (SQLite only) and close all database connections
@@ -13639,11 +14068,14 @@ app.include_router(filaments.router, prefix=app_settings.api_prefix)
 app.include_router(finance.router, prefix=app_settings.api_prefix)
 app.include_router(inventory.router, prefix=app_settings.api_prefix)
 app.include_router(labels.router, prefix=app_settings.api_prefix)
+app.include_router(project_labels.router, prefix=app_settings.api_prefix)
 app.include_router(label_templates.router, prefix=app_settings.api_prefix)
 app.include_router(settings_routes.router, prefix=app_settings.api_prefix)
 app.include_router(overlay_branding.router, prefix=app_settings.api_prefix)
 app.include_router(cloud.router, prefix=app_settings.api_prefix)
 app.include_router(orca_cloud.router, prefix=app_settings.api_prefix)
+app.include_router(threedfp.router, prefix=app_settings.api_prefix)
+app.include_router(threedfp.links_router, prefix=app_settings.api_prefix)
 app.include_router(local_presets.router, prefix=app_settings.api_prefix)
 app.include_router(smart_plugs.router, prefix=app_settings.api_prefix)
 app.include_router(ha_sensors.router, prefix=app_settings.api_prefix)
@@ -13696,6 +14128,10 @@ app.include_router(octoeverywhere.router, prefix=app_settings.api_prefix)
 app.include_router(metrics.router, prefix=app_settings.api_prefix)
 app.include_router(virtual_printers.router, prefix=app_settings.api_prefix)
 app.include_router(spoolbuddy.router, prefix=app_settings.api_prefix)
+
+# MCP endpoint (#3818). Answers 404 until the mcp_enabled setting is on. Added
+# here so it comes before the SPA catch-all route at the end of this module.
+install_mcp_endpoint(app)
 
 
 # Serve static files (React build)

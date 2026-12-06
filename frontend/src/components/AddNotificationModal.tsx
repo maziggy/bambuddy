@@ -21,7 +21,18 @@ interface ConfigField {
   showIf?: (config: Record<string, string>) => boolean;
   advanced?: boolean;
   pattern?: string;
+  // Values offered in a <datalist> under a text input; the user can still type any other value.
+  suggestions?: readonly string[];
 }
+
+// Built-in Pushover sound names, from https://pushover.net/api#sounds (#1637).
+// Offered as suggestions only: a custom sound uploaded to the user's Pushover
+// account is used by its name, so the field accepts any text.
+const PUSHOVER_SOUNDS = [
+  'pushover', 'bike', 'bugle', 'cashregister', 'classical', 'cosmic', 'falling', 'gamelan',
+  'incoming', 'intermission', 'magic', 'mechanical', 'pianobar', 'siren', 'spacealarm',
+  'tugboat', 'alien', 'climb', 'persistent', 'echo', 'updown', 'vibrate', 'none',
+] as const;
 
 const NOTIFY_METRICS = ['progress', 'eta', 'layers', 'nozzle', 'bed', 'chamber'] as const;
 type NotifyMetric = (typeof NOTIFY_METRICS)[number];
@@ -71,9 +82,11 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [onStockReorderAlert, setOnStockReorderAlert] = useState(provider?.on_stock_reorder_alert ?? false);
   const [onStockBreakAlert, setOnStockBreakAlert] = useState(provider?.on_stock_break_alert ?? false);
   const [onPlateClearRequired, setOnPlateClearRequired] = useState(provider?.on_plate_clear_required ?? false);
+  const [onPlateChangerEmpty, setOnPlateChangerEmpty] = useState(provider?.on_plate_changer_empty ?? true);
   // Post-print outcome confirmation (#1898). Defaults ON — it only fires for
   // prints that opted in per-job, so the toggle exists to mute a channel.
   const [onPrintConfirmRequest, setOnPrintConfirmRequest] = useState(provider?.on_print_confirm_request ?? true);
+  const [onFilamentOutOfStock, setOnFilamentOutOfStock] = useState(provider?.on_filament_out_of_stock ?? false);
   // Telegram only (#3046): inline link buttons, a thumbs reaction, or both.
   const [telegramVerdictMode, setTelegramVerdictMode] = useState<TelegramVerdictMode>(
     provider?.telegram_verdict_mode ?? 'buttons'
@@ -172,7 +185,10 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
         live_activity_metrics: notifyMetrics,
         time_sensitive: config.time_sensitive === 'true',
       }
-    : config;
+    : providerType === 'pushover' && config.sound !== undefined
+      // A sound name pasted with spaces around it is stored and tested trimmed (#1637).
+      ? { ...config, sound: config.sound.trim() }
+      : config;
 
   // Test configuration mutation
   const testMutation = useMutation({
@@ -285,7 +301,9 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       on_stock_reorder_alert: onStockReorderAlert,
       on_stock_break_alert: onStockBreakAlert,
       on_plate_clear_required: onPlateClearRequired,
+      on_plate_changer_empty: onPlateChangerEmpty,
       on_print_confirm_request: onPrintConfirmRequest,
+      on_filament_out_of_stock: onFilamentOutOfStock,
       telegram_verdict_mode: providerType === 'telegram' ? telegramVerdictMode : 'buttons',
       on_ams_drying_complete: onAmsDryingComplete,
       on_bed_cooled: onBedCooled,
@@ -341,6 +359,17 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
             type: 'number',
             required: false,
             showIf: (cfg: Record<string, string>) => cfg.priority === '2',
+          },
+          // Notification sound (#1637). Left empty, the backend sends no sound
+          // param and the phone plays its own default sound.
+          {
+            key: 'sound',
+            label: t('notifications.pushoverSound'),
+            placeholder: t('notifications.pushoverSoundPlaceholder'),
+            help: t('notifications.pushoverSoundHelp'),
+            type: 'text',
+            required: false,
+            suggestions: PUSHOVER_SOUNDS,
           },
         ];
       case 'notify':
@@ -506,6 +535,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               id={`notification-config-${field.key}`}
               type={field.type}
               pattern={field.pattern}
+              list={field.suggestions ? `notification-config-${field.key}-suggestions` : undefined}
               value={config[field.key] || ''}
               onChange={(e) => {
                 setConfig({ ...config, [field.key]: e.target.value });
@@ -522,6 +552,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               placeholder={field.placeholder}
               className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
             />
+          )}
+          {field.suggestions && (
+            <datalist id={`notification-config-${field.key}-suggestions`}>
+              {field.suggestions.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
           )}
           {config[field.key] === SECRET_PLACEHOLDER && (
             <p className="text-xs text-bambu-gray mt-1">{t('common.secretKept')}</p>
@@ -907,6 +944,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 </div>
                 <div className="flex items-center justify-between col-span-2">
                   <div>
+                    <span className="text-sm text-white">{t('notifications.plateChangerEmpty')}</span>
+                    <span className="text-xs text-bambu-gray ml-1">{t('notifications.plateChangerEmptyDescription')}</span>
+                  </div>
+                  <Toggle checked={onPlateChangerEmpty} onChange={setOnPlateChangerEmpty} />
+                </div>
+                <div className="flex items-center justify-between col-span-2">
+                  <div>
                     <span className="text-sm text-white">{t('notifications.printConfirmRequest')}</span>
                     <span className="text-xs text-bambu-gray ml-1">{t('notifications.printConfirmRequestDescription')}</span>
                   </div>
@@ -980,6 +1024,15 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                   <span className="text-sm text-white">{t('notifications.lowFilament')}</span>
                   <Toggle checked={onFilamentLow} onChange={setOnFilamentLow} />
                 </div>
+                <div className="flex items-center justify-between col-span-2">
+                  <div>
+                    <span className="text-sm text-white">{t('notifications.filamentOutOfStock')}</span>
+                    <span className="text-xs text-bambu-gray ml-1">{t('notifications.filamentOutOfStockDescription')}</span>
+                    {/* Sent by the scheduler only while the inventory-colours setting is on (#3590). */}
+                    <p className="text-xs text-bambu-gray">{t('notifications.filamentOutOfStockNeedsSetting')}</p>
+                  </div>
+                  <Toggle checked={onFilamentOutOfStock} onChange={setOnFilamentOutOfStock} />
+                </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.maintenance')}</span>
                   <Toggle checked={onMaintenanceDue} onChange={setOnMaintenanceDue} />
@@ -1030,8 +1083,10 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               if (onPrintProgress) enabledEvents.push({ key: 'on_print_progress', label: t('notifications.progress') });
               if (onBillingChargeFailed) enabledEvents.push({ key: 'on_billing_charge_failed', label: t('notifications.billingChargeFailedLabel') });
               if (onPlateClearRequired) enabledEvents.push({ key: 'on_plate_clear_required', label: t('notifications.plateClearRequired') });
+              if (onPlateChangerEmpty) enabledEvents.push({ key: 'on_plate_changer_empty', label: t('notifications.plateChangerEmpty') });
               if (onPrintConfirmRequest) enabledEvents.push({ key: 'on_print_confirm_request', label: t('notifications.printConfirmRequest') });
               if (onAmsDryingComplete) enabledEvents.push({ key: 'on_ams_drying_complete', label: t('notifications.amsDryingComplete') });
+              if (onFilamentOutOfStock) enabledEvents.push({ key: 'on_filament_out_of_stock', label: t('notifications.filamentOutOfStock') });
               if (onBedCooled) enabledEvents.push({ key: 'on_bed_cooled', label: t('notifications.bedCooled') });
               if (onFirstLayerComplete) enabledEvents.push({ key: 'on_first_layer_complete', label: t('notifications.firstLayerCompleteLabel') });
               if (onPrintPauseUpcoming) enabledEvents.push({ key: 'on_print_pause_upcoming', label: t('notifications.pauseUpcomingLabel') });

@@ -10,7 +10,6 @@ from __future__ import annotations
 import pytest
 
 from backend.app.api.routes import printers
-from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
 from backend.app.utils.filament_ids import (
     GENERIC_FILAMENT_IDS,
     GENERIC_IDS_REPLACED_ON_REUSE,
@@ -18,6 +17,7 @@ from backend.app.utils.filament_ids import (
     normalize_slicer_filament,
     setting_id_to_filament_id,
 )
+from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 from backend.app.utils.filament_types import is_material_name
 
 
@@ -37,7 +37,7 @@ def test_the_materials_that_were_missing_have_their_generic(material, expected):
 
 def test_every_id_is_a_bambu_generic_preset():
     for material, filament_id in GENERIC_FILAMENT_IDS.items():
-        name = _BUILTIN_FILAMENT_NAMES.get(filament_id, "")
+        name = BUILTIN_FILAMENT_NAMES.get(filament_id, "")
         assert name.startswith("Generic "), f"{material} -> {filament_id} is not a generic preset ({name!r})"
         assert filament_id_to_setting_id(filament_id) == "GFS" + filament_id[2:]
 

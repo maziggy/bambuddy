@@ -15,6 +15,7 @@ same reason the reporter's install did.
 
 import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -36,6 +37,10 @@ class _NoCatalog:
             @staticmethod
             def scalar_one_or_none():
                 return None
+
+            @staticmethod
+            def scalars():
+                return SimpleNamespace(all=lambda: [])
 
         return _Result()
 

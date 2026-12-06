@@ -1198,6 +1198,14 @@ class BambuFTPClient:
             with open(local_path, "rb") as f:
                 logger.debug("FTP STOR command starting for %s", remote_path)
                 t0 = time.monotonic()
+                # storbinary() sends TYPE I; this manual transfer has to as well,
+                # or the file goes in the FTP default type, ASCII (or the TYPE A
+                # an earlier LIST left on the session), and a server that applies
+                # it rewrites the line-ending bytes of a 3MF or firmware file
+                # (#3853). Printers already get TYPE I from every download. A
+                # 4xx/5xx reply raises like any other FTP error here; sendcmd,
+                # not voidcmd, so tests that replace voidresp() are unaffected.
+                self._ftp.sendcmd("TYPE I")
                 conn = self._ftp.transfercmd(f"STOR {remote_path}")
                 logger.info(
                     "FTP data channel ready in %.1fs (PASV + TLS handshake)",
@@ -2740,6 +2748,7 @@ async def with_ftp_retry(
     operation_name: str = "FTP operation",
     non_retry_exceptions: tuple[type[BaseException], ...] = (),
     cooloff_ip: str | None = None,
+    stall_ip: str | None = None,
     **kwargs,
 ) -> T | None:
     """Execute FTP operation with retry logic.
@@ -2755,6 +2764,13 @@ async def with_ftp_retry(
             early. Pass it from any caller that respects the cool-off; leave it
             unset for one that opted out, or the loop would stop on a gate its
             own attempts are ignoring (#2898).
+        stall_ip: printer IP whose file-service stall cool-off should end the
+            loop early: the printer accepted a connection and then went silent,
+            a TLS handshake timing out for one (#3474). Each further attempt
+            would hang for the whole socket timeout and can leave the printer
+            holding another session, until it refuses every connection with
+            421 (#3790). Pass it from an unattended caller that tries again
+            later anyway; one a user is waiting on keeps its retries.
         **kwargs: Keyword arguments for the operation
 
     Returns:
@@ -2804,6 +2820,16 @@ async def with_ftp_retry(
                     attempt + 1,
                     max_retries + 1,
                     cooloff_ip,
+                )
+                break
+            if stall_ip and _ftps_stalled(stall_ip):
+                logger.warning(
+                    "%s: stopping after attempt %s/%s — %s stopped answering on its file service, "
+                    "so further attempts would hang on it too",
+                    operation_name,
+                    attempt + 1,
+                    max_retries + 1,
+                    stall_ip,
                 )
                 break
             logger.info("%s will retry in %ss...", operation_name, retry_delay)

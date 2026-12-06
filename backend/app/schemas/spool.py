@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -91,6 +92,23 @@ def normalize_effect_type(value: str | None) -> str | None:
     if canonical not in ALLOWED_EFFECT_TYPES:
         raise ValueError(f"effect_type must be one of: {sorted(ALLOWED_EFFECT_TYPES)}")
     return canonical
+
+
+def effect_type_from_subtype(subtype: str | None) -> str | None:
+    """The swatch effect a subtype names ("Silk", "Wood", "Dual Color"), or None.
+
+    "Silk+" is the same finish as "Silk" with a plus on the product name, so the
+    trailing sign is dropped on a second attempt. A subtype that names no
+    effect (Basic, Tough, CF) gives None rather than a guessed overlay.
+    """
+    if not subtype:
+        return None
+    for candidate in (subtype, subtype.rstrip("+")):
+        try:
+            return normalize_effect_type(candidate)
+        except ValueError:
+            continue
+    return None
 
 
 def naive_utc(value: datetime | None) -> datetime | None:
@@ -243,6 +261,8 @@ class SpoolKProfileBase(BaseModel):
     extruder: int = 0
     nozzle_diameter: str = "0.4"
     nozzle_type: str | None = None
+    # The rack hotend the profile is for (16 + rack position); see SpoolKProfile.
+    nozzle_pos: int | None = None
     k_value: float
     name: str | None = None
     cali_idx: int | None = None
@@ -332,6 +352,19 @@ class MaterialNumberStats(BaseModel):
     cost: float
 
 
+class PresetNozzleRangeResponse(BaseModel):
+    """The nozzle temperature range a spool's slicer preset carries (#3769).
+
+    All three are ``None`` when the preset could not be resolved or states no
+    range. ``source`` says where it came from: a local preset, the caller's
+    Bambu Cloud preset, or Bambu's own (system) filament profile.
+    """
+
+    nozzle_temp_min: int | None = None
+    nozzle_temp_max: int | None = None
+    source: Literal["local", "cloud", "system"] | None = None
+
+
 class SpoolAssignmentCreate(BaseModel):
     spool_id: int
     printer_id: int
@@ -355,6 +388,7 @@ class SpoolAssignmentResponse(BaseModel):
     spool: SpoolResponse | None = None
     configured: bool = False
     pending_config: bool = False  # True when slot was empty at assign time; will configure on insert
+    printer_offline: bool = False  # True when the printer was not connected; configures once it is back (#3771)
     ams_label: str | None = None  # User-defined friendly name for the AMS unit
     printer_model: str | None = None  # e.g. "H3C": labels its AMS 3H slots "3H-n" and its external inputs "Ext-n"
 

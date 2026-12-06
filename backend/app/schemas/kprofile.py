@@ -19,6 +19,11 @@ class KProfile(BaseModel):
     ams_id: int = 0  # AMS unit ID
     tray_id: int = -1  # AMS tray ID (-1 if not linked)
     setting_id: str | None = None  # Unique setting identifier
+    # The one nozzle the profile was measured on, on printers that file it per
+    # nozzle (a hotend rack): 16 + rack position, and that hotend's serial.
+    # None from every printer that does not send them.
+    nozzle_pos: int | None = None
+    nozzle_sn: str | None = None
 
 
 class KProfileCreate(BaseModel):
@@ -35,6 +40,9 @@ class KProfileCreate(BaseModel):
     ams_id: int = 0
     tray_id: int = -1
     setting_id: str | None = None
+    # Sent to the printer only when set; see KProfile.
+    nozzle_pos: int | None = None
+    nozzle_sn: str | None = None
 
 
 class KProfilesResponse(BaseModel):
@@ -53,6 +61,9 @@ class KProfileDelete(BaseModel):
     nozzle_diameter: str  # e.g., "0.4"
     filament_id: str  # Bambu filament identifier
     setting_id: str | None = None  # Setting ID (for X1C series)
+    # Sent to the printer only when set; see KProfile.
+    nozzle_pos: int | None = None
+    nozzle_sn: str | None = None
 
 
 class KProfileNote(IgnoresNullForRequiredColumns):

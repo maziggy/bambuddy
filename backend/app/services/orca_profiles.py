@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.local_preset import LocalPreset
@@ -102,7 +103,16 @@ async def fetch_and_cache_base_profile(name: str, profile_type: str, db: AsyncSe
             setting=setting_json,
             fetched_at=datetime.now(timezone.utc),
         )
-        db.add(cache_entry)
+        # Two lookups of the same cold name can both get here (the name is
+        # unique): the one that loses must not break the session it shares with
+        # its request. The insert runs in a savepoint, so a collision rolls back
+        # only that, and the other lookup has cached the same profile anyway.
+        try:
+            async with db.begin_nested():
+                db.add(cache_entry)
+                await db.flush()
+        except IntegrityError:
+            logger.debug("Base profile '%s' was cached by a concurrent lookup", name)
 
     return data
 

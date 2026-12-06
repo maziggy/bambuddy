@@ -193,9 +193,25 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     external_camera_snapshot_url: str | None = None  # #1177
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     camera_light_auto: bool | None = None  # #1655
+    # Plate changer capacity (#3575); null capacity turns counting off. The count
+    # is normally reset through POST /printers/{id}/refill-plates.
+    plate_capacity: int | None = Field(default=None, ge=1, le=999)
+    plates_remaining: int | None = Field(default=None, ge=0, le=999)
+    plate_changer_show_count: bool | None = None  # #3575
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
     wled_config: WLEDConfig | None = None
+
+    @model_validator(mode="after")
+    def _remaining_within_capacity(self):
+        """Plates left can't exceed the capacity sent with it (#3575)."""
+        if (
+            self.plate_capacity is not None
+            and self.plates_remaining is not None
+            and self.plates_remaining > self.plate_capacity
+        ):
+            raise ValueError("plates_remaining cannot exceed plate_capacity")
+        return self
 
 
 class PrinterResponse(PrinterBase):
@@ -220,6 +236,9 @@ class PrinterResponse(PrinterBase):
     camera_light_auto: bool = False  # #1655
     plate_detection_enabled: bool = False
     plate_detection_roi: PlateDetectionROI | None = None
+    plate_capacity: int | None = None  # #3575
+    plates_remaining: int | None = None  # #3575
+    plate_changer_show_count: bool = True  # #3575
     created_at: datetime
     updated_at: datetime
 
@@ -318,6 +337,9 @@ class AMSTray(BaseModel):
     # True for a non-RFID spool the firmware can't identify — the UI shows "?" rather
     # than "Empty" (#2527). None when the bitmask was unavailable (→ state-based fallback).
     exists: bool | None = None
+    # A rack AMS slot (AMS 3H, AMS 3P) whose filament is in its hotend; None on
+    # any other unit (#3737).
+    in_hotend: bool | None = None
 
 
 class AMSUnit(BaseModel):
@@ -366,6 +388,7 @@ class NozzleRackSlot(BaseModel):
     filament_id: str = ""  # Bambu filament ID
     filament_type: str = ""  # Material type (e.g. "PLA", "PETG")
     addr_id: int | None = None  # H3C: home rack position 0-8 (the mounted hotend reports id 0)
+    snow: int | None = None  # The slot whose filament it holds, (ams_id << 8) | slot (#3737)
 
 
 class AmsLabelBody(BaseModel):
@@ -474,6 +497,30 @@ class PandaBreathCommand(BaseModel):
     work_on: bool | None = None
     mode: Literal["auto mode", "power on", "filament drying"] | None = None
     target_temp: int | None = Field(default=None, ge=0, le=60)
+
+
+class QueuePreheat(BaseModel):
+    """A queue job heating the printer before its upload (#3839)."""
+
+    queue_item_id: int
+    created_by_id: int | None = None
+    job_name: str | None = None
+    # "preheat": heating to the targets; "soak": holding them.
+    stage: Literal["preheat", "soak"]
+    bed_target: int
+    # 0 when the job wants no chamber temperature.
+    chamber_target: int = 0
+    # The printer has a chamber sensor, so the chamber target is waited for.
+    chamber_measured: bool = False
+    started_at: str
+    # When the wait for the targets gives up (the max wait setting).
+    wait_ends_at: str | None = None
+    soak_seconds: int = 0
+    soak_ends_at: str | None = None
+    # The wait ended at the limit before the targets were reached.
+    timed_out: bool = False
+    bed_reached: float | None = None
+    chamber_reached: float | None = None
 
 
 class PrinterStatus(BaseModel):
@@ -588,6 +635,8 @@ class PrinterStatus(BaseModel):
     # Queue: printer is awaiting the user to acknowledge the build plate is cleared
     # after a finished/failed print. Persisted across restarts (#961).
     awaiting_plate_clear: bool = False
+    # Queue preheat / heat soak in progress (#3839).
+    queue_preheat: QueuePreheat | None = None
     # AMS drying support
     supports_drying: bool = False
     # AMS "Print While Drying" — drying mid-print. Verified per Bambu wiki release notes;

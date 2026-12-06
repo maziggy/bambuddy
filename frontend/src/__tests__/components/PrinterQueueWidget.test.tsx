@@ -127,4 +127,38 @@ describe('PrinterQueueWidget', () => {
       });
     });
   });
+
+  describe('a job with alternatives (#3815)', () => {
+    const job = {
+      id: 7,
+      printer_id: null,
+      target_model: 'H3C',
+      position: 1,
+      status: 'pending',
+      archive_name: 'Bracket',
+      scheduled_time: null,
+      required_filament_types: null,
+      filament_overrides: null,
+      variants: [
+        { library_file_id: 1, filename: 'b_h3c.3mf', target_model: 'H3C', position: 0, clears_plate: false },
+        { library_file_id: 2, filename: 'b_h2d.3mf', target_model: 'H2D', position: 1, clears_plate: false },
+      ],
+    };
+
+    beforeEach(() => {
+      server.use(http.get('/api/v1/queue/', () => HttpResponse.json([job])));
+    });
+
+    it('marks it as an alternative on a printer of the second model', async () => {
+      render(<PrinterQueueWidget printerId={2} printerModel="H2D" />);
+      expect(await screen.findByText('Alternative')).toBeInTheDocument();
+      expect(screen.getByTitle(/First choice is H3C/)).toBeInTheDocument();
+    });
+
+    it('does not mark it on a printer of the first model', async () => {
+      render(<PrinterQueueWidget printerId={1} printerModel="H3C" />);
+      expect(await screen.findByText('Next in queue')).toBeInTheDocument();
+      expect(screen.queryByText('Alternative')).not.toBeInTheDocument();
+    });
+  });
 });

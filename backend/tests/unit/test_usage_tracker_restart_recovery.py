@@ -752,6 +752,32 @@ class TestRestoreOnRestartRecovery:
         assert state.last_loaded_tray == 2
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("persisted_log", [[], [(254, 0)]])
+    async def test_an_external_only_print_resumes_on_the_external_spool(self, db_session, printer, persisted_log):
+        """#3832: the pushall's tray_now (the A2L's idle slot 0) is read before
+        the mapping comes back from the database, so the #1822 rule could not
+        apply. Seeding from it put the rest of the print on AMS 0 slot 0."""
+        from backend.app.main import _restore_usage_tracking_session
+        from backend.app.services.bambu_mqtt import BambuMQTTClient
+
+        client = BambuMQTTClient(ip_address="192.0.2.10", serial_number="TEST_A2L", access_code="12345678")
+        client._process_message({"print": {"ams": {"tray_now": "0"}}})
+        state = client.state
+        state.subtask_name = "AMS_Rack"
+        state.layer_num = 82
+        session = self._session(printer.id)
+        session.ams_mapping = [254]
+        await persist_session(db_session, session, persisted_log)
+
+        with patch("backend.app.main.printer_manager.get_client", return_value=client):
+            await _restore_usage_tracking_session(printer.id, state, db_session, MagicMock())
+
+        assert state.print_ams_mapping == [254]
+        assert state.tray_now == 254
+        assert state.last_loaded_tray == 254
+        assert state.tray_change_log == (persisted_log or [(254, 82)])
+
+    @pytest.mark.asyncio
     async def test_a_failure_is_swallowed_so_the_caller_keeps_going(self, db_session, printer):
         """The caller still has to capture its timelapse baseline before the
         printer uploads the in-flight recording — there is no second chance."""

@@ -5,6 +5,7 @@ import { Plug, Power, PowerOff, Loader2, Wifi, WifiOff, Zap, Radio, Eye } from '
 import { api } from '../api/client';
 import type { SmartPlug } from '../api/client';
 import { ConfirmModal } from './ConfirmModal';
+import { useAuth } from '../contexts/AuthContext';
 
 interface SwitchbarPopoverProps {
   onClose: () => void;
@@ -12,6 +13,9 @@ interface SwitchbarPopoverProps {
 
 function SwitchItem({ plug }: { plug: SmartPlug }) {
   const { t } = useTranslation();
+  const { hasPermission } = useAuth();
+  // The server refuses /control without it (#3855).
+  const canControl = hasPermission('smart_plugs:control');
   const queryClient = useQueryClient();
   const [confirmAction, setConfirmAction] = useState<'on' | 'off' | null>(null);
 
@@ -107,25 +111,25 @@ function SwitchItem({ plug }: { plug: SmartPlug }) {
           <div className="flex gap-1">
             <button
               onClick={() => setConfirmAction('on')}
-              disabled={!isReachable || isPending}
+              disabled={!isReachable || isPending || !canControl}
               className={`p-1.5 rounded transition-colors ${
                 isOn
                   ? 'bg-bambu-green text-white'
                   : 'bg-bambu-dark text-bambu-gray hover:text-white'
               } disabled:opacity-50 disabled:cursor-not-allowed`}
-              title={t('smartPlugs.turnOn')}
+              title={canControl ? t('smartPlugs.turnOn') : t('smartPlugs.permission.noControl')}
             >
               {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />}
             </button>
             <button
               onClick={() => setConfirmAction('off')}
-              disabled={!isReachable || isPending}
+              disabled={!isReachable || isPending || !canControl}
               className={`p-1.5 rounded transition-colors ${
                 !isOn && isReachable
                   ? 'bg-bambu-dark-tertiary text-white'
                   : 'bg-bambu-dark text-bambu-gray hover:text-white'
               } disabled:opacity-50 disabled:cursor-not-allowed`}
-              title={t('smartPlugs.turnOff')}
+              title={canControl ? t('smartPlugs.turnOff') : t('smartPlugs.permission.noControl')}
             >
               {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <PowerOff className="w-4 h-4" />}
             </button>

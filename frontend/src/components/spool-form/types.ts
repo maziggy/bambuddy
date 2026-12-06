@@ -17,6 +17,9 @@ export interface CatalogDisplayColor {
   // was that they were never propagated past the API layer.
   extra_colors?: string | null;
   effect_type?: string | null;
+  // Catalog hex incl. alpha (RRGGBBAA) for ordering: `hex` has the alpha stripped,
+  // which would hide a Clear entry from the colour sort.
+  sortHex?: string;
 }
 
 // Form data structure
@@ -76,6 +79,25 @@ export const defaultFormData: SpoolFormData = {
   spoolman_filament_id: null,
 };
 
+// The optional nozzle temperature range of a spool (#3769). Kept apart from
+// SpoolFormData: what it holds matters less than where it came from, because
+// only a range the user typed or picked a preset for is sent on save. One the
+// dialog merely loaded from the spool is left out of an edit (#3768).
+//   none   -- empty, nothing to send
+//   own    -- loaded from the spool being edited or copied
+//   typed  -- the user changed it
+//   preset -- filled in from the chosen slicer preset ("from preset")
+export type NozzleTempSource = 'none' | 'own' | 'typed' | 'preset';
+
+export interface NozzleTemps {
+  // Input text, so a half-typed number is not rounded away.
+  min: string;
+  max: string;
+  source: NozzleTempSource;
+}
+
+export const emptyNozzleTemps: NozzleTemps = { min: '', max: '', source: 'none' };
+
 // Printer with calibrations type
 export interface PrinterWithCalibrations {
   printer: Printer & { connected?: boolean };
@@ -110,6 +132,9 @@ export interface CalibrationProfile {
   // "HS00-0.4" (standard). Empty on printers that declare none -- an X1C sends
   // none at all -- which means "unknown", never Standard. See utils/nozzleFlow.
   nozzle_id?: string;
+  // On a printer with a hotend rack, the hotend the profile is filed under:
+  // 16 + its rack position. Absent everywhere else.
+  nozzle_pos?: number | null;
 }
 
 // Printers tab props. `modelPresets` is keyed by `presetKey(model, diameter)`
@@ -153,6 +178,10 @@ export interface FilamentOption {
   isCustom: boolean;
   allCodes: string[];
   source: FilamentOptionSource;
+  // Imported presets only: the slicer's own list of printer presets this one
+  // is for ("Bambu Lab A1 0.2 nozzle"). Decides which model and nozzle rows of
+  // the spool's Printers tab offer it (#3731).
+  compatiblePrinters?: string[];
 }
 
 // Color preset
@@ -183,14 +212,23 @@ export interface FilamentSectionProps extends SectionProps {
   // legitimate combinations (Elegoo ASA) look impossible to enter.
   suggestedBrands: string[];
   suggestedMaterials: string[];
+  splitPresetProductLine?: boolean;
   quickAdd: boolean;
   // Whether preset/brand/subtype are mandatory for this submission — see
   // validateForm. Drives the " *" markers so the form never advertises a
   // requirement it won't enforce (#1905).
   detailsRequired: boolean;
+  // Show the Quantity field: quick-add mode and copy mode.
+  showQuantity: boolean;
   quantity: number;
   onQuantityChange: (value: number) => void;
   errors?: Partial<Record<keyof SpoolFormData, string>>;
+  // Optional nozzle temperature range (#3769). Left out in Spoolman mode, where
+  // the range is a single temperature on the filament.
+  nozzleTemps?: NozzleTemps;
+  onNozzleTempsChange?: (min: string, max: string) => void;
+  // Why the range cannot be saved (see readNozzleTemps); shown under the field.
+  nozzleTempsError?: 'nozzleTempIncomplete' | 'nozzleTempInvalid' | null;
 }
 
 // Color section props
@@ -226,6 +264,11 @@ export interface AdditionalSectionProps extends SectionProps {
   // When true the "Last dried" field is shown. Edit mode only: a new spool
   // has no drying record to correct (#2863).
   showLastDried?: boolean;
+  // Chosen brand: empty spools named after it are listed first (#3619).
+  brand?: string;
+  // Colour catalog: tells which product lines / manufacturer the brand goes by, so spool
+  // names of those are suggested too (#3619). Optional; without it only the brand matches.
+  catalogColors?: ColorSectionProps['catalogColors'];
   // When true the material number input is hidden: in Spoolman mode the
   // number is Spoolman's filament-level article_number, maintained in
   // Spoolman itself and shown read-only in the list (#2870).

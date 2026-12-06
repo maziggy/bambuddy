@@ -41,6 +41,47 @@ QUEUE_MAX_WAIT_HOURS_MIN = 1
 QUEUE_MAX_WAIT_HOURS_MAX = 8760
 
 
+def validate_label_printer_value(field: str, v: str | None) -> str | None:
+    """Validate one ``label_printer_*`` value. ``None`` and "" pass: a printer is
+    only used when type and host are both set. The host goes through the
+    LAN-service guard and the port is checked (loopback and private ranges stay
+    permitted, as for the other LAN services)."""
+    if v is None:
+        return v
+    # Lazy-imported: schemas avoid top-level imports from services/api (see above).
+    from backend.app.services.label_printers.base import PRINTER_TYPES, parse_printer_address
+    from backend.app.services.label_printers.brother_ql_media import MODELS, TAPES
+
+    value = v.strip()
+    if field == "label_printer_type":
+        if value and value not in PRINTER_TYPES:
+            raise ValueError(f"Label printer type must be one of: {', '.join(PRINTER_TYPES)}")
+    elif field == "label_printer_host":
+        if value:
+            parse_printer_address(value)
+    elif field == "label_printer_model":
+        if value and value not in MODELS:
+            raise ValueError(f"Label printer model must be one of: {', '.join(MODELS)}")
+    elif field == "label_printer_tape":
+        if value and value not in TAPES:
+            raise ValueError(f"Label printer media size must be one of: {', '.join(TAPES)}")
+    return value
+
+
+class LabelPrinterTestRequest(BaseModel):
+    """Values to test with before saving them (#3612); omitted ones come from the saved settings."""
+
+    type: str | None = None
+    host: str | None = None
+    model: str | None = None
+    tape: str | None = None
+
+    @field_validator("type", "host", "model", "tape")
+    @classmethod
+    def validate_value(cls, v: str | None, info: ValidationInfo) -> str | None:
+        return validate_label_printer_value(f"label_printer_{info.field_name}", v)
+
+
 class AppSettings(BaseModel):
     """Application settings schema."""
 
@@ -280,6 +321,10 @@ class AppSettings(BaseModel):
     mqtt_password: str = Field(default="", description="MQTT password for authentication (optional)")
     mqtt_topic_prefix: str = Field(default="bambuddy", description="Topic prefix for all published messages")
     mqtt_use_tls: bool = Field(default=False, description="Use TLS/SSL encryption for MQTT connection")
+    mqtt_ha_discovery_enabled: bool = Field(
+        default=False, description="Publish Home Assistant MQTT discovery messages for the printers (#3724)"
+    )
+    mqtt_ha_discovery_prefix: str = Field(default="homeassistant", description="Home Assistant's MQTT discovery prefix")
     panda_breath_enabled: bool = Field(
         default=False, description="Follow BIQU Panda Breath heaters on the MQTT broker above (#1466)"
     )
@@ -404,6 +449,11 @@ class AppSettings(BaseModel):
     prometheus_enabled: bool = Field(default=False, description="Enable Prometheus metrics endpoint at /metrics")
     prometheus_token: str = Field(
         default="", description="Bearer token for Prometheus metrics authentication (optional)"
+    )
+
+    # MCP endpoint for AI assistants (#3818)
+    mcp_enabled: bool = Field(
+        default=False, description="Enable the MCP endpoint at /mcp for AI assistants (authenticated by API keys)"
     )
 
     # Inventory low stock threshold
@@ -546,6 +596,13 @@ class AppSettings(BaseModel):
             "so jobs behind it that fit can run first (#3587)"
         ),
     )
+    queue_reread_unidentified_spools: bool = Field(
+        default=False,
+        description=(
+            "Before a queued job starts, have the AMS read the spools it holds but has not read, "
+            "such as ones loaded during a print (#3131)"
+        ),
+    )
     queue_max_wait_hours: int | None = Field(
         default=QUEUE_MAX_WAIT_HOURS_DEFAULT,
         ge=QUEUE_MAX_WAIT_HOURS_MIN,
@@ -553,6 +610,13 @@ class AppSettings(BaseModel):
         description=(
             "With loaded-filament-first: hours after which a skipped job gets priority and its printer is "
             "kept free for it. null = no limit (#3587)"
+        ),
+    )
+    filament_override_inventory: bool = Field(
+        default=False,
+        description=(
+            "Offer built-in inventory colours in the print dialog's filament override and hint at "
+            "out-of-stock filament in waiting reasons (#3590). Install-wide, off by default."
         ),
     )
     model_dispatch_order: Literal["fewest_hours", "most_hours", "least_recently_used", "priority"] = Field(
@@ -705,6 +769,22 @@ class AppSettings(BaseModel):
         default="",
         description="Fallback BamBuddy group name assigned when an LDAP user authenticates but has no mapped groups. Empty = no fallback.",
     )
+
+    # Direct label printing (#3612). Empty type = off.
+    label_printer_type: str = Field(default="", description='Label printer driver: "" (off) or "brother_ql"')
+    label_printer_host: str = Field(
+        default="",
+        description=(
+            "Label printer host or IP, optionally with :port. The default port is 9100, "
+            "the raw printing port of Brother QL printers; any port 1-65535 is accepted"
+        ),
+    )
+    label_printer_model: str = Field(default="QL-820NWB", description="Label printer model")
+    label_printer_tape: str = Field(
+        default="50", description="Loaded label media size (continuous width or die-cut dimensions)"
+    )
+    # Derived from type and host; read-only.
+    label_printer_configured: bool = Field(default=False, description="A label printer is set up")
 
     # Obico AI failure detection (#172)
     obico_enabled: bool = Field(default=False, description="Enable Obico AI print failure detection")
@@ -886,6 +966,8 @@ class AppSettingsUpdate(BaseModel):
     mqtt_password: str | None = None
     mqtt_topic_prefix: str | None = None
     mqtt_use_tls: bool | None = None
+    mqtt_ha_discovery_enabled: bool | None = None
+    mqtt_ha_discovery_prefix: str | None = None
     panda_breath_enabled: bool | None = None
     external_url: str | None = None
     docker_compose_dir: str | None = None
@@ -908,6 +990,7 @@ class AppSettingsUpdate(BaseModel):
     slicer_stall_timeout_minutes: int | None = Field(default=None, ge=1, le=240)
     prometheus_enabled: bool | None = None
     prometheus_token: str | None = None
+    mcp_enabled: bool | None = None
     low_stock_threshold: float | None = Field(default=None, ge=0.1, le=99.9)
     session_max_hours: int | None = Field(default=None, ge=1, le=720)
     user_notifications_enabled: bool | None = None
@@ -935,7 +1018,9 @@ class AppSettingsUpdate(BaseModel):
     require_plate_clear: bool | None = None
     queue_shortest_first: bool | None = None
     queue_loaded_filament_first: bool | None = None
+    queue_reread_unidentified_spools: bool | None = None
     queue_max_wait_hours: int | None = Field(default=None, ge=QUEUE_MAX_WAIT_HOURS_MIN, le=QUEUE_MAX_WAIT_HOURS_MAX)
+    filament_override_inventory: bool | None = None
     queue_max_concurrent_uploads: int | None = Field(default=None, ge=1, le=16)
     preheat_enabled: bool | None = None
     preheat_filament_targets: str | None = None
@@ -964,6 +1049,10 @@ class AppSettingsUpdate(BaseModel):
     ldap_group_mapping: str | None = None
     ldap_auto_provision: bool | None = None
     ldap_default_group: str | None = None
+    label_printer_type: str | None = None
+    label_printer_host: str | None = None
+    label_printer_model: str | None = None
+    label_printer_tape: str | None = None
     obico_enabled: bool | None = None
     obico_ml_url: str | None = None
     bambuddy_internal_url: str | None = None
@@ -1029,6 +1118,12 @@ class AppSettingsUpdate(BaseModel):
         except ValueError as exc:
             raise ValueError(str(exc)) from exc
         return v
+
+    @field_validator("label_printer_type", "label_printer_host", "label_printer_model", "label_printer_tape")
+    @classmethod
+    def validate_label_printer(cls, v: str | None, info: ValidationInfo) -> str | None:
+        """Check the label printer settings on save (#3612); empty keeps the default."""
+        return validate_label_printer_value(info.field_name or "", v)
 
     @field_validator("docker_compose_dir")
     @classmethod
@@ -1229,7 +1324,7 @@ class AppSettingsUpdate(BaseModel):
 # Settings that decide who can sign in or where credential material goes: a
 # directory server that hands out groups, local sign-in, the session length,
 # the address password-reset and welcome links point at, the metrics
-# endpoint's token, the folder full backups (every password hash) are
+# endpoint's token, whether the MCP endpoint answers (#3818), the folder full backups (every password hash) are
 # written to, and whether print notifications carry the submitter's email. Admin-only to change (routes/settings.update_settings, and a
 # GitHub restore by a non-admin skips them); the settings permissions keep
 # everything else.
@@ -1241,6 +1336,7 @@ ADMIN_ONLY_SETTING_KEYS = frozenset(
         "external_url",
         "prometheus_enabled",
         "prometheus_token",
+        "mcp_enabled",
         "local_backup_path",
         "notification_submitter_email_enabled",
     }

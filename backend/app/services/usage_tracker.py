@@ -1681,6 +1681,22 @@ async def _track_from_3mf(
     state = printer_manager.get_status(printer_id) if len(nonzero_slots) == 1 else None
     if state is not None:
         tray_changes = getattr(state, "tray_change_log", []) or []
+        if mapping_source in ("print_cmd", "queue"):
+            # The mapped tray ran out before the print began: the log opens
+            # with the backup and never names it (#3840).
+            from backend.app.utils.tray_split import (
+                single_slot_backup_start,
+                slot_filaments_from_usage,
+                tray_filaments_from_raw,
+            )
+
+            tray_changes = single_slot_backup_start(
+                list(tray_changes),
+                nonzero_slots[0].get("slot_id", 0),
+                slot_to_tray,
+                tray_filaments_from_raw(getattr(state, "raw_data", None), tray_layout),
+                slot_filaments_from_usage(nonzero_slots),
+            )
     elif len(nonzero_slots) > 1:
         # Multi-material print: every filament change moves tray_now, so the
         # log can't be split per slot as a whole. An AMS backup switch is the
@@ -1697,13 +1713,18 @@ async def _track_from_3mf(
         if len(_multi_log) > 1:
             reason = None
             if mapping_source in ("print_cmd", "queue"):
-                from backend.app.utils.tray_split import slot_tray_changes, tray_filaments_from_raw
+                from backend.app.utils.tray_split import (
+                    slot_filaments_from_usage,
+                    slot_tray_changes,
+                    tray_filaments_from_raw,
+                )
 
                 slot_changes, reason = slot_tray_changes(
                     _multi_log,
                     slot_to_tray,
                     [u.get("slot_id", 0) for u in nonzero_slots],
                     tray_filaments_from_raw(getattr(_multi_state, "raw_data", None), tray_layout),
+                    slot_filaments_from_usage(nonzero_slots),
                 )
                 if slot_changes:
                     logger.info("[UsageTracker] 3MF: backup switch per slot: %s (will split weight)", slot_changes)
@@ -1893,13 +1914,19 @@ async def _track_from_3mf(
             except Exception:
                 pass  # Fall back to linear splitting
 
-            from backend.app.utils.tray_split import compute_tray_split_grams
+            from backend.app.utils.tray_split import compute_tray_split_grams, whole_print_gcode_grams
 
             # The split prices segments in the G-code's grams and gives the last
             # the rest, so it is run on the G-code's total and scaled to the
             # slicer's after (#3317); a slicer total would leave the backup
-            # spool short, or with nothing.
-            split_total = layer_gcode_grams.get(slot_id) or total_weight
+            # spool short, or with nothing. A finished print takes the G-code's
+            # total over the whole print (#3322).
+            split_total = layer_gcode_grams.get(slot_id)
+            if not split_total and status == "completed":
+                split_total = whole_print_gcode_grams(
+                    split_layer_usage, slot_id, split_props.get("density", 1.24), split_props.get("diameter", 1.75)
+                )
+            split_total = split_total or total_weight
             # Without per-layer G-code the split is linear over ``total_layers``.
             # A print that didn't finish has grams for the layers printed only,
             # so it is split up to the layer it stopped at -- the same layer

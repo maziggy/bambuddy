@@ -7817,6 +7817,8 @@ export default {
     maintenance: 'Bakım',
     amsHumidity: 'AMS Nemi',
     amsTemp: 'AMS Sıcaklığı',
+    amsDryingComplete: 'AMS Kurutma Tamamlandı',
+    amsDryingCompleteDescription: 'AMS kurutma döngüsü tamamlandığında bildir; durdurulan veya kesintiye uğrayan döngüler hariçtir',
     amsDryingSuspended: 'Kurutma askıya alındı',
     amsHtHumidity: 'AMS-HT Nemi',
     amsHtTemp: 'AMS-HT Sıcaklığı',

@@ -993,6 +993,8 @@ class DryingCycleEnd:
     ``remaining_minutes`` the last one before the drop to 0. ``start_seen`` says
     whether the countdown was watched from its first minute; when it was not
     (Bambuddy started mid-cycle) the peak is only a lower bound on the length.
+    ``interrupted`` carries the existing power-loss or sent-stop decision, so
+    consumers do not mistake a nearly exhausted countdown for a completed cycle.
     ``target_temp`` / ``target_hours`` are known only for cycles Bambuddy itself
     started, because the printer never echoes them.
     """
@@ -1003,6 +1005,7 @@ class DryingCycleEnd:
     start_seen: bool
     target_temp: int | None = None
     target_hours: int | None = None
+    interrupted: bool = False  # Detected power loss (#3662) or a stop sent by Bambuddy.
 
 
 @dataclass
@@ -4606,6 +4609,7 @@ class BambuMQTTClient:
                 and now_mono - self._dry_time_changed_at[ams_id] > DRY_COUNTDOWN_STALL_SECONDS
             )
             if previous > 0 and current == 0:
+                stopped = ams_id in self._drying_stops_sent
                 if cut_off:
                     # Not a finished cycle: nothing may act on it as one, as
                     # the drying auto-off did by switching the plug off again
@@ -4626,7 +4630,9 @@ class BambuMQTTClient:
                         self.on_drying_complete(ams_id)
                 cycle = self._dry_cycles.pop(ams_id, None) or {"peak": previous, "start_seen": False, "target": None}
                 if self.on_drying_cycle_end:
-                    self.on_drying_cycle_end(self._drying_cycle_end(ams_id, previous, cycle))
+                    self.on_drying_cycle_end(
+                        self._drying_cycle_end(ams_id, previous, cycle, interrupted=cut_off or stopped)
+                    )
 
         # Create a hash of relevant AMS data to detect changes.
         # Hash the MERGED state, not the raw incoming ams_list: a removal signalled
@@ -4679,7 +4685,9 @@ class BambuMQTTClient:
             self._check_assignment_verifications()
 
     @staticmethod
-    def _drying_cycle_end(ams_id: int, remaining: int, cycle: dict[str, object]) -> DryingCycleEnd:
+    def _drying_cycle_end(
+        ams_id: int, remaining: int, cycle: dict[str, object], *, interrupted: bool = False
+    ) -> DryingCycleEnd:
         """Build the cycle-end report from the record kept while it ran."""
         target = cycle.get("target")
         target_temp: int | None = None
@@ -4697,6 +4705,7 @@ class BambuMQTTClient:
             start_seen=bool(cycle.get("start_seen")),
             target_temp=target_temp,
             target_hours=target_hours,
+            interrupted=interrupted,
         )
 
     def _note_drying_out_of_sight(self, *, power_cut: bool = False, disconnected: bool = False) -> None:

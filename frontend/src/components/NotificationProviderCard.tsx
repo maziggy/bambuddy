@@ -190,6 +190,9 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
             {provider.on_ams_temperature_high && (
               <span className="px-2 py-0.5 bg-orange-100 dark:bg-orange-600/20 text-orange-700 dark:text-orange-300 text-xs rounded">{t('notifications.amsTemp')}</span>
             )}
+            {provider.on_ams_drying_complete && (
+              <span className="px-2 py-0.5 bg-green-100 dark:bg-green-600/20 text-green-700 dark:text-green-300 text-xs rounded">{t('notifications.amsDryingComplete')}</span>
+            )}
             {provider.on_ams_drying_suspended && (
               <span className="px-2 py-0.5 bg-rose-100 dark:bg-rose-600/20 text-rose-700 dark:text-rose-300 text-xs rounded">{t('notifications.amsDryingSuspended')}</span>
             )}
@@ -552,6 +555,17 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                   <Toggle
                     checked={provider.on_ams_temperature_high ?? false}
                     onChange={(checked) => updateMutation.mutate({ on_ams_temperature_high: checked })}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm text-white">{t('notifications.amsDryingComplete')}</p>
+                    <p className="text-xs text-bambu-gray">{t('notifications.amsDryingCompleteDescription')}</p>
+                  </div>
+                  <Toggle
+                    checked={provider.on_ams_drying_complete ?? false}
+                    onChange={(checked) => updateMutation.mutate({ on_ams_drying_complete: checked })}
                   />
                 </div>
 

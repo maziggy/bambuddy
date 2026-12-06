@@ -114,6 +114,8 @@ class NotificationProvider(Base):
     # Bambuddy has stopped acting, which nothing else in the UI would say.
     on_ams_drying_suspended: Mapped[bool | None] = mapped_column(Boolean, default=True, server_default=true())
 
+    on_ams_drying_complete: Mapped[bool | None] = mapped_column(Boolean, default=False, server_default=false())
+
     # Event triggers - AMS-HT environmental alarms (single slot heated AMS)
     on_ams_ht_humidity_high: Mapped[bool | None] = mapped_column(
         Boolean, default=False

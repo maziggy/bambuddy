@@ -163,3 +163,13 @@ def test_a_forced_reconnect_counts_as_out_of_sight(client):
     _report(client, 0)
 
     assert client._completed == []
+
+
+def test_a_stop_sent_near_the_end_is_still_an_interrupted_cycle(client):
+    _report(client, 3)
+    client._drying_stops_sent.add(128)
+    _report(client, 0)
+
+    assert client._completed == [128]  # Smart-plug callback behavior stays unchanged.
+    assert len(client._ended) == 1
+    assert client._ended[0].interrupted is True

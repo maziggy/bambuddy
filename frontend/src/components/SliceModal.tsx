@@ -21,9 +21,18 @@ import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { PlatePickerModal } from './PlatePickerModal';
 import { SliceSpoolPicker } from './SliceSpoolPicker';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
+import SliceFilamentSettings from './SliceFilamentSettings';
 import type { DesignOverride, PlateFilament } from '../types/plates';
 import type { SettingValue } from '../types/slicerSettings';
 import { effectiveProcessValues, processFilamentSlots } from '../utils/processFilamentSlots';
+import {
+  designFilamentSettingKeysPayload,
+  filamentSettingOverridesPayload,
+  hasFilamentSettingErrors,
+  slotFilamentSettings,
+  type FilamentSettingKey,
+  type FilamentSettingValues,
+} from '../utils/filamentSettingOverrides';
 import {
   presetCompatibility,
   buildCompatibilityIndex,
@@ -424,6 +433,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // pickers above them.
   const isWideLayout = useIsWideLayout();
   const panelOpen = isWideLayout || settingsExpanded;
+  const [filamentSettingsExpanded, setFilamentSettingsExpanded] = useState(false);
+  const filamentPanelOpen = isWideLayout || filamentSettingsExpanded;
 
   // Slicer Pipelines (#1425) — apply a saved preset bundle to all four slots
   // with one pick, or save the current selection as a new pipeline.
@@ -783,6 +794,29 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   );
   const setNozzleSides = (sides: NozzleSide[]) => setPickedSides({ slots: fileSlots, sides });
 
+  // Filament settings per slot (#3878): what is typed in each slot's fields,
+  // and which of the file's values are ticked. Kept like the nozzle sides: with
+  // the file's slots, so a plate change clears them and adding or removing a
+  // slot does not.
+  const [pickedFilamentSettings, setPickedFilamentSettings] = useState<{
+    slots: PlateFilament[];
+    typed: FilamentSettingValues[];
+    ticked: FilamentSettingKey[][];
+  }>({ slots: [], typed: [], ticked: [] });
+  const filamentSettingsCurrent = pickedFilamentSettings.slots === fileSlots;
+  const filamentSettingsTyped: FilamentSettingValues[] = filamentSlots.map((_, i) =>
+    filamentSettingsCurrent ? (pickedFilamentSettings.typed[i] ?? {}) : {},
+  );
+  const filamentSettingsTicked: FilamentSettingKey[][] = filamentSlots.map((_, i) =>
+    filamentSettingsCurrent ? (pickedFilamentSettings.ticked[i] ?? []) : [],
+  );
+  const setFilamentSettings = (typed: FilamentSettingValues[], ticked: FilamentSettingKey[][]) =>
+    setPickedFilamentSettings({ slots: fileSlots, typed, ticked });
+  // The settings the file's own filaments changed, per file slot. An added
+  // slot has no file filament, so nothing to offer.
+  const fileFilamentSettings = platesQuery.data?.design_filament_setting_overrides ?? [];
+  const fileSettingsFor = (idx: number) => (idx < fileSlots.length ? fileFilamentSettings[idx] : undefined);
+
   // "Add filament" (#3826). Offered for the formats the backend pads, and not
   // while the file's own settings drive the slice: that path loads no
   // filament profiles for an added slot.
@@ -824,6 +858,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     setFilamentPresets((current) => fitTo(current, idx, null));
     setFilamentColours((current) => fitTo(current, idx, null));
     setNozzleSides(nozzleSides.slice(0, idx));
+    // A slot added again later starts from its preset, not the removed one's settings.
+    setFilamentSettings(filamentSettingsTyped.slice(0, idx), filamentSettingsTicked.slice(0, idx));
     explicitFilamentSlots.current.delete(idx);
     if (pickerRow === idx) setPickerRow(null);
   };
@@ -837,6 +873,27 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   const fitted = useMemo(() => fittedSides(nozzlePrinters, profileModel), [nozzlePrinters, profileModel]);
   const slotIsUsed = (slot: PlateFilament, idx: number) =>
     slot.used_in_plate !== false || (!useEmbedded && processSlots.has(slot.slot_id ?? idx + 1));
+  // What each slot's filament settings come to (#3878). A slot the plate does
+  // not print with sends none: the backend gives it a used slot's profile.
+  const filamentSettingsPerSlot = filamentSlots.map((slot, i) =>
+    slotIsUsed(slot, i) ? slotFilamentSettings(fileSettingsFor(i), filamentSettingsTicked[i], filamentSettingsTyped[i]) : {},
+  );
+  // Sent as the process side sends them: the keys ticked from the file, whose
+  // values the backend reads from the file itself (as design_overrides), and
+  // the values typed, which win (as process_overrides).
+  const designFilamentSettingKeys = designFilamentSettingKeysPayload(
+    filamentSlots.map((slot, i) =>
+      slotIsUsed(slot, i) ? filamentSettingsTicked[i].filter((key) => fileSettingsFor(i)?.[key] != null) : [],
+    ),
+  );
+  const filamentSettingOverrides = filamentSettingOverridesPayload(
+    filamentSlots.map((slot, i) => (slotIsUsed(slot, i) ? slotFilamentSettings(undefined, [], filamentSettingsTyped[i]) : {})),
+  );
+  const filamentSettingsChanged = filamentSettingsPerSlot.reduce((n, settings) => n + Object.keys(settings).length, 0);
+  // Only the slots on screen: a value left in a slot the plate no longer
+  // prints with is not sent, so it must not hold up the slice either.
+  const filamentSettingsInvalid =
+    !useEmbedded && hasFilamentSettingErrors(filamentSettingsTyped.filter((_, i) => slotIsUsed(filamentSlots[i], i)));
   // The sides the slice prints from, which alone need the profile's nozzle
   // size for the flow default; null on a printer without the choice.
   const usedSidesKey = showNozzleSide
@@ -1100,6 +1157,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ...(!useEmbedded && Object.keys(processOverrides).length > 0
         ? { process_overrides: serializedProcessOverrides }
         : {}),
+      // The filament settings per slot (#3878): the keys carried from the
+      // file and the values typed. Patched onto the resolved filament
+      // profiles, which the embedded-settings path does not load, and left
+      // out when no slot sets any, so the request is what it was.
+      ...(!useEmbedded && designFilamentSettingKeys ? { design_filament_setting_keys: designFilamentSettingKeys } : {}),
+      ...(!useEmbedded && filamentSettingOverrides ? { filament_setting_overrides: filamentSettingOverrides } : {}),
       // Sent only when on. The backend defaults both to false, so omitting
       // them keeps the request identical to what older clients send.
       ...(autoOrient ? { auto_orient: true } : {}),
@@ -1121,7 +1184,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     processPreset != null &&
     filamentReqsQuery.isSuccess &&
     filamentPresets.length > 0 &&
-    filamentPresets.every((r) => r != null);
+    filamentPresets.every((r) => r != null) &&
+    // A filament setting the backend would refuse is shown on its field.
+    !filamentSettingsInvalid;
   const isEnqueuing = enqueueMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
@@ -1818,6 +1883,69 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                               return next;
                             })
                           }
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {/* Filament settings per slot (#3878), the filament side of
+                      the panel above, with the same disclosure and the same
+                      embedded-mode behaviour. */}
+                  <div
+                    className={`mt-3 rounded border border-bambu-dark-tertiary p-3 ${useEmbedded ? 'opacity-60' : ''}`}
+                    data-testid="slice-filament-settings"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setFilamentSettingsExpanded((v) => !v)}
+                      aria-expanded={filamentPanelOpen}
+                      disabled={isWideLayout}
+                      className="flex w-full items-center justify-between gap-2 text-left lg:cursor-default"
+                    >
+                      <span className="text-sm text-white">
+                        {t('slice.filamentSettings.title')}
+                        <span className="block text-xs text-bambu-gray/70">
+                          {useEmbedded ? t('slice.processSettingsEmbedded') : t('slice.filamentSettings.hint')}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-xs text-bambu-gray">
+                        {useEmbedded
+                          ? t('slice.processSettingsInactive')
+                          : filamentSettingsChanged > 0
+                            ? t('slice.processSettingsChanged', { count: filamentSettingsChanged })
+                            : t('slice.processSettingsUnchanged')}
+                      </span>
+                    </button>
+                    {filamentPanelOpen && (
+                      <div className="mt-3 border-t border-bambu-dark-tertiary pt-3">
+                        <SliceFilamentSettings
+                          slots={filamentSlots.flatMap((slot, idx) =>
+                            slotIsUsed(slot, idx)
+                              ? [
+                                  {
+                                    index: idx,
+                                    label:
+                                      filamentSlots.length > 1
+                                        ? t('slice.filamentSlot', { index: idx + 1, type: slotType(slot, idx) })
+                                        : t('slice.filament'),
+                                    color: filamentColours[idx] ?? slot.color ?? undefined,
+                                    fileValues: fileSettingsFor(idx),
+                                  },
+                                ]
+                              : [],
+                          )}
+                          typed={filamentSettingsTyped}
+                          ticked={filamentSettingsTicked}
+                          onTypedChange={(index, values) => {
+                            const next = [...filamentSettingsTyped];
+                            next[index] = values;
+                            setFilamentSettings(next, filamentSettingsTicked);
+                          }}
+                          onTickedChange={(index, keys) => {
+                            const next = [...filamentSettingsTicked];
+                            next[index] = keys;
+                            setFilamentSettings(filamentSettingsTyped, next);
+                          }}
+                          disabled={isEnqueuing || useEmbedded}
                         />
                       </div>
                     )}

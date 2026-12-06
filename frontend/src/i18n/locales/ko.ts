@@ -677,7 +677,8 @@ export default {
       noFiles: '프린터 파일에 접근할 권한이 없습니다',
       noAmsRfid: 'AMS RFID를 재읽기할 권한이 없습니다',
       noSmartPlugControl: '스마트 플러그를 제어할 권한이 없습니다',
-      noCamera: '카메라를 볼 권한이 없습니다'
+      noCamera: '카메라를 볼 권한이 없습니다',
+      noCameraOwn: "이 프린터에서 내가 대기열에 추가한 출력이 진행 중일 때만 카메라를 볼 수 있습니다",
     },
     modal: {
       addTitle: '프린터 추가',
@@ -3988,6 +3989,7 @@ export default {
       permissionsSelected: '{{count}}개 선택됨',
       noResults: '검색과 일치하는 권한이 없습니다',
       websocketHint: '실시간 업데이트에 필요합니다. 이 권한이 없으면 인터페이스는 주기적 폴링으로 대체됩니다.',
+      cameraViewOwnHint: "프린터가 본인이 대기열에 추가한 출력을 진행하는 동안에만 해당됩니다. 모든 출력을 포함하는 camera:view가 있으면 필요하지 않습니다.",
       adminOnlyHint: '누구도 스스로 관리자가 될 수 없도록 관리자에게만 적용됩니다.',
       printerAccess: '프린터 접근',
       adminsSeeAllPrinters: '관리자는 항상 모든 프린터를 볼 수 있습니다.',

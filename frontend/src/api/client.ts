@@ -5185,7 +5185,7 @@ export type Permission =
   | 'inventory:read' | 'inventory:create' | 'inventory:update' | 'inventory:delete' | 'inventory:view_assignments'
   | 'inventory:forecast_read' | 'inventory:forecast_write'
   | 'smart_plugs:read' | 'smart_plugs:create' | 'smart_plugs:update' | 'smart_plugs:delete' | 'smart_plugs:control'
-  | 'camera:view'
+  | 'camera:view' | 'camera:view_own'
   | 'maintenance:read' | 'maintenance:create' | 'maintenance:update' | 'maintenance:delete'
   | 'kprofiles:read' | 'kprofiles:create' | 'kprofiles:update' | 'kprofiles:delete'
   | 'notifications:read' | 'notifications:create' | 'notifications:update' | 'notifications:delete' | 'notifications:user_email'
@@ -8507,6 +8507,10 @@ export const api = {
     ),
   getCameraStatus: (printerId: number) =>
     request<{ active: boolean; stalled: boolean }>(`/printers/${printerId}/camera/status`),
+  // Whether the camera may be opened now: with camera:view_own only, while the
+  // printer runs a queue job of the caller's (#3854).
+  getCameraAccess: (printerId: number) =>
+    request<{ allowed: boolean }>(`/printers/${printerId}/camera/access`),
   diagnoseCamera: (printerId: number) =>
     request<CameraDiagnoseResult>(`/printers/${printerId}/camera/diagnose`, { method: 'POST' }),
   diagnosePrinter: (printerId: number) =>

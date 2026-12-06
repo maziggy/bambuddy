@@ -715,6 +715,7 @@ export default {
       noAmsRfid: 'Nie masz uprawnień do ponownego odczytu RFID w AMS',
       noSmartPlugControl: 'Nie masz uprawnień do sterowania inteligentnymi gniazdkami',
       noCamera: 'Nie masz uprawnień do podglądu kamer',
+      noCameraOwn: "Kamerę możesz oglądać tylko wtedy, gdy drukuje się tu zadanie dodane przez Ciebie do kolejki",
     },
     // Add/Edit modal
     modal: {
@@ -4191,6 +4192,7 @@ export default {
       permissionsSelected: 'Zaznaczone: {{count}}',
       noResults: 'Żadne uprawnienia nie pasują do wyszukiwania',
       websocketHint: 'Wymagane do aktualizacji na żywo. Bez tego interfejs przechodzi na okresowe odpytywanie.',
+      cameraViewOwnHint: "Tylko gdy drukarka wykonuje wydruk, który sami dodali do kolejki. Niepotrzebne przy camera:view, które obejmuje każdy wydruk.",
       adminOnlyHint: 'Działa tylko dla administratorów, aby nikt nie mógł sam nadać sobie uprawnień administratora.',
       printerAccess: 'Dostęp do drukarek',
       adminsSeeAllPrinters: 'Administratorzy zawsze widzą wszystkie drukarki.',

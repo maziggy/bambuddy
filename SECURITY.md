@@ -128,7 +128,12 @@ seconds after the last check that allowed it. Once a check is due, no
 frame goes out until it has run. If it cannot be read (it raises),
 frames continue for at most 5 seconds from when it began; then a second
 check runs (at once, if the first took longer), and the stream ends
-unless that one allows it.
+unless that one allows it. A stream opened on `camera:view_own` (#3854)
+is for one print: it ends as soon as a print starts or ends on its
+printer, and its re-check also requires that the run it was opened for
+is still open there and came from a queue job of the viewer's. While a
+print start or end is being handled, and after a start until the new
+print's run is written, no such stream opens on that printer.
 
 ### 3. No hardcoded fallback secrets
 

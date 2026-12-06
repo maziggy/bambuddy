@@ -99,6 +99,9 @@ class Permission(StrEnum):
 
     # Camera
     CAMERA_VIEW = "camera:view"
+    # Only the printer's camera, and only while the print running there is a
+    # queue job of the caller's (#3854). camera:view includes it.
+    CAMERA_VIEW_OWN = "camera:view_own"
 
     # Maintenance
     MAINTENANCE_READ = "maintenance:read"
@@ -286,6 +289,7 @@ PERMISSION_CATEGORIES = {
     ],
     "Camera": [
         Permission.CAMERA_VIEW,
+        Permission.CAMERA_VIEW_OWN,
     ],
     "Maintenance": [
         Permission.MAINTENANCE_READ,

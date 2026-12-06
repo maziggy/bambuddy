@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from backend.app.api.routes import camera
+from backend.app.core.auth import StreamOpener
 from backend.app.models.printer import Printer
 from backend.app.services import camera_fanout
 
@@ -90,7 +91,10 @@ def _request() -> MagicMock:
 
 
 async def _open(printer_id: int, viewer: str | None = None):
-    response = await camera.camera_stream(printer_id, _request(), fps=5, opener=None, viewer=viewer)
+    # Opened while auth is off, as the route's token check returns then.
+    response = await camera.camera_stream(
+        printer_id, _request(), fps=5, opener=StreamOpener(auth_on=False), viewer=viewer
+    )
     stream = response.body_iterator
     await asyncio.wait_for(anext(stream), 2)
     return stream

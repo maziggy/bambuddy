@@ -138,6 +138,31 @@ describe('GroupEditPage', () => {
       expect(screen.getAllByText(hint)).toHaveLength(1);
     });
 
+    it('explains what camera:view_own covers (#3854)', async () => {
+      server.use(
+        http.get('/api/v1/groups/permissions', () =>
+          HttpResponse.json({
+            categories: [
+              {
+                name: 'Camera',
+                permissions: [
+                  { value: 'camera:view', label: 'View Camera' },
+                  { value: 'camera:view_own', label: 'View Camera During Own Prints' },
+                ],
+              },
+            ],
+            all_permissions: ['camera:view', 'camera:view_own'],
+          })
+        )
+      );
+      render(<GroupEditPage />);
+
+      const own = await screen.findByText('View Camera During Own Prints');
+      const hint = /Only while the printer runs a print they queued themselves/;
+      expect(own.parentElement).toHaveTextContent(hint);
+      expect(screen.getByText('View Camera').parentElement).not.toHaveTextContent(hint);
+    });
+
     it('shows 0 selected initially', async () => {
       render(<GroupEditPage />);
 

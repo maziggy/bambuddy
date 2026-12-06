@@ -42,6 +42,8 @@ _PERMISSION_LABEL_OVERRIDES: dict[Permission, str] = {
     Permission.QUEUE_START_UNREVIEWED: "Print Without Review (else jobs wait for someone to start them)",
     # "Auth Threedfp" would say nothing to anyone (#2981)
     Permission.THREEDFP_AUTH: "Connect 3D Filament Profiles and look up filaments",
+    # "View Own Camera" reads as a camera of one's own (#3854)
+    Permission.CAMERA_VIEW_OWN: "View Camera During Own Prints",
 }
 
 

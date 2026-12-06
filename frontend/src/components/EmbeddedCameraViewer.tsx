@@ -13,6 +13,7 @@ import { useCameraViewerId } from '../hooks/useCameraViewerId';
 import { isSideways, useSidewaysBox } from '../hooks/useSidewaysBox';
 import { isStandaloneWebApp, openCameraWindow } from '../utils/camera';
 import { useIsSidebarCompact } from '../hooks/useIsSidebarCompact';
+import { useOwnPrintCamera } from '../hooks/useOwnPrintCamera';
 
 export interface EmbeddedCameraViewerProps {
   printerId: number;
@@ -55,6 +56,9 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { hasPermission } = useAuth();
+  // camera:view_own (#3854): no reconnecting once their print is over, and no
+  // diagnostics, which need camera:view.
+  const { ownOnly, printOver, stillWatching } = useOwnPrintCamera(printerId);
 
   // Printer-specific storage key
   const storageKey = `${STORAGE_KEY_PREFIX}${printerId}`;
@@ -254,7 +258,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
 
   // Stall detection
   useEffect(() => {
-    if (streamLoading || isReconnecting || isMinimized) {
+    if (streamLoading || isReconnecting || isMinimized || printOver) {
       if (stallCheckIntervalRef.current) {
         clearInterval(stallCheckIntervalRef.current);
         stallCheckIntervalRef.current = null;
@@ -271,10 +275,11 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
             stallCheckIntervalRef.current = null;
           }
           setStreamLoading(false);
-          attemptReconnect();
+          if (await stillWatching()) attemptReconnect();
         }
       } catch {
-        // Ignore errors
+        // Ignore errors -- but a camera:view_own status refused once the print is over
+        if (ownOnly) void stillWatching();
       }
     }, STALL_CHECK_INTERVAL);
 
@@ -284,7 +289,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
         stallCheckIntervalRef.current = null;
       }
     };
-  }, [streamLoading, streamError, isReconnecting, isMinimized, printerId, attemptReconnect]);
+  }, [streamLoading, streamError, isReconnecting, isMinimized, printOver, ownOnly, stillWatching, printerId, attemptReconnect]);
 
   // Fullscreen change listener
   useEffect(() => {
@@ -461,11 +466,14 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
     // Clearing the src (reconnect, Refresh) fires error with an empty src.
     if (!e.currentTarget.getAttribute('src')) return;
     setStreamLoading(false);
-    if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-      attemptReconnect();
-    } else {
-      setStreamError(true);
-    }
+    void stillWatching().then((watching) => {
+      if (!watching) return;
+      if (reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+        attemptReconnect();
+      } else {
+        setStreamError(true);
+      }
+    });
   };
 
   const handleStreamLoad = () => {
@@ -641,6 +649,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
           >
             <RefreshCw className={`w-3.5 h-3.5 text-bambu-gray ${streamLoading ? 'animate-spin' : ''}`} />
           </button>
+          {!ownOnly && (
           <button
             onClick={() => setShowDiagnoseModal(true)}
             className="p-1 hover:bg-bambu-dark-tertiary rounded"
@@ -648,6 +657,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
           >
             <Stethoscope className="w-3.5 h-3.5 text-bambu-gray" />
           </button>
+          )}
           <button
             onClick={toggleFullscreen}
             className="p-1 hover:bg-bambu-dark-tertiary rounded"
@@ -735,14 +745,21 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
                   >
                     {t('camera.retry')}
                   </button>
+                  {!ownOnly && (
                   <button
                     onClick={() => setShowDiagnoseModal(true)}
                     className="px-2 py-1 text-xs bg-bambu-dark border border-bambu-dark-tertiary text-bambu-gray hover:text-white rounded transition-colors"
                   >
                     {t('camera.diagnose.button')}
                   </button>
+                  )}
                 </div>
               </div>
+            </div>
+          )}
+          {printOver && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black z-20">
+              <p className="text-xs text-bambu-gray text-center p-2">{t('printers.permission.noCameraOwn')}</p>
             </div>
           )}
           <img

@@ -60,8 +60,9 @@ export function rewriteMediaSrcWithToken(
  *
  *   media  — every signed-in user gets one. Thumbnails, plate previews,
  *            timelapses, cover images and link icons ride on it.
- *   camera — only users with camera:view, because that is what minting one
- *            costs. Asking for it unconditionally would 403 on every page
+ *   camera — only users with camera:view or camera:view_own, because that
+ *            is what minting one costs (#3854: the stream then checks the
+ *            print). Asking for it unconditionally would 403 on every page
  *            load for everyone else.
  *
  * Also listens for global image/video load errors on token-protected URLs and
@@ -98,7 +99,10 @@ export function useStreamTokenSync() {
   // Only ask for a camera token when the user may actually have one. When auth
   // is disabled hasPermission() is vacuously true, which is correct — the mint
   // endpoint is open then too.
-  const canViewCamera = !authEnabled || hasPermission('camera:view');
+  const canViewCamera = !authEnabled || hasPermission('camera:view') || hasPermission('camera:view_own');
+  // camera:view_own only (#3854): a camera URL also fails, with a good token,
+  // when the printer is not running their print.
+  const ownCameraOnly = authEnabled && !hasPermission('camera:view') && hasPermission('camera:view_own');
 
   const { data: cameraData } = useQuery({
     queryKey: ['camera-stream-token', user?.id ?? null],
@@ -147,21 +151,34 @@ export function useStreamTokenSync() {
       // This image/video used one of our tokens and failed — likely invalid
       if (refreshingRef.current) return;
       refreshingRef.current = true;
-
-      queryClient.invalidateQueries({
-        queryKey: camera ? ['camera-stream-token'] : ['media-token'],
-      });
-
       // Reset after a delay so future errors can trigger another refresh
       setTimeout(() => {
         refreshingRef.current = false;
       }, 5000);
+
+      const refresh = () =>
+        queryClient.invalidateQueries({
+          queryKey: camera ? ['camera-stream-token'] : ['media-token'],
+        });
+      const printer = camera && ownCameraOnly ? /\/printers\/(\d+)\/camera\//.exec(src) : null;
+      if (printer) {
+        // Refused because the print is not theirs (403), not because the
+        // token died: a new token would be refused the same way.
+        api
+          .getCameraAccess(Number(printer[1]))
+          .then(({ allowed }) => {
+            if (allowed) refresh();
+          })
+          .catch(() => {});
+        return;
+      }
+      refresh();
     };
 
     // Use capture phase to catch errors before they're swallowed
     document.addEventListener('error', handleError, true);
     return () => document.removeEventListener('error', handleError, true);
-  }, [authEnabled, queryClient]);
+  }, [authEnabled, ownCameraOnly, queryClient]);
 }
 
 /**

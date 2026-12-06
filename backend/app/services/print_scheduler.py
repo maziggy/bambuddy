@@ -1855,6 +1855,9 @@ class PrintScheduler:
         # The same, for the MQTT relay's filament/low event: its own record, so
         # one channel having been told never silences the other.
         self._relayed_filament_low: set[tuple[int, int, int, int]] = set()
+        # Both records are stored (#3877): a restart used to send every alert
+        # that was still true again. Loaded once, before the first check.
+        self._filament_low_loaded = False
         # Earliest monotonic time the next low-filament check may run (#2913).
         self._filament_low_next_check: float = 0.0
         # SKU key -> (condition, events told) for a SKU that is alerting (#2955): the
@@ -7641,8 +7644,6 @@ class PrintScheduler:
         cannot resolve to a spool has no remaining weight it can stand behind,
         and guessing one is how the remain percentage would have got in.
         """
-        from backend.app.models.spool import Spool
-
         # Time-gated rather than run on every pass. run() sleeps
         # _fast_check_interval -- 3 seconds -- on any productive pass, and the
         # early-return path counts as productive while an upload is in flight
@@ -7658,6 +7659,52 @@ class PrintScheduler:
         if now < self._filament_low_next_check:
             return
         self._filament_low_next_check = now + _FILAMENT_LOW_MIN_INTERVAL
+
+        await self._load_filament_low_notified()
+        before = (set(self._notified_filament_low), set(self._relayed_filament_low))
+        try:
+            await self._check_filament_low_slots(db)
+        finally:
+            if (self._notified_filament_low, self._relayed_filament_low) != before:
+                await self._save_filament_low_notified()
+
+    async def _load_filament_low_notified(self) -> None:
+        """Restore the low-filament alerts sent before the restart (#3877).
+
+        A failed read only costs that protection once: it is logged and not
+        retried, so the check is not held up by it.
+        """
+        if self._filament_low_loaded:
+            return
+        self._filament_low_loaded = True
+        from backend.app.services.filament_low_notified import NOTIFY, RELAY, load_filament_low_notified
+
+        try:
+            loaded = await load_filament_low_notified()
+        except Exception as e:
+            logger.warning("Could not load the low-filament alerts already sent: %s", e)
+            return
+        self._notified_filament_low |= loaded[NOTIFY]
+        self._relayed_filament_low |= loaded[RELAY]
+
+    async def _save_filament_low_notified(self) -> None:
+        """Store the low-filament alerts sent so far (#3877).
+
+        A failed write only costs that protection for the next restart, so it is
+        logged and the check goes on.
+        """
+        from backend.app.services.filament_low_notified import NOTIFY, RELAY, save_filament_low_notified
+
+        try:
+            await save_filament_low_notified(
+                lambda: {NOTIFY: self._notified_filament_low, RELAY: self._relayed_filament_low}
+            )
+        except Exception as e:
+            logger.warning("Could not store the low-filament alerts already sent: %s", e)
+
+    async def _check_filament_low_slots(self, db: AsyncSession) -> None:
+        """The body of ``_check_filament_low``, after its time gate."""
+        from backend.app.models.spool import Spool
 
         try:
             # on_filament_low defaults to off on every provider, so on most

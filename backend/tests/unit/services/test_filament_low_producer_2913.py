@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from backend.app.models.notification import NotificationProvider
 from backend.app.models.printer import Printer
@@ -117,6 +118,14 @@ def test_slot_label_names_an_h3c_external_input_ext_n():
 @pytest.fixture
 def scheduler():
     return PrintScheduler()
+
+
+@pytest.fixture(autouse=True)
+def stored_alerts_in_test_db(test_engine):
+    """The sent alerts are stored (#3877) through the service's own sessions; keep them in the test database."""
+    maker = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    with patch("backend.app.services.filament_low_notified.async_session", maker):
+        yield
 
 
 async def _pass(scheduler, db):

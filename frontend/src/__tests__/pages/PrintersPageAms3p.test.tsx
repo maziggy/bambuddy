@@ -1,6 +1,6 @@
 /**
  * The P3C's AMS 3P on the printer card (#3737): ONE unit (id 33, AMS type 7)
- * with seven slots in one row, a seven-dock nozzle rack, and its per-hotend
+ * with seven slots in one row (stacked two deep when that doesn't fit), a seven-dock nozzle rack, and its per-hotend
  * external inputs 249-255 drawn compactly. Trimmed from the reporter's status:
  * five PrintTools (rack ids 16-20), slots 0-4 loaded.
  */
@@ -102,7 +102,7 @@ describe('PrintersPage - P3C AMS 3P', () => {
     );
   });
 
-  it('draws one AMS 3P card with its seven slots in one row', async () => {
+  it('draws one AMS 3P card with its seven slots in one row when they fit', async () => {
     const { container } = render(<PrintersPage />);
 
     // Five loaded slots behind filament hover cards; 5 and 6 are empty.
@@ -110,11 +110,72 @@ describe('PrintersPage - P3C AMS 3P', () => {
       expect(screen.getAllByTestId('filament-slot')).toHaveLength(5);
     });
     expect(screen.getByText('AMS 3P')).toBeInTheDocument();
-    const grid = Array.from(container.querySelectorAll<HTMLElement>('.grid')).find((el) =>
-      el.style.gridTemplateColumns.startsWith('repeat(7,'),
-    );
-    expect(grid).toBeDefined();
+    // A container query on the slot area picks the layout: one row of seven
+    // from 26rem (7 x 3.5rem slots + 6 gaps), else the stacked eight half-columns.
+    const grid = container.querySelector<HTMLElement>('[data-testid="ams3p-slot-grid"]');
+    expect(grid).not.toBeNull();
+    expect(grid!.parentElement!.className).toContain('@container');
+    expect(grid!.className).toContain('@min-[26rem]:grid-cols-[repeat(7,minmax(3.5rem,1fr))]');
+    expect(grid!.className).toContain('grid-cols-[repeat(8,minmax(1.75rem,1fr))]');
     expect(screen.getByTestId('rack-externals-empty')).toHaveTextContent('7');
+  });
+
+  it('stacks the slots as on the unit when one row does not fit: even behind, odd in front', async () => {
+    const { container } = render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="ams3p-slot-grid"]')).not.toBeNull();
+    });
+    const grid = container.querySelector<HTMLElement>('[data-testid="ams3p-slot-grid"]')!;
+    const slots = Array.from(grid.children) as HTMLElement[];
+    expect(slots).toHaveLength(7);
+    const placement = slots.map((slot) => [
+      slot.style.getPropertyValue('--slot-row'),
+      slot.style.getPropertyValue('--slot-col'),
+    ]);
+    expect(placement).toEqual([
+      ['2', '1 / span 2'],
+      ['1', '2 / span 2'],
+      ['2', '3 / span 2'],
+      ['1', '4 / span 2'],
+      ['2', '5 / span 2'],
+      ['1', '6 / span 2'],
+      ['2', '7 / span 2'],
+    ]);
+    // The stacked placement only applies below the one-row width.
+    expect(slots[0].className).toContain('@min-[26rem]:[grid-row:auto]');
+
+    // The card may shrink to the stacked width instead of overflowing the page.
+    const card = grid.closest<HTMLElement>('.rounded-\\[10px\\]')!;
+    expect(card.style.minWidth).toBe('calc(4 * 3.5rem + 7 * 0.25rem + 1rem)');
+    // jsdom may fold the one-row basis to 27rem or keep the calc().
+    expect(card.getAttribute('style')).toMatch(/flex: 1 1 calc\((27rem|7 \* 3\.5rem \+ 6 \* 0\.25rem \+ 1rem)\)/);
+  });
+
+  it('keeps the literal layout classes in step with the slot width', async () => {
+    const { container } = render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="ams3p-slot-grid"]')).not.toBeNull();
+    });
+    const grid = container.querySelector<HTMLElement>('[data-testid="ams3p-slot-grid"]')!;
+    // The slots' inline minimum width is slotMinWidth; the classes can't read it.
+    const slotRem = parseFloat((grid.children[0] as HTMLElement).style.minWidth);
+    const oneRowRem = 7 * slotRem + 6 * 0.25;
+    expect(grid.className).toContain(`@min-[${oneRowRem}rem]:grid-cols-[repeat(7,minmax(${slotRem}rem,1fr))]`);
+    expect(grid.className).toContain(`grid-cols-[repeat(8,minmax(${slotRem / 2}rem,1fr))]`);
+    expect((grid.children[0] as HTMLElement).className).toContain(`@min-[${oneRowRem}rem]:[grid-row:auto]`);
+  });
+
+  it('makes only the AMS 3P slot area a size container', async () => {
+    const { container } = render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-testid="ams3p-slot-grid"]')).not.toBeNull();
+    });
+    expect(container.querySelectorAll('.\\@container')).toHaveLength(
+      container.querySelectorAll('[data-testid="ams3p-slot-grid"]').length,
+    );
   });
 
   it('shows the door badge: the P3C has a door sensor', async () => {

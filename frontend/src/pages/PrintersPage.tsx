@@ -5812,6 +5812,16 @@ function PrinterCard({
               const ams3hSlotGridStyle: React.CSSProperties = {
                 gridTemplateColumns: `repeat(10, minmax(calc(${slotMinWidth} / 2), 1fr))`,
               };
+              // The AMS 3P's seven slots need 26rem in one row (7 x 3.5rem + 6 gaps),
+              // more than a phone has. Below that the card stacks them as on the
+              // unit, the even slots in the back row and the odd ones in front, in
+              // eight half-slot columns. A container query on the slot area picks
+              // the layout, so the card only stacks when one row really can't fit.
+              // Tailwind needs these as literal classes, so 26rem, 3.5rem and 1.75rem
+              // can't be read from slotMinWidth: keep them in step with it
+              // (PrintersPageAms3p.test.tsx checks they agree).
+              const ams3pSlotGridClass = 'grid-cols-[repeat(8,minmax(1.75rem,1fr))] @min-[26rem]:grid-cols-[repeat(7,minmax(3.5rem,1fr))]';
+              const ams3pSlotClass = '[grid-row:var(--slot-row)] [grid-column:var(--slot-col)] @min-[26rem]:[grid-row:auto] @min-[26rem]:[grid-column:auto]';
               // #1762 (comment 2): while a print is running/paused, overlay a small
               // "P1 / P2 / P3" pill on each slot referenced by the active print's
               // mapping. Catches the reporter's scenario — "any X1C" queue job
@@ -5829,6 +5839,16 @@ function PrinterCard({
                   flex: `1 1 ${minWidth}`,
                   minWidth,
                 };
+              };
+              // Laid out as before (one row's basis, so it wraps where it did), but
+              // free to shrink to the stacked width instead of overflowing the page.
+              const ams3pCardStyle: React.CSSProperties = {
+                ...getAmsCardStyle(7),
+                minWidth: getAmsCardStyle(4, 7).minWidth,
+              };
+              const ams3pStackedSlotVars = (slotNumber: number): React.CSSProperties => {
+                const { gridRow, gridColumn } = ams3hSlotGridPlacement(slotNumber);
+                return { '--slot-row': String(gridRow), '--slot-col': gridColumn } as React.CSSProperties;
               };
 
               return (
@@ -5867,6 +5887,7 @@ function PrinterCard({
                       const slotIndexes = Array.from({ length: amsUnitSlotCount(ams) }, (_, slotIdx) => slotIdx);
                       // Slots in one row: four, or the AMS 3P's seven (#3737).
                       const cardColumns = Math.max(4, slotIndexes.length);
+                      const cardAms3p = isAms3pUnit(ams);
                       // The AMS 3H dryer box around its two back-row slots, with the
                       // dryer's own humidity and temperature.
                       const ams3hDrySlots = cardAms3h ? (ams.dryer_slots ?? []) : [];
@@ -5881,7 +5902,7 @@ function PrinterCard({
 
                       return (
                         // The AMS 3H card is ten half-slot columns wide: five slots, nine gaps.
-                        <div key={ams.id} style={cardAms3h ? getAmsCardStyle(5, 9) : getAmsCardStyle(cardColumns)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
+                        <div key={ams.id} style={cardAms3h ? getAmsCardStyle(5, 9) : cardAms3p ? ams3pCardStyle : getAmsCardStyle(cardColumns)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
                             {/* Header: Label + Stats (no icon) */}
                             <div className="flex w-full min-h-7 items-center justify-between gap-2 rounded-lg bg-bambu-dark-secondary px-2 py-1">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -6055,8 +6076,13 @@ function PrinterCard({
                                 )}
                               </div>
                             )}
-                            {/* Slots grid: 4 columns - always render 4 slots (nine on the AMS 3H) */}
-                            <div className="grid w-full gap-1" style={cardAms3h ? ams3hSlotGridStyle : slotGridStyle(cardColumns)}>
+                            {/* Slots grid: 4 columns - always render 4 slots (nine on the AMS 3H in
+                                ten half-columns). The AMS 3P's seven take one row, or eight
+                                half-columns two deep: its template comes from the container-query
+                                classes, so it must get no inline gridTemplateColumns. Only its
+                                wrapper is a size container, as one adds containment. */}
+                            <div className={cardAms3p ? '@container w-full' : 'w-full'}>
+                            <div data-testid={cardAms3p ? 'ams3p-slot-grid' : undefined} className={`grid w-full gap-1${cardAms3p ? ` ${ams3pSlotGridClass}` : ''}`} style={cardAms3h ? ams3hSlotGridStyle : cardAms3p ? undefined : slotGridStyle(cardColumns)}>
                               {ams3hDryer && (
                                 <div
                                   aria-hidden="true"
@@ -6233,7 +6259,7 @@ function PrinterCard({
 
                                 // Wrapper with menu button, dropdown, and loading overlay (outside hover card)
                                 return (
-                                  <div key={slotIdx} className="relative group w-full" style={cardAms3h ? { ...filamentSlotStyle, ...ams3hSlotGridPlacement(slotIdx + 1) } : filamentSlotStyle}>
+                                  <div key={slotIdx} className={`relative group w-full${cardAms3p ? ` ${ams3pSlotClass}` : ''}`} style={cardAms3h ? { ...filamentSlotStyle, ...ams3hSlotGridPlacement(slotIdx + 1) } : cardAms3p ? { ...filamentSlotStyle, ...ams3pStackedSlotVars(slotIdx + 1) } : filamentSlotStyle}>
                                     {/* Loading overlay during RFID re-read */}
                                     {isRefreshing && (
                                       <div className="absolute inset-0 bg-bambu-dark-tertiary/80 rounded flex items-center justify-center z-20">
@@ -6387,6 +6413,7 @@ function PrinterCard({
                                   </div>
                                 );
                               })}
+                            </div>
                             </div>
                         </div>
                       );

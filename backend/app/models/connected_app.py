@@ -80,8 +80,9 @@ class ConnectedApp(Base):
 class ConnectedAppGrant(Base):
     """A user's consent for one app, so the consent screen is shown only once.
 
-    Deleting the app or the user removes the grant, and the next sign-in asks
-    again. So does letting the app act as the user. Native apps never get a
+    Deleting the app or the user removes the grant, and so does the user
+    revoking the app's access; the next sign-in asks again. So does letting
+    the app act as the user. Native apps never get a
     grant: any app on a phone can claim their callback scheme, so the user
     confirms every sign-in.
     """

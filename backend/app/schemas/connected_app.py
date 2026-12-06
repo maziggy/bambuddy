@@ -167,6 +167,26 @@ class ConnectAuthorizeInfo(BaseModel):
     acts_as_user: bool
 
 
+class ConnectedAppGrantResponse(BaseModel):
+    """An app the signed-in user let in, as they see it in their account.
+
+    ``granted_at`` is when they allowed a server app (a native app asks every
+    time and has none). ``last_sign_in_at`` and ``signed_in_until`` describe
+    the login tokens the app holds for them: the newest one's issue time and
+    the latest expiry; both None when it holds none.
+    """
+
+    app_id: int
+    app_name: str
+    client_type: ClientType
+    # The app gets a login token for the user, not only who they are.
+    acts_as_user: bool
+    enabled: bool
+    granted_at: UTCDatetime | None = None
+    last_sign_in_at: UTCDatetime | None = None
+    signed_in_until: UTCDatetime | None = None
+
+
 class ConnectAuthorizeRequest(BaseModel):
     client_id: str = Field(min_length=1, max_length=64)
     redirect_uri: str = Field(min_length=1, max_length=500)

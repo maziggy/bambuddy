@@ -22,7 +22,8 @@ A login token handed to an app follows the rules of the session it came from:
 it carries that session's ``auth_time``, expires no later than it, and stops
 working on a password change or when the user is disabled, like any login
 token. It is also revoked when the app is disabled or deleted, or loses
-``can_act_as_user``.
+``can_act_as_user``, and for one user when that user revokes the app's access
+(``DELETE /connect/grants/{app_id}``, from their account menu).
 
 What a code is worth is deliberately small: single use, 60 seconds, bound to
 one app, its exact callback URL and the PKCE challenge, and for a confidential
@@ -44,9 +45,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -77,6 +78,7 @@ from backend.app.schemas.connected_app import (
     ConnectAuthorizeRequest,
     ConnectAuthorizeResponse,
     ConnectedAppCreate,
+    ConnectedAppGrantResponse,
     ConnectedAppResponse,
     ConnectedAppSecretResponse,
     ConnectedAppUpdate,
@@ -134,8 +136,16 @@ async def _get_app_or_404(db: AsyncSession, app_id: int) -> ConnectedApp:
     return app
 
 
-async def _revoke_app_tokens(db: AsyncSession, app_id: int) -> int:
-    """Revoke every login token handed to an app, through the logout list.
+def _of_user(username: str | None) -> list:
+    """Rows of one user only (usernames are unique without case), or of everyone."""
+    if username is None:
+        return []
+    return [func.lower(AuthEphemeralToken.username) == username.lower()]
+
+
+async def _revoke_app_tokens(db: AsyncSession, app_id: int, username: str | None = None) -> int:
+    """Revoke the login tokens handed to an app, through the logout list:
+    every user's, or with ``username`` only that user's.
 
     Login tokens are stateless JWTs; what stops one early is its jti on the
     revoked list, which every route checks. Expired ones need nothing. The
@@ -148,6 +158,7 @@ async def _revoke_app_tokens(db: AsyncSession, app_id: int) -> int:
             .where(
                 AuthEphemeralToken.token_type == TokenType.CONNECT_ACCESS,
                 AuthEphemeralToken.provider_id == app_id,
+                *_of_user(username),
             )
             .returning(AuthEphemeralToken.nonce, AuthEphemeralToken.username, AuthEphemeralToken.expires_at)
         )
@@ -442,6 +453,104 @@ async def authorize(
 
     logger.info("Connected app %s: code issued for user %s", app_id, user_id)
     return ConnectAuthorizeResponse(code=code, redirect_uri=redirect_uri)
+
+
+# --------------------------------------------------------------------------
+# The signed-in user's own apps: which they let in, and taking that back
+# --------------------------------------------------------------------------
+
+
+@router.get("/grants", response_model=list[ConnectedAppGrantResponse])
+async def list_my_connected_apps(
+    db: AsyncSession = Depends(get_db, scope="function"),
+    user: User = Depends(require_signed_in_user),
+):
+    """The apps the signed-in user let in: a server app they allowed, and any
+    app that holds a login token for them. Only their own; an admin sees
+    other users' apps nowhere here either."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    grant_rows = await db.execute(
+        select(ConnectedAppGrant.app_id, ConnectedAppGrant.granted_at).where(ConnectedAppGrant.user_id == user.id)
+    )
+    granted = {app_id: granted_at for app_id, granted_at in grant_rows.all()}
+    signed_in = {
+        app_id: (last_sign_in, until)
+        for app_id, last_sign_in, until in (
+            await db.execute(
+                select(
+                    AuthEphemeralToken.provider_id,
+                    func.max(AuthEphemeralToken.created_at),
+                    func.max(AuthEphemeralToken.expires_at),
+                )
+                .where(
+                    AuthEphemeralToken.token_type == TokenType.CONNECT_ACCESS,
+                    AuthEphemeralToken.expires_at > now,
+                    *_of_user(user.username),
+                )
+                .group_by(AuthEphemeralToken.provider_id)
+            )
+        ).all()
+        if app_id is not None
+    }
+    app_ids = set(granted) | set(signed_in)
+    if not app_ids:
+        return []
+    apps = (await db.execute(select(ConnectedApp).where(ConnectedApp.id.in_(app_ids)))).scalars().all()
+    return [
+        ConnectedAppGrantResponse(
+            app_id=app.id,
+            app_name=app.name,
+            client_type="native" if app.is_native else "confidential",
+            acts_as_user=app.acts_as_user,
+            enabled=app.enabled,
+            granted_at=granted.get(app.id),
+            last_sign_in_at=signed_in.get(app.id, (None, None))[0],
+            signed_in_until=signed_in.get(app.id, (None, None))[1],
+        )
+        for app in sorted(apps, key=lambda a: (a.name.lower(), a.id))
+    ]
+
+
+@router.delete("/grants/{app_id}", status_code=204)
+async def revoke_my_connected_app(
+    app_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    user: User = Depends(require_signed_in_user),
+):
+    """Take back what the signed-in user allowed an app, at once: their
+    consent (the next sign-in asks again), their codes not yet redeemed, and
+    the login tokens the app holds for them. Other users keep theirs.
+
+    404 when the app has nothing of theirs, also when the app belongs to no
+    one: a user can't learn anything about other users' grants here.
+    """
+    username, user_id = user.username, user.id
+    removed_grant = (
+        await db.execute(
+            delete(ConnectedAppGrant)
+            .where(ConnectedAppGrant.app_id == app_id, ConnectedAppGrant.user_id == user_id)
+            .returning(ConnectedAppGrant.id)
+        )
+    ).first()
+    pending_codes = (
+        await db.execute(
+            delete(AuthEphemeralToken)
+            .where(
+                AuthEphemeralToken.token_type == TokenType.CONNECT_CODE,
+                AuthEphemeralToken.provider_id == app_id,
+                AuthEphemeralToken.expires_at > datetime.now(timezone.utc),
+                *_of_user(username),
+            )
+            .returning(AuthEphemeralToken.id)
+        )
+    ).all()
+    revoked = await _revoke_app_tokens(db, app_id, username)
+    if removed_grant is None and not pending_codes and not revoked:
+        await db.rollback()
+        raise HTTPException(404, "This app has no access to your account")
+    await db.commit()
+    logger.info("Connected app %s: user %s revoked its access (%d login tokens)", app_id, user_id, revoked)
+    return Response(status_code=204)
 
 
 # --------------------------------------------------------------------------

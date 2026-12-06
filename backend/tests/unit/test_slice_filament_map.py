@@ -568,7 +568,18 @@ class TestSliceRouteWiring:
         assert second.kwargs["model_bytes"] == source
 
 
-def _project_3mf(mode: str = "Auto For Flush", maps: str = "1 1") -> bytes:
+def _slice_info_xml(maps: str, plates: int) -> str:
+    """``slice_info.config`` as a sliced 3MF carries it: a map per plate, and no mode."""
+    plate = f'<metadata key="filament_maps" value="{maps}"/><metadata key="limit_filament_maps" value="0"/>'
+    return "<config>" + f"<plate>{plate}</plate>" * plates + "</config>"
+
+
+def _project_3mf(
+    mode: str = "Auto For Flush",
+    maps: str = "1 1",
+    slice_info_maps: str | None = None,
+    slice_info_plates: int = 1,
+) -> bytes:
     """A 3MF whose plate carries its own filament map, as Bambu Studio 2.x saves one."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -581,12 +592,19 @@ def _project_3mf(mode: str = "Auto For Flush", maps: str = "1 1") -> bytes:
             f'<metadata key="filament_maps" value="{maps}"/>'
             "</plate></config>",
         )
+        if slice_info_maps is not None:
+            archive.writestr("Metadata/slice_info.config", _slice_info_xml(slice_info_maps, slice_info_plates))
     return buffer.getvalue()
 
 
 def _plate_settings(data: bytes) -> str:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         return archive.read("Metadata/model_settings.config").decode()
+
+
+def _slice_info(data: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return archive.read("Metadata/slice_info.config").decode()
 
 
 class TestPlateFilamentMap:
@@ -611,3 +629,30 @@ class TestPlateFilamentMap:
 
         assert with_plate_filament_map(_sliced_3mf(), [1, 2]) == _sliced_3mf()
         assert with_plate_filament_map(b"not a zip", [1, 2]) == b"not a zip"
+
+    def test_the_slice_info_plate_map_is_set_too(self):
+        # OrcaSlicer reads a plate's map from slice_info.config, not from
+        # model_settings.config (#3826): with only the latter set, an H2D
+        # slice put every filament on the left nozzle.
+        from backend.app.services.slicer_3mf_convert import with_plate_filament_map
+
+        info = _slice_info(with_plate_filament_map(_project_3mf(slice_info_maps="2"), [1, 2]))
+        assert '<metadata key="filament_maps" value="1 2"/>' in info
+        assert '<metadata key="limit_filament_maps" value="0"/>' in info
+        assert "filament_map_mode" not in info
+
+    def test_every_slice_info_plate_gets_the_map(self):
+        from backend.app.services.slicer_3mf_convert import with_plate_filament_map
+
+        info = _slice_info(with_plate_filament_map(_project_3mf(slice_info_maps="1", slice_info_plates=2), [2, 1]))
+        assert info.count('<metadata key="filament_maps" value="2 1"/>') == 2
+
+    def test_slice_info_alone_still_gets_the_map(self):
+        from backend.app.services.slicer_3mf_convert import with_plate_filament_map
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("3D/3dmodel.model", "<model/>")
+            archive.writestr("Metadata/slice_info.config", _slice_info_xml("1", 1))
+        info = _slice_info(with_plate_filament_map(buffer.getvalue(), [1, 2]))
+        assert '<metadata key="filament_maps" value="1 2"/>' in info

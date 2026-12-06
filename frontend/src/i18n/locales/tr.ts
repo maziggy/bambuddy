@@ -5575,6 +5575,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} (%{{percent}}) — {{elapsed}}',
     runningWithProgressMultiPlate: '{{plateCount}}/{{plateIndex}} plaka • {{name}} — {{stage}} (%{{percent}}) — {{elapsed}}',
     completedToast: '{{name}} dilimlendi',
+    addToQueue: 'Baskı kuyruğuna ekle',
     externalWriteFallbackToast: 'Dahili kitaplığa kaydedildi: harici klasöre yazılamadı',
     failedTitle: 'Dilimleme başarısız',
     failedToast: '{{name}} dilimleme başarısız: {{detail}}',
@@ -6470,6 +6471,7 @@ export default {
 
   // Baskı modali
   printModal: {
+    removeAfterStart: 'Baskı başladığında kütüphaneden kaldır (arşivde bir kopyası kalır)',
     multiFile: {
       groupLabel: 'Seçilen dosyalar neye dönüşür',
       alternatives: 'Alternatifler',

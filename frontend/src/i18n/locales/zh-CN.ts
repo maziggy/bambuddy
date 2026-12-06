@@ -5573,6 +5573,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: '盘面 {{plateIndex}} / {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '已切片 {{name}}',
+    addToQueue: '添加到打印队列',
     externalWriteFallbackToast: '已保存到内部库：无法写入外部文件夹',
     failedTitle: '切片失败',
     failedToast: '切片 {{name}} 失败：{{detail}}',
@@ -6480,6 +6481,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: '开始打印后从资料库中移除（归档中会保留副本）',
     multiFile: {
       groupLabel: '所选文件的处理方式',
       alternatives: '备选',

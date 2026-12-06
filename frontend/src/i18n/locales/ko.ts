@@ -5373,6 +5373,7 @@ export default {
     runningToast: '{{name}} 슬라이싱 중 — {{elapsed}}',
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: '{{name}} 슬라이싱 완료',
+    addToQueue: '인쇄 대기열에 추가',
     externalWriteFallbackToast: '내부 라이브러리에 저장했습니다: 외부 폴더에 쓸 수 없습니다',
     failedToast: '{{name}} 슬라이싱 실패: {{detail}}',
     tier: {
@@ -6264,6 +6265,7 @@ export default {
     assignedNotConfigured: 'Bambuddy에서 할당됨, 프린터에는 아직 설정되지 않음. 출력이 끝나 슬롯이 비면 프린터에 설정됩니다.'
   },
   printModal: {
+    removeAfterStart: '인쇄가 시작되면 라이브러리에서 제거 (아카이브에는 남습니다)',
     multiFile: {
       groupLabel: '선택한 파일의 처리 방식',
       alternatives: '대안',

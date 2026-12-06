@@ -5586,6 +5586,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: 'プレート {{plateIndex}} / {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '{{name}}をスライス済み',
+    addToQueue: '印刷キューに追加',
     externalWriteFallbackToast: '内部ライブラリに保存しました: 外部フォルダーに書き込めませんでした',
     failedTitle: 'スライスに失敗しました',
     failedToast: '{{name}}のスライスに失敗: {{detail}}',
@@ -6494,6 +6495,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: '印刷開始後にライブラリから削除（アーカイブには残ります）',
     multiFile: {
       groupLabel: '選択したファイルの扱い',
       alternatives: '候補',

@@ -5588,6 +5588,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Bandeja {{plateIndex}} de {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: '{{name}} laminado',
+    addToQueue: 'Añadir a la cola de impresión',
     externalWriteFallbackToast: 'Guardado en la biblioteca interna: no se pudo escribir en la carpeta externa',
     failedTitle: 'Error al laminar',
     failedToast: 'Error al laminar {{name}}: {{detail}}',
@@ -6501,6 +6502,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Quitar de la biblioteca cuando empiece a imprimirse (el archivo histórico lo conserva)',
     multiFile: {
       groupLabel: 'En qué se convierten los archivos seleccionados',
       alternatives: 'Alternativas',

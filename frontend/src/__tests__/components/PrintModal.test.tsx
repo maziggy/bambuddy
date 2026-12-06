@@ -1826,6 +1826,163 @@ describe('PrintModal', () => {
     });
   });
 
+  describe('"Remove from the library once it has started printing" (#3880)', () => {
+    // Opt-in, off by default, for a single sliced library file; ticking it sends the existing
+    // cleanup_library_after_dispatch. Hidden where it would do nothing or isn't the user's call.
+    const libraryFile = (overrides: Record<string, unknown> = {}) => ({
+      id: 5,
+      filename: 'benchy.gcode.3mf',
+      // What the slicer actually stores for its output (the backend classifies on content).
+      file_type: 'gcode.3mf',
+      is_external: false,
+      created_by_id: 7,
+      folder_id: null,
+      project_id: null,
+      file_hash: null,
+      file_size_bytes: 1024,
+      thumbnail_path: null,
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+      ...overrides,
+    });
+    const useFile = (overrides: Record<string, unknown> = {}) =>
+      server.use(
+        http.get('/api/v1/library/files/:id', () => HttpResponse.json(libraryFile(overrides))),
+        http.get('/api/v1/library/files/:id/plates', () => HttpResponse.json({ is_multi_plate: false, plates: [] })),
+        http.get('/api/v1/library/files/:id/filament-requirements', () =>
+          HttpResponse.json({ file_id: 5, filename: 'benchy.gcode.3mf', filaments: [] }),
+        ),
+        http.get('/api/v1/printers/:id/status', () =>
+          HttpResponse.json({ connected: true, state: 'IDLE', ams: [], vt_tray: [] }),
+        ),
+      );
+    const renderModal = (props: Record<string, unknown> = {}) =>
+      render(
+        <PrintModal
+          mode="create"
+          libraryFileId={5}
+          archiveName="Benchy"
+          initialSelectedPrinterIds={[1]}
+          onClose={mockOnClose}
+          onSuccess={mockOnSuccess}
+          {...props}
+        />,
+      );
+    const capture = () => {
+      const box: { body: Record<string, unknown> | null } = { body: null };
+      server.use(
+        http.post('/api/v1/queue/', async ({ request }) => {
+          box.body = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ id: 1, status: 'pending' });
+        }),
+      );
+      return box;
+    };
+
+    it('is offered for a sliced library file, unticked, and the field stays omitted', async () => {
+      useFile();
+      const sent = capture();
+      const user = userEvent.setup();
+      renderModal();
+
+      const box = await screen.findByTestId('remove-after-start');
+      expect(box).not.toBeChecked();
+      await user.click(screen.getByRole('button', { name: /^print$/i }));
+      await waitFor(() => expect(sent.body).not.toBeNull());
+      expect(sent.body?.cleanup_library_after_dispatch).toBeUndefined();
+    });
+
+    it('sends cleanup_library_after_dispatch=true when ticked', async () => {
+      useFile();
+      const sent = capture();
+      const user = userEvent.setup();
+      renderModal();
+
+      await user.click(await screen.findByTestId('remove-after-start'));
+      await user.click(screen.getByRole('button', { name: /^print$/i }));
+      await waitFor(() => expect(sent.body).not.toBeNull());
+      expect(sent.body?.cleanup_library_after_dispatch).toBe(true);
+    });
+
+    it('is not offered for a file on external storage (the scheduler never deletes those)', async () => {
+      useFile({ is_external: true });
+      renderModal();
+      await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+
+    it('is offered for a sliced plate whose name does not say so (#2993)', async () => {
+      useFile({ filename: 'Plate export.3mf', file_type: 'gcode.3mf' });
+      renderModal();
+      expect(await screen.findByTestId('remove-after-start')).toBeInTheDocument();
+    });
+
+    it('is not offered for an unsliced project file', async () => {
+      useFile({ filename: 'benchy.3mf', file_type: '3mf' });
+      renderModal();
+      await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+
+    it('is not offered in the Direct-Print flow, which already cleans up', async () => {
+      useFile();
+      renderModal({ cleanupLibraryAfterDispatch: true });
+      await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+
+    it('is not offered for several files (alternatives / separate jobs)', async () => {
+      useFile();
+      renderModal({
+        variantFiles: [
+          { id: 5, filename: 'benchy.gcode.3mf', sliced_for_model: 'X1C' },
+          { id: 6, filename: 'benchy H2D.gcode.3mf', sliced_for_model: 'H2D' },
+        ],
+      });
+      await waitFor(() => expect(screen.queryByText(/Loading/i)).toBeNull());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+
+    describe('for a user who may not delete the file', () => {
+      // Queueing a library file takes queue:create plus read access; deleting it takes library:delete_*.
+      // The box must not become a way around the File Manager's Delete.
+      beforeEach(() => {
+        setAuthToken('test-token', 'session');
+        server.use(
+          http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+          http.get('*/api/v1/auth/me', () =>
+            HttpResponse.json({
+              id: 9,
+              username: 'operator',
+              is_admin: false,
+              permissions: ['printers:read', 'queue:create', 'queue:start_unreviewed', 'library:read_all', 'library:delete_own'],
+            }),
+          ),
+        );
+      });
+      afterEach(() => setAuthToken(null));
+
+      it("is not offered on someone else's file", async () => {
+        useFile({ created_by_id: 7 });
+        renderModal();
+        await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+        expect(screen.queryByTestId('remove-after-start')).toBeNull();
+      });
+
+      it('is offered on their own file', async () => {
+        useFile({ created_by_id: 9 });
+        renderModal();
+        expect(await screen.findByTestId('remove-after-start')).toBeInTheDocument();
+      });
+    });
+
+    it('is not offered when printing an archive', async () => {
+      renderModal({ libraryFileId: undefined, archiveId: 1 });
+      await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+  });
+
   describe('ask-for-outcome pill (#1898 follow-up)', () => {
     // The pill outside the collapsed Print Options panel and the row inside it
     // edit the same printOptions.confirm_outcome, so flipping either must be

@@ -1350,7 +1350,10 @@ export function PrintModal({
             ? multiPrinterMapping.printerResults.find((result) => result.printerId === printerId)?.status
             : printerStatus;
 
-          const loadedFilaments = buildLoadedFilaments(printerStatusForWarning);
+          // The slot labels name an external input by its user-given name (#3874);
+          // the mapping hook fetched the names for every selected printer.
+          const externalSlotsForWarning = multiPrinterMapping.printerResults.find((result) => result.printerId === printerId)?.externalSlots;
+          const loadedFilaments = buildLoadedFilaments(printerStatusForWarning, undefined, undefined, externalSlotsForWarning);
           const slotLabelByTray = new Map(loadedFilaments.map((f) => [f.globalTrayId, f.label]));
           // Slots the backend could price. A slot missing here is one with no
           // inventory binding, or one whose Spoolman spool it could not read —

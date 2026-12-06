@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { api } from '../api/client';
-import type { FilamentPolicy, PrinterStatus, Printer } from '../api/client';
+import type { ExternalSlotSettings, FilamentPolicy, PrinterStatus, Printer } from '../api/client';
+import { externalSlotsQueryKey } from '../utils/externalSlot';
 import {
   buildLoadedFilaments,
   computeAmsMapping,
@@ -53,6 +54,8 @@ export interface PrinterMappingResult {
   isLoading: boolean;
   /** List of loaded filaments in this printer */
   loadedFilaments: LoadedFilament[];
+  /** The printer's user-given external input names (#3874), for slot labels */
+  externalSlots?: ExternalSlotSettings;
   /** Auto-computed AMS mapping for this printer */
   autoMapping: number[] | undefined;
   /** Final AMS mapping (considering manual overrides) */
@@ -331,6 +334,14 @@ export function useMultiPrinterFilamentMapping(
       staleTime: 5000, // Consider data fresh for 5 seconds
     })),
   });
+  // The printers' external input names (#3874): display only, for the slot labels.
+  const externalSlotQueries = useQueries({
+    queries: selectedPrinterIds.map((printerId) => ({
+      queryKey: externalSlotsQueryKey(printerId),
+      queryFn: () => api.getExternalSlots(printerId),
+      staleTime: 60_000,
+    })),
+  });
 
   // Build results for each printer
   const printerResults = useMemo((): PrinterMappingResult[] => {
@@ -340,7 +351,8 @@ export function useMultiPrinterFilamentMapping(
       const printer = printers?.find((p) => p.id === printerId);
       const printerName = printer?.name || `Printer ${printerId}`;
 
-      const loadedFilaments = buildLoadedFilaments(printerStatus, undefined, policies);
+      const externalSlots = externalSlotQueries[index]?.data;
+      const loadedFilaments = buildLoadedFilaments(printerStatus, undefined, policies, externalSlots);
       const config = perPrinterConfigs[printerId] || DEFAULT_PRINTER_CONFIG;
       const inventoryByTrayId = inventoryByTrayIdPerPrinter?.get(printerId);
       // Per-printer gate (#1766): two printers in the same dispatch can have
@@ -398,6 +410,7 @@ export function useMultiPrinterFilamentMapping(
         status: printerStatus,
         isLoading: query?.isLoading ?? false,
         loadedFilaments,
+        externalSlots,
         autoMapping,
         finalMapping,
         matchStatus: matchDetails.status,
@@ -409,7 +422,7 @@ export function useMultiPrinterFilamentMapping(
         inventoryByTrayId,
       };
     });
-  }, [selectedPrinterIds, statusQueries, printers, filamentReqs, perPrinterConfigs, defaultMappings, preferLowest, inventoryByTrayIdPerPrinter, defaultMappingsPrinterId, policies]);
+  }, [selectedPrinterIds, statusQueries, externalSlotQueries, printers, filamentReqs, perPrinterConfigs, defaultMappings, preferLowest, inventoryByTrayIdPerPrinter, defaultMappingsPrinterId, policies]);
 
   const isLoading = statusQueries.some((q) => q.isLoading);
 

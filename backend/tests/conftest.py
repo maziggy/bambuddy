@@ -77,9 +77,20 @@ if os.environ.get("TEST_POSTGRES_URL"):
 
 os.environ["DATABASE_URL"] = APP_DATABASE_URL
 
+# The same for files. Without DATA_DIR, `core/config.py` makes the checkout
+# itself the data directory: tests that save archives, library files, thumbnails
+# or slicer outputs under ``settings.base_dir`` wrote them into the repo, and a
+# run stopped before its teardown left folders like test_files_3029_<pid> in the
+# working tree, where a commit picked them up (#3884). Every run gets its own
+# data directory instead, removed when it ends. Per worker under xdist.
+_TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="bambuddy_test_data_"))
+os.environ["DATA_DIR"] = str(_TEST_DATA_DIR)
+os.environ["LOG_DIR"] = str(_TEST_DATA_DIR / "logs")
+
 
 def _cleanup_test_app_db_dir():
     shutil.rmtree(_TEST_APP_DB_DIR, ignore_errors=True)
+    shutil.rmtree(_TEST_DATA_DIR, ignore_errors=True)
 
 
 atexit.register(_cleanup_test_app_db_dir)
@@ -123,6 +134,12 @@ if settings.database_url != APP_DATABASE_URL:
         f"Refusing to run tests: settings.database_url is {settings.database_url!r} "
         f"rather than the disposable test database. Something read DATABASE_URL "
         f"before conftest could override it."
+    )
+if settings.base_dir != _TEST_DATA_DIR or settings.archive_dir.parent != _TEST_DATA_DIR:
+    raise RuntimeError(
+        f"Refusing to run tests: the data directory is {settings.base_dir!r} rather than "
+        f"{_TEST_DATA_DIR!r}. Something read DATA_DIR before conftest could override it, "
+        f"and tests would write into it."
     )
 
 # Use a temp directory for plate calibration to avoid deleting real calibration files

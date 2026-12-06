@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
-from backend.app.schemas.slicer import PresetRef, canonical_bed_type, checked_bed_type
+from backend.app.schemas.slicer import MAX_FILAMENT_SLOTS, PresetRef, canonical_bed_type, checked_bed_type
 
 # The slicer extruder a filament prints from: 1 left, 2 right, 0 Bambuddy's pick (#3814).
 NozzleSide = Annotated[int, Field(ge=0, le=2)]
@@ -64,6 +64,16 @@ class SlicerPipelineBase(BaseModel):
 class SlicerPipelineCreate(SlicerPipelineBase):
     """Payload for POST /slicer-pipelines."""
 
+    # Capped here and on update, not on the base: a run slices through
+    # SliceRequest, which takes at most this many, while a stored row must
+    # still read back.
+    filament_presets: list[PresetRef] = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_FILAMENT_SLOTS,
+        description="One PresetRef per AMS slot. Order matches the source plate's filament-slot order.",
+    )
+
     @field_validator("bed_type")
     @classmethod
     def slicer_bed_type(cls, value: str | None) -> str | None:
@@ -81,7 +91,7 @@ class SlicerPipelineUpdate(IgnoresNullForRequiredColumns):
     description: str | None = Field(default=None, max_length=1000)
     printer_preset: PresetRef | None = None
     process_preset: PresetRef | None = None
-    filament_presets: list[PresetRef] | None = Field(default=None, min_length=1)
+    filament_presets: list[PresetRef] | None = Field(default=None, min_length=1, max_length=MAX_FILAMENT_SLOTS)
     bed_type: str | None = Field(default=None, max_length=64)
     # Present and null clears it; left out keeps it (see the update route).
     filament_map: list[NozzleSide] | None = None

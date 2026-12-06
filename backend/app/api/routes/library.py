@@ -121,6 +121,12 @@ from backend.app.services.slice_output_check import (
     unresolved_filament_message,
     unresolved_filament_slots,
 )
+from backend.app.services.slicer_3mf_pad import (
+    AddedFilament,
+    pad_project_filaments,
+    project_filament_count,
+    slot_count_for_slice,
+)
 from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES, generate_stl_thumbnail
 from backend.app.utils.filename import (
     MAX_FILENAME_BYTES,
@@ -4692,6 +4698,71 @@ async def _run_slicer_with_fallback(
     if request.process_overrides:
         presets["process"] = apply_process_overrides(presets["process"], request.process_overrides)
 
+    # "Slice as designed" (#2611): honour the file's embedded
+    # project_settings.config instead of the picked profile triplet. Only
+    # meaningful for a 3MF that actually carries embedded settings; the UI
+    # gates the toggle on the picked printer matching the design's target,
+    # so this path never re-targets across printer models.
+    embedded_mode = bool(request.use_embedded_settings and is_3mf)
+
+    # The request's per-slot lists, fitted below to the slots the slice keeps.
+    # Everything after this reads these, never the request's own (#3826).
+    filament_presets = list(request.filament_presets)
+    filament_colours = list(request.filament_colours)
+    requested_map = list(request.filament_map) if request.filament_map is not None else None
+    # The embedded-settings fallback loads no filament profiles, so it slices
+    # the file without the padded slots below: a config naming filaments that
+    # nothing loads would only give the CLI another way to fail.
+    unpadded_bytes = primary_bytes
+    if is_3mf and not embedded_mode:
+        file_slots = project_filament_count(primary_bytes)
+        # #3826: a slice has a slot if the file has it, the dialog added it, or
+        # the process settings print with it. Read after every process layer
+        # above, so a support slot picked in the dialog counts. Gap slots stay
+        # (an interface on slot 3 keeps slot 2), and the unused-slot
+        # substitution below gives them the plate's own profile.
+        keep = slot_count_for_slice(
+            file_slots, _process_filament_slots(presets["process"], primary_bytes), len(filament_jsons)
+        )
+        if keep < len(filament_jsons):
+            logger.info(
+                "Slice keeps %d of %d filaments: the project has %s and the process settings print with "
+                "none of the slots past that",
+                keep,
+                len(filament_jsons),
+                file_slots,
+            )
+            filament_jsons = filament_jsons[:keep]
+            filament_presets = filament_presets[:keep]
+            filament_colours = filament_colours[:keep]
+            if requested_map is not None:
+                requested_map = requested_map[:keep]
+        if file_slots and keep > file_slots:
+            added: list[AddedFilament] = []
+            for i in range(file_slots, keep):
+                try:
+                    profile = json.loads(filament_jsons[i])
+                except json.JSONDecodeError:
+                    profile = None
+                if not isinstance(profile, dict):
+                    # Padded with slot 1's values, which is still a config the CLI reads.
+                    added.append(AddedFilament(profile={}, colour="#FFFFFF"))
+                    continue
+                # The color #2977 patched on can come from the source plate's
+                # slot list, which is no source for a slot the file does not
+                # have: the added slot's color is the dialog's, else the
+                # preset's own, else white, and the profile and the padded
+                # project config must agree on it.
+                colour = (
+                    (filament_colours[i].strip() if i < len(filament_colours) and filament_colours[i] else "")
+                    or _preset_default_colour(profile)
+                    or "#FFFFFF"
+                )
+                profile["filament_colour"] = [colour]
+                filament_jsons[i] = json.dumps(profile)
+                added.append(AddedFilament(profile=profile, colour=colour))
+            primary_bytes = pad_project_filaments(primary_bytes, added)
+
     # #3497: the slicer CLI leaves different_settings_to_system empty, so the
     # keys set above are not marked as changed in the output 3MF and Bambu
     # Studio reopens it with the stock preset's values. Only for a system
@@ -4710,12 +4781,6 @@ async def _run_slicer_with_fallback(
     )
 
     used_embedded_settings = False
-    # "Slice as designed" (#2611): honour the file's embedded
-    # project_settings.config instead of the picked profile triplet. Only
-    # meaningful for a 3MF that actually carries embedded settings; the UI
-    # gates the toggle on the picked printer matching the design's target,
-    # so this path never re-targets across printer models.
-    embedded_mode = bool(request.use_embedded_settings and is_3mf)
     # The schema takes either slicer's plate names, but Bambu Studio slices a
     # name it does not know as Cool Plate (#3359).
     if not embedded_mode and preferred == "bambu_studio" and request.bed_type in ORCA_ONLY_BED_TYPES:
@@ -4853,7 +4918,6 @@ async def _run_slicer_with_fallback(
         return printer_scope.allows(printer_id)
 
     profile_model = _printer_model_from_profile(presets["printer"])
-    requested_map = request.filament_map
     locked = {i for i, side in enumerate(requested_map or []) if side != AUTO_EXTRUDER}
     filament_map: list[int] | None = None
     if locked and requested_map is not None:
@@ -5213,8 +5277,10 @@ async def _run_slicer_with_fallback(
             # differ from the failed attempt only in where the print
             # config came from, so dropping them here would silently
             # produce an un-arranged result the user did ask for.
+            # The bytes are the sanitized file before any #3826 padding: this
+            # path loads no filament profiles for the added slots to describe.
             result = await service.slice_without_profiles(
-                model_bytes=primary_bytes,
+                model_bytes=unpadded_bytes,
                 model_filename=model_filename,
                 plate=request.plate,
                 export_3mf=request.export_3mf,
@@ -5274,7 +5340,7 @@ async def _run_slicer_with_fallback(
         if unresolved:
             logger.warning(
                 "%s",
-                unresolved_filament_message(unresolved, [ref.id for ref in request.filament_presets]),
+                unresolved_filament_message(unresolved, [ref.id for ref in filament_presets]),
             )
 
     return result, used_embedded_settings

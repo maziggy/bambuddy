@@ -671,6 +671,7 @@ async def init_db():
         connected_app,
         external_link,
         filament,
+        filament_low_notified,
         filament_profile_default,
         filament_sku_settings,
         finance,

@@ -73,6 +73,7 @@ If you sponsor and your name isn't here within 48h, please write an email to mar
 - [@NeighborGeek](https://github.com/NeighborGeek)
 - [@frantiseklorenc](https://github.com/frantiseklorenc)
 - [@jsstone88-oss](https://github.com/jsstone88-oss)
+- [@meffertf](https://github.com/meffertf)
 ---
 
 ## One-time and historical supporters

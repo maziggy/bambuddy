@@ -10,6 +10,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # reports colours with an alpha byte, so both have to pass.
 _HEX_COLOUR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 
+# The most filaments a slice takes, as the Slice dialog's "Add filament" allows
+# (#3826). Every requested slot's preset is resolved before the unused ones are
+# trimmed, so a longer list would only cost lookups.
+MAX_FILAMENT_SLOTS = 16
+
 # The ``curr_bed_type`` values the slicers know: ``s_keys_map_BedType`` in
 # BambuStudio's and OrcaSlicer's PrintConfig.cpp (Textured Cool Plate is Orca
 # only). The slicer CLI does not refuse any other name: it slices as Cool Plate
@@ -114,7 +119,7 @@ class SliceRequest(BaseModel):
     # filament slots. Always preferred over the legacy singular field; the
     # validator promotes a singular field into ``[singular]`` when the list
     # is empty so older clients keep working.
-    filament_presets: list[PresetRef] = Field(default_factory=list)
+    filament_presets: list[PresetRef] = Field(default_factory=list, max_length=MAX_FILAMENT_SLOTS)
 
     # Per-slot filament colour, plate-slot-ordered like ``filament_presets``.
     # Neither Bambu Studio nor OrcaSlicer store a colour on a *filament preset*

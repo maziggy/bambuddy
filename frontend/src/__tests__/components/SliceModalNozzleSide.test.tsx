@@ -174,6 +174,19 @@ describe('SliceModal — nozzle side per filament (#3814)', () => {
     expect((await slice()).filament_map).toEqual([2]);
   });
 
+  it('keeps a picked side when a filament is added (#3826)', async () => {
+    setup([h2d('Farm H2D', '0.4', '0.4')]);
+    const select = await sideSelect();
+    await waitFor(() => expect(select.selectedOptions[0].textContent).toBe('Auto: Left · 0.4 mm'));
+    fireEvent.change(select, { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add filament' }));
+    await waitFor(() => expect(screen.getAllByLabelText(/^Nozzle: /)).toHaveLength(2));
+    const [first, added] = screen.getAllByLabelText(/^Nozzle: /) as HTMLSelectElement[];
+    expect(first.value).toBe('2');
+    expect(added.value).toBe('0');
+    expect((await slice()).filament_map).toEqual([2, 0]);
+  });
+
   it('warns on Auto when neither nozzle is the size', async () => {
     setup([h2d('Farm H2D', '0.2', '0.6')]);
     expect(await screen.findByRole('alert')).toHaveTextContent('Left: Farm H2D has a 0.2 mm nozzle there');

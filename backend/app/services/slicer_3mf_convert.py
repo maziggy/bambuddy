@@ -266,27 +266,37 @@ def with_plate_filament_map(source_3mf_bytes: bytes, filament_map: list[int]) ->
     The Bambu Studio CLI lets those win over ``--filament-map`` and
     ``--filament-map-mode Manual``, so a map sent only as flags left such a
     project on one nozzle. The plate values are set to ``Manual`` and the map
-    here, which Bambu Studio follows on its own and OrcaSlicer, which reads
-    the flags, does not mind. Plates without those keys, a 3MF without
-    ``model_settings.config`` and anything that is not a readable zip come
-    back unchanged.
+    here, which Bambu Studio follows on its own.
+
+    OrcaSlicer takes a plate's map from ``slice_info.config`` instead (#3826),
+    so its plates' ``filament_maps`` get the map too; that file carries no
+    mode. Without this, Orca put every filament of a dual-nozzle slice on the
+    left nozzle, and refused a slice with more filaments than the plate's map.
+    Plates without those keys, a 3MF without either file and anything that is
+    not a readable zip come back unchanged.
     """
+    values = {"filament_map_mode": "Manual", "filament_maps": " ".join(str(e) for e in filament_map)}
+
+    def _set_map(text: str) -> str:
+        return _PLATE_MAP_KEYS.sub(lambda m: f"{m.group(1)}{values[m.group(2)]}{m.group(3)}", text)
+
     try:
         with zipfile.ZipFile(BytesIO(source_3mf_bytes), "r") as zf:
-            if _MODEL_SETTINGS_PATH not in zf.namelist():
-                return source_3mf_bytes
-            settings = zf.read(_MODEL_SETTINGS_PATH).decode("utf-8")
-            values = {"filament_map_mode": "Manual", "filament_maps": " ".join(str(e) for e in filament_map)}
-            updated = _PLATE_MAP_KEYS.sub(lambda m: f"{m.group(1)}{values[m.group(2)]}{m.group(3)}", settings)
-            if updated == settings:
+            names = set(zf.namelist())
+            updated: dict[str, bytes] = {}
+            for path in (_MODEL_SETTINGS_PATH, _SLICE_INFO_PATH):
+                if path not in names:
+                    continue
+                text = zf.read(path).decode("utf-8")
+                new_text = _set_map(text)
+                if new_text != text:
+                    updated[path] = new_text.encode("utf-8")
+            if not updated:
                 return source_3mf_bytes
             out_buf = BytesIO()
             with zipfile.ZipFile(out_buf, "w", zipfile.ZIP_DEFLATED) as out_zf:
                 for item in zf.infolist():
-                    payload = (
-                        updated.encode("utf-8") if item.filename == _MODEL_SETTINGS_PATH else zf.read(item.filename)
-                    )
-                    out_zf.writestr(item, payload)
+                    out_zf.writestr(item, updated.get(item.filename) or zf.read(item.filename))
     except (zipfile.BadZipFile, OSError, UnicodeDecodeError) as exc:
         logger.warning("Could not write the filament map into the plate settings (%s); sending the 3MF as is", exc)
         return source_3mf_bytes

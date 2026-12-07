@@ -93,6 +93,7 @@ export interface ToolpathHandle {
   /** THREE.LineSegments (travel) */
   travLines: any
   setLayerRange(lo: number, hi: number): void
+  setSegmentRange(start: number, end: number): void
   /** 하위호환 — setLayerRange(0, n-1) 과 같다. */
   setVisibleLayers(n: number): void
   setTravelVisible(visible: boolean): void

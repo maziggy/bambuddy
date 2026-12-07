@@ -375,15 +375,24 @@ function me(t, i) {
   b.setAttribute("position", new t.BufferAttribute(i.travelPos, 3)), b.setDrawRange(0, 0);
   const A = new t.LineSegments(b, new t.LineBasicMaterial({ color: 7041658 }));
   A.frustumCulled = !!v, A.visible = !1, v && (b.boundingSphere = v);
+  let segmentStart = 0;
+  const setSegmentRange = (start, end) => {
+    if (start !== segmentStart) {
+      segmentStart = start;
+      a.setAttribute("seg_id_a_u", new t.InterleavedBufferAttribute(h, 1, start * 4));
+      a.setAttribute("seg_layer_u", new t.InterleavedBufferAttribute(h, 1, start * 4 + 1));
+    }
+    a.instanceCount = end - start;
+  };
   let M = !1, L = 0, P = i.layerCount - 1;
   const k = () => {
     const c = i.travelPrefix[L], d = i.travelPrefix[P + 1];
     b.setDrawRange(M ? c * 2 : 0, M ? (d - c) * 2 : 0);
   }, W = (c, d) => {
     const u = i.layerCount;
-    L = Math.max(0, Math.min(u - 1, c | 0)), P = Math.max(L, Math.min(u - 1, d | 0)), _.uniforms.layer_lo.value = L, _.uniforms.layer_hi.value = P, a.instanceCount = i.layerSegPrefix[P + 1], k();
+    L = Math.max(0, Math.min(u - 1, c | 0)), P = Math.max(L, Math.min(u - 1, d | 0)), _.uniforms.layer_lo.value = L, _.uniforms.layer_hi.value = P, setSegmentRange(0, i.layerSegPrefix[P + 1]), k();
   };
-  return { mesh: y, travLines: A, setVisibleLayers: (c) => W(0, (c | 0) - 1), setLayerRange: W, setTravelVisible: (c) => {
+  return { mesh: y, travLines: A, setVisibleLayers: (c) => W(0, (c | 0) - 1), setLayerRange: W, setSegmentRange, setTravelVisible: (c) => {
     M = !!c, A.visible = M, k();
   }, setColors: (c) => {
     const d = l.image.data, u = Math.min(c.length, d.length) / 4;

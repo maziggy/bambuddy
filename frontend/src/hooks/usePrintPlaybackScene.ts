@@ -6,6 +6,9 @@ import { createPrintPlaybackTimeline, type LivePrintPlayback } from '../lib/prin
 import { motionProgress } from '../lib/printMotionTiming';
 import type { ToolpathHandle } from '../lib/vendor/toolpathRenderer.js';
 
+const CACHE_SEGMENTS = 16384;
+const MAX_CACHE_PIXELS = 4 * 1024 * 1024;
+
 export interface ToolpathScene {
   scene: THREE.Scene;
   renderer: THREE.WebGLRenderer;
@@ -86,6 +89,93 @@ export function usePrintPlaybackScene(
     let previous = 0;
     let dirty = true;
     let viewAdjusted = false;
+    let cachedSegments = 0;
+    const cachedView = new THREE.Matrix4();
+    const cachedProjection = new THREE.Matrix4();
+    const bufferSize = new THREE.Vector2();
+    const cacheScene = new THREE.Scene();
+    // The target stores the raw toolpath colors that will be copied to the
+    // canvas, so clear it with the canvas's sRGB background as well.
+    cacheScene.background = scene.background instanceof THREE.Color
+      ? scene.background.clone().convertLinearToSRGB()
+      : scene.background;
+    const cacheGroup = new THREE.Group();
+    cacheGroup.rotation.copy(group.rotation);
+    cacheScene.add(cacheGroup);
+    const compositeScene = new THREE.Scene();
+    const compositeCamera = new THREE.Camera();
+    const compositeGeometry = new THREE.PlaneGeometry(2, 2);
+    const compositeMaterial = new THREE.RawShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      depthFunc: THREE.AlwaysDepth,
+      uniforms: { cachedColor: { value: null }, cachedDepth: { value: null } },
+      vertexShader: `
+        precision highp float;
+        in vec3 position;
+        void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
+      `,
+      fragmentShader: `
+        precision highp float;
+        uniform sampler2D cachedColor;
+        uniform sampler2D cachedDepth;
+        out vec4 color;
+        void main() {
+          ivec2 pixel = ivec2(gl_FragCoord.xy);
+          color = texelFetch(cachedColor, pixel, 0);
+          gl_FragDepth = texelFetch(cachedDepth, pixel, 0).r;
+        }
+      `,
+    });
+    const composite = new THREE.Mesh(compositeGeometry, compositeMaterial);
+    composite.frustumCulled = false;
+    compositeScene.add(composite);
+    let cache: THREE.WebGLRenderTarget | undefined;
+
+    function render(extrusions: number) {
+      const { x: width, y: height } = renderer.getDrawingBufferSize(bufferSize);
+      const prefix = Math.floor(extrusions / CACHE_SEGMENTS) * CACHE_SEGMENTS;
+      if (!prefix || width * height > MAX_CACHE_PIXELS) {
+        model.setSegmentRange(0, extrusions);
+        renderer.render(scene, camera);
+        return;
+      }
+
+      camera.updateMatrixWorld();
+      const resized = cache?.width !== width || cache?.height !== height;
+      if (!cache) {
+        cache = new THREE.WebGLRenderTarget(width, height, {
+          depthTexture: new THREE.DepthTexture(width, height, THREE.UnsignedIntType),
+          minFilter: THREE.NearestFilter,
+          magFilter: THREE.NearestFilter,
+        });
+        compositeMaterial.uniforms.cachedColor.value = cache.texture;
+        compositeMaterial.uniforms.cachedDepth.value = cache.depthTexture;
+      } else if (resized) {
+        cache.setSize(width, height);
+      }
+      if (resized || prefix !== cachedSegments || !cachedView.equals(camera.matrixWorld) ||
+        !cachedProjection.equals(camera.projectionMatrix)) {
+        // Keep the depth so the printed prefix still occludes the nozzle
+        // and newly deposited segments from every camera angle.
+        cacheGroup.add(printed);
+        model.setSegmentRange(0, prefix);
+        renderer.setRenderTarget(cache);
+        renderer.render(cacheScene, camera);
+        renderer.setRenderTarget(null);
+        group.add(printed);
+        cachedSegments = prefix;
+        cachedView.copy(camera.matrixWorld);
+        cachedProjection.copy(camera.projectionMatrix);
+      }
+      renderer.render(compositeScene, compositeCamera);
+      model.setSegmentRange(prefix, extrusions);
+      const background = scene.background;
+      renderer.autoClear = false;
+      scene.background = null;
+      renderer.render(scene, camera);
+      scene.background = background;
+      renderer.autoClear = true;
+    }
 
     function resetView() {
       viewAdjusted = false;
@@ -135,7 +225,6 @@ export function usePrintPlaybackScene(
       if (dirty || position !== drawnPosition) {
         const move = moveAtTime(seconds, position);
         const extrusions = extrusionEnd[move];
-        printed.geometry.instanceCount = extrusions;
         const index = Math.min(move, lastMove - 1) * 6;
         const ratio = move === lastMove ? 1 : motionProgress(
           Math.max(0, (position - seconds[move] - dwells[move]) / (seconds[move + 1] - seconds[move] - dwells[move])),
@@ -163,7 +252,7 @@ export function usePrintPlaybackScene(
           beadMaterial.color.setHex(hwa[firstVertex + 3]);
         }
         if (slider.current) slider.current.value = String(position / timeline.end);
-        renderer.render(scene, camera);
+        render(extrusions);
         dirty = false;
         drawnPosition = position;
       }
@@ -199,6 +288,9 @@ export function usePrintPlaybackScene(
       document.removeEventListener('visibilitychange', onVisibilityChange);
       controls.removeEventListener('change', redraw);
       controls.removeEventListener('start', onOrbit);
+      cache?.dispose();
+      compositeGeometry.dispose();
+      compositeMaterial.dispose();
       model.dispose();
       scene.remove(group, sceneLight);
       beadGeometry.dispose();

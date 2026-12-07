@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import { liveLayerBounds, moveAtTime, preparePrintPlayback } from '../../lib/printPlayback';
-import { TYPE_COLOR } from '../../lib/vendor/toolpathRenderer.js';
+import { makeToolpath, TYPE_COLOR } from '../../lib/vendor/toolpathRenderer.js';
 import { ToolpathType } from '../../lib/gcodeToolpath';
 
 const sliced = `M83
@@ -20,6 +21,22 @@ G1 X6 E1 F360
 `;
 
 describe('print playback', () => {
+  it('draws a suffix from the original instance buffer and resets the offset for static layer views', () => {
+    const path = preparePrintPlayback(sliced);
+    const toolpath = makeToolpath(THREE, path.model);
+    const geometry: THREE.InstancedBufferGeometry = toolpath.mesh.geometry;
+    const original = geometry.getAttribute('seg_id_a_u') as THREE.InterleavedBufferAttribute;
+    toolpath.setSegmentRange(1, 3);
+    const suffix = geometry.getAttribute('seg_id_a_u') as THREE.InterleavedBufferAttribute;
+    expect(suffix.data).toBe(original.data);
+    expect(suffix.getX(0)).toBe(original.getX(1));
+    expect(geometry.instanceCount).toBe(2);
+    toolpath.setVisibleLayers(1);
+    const staticView = geometry.getAttribute('seg_id_a_u') as THREE.InterleavedBufferAttribute;
+    expect(staticView.offset).toBe(0);
+    expect(geometry.instanceCount).toBe(2);
+    toolpath.dispose();
+  });
   it('uses M73 layer offsets, omits the startup purge and keeps travels out of the model', () => {
     const path = preparePrintPlayback(sliced);
     expect(Array.from(path.layers)).toEqual([0, 4, 6]);

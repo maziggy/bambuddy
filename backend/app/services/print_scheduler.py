@@ -75,6 +75,7 @@ from backend.app.services.bambu_mqtt import _RACK_NOZZLE_IDS, HMS_MQTT_VERIFY_FA
 from backend.app.services.drying_plan import (
     DEFAULT_MATERIAL_TABLE,
     MATERIAL_KEY_ALIASES,
+    blank_slot_trays,
     dryer_humidity_percent,
     dryer_trays,
     dryer_type,
@@ -8510,11 +8511,17 @@ class PrintScheduler:
                     )
                     continue
 
+                # Spools assigned to slots the printer reports blank (put in
+                # without feeding the filament), and spools whose filament is
+                # fed through a rack hotend's bypass inlet, are in the dryer too:
+                # the threshold and the plan count them, as the popover does (#3892).
+                assigned = await blank_slot_trays(db, pid, ams_data, state.raw_data.get("vt_tray"))
+
                 # Resolve per-filament humidity threshold for this AMS unit (#1605).
-                # Most-restrictive of the loaded trays the dryer heats (all of
-                # them, or an AMS 3H's two drying-zone slots, #3892); falls back
-                # to the global threshold when no overrides are configured.
-                trays = [tray for _, tray in dryer_trays(ams_data)]
+                # Most-restrictive of the trays the dryer heats (all of them, or
+                # an AMS 3H's two drying-zone slots, #3892); falls back to the
+                # global threshold when no overrides are configured.
+                trays = [tray for _, tray in dryer_trays(ams_data, assigned)]
                 humidity_threshold = self.resolve_humidity_threshold(
                     trays, per_type_thresholds, global_humidity_threshold
                 )
@@ -8824,7 +8831,7 @@ class PrintScheduler:
                 # Mid-print it caps each spool at what it may take while printing
                 # (Bambu warns the drying temperature must not exceed the
                 # filament's softening temperature during Print While Drying).
-                plan = plan_drying(ams_data, presets, printing=mid_print)
+                plan = plan_drying(ams_data, presets, printing=mid_print, assigned=assigned)
                 if plan is None or plan.temp is None or plan.filament is None:
                     logger.debug(
                         "Auto-drying: printer %d AMS %d skipped — no drying-eligible filaments in trays", pid, ams_id

@@ -20,6 +20,7 @@ vi.mock('../../api/client', () => ({
     getAuthStatus: vi.fn().mockResolvedValue({ auth_enabled: false }),
     getAssignments: vi.fn().mockResolvedValue([]),
     getSpoolmanSlotAssignments: vi.fn().mockResolvedValue([]),
+    getExternalSlots: vi.fn().mockResolvedValue({}),
   },
 }));
 
@@ -569,6 +570,23 @@ describe('AssignToAmsModal', () => {
       await waitFor(() => {
         expect(api.assignSpool).toHaveBeenCalledWith(expect.objectContaining({ printer_id: 1, ams_id: 255, tray_id: 5 }));
       });
+    });
+
+    it('shows the name the user gave an external input (#3874)', async () => {
+      vi.mocked(api.getExternalSlots).mockResolvedValue({ 250: { name: 'Dryer', link: null } });
+      const user = userEvent.setup();
+      render(<AssignToAmsModal isOpen={true} onClose={vi.fn()} spool={SPOOL as never} printerId={1} spoolmanMode={false} />);
+
+      // Input 250 is Ext-6 without a name; it is still stored as (255, 5).
+      const dryer = await screen.findByTitle('Dryer');
+      expect(screen.queryByTitle('Ext-6')).not.toBeInTheDocument();
+      expect(screen.getByTitle('Ext-5')).toBeInTheDocument();
+      await user.click(dryer);
+
+      await waitFor(() => {
+        expect(api.assignSpool).toHaveBeenCalledWith(expect.objectContaining({ printer_id: 1, ams_id: 255, tray_id: 5 }));
+      });
+      vi.mocked(api.getExternalSlots).mockResolvedValue({});
     });
   });
 });

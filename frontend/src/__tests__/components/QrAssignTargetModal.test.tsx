@@ -206,6 +206,27 @@ describe('QrAssignTargetModal', () => {
     expect(screen.getByRole('button', { name: 'Ext-R ?' })).toBeInTheDocument();
   });
 
+  it('an external input the user named shows its name; the other keeps Ext-L (#3874)', async () => {
+    server.use(
+      http.get('/api/v1/printers/1/status', () =>
+        HttpResponse.json({
+          ams: [],
+          vt_tray: [
+            { id: 254, tray_type: '', tray_color: null, remain: -1, state: 11, exists: true },
+            { id: 255, tray_type: '', tray_color: null, remain: -1, state: 11, exists: true },
+          ],
+        }),
+      ),
+      http.get('/api/v1/printers/1/external-slots', () =>
+        HttpResponse.json({ 255: { name: 'ASR 5th Wheel', link: 'http://asr-1.local/app' } }),
+      ),
+    );
+    render(<QrAssignTargetModal isOpen onClose={noop} spoolmanMode={false} />);
+
+    expect(await screen.findByRole('button', { name: 'ASR 5th Wheel ?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ext-L ?' })).toBeInTheDocument();
+  });
+
   describe('assigning a scanned spool to a slot', () => {
     let unassigned: string[];
 

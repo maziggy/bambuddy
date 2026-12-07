@@ -28,7 +28,7 @@ from backend.app.api.routes.print_queue import (
     offered_to_model,
     queued_for_model,
 )
-from backend.app.api.routes.printers import _ams_labels, _printer_status, _slot_presets_by_key
+from backend.app.api.routes.printers import _ams_labels, _external_slots, _printer_status, _slot_presets_by_key
 from backend.app.api.routes.smart_plugs import (
     CallerEditsPlugs,
     PrinterCardPlugs,
@@ -106,6 +106,18 @@ async def get_ams_labels_bulk(
     """``GET /printers/{printer_id}/ams-labels`` for several printers, keyed by printer id."""
     wanted = [i for i in parse_id_list(ids) if printer_scope.allows(i)]
     return {i: await _ams_labels(db, i) for i in wanted}
+
+
+@router.get("/external-slots")
+async def get_external_slots_bulk(
+    ids: str = Query(..., description="Comma-separated printer ids"),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    printer_scope: PrinterScope = RequestPrinterScope,
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """``GET /printers/{printer_id}/external-slots`` for several printers, keyed by printer id."""
+    wanted = [i for i in parse_id_list(ids) if printer_scope.allows(i)]
+    return {i: await _external_slots(db, i) for i in wanted}
 
 
 @router.get("/card-plugs", response_model=None, responses={200: {"model": dict[int, PrinterCardPlugs]}})

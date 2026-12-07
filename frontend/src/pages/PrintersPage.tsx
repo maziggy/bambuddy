@@ -213,6 +213,8 @@ import { PrinterInfoModal } from '../components/PrinterInfoModal';
 import { FeedDirectionModal } from '../components/FeedDirectionModal';
 import { plateCheckFailureText } from '../utils/plateCheck';
 import { ams3hDryerGridColumns, ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, isAms3pUnit, rackHasLoadedSlot, rackExternalLabel, amsHasLoadedTray, getAmsLabel, getEmptySlotKind, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, installedNozzleDiameters, inventoryFillOverAms, isAmsHtUnit, isBambuLabSpool, trayForSlot, resolveSlotNozzleDiameter, resolveSlotExtruder, formatSlotLabel, slotPresetDescribesTray, FTS_INLET_SIDE } from '../utils/amsHelpers';
+import { externalSlotLink, externalSlotName, useExternalSlots } from '../utils/externalSlot';
+import { ExternalSlotSettingsModal } from '../components/ExternalSlotSettingsModal';
 import { RACK_SLOT_COUNT, externalHotend, isRackAms, rackSlotCount, externalSlotIndex, isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../utils/trayIds';
 import { MAX_CHAMBER_TEMP_C, PANDA_BREATH_MAX_TARGET_C, getPrinterImage, getWifiStrength, filterCompatibleQueueItems, isPrinterCurrentlyDispatchable, IDLE_PRINTER_STATES } from '../utils/printer';
 import { FilamentSlotCircle } from '../components/FilamentSlotCircle';
@@ -2646,6 +2648,9 @@ function PrinterCard({
     queryFn: () => api.getAmsLabels(printer.id),
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
+  // User-defined names and links of the external spool inputs (#3874)
+  const { data: externalSlots } = useExternalSlots(printer.id);
+  const [externalSlotEditorOpen, setExternalSlotEditorOpen] = useState(false);
 
   // Cache WiFi signal to prevent it disappearing on updates
   const [cachedWifiSignal, setCachedWifiSignal] = useState<number | null>(null);
@@ -2762,7 +2767,12 @@ function PrinterCard({
   const formatRunoutSlotLabel = (globalId: number | null): string | null => {
     if (globalId === null) return null;
     if (trayLayout.rack && isExternalTray(globalId, true)) return rackExternalLabel(globalId);
-    if (globalId === 254) return t('printers.expectedSlot.external');
+    if (globalId === 254) {
+      // A printer with one external input: its user-given name (#3874). On a
+      // dual-nozzle printer 254 doesn't say which input, so the generic label.
+      const single = status?.vt_tray?.length === 1 ? status.vt_tray[0].id ?? 254 : null;
+      return (single !== null && externalSlotName(externalSlots, single)) || t('printers.expectedSlot.external');
+    }
     const located = locateTray(trayLayout, globalId);
     if (!located) return null;
     const [amsId, slot] = located;
@@ -6853,11 +6863,56 @@ function PrinterCard({
                         const shownExternals = trayLayout.rack
                           ? [...status.vt_tray].filter((vt) => vt.tray_type || rackExternalAssigned(vt)).sort((a, b) => (b.id ?? 254) - (a.id ?? 254))
                           : [...status.vt_tray].sort((a, b) => (a.id ?? 254) - (b.id ?? 254));
+                        // The label an input has without a user-given name (#3874).
+                        const defaultExternalLabel = (trayId: number) => trayLayout.rack
+                          ? rackExternalLabel(trayId)
+                          : isDualNozzle
+                            ? (trayId === 254 ? t('printers.extL') : t('printers.extR'))
+                            : t('printers.external');
+                        // Header (#3874). Several tiles: "External · Ext-R: Dryer" naming the
+                        // named inputs by label; the tiles keep their height and carry the
+                        // name as their tooltip. One tile (a single-input printer, or a rack
+                        // printer with one loaded input): the column is one tile wide, so the
+                        // header is just that tile's name, with the full text as its title.
+                        const singleInputPrinter = !trayLayout.rack && status.vt_tray.length === 1;
+                        const namedExternals = shownExternals.flatMap((vt) => {
+                          const name = externalSlotName(externalSlots, vt.id ?? 254);
+                          if (!name) return [];
+                          return [singleInputPrinter ? name : t('printers.externalSlotSettings.namedSlot', { label: defaultExternalLabel(vt.id ?? 254), name })];
+                        });
+                        const externalHeaderFull = namedExternals.length > 0
+                          ? t('printers.externalSlotSettings.namedHeader', { external: t('printers.external'), names: namedExternals.join(' · ') })
+                          : t('printers.external');
+                        const onlyTileName = shownExternals.length === 1 ? externalSlotName(externalSlots, shownExternals[0].id ?? 254) : undefined;
+                        const externalHeader = onlyTileName ?? externalHeaderFull;
+                        const canEditExternalSlots = hasPermission('printers:update');
                         return (
                         <div style={getAmsCardStyle(Math.max(1, shownExternals.length))} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
                           <div className="flex w-full min-h-7 items-center gap-1.5 rounded-lg bg-bambu-dark-secondary px-2 py-1">
-                            <span className="block min-w-0 flex-1 truncate text-[length:var(--pc-t10,10px)] text-white font-medium">{t('printers.external')}</span>
+                            <span className="block min-w-0 flex-1 truncate text-[length:var(--pc-t10,10px)] text-white font-medium" title={externalHeaderFull} data-testid="external-header">{externalHeader}</span>
+                            {canEditExternalSlots && (
+                              <button
+                                type="button"
+                                onClick={() => setExternalSlotEditorOpen(true)}
+                                className="shrink-0 p-0.5 text-bambu-gray hover:text-white rounded"
+                                title={t('printers.externalSlotSettings.edit')}
+                                aria-label={t('printers.externalSlotSettings.edit')}
+                                data-testid="external-slot-settings-edit"
+                              >
+                                <Pencil className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
+                              </button>
+                            )}
                           </div>
+                          {externalSlotEditorOpen && canEditExternalSlots && (
+                            <ExternalSlotSettingsModal
+                              printerId={printer.id}
+                              slots={[...status.vt_tray]
+                                .sort((a, b) => trayLayout.rack ? (b.id ?? 254) - (a.id ?? 254) : (a.id ?? 254) - (b.id ?? 254))
+                                .map((vt) => ({ trayId: vt.id ?? 254, defaultLabel: defaultExternalLabel(vt.id ?? 254) }))}
+                              settings={externalSlots}
+                              onClose={() => setExternalSlotEditorOpen(false)}
+                            />
+                          )}
                           {trayLayout.rack && shownExternals.length === 0 && (
                             <p className="px-1 text-[length:var(--pc-t9,9px)] text-bambu-gray" data-testid="rack-externals-empty">
                               {t('printers.externalInputsEmpty', { count: status.vt_tray.length })}
@@ -6874,18 +6929,36 @@ function PrinterCard({
                                   (extTrayId === 255 && status.active_extruder === 0)
                                 : effectiveTrayNow === extTrayId;
                               const slotTrayId = externalSlotIndex(extTrayId); // 0 or 1
-                              const extLabel = trayLayout.rack
+                              const extName = externalSlotName(externalSlots, extTrayId);
+                              const extLabel = extName ?? (trayLayout.rack
                                 ? rackExternalLabel(extTrayId)
                                 : isDualNozzle
                                   ? (extTrayId === 254 ? t('printers.extL') : t('printers.extR'))
-                                  : '';
+                                  : '');
+                              const extLink = externalSlotLink(externalSlots, extTrayId);
                               // No load / unload for a rack printer's inputs (untested on the H3C).
-                              const extActions = trayLayout.rack ? undefined : renderAmsSlotActions({
+                              const extLoadActions = trayLayout.rack ? undefined : renderAmsSlotActions({
                                 amsId: 255,
                                 slotId: slotTrayId,
                                 loadTrayId: extTrayId,
                                 includeRfid: false,
                               });
+                              // "Open <name>": the input's own page (a feeder, a dryer) in a new
+                              // tab (#3874). An item in the popover; the slot itself stays a slot.
+                              const extOpenLink = extLink ? (
+                                <a
+                                  href={extLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="w-full px-2 py-1.5 text-left text-xs flex items-center gap-2 rounded transition-colors text-white hover:bg-bambu-dark-tertiary"
+                                  data-testid="external-slot-open-link"
+                                >
+                                  <ExternalLink className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
+                                  <span className="truncate">{t('printers.externalSlotSettings.open', { name: extLabel || t('printers.external') })}</span>
+                                </a>
+                              ) : null;
+                              const extActions = extOpenLink || extLoadActions ? <>{extOpenLink}{extLoadActions}</> : undefined;
                               const extCloudInfo = extTray.tray_info_idx ? filamentInfo?.[extTray.tray_info_idx] : null;
                               const extSlotPreset = slotPresets?.[255 * 4 + slotTrayId];
                               // Only trusted while it still describes what the printer reports in the
@@ -6949,7 +7022,7 @@ function PrinterCard({
                                   )
                                 : null;
                               const extSlotContent = (
-                                <div className={`w-full bg-bambu-dark-secondary rounded-lg p-1 text-center ${isEmpty && !pending ? 'opacity-50' : ''} ${isExtActive ? 'ring-2 ring-bambu-green ring-offset-1 ring-offset-bambu-dark' : ''}`}>
+                                <div title={extName} className={`w-full bg-bambu-dark-secondary rounded-lg p-1 text-center ${isEmpty && !pending ? 'opacity-50' : ''} ${isExtActive ? 'ring-2 ring-bambu-green ring-offset-1 ring-offset-bambu-dark' : ''}`}>
                                   {/* Color circle: L/R inside on dual-nozzle external (replaces
                                       the separate Ext-L/Ext-R caption that made the row taller than
                                       regular AMS slots), 1-based slot number on single-nozzle. */}
@@ -7077,7 +7150,7 @@ function PrinterCard({
                                           extruderId: isDualNozzle ? (extTrayId === 254 ? 1 : 0) : undefined,
                                           caliIdx: extTray.cali_idx,
                                           savedPresetId: slotPresetDescribesTray(extSlotPreset?.preset_id, extTray.tray_info_idx, extSlotPreset?.tray_info_idx) ? extSlotPreset?.preset_id : undefined,
-                                          label: trayLayout.rack ? extLabel : undefined,
+                                          label: trayLayout.rack || extName ? extLabel : undefined,
                                         }),
                                       }}
                                     >
@@ -7094,7 +7167,7 @@ function PrinterCard({
                                           amsId: 255,
                                           trayId: slotTrayId,
                                           extruderId: isDualNozzle ? (extTrayId === 254 ? 1 : 0) : undefined,
-                                          label: trayLayout.rack ? extLabel : undefined,
+                                          label: trayLayout.rack || extName ? extLabel : undefined,
                                         }),
                                       }}
                                       onAssignSpool={() => setAssignSpoolModal({
@@ -7106,7 +7179,7 @@ function PrinterCard({
                                           material: undefined,
                                           profile: '',
                                           color: '',
-                                          location: trayLayout.rack ? extLabel : t('printers.externalSlotLocation', { slot: slotTrayId + 1 }),
+                                          location: trayLayout.rack || extName ? extLabel : t('printers.externalSlotLocation', { slot: slotTrayId + 1 }),
                                           emptyKind,
                                         },
                                       })}

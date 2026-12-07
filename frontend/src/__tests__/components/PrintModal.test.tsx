@@ -2076,7 +2076,7 @@ describe('PrintModal — per-plate filament mapping (#2551 follow-up)', () => {
     // the scheduler computes the mapping per plate once it picks one.
     await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
     await user.click(screen.getByText('Plate 2'));
-    await user.click(screen.getByRole('button', { name: /any model/i }));
+    await user.click(await screen.findByRole('button', { name: /any model/i }));
     await waitFor(() => expect(screen.getByRole('combobox')).toBeInTheDocument());
     await user.selectOptions(screen.getByRole('combobox'), 'X1C');
 
@@ -2383,7 +2383,7 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
   const selectAnyX1CAndBothPlates = async (user: ReturnType<typeof userEvent.setup>) => {
     await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
     await user.click(screen.getByText('Plate 2')); // Plate 1 is auto-selected
-    await user.click(screen.getByRole('button', { name: /any model/i }));
+    await user.click(await screen.findByRole('button', { name: /any model/i }));
     // Switching to model mode pre-selects the first model, so the override panels
     // are already up; the target-model select is the one offering the models.
     const modelSelect = await waitFor(() => {
@@ -2513,7 +2513,7 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
         (qc) => qc.setQueryData(['archive-plates', 1], PLATES),
       );
       await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
-      await user.click(screen.getByRole('button', { name: /any model/i }));
+      await user.click(await screen.findByRole('button', { name: /any model/i }));
       await pickModel(user, 'X1C');
       await tickSlot1(user); // plate 1 is auto-selected and prints slot 1
 
@@ -2535,7 +2535,7 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
         (qc) => qc.setQueryData(['archive-plates', 1], PLATES),
       );
       await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
-      await user.click(screen.getByRole('button', { name: /any model/i }));
+      await user.click(await screen.findByRole('button', { name: /any model/i }));
       await pickModel(user, 'X1C');
       await tickSlot1(user);
 

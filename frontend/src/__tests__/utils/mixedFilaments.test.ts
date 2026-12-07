@@ -91,11 +91,11 @@ describe('mixSwatch', () => {
     expect(blendHex('not a color', '#000000', 0.5)).toBeNull();
   });
 
-  it('a gradient runs bottom to top between the blends at each end, not the pure colors', () => {
+  it('a gradient runs left to right, the way its recipe reads, between the blends at each end', () => {
     const m = mix({ components: [1, 5], gradient: { start: 0.8, end: 0.2 } });
     const recipe = describeMix(m, filaments, labels, slotLabel);
 
-    expect(mixSwatch(m, recipe)).toBe('linear-gradient(to top, #CCCCCC, #333333)');
+    expect(mixSwatch(m, recipe)).toBe('linear-gradient(to right, #CCCCCC, #333333)');
   });
 
   it('a ratio mix is its own color', () => {
@@ -108,7 +108,7 @@ describe('mixSwatch', () => {
     const m = mix({ components: [1, 4], gradient: { start: 0.9, end: 0.1 } });
 
     expect(mixSwatch(m, describeMix(m, filaments, labels, slotLabel))).toBe(
-      'linear-gradient(to top, #FFFFFF, #808080)',
+      'linear-gradient(to right, #FFFFFF, #808080)',
     );
   });
 });

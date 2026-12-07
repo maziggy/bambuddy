@@ -67,9 +67,10 @@ export function blendHex(a: string, b: string, shareA: number): string | null {
 }
 
 /**
- * The CSS background for a mix's swatch. A Z gradient runs bottom to top, as it
- * prints, from the blend at its start ratio to the blend at its end ratio: a
- * 90% → 10% Cyan → Magenta fade never reaches pure Cyan or pure Magenta.
+ * The CSS background for a mix's swatch. A Z gradient fades from the blend at
+ * its start ratio to the blend at its end ratio (a 90% → 10% Cyan → Magenta
+ * fade never reaches pure Cyan or pure Magenta), left to right, the way its
+ * recipe reads beside it; a vertical swatch read top down looked reversed.
  */
 export function mixSwatch(mix: MixedFilament, recipe: MixRecipe): string {
   if (!mix.gradient) return mix.color || FALLBACK;
@@ -77,7 +78,7 @@ export function mixSwatch(mix: MixedFilament, recipe: MixRecipe): string {
   if (recipe.parts.length === 2 && first.color && second.color) {
     const start = blendHex(first.color, second.color, mix.gradient.start);
     const end = blendHex(first.color, second.color, mix.gradient.end);
-    if (start && end) return `linear-gradient(to top, ${start}, ${end})`;
+    if (start && end) return `linear-gradient(to right, ${start}, ${end})`;
   }
-  return `linear-gradient(to top, ${recipe.parts.map((p) => p.color ?? FALLBACK).join(', ')})`;
+  return `linear-gradient(to right, ${recipe.parts.map((p) => p.color ?? FALLBACK).join(', ')})`;
 }

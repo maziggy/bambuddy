@@ -5556,7 +5556,6 @@ export default {
     filamentSettings: {
       title: 'Filamenteinstellungen',
       hint: 'Temperatur, Fluss, Rückzug oder maximale Volumengeschwindigkeit eines Filaments für diesen Slice festlegen. Alles, was Sie leer lassen, bleibt wie im Profil definiert.',
-      noSlots: 'Diese Platte verwendet kein Filament.',
       useFile: 'Filamenteinstellungen der Datei verwenden ({{count}})',
       useFileHint: 'Die Werte, die der Designer der Datei für dieses Filament geändert hat, abgestimmt auf den Drucker, für den die Datei erstellt wurde. Ein eingegebener Wert hat Vorrang.',
       useFileValue: '{{setting}} der Datei ({{value}}) für {{slot}} verwenden',

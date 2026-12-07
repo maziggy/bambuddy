@@ -5543,7 +5543,6 @@ export default {
     filamentSettings: {
       title: 'Impostazioni del filamento',
       hint: 'Imposta temperatura, flusso, retrazione o velocità volumetrica massima di un filamento per questo slice. Tutto ciò che lasci vuoto resta come definito dal profilo.',
-      noSlots: 'Questo piatto non usa alcun filamento.',
       useFile: 'Usa le impostazioni del filamento del file ({{count}})',
       useFileHint: 'I valori che il progettista del file ha cambiato per questo filamento, regolati per la stampante per cui il file è stato fatto. Un valore digitato ha la precedenza.',
       useFileValue: 'Usa {{setting}} del file ({{value}}) per {{slot}}',

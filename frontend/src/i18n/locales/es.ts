@@ -5558,7 +5558,6 @@ export default {
     filamentSettings: {
       title: 'Ajustes del filamento',
       hint: 'Define la temperatura, el flujo, la retracción o la velocidad volumétrica máxima de un filamento para este corte. Todo lo que dejes vacío se mantiene como lo define el perfil.',
-      noSlots: 'Esta placa no usa ningún filamento.',
       useFile: 'Usar los ajustes de filamento del archivo ({{count}})',
       useFileHint: 'Los valores que el diseñador del archivo cambió para este filamento, ajustados para la impresora para la que se hizo el archivo. Un valor que escribas tiene prioridad.',
       useFileValue: 'Usar {{setting}} del archivo ({{value}}) para {{slot}}',

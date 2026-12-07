@@ -5543,7 +5543,6 @@ export default {
     filamentSettings: {
       title: '耗材設定',
       hint: '為本次切片設定耗材的溫度、流量、回抽或最大體積速度。留空的項目仍依預設定義。',
-      noSlots: '此列印板未使用任何耗材。',
       useFile: '使用檔案的耗材設定（{{count}}）',
       useFileHint: '檔案設計者為此耗材變更的值，針對檔案所用的印表機調校。你輸入的值優先。',
       useFileValue: '為{{slot}}使用檔案的{{setting}}（{{value}}）',

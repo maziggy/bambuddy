@@ -1,4 +1,4 @@
-import { Cloud, CloudOff, Cog, Grid2x2, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Cloud, CloudOff, Cog, Grid2x2, Loader2, Plus, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -433,8 +433,15 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // pickers above them.
   const isWideLayout = useIsWideLayout();
   const panelOpen = isWideLayout || settingsExpanded;
-  const [filamentSettingsExpanded, setFilamentSettingsExpanded] = useState(false);
-  const filamentPanelOpen = isWideLayout || filamentSettingsExpanded;
+  // Filament slots whose settings (#3878) are opened under their row.
+  const [openFilamentSettings, setOpenFilamentSettings] = useState<ReadonlySet<number>>(new Set());
+  const toggleFilamentSettings = (idx: number) =>
+    setOpenFilamentSettings((current) => {
+      const next = new Set(current);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
 
   // Slicer Pipelines (#1425) — apply a saved preset bundle to all four slots
   // with one pick, or save the current selection as a new pipeline.
@@ -860,6 +867,11 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     setNozzleSides(nozzleSides.slice(0, idx));
     // A slot added again later starts from its preset, not the removed one's settings.
     setFilamentSettings(filamentSettingsTyped.slice(0, idx), filamentSettingsTicked.slice(0, idx));
+    setOpenFilamentSettings((current) => {
+      const next = new Set(current);
+      next.delete(idx);
+      return next;
+    });
     explicitFilamentSlots.current.delete(idx);
     if (pickerRow === idx) setPickerRow(null);
   };
@@ -889,7 +901,6 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   const filamentSettingOverrides = filamentSettingOverridesPayload(
     filamentSlots.map((slot, i) => (slotIsUsed(slot, i) ? slotFilamentSettings(undefined, [], filamentSettingsTyped[i]) : {})),
   );
-  const filamentSettingsChanged = filamentSettingsPerSlot.reduce((n, settings) => n + Object.keys(settings).length, 0);
   // Only the slots on screen: a value left in a slot the plate no longer
   // prints with is not sent, so it must not hold up the slice either.
   const filamentSettingsInvalid =
@@ -1725,7 +1736,39 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                         allowed={filamentFilter}
                         filteredLabel={t('slice.filters.notLoaded', 'Not loaded')}
                         onPick={loadedPrinters.length > 0 ? () => setPickerRow(idx) : undefined}
+                        settingsToggle={
+                          isUsed
+                            ? {
+                                open: openFilamentSettings.has(idx),
+                                changed: Object.keys(filamentSettingsPerSlot[idx] ?? {}).length,
+                                invalid: !useEmbedded && hasFilamentSettingErrors([filamentSettingsTyped[idx] ?? {}]),
+                                label: `${t('slice.filamentSettings.title')}: ${baseLabel}`,
+                                onToggle: () => toggleFilamentSettings(idx),
+                              }
+                            : undefined
+                        }
                       />
+                      {isUsed && openFilamentSettings.has(idx) && (
+                        <SliceFilamentSettings
+                          slotIndex={idx}
+                          slotLabel={baseLabel}
+                          fileValues={fileSettingsFor(idx)}
+                          typed={filamentSettingsTyped[idx] ?? {}}
+                          ticked={filamentSettingsTicked[idx] ?? []}
+                          onTypedChange={(values) => {
+                            const next = [...filamentSettingsTyped];
+                            next[idx] = values;
+                            setFilamentSettings(next, filamentSettingsTicked);
+                          }}
+                          onTickedChange={(keys) => {
+                            const next = [...filamentSettingsTicked];
+                            next[idx] = keys;
+                            setFilamentSettings(filamentSettingsTyped, next);
+                          }}
+                          embedded={useEmbedded}
+                          disabled={isEnqueuing}
+                        />
+                      )}
                       {(addedUnused || isLastAdded) && (
                         <div className="flex items-start justify-between gap-2 pl-1">
                           <p className="text-xs text-bambu-gray/70">
@@ -1883,69 +1926,6 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                               return next;
                             })
                           }
-                        />
-                      </div>
-                    )}
-                  </div>
-                  {/* Filament settings per slot (#3878), the filament side of
-                      the panel above, with the same disclosure and the same
-                      embedded-mode behaviour. */}
-                  <div
-                    className={`mt-3 rounded border border-bambu-dark-tertiary p-3 ${useEmbedded ? 'opacity-60' : ''}`}
-                    data-testid="slice-filament-settings"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setFilamentSettingsExpanded((v) => !v)}
-                      aria-expanded={filamentPanelOpen}
-                      disabled={isWideLayout}
-                      className="flex w-full items-center justify-between gap-2 text-left lg:cursor-default"
-                    >
-                      <span className="text-sm text-white">
-                        {t('slice.filamentSettings.title')}
-                        <span className="block text-xs text-bambu-gray/70">
-                          {useEmbedded ? t('slice.processSettingsEmbedded') : t('slice.filamentSettings.hint')}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-xs text-bambu-gray">
-                        {useEmbedded
-                          ? t('slice.processSettingsInactive')
-                          : filamentSettingsChanged > 0
-                            ? t('slice.processSettingsChanged', { count: filamentSettingsChanged })
-                            : t('slice.processSettingsUnchanged')}
-                      </span>
-                    </button>
-                    {filamentPanelOpen && (
-                      <div className="mt-3 border-t border-bambu-dark-tertiary pt-3">
-                        <SliceFilamentSettings
-                          slots={filamentSlots.flatMap((slot, idx) =>
-                            slotIsUsed(slot, idx)
-                              ? [
-                                  {
-                                    index: idx,
-                                    label:
-                                      filamentSlots.length > 1
-                                        ? t('slice.filamentSlot', { index: idx + 1, type: slotType(slot, idx) })
-                                        : t('slice.filament'),
-                                    color: filamentColours[idx] ?? slot.color ?? undefined,
-                                    fileValues: fileSettingsFor(idx),
-                                  },
-                                ]
-                              : [],
-                          )}
-                          typed={filamentSettingsTyped}
-                          ticked={filamentSettingsTicked}
-                          onTypedChange={(index, values) => {
-                            const next = [...filamentSettingsTyped];
-                            next[index] = values;
-                            setFilamentSettings(next, filamentSettingsTicked);
-                          }}
-                          onTickedChange={(index, keys) => {
-                            const next = [...filamentSettingsTicked];
-                            next[index] = keys;
-                            setFilamentSettings(filamentSettingsTyped, next);
-                          }}
-                          disabled={isEnqueuing || useEmbedded}
                         />
                       </div>
                     )}
@@ -2206,6 +2186,15 @@ interface PresetDropdownProps {
   filteredLabel?: string;
   // Opens the loaded-spools picker for this row.
   onPick?: () => void;
+  // Filament rows: the button that opens the slot's filament settings
+  // (#3878) under the row, with how many are set.
+  settingsToggle?: {
+    open: boolean;
+    changed: number;
+    invalid: boolean;
+    label: string;
+    onToggle: () => void;
+  };
 }
 
 function PresetDropdown({
@@ -2223,6 +2212,7 @@ function PresetDropdown({
   allowed,
   filteredLabel,
   onPick,
+  settingsToggle,
 }: PresetDropdownProps) {
   const { t } = useTranslation();
   // Reveals the other-printer group for this slot only. Per-dropdown rather
@@ -2530,6 +2520,31 @@ function PresetDropdown({
         >
           <Grid2x2 className="w-4 h-4" aria-hidden />
           {t('slice.loadedSpools.pick', 'Pick')}
+        </button>
+      )}
+      {settingsToggle && (
+        <button
+          type="button"
+          onClick={settingsToggle.onToggle}
+          aria-expanded={settingsToggle.open}
+          aria-label={settingsToggle.label}
+          title={settingsToggle.label}
+          data-testid="slice-filament-settings-toggle"
+          className={`relative flex items-center px-2.5 rounded-md bg-bambu-dark border text-sm transition-colors hover:text-white hover:border-bambu-gray ${
+            settingsToggle.open ? 'border-bambu-gray text-white' : 'border-bambu-dark-tertiary text-bambu-gray'
+          }`}
+        >
+          <SlidersHorizontal className="w-4 h-4" aria-hidden />
+          {(settingsToggle.changed > 0 || settingsToggle.invalid) && (
+            <span
+              className={`absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full text-[10px] leading-4 text-center text-white ${
+                settingsToggle.invalid ? 'bg-red-500' : 'bg-bambu-green'
+              }`}
+              data-testid="slice-filament-settings-count"
+            >
+              {settingsToggle.invalid ? '!' : settingsToggle.changed}
+            </span>
+          )}
         </button>
       )}
       </div>

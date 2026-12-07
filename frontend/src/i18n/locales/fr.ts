@@ -5544,7 +5544,6 @@ export default {
     filamentSettings: {
       title: 'Réglages du filament',
       hint: 'Définissez la température, le débit, la rétraction ou la vitesse volumétrique max. d\'un filament pour ce découpage. Tout ce que vous laissez vide reste tel que défini par le profil.',
-      noSlots: 'Ce plateau n\'utilise aucun filament.',
       useFile: 'Utiliser les réglages de filament du fichier ({{count}})',
       useFileHint: 'Les valeurs que le concepteur du fichier a modifiées pour ce filament, réglées pour l\'imprimante pour laquelle le fichier a été fait. Une valeur saisie l\'emporte.',
       useFileValue: 'Utiliser {{setting}} du fichier ({{value}}) pour {{slot}}',

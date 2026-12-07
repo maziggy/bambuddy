@@ -152,6 +152,13 @@ class TestExtractMixedFilaments:
     def test_unparseable_slice_info(self):
         assert extract_mixed_filaments_from_3mf(_zip("<config><plate>", PROJECT)) == []
 
+    def test_slice_info_the_xml_parser_refuses(self):
+        # defusedxml raises EntitiesForbidden (a ValueError) for an entity declaration.
+        refused = '<?xml version="1.0"?><!DOCTYPE config [<!ENTITY x "y">]><config>&x;</config>'
+
+        assert extract_mixed_filaments_from_3mf(_zip(refused, PROJECT)) == []
+        assert project_slot_count(_zip(refused, None)) is None
+
 
 class TestProjectSlotCount:
     def test_slot_count_from_colours(self):

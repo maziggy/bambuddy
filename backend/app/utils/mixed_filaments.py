@@ -36,17 +36,24 @@ _SLICE_INFO = "Metadata/slice_info.config"
 _PROJECT_SETTINGS = "Metadata/project_settings.config"
 
 
+# Reading a member can fail in more ways than a missing file: a corrupt deflate
+# stream (zlib.error), an encrypted member (RuntimeError), an unsupported
+# compression (NotImplementedError), or XML defusedxml refuses (EntitiesForbidden,
+# a ValueError). The dispatcher reads these on its way to the printer, so every
+# failure means "no mixes", never an exception.
+
+
 def _read_slice_info(zf: zipfile.ZipFile) -> XmlElement | None:
     try:
         return ET.fromstring(zf.read(_SLICE_INFO).decode())
-    except (KeyError, zipfile.BadZipFile, OSError, UnicodeDecodeError, ET.ParseError):
+    except Exception:
         return None
 
 
 def _read_project_settings(zf: zipfile.ZipFile) -> dict:
     try:
         data = json.loads(zf.read(_PROJECT_SETTINGS).decode())
-    except (KeyError, zipfile.BadZipFile, OSError, UnicodeDecodeError, ValueError):
+    except Exception:
         return {}
     return data if isinstance(data, dict) else {}
 

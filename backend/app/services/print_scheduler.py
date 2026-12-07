@@ -1080,36 +1080,44 @@ def _consumed_mapping_entries(mapping: list | None, required: list[dict] | None)
     return entries or None
 
 
-def _pad_ams_mapping_for_mixed_slots(ams_mapping: list | None, file_path: Path | None, item_id: int) -> list | None:
+def _mixed_project_slot_count(file_path: Path | None) -> int | None:
+    """The project's slot count when the file has mixed filament slots, else None (#3901).
+
+    Read from the file being sent before G-code injection swaps it for a copy:
+    that copy is deleted right after the upload, long before the print command
+    is built. Never raises; a file it cannot read counts as having no mixes,
+    and the print goes out as it would have before.
+    """
+    if file_path is None:
+        return None
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            return project_slot_count(zf) if extract_mixed_filaments_from_3mf(zf) else None
+    except Exception as e:
+        logger.warning("Could not read mixed filament slots from %s: %s", file_path, e)
+        return None
+
+
+def _pad_ams_mapping_for_mixed_slots(ams_mapping: list | None, slot_count: int | None, item_id: int) -> list | None:
     """Give a file with mixed filament slots one mapping entry per project slot (#3901).
 
     Bambu Studio sends -1 for every mixed slot after the physical ones (31
     entries for a P3C print with 5 physical slots and 26 mixes, captured
     2026-12-07); the MQTT builder already turns each -1 into ``{255, 255}`` in
     ``ams_mapping2``, as Studio does. Only the command being sent is padded, not
-    the queue item. A file without mixes, a mapping that is already long enough
-    (a capture from Studio) and a file that cannot be read are passed through
-    untouched: this must never stop a print.
+    the queue item. ``slot_count`` is None for a file without mixes, which is
+    passed through as the very same list, and a mapping that is already long
+    enough (a capture from Studio) is never shortened.
     """
-    if not isinstance(ams_mapping, list) or file_path is None:
+    if not isinstance(ams_mapping, list) or slot_count is None:
         return ams_mapping
-    try:
-        with zipfile.ZipFile(file_path) as zf:
-            mixes = extract_mixed_filaments_from_3mf(zf)
-            slot_count = project_slot_count(zf) if mixes else None
-    except (zipfile.BadZipFile, OSError):
-        return ams_mapping
-    if slot_count is None:
-        return ams_mapping
-
     padded = pad_mapping_for_mixed_slots(ams_mapping, slot_count)
     if len(padded) != len(ams_mapping):
         logger.info(
-            "Queue item %s: padded AMS mapping from %d to %d entries for %d mixed slots (#3901)",
+            "Queue item %s: padded AMS mapping from %d to %d entries for mixed filament slots (#3901)",
             item_id,
             len(ams_mapping),
             len(padded),
-            len(mixes),
         )
     return padded
 
@@ -12089,6 +12097,11 @@ class PrintScheduler:
         # than each site below repeating `item.plate_id or 1`.
         effective_plate_id = _effective_plate_id(item.plate_id, file_path)
 
+        # Mixed filament slots (#3901), read now: G-code injection below may swap
+        # `file_path` for a copy that is deleted after the upload. Injection only
+        # changes G-code, so the mixes are the same in both.
+        mixed_slot_count = _mixed_project_slot_count(file_path)
+
         # G-code injection for auto-print systems (#422)
         injected_path = None
         # #2547: tracked separately from `injected_path`, which is also set when
@@ -12733,7 +12746,7 @@ class PrintScheduler:
 
         # A file with mixed filament slots gets an entry per project slot, -1 for
         # each mix, as Bambu Studio sends it (#3901). No-op for every other file.
-        ams_mapping = _pad_ams_mapping_for_mixed_slots(ams_mapping, file_path, item.id)
+        ams_mapping = _pad_ams_mapping_for_mixed_slots(ams_mapping, mixed_slot_count, item.id)
 
         # Start the print with AMS mapping, plate_id and print options.
         # nozzle_mapping rides through verbatim — JSON string captured from

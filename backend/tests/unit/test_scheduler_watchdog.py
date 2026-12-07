@@ -742,6 +742,259 @@ class TestWatchdogCommandRejected:
             assert item.dispatch_attempts == 0
 
 
+def _fault(full_code: str, severity: int = 1, description: str | None = None):
+    """An HMSError stand-in with the fields the start-failure message reads."""
+    return SimpleNamespace(full_code=full_code, severity=severity, description=description)
+
+
+_SLICE_INCOMPLETE = "The slice file is incomplete."
+
+
+class TestWatchdogStartFailed:
+    """The printer answered the start with FAILED (#3886).
+
+    An H3C refused a file with HMS 0502-4014 and went PREPARE -> FAILED
+    between two polls. The watchdog never saw an active state, waited out the
+    full window and put the item back to pending, so the same file would have
+    been sent again. It now fails the item at once with the printer's text.
+    """
+
+    @staticmethod
+    def _failed_status(subtask_id: str = "NEW_SUBTASK", faults=None):
+        return SimpleNamespace(
+            state="FAILED",
+            subtask_id=subtask_id,
+            gcode_file="/new.3mf",
+            hms_errors=[_fault("05024014", description=_SLICE_INCOMPLETE)] if faults is None else faults,
+        )
+
+    @staticmethod
+    async def _run(db_session, statuses, *, pre_state: str = "IDLE", pre_fault_codes=frozenset()):
+        """Run the watchdog over ``statuses``; the last one repeats."""
+        seq = itertools.chain(statuses, itertools.repeat(statuses[-1]))
+        get_status = MagicMock(side_effect=lambda _pid: next(seq))
+        client = MagicMock(last_start_refusal=None)
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", get_status),
+            patch("backend.app.services.print_scheduler.printer_manager.get_client", MagicMock(return_value=client)),
+            patch("backend.app.services.print_scheduler.async_session", db_session),
+            patch("backend.app.core.database.async_session", db_session),
+            patch(
+                "backend.app.services.notification_service.notification_service.on_queue_job_failed",
+                AsyncMock(),
+            ) as notify,
+        ):
+            await PrintScheduler._watchdog_print_start(
+                queue_item_id=1,
+                printer_id=42,
+                pre_state=pre_state,
+                pre_subtask_id="OLD_SUBTASK",
+                pre_gcode_file="/old.3mf",
+                timeout=0.3,
+                phase_b_timeout=0.3,
+                poll_interval=0.05,
+                pre_fault_codes=pre_fault_codes,
+            )
+        return client, notify
+
+    @pytest.mark.asyncio
+    async def test_fails_on_the_first_attempt(self, db_session):
+        await self._run(db_session, [self._failed_status()])
+
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+            assert item.status == "failed", "a file the printer refused must not be sent again"
+            assert item.dispatch_attempts == 1
+            assert item.completed_at is not None
+
+    @pytest.mark.asyncio
+    async def test_error_message_quotes_the_printer(self, db_session):
+        await self._run(db_session, [self._failed_status()])
+
+        async with db_session() as db:
+            message = (await db.get(PrintQueueItem, 1)).error_message
+        assert "HMS 0502-4014" in message
+        assert _SLICE_INCOMPLETE in message
+        assert "SD card" not in message
+
+    @pytest.mark.asyncio
+    async def test_a_fault_arriving_after_the_state_is_quoted(self, db_session):
+        """FAILED can come one push before the fault that explains it."""
+        statuses = [self._failed_status(faults=[]), self._failed_status()]
+        await self._run(db_session, statuses)
+
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+            assert item.status == "failed"
+            assert "0502-4014" in item.error_message
+
+    @pytest.mark.asyncio
+    async def test_a_fault_from_an_earlier_job_is_not_quoted(self, db_session):
+        old = _fault("0300400000020001", description="Old fault.")
+        statuses = [self._failed_status(faults=[old, _fault("05024014", description=_SLICE_INCOMPLETE)])]
+        await self._run(db_session, statuses, pre_fault_codes=frozenset({old.full_code}))
+
+        async with db_session() as db:
+            message = (await db.get(PrintQueueItem, 1)).error_message
+        assert "0502-4014" in message
+        assert "Old fault." not in message
+
+    @pytest.mark.asyncio
+    async def test_waits_past_an_old_fault_for_the_new_one(self, db_session):
+        old = _fault("0300400000020001", description="Old fault.")
+        statuses = [
+            self._failed_status(faults=[old]),
+            self._failed_status(faults=[old]),
+            self._failed_status(faults=[old, _fault("05024014", description=_SLICE_INCOMPLETE)]),
+        ]
+        await self._run(db_session, statuses, pre_fault_codes=frozenset({old.full_code}))
+
+        async with db_session() as db:
+            message = (await db.get(PrintQueueItem, 1)).error_message
+        assert "0502-4014" in message
+
+    @pytest.mark.asyncio
+    async def test_no_fault_after_the_wait_says_so(self, db_session):
+        await self._run(db_session, [self._failed_status(faults=[])])
+
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+            assert item.status == "failed"
+            assert "no error code" in item.error_message
+
+    @pytest.mark.asyncio
+    async def test_a_print_that_starts_during_the_wait_wins(self, db_session):
+        statuses = [self._failed_status(faults=[]), _status("PREPARE", "NEW_SUBTASK")]
+        await self._run(db_session, statuses)
+
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+            assert item.status == "printing"
+            assert (item.dispatch_attempts or 0) == 0
+
+    @pytest.mark.asyncio
+    async def test_a_rejected_command_keeps_its_own_message(self, db_session):
+        """HMS 0500-0500-0001-0007 with FAILED is still the #2732 case."""
+        from backend.app.services.bambu_mqtt import HMS_MQTT_VERIFY_FAILED
+
+        await self._run(db_session, [self._failed_status(faults=[_fault(HMS_MQTT_VERIFY_FAILED)])])
+
+        async with db_session() as db:
+            assert "Developer Mode" in (await db.get(PrintQueueItem, 1)).error_message
+
+    @pytest.mark.asyncio
+    async def test_detected_after_the_subtask_advanced(self, db_session):
+        """The file landed first (phase B), then the printer refused it."""
+        statuses = [_status("IDLE", "NEW_SUBTASK"), _status("IDLE", "NEW_SUBTASK"), self._failed_status()]
+        await self._run(db_session, statuses)
+
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+            assert item.status == "failed"
+            assert "0502-4014" in item.error_message
+
+    @pytest.mark.asyncio
+    async def test_detected_before_any_subtask_advance(self, db_session):
+        """The printer can answer FAILED without echoing the new subtask_id."""
+        status = self._failed_status(subtask_id="OLD_SUBTASK")
+        status.gcode_file = "/old.3mf"
+        client, _ = await self._run(db_session, [status])
+
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+            assert item.status == "failed"
+            assert item.dispatch_attempts == 1
+        client.force_reconnect_stale_session.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_skips_the_forced_reconnect(self, db_session):
+        """The printer answered; reconnecting would only add 0500_4003 (#1150)."""
+        client, _ = await self._run(db_session, [self._failed_status(subtask_id="OLD_SUBTASK")])
+        client.force_reconnect_stale_session.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_the_sent_print_is_forgotten(self, db_session):
+        """A failed item must not vouch for the printer's next print."""
+        from backend.app.services.print_scheduler import scheduler
+
+        scheduler._sent_unstarted_print[1] = (42, None, None)
+        try:
+            await self._run(db_session, [self._failed_status()])
+            assert 1 not in scheduler._sent_unstarted_print
+        finally:
+            scheduler._sent_unstarted_print.pop(1, None)
+
+    @pytest.mark.asyncio
+    async def test_notifies_with_the_refusal(self, db_session):
+        _, notify = await self._run(db_session, [self._failed_status()])
+
+        notify.assert_awaited_once()
+        assert "refused" in notify.await_args.kwargs["reason"]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_state_left_from_the_last_print_keeps_the_retry(self, db_session):
+        """Already FAILED before the send and never anything else: that is the
+        previous print's state, not an answer to this one."""
+        await self._run(db_session, [self._failed_status(subtask_id="OLD_SUBTASK")], pre_state="FAILED")
+
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+            assert item.status == "pending"
+            assert item.dispatch_attempts == 1
+
+    @pytest.mark.asyncio
+    async def test_failed_again_after_leaving_the_old_failure_counts(self, db_session):
+        statuses = [_status("IDLE", "OLD_SUBTASK"), self._failed_status()]
+        await self._run(db_session, statuses, pre_state="FAILED")
+
+        async with db_session() as db:
+            assert (await db.get(PrintQueueItem, 1)).status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_a_print_that_starts_is_unaffected(self, db_session):
+        statuses = [_status("PREPARE", "NEW_SUBTASK")]
+        await self._run(db_session, statuses)
+
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+            assert item.status == "printing"
+            assert (item.dispatch_attempts or 0) == 0
+
+
+class TestStartFailureMessage:
+    def test_stopping_faults_are_preferred(self):
+        from backend.app.services.print_scheduler import _start_failure_message
+
+        status = SimpleNamespace(
+            hms_errors=[
+                _fault("0300020000018012", severity=3, description="Chamber is hot."),
+                _fault("05024014", severity=1, description=_SLICE_INCOMPLETE),
+            ]
+        )
+        message = _start_failure_message(status)
+        assert "0502-4014" in message
+        assert "Chamber is hot." not in message
+
+    def test_other_faults_are_quoted_when_none_stopped_the_task(self):
+        from backend.app.services.print_scheduler import _start_failure_message
+
+        status = SimpleNamespace(hms_errors=[_fault("0300020000018012", severity=2)])
+        assert "HMS 0300-0200-0001-8012" in _start_failure_message(status)
+
+    def test_the_verification_fault_is_not_quoted(self):
+        from backend.app.services.bambu_mqtt import HMS_MQTT_VERIFY_FAILED
+        from backend.app.services.print_scheduler import _start_failure_message
+
+        status = SimpleNamespace(hms_errors=[_fault(HMS_MQTT_VERIFY_FAILED)])
+        assert "0500-0500" not in _start_failure_message(status)
+
+    def test_no_fault_code(self):
+        from backend.app.services.print_scheduler import _start_failure_message
+
+        message = _start_failure_message(SimpleNamespace(hms_errors=[]))
+        assert "no error code" in message
+
+
 def _drying_status(state: str, subtask_id: str | None = None, *, drying: dict[int, int] | None = None, **kw):
     """``_status`` plus the ``raw_data['ams']`` shape the drying probe reads.
 

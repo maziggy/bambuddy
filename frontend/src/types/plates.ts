@@ -55,6 +55,11 @@ interface EmbeddedPresets {
   // losing them to the picked process profile. Empty for STL, OrcaSlicer
   // files, and older exports that predate the field.
   design_overrides?: DesignOverride[];
+  // Per filament slot of the file, the filament settings its designer changed
+  // from the system preset (#3878), as `{setting: value}`. Only the settings
+  // the Slice dialog sets, and only for the slot that changed them; the
+  // dialog's "Use the file's filament settings" carries them.
+  design_filament_setting_overrides?: Record<string, string>[];
   build_volume?: BuildVolume | null;
 }
 

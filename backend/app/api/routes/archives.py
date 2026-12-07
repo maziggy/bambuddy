@@ -55,6 +55,7 @@ from backend.app.services.archive_scope import (
 from backend.app.services.bambu_ftp import ftps_handshake_blocked, list_files_result_async
 from backend.app.services.design_settings import overrides_from_config
 from backend.app.services.filament_requirements import annotate_rack_groups
+from backend.app.services.filament_setting_overrides import file_filament_setting_overrides
 from backend.app.services.print_confirmation import (
     is_one_tap_request,
     is_unattended_fetch,
@@ -5138,6 +5139,9 @@ async def get_archive_plates(
     # offered in the SliceModal for a cross-printer re-slice. Same payload the
     # library plates endpoint returns — SliceModal reads one shape for both.
     design_overrides: list[dict] = []
+    # Per filament slot, the filament settings the file changed from the
+    # system preset (#3878), for the Slice dialog's "From file".
+    design_filament_setting_overrides: list[dict[str, str]] = []
     # The bed the file was prepared for, for the preview grid (#3813).
     build_volume: dict[str, float] | None = None
 
@@ -5148,12 +5152,12 @@ async def get_archive_plates(
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             if _PROJECT_SETTINGS_PATH in namelist:
                 try:
-                    design_overrides = [
-                        o._asdict()
-                        for o in overrides_from_config(json.loads(zf.read(_PROJECT_SETTINGS_PATH).decode("utf-8")))
-                    ]
+                    project_config = json.loads(zf.read(_PROJECT_SETTINGS_PATH).decode("utf-8"))
+                    design_overrides = [o._asdict() for o in overrides_from_config(project_config)]
+                    design_filament_setting_overrides = file_filament_setting_overrides(project_config)
                 except (ValueError, OSError, KeyError):
                     design_overrides = []
+                    design_filament_setting_overrides = []
 
             # Find all plate gcode files to determine available plates
             gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
@@ -5419,6 +5423,7 @@ async def get_archive_plates(
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         "design_overrides": design_overrides,
+        "design_filament_setting_overrides": design_filament_setting_overrides,
         "build_volume": build_volume,
     }
 

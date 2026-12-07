@@ -568,6 +568,8 @@ async def assign_spoolman_spool(
             printer_id=printer_id,
             ams_id=ams_id,
             tray_id=tray_id,
+            spool=spool,
+            client=client,
         )
     except Exception:
         raised = True

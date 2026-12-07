@@ -239,3 +239,68 @@ class TestSpoolmanInventory:
             assert mapped["last_dried_at"] is None
             assert mapped["last_dried_temp"] is None
             assert mapped["last_dried_hours"] is None
+
+
+AMS3H_CYCLE = DryingCycleEnd(
+    ams_id=32,
+    remaining_minutes=1,
+    peak_minutes=720,
+    start_seen=True,
+    target_temp=65,
+    target_hours=12,
+    slots=(5, 7),
+)
+
+
+class TestRackAmsDriesOnlyItsZone:
+    """An AMS 3H dries the two slots of its drying zone, not the unit (#3891)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_only_the_dryer_slots_are_stamped(self, printer_factory, db_session, no_broadcast):
+        printer = await printer_factory(name="H3C")
+        dried = [await _assign(db_session, printer.id, 32, tray) for tray in (5, 7)]
+        not_dried = await _assign(db_session, printer.id, 32, 0)
+
+        assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 2
+
+        for spool in dried:
+            await db_session.refresh(spool)
+            assert spool.last_dried_temp == 65
+        await db_session.refresh(not_dried)
+        assert not_dried.last_dried_at is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unknown_dryer_slots_stamp_nothing(self, printer_factory, db_session, no_broadcast, caplog):
+        printer = await printer_factory(name="H3C")
+        spool = await _assign(db_session, printer.id, 32, 7)
+        cycle = DryingCycleEnd(
+            ams_id=32, remaining_minutes=1, peak_minutes=720, start_seen=True, target_temp=65, target_hours=12, slots=()
+        )
+
+        with caplog.at_level("INFO", logger="backend.app.services.spool_drying"):
+            assert await record_drying_cycle(db_session, printer.id, cycle) == 0
+
+        await db_session.refresh(spool)
+        assert spool.last_dried_at is None
+        no_broadcast.assert_not_awaited()
+        assert "never reported which slots it dries" in caplog.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_spoolman_writes_only_the_dryer_slots(self, printer_factory, db_session, no_broadcast):
+        printer = await printer_factory(name="H3C")
+        db_session.add(Settings(key="spoolman_enabled", value="true"))
+        for tray, spool_id in ((0, 20), (5, 21), (7, 22)):
+            db_session.add(
+                SpoolmanSlotAssignment(printer_id=printer.id, ams_id=32, tray_id=tray, spoolman_spool_id=spool_id)
+            )
+        await db_session.commit()
+        client = MagicMock()
+        client.merge_spool_extra = AsyncMock(return_value={})
+
+        with patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=client)):
+            assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 2
+
+        assert [c.args[0] for c in client.merge_spool_extra.call_args_list] == [21, 22]

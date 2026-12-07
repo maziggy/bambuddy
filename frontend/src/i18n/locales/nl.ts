@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'Live 3D-print',
+    replay: 'Print in 3D afspelen',
+    unavailable: '3D-voorbeeld voor deze plaat is niet beschikbaar.',
+    large: 'Limiet: 24 MiB of één miljoen bewegingen.',
+    webgl: 'WebGL is niet beschikbaar.',
+    finished: 'Print voltooid',
+    ended: 'Deze print is niet meer actief.',
+    unsynced: 'Voor liveweergave zijn overeenkomende laagmarkeringen in de G-code nodig.',
+    waitingLayer: 'Wachten op de eerste laag',
+    paused: 'Printer gepauzeerd',
+    waiting: 'Wachten op printergegevens',
+    layer: 'Laag {{layer}} / {{total}}',
+    estimated: 'De nozzlepositie is geschat.',
+    play: 'Afspelen',
+    position: 'Afspeelpositie',
+    speed: 'Afspeelsnelheid',
+    resetView: 'Weergave herstellen',
+  },
   // Navigation
   nav: {
     printers: 'Printers',

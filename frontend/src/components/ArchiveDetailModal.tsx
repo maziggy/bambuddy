@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -32,6 +32,7 @@ import { ConfirmOutcomeDialog } from './ConfirmOutcomeDialog';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { EditArchiveModal } from './EditArchiveModal';
 import { PhotoGalleryModal } from './PhotoGalleryModal';
+import { PlatePickerModal } from './PlatePickerModal';
 import { PrintModal } from './PrintModal';
 import { SliceModal } from './SliceModal';
 import { ThumbnailHoverPreview } from './ThumbnailHoverPreview';
@@ -45,6 +46,8 @@ import { formatFileSize } from '../utils/file';
 import { invalidateArchiveAndProjectViews } from '../utils/projectQueries';
 import { isSlicedFile, openInSlicerWithToken, resolveDesktopSlicer } from '../utils/slicer';
 import { verdictSourceKey } from '../utils/verdictSource';
+
+const PrintPlaybackModal = lazy(() => import('./PrintPlaybackModal'));
 
 const RUN_STATUS_CLASSES: Record<string, string> = {
   completed: 'bg-bambu-green/20 text-bambu-green',
@@ -104,6 +107,8 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
   const useSlicerApi = settings?.use_slicer_api ?? false;
 
   const [showEdit, setShowEdit] = useState(false);
+  const [playbackPlate, setPlaybackPlate] = useState<number | null | undefined>();
+  const [choosePlaybackPlate, setChoosePlaybackPlate] = useState(false);
   // The plate a reprint starts on: the archive's, a plate card's or a print's.
   const [reprintPlate, setReprintPlate] = useState<number | null | undefined>(undefined);
   const [showSlice, setShowSlice] = useState(false);
@@ -143,7 +148,8 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
 
   // Escape closes the archive, unless it closes a dialog opened from it first.
   const childOpen =
-    showEdit || reprintPlate !== undefined || showSlice || showDelete || confirmRun != null || media != null || menu != null;
+    showEdit || reprintPlate !== undefined || showSlice || showDelete || confirmRun != null || media != null || menu != null ||
+    playbackPlate !== undefined;
   useEffect(() => {
     if (childOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -153,11 +159,12 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
         return;
       }
-      onClose();
+      if (choosePlaybackPlate) setChoosePlaybackPlate(false);
+      else onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [childOpen, onClose]);
+  }, [childOpen, choosePlaybackPlate, onClose]);
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -294,6 +301,16 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
       label: t('archivePage.preview'),
       icon: <Box className="w-4 h-4" />,
       onClick: () => navigate(`/gcode-viewer?archive=${archive.id}`),
+    },
+    {
+      label: t('printPlayback.replay'),
+      icon: <Box className="w-4 h-4" />,
+      disabled: !archive.file_path || !platesData,
+      onClick: () => {
+        if (plateFilter != null) setPlaybackPlate(plateFilter);
+        else if (platesData && platesData.plates.length > 1) setChoosePlaybackPlate(true);
+        else setPlaybackPlate(platesData?.plates[0]?.index ?? null);
+      },
     },
     {
       label: t('archivePage.download'),
@@ -598,6 +615,25 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
         )}
       </section>
 
+      {choosePlaybackPlate && platesData && (
+        <PlatePickerModal
+          plates={platesData.plates}
+          onClose={() => setChoosePlaybackPlate(false)}
+          onSelect={(index) => {
+            setChoosePlaybackPlate(false);
+            setPlaybackPlate(index);
+          }}
+        />
+      )}
+      {playbackPlate !== undefined && (
+        <Suspense fallback={null}>
+          <PrintPlaybackModal
+            url={`${api.getArchiveGcode(archive.id)}${playbackPlate == null ? '' : `?plate=${playbackPlate}`}`}
+            title={name}
+            onClose={() => setPlaybackPlate(undefined)}
+          />
+        </Suspense>
+      )}
       {showEdit && <EditArchiveModal archive={archive} onClose={() => setShowEdit(false)} />}
       {reprintPlate !== undefined && (
         <PrintModal

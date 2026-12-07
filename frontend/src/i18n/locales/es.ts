@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'Impresión 3D en directo',
+    replay: 'Reproducir la impresión en 3D',
+    unavailable: 'Vista 3D no disponible para esta placa.',
+    large: 'Límite: 24 MiB o un millón de movimientos.',
+    webgl: 'WebGL no está disponible.',
+    finished: 'Impresión finalizada',
+    ended: 'Esta impresión ya no está activa.',
+    unsynced: 'La vista en directo requiere marcas de capa coincidentes en el código G.',
+    waitingLayer: 'Esperando la primera capa',
+    paused: 'Impresora en pausa',
+    waiting: 'Esperando datos de la impresora',
+    layer: 'Capa {{layer}} / {{total}}',
+    estimated: 'La posición de la boquilla es estimada.',
+    play: 'Reproducir',
+    position: 'Posición de reproducción',
+    speed: 'Velocidad de reproducción',
+    resetView: 'Restablecer vista',
+  },
   // Navigation
   nav: {
     printers: 'Impresoras',

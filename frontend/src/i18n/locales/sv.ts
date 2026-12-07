@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: '3D-utskrift i realtid',
+    replay: 'Spela upp utskriften i 3D',
+    unavailable: '3D-förhandsvisning saknas för den här plattan.',
+    large: 'Gräns: 24 MiB eller en miljon rörelser.',
+    webgl: 'WebGL är inte tillgängligt.',
+    finished: 'Utskrift klar',
+    ended: 'Den här utskriften är inte längre aktiv.',
+    unsynced: 'Realtidsvisning kräver matchande lagermarkörer i G-koden.',
+    waitingLayer: 'Väntar på det första lagret',
+    paused: 'Skrivaren är pausad',
+    waiting: 'Väntar på skrivardata',
+    layer: 'Lager {{layer}} / {{total}}',
+    estimated: 'Munstyckets position är uppskattad.',
+    play: 'Spela upp',
+    position: 'Uppspelningsposition',
+    speed: 'Uppspelningshastighet',
+    resetView: 'Återställ vyn',
+  },
   // Navigation
   nav: {
     printers: 'Skrivare',

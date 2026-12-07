@@ -23,6 +23,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Loader2, FileWarning } from 'lucide-react';
 
 import { getAuthToken } from '../api/client';
+import { usePrintPlaybackScene, type PlaybackControls, type ToolpathScene } from '../hooks/usePrintPlaybackScene';
+import type { PrintPlayback } from '../lib/printPlayback';
 import {
   bedFromGcode,
   parseGcodeToolpath,
@@ -38,10 +40,10 @@ import {
   computeColors,
   TYPE_COLOR,
   DEFAULT_RANGES_COLORS,
+  type ToolpathRenderData,
 } from '../lib/vendor/toolpathRenderer.js';
 
-interface GcodeToolpathViewerProps {
-  gcodeUrl: string;
+type GcodeToolpathViewerProps = {
   buildVolume?: { x: number; y: number; z: number };
   /**
    * AMS slot colours, in tool order. When supplied the viewer opens on a
@@ -50,7 +52,12 @@ interface GcodeToolpathViewerProps {
    */
   filamentColors?: string[];
   className?: string;
-}
+} & (
+  | { gcodeUrl: string; playbackPath?: never; playbackControls?: never; onWebglError?: never }
+  | { gcodeUrl?: never; playbackPath: PrintPlayback; playbackControls: PlaybackControls; onWebglError: () => void }
+);
+
+const makeViewerToolpath = (data: ToolpathRenderData) => makeToolpath(THREE, data);
 
 /**
  * The colour modes worth offering.
@@ -113,6 +120,9 @@ export function GcodeToolpathViewer({
   gcodeUrl,
   buildVolume,
   filamentColors,
+  playbackPath,
+  playbackControls,
+  onWebglError,
   className = '',
 }: GcodeToolpathViewerProps) {
   const { t } = useTranslation();
@@ -167,6 +177,7 @@ export function GcodeToolpathViewer({
   // Kept out of state: these are three.js objects, and re-rendering React on
   // every camera nudge would be pointless work.
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const viewportRef = useRef<ToolpathScene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const handleRef = useRef<ReturnType<typeof makeToolpath> | null>(null);
@@ -207,6 +218,7 @@ export function GcodeToolpathViewer({
 
   // --- Fetch and parse -----------------------------------------------------
   useEffect(() => {
+    if (!gcodeUrl) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -256,6 +268,7 @@ export function GcodeToolpathViewer({
   // Deliberately independent of the toolpath. Tearing the renderer down to
   // recolour would leak WebGL contexts and throw away the camera the user had
   // positioned.
+  const playbackMode = playbackControls !== undefined;
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -270,9 +283,16 @@ export function GcodeToolpathViewer({
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 10000);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, ...(playbackMode ? { powerPreference: 'low-power' } : {}) });
+    } catch (error) {
+      if (!onWebglError) throw error;
+      onWebglError();
+      return;
+    }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, playbackMode ? 1.5 : 2));
     // Take the canvas out of flow before it is ever in the document (#2887).
     // `setSize` writes the size onto the canvas as inline width/height, and the
     // canvas lives inside the very element we measure and observe — so on a page
@@ -289,9 +309,10 @@ export function GcodeToolpathViewer({
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
+    controls.enableDamping = !playbackMode;
     controls.dampingFactor = 0.05;
     controlsRef.current = controls;
+    viewportRef.current = { scene, camera, renderer, controls };
 
     let frame = 0;
     const animate = () => {
@@ -299,7 +320,7 @@ export function GcodeToolpathViewer({
       controls.update();
       renderer.render(scene, camera);
     };
-    animate();
+    if (!playbackMode) animate();
 
     const handleResize = () => {
       const w = container.clientWidth || 1;
@@ -307,6 +328,7 @@ export function GcodeToolpathViewer({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      if (playbackMode) playbackControls?.controller.current?.resize();
     };
     const observer = new ResizeObserver(handleResize);
     observer.observe(container);
@@ -318,12 +340,16 @@ export function GcodeToolpathViewer({
       cancelAnimationFrame(frame);
       controls.dispose();
       renderer.dispose();
+      if (playbackMode) renderer.forceContextLoss();
       container.removeChild(renderer.domElement);
       sceneRef.current = null;
       cameraRef.current = null;
       controlsRef.current = null;
+      viewportRef.current = null;
     };
-  }, []);
+  }, [playbackMode, playbackControls, onWebglError]);
+
+  usePrintPlaybackScene(viewportRef, playbackPath, playbackControls, makeViewerToolpath);
 
   // --- The bed: replaced on its own when the bed is known or changes --------
   // The toolpath shader lights itself (libvgcode carries its own light
@@ -360,7 +386,7 @@ export function GcodeToolpathViewer({
     const keyed = filamentView ? layersByFilament(parsed.layers) : parsed.layers;
     const sourceLayers = filterLayersByType(keyed, hidden);
     const data = buildSegmentData(sourceLayers, parsed.defaultWidth);
-    const handle = makeToolpath(THREE, data);
+    const handle = makeViewerToolpath(data);
     segmentDataRef.current = data;
     handleRef.current = handle;
 
@@ -500,7 +526,7 @@ export function GcodeToolpathViewer({
       */}
       <div ref={containerRef} className="absolute inset-0" />
 
-      {loading && (
+      {!playbackMode && loading && (
         <div className="absolute inset-0 flex items-center justify-center gap-2 bg-bambu-dark/60 text-sm text-bambu-gray">
           <Loader2 className="w-4 h-4 animate-spin" />
           {t('gcodeViewer.loading', 'Reading toolpath...')}

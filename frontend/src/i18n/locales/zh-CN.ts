@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: '实时 3D 打印',
+    replay: '以 3D 方式回放打印',
+    unavailable: '此打印板不支持 3D 预览。',
+    large: '预览上限为 24 MiB 或一百万次移动。',
+    webgl: 'WebGL 不可用。',
+    finished: '打印完成',
+    ended: '此打印任务已停止运行。',
+    unsynced: '实时回放需要 G-code 中匹配的层标记。',
+    waitingLayer: '等待第一层',
+    paused: '打印机已暂停',
+    waiting: '正在等待打印机数据',
+    layer: '第 {{layer}} 层，共 {{total}} 层',
+    estimated: '喷嘴位置为估算值。',
+    play: '播放',
+    position: '播放位置',
+    speed: '播放速度',
+    resetView: '重置视角',
+  },
   // Navigation
   nav: {
     printers: '打印机',

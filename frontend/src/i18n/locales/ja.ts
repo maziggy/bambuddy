@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'ライブ3Dプリント',
+    replay: 'プリントを3Dで再生',
+    unavailable: 'このプレートの3Dプレビューは利用できません。',
+    large: 'プレビューの上限は24 MiBまたは100万移動です。',
+    webgl: 'WebGLを利用できません。',
+    finished: 'プリント完了',
+    ended: 'このプリントは終了しました。',
+    unsynced: 'ライブ再生には対応するG-codeのレイヤーマーカーが必要です。',
+    waitingLayer: '最初のレイヤーを待機中',
+    paused: 'プリンターは一時停止中',
+    waiting: 'プリンターのデータを待機中',
+    layer: 'レイヤー {{layer}} / {{total}}',
+    estimated: 'ノズル位置は推定値です。',
+    play: '再生',
+    position: '再生位置',
+    speed: '再生速度',
+    resetView: '表示をリセット',
+  },
   // Navigation
   nav: {
     printers: 'プリンター',

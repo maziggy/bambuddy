@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'Impressão 3D ao vivo',
+    replay: 'Reproduzir impressão em 3D',
+    unavailable: 'Visualização 3D indisponível para esta placa.',
+    large: 'Limite: 24 MiB ou um milhão de movimentos.',
+    webgl: 'WebGL está indisponível.',
+    finished: 'Impressão concluída',
+    ended: 'Esta impressão não está mais ativa.',
+    unsynced: 'A visualização ao vivo exige marcadores de camada correspondentes no G-code.',
+    waitingLayer: 'Aguardando a primeira camada',
+    paused: 'Impressora pausada',
+    waiting: 'Aguardando dados da impressora',
+    layer: 'Camada {{layer}} / {{total}}',
+    estimated: 'A posição do bico é estimada.',
+    play: 'Reproduzir',
+    position: 'Posição da reprodução',
+    speed: 'Velocidade da reprodução',
+    resetView: 'Redefinir visualização',
+  },
   // Navigation
   nav: {
     printers: 'Impressoras',

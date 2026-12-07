@@ -35,9 +35,9 @@ export interface SegmentData {
   segIndex: Uint32Array
   nV: number
   nSeg: number
-  layerSegPrefix: Uint32Array
+  layerSegPrefix: Int32Array
   travelPos: Float32Array
-  travelPrefix: Uint32Array
+  travelPrefix: Int32Array
   nTrav: number
   layerCount: number
   maxAbs: number
@@ -102,5 +102,8 @@ export interface ToolpathHandle {
   layerCount: number
 }
 
+export type ToolpathRenderData = Pick<SegmentData,
+  'position' | 'hwa' | 'segIndex' | 'nV' | 'nSeg' | 'layerSegPrefix' | 'travelPos' | 'travelPrefix' | 'layerCount' | 'bbox'>
+
 /** @param THREE - `import * as THREE from 'three'` 네임스페이스. 소비자 인스턴스를 그대로 쓴다. */
-export function makeToolpath(THREE: any, data: SegmentData): ToolpathHandle
+export function makeToolpath(THREE: any, data: ToolpathRenderData): ToolpathHandle

@@ -36,20 +36,26 @@ vi.mock('three', async (importOriginal) => {
     setPixelRatio() {}
     render() {}
     dispose() {}
+    forceContextLoss() {}
   }
   return { ...actual, WebGLRenderer: FakeWebGLRenderer };
 });
 
 vi.mock('three/examples/jsm/controls/OrbitControls.js', () => ({
   OrbitControls: class {
+    target = { copy() {} };
     enableDamping = false;
     dampingFactor = 0;
     update() {}
     dispose() {}
+    addEventListener() {}
+    removeEventListener() {}
   },
 }));
 
 import { GcodeToolpathViewer } from '../../components/GcodeToolpathViewer';
+import { preparePrintPlayback } from '../../lib/printPlayback';
+import type { PlaybackControls } from '../../hooks/usePrintPlaybackScene';
 
 const canvas = () => document.querySelector('canvas') as HTMLCanvasElement;
 
@@ -123,5 +129,19 @@ describe('GcodeToolpathViewer sizing', () => {
     // shrank the canvas, which removed the scrollbar -- forever, on lg+ screens.
     const pane = container.firstElementChild as HTMLElement;
     expect(pane.className.split(/\s+/)).toContain('overflow-hidden');
+  });
+
+  it('uses the same canvas for an already prepared playback without fetching a second copy', () => {
+    const path = preparePrintPlayback('M83\nG1 X1 Y2 Z0.2\nM73 L1\nG1 X20 E1');
+    const controller: PlaybackControls['controller'] = { current: null };
+    const { container, unmount } = render(<GcodeToolpathViewer playbackPath={path}
+      playbackControls={{ controller, slider: { current: null },
+        current: { current: { playing: false, speed: 1, minimized: false } }, onCompleted: vi.fn() }}
+      onWebglError={vi.fn()} />);
+    expect(container.querySelectorAll('canvas')).toHaveLength(1);
+    expect(controller.current).not.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    unmount();
+    expect(controller.current).toBeNull();
   });
 });

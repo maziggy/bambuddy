@@ -93,6 +93,69 @@ G1 X0 Y10 E1.5
     expect(absolute.travelCount).toBeGreaterThan(0);
   });
 
+  it('keeps physical positions across relative moves and logical axis resets', () => {
+    const parsed = parseGcodeToolpath(`
+G90
+M83
+G1X0Y0Z0
+G1X10Y20Z3E0.5
+G92 X2 Y4 Z1
+G91
+G1 X-3 Y2 Z-1 E0.5
+G90
+G1 X0 Y3 Z2 E0.5 ; X999
+`);
+    const paths = parsed.layers.flatMap(({ paths }) => Array.from(paths));
+    expect(parsed.segmentCount).toBe(3);
+    expect(paths.slice(0, 3)).toEqual([0, 0, 0]);
+    expect(paths.slice(4, 7)).toEqual([10, 20, 3]);
+    expect(paths.slice(8, 11)).toEqual([10, 20, 3]);
+    expect(paths.slice(12, 15)).toEqual([7, 22, 2]);
+    expect(paths.slice(16, 19)).toEqual([7, 22, 2]);
+    expect(paths.slice(20, 23)).toEqual([8, 19, 4]);
+  });
+
+  it('reports playback progress, acceleration and waits at their move indices', () => {
+    const moves: [number, number, number][] = [];
+    const layers: [number, number][] = [];
+    const progress: [number, number][] = [];
+    const dwells: [number, number][] = [];
+    const parsed = parseGcodeToolpath(`
+M83
+G1 X0 Y0 F1200
+M73 P0 L0
+G1 X3 E0.2
+M204 S400
+G0 X7 F600
+M73 P10 R33 L1
+M73.2 P1
+G4 P250
+G4 S0.5
+M400 S2
+M400 ; S3
+G1 E-2 F120
+G1 E2
+M204 P800 T1200
+G1 X8 E1 F600
+G0X10
+G1 F360 ; X99 E3
+M73 P100
+`, {
+      maxMoves: 4,
+      onMove: (...move) => moves.push(move),
+      onLayer: (...layer) => layers.push(layer),
+      onProgress: (...anchor) => progress.push(anchor),
+      onDwell: (...dwell) => dwells.push(dwell),
+    });
+
+    expect(moves).toEqual([[3, 1200, 0], [4, 600, 400], [1, 600, 800], [2, 600, 1200]]);
+    expect(layers).toEqual([[0, 0], [1, 2]]);
+    expect(progress).toEqual([[0, 0], [10, 2], [100, 4]]);
+    expect(dwells).toEqual([[0.25, 2], [0.5, 2], [2, 2], [1, 2], [1, 2]]);
+    expect(parsed.segmentCount).toBe(2);
+    expect(parsed.travelCount).toBe(2);
+  });
+
   it('keeps geometry for an unrecognised feature name', () => {
     // A type we do not know must never drop the move -- a hole in the preview
     // is far worse than a wrongly coloured segment.
@@ -377,6 +440,11 @@ G3 Z0.6 I1.217 J0 P1 F60000
 `);
     expect(parsed.segmentCount).toBe(1);
     expect(parsed.travelCount).toBeGreaterThan(1);
+    const { paths } = parsed.layers[0];
+    for (let chord = 1; chord <= parsed.travelCount; chord += 1) {
+      expect(paths[chord * 8 + 6]).toBeCloseTo(0.2 + 0.4 * chord / parsed.travelCount, 6);
+    }
+    expect(Array.from(paths.slice(-4, -2))).toEqual([20, 10]);
   });
 
   it('does not mistake G20 or G28 for an arc', () => {

@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'Druk 3D na żywo',
+    replay: 'Odtwórz druk w 3D',
+    unavailable: 'Podgląd 3D tej płyty jest niedostępny.',
+    large: 'Limit podglądu: 24 MiB lub milion ruchów.',
+    webgl: 'WebGL jest niedostępny.',
+    finished: 'Druk zakończony',
+    ended: 'Ten wydruk nie jest już aktywny.',
+    unsynced: 'Podgląd na żywo wymaga zgodnych znaczników warstw w G-code.',
+    waitingLayer: 'Oczekiwanie na pierwszą warstwę',
+    paused: 'Drukarka wstrzymana',
+    waiting: 'Oczekiwanie na dane drukarki',
+    layer: 'Warstwa {{layer}} / {{total}}',
+    estimated: 'Pozycja dyszy jest szacowana.',
+    play: 'Odtwórz',
+    position: 'Pozycja odtwarzania',
+    speed: 'Szybkość odtwarzania',
+    resetView: 'Zresetuj widok',
+  },
   // Navigation
   nav: {
     printers: 'Drukarki',

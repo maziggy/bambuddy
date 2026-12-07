@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: '실시간 3D 인쇄',
+    replay: '인쇄를 3D로 재생',
+    unavailable: '이 플레이트의 3D 미리 보기를 사용할 수 없습니다.',
+    large: '미리 보기 한도는 24 MiB 또는 이동 100만 회입니다.',
+    webgl: 'WebGL을 사용할 수 없습니다.',
+    finished: '인쇄 완료',
+    ended: '이 인쇄는 더 이상 진행 중이 아닙니다.',
+    unsynced: '실시간 재생에는 일치하는 G-code 레이어 표시가 필요합니다.',
+    waitingLayer: '첫 레이어 대기 중',
+    paused: '프린터 일시 정지',
+    waiting: '프린터 데이터 대기 중',
+    layer: '레이어 {{layer}} / {{total}}',
+    estimated: '노즐 위치는 추정값입니다.',
+    play: '재생',
+    position: '재생 위치',
+    speed: '재생 속도',
+    resetView: '보기 초기화',
+  },
   nav: {
     printers: '프린터',
     archives: '아카이브',

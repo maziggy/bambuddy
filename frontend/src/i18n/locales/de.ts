@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'Live-3D-Druck',
+    replay: 'Druck in 3D wiedergeben',
+    unavailable: 'Für diese Platte ist keine 3D-Vorschau verfügbar.',
+    large: 'Vorschaulimit: 24 MiB oder eine Million Bewegungen.',
+    webgl: 'WebGL ist nicht verfügbar.',
+    finished: 'Druck abgeschlossen',
+    ended: 'Dieser Druck läuft nicht mehr.',
+    unsynced: 'Für die Live-Wiedergabe sind passende Schichtmarken im G-Code nötig.',
+    waitingLayer: 'Warten auf die erste Schicht',
+    paused: 'Drucker pausiert',
+    waiting: 'Warten auf Druckerdaten',
+    layer: 'Schicht {{layer}} / {{total}}',
+    estimated: 'Die Düsenposition ist geschätzt.',
+    play: 'Wiedergeben',
+    position: 'Wiedergabeposition',
+    speed: 'Wiedergabegeschwindigkeit',
+    resetView: 'Ansicht zurücksetzen',
+  },
   // Navigation
   nav: {
     printers: 'Drucker',

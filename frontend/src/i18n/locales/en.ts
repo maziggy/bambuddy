@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'Live 3D print',
+    replay: 'Replay print in 3D',
+    unavailable: '3D preview unavailable for this plate.',
+    large: 'Preview limit: 24 MiB or one million moves.',
+    webgl: 'WebGL is unavailable.',
+    finished: 'Print finished',
+    ended: 'This print is no longer active.',
+    unsynced: 'Live playback requires matching G-code layer markers.',
+    waitingLayer: 'Waiting for the first layer',
+    paused: 'Printer paused',
+    waiting: 'Waiting for printer data',
+    layer: 'Layer {{layer}} / {{total}}',
+    estimated: 'Nozzle position is estimated.',
+    play: 'Play',
+    position: 'Playback position',
+    speed: 'Playback speed',
+    resetView: 'Reset view',
+  },
   // Navigation
   nav: {
     printers: 'Printers',

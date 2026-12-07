@@ -1,0 +1,212 @@
+import { useEffect, type RefObject } from 'react';
+import * as THREE from 'three';
+import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { moveAtTime, type PrintPlayback } from '../lib/printPlayback';
+import { createPrintPlaybackTimeline, type LivePrintPlayback } from '../lib/printPlaybackTimeline';
+import { motionProgress } from '../lib/printMotionTiming';
+import type { ToolpathHandle } from '../lib/vendor/toolpathRenderer.js';
+
+export interface ToolpathScene {
+  scene: THREE.Scene;
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+}
+
+export interface PlaybackControls {
+  current: RefObject<{ live?: LivePrintPlayback; playing: boolean; speed: number; minimized: boolean }>;
+  slider: RefObject<HTMLInputElement | null>;
+  controller: RefObject<{ wake: () => void; resize: () => void; seek: (fraction: number) => void; resetView: () => void } | null>;
+  onCompleted: () => void;
+}
+
+export function usePrintPlaybackScene(
+  sceneRef: RefObject<ToolpathScene | null>,
+  path: PrintPlayback | undefined,
+  playback: PlaybackControls | undefined,
+  build: (data: PrintPlayback['model']) => ToolpathHandle,
+) {
+  useEffect(() => {
+    const viewport = sceneRef.current;
+    if (!viewport || !path || !playback) return;
+    const { scene, camera, controls, renderer } = viewport;
+    const { current, controller, slider, onCompleted } = playback;
+    const group = new THREE.Group();
+    group.rotation.x = -Math.PI / 2;
+    scene.add(group);
+    const model = build(path.model);
+    const printed = model.mesh as THREE.Mesh<THREE.InstancedBufferGeometry>;
+    group.add(printed);
+    const bounds = new THREE.Box3(
+      new THREE.Vector3(...path.model.bbox.min), new THREE.Vector3(...path.model.bbox.max),
+    );
+    const center = bounds.getCenter(new THREE.Vector3());
+    const size = bounds.getSize(new THREE.Vector3());
+    const extent = Math.max(size.x, size.y, size.z, 15);
+    const sceneLight = new THREE.HemisphereLight(0xffffff, 0x776b5e, 2.4);
+    sceneLight.position.set(-2, -3, 5);
+    scene.add(sceneLight);
+    const beadGeometry = new THREE.BoxGeometry(1, 1, 1);
+    beadGeometry.rotateY(Math.PI / 4);
+    beadGeometry.scale(Math.SQRT1_2, 1, Math.SQRT1_2);
+    const beadMaterial = new THREE.MeshLambertMaterial();
+    const bead = new THREE.Mesh(beadGeometry, beadMaterial);
+    group.add(bead);
+
+    const head = new THREE.Group();
+    const headSize = THREE.MathUtils.clamp(extent * 0.047, 2, 5);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(headSize * 0.12, headSize * 0.025, headSize * 0.45, 12),
+      new THREE.MeshStandardMaterial({ color: 0xffbd66, metalness: 0.25, roughness: 0.45 }));
+    tip.rotation.x = Math.PI / 2;
+    tip.position.z = 0.225 * headSize;
+    const block = new THREE.Mesh(new THREE.BoxGeometry(headSize * 0.62, headSize * 0.48, headSize * 0.36),
+      new THREE.MeshStandardMaterial({ color: 0x4c5258, roughness: 0.8 }));
+    block.position.z = headSize * 0.63;
+    const shroud = new THREE.Mesh(new THREE.BoxGeometry(headSize, headSize * 0.74, headSize * 0.52),
+      new THREE.MeshStandardMaterial({ color: 0xd9dddf, roughness: 0.75 }));
+    shroud.position.z = headSize * 1.07;
+    head.add(tip, block, shroud);
+    group.add(head);
+
+    controls.minDistance = extent * 0.15;
+    controls.maxDistance = extent * 6;
+    center.set(center.x, center.z, -center.y);
+    const viewDirection = new THREE.Vector3(0.7, 0.5, 0.7).normalize();
+    const up = new THREE.Vector3(0, 0, 1);
+    const headStart = new THREE.Vector3();
+    const forward = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    const basis = new THREE.Matrix4();
+    const { seconds, moves, motion, dwells, extrusionEnd, model: { hwa, segIndex } } = path;
+    const lastMove = seconds.length - 1;
+    const timeline = createPrintPlaybackTimeline(path);
+    let drawnPosition = NaN;
+    let frame = 0;
+    let previous = 0;
+    let dirty = true;
+    let viewAdjusted = false;
+
+    function resetView() {
+      viewAdjusted = false;
+      const vertical = THREE.MathUtils.degToRad(camera.fov / 2);
+      const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
+      const radius = Math.max(size.length() / 2, 7.5);
+      const distance = radius / Math.sin(Math.min(vertical, horizontal)) * 1.07;
+      controls.target.copy(center);
+      camera.position.copy(center).addScaledVector(viewDirection, distance);
+      controls.update();
+      redraw();
+    }
+
+    function onOrbit() {
+      viewAdjusted = true;
+    }
+
+    function wake() {
+      if (!frame && !document.hidden && !current.current.minimized) frame = requestAnimationFrame(tick);
+    }
+
+    function redraw() {
+      dirty = true;
+      if (current.current.minimized) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        previous = 0;
+        return;
+      }
+      wake();
+    }
+
+    function tick(now: number) {
+      frame = 0;
+      const { live: telemetry, playing, speed } = current.current;
+      if (!dirty && previous && now - previous < 30) {
+        wake();
+        return;
+      }
+      const elapsed = previous ? Math.min((now - previous) / 1000, 0.25) : 0;
+      previous = now;
+      const { position, layer, animate, completed } = telemetry
+        ? timeline.live(telemetry, elapsed, Date.now())
+        : timeline.replay({ playing, speed }, elapsed);
+      if (completed) onCompleted();
+
+      if (dirty || position !== drawnPosition) {
+        const move = moveAtTime(seconds, position);
+        const extrusions = extrusionEnd[move];
+        printed.geometry.instanceCount = extrusions;
+        const index = Math.min(move, lastMove - 1) * 6;
+        const ratio = move === lastMove ? 1 : motionProgress(
+          Math.max(0, (position - seconds[move] - dwells[move]) / (seconds[move + 1] - seconds[move] - dwells[move])),
+          motion[move],
+        );
+        head.visible = position < timeline.end && (!telemetry || layer > 0 &&
+          (telemetry.state === 'running' || telemetry.state === 'paused'));
+        headStart.fromArray(moves, index);
+        head.position.fromArray(moves, index + 3).lerp(headStart, 1 - ratio);
+        bead.visible = move < lastMove && extrusionEnd[move + 1] > extrusions && ratio > 0;
+        if (bead.visible) {
+          const length = head.position.distanceTo(headStart);
+          const firstVertex = segIndex[extrusions * 4] * 4;
+          const height = hwa[firstVertex];
+          const width = hwa[firstVertex + 1];
+          forward.subVectors(head.position, headStart).normalize();
+          right.crossVectors(forward, up);
+          if (right.lengthSq() < 1e-8) right.set(1, 0, 0);
+          else right.normalize();
+          normal.crossVectors(right, forward);
+          bead.quaternion.setFromRotationMatrix(basis.makeBasis(right, forward, normal));
+          bead.scale.set(width, length, height);
+          bead.position.copy(headStart).lerp(head.position, 0.5);
+          bead.position.z -= height / 2;
+          beadMaterial.color.setHex(hwa[firstVertex + 3]);
+        }
+        if (slider.current) slider.current.value = String(position / timeline.end);
+        renderer.render(scene, camera);
+        dirty = false;
+        drawnPosition = position;
+      }
+      if (animate) wake();
+      else previous = 0;
+    }
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        previous = 0;
+      } else {
+        redraw();
+      }
+    };
+    controller.current = {
+      wake: redraw,
+      resize: () => viewAdjusted ? redraw() : resetView(),
+      seek: (fraction) => {
+        timeline.seek(fraction);
+        redraw();
+      },
+      resetView,
+    };
+    controls.addEventListener('start', onOrbit);
+    controls.addEventListener('change', redraw);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    resetView();
+    return () => {
+      controller.current = null;
+      cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      controls.removeEventListener('change', redraw);
+      controls.removeEventListener('start', onOrbit);
+      model.dispose();
+      scene.remove(group, sceneLight);
+      beadGeometry.dispose();
+      beadMaterial.dispose();
+      for (const part of [tip, block, shroud]) {
+        part.geometry.dispose();
+        part.material.dispose();
+      }
+    };
+  }, [path, playback, sceneRef, build]);
+}

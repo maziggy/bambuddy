@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'Impression 3D en direct',
+    replay: 'Rejouer l’impression en 3D',
+    unavailable: 'Aperçu 3D indisponible pour ce plateau.',
+    large: 'Limite : 24 Mio ou un million de mouvements.',
+    webgl: 'WebGL est indisponible.',
+    finished: 'Impression terminée',
+    ended: 'Cette impression n’est plus en cours.',
+    unsynced: 'Le suivi en direct nécessite des marqueurs de couche correspondants dans le G-code.',
+    waitingLayer: 'En attente de la première couche',
+    paused: 'Imprimante en pause',
+    waiting: 'En attente des données de l’imprimante',
+    layer: 'Couche {{layer}} / {{total}}',
+    estimated: 'La position de la buse est estimée.',
+    play: 'Lire',
+    position: 'Position de lecture',
+    speed: 'Vitesse de lecture',
+    resetView: 'Réinitialiser la vue',
+  },
   // Navigation
   nav: {
     printers: 'Imprimantes',

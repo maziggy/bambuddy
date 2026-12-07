@@ -1,4 +1,23 @@
 export default {
+  printPlayback: {
+    live: 'Canlı 3B baskı',
+    replay: 'Baskıyı 3B olarak oynat',
+    unavailable: 'Bu plaka için 3B önizleme kullanılamıyor.',
+    large: 'Önizleme sınırı: 24 MiB veya bir milyon hareket.',
+    webgl: 'WebGL kullanılamıyor.',
+    finished: 'Baskı tamamlandı',
+    ended: 'Bu baskı artık etkin değil.',
+    unsynced: 'Canlı oynatma için G-code içinde eşleşen katman işaretleri gerekir.',
+    waitingLayer: 'İlk katman bekleniyor',
+    paused: 'Yazıcı duraklatıldı',
+    waiting: 'Yazıcı verileri bekleniyor',
+    layer: 'Katman {{layer}} / {{total}}',
+    estimated: 'Nozul konumu tahminidir.',
+    play: 'Oynat',
+    position: 'Oynatma konumu',
+    speed: 'Oynatma hızı',
+    resetView: 'Görünümü sıfırla',
+  },
   // Navigasyon
   nav: {
     printers: 'Yazıcılar',

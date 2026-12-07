@@ -5625,7 +5625,6 @@ errors: {
     filamentSettings: {
       title: 'Filamentinställningar',
       hint: 'Ange ett filaments temperatur, flöde, indragning eller max volymetrisk hastighet för denna slicing. Allt du lämnar tomt förblir som förinställningen definierar det.',
-      noSlots: 'Den här plattan använder inget filament.',
       useFile: 'Använd filens filamentinställningar ({{count}})',
       useFileHint: 'Värdena som filens designer ändrade för detta filament, inställda för skrivaren filen gjordes för. Ett värde du skriver går före.',
       useFileValue: 'Använd filens {{setting}} ({{value}}) för {{slot}}',

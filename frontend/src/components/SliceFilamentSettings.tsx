@@ -1,12 +1,14 @@
 /**
- * Filament settings per slot for the Slice dialog (#3878).
+ * One filament slot's settings in the Slice dialog (#3878).
  *
  * The filament side of the process-settings panel: a handful of values a
  * filament preset sets (nozzle temperature, flow ratio, retraction, maximum
- * volumetric speed) that the user can set for one slice, per slot, without a
- * preset of their own. Rows follow `SlicerSettingsPanel`'s look: the label on
- * the left with a dot when changed, the file's value offered behind a tick
- * before the field, a reset button after the unit.
+ * volumetric speed) that the user can set for one slice, without a preset of
+ * their own. Opened from the settings button on the slot's own row, so the
+ * values sit under the preset they change. Rows follow
+ * `SlicerSettingsPanel`'s look: the label on the left with a dot when changed,
+ * the file's value offered behind a tick before the field, a reset button
+ * after the unit.
  *
  * A setting the source 3MF's filament changed for that slot is offered "from
  * file", unticked: like the designer's speeds and temperatures on the process
@@ -14,151 +16,97 @@
  * typed in the field wins over the file's.
  */
 
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 
 import {
   FILAMENT_SETTINGS,
   filamentSettingError,
-  slotFilamentSettings,
   type FilamentSettingKey,
   type FilamentSettingSpec,
   type FilamentSettingValues,
 } from '../utils/filamentSettingOverrides';
 
-export interface FilamentSettingsSlot {
+interface Props {
   /** Position in the slice's filament list, 0-based. */
-  index: number;
-  label: string;
-  color?: string;
+  slotIndex: number;
+  /** The slot's label, for the fields' accessible names. */
+  slotLabel: string;
   /** The settings the source file changed for this slot, if any. */
   fileValues?: Record<string, string>;
-}
-
-interface Props {
-  slots: FilamentSettingsSlot[];
-  /** Per slot (by `index`), what is typed in its fields. */
-  typed: FilamentSettingValues[];
-  /** Per slot (by `index`), the settings whose file value is ticked. */
-  ticked: FilamentSettingKey[][];
-  onTypedChange: (index: number, values: FilamentSettingValues) => void;
-  onTickedChange: (index: number, keys: FilamentSettingKey[]) => void;
+  /** What is typed in the slot's fields. */
+  typed: FilamentSettingValues;
+  /** The settings whose file value is ticked. */
+  ticked: FilamentSettingKey[];
+  onTypedChange: (values: FilamentSettingValues) => void;
+  onTickedChange: (keys: FilamentSettingKey[]) => void;
+  /** The file's own settings drive the slice: nothing here applies. */
+  embedded?: boolean;
   disabled?: boolean;
 }
 
 export default function SliceFilamentSettings({
-  slots,
+  slotIndex,
+  slotLabel,
+  fileValues,
   typed,
   ticked,
   onTypedChange,
   onTickedChange,
+  embedded = false,
   disabled = false,
 }: Props) {
   const { t } = useTranslation();
-  // Which slots are unfolded. Folded by default: four slots of five fields
-  // each would push everything else in the column out of view.
-  const [open, setOpen] = useState<Set<number>>(new Set());
-
-  if (slots.length === 0) {
-    return <p className="text-xs text-bambu-gray/70">{t('slice.filamentSettings.noSlots')}</p>;
-  }
+  const offered = FILAMENT_SETTINGS.filter((spec) => fileValues?.[spec.key] != null);
+  const allTicked = offered.length > 0 && offered.every((spec) => ticked.includes(spec.key));
+  const off = disabled || embedded;
 
   return (
-    <div className="space-y-2">
-      {slots.map((slot) => {
-        const values = typed[slot.index] ?? {};
-        const keys = ticked[slot.index] ?? [];
-        const offered = FILAMENT_SETTINGS.filter((spec) => slot.fileValues?.[spec.key] != null);
-        const count = Object.keys(slotFilamentSettings(slot.fileValues, keys, values)).length;
-        const isOpen = open.has(slot.index);
-        const allTicked = offered.length > 0 && offered.every((spec) => keys.includes(spec.key));
-        return (
-          <div
-            key={slot.index}
-            className="rounded border border-bambu-dark-tertiary/60"
-            data-testid={`slice-filament-settings-${slot.index}`}
-          >
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              onClick={() =>
-                setOpen((current) => {
-                  const next = new Set(current);
-                  if (next.has(slot.index)) next.delete(slot.index);
-                  else next.add(slot.index);
-                  return next;
-                })
-              }
-              className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left text-xs"
-            >
-              <span className="flex min-w-0 items-center gap-2 text-white">
-                <ChevronDown
-                  className={`h-3 w-3 shrink-0 text-bambu-gray transition-transform ${isOpen ? '' : '-rotate-90'}`}
-                />
-                {slot.color && (
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-full border border-bambu-dark-tertiary"
-                    style={{ backgroundColor: slot.color }}
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="truncate">{slot.label}</span>
-              </span>
-              <span className="shrink-0 text-bambu-gray">
-                {count > 0
-                  ? t('slice.processSettingsChanged', { count })
-                  : t('slice.processSettingsUnchanged')}
-              </span>
-            </button>
-            {isOpen && (
-              <div className="space-y-1.5 border-t border-bambu-dark-tertiary/60 px-2 py-2">
-                {offered.length > 0 && (
-                  <label className="flex items-start gap-2 text-xs text-bambu-gray cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={allTicked}
-                      disabled={disabled}
-                      onChange={(e) =>
-                        onTickedChange(slot.index, e.target.checked ? offered.map((spec) => spec.key) : [])
-                      }
-                      className="mt-0.5 cursor-pointer disabled:opacity-40"
-                    />
-                    <span>
-                      {t('slice.filamentSettings.useFile', { count: offered.length })}
-                      <span className="block text-bambu-gray/70">{t('slice.filamentSettings.useFileHint')}</span>
-                    </span>
-                  </label>
-                )}
-                {FILAMENT_SETTINGS.map((spec) => (
-                  <SettingRow
-                    key={spec.key}
-                    slotIndex={slot.index}
-                    slotLabel={slot.label}
-                    spec={spec}
-                    typed={values[spec.key]}
-                    fileValue={slot.fileValues?.[spec.key]}
-                    fileOn={keys.includes(spec.key)}
-                    disabled={disabled}
-                    onType={(value) => {
-                      const next = { ...values };
-                      if (value === undefined) delete next[spec.key];
-                      else next[spec.key] = value;
-                      onTypedChange(slot.index, next);
-                    }}
-                    onToggleFile={(on) =>
-                      onTickedChange(
-                        slot.index,
-                        on ? [...keys.filter((k) => k !== spec.key), spec.key] : keys.filter((k) => k !== spec.key),
-                      )
-                    }
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        );
-      })}
+    <div
+      className="space-y-1.5 rounded border border-bambu-dark-tertiary/60 px-2 py-2"
+      data-testid={`slice-filament-settings-${slotIndex}`}
+    >
+      <p className="text-xs text-bambu-gray/70">
+        {embedded ? t('slice.processSettingsEmbedded') : t('slice.filamentSettings.hint')}
+      </p>
+      {offered.length > 0 && (
+        <label className="flex items-start gap-2 text-xs text-bambu-gray cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={allTicked}
+            disabled={off}
+            onChange={(e) => onTickedChange(e.target.checked ? offered.map((spec) => spec.key) : [])}
+            className="mt-0.5 cursor-pointer disabled:opacity-40"
+          />
+          <span>
+            {t('slice.filamentSettings.useFile', { count: offered.length })}
+            <span className="block text-bambu-gray/70">{t('slice.filamentSettings.useFileHint')}</span>
+          </span>
+        </label>
+      )}
+      {FILAMENT_SETTINGS.map((spec) => (
+        <SettingRow
+          key={spec.key}
+          slotIndex={slotIndex}
+          slotLabel={slotLabel}
+          spec={spec}
+          typed={typed[spec.key]}
+          fileValue={fileValues?.[spec.key]}
+          fileOn={ticked.includes(spec.key)}
+          disabled={off}
+          onType={(value) => {
+            const next = { ...typed };
+            if (value === undefined) delete next[spec.key];
+            else next[spec.key] = value;
+            onTypedChange(next);
+          }}
+          onToggleFile={(on) =>
+            onTickedChange(
+              on ? [...ticked.filter((k) => k !== spec.key), spec.key] : ticked.filter((k) => k !== spec.key),
+            )
+          }
+        />
+      ))}
     </div>
   );
 }

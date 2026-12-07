@@ -82,15 +82,15 @@ async function ready() {
   await waitFor(() => expect(screen.getByRole('button', { name: /^Slice$/ })).toBeEnabled());
 }
 
-/** Unfold the box and the slot's section, and return the section. */
+/** The settings button on a filament row. */
+const toggleOf = (index: number) =>
+  within(screen.getByTestId(`slice-filament-row-${index}`)).getByTestId('slice-filament-settings-toggle');
+
+/** Open the slot's settings under its row, and return them. */
 async function openSlot(user: ReturnType<typeof userEvent.setup>, index: number) {
-  const box = screen.getByTestId('slice-filament-settings');
-  const toggle = within(box).getAllByRole('button')[0];
+  const toggle = toggleOf(index);
   if (toggle.getAttribute('aria-expanded') !== 'true') await user.click(toggle);
-  const section = within(box).getByTestId(`slice-filament-settings-${index}`);
-  const header = within(section).getAllByRole('button')[0];
-  if (header.getAttribute('aria-expanded') !== 'true') await user.click(header);
-  return section;
+  return within(screen.getByTestId(`slice-filament-row-${index}`)).getByTestId(`slice-filament-settings-${index}`);
 }
 
 const field = (section: HTMLElement, name: string) =>
@@ -366,6 +366,8 @@ describe('SliceModal — filament settings (#3878)', () => {
     await user.click(screen.getByRole('button', { name: 'Remove filament' }));
     // Added again, the slot starts from its preset.
     await user.click(screen.getByRole('button', { name: 'Add filament' }));
+    // Closed, like any slot that was never opened.
+    expect(screen.queryByTestId('slice-filament-settings-1')).toBeNull();
     expect(field(await openSlot(user, 1), 'Nozzle temperature').value).toBe('');
 
     const body = await submittedBody(user);
@@ -417,10 +419,80 @@ describe('SliceModal — filament settings (#3878)', () => {
     await user.type(field(await openSlot(user, 1), 'Nozzle temperature'), '260');
     await user.click(await screen.findByLabelText(/Use the file's built-in settings/));
     expect(field(await openSlot(user, 1), 'Nozzle temperature')).toBeDisabled();
-    expect(within(screen.getByTestId('slice-filament-settings')).getByText('Inactive')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('slice-filament-settings-1')).getByText(/file's built-in settings/i),
+    ).toBeInTheDocument();
 
     const body = await submittedBody(user);
     expect(body.use_embedded_settings).toBe(true);
     expect(body).not.toHaveProperty('filament_setting_overrides');
+  });
+
+  describe('the settings button on each filament row', () => {
+    it('opens only its own slot, under its row, and closes it again', async () => {
+      const user = userEvent.setup();
+      renderModal();
+      await ready();
+
+      expect(screen.queryByTestId('slice-filament-settings-0')).toBeNull();
+      expect(screen.queryByTestId('slice-filament-settings-1')).toBeNull();
+      expect(toggleOf(1)).toHaveAttribute('aria-label', 'Filament settings: Filament 2 (TPU)');
+
+      await user.click(toggleOf(1));
+      expect(toggleOf(1)).toHaveAttribute('aria-expanded', 'true');
+      expect(
+        within(screen.getByTestId('slice-filament-row-1')).getByTestId('slice-filament-settings-1'),
+      ).toBeInTheDocument();
+      expect(screen.queryByTestId('slice-filament-settings-0')).toBeNull();
+
+      await user.click(toggleOf(1));
+      expect(screen.queryByTestId('slice-filament-settings-1')).toBeNull();
+    });
+
+    it('shows how many settings the slot changes, also when closed', async () => {
+      mockApi.getLibraryFilePlates.mockResolvedValue(
+        plates({ design_filament_setting_overrides: [{}, { nozzle_temperature: '260', filament_flow_ratio: '0.58' }] }),
+      );
+      const user = userEvent.setup();
+      renderModal();
+      await ready();
+      expect(within(toggleOf(1)).queryByTestId('slice-filament-settings-count')).toBeNull();
+
+      const tpu = await openSlot(user, 1);
+      await user.click(within(tpu).getByRole('checkbox', { name: /Use the file's filament settings/ }));
+      await user.type(field(tpu, 'Max volumetric speed'), '3.2');
+      await user.click(toggleOf(1));
+
+      expect(within(toggleOf(1)).getByTestId('slice-filament-settings-count').textContent).toBe('3');
+      expect(within(toggleOf(0)).queryByTestId('slice-filament-settings-count')).toBeNull();
+    });
+
+    it('marks a closed slot whose value holds up the slice', async () => {
+      const user = userEvent.setup();
+      renderModal();
+      await ready();
+
+      await user.type(field(await openSlot(user, 1), 'Nozzle temperature'), '900');
+      await user.click(toggleOf(1));
+
+      expect(screen.getByRole('button', { name: /^Slice$/ })).toBeDisabled();
+      expect(within(toggleOf(1)).getByTestId('slice-filament-settings-count').textContent).toBe('!');
+    });
+
+    it('a slot the plate does not print with has no button', async () => {
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+        file_id: 100,
+        filename: 'Gasket.3mf',
+        plate_id: 1,
+        filaments: [slot(1, 'PLA', '#FFFFFF'), { ...slot(2, 'TPU', '#000000'), used_in_plate: false }],
+      });
+      renderModal();
+      await ready();
+
+      expect(toggleOf(0)).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId('slice-filament-row-1')).queryByTestId('slice-filament-settings-toggle'),
+      ).toBeNull();
+    });
   });
 });

@@ -5545,7 +5545,6 @@ export default {
     filamentSettings: {
       title: '耗材设置',
       hint: '为本次切片设置耗材的温度、流量、回抽或最大体积速度。留空的项目仍按预设定义。',
-      noSlots: '此打印板未使用任何耗材。',
       useFile: '使用文件的耗材设置（{{count}}）',
       useFileHint: '文件设计者为此耗材更改的值，针对文件所用的打印机调校。你输入的值优先。',
       useFileValue: '为{{slot}}使用文件的{{setting}}（{{value}}）',

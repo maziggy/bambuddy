@@ -5595,7 +5595,6 @@ export default {
     filamentSettings: {
       title: 'Ustawienia filamentu',
       hint: 'Ustaw temperaturę, przepływ, retrakcję lub maks. prędkość objętościową filamentu dla tego cięcia. Wszystko, co zostawisz puste, pozostaje zgodne z profilem.',
-      noSlots: 'Ta płyta nie używa żadnego filamentu.',
       useFile: 'Użyj ustawień filamentu z pliku ({{count}})',
       useFileHint: 'Wartości, które projektant pliku zmienił dla tego filamentu, dostrojone do drukarki, dla której plik powstał. Wpisana wartość ma pierwszeństwo.',
       useFileValue: 'Użyj {{setting}} z pliku ({{value}}) dla {{slot}}',

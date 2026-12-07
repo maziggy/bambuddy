@@ -5347,7 +5347,6 @@ export default {
     filamentSettings: {
       title: '필라멘트 설정',
       hint: '이 슬라이스에 사용할 필라멘트의 온도, 유량, 후퇴, 최대 체적 속도를 설정합니다. 비워 둔 항목은 프리셋 정의를 그대로 따릅니다.',
-      noSlots: '이 플레이트에서 사용하는 필라멘트가 없습니다.',
       useFile: '파일의 필라멘트 설정 사용 ({{count}})',
       useFileHint: '파일 디자이너가 이 필라멘트에 대해 변경한 값으로, 파일이 만들어진 프린터에 맞춰져 있습니다. 직접 입력한 값이 우선합니다.',
       useFileValue: '{{slot}}에 파일의 {{setting}} ({{value}}) 사용',

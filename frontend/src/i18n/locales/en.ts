@@ -5595,7 +5595,6 @@ export default {
     filamentSettings: {
       title: 'Filament settings',
       hint: "Set a filament's temperature, flow, retraction or max volumetric speed for this slice. Anything you leave empty stays as the preset defines it.",
-      noSlots: 'No filament is used by this plate.',
       useFile: "Use the file's filament settings ({{count}})",
       useFileHint: "The values the file's designer changed for this filament, tuned for the printer the file was made for. A value you type wins.",
       useFileValue: "Use the file's {{setting}} ({{value}}) for {{slot}}",

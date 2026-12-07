@@ -5547,7 +5547,6 @@ export default {
     filamentSettings: {
       title: 'Filament ayarları',
       hint: 'Bu dilimleme için bir filamentin sıcaklığını, akışını, geri çekmesini veya maks. hacimsel hızını ayarlayın. Boş bıraktığınız her şey ön ayardaki gibi kalır.',
-      noSlots: 'Bu plaka hiç filament kullanmıyor.',
       useFile: 'Dosyanın filament ayarlarını kullan ({{count}})',
       useFileHint: 'Dosyanın tasarımcısının bu filament için değiştirdiği değerler; dosyanın yapıldığı yazıcıya göre ayarlanmıştır. Yazdığınız değer önceliklidir.',
       useFileValue: '{{slot}} için dosyanın {{setting}} değerini ({{value}}) kullan',

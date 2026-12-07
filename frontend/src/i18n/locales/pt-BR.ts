@@ -5545,7 +5545,6 @@ export default {
     filamentSettings: {
       title: 'Configurações do filamento',
       hint: 'Defina a temperatura, o fluxo, a retração ou a velocidade volumétrica máxima de um filamento para este fatiamento. Tudo o que você deixar vazio permanece como o perfil define.',
-      noSlots: 'Esta placa não usa nenhum filamento.',
       useFile: 'Usar as configurações de filamento do arquivo ({{count}})',
       useFileHint: 'Os valores que o designer do arquivo alterou para este filamento, ajustados para a impressora para a qual o arquivo foi feito. Um valor digitado tem prioridade.',
       useFileValue: 'Usar {{setting}} do arquivo ({{value}}) para {{slot}}',

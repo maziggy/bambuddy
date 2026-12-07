@@ -5593,7 +5593,6 @@ export default {
     filamentSettings: {
       title: 'Filamentinstellingen',
       hint: 'Stel de temperatuur, flow, terugtrekking of max. volumetrische snelheid van een filament in voor deze slice. Alles wat je leeg laat blijft zoals de preset het definieert.',
-      noSlots: 'Deze plaat gebruikt geen filament.',
       useFile: 'Filamentinstellingen van het bestand gebruiken ({{count}})',
       useFileHint: 'De waarden die de ontwerper van het bestand voor dit filament heeft gewijzigd, afgestemd op de printer waarvoor het bestand is gemaakt. Een waarde die je typt gaat voor.',
       useFileValue: '{{setting}} van het bestand ({{value}}) gebruiken voor {{slot}}',

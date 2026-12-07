@@ -62,10 +62,23 @@ describe('MixedFilamentList', () => {
     expect(screen.getByText('Mixed filament · 2')).toBeInTheDocument();
     // Down each column, then across: CSS columns, each mix kept whole.
     const grid = screen.getByTestId('mix-grid');
-    expect(grid.className).toContain('columns-[14rem]');
+    expect(grid.className).toContain('columns-[17rem]');
     expect(grid.className).not.toMatch(/(^| )grid( |$)/);
     expect(grid.children).toHaveLength(2);
     expect(screen.getByTestId('mix-row-9').className).toContain('break-inside-avoid');
+  });
+
+  it('a long recipe wraps under its first color, each "+" staying with the color after it', () => {
+    const threeWay: MixedFilament = { ...ratioMix, components: [2, 3, 1], ratios: [0.4, 0.2, 0.4] };
+    render(<MixedFilamentList mixes={[threeWay]} filaments={filaments} labels={labels} />);
+
+    const row = screen.getByTestId('mix-row-9');
+    // Swatch, then one block of parts: a wrapped line starts under the text, not under the swatch.
+    expect(row.children).toHaveLength(2);
+    expect(row.children[0]).toHaveAttribute('data-testid', 'mix-swatch');
+    const parts = screen.getAllByTestId('mix-part');
+    expect(parts.map((p) => p.textContent)).toEqual(['Cyan 40%', '+Magenta 20%', '+White 40%']);
+    for (const part of parts) expect(part.className).toContain('whitespace-nowrap');
   });
 
   it('gradient row', () => {

@@ -1,4 +1,3 @@
-import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MixedFilament } from '../types/plates';
 import { describeMix, mixSwatch } from '../utils/mixedFilaments';
@@ -32,34 +31,38 @@ export function MixedFilamentList({ mixes, filaments, labels }: MixedFilamentLis
       <p className="mb-1.5 text-bambu-gray" title={t('mixedFilament.hint')}>
         {`${t('mixedFilament.heading')} · ${mixes.length}`}
       </p>
-      <div data-testid="mix-grid" className="columns-[14rem] gap-x-4">
+      <div data-testid="mix-grid" className="columns-[17rem] gap-x-4">
         {mixes.map((mix) => {
           const recipe = describeMix(mix, filaments, labels, slotLabel);
           const swatch = mixSwatch(mix, recipe);
           return (
-            <div key={mix.slot_id} data-testid={`mix-row-${mix.slot_id}`} className="mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 break-inside-avoid">
+            <div key={mix.slot_id} data-testid={`mix-row-${mix.slot_id}`} className="mb-1.5 flex items-start gap-x-1.5 break-inside-avoid">
               <span
                 data-testid="mix-swatch"
-                className="w-3 h-3 rounded-full border border-white/20 flex-shrink-0"
+                className="mt-0.5 w-3 h-3 rounded-full border border-white/20 flex-shrink-0"
                 style={{ background: swatch, backgroundOrigin: 'border-box' }}
                 aria-hidden="true"
               />
-              {recipe.parts.map((part, i) => (
-                <Fragment key={part.slotId}>
-                  {i > 0 && <span className="text-bambu-gray">{recipe.gradient ? '→' : '+'}</span>}
-                  <span className="flex items-center gap-1 text-white">
-                    <span
-                      className="w-2 h-2 rounded-full border border-white/20 flex-shrink-0"
-                      style={{ background: part.color ?? 'transparent' }}
-                      aria-hidden="true"
-                    />
-                    {part.percent === null ? part.label : `${part.label} ${part.percent}%`}
+              {/* One block beside the swatch, so a long recipe wraps under its first
+                  color; each separator stays on the line of the color after it. */}
+              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+                {recipe.parts.map((part, i) => (
+                  <span key={part.slotId} data-testid="mix-part" className="flex items-center gap-1.5 whitespace-nowrap">
+                    {i > 0 && <span className="text-bambu-gray">{recipe.gradient ? '→' : '+'}</span>}
+                    <span className="flex items-center gap-1 text-white">
+                      <span
+                        className="w-2 h-2 rounded-full border border-white/20 flex-shrink-0"
+                        style={{ background: part.color ?? 'transparent' }}
+                        aria-hidden="true"
+                      />
+                      {part.percent === null ? part.label : `${part.label} ${part.percent}%`}
+                    </span>
                   </span>
-                </Fragment>
-              ))}
-              {recipe.gradient && (
-                <span className="text-bambu-gray">{`${recipe.gradient.start}% → ${recipe.gradient.end}%`}</span>
-              )}
+                ))}
+                {recipe.gradient && (
+                  <span className="whitespace-nowrap text-bambu-gray">{`${recipe.gradient.start}% → ${recipe.gradient.end}%`}</span>
+                )}
+              </span>
             </div>
           );
         })}

@@ -1055,7 +1055,7 @@ describe('FilamentOverride — mixed filaments (#3901)', () => {
       />
     );
 
-    expect(screen.getByText('Mixed filament')).toBeInTheDocument();
+    expect(screen.getByText('Mixed filament · 1')).toBeInTheDocument();
     expect(screen.getByTestId('mix-row-2')).toHaveTextContent('35%');
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
   });

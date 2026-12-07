@@ -37,23 +37,32 @@ describe('MixedFilamentList', () => {
   it('renders nothing without mixes', () => {
     // The test wrapper adds its own toast viewport, so look for the list's content.
     const empty = render(<MixedFilamentList mixes={[]} filaments={filaments} labels={labels} />);
-    expect(screen.queryByText('Mixed filament')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Mixed filament/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('mix-swatch')).not.toBeInTheDocument();
     empty.unmount();
 
     render(<MixedFilamentList mixes={undefined} filaments={filaments} labels={labels} />);
-    expect(screen.queryByText('Mixed filament')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Mixed filament/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('mix-swatch')).not.toBeInTheDocument();
   });
 
   it('ratio row', () => {
     render(<MixedFilamentList mixes={[ratioMix]} filaments={filaments} labels={labels} />);
 
-    expect(screen.getByText('Mixed filament')).toBeInTheDocument();
+    expect(screen.getByText('Mixed filament · 1')).toBeInTheDocument();
     const row = screen.getByTestId('mix-row-9');
     expect(row).toHaveTextContent('White 10%');
     expect(row).toHaveTextContent('+');
     expect(row).toHaveTextContent('Black 90%');
+  });
+
+  it('lays many mixes out in columns, with the count in the heading', () => {
+    render(<MixedFilamentList mixes={[ratioMix, gradientMix]} filaments={filaments} labels={labels} />);
+
+    expect(screen.getByText('Mixed filament · 2')).toBeInTheDocument();
+    const grid = screen.getByTestId('mix-grid');
+    expect(grid.className).toContain('grid');
+    expect(grid.children).toHaveLength(2);
   });
 
   it('gradient row', () => {

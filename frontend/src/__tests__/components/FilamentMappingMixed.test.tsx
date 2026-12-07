@@ -83,7 +83,7 @@ describe('FilamentMapping — mixed filaments', () => {
     renderMapping(withMix);
 
     await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2));
-    expect(screen.getByText('Mixed filament')).toBeInTheDocument();
+    expect(screen.getByText('Mixed filament · 1')).toBeInTheDocument();
     expect(screen.getByTestId('mix-row-6')).toHaveTextContent('90% → 10%');
   });
 
@@ -91,6 +91,6 @@ describe('FilamentMapping — mixed filaments', () => {
     renderMapping({ filaments: physical });
 
     await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2));
-    expect(screen.queryByText('Mixed filament')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Mixed filament/)).not.toBeInTheDocument();
   });
 });

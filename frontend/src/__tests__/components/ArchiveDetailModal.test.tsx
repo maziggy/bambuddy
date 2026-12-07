@@ -173,7 +173,7 @@ describe('ArchiveDetailModal', () => {
     render(<ArchiveDetailModal archiveId={Number(routeId)} onClose={onClose} />);
 
     const row = await screen.findByTestId('mix-row-3');
-    expect(screen.getByText('Mixed filament')).toBeInTheDocument();
+    expect(screen.getByText('Mixed filament · 1')).toBeInTheDocument();
     expect(row).toHaveTextContent('20%');
     expect(row).toHaveTextContent('80%');
   });

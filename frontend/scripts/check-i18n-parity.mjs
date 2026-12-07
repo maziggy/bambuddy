@@ -123,7 +123,7 @@ function isAlwaysAllowedIdentical(value) {
   if (/^v?\d+(\.\d+)+/.test(value)) return true;        // version-like
   if (/^#[0-9a-fA-F]{3,8}$/.test(value)) return true;   // hex color
   if (/^\{\{[^}]+\}\}$/.test(value)) return true;       // pure placeholder
-  if (/^\{\{[^}]+\}\}([\s/\-–·,]+\{\{[^}]+\}\})+$/.test(value)) return true;  // placeholders joined by punctuation only ({{a}} / {{b}})
+  if (/^\{\{[^}]+\}\}([\s/\-–·,:：]+\{\{[^}]+\}\})+$/.test(value)) return true;  // placeholders joined by punctuation only ({{a}} / {{b}}, {{a}}: {{b}})
   if (/^[0-9a-fA-F]{6}$/.test(value)) return true;      // bare hex color
   if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)) return true;  // email
   if (/^https?:\/\//.test(value)) return true;          // URL
@@ -186,6 +186,7 @@ const DE_COGNATES = [
   'Score',  // #1546 AI detection modal — established DE loanword (Duden)
   'Version 2',  // stream overlay artwork picker (#3177) — same word in German
   'Filament (g)',  // maintenance interval types (#3086)
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 // French cognates — many UI labels overlap with English exactly.
@@ -282,6 +283,7 @@ const IT_COGNATES = [
   'Off',  // cam-wall status overlay mode — common loanword in Italian UI
   '{{filament}} @ {{temp}}°C',  // drying badge: filament code + universal °C
   'Skirt / brim',  // Italian slicer UIs keep the English terms
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 // Japanese: very few cognates because of script difference. Almost
@@ -333,6 +335,7 @@ const PT_BR_COGNATES = [
   'e.g., Home Assistant, OctoPrint', 'ntfy, Pushover, Discord, etc.',
   'Proxy', 'total: {{minutes}} min',
   '{{filament}} @ {{temp}}°C',  // drying badge: filament code + universal °C
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 // Chinese (Simplified): very few cognates beyond brand names.
@@ -532,6 +535,7 @@ const NL_COGNATES = [
   'Type:', 'Updates', 'Uptime', 'Urgent',
   'Warm', '{{weight}}g', 'Workflow',
   'Filament (g)', '1 print', '{{count}} prints', 'prints',  // maintenance interval types (#3086)
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 // Polish cognates — brand names, acronyms, format strings and the technical
@@ -569,6 +573,7 @@ const PL_COGNATES = [
   'Skirt / brim', 'Folder', 'SKU', 'Trend', 'ROP', 'SS', '{{count}} alert', 'CSV',
   'A4 (210 × 297 mm)', 'Letter',  // paper formats, as Polish names them
   'Filament (g)',  // maintenance interval types (#3086)
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 const IDENTICAL_TO_EN_ALLOWED = {

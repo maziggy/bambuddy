@@ -5649,6 +5649,20 @@ const amsLabelsBatch = batched(
   async (ids) => byId(await request<Record<string, Record<number, string>>>(`/bulk/ams-labels?${idsParam(ids)}`)),
 );
 
+/** Name and link of one external spool input (#3874); either may be null. */
+export interface ExternalSlotSetting {
+  name: string | null;
+  link: string | null;
+}
+
+/** A printer's external slot settings keyed by global tray id (254/255, 247-253 on a rack printer). */
+export type ExternalSlotSettings = Record<number, ExternalSlotSetting>;
+
+const externalSlotsBatch = batched(
+  (id) => request<ExternalSlotSettings>(`/printers/${id}/external-slots`),
+  async (ids) => byId(await request<Record<string, ExternalSlotSettings>>(`/bulk/external-slots?${idsParam(ids)}`)),
+);
+
 type PrinterCardPlugs = { plug: SmartPlug | null; scripts: SmartPlug[] };
 const cardPlugs = async (ids: number[]) =>
   byId(await request<Record<string, PrinterCardPlugs>>(`/bulk/card-plugs?${idsParam(ids)}`));
@@ -7679,6 +7693,14 @@ export const api = {
   deleteAmsLabel: (printerId: number, amsId: number, amsSerial = '') =>
     request<{ success: boolean }>(`/printers/${printerId}/ams-labels/${amsId}?ams_serial=${encodeURIComponent(amsSerial)}`, {
       method: 'DELETE',
+    }),
+
+  // External spool inputs: display name + link (#3874)
+  getExternalSlots: (printerId: number) => externalSlotsBatch(printerId),
+  saveExternalSlot: (printerId: number, trayId: number, setting: ExternalSlotSetting) =>
+    request<ExternalSlotSetting>(`/printers/${printerId}/external-slots/${trayId}`, {
+      method: 'PUT',
+      body: JSON.stringify(setting),
     }),
 
   configureAmsSlot: (

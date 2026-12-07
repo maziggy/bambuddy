@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useExternalSlots } from '../../utils/externalSlot';
 import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palette } from 'lucide-react';
 import { api } from '../../api/client';
 import type { SlotSpoolIdentity } from '../../api/client';
@@ -144,6 +145,8 @@ export function FilamentMapping({
     });
     return map.size > 0 ? map : undefined;
   }, [inventoryRemain]);
+  // User-given names of the printer's external inputs, for the slot labels (#3874)
+  const { data: externalSlots } = useExternalSlots(printerId);
   const gatedPreferLowest = effectivePreferLowest(
     settings?.prefer_lowest_filament,
     printerStatus?.ams_filament_backup,
@@ -158,6 +161,7 @@ export function FilamentMapping({
       inventoryByTrayId,
       slotSpools,
       filamentPolicies,
+      externalSlots,
     );
 
   // Filaments this file needs that the user's group may not print with

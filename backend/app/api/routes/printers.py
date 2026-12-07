@@ -28,14 +28,18 @@ from backend.app.core.printer_scope import PrinterScope, location_grantees
 from backend.app.core.tasks import spawn_background_task
 from backend.app.core.websocket import ws_manager
 from backend.app.models.ams_label import AmsLabel
+from backend.app.models.external_slot import ExternalSlotSetting as ExternalSlotSettingRow
 from backend.app.models.printer import Printer
 from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.models.user import User
 from backend.app.schemas.printer import (
+    EXTERNAL_TRAY_IDS,
     AmsLabelBody,
     AMSTray,
     AMSUnit,
     DiagnosticRequest,
+    ExternalSlotSetting,
+    ExternalSlotSettingBody,
     ExtruderSlotResponse,
     FilaSwitchResponse,
     HmsActionBody,
@@ -3786,6 +3790,66 @@ async def delete_ams_label(
     await db.commit()
 
     return {"success": True}
+
+
+@router.get("/{printer_id}/external-slots", response_model=dict[int, ExternalSlotSetting])
+async def get_external_slots(
+    printer_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Names and links of *printer_id*'s external spool inputs, keyed by global tray id (#3874).
+
+    Only inputs that have one are listed; the others keep their default label.
+    """
+    return await _external_slots(db, printer_id)
+
+
+async def _external_slots(db: AsyncSession, printer_id: int) -> dict[int, ExternalSlotSetting]:
+    """*printer_id*'s external slot settings; see ``get_external_slots``."""
+    result = await db.execute(select(ExternalSlotSettingRow).where(ExternalSlotSettingRow.printer_id == printer_id))
+    return {
+        row.tray_id: ExternalSlotSetting(name=row.name, link=row.link)
+        for row in result.scalars().all()
+        if row.name or row.link
+    }
+
+
+@router.put("/{printer_id}/external-slots/{tray_id}", response_model=ExternalSlotSetting)
+async def save_external_slot(
+    printer_id: int,
+    tray_id: int,
+    body: ExternalSlotSettingBody,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Set the display name and link of one external spool input (#3874).
+
+    *tray_id* is the input's global tray id (254/255, or 247-255 on a rack
+    printer). An empty name and link clear it back to the default label.
+    """
+    if tray_id not in EXTERNAL_TRAY_IDS:
+        raise HTTPException(422, f"Not an external slot: {tray_id}")
+    result = await db.execute(select(Printer.id).where(Printer.id == printer_id))
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(404, "Printer not found")
+
+    result = await db.execute(
+        select(ExternalSlotSettingRow).where(
+            ExternalSlotSettingRow.printer_id == printer_id, ExternalSlotSettingRow.tray_id == tray_id
+        )
+    )
+    existing = result.scalar_one_or_none()
+    if not body.name and not body.link:
+        if existing:
+            await db.delete(existing)
+    elif existing:
+        existing.name = body.name
+        existing.link = body.link
+    else:
+        db.add(ExternalSlotSettingRow(printer_id=printer_id, tray_id=tray_id, name=body.name, link=body.link))
+    await db.commit()
+    return ExternalSlotSetting(name=body.name, link=body.link)
 
 
 # =============================================================================

@@ -529,5 +529,16 @@ describe('SpoolBuddyAmsPage Phase 14 — SlotActionPicker BL-detection in local 
       for (let n = 1; n <= 9; n++) expect(screen.getByText(`Ext-${n}`)).toBeInTheDocument();
       expect(screen.queryByText('Ext-L')).not.toBeInTheDocument();
     });
+
+    it('shows the name the user gave an external input in place of Ext-n (#3874)', async () => {
+      apiResponses.getPrinterStatus = h3cStatus(255);
+      apiResponses.getExternalSlots = { 250: { name: 'Dryer', link: 'http://dryer.local/' } };
+      renderPage();
+
+      expect(await screen.findByText('Dryer')).toBeInTheDocument();
+      // Input 250 is Ext-6; the others keep their labels.
+      expect(screen.queryByText('Ext-6')).not.toBeInTheDocument();
+      expect(screen.getByText('Ext-5')).toBeInTheDocument();
+    });
   });
 });

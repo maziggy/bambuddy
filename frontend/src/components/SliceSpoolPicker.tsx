@@ -4,6 +4,8 @@ import { X } from 'lucide-react';
 import type { LoadedSpoolPrinter, LoadedSpoolTray, UnifiedPresetsResponse } from '../api/client';
 import { FilamentSwatch } from './FilamentSwatch';
 import { formatSlotLabel, getAmsLabel, getEmptySlotKind } from '../utils/amsHelpers';
+import { externalSlotName, useExternalSlots } from '../utils/externalSlot';
+import { externalTrayId } from '../utils/trayIds';
 import {
   matchSlotPreset,
   presetDisplayName,
@@ -118,6 +120,11 @@ function PrinterSection({
   const regular = printer.ams.filter((u) => !u.is_ams_ht);
   const ht = printer.ams.filter((u) => u.is_ams_ht);
   const hasAny = printer.ams.length > 0 || printer.external.length > 0;
+  // User-given names of the external inputs (#3874); only fetched when one is loaded.
+  const { data: externalSlots } = useExternalSlots(printer.id, printer.external.length > 0);
+  const externalName = (tray: LoadedSpoolTray) => externalSlotName(externalSlots, externalTrayId(tray.tray_id));
+  // One holder: its name replaces the "External" heading, as on the printer card.
+  const externalHeading = (printer.external_holders === 1 && printer.external[0] && externalName(printer.external[0])) || t('printers.external');
 
   const tile = (tray: LoadedSpoolTray, label: string) => (
     <TrayTile key={`${tray.ams_id}-${tray.tray_id}`} tray={tray} label={label} match={matchFor(tray)} onPick={onPick} />
@@ -151,14 +158,15 @@ function PrinterSection({
         )}
         {printer.external.length > 0 && (
           <div>
-            <div className="text-xs text-bambu-gray mb-1">{t('printers.external')}</div>
+            <div className="text-xs text-bambu-gray mb-1">{externalHeading}</div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {printer.external.map((tray) =>
                 tile(
                   tray,
-                  printer.external_holders > 1
-                    ? (tray.tray_id === 0 ? t('printers.extL') : t('printers.extR'))
-                    : t('printers.ext'),
+                  externalName(tray) ??
+                    (printer.external_holders > 1
+                      ? (tray.tray_id === 0 ? t('printers.extL') : t('printers.extR'))
+                      : t('printers.ext')),
                 ),
               )}
             </div>

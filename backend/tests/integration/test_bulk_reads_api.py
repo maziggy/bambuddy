@@ -208,6 +208,34 @@ class TestSlotPresetsAndAmsLabels:
         assert bulk == {str(pid): answer for pid, answer in singles.items()}
         assert bulk[str(a.id)] == {"0": "Left rack"}
 
+    async def test_external_slots_match_the_single_route(self, async_client, db_session, printer_factory):
+        from backend.app.models.external_slot import ExternalSlotSetting
+
+        a, b = await printer_factory(), await printer_factory()
+        db_session.add(ExternalSlotSetting(printer_id=a.id, tray_id=255, name="Feeder", link="http://feeder.local/"))
+        await db_session.commit()
+
+        bulk = await _get(async_client, f"{BULK}/external-slots", params={"ids": f"{a.id},{b.id}"})
+        singles = {pid: await _get(async_client, f"/api/v1/printers/{pid}/external-slots") for pid in (a.id, b.id)}
+
+        assert bulk == {str(pid): answer for pid, answer in singles.items()}
+        assert bulk[str(a.id)] == {"255": {"name": "Feeder", "link": "http://feeder.local/"}}
+        assert bulk[str(b.id)] == {}
+
+    async def test_external_slots_leave_out_printers_outside_the_scope(self, async_client, db_session, printer_factory):
+        from backend.app.models.external_slot import ExternalSlotSetting
+
+        a, b = await printer_factory(name="A"), await printer_factory(name="B")
+        for printer in (a, b):
+            db_session.add(ExternalSlotSetting(printer_id=printer.id, tray_id=255, name=f"Feeder {printer.name}"))
+        await db_session.commit()
+        admin = await _admin_token(async_client)
+        jwt, _ = await _user(async_client, admin, "member", ["printers:read"], printer_ids=[a.id])
+
+        bulk = await _get(async_client, f"{BULK}/external-slots", params={"ids": f"{a.id},{b.id}"}, headers=_auth(jwt))
+
+        assert bulk == {str(a.id): {"255": {"name": "Feeder A", "link": None}}}
+
 
 class TestCardPlugs:
     async def test_matches_the_two_single_routes(self, async_client, printer_factory, smart_plug_factory):

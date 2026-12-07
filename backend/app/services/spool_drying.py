@@ -4,7 +4,8 @@ An AMS drying cycle dries every spool in that unit, but the AMS humidity only
 describes the unit, so once a spool is moved the fact is lost. When a cycle
 ends, every spool assigned to a slot of that AMS is stamped with the time, the
 target temperature and the hours it actually ran, in whichever inventory holds
-the slot assignments.
+the slot assignments. A rack AMS (AMS 3H) dries only the two slots of its
+drying zone, so there only the spools in those slots are stamped (#3891).
 
 A cycle counts when it ran at least ``DRIED_MIN_FRACTION`` of its length. One
 stopped a few minutes in, by the user, the firmware or a print taking
@@ -66,27 +67,35 @@ def drying_record(cycle: DryingCycleEnd) -> DryingRecord | None:
     return DryingRecord(temp=cycle.target_temp, hours=hours)
 
 
-async def _spoolman_spool_ids(db: AsyncSession, printer_id: int, ams_id: int) -> list[int]:
+async def _spoolman_spool_ids(
+    db: AsyncSession, printer_id: int, ams_id: int, slots: tuple[int, ...] | None = None
+) -> list[int]:
     from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 
-    result = await db.execute(
-        select(SpoolmanSlotAssignment.spoolman_spool_id).where(
-            SpoolmanSlotAssignment.printer_id == printer_id,
-            SpoolmanSlotAssignment.ams_id == ams_id,
-        )
+    query = select(SpoolmanSlotAssignment.spoolman_spool_id).where(
+        SpoolmanSlotAssignment.printer_id == printer_id,
+        SpoolmanSlotAssignment.ams_id == ams_id,
     )
+    if slots is not None:
+        query = query.where(SpoolmanSlotAssignment.tray_id.in_(slots))
+    result = await db.execute(query)
     return sorted(set(result.scalars().all()))
 
 
-async def _stamp_internal(db: AsyncSession, printer_id: int, ams_id: int, record: DryingRecord) -> int:
+async def _stamp_internal(
+    db: AsyncSession, printer_id: int, ams_id: int, record: DryingRecord, slots: tuple[int, ...] | None = None
+) -> int:
     from backend.app.models.spool import Spool
     from backend.app.models.spool_assignment import SpoolAssignment
 
-    result = await db.execute(
+    query = (
         select(Spool)
         .join(SpoolAssignment, SpoolAssignment.spool_id == Spool.id)
         .where(SpoolAssignment.printer_id == printer_id, SpoolAssignment.ams_id == ams_id)
     )
+    if slots is not None:
+        query = query.where(SpoolAssignment.tray_id.in_(slots))
+    result = await db.execute(query)
     spools = list(result.scalars().unique().all())
     now = utcnow_naive()
     for spool in spools:
@@ -136,12 +145,22 @@ async def record_drying_cycle(db: AsyncSession, printer_id: int, cycle: DryingCy
             max(cycle.peak_minutes, (cycle.target_hours or 0) * 60),
         )
         return 0
+    if cycle.slots == ():
+        # A rack AMS that never reported its drying zone: no slot is known to
+        # have been dried, and stamping the whole unit is what #3891 reported.
+        logger.info(
+            "Printer %d AMS %d drying finished, but the AMS never reported which slots it dries: "
+            "no spool marked as dried",
+            printer_id,
+            cycle.ams_id,
+        )
+        return 0
 
     if await spoolman_owns_assignments(db):
-        spool_ids = await _spoolman_spool_ids(db, printer_id, cycle.ams_id)
+        spool_ids = await _spoolman_spool_ids(db, printer_id, cycle.ams_id, cycle.slots)
         stamped = await _stamp_spoolman(spool_ids, record) if spool_ids else 0
     else:
-        stamped = await _stamp_internal(db, printer_id, cycle.ams_id, record)
+        stamped = await _stamp_internal(db, printer_id, cycle.ams_id, record, cycle.slots)
 
     logger.info(
         "Printer %d AMS %d drying finished (%s °C, %s h): marked %d spool(s) as dried",

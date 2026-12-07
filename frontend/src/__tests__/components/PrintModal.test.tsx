@@ -2076,7 +2076,7 @@ describe('PrintModal — per-plate filament mapping (#2551 follow-up)', () => {
     // the scheduler computes the mapping per plate once it picks one.
     await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
     await user.click(screen.getByText('Plate 2'));
-    await user.click(screen.getByRole('button', { name: /any model/i }));
+    await user.click(await screen.findByRole('button', { name: /any model/i }));
     await waitFor(() => expect(screen.getByRole('combobox')).toBeInTheDocument());
     await user.selectOptions(screen.getByRole('combobox'), 'X1C');
 
@@ -2155,6 +2155,40 @@ describe('PrintModal — per-plate filament mapping (#2551 follow-up)', () => {
     await waitFor(() => expect(queued.length).toBe(2));
     const byPrinter = Object.fromEntries(queued.map((q) => [q.printer_id, q.skip_filament_check]));
     expect(byPrinter).toEqual({ 1: true, 2: undefined });
+  });
+
+  it('names an external input by its user-given name in the filament warning (#3874)', async () => {
+    server.use(
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          state: 'IDLE',
+          ams: [],
+          vt_tray: [{ id: 254, tray_type: 'PLA', tray_color: 'FF0000', tray_info_idx: 'GFA00' }],
+        }),
+      ),
+      http.get('/api/v1/printers/:id/inventory-remain', () =>
+        HttpResponse.json({
+          inventory_remain_g: { '254': 10 },
+          slot_materials: [
+            { ams_id: 255, tray_id: 0, global_tray_id: 254, material_key: 'preset:GFA00|color:FF0000', remaining_g: 10, extruder: 0 },
+          ],
+        }),
+      ),
+      http.get('/api/v1/printers/:id/external-slots', () =>
+        HttpResponse.json({ 254: { name: 'ASR 5th Wheel', link: null } }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Two.gcode.3mf" onClose={mockOnClose} />);
+    await waitFor(() => expect(screen.getByText('X1 Carbon')).toBeInTheDocument());
+    await user.click(screen.getByText('X1 Carbon'));
+
+    await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+    await waitFor(() => expect(screen.getByText(/Not enough filament/i)).toBeInTheDocument());
+    expect(screen.getByText(/X1 Carbon - ASR 5th Wheel: needs/)).toBeInTheDocument();
+    expect(screen.queryByText(/- External: needs/)).not.toBeInTheDocument();
   });
 
   it('sums what the plates draw from one spool before warning about it', async () => {
@@ -2383,7 +2417,7 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
   const selectAnyX1CAndBothPlates = async (user: ReturnType<typeof userEvent.setup>) => {
     await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
     await user.click(screen.getByText('Plate 2')); // Plate 1 is auto-selected
-    await user.click(screen.getByRole('button', { name: /any model/i }));
+    await user.click(await screen.findByRole('button', { name: /any model/i }));
     // Switching to model mode pre-selects the first model, so the override panels
     // are already up; the target-model select is the one offering the models.
     const modelSelect = await waitFor(() => {
@@ -2513,7 +2547,7 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
         (qc) => qc.setQueryData(['archive-plates', 1], PLATES),
       );
       await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
-      await user.click(screen.getByRole('button', { name: /any model/i }));
+      await user.click(await screen.findByRole('button', { name: /any model/i }));
       await pickModel(user, 'X1C');
       await tickSlot1(user); // plate 1 is auto-selected and prints slot 1
 
@@ -2535,7 +2569,7 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
         (qc) => qc.setQueryData(['archive-plates', 1], PLATES),
       );
       await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
-      await user.click(screen.getByRole('button', { name: /any model/i }));
+      await user.click(await screen.findByRole('button', { name: /any model/i }));
       await pickModel(user, 'X1C');
       await tickSlot1(user);
 

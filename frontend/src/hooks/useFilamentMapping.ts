@@ -16,7 +16,8 @@ import {
 } from '../utils/amsHelpers';
 import { externalSlotIndex, trayLayoutOf } from '../utils/trayIds';
 import { markBlocked } from '../utils/filamentScope';
-import type { FilamentPolicy, PrinterStatus, SlotSpoolIdentity } from '../api/client';
+import type { ExternalSlotSettings, FilamentPolicy, PrinterStatus, SlotSpoolIdentity } from '../api/client';
+import { externalSlotName } from '../utils/externalSlot';
 
 /** Global-tray-id → the identity of the spool Bambuddy has bound to that slot. */
 export type SlotSpoolIdentities = Map<number, SlotSpoolIdentity>;
@@ -55,6 +56,8 @@ export function buildLoadedFilaments(
   printerStatus: PrinterStatus | undefined,
   slotSpools?: SlotSpoolIdentities,
   policies?: FilamentPolicy[] | null,
+  /** The printer's user-given external input names (#3874); the default labels without one */
+  externalSlots?: ExternalSlotSettings,
 ): LoadedFilament[] {
   const filaments: LoadedFilament[] = [];
   const amsExtruderMap = printerStatus?.ams_extruder_map;
@@ -122,7 +125,8 @@ export function buildLoadedFilaments(
         trayId: externalSlotIndex(trayId),
         isHt: false,
         isExternal: true,
-        label: rackExternals ? rackExternalLabel(trayId) : hasDualExternal ? (trayId === 254 ? 'Ext-L' : 'Ext-R') : 'External',
+        label: externalSlotName(externalSlots, trayId)
+          ?? (rackExternals ? rackExternalLabel(trayId) : hasDualExternal ? (trayId === 254 ? 'Ext-L' : 'Ext-R') : 'External'),
         globalTrayId: trayId,
         trayInfoIdx: extTray.tray_info_idx || '',
         traySubBrands: extTray.tray_sub_brands || '',
@@ -281,10 +285,11 @@ export function useLoadedFilaments(
   printerStatus: PrinterStatus | undefined,
   slotSpools?: SlotSpoolIdentities,
   policies?: FilamentPolicy[] | null,
+  externalSlots?: ExternalSlotSettings,
 ): LoadedFilament[] {
   return useMemo(() => {
-    return buildLoadedFilaments(printerStatus, slotSpools, policies);
-  }, [printerStatus, slotSpools, policies]);
+    return buildLoadedFilaments(printerStatus, slotSpools, policies, externalSlots);
+  }, [printerStatus, slotSpools, policies, externalSlots]);
 }
 
 /**
@@ -540,8 +545,10 @@ export function useFilamentMapping(
   slotSpools?: SlotSpoolIdentities,
   /** The signed-in user's filament rules (#3522), from `useFilamentPolicies` */
   policies?: FilamentPolicy[] | null,
+  /** The printer's user-given external input names (#3874), from `useExternalSlots` */
+  externalSlots?: ExternalSlotSettings,
 ): UseFilamentMappingResult {
-  const loadedFilaments = useLoadedFilaments(printerStatus, slotSpools, policies);
+  const loadedFilaments = useLoadedFilaments(printerStatus, slotSpools, policies, externalSlots);
 
   // FTS routes any AMS slot to any extruder, so per-nozzle slot restriction
   // doesn't apply when it's installed (#1162).

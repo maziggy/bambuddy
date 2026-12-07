@@ -11,6 +11,7 @@ import { EXTERNAL_AMS_ID, externalSlotIndex, externalTrayId, isRackAms, layoutAm
 import { getSwatchStyle, resolveSpoolColorName } from '../../utils/colors';
 import { spoolSwatchStyle } from './spoolPaint';
 import { useUiSettings } from '../../hooks/useUiSettings';
+import { externalSlotName, useExternalSlots } from '../../utils/externalSlot';
 
 function isTrayEmpty(tray: AMSTray): boolean {
   return !tray.tray_type || tray.tray_type === '';
@@ -202,6 +203,8 @@ export function AssignToAmsModal({
   });
 
   const { data: settings } = useUiSettings({ enabled: isOpen, staleTime: 5 * 60 * 1000 });
+  // User-given names of the external inputs (#3874)
+  const { data: externalSlots } = useExternalSlots(targetPrinterId, isOpen);
 
   const { data: assignments } = useQuery({
     queryKey: ['spool-assignments', targetPrinterId],
@@ -356,6 +359,11 @@ export function AssignToAmsModal({
   }, [amsUnits, vtTrays]);
 
   const getSlotLocationLabel = useCallback((amsId: number, trayId: number): string => {
+    if (amsId === 254 || amsId === EXTERNAL_AMS_ID) {
+      // An external input the user named (#3874)
+      const name = externalSlotName(externalSlots, amsId === 254 ? 254 : externalTrayId(trayId));
+      if (name) return name;
+    }
     const amsType = layoutAmsType(trayLayout, amsId);
     if (amsId <= 3 || isRackAms(amsType)) return `${spoolBuddyAmsName(amsId, amsType)} ${t('ams.slot', 'Slot')} ${trayId + 1}`;
     if (amsId === EXTERNAL_AMS_ID && rackExternals) return rackExternalLabel(externalTrayId(trayId));
@@ -365,7 +373,7 @@ export function AssignToAmsModal({
     // AMS 254 is retained for compatibility with older assignment records.
     if (amsId === 254 || (amsId === 255 && trayId === 0)) return t('printers.extL', 'Ext-L');
     return t('printers.extR', 'Ext-R');
-  }, [t, isDualNozzle, rackExternals, trayLayout]);
+  }, [t, isDualNozzle, rackExternals, trayLayout, externalSlots]);
 
   const doAssign = useCallback((amsId: number, trayId: number) => {
     setStatusType('info');
@@ -475,11 +483,11 @@ export function AssignToAmsModal({
       const extResolvedInvFill = inventoryFillOverAms(extInvFill, extTray);
       items.push({
         key: `ext-${extTrayId}`,
-        label: rackExternals
+        label: externalSlotName(externalSlots, extTrayId) ?? (rackExternals
           ? rackExternalLabel(extTrayId)
           : isDualNozzle
             ? (extTrayId === 254 ? t('printers.extL', 'Ext-L') : t('printers.extR', 'Ext-R'))
-            : t('printers.ext', 'Ext'),
+            : t('printers.ext', 'Ext')),
         amsId: 255, trayId: extSlotTrayId, tray: extTray,
         isEmpty: isTrayEmpty(extTray),
         nozzleSide: isDualNozzle ? (extTrayId === 254 ? 'L' : 'R') : null,
@@ -488,7 +496,7 @@ export function AssignToAmsModal({
     }
 
     return items;
-  }, [htAms, vtTrays, isDualNozzle, t, getNozzleSide, fillOverrides, rackExternals]);
+  }, [htAms, vtTrays, isDualNozzle, t, getNozzleSide, fillOverrides, rackExternals, externalSlots]);
 
   if (!isOpen) return null;
 

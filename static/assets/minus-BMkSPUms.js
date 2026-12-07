@@ -1,0 +1,1 @@
+import{M as e}from"./client-DCfJl7t8.js";var t=e(`minus`,[[`path`,{d:`M5 12h14`,key:`1ays0h`}]]);export{t};

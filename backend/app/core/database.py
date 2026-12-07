@@ -670,6 +670,7 @@ async def init_db():
         color_catalog,
         connected_app,
         external_link,
+        external_slot,
         filament,
         filament_low_notified,
         filament_profile_default,

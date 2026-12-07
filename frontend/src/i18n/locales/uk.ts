@@ -7488,6 +7488,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Змішаний філамент",
+    hint: "Друкується чергуванням тонких шарів філаментів вище. Не займає слот.",
+    count: "Змішаних: {{count}}",
+    slotN: "Слот {{n}}",
+  },
   modelViewer: {
     stepConverting: "Перетворення STEP-моделі… {{seconds}} с",
     stepSlowHint: "Великі файли STEP можуть оброблятися хвилину й довше.",

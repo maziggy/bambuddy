@@ -17,6 +17,20 @@ export interface PlateFilament {
   used_in_plate?: boolean;
 }
 
+// A mixed filament slot (#3901): Bambu Studio's color mixing prints it by
+// alternating thin layers of the physical filaments in `components` (1-based
+// slot ids). Never a slot to load or map. `ratios` holds one share per
+// component, empty when the file gives no usable set; `gradient` is the first
+// component's share at the bottom and the top of a Z gradient.
+export interface MixedFilament {
+  slot_id: number;
+  type: string;
+  color: string;
+  components: number[];
+  ratios: number[];
+  gradient: { start: number; end: number } | null;
+}
+
 export interface PlateMetadata {
   index: number;
   name: string | null;
@@ -27,6 +41,8 @@ export interface PlateMetadata {
   print_time_seconds: number | null;
   filament_used_grams: number | null;
   filaments: PlateFilament[];
+  // The mixes this plate prints, apart from `filaments` (#3901).
+  mixed_filaments?: MixedFilament[];
   // Per-plate build plate type so multi-plate prints can show the right
   // plate at scheduling time (#1281). Falls back to null for older 3MFs
   // that don't carry curr_bed_type in slice_info.config.

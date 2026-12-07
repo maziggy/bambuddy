@@ -7434,6 +7434,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "混色耗材",
+    hint: "由上方耗材的薄层交替打印而成。不占用料槽。",
+    count: "混色 {{count}} 个",
+    slotN: "料槽 {{n}}",
+  },
   modelViewer: {
     stepConverting: '正在转换 STEP 模型… {{seconds}} 秒',
     stepSlowHint: '较大的 STEP 文件可能需要一分钟或更长时间。',

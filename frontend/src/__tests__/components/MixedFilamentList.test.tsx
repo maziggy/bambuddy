@@ -1,0 +1,69 @@
+/**
+ * MixedFilamentList (#3901): a plate's mixed filaments, under its physical
+ * ones, as a swatch and a recipe. Mixes are never slots, so nothing here picks.
+ */
+import { describe, expect, it } from 'vitest';
+import { screen } from '@testing-library/react';
+import { render } from '../utils';
+import { MixedFilamentList } from '../../components/MixedFilamentList';
+import type { MixedFilament } from '../../types/plates';
+
+const filaments = [
+  { slot_id: 1, color: '#FFFFFF' },
+  { slot_id: 2, color: '#0090DA' },
+  { slot_id: 3, color: '#E24585' },
+  { slot_id: 5, color: '#000000' },
+];
+const labels = ['White', 'Cyan', 'Magenta', 'Black'];
+
+const ratioMix: MixedFilament = {
+  slot_id: 9,
+  type: 'PLA',
+  color: '#373737',
+  components: [1, 5],
+  ratios: [0.1, 0.9],
+  gradient: null,
+};
+const gradientMix: MixedFilament = {
+  slot_id: 6,
+  type: 'PLA',
+  color: '#6F517D',
+  components: [2, 3],
+  ratios: [0.5, 0.5],
+  gradient: { start: 0.9, end: 0.1 },
+};
+
+describe('MixedFilamentList', () => {
+  it('renders nothing without mixes', () => {
+    // The test wrapper adds its own toast viewport, so look for the list's content.
+    const empty = render(<MixedFilamentList mixes={[]} filaments={filaments} labels={labels} />);
+    expect(screen.queryByText('Mixed filament')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mix-swatch')).not.toBeInTheDocument();
+    empty.unmount();
+
+    render(<MixedFilamentList mixes={undefined} filaments={filaments} labels={labels} />);
+    expect(screen.queryByText('Mixed filament')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mix-swatch')).not.toBeInTheDocument();
+  });
+
+  it('ratio row', () => {
+    render(<MixedFilamentList mixes={[ratioMix]} filaments={filaments} labels={labels} />);
+
+    expect(screen.getByText('Mixed filament')).toBeInTheDocument();
+    const row = screen.getByTestId('mix-row-9');
+    expect(row).toHaveTextContent('White 10%');
+    expect(row).toHaveTextContent('+');
+    expect(row).toHaveTextContent('Black 90%');
+  });
+
+  it('gradient row', () => {
+    render(<MixedFilamentList mixes={[gradientMix]} filaments={filaments} labels={labels} />);
+
+    const row = screen.getByTestId('mix-row-6');
+    expect(row).toHaveTextContent('Cyan');
+    expect(row).toHaveTextContent('→');
+    expect(row).toHaveTextContent('Magenta');
+    expect(row).toHaveTextContent('90% → 10%');
+    expect(screen.getByTestId('mix-swatch').style.background).toContain('linear-gradient');
+  });
+});

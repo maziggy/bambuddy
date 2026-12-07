@@ -1,4 +1,5 @@
 import type { PrintQueueItem, Printer, CalibrationMode } from '../../api/client';
+import type { MixedFilament } from '../../types/plates';
 import type { VariantCandidate } from './VariantCandidates';
 import type { SeparateJobsProgress, SeparateJobsResume } from './separateJobs';
 
@@ -272,6 +273,8 @@ export interface FilamentReqsData {
      *  to make. */
     group?: RackGroupInfo;
   }>;
+  /** Mixed filaments the plate prints from the ones above (#3901); never mapped. */
+  mixed_filaments?: MixedFilament[];
 }
 
 /** A filament group's hotend requirements, from the 3MF (#1784). */

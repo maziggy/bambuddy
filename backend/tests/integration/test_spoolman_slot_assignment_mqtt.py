@@ -1341,3 +1341,38 @@ class TestAssignSendsTheSpoolsWeight:
 
         assert response.status_code == 200
         assert weights.needs_weight((test_printer.id, 32, 4), (weights.SPOOLMAN, 10), {"remain": 80})
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_setting_sent_without_the_spools_record_leaves_the_weight_due(
+        self, db_session, slot_settings, test_printer, mock_spoolman_client
+    ):
+        """A caller that doesn't pass Spoolman's record sends the setting with no
+        weight: the slot stays due, so the pass sends the weight."""
+        from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool
+        from backend.app.api.routes.spoolman_inventory import apply_spoolman_spool_to_slot
+        from backend.app.services import slot_filament_weight as weights
+
+        slot = (test_printer.id, 32, 4)
+        weights.mark_pending(slot)
+        mqtt_mock = MagicMock()
+        state = MagicMock()
+        state.raw_data = {"ams": [{"id": 32, "tray": [{"id": 4, "tray_type": "PLA"}]}]}
+        state.kprofiles = []
+        with patch("backend.app.api.routes.spoolman_inventory.printer_manager") as pm_mock:
+            pm_mock.get_client = MagicMock(return_value=mqtt_mock)
+            pm_mock.get_status = MagicMock(return_value=state)
+            pm_mock.get_model = MagicMock(return_value="H3C")
+            sent = await apply_spoolman_spool_to_slot(
+                db_session,
+                current_user=None,
+                mapped=_map_spoolman_spool(SAMPLE_SPOOL),
+                spoolman_spool_id=10,
+                printer_id=test_printer.id,
+                ams_id=32,
+                tray_id=4,
+            )
+
+        assert sent is True
+        assert mqtt_mock.ams_set_filament_setting.call_args[1]["then_weight"] is None
+        assert weights.needs_weight(slot, (weights.SPOOLMAN, 10), {"remain": 80})

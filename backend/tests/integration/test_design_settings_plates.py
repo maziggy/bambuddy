@@ -166,3 +166,61 @@ class TestPlatesFilamentSettings:
 
         assert response.status_code == 200
         assert response.json()["design_filament_setting_overrides"] == _TPU_AIR_OFFERED
+
+
+def _sliced_with_unescaped_quotes(path: Path) -> None:
+    """A Bambuddy slice from before #3898: the CLI's unescaped quotes in model_settings.config."""
+    model_settings = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <object id="2">\n'
+        '    <metadata key="name" value="Fensterbank.stl"/>\n'
+        '    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n'
+        "  </object>\n  <plate>\n"
+        '    <metadata key="plater_id" value="1"/>\n'
+        '    <metadata key="plater_name" value="Logo Ver."/>\n'
+        "  </plate>\n</config>\n"
+    )
+    slice_info = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <plate>\n'
+        '    <metadata key="index" value="1"/>\n'
+        '    <object identify_id="176" name="Fensterbank.stl" skipped="false"/>\n'
+        "  </plate>\n</config>\n"
+    )
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("Metadata/plate_1.gcode", "G0\n")
+        zf.writestr("Metadata/model_settings.config", model_settings)
+        zf.writestr("Metadata/slice_info.config", slice_info)
+
+
+class TestPlateNamesFromUnescapedModelSettings:
+    """The plate's own name reads from a file the slicer wrote unescaped (#3898)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_archive(self, async_client: AsyncClient, archive_factory, printer_factory, _patch_base_dir):
+        _sliced_with_unescaped_quotes(_patch_base_dir / "sliced.3mf")
+        printer = await printer_factory()
+        archive = await archive_factory(printer.id, filename="sliced.3mf", file_path="sliced.3mf")
+
+        response = await async_client.get(f"/api/v1/archives/{archive.id}/plates")
+
+        assert response.status_code == 200
+        assert [plate["name"] for plate in response.json()["plates"]] == ["Logo Ver."]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_library(self, async_client: AsyncClient, db_session, tmp_path):
+        from backend.app.models.library import LibraryFile
+
+        path = tmp_path / "sliced.3mf"
+        _sliced_with_unescaped_quotes(path)
+        lib_file = LibraryFile(
+            filename="sliced.3mf", file_path=str(path), file_type="3mf", file_size=path.stat().st_size
+        )
+        db_session.add(lib_file)
+        await db_session.commit()
+        await db_session.refresh(lib_file)
+
+        response = await async_client.get(f"/api/v1/library/files/{lib_file.id}/plates")
+
+        assert response.status_code == 200
+        assert [plate["name"] for plate in response.json()["plates"]] == ["Logo Ver."]

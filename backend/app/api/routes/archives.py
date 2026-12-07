@@ -85,6 +85,7 @@ from backend.app.utils.threemf_tools import (
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
     names_carry_gcode,
+    read_model_settings,
     select_plate_gcode_name,
 )
 from backend.app.utils.timelapse_baseline import baseline_names_now
@@ -5218,8 +5219,7 @@ async def get_archive_plates(
             object_names_by_id: dict[str, str] = {}
             if "Metadata/model_settings.config" in namelist:
                 try:
-                    model_content = zf.read("Metadata/model_settings.config").decode()
-                    model_root = ET.fromstring(model_content)
+                    model_root = read_model_settings(zf)
                     # Build object ID -> name map
                     for obj_elem in model_root.findall(".//object"):
                         obj_id = obj_elem.get("id")

@@ -45,7 +45,7 @@ from backend.app.services.slicer_api import (
     SlicerApiError,
     SlicerApiService,
 )
-from backend.app.utils.threemf_tools import sanitize_project_settings_sentinels
+from backend.app.utils.threemf_tools import repair_3mf_model_settings, sanitize_project_settings_sentinels
 
 logger = logging.getLogger(__name__)
 
@@ -248,7 +248,7 @@ async def get_preview_filaments(
         # back to its painted-face heuristic for a file the slicer could have
         # answered exactly. Applied before the G-code retry below so that
         # retry inherits it rather than reintroducing the markers.
-        slice_bytes = sanitize_project_settings_sentinels(file_bytes)
+        slice_bytes = repair_3mf_model_settings(sanitize_project_settings_sentinels(file_bytes))
 
         async def _slice(model_bytes: bytes):
             async with SlicerApiService(base_url=api_url, **svc_kwargs) as svc:

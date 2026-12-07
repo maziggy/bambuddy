@@ -1917,7 +1917,7 @@ async def get_printer_file_plates(
 
     import defusedxml.ElementTree as ET
 
-    from backend.app.utils.threemf_tools import extract_build_volume_from_3mf
+    from backend.app.utils.threemf_tools import extract_build_volume_from_3mf, read_model_settings
 
     printer = await _load_printer_or_404(printer_id)
 
@@ -1996,8 +1996,7 @@ async def get_printer_file_plates(
             plate_names = {}
             if "Metadata/model_settings.config" in namelist:
                 try:
-                    model_content = zf.read("Metadata/model_settings.config").decode()
-                    model_root = ET.fromstring(model_content)
+                    model_root = read_model_settings(zf)
                     for plate_elem in model_root.findall(".//plate"):
                         plater_id = None
                         plater_name = None

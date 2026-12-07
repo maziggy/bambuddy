@@ -56,13 +56,16 @@ describe('MixedFilamentList', () => {
     expect(row).toHaveTextContent('Black 90%');
   });
 
-  it('lays many mixes out in columns, with the count in the heading', () => {
+  it('lays many mixes out down the columns, with the count in the heading', () => {
     render(<MixedFilamentList mixes={[ratioMix, gradientMix]} filaments={filaments} labels={labels} />);
 
     expect(screen.getByText('Mixed filament · 2')).toBeInTheDocument();
+    // Down each column, then across: CSS columns, each mix kept whole.
     const grid = screen.getByTestId('mix-grid');
-    expect(grid.className).toContain('grid');
+    expect(grid.className).toContain('columns-[14rem]');
+    expect(grid.className).not.toMatch(/(^| )grid( |$)/);
     expect(grid.children).toHaveLength(2);
+    expect(screen.getByTestId('mix-row-9').className).toContain('break-inside-avoid');
   });
 
   it('gradient row', () => {

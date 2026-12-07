@@ -2292,6 +2292,20 @@ export interface SliceRequest {
   // onto the resolved process JSON after the designer's carried tweaks, so an
   // explicit choice here wins. Omitted when the panel is untouched.
   process_overrides?: Record<string, string | string[]>;
+  // Filament settings per slot (#3878), same plate order as
+  // `filament_presets`: one sparse `{setting: value}` map each of the values
+  // the user typed, which win over the preset and over the file's values
+  // carried by `design_filament_setting_keys`. The backend takes nozzle_temperature,
+  // nozzle_temperature_initial_layer, filament_flow_ratio,
+  // filament_retraction_length and filament_max_volumetric_speed, drops
+  // anything else or out of range with a warning (as for process_overrides),
+  // and writes them into that slot's filament profile after the preset. Omitted when nothing is set.
+  filament_setting_overrides?: Record<string, string>[];
+  // Per slot, the filament settings to carry from the source 3MF's own
+  // filament in that slot (#3878): keys only, like `design_overrides`; the
+  // backend reads the values from the file and honours only the keys the file
+  // changed for that slot. Omitted when none is ticked.
+  design_filament_setting_keys?: string[][];
   // Design settings carried from the source 3MF (#2622) — a list of keys the
   // file flags as changed from the system preset, not values.
   design_overrides?: string[];

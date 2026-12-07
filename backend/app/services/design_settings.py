@@ -259,6 +259,39 @@ def record_process_changes(zip_bytes: bytes, keys: list[str]) -> bytes:
     """
     if not keys:
         return zip_bytes
+    out = _record_changed_keys(zip_bytes, {0: keys})
+    if out is not zip_bytes:
+        logger.info("Recorded %d process setting(s) as changed from the system preset", len(keys))
+    return out
+
+
+def record_filament_changes(zip_bytes: bytes, keys_by_slot: list[list[str]]) -> bytes:
+    """List each filament slot's keys as changed from its system preset in a sliced 3MF (#3878).
+
+    The filament side of :func:`record_process_changes`: ``keys_by_slot[i]``
+    goes into filament ``i``'s entry (index ``i + 1``), so Bambu Studio opens
+    the project with the filament settings the slice used rather than the
+    stock preset's. Slots past the file's filament count are ignored.
+    """
+    wanted = {slot + 1: keys for slot, keys in enumerate(keys_by_slot) if keys}
+    if not wanted:
+        return zip_bytes
+    out = _record_changed_keys(zip_bytes, wanted)
+    if out is not zip_bytes:
+        logger.info(
+            "Recorded filament setting(s) as changed from the system preset: %s",
+            {slot: sorted(keys) for slot, keys in wanted.items()},
+        )
+    return out
+
+
+def _record_changed_keys(zip_bytes: bytes, keys_by_entry: dict[int, list[str]]) -> bytes:
+    """Merge keys into entries of a sliced 3MF's ``different_settings_to_system``.
+
+    ``keys_by_entry`` maps an index of that list (0 = process, 1..N = the
+    filaments) to the keys to add there. Keys already listed stay; entries not
+    named, and indexes past the filaments, are left alone.
+    """
     try:
         with zipfile.ZipFile(BytesIO(zip_bytes), "r") as zin:
             if _PROJECT_SETTINGS not in zin.namelist():
@@ -268,19 +301,22 @@ def record_process_changes(zip_bytes: bytes, keys: list[str]) -> bytes:
                 return zip_bytes
             changed = config.get("different_settings_to_system")
             filaments = config.get("filament_settings_id")
-            if (
-                not isinstance(changed, list)
-                or not isinstance(filaments, list)
-                or len(changed) != len(filaments) + 2
-                or not isinstance(changed[0], str)
-            ):
-                logger.info("Sliced 3MF has no usable different_settings_to_system; process changes not recorded")
+            if not isinstance(changed, list) or not isinstance(filaments, list) or len(changed) != len(filaments) + 2:
+                logger.info("Sliced 3MF has no usable different_settings_to_system; setting changes not recorded")
                 return zip_bytes
-            listed = _split_changed_keys(changed[0])
-            merged = sorted(set(listed) | set(keys))
-            if merged == sorted(listed):
+            modified = False
+            for entry, keys in keys_by_entry.items():
+                # The last entry is the printer's, never one of ours.
+                if not 0 <= entry <= len(filaments) or not isinstance(changed[entry], str):
+                    continue
+                listed = _split_changed_keys(changed[entry])
+                merged = sorted(set(listed) | set(keys))
+                if merged == sorted(listed):
+                    continue
+                changed[entry] = ";".join(merged)
+                modified = True
+            if not modified:
                 return zip_bytes
-            changed[0] = ";".join(merged)
             patched = json.dumps(config, indent=4)
 
             dst = BytesIO()
@@ -292,5 +328,4 @@ def record_process_changes(zip_bytes: bytes, keys: list[str]) -> bytes:
                         zout.writestr(item, zin.read(item.filename))
     except (zipfile.BadZipFile, json.JSONDecodeError, UnicodeDecodeError, OSError):
         return zip_bytes
-    logger.info("Recorded %d process setting(s) as changed from the system preset", len(keys))
     return dst.getvalue()

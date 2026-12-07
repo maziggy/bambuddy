@@ -73,6 +73,9 @@ describe('MixedFilamentList', () => {
     expect(row).toHaveTextContent('→');
     expect(row).toHaveTextContent('Magenta');
     expect(row).toHaveTextContent('90% → 10%');
-    expect(screen.getByTestId('mix-swatch').style.background).toContain('linear-gradient');
+    const swatch = screen.getByTestId('mix-swatch');
+    expect(swatch.style.background).toContain('linear-gradient');
+    // Painted from the border edge, so the far end can't repeat under the border.
+    expect(swatch.style.backgroundOrigin).toBe('border-box');
   });
 });

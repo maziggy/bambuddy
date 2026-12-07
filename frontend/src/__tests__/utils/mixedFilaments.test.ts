@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MixedFilament } from '../../types/plates';
 import { getColorName } from '../../utils/colors';
-import { describeMix } from '../../utils/mixedFilaments';
+import { blendHex, describeMix, mixSwatch } from '../../utils/mixedFilaments';
 
 const filaments = [
   { slot_id: 1, color: '#FFFFFF' },
@@ -81,5 +81,34 @@ describe('describeMix', () => {
     );
 
     expect(recipe.parts.map((p) => p.label)).toEqual(['White (#FFFFFF)', 'White (#FAFAFA)']);
+  });
+});
+
+describe('mixSwatch', () => {
+  it('blends two colors by the first one\'s share', () => {
+    expect(blendHex('#FFFFFF', '#000000', 0.8)).toBe('#CCCCCC');
+    expect(blendHex('#0090DA', '#E24585', 1)).toBe('#0090DA');
+    expect(blendHex('not a color', '#000000', 0.5)).toBeNull();
+  });
+
+  it('a gradient runs bottom to top between the blends at each end, not the pure colors', () => {
+    const m = mix({ components: [1, 5], gradient: { start: 0.8, end: 0.2 } });
+    const recipe = describeMix(m, filaments, labels, slotLabel);
+
+    expect(mixSwatch(m, recipe)).toBe('linear-gradient(to top, #CCCCCC, #333333)');
+  });
+
+  it('a ratio mix is its own color', () => {
+    const m = mix({ color: '#373737' });
+
+    expect(mixSwatch(m, describeMix(m, filaments, labels, slotLabel))).toBe('#373737');
+  });
+
+  it('a gradient with a part the plate does not list falls back to gray', () => {
+    const m = mix({ components: [1, 4], gradient: { start: 0.9, end: 0.1 } });
+
+    expect(mixSwatch(m, describeMix(m, filaments, labels, slotLabel))).toBe(
+      'linear-gradient(to top, #FFFFFF, #808080)',
+    );
   });
 });

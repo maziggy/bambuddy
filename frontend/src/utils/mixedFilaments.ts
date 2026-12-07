@@ -54,3 +54,30 @@ export function describeMix(
       : null,
   };
 }
+
+const FALLBACK = '#808080';
+
+/** `a` and `b` (#RRGGBB) mixed with `shareA` of `a`, as #RRGGBB; null for anything else. */
+export function blendHex(a: string, b: string, shareA: number): string | null {
+  const rgb = (hex: string) => (/^#[0-9a-f]{6}$/i.test(hex) ? [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) : null);
+  const [ca, cb] = [rgb(a), rgb(b)];
+  if (!ca || !cb) return null;
+  const channel = (i: number) => Math.round(ca[i] * shareA + cb[i] * (1 - shareA));
+  return `#${[0, 1, 2].map((i) => channel(i).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+}
+
+/**
+ * The CSS background for a mix's swatch. A Z gradient runs bottom to top, as it
+ * prints, from the blend at its start ratio to the blend at its end ratio: a
+ * 90% → 10% Cyan → Magenta fade never reaches pure Cyan or pure Magenta.
+ */
+export function mixSwatch(mix: MixedFilament, recipe: MixRecipe): string {
+  if (!mix.gradient) return mix.color || FALLBACK;
+  const [first, second] = recipe.parts;
+  if (recipe.parts.length === 2 && first.color && second.color) {
+    const start = blendHex(first.color, second.color, mix.gradient.start);
+    const end = blendHex(first.color, second.color, mix.gradient.end);
+    if (start && end) return `linear-gradient(to top, ${start}, ${end})`;
+  }
+  return `linear-gradient(to top, ${recipe.parts.map((p) => p.color ?? FALLBACK).join(', ')})`;
+}

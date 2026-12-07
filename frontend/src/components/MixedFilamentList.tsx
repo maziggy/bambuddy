@@ -1,7 +1,7 @@
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MixedFilament } from '../types/plates';
-import { describeMix } from '../utils/mixedFilaments';
+import { describeMix, mixSwatch } from '../utils/mixedFilaments';
 
 interface MixedFilamentListProps {
   /** The plate's mixed filaments (#3901); renders nothing when there are none. */
@@ -33,15 +33,13 @@ export function MixedFilamentList({ mixes, filaments, labels }: MixedFilamentLis
       <div data-testid="mix-grid" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-x-4 gap-y-1.5">
         {mixes.map((mix) => {
           const recipe = describeMix(mix, filaments, labels, slotLabel);
-          const swatch = recipe.gradient
-            ? `linear-gradient(to right, ${recipe.parts.map((p) => p.color ?? '#808080').join(', ')})`
-            : mix.color || '#808080';
+          const swatch = mixSwatch(mix, recipe);
           return (
             <div key={mix.slot_id} data-testid={`mix-row-${mix.slot_id}`} className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
               <span
                 data-testid="mix-swatch"
                 className="w-3 h-3 rounded-full border border-white/20 flex-shrink-0"
-                style={{ background: swatch }}
+                style={{ background: swatch, backgroundOrigin: 'border-box' }}
                 aria-hidden="true"
               />
               {recipe.parts.map((part, i) => (

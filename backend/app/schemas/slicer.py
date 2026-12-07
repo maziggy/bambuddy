@@ -10,6 +10,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # reports colours with an alpha byte, so both have to pass.
 _HEX_COLOUR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 
+# The most filaments a slice takes, as the Slice dialog's "Add filament" allows
+# (#3826). Every requested slot's preset is resolved before the unused ones are
+# trimmed, so a longer list would only cost lookups.
+MAX_FILAMENT_SLOTS = 16
+
 # The ``curr_bed_type`` values the slicers know: ``s_keys_map_BedType`` in
 # BambuStudio's and OrcaSlicer's PrintConfig.cpp (Textured Cool Plate is Orca
 # only). The slicer CLI does not refuse any other name: it slices as Cool Plate
@@ -114,7 +119,7 @@ class SliceRequest(BaseModel):
     # filament slots. Always preferred over the legacy singular field; the
     # validator promotes a singular field into ``[singular]`` when the list
     # is empty so older clients keep working.
-    filament_presets: list[PresetRef] = Field(default_factory=list)
+    filament_presets: list[PresetRef] = Field(default_factory=list, max_length=MAX_FILAMENT_SLOTS)
 
     # Per-slot filament colour, plate-slot-ordered like ``filament_presets``.
     # Neither Bambu Studio nor OrcaSlicer store a colour on a *filament preset*
@@ -146,17 +151,22 @@ class SliceRequest(BaseModel):
 
     # Every Bambu dual-nozzle printer has two slicer extruders; a nozzle rack
     # (H2C) switches hotends on those two. The sidecar takes any positive id
-    # and hands it to the CLI, so one past 2 is refused here.
-    filament_map: list[Annotated[int, Field(ge=1, le=2)]] | None = Field(
+    # and hands it to the CLI, so one past 2 is refused here. 0 is not sent
+    # to the slicer: it leaves that filament's side to Bambuddy (#3814).
+    filament_map: list[Annotated[int, Field(ge=0, le=2)]] | None = Field(
         default=None,
         description=(
             "Dual-nozzle printers only. The 1-based slicer extruder each filament "
             "prints from, in the same plate-slot order as ``filament_presets`` "
-            "(for example ``[1, 2]``), 1 or 2. Sent to the slicer as ``--filament-map`` "
+            "(for example ``[1, 2]``): 1 (left) or 2 (right), or 0 to let Bambuddy "
+            "pick that filament's side. Sent to the slicer as ``--filament-map`` "
             "in Manual mode, which is the only place the CLI reads it from. "
-            "``None`` lets Bambuddy work one out from the spools loaded on the "
-            "target printer, and leaves the slicer's default grouping when it "
-            "cannot. An explicit list is used as given."
+            "``None``, or all 0, lets Bambuddy work one out from the spools loaded "
+            "on the target printer, and leaves the slicer's default grouping when it "
+            "cannot. Bambuddy then moves a filament whose side has a nozzle of "
+            "another size than the printer profile's to the side that has it, "
+            "read from the target printer, else the first connected printer of the "
+            "model. A side given as 1 or 2 is used as given."
         ),
     )
 
@@ -173,7 +183,8 @@ class SliceRequest(BaseModel):
             'or ``["High Flow", "Standard"]`` on a dual-nozzle printer). '
             "``None`` takes it from the first connected printer of the profile's "
             "model, by name, that reports its nozzles' flow at the profile's "
-            "nozzle size (the target printer when the caller names one), and "
+            "nozzle size on the extruders the slice prints from (the target "
+            "printer when the caller names one), and "
             "slices for Standard when none does. Not used when slicing with the "
             "file's own settings, which keep the file's flow."
         ),

@@ -125,9 +125,22 @@ function parseContentDispositionFilename(header: string | null): string | null {
   return standardMatch?.[1] || null;
 }
 
-function buildSlicerUrlFilename(filename: string): string {
+/** Extensions the desktop slicers open over the handoff (`DESKTOP_SLICEABLE_FILE_TYPES`). */
+const SLICER_URL_EXTENSIONS = ['3mf', 'stl', 'step', 'stp'];
+
+/**
+ * The name at the end of a slicer download URL. The slicer picks its loader
+ * from this name, not from the bytes, so it has to end in the file's real
+ * extension: an STL named `x.stl.3mf` is read as a 3MF and fails (#3849).
+ * A display name without one (#1413) gets the file's type, or `.3mf` when the
+ * type is not known.
+ */
+function buildSlicerUrlFilename(filename: string, fileType?: string | null): string {
   const safe = filename.replace(/[/\\?#]/g, '_');
-  return safe.toLowerCase().endsWith('.3mf') ? safe : `${safe}.3mf`;
+  const lower = safe.toLowerCase();
+  const type = (fileType || '').toLowerCase();
+  if (type) return lower.endsWith(`.${type}`) ? safe : `${safe}.${type}`;
+  return SLICER_URL_EXTENSIONS.some((ext) => lower.endsWith(`.${ext}`)) ? safe : `${safe}.3mf`;
 }
 
 /** POST JSON and return the response body as a Blob (label PDFs and images). */
@@ -388,6 +401,8 @@ export interface CamWallPrinter {
   layer_num: number | null;
   total_layers: number | null;
   hms_errors: HMSError[];
+  // A queue job heating the printer (#3839): stage and soak only.
+  queue_preheat?: Pick<QueuePreheat, 'stage' | 'soak_seconds' | 'soak_ends_at'> | null;
 }
 
 // Streaming-overlay feed (#2613). The subset of print state the /overlay page
@@ -702,6 +717,36 @@ export interface UsbCamera {
   formats?: string[];
 }
 
+/** A queue job heating the printer before its upload (#3839). Times are ISO UTC. */
+export interface QueuePreheat {
+  queue_item_id: number;
+  created_by_id?: number | null;
+  job_name: string | null;
+  stage: 'preheat' | 'soak';
+  bed_target: number;
+  /** 0 when the job wants no chamber temperature. */
+  chamber_target: number;
+  /** The chamber target is waited for (the printer has a sensor). */
+  chamber_measured: boolean;
+  started_at: string;
+  wait_ends_at: string | null;
+  soak_seconds: number;
+  soak_ends_at: string | null;
+  /** The wait ended at the limit before the targets were reached. */
+  timed_out: boolean;
+  bed_reached: number | null;
+  chamber_reached: number | null;
+}
+
+export interface PreheatNote {
+  kind: 'max_wait';
+  waited_seconds: number;
+  bed: number;
+  bed_target: number;
+  chamber: number | null;
+  chamber_target: number;
+}
+
 export interface PrinterStatus {
   id: number;
   name: string;
@@ -825,6 +870,8 @@ export interface PrinterStatus {
   // Queue: printer is awaiting user ack that the build plate was cleared after a
   // finished/failed print. Persisted across restarts (#961).
   awaiting_plate_clear: boolean;
+  // A queue job heating this printer before it is sent (#3839).
+  queue_preheat?: QueuePreheat | null;
   // AMS drying support
   supports_drying: boolean;
   // The AMS can dry, but only from the printer's own screen (P1 series, #2533).
@@ -1685,6 +1732,8 @@ export interface AppSettings {
   // Prometheus metrics
   prometheus_enabled: boolean;
   prometheus_token: string;
+  // MCP endpoint at /mcp for AI assistants (#3818)
+  mcp_enabled: boolean;
   // Bed cooled threshold
   bed_cooled_threshold: number;
   // Minutes before a slicer pause to send the pause heads-up (#2984)
@@ -1809,8 +1858,23 @@ export interface AppSettings {
 export type LabelPrinterType = '' | 'brother_ql';
 export const LABEL_PRINTER_MODELS = ['QL-800', 'QL-810W', 'QL-820NWB'] as const;
 export type LabelPrinterModel = (typeof LABEL_PRINTER_MODELS)[number];
-export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62'] as const;
+export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62', '29x90'] as const;
 export type LabelPrinterTape = (typeof LABEL_PRINTER_TAPES)[number];
+
+// Brother DK continuous tape part numbers, shared by settings and label dialogs.
+export const LABEL_PRINTER_TAPE_PARTS: Readonly<Partial<Record<string, string>>> = {
+  '12': 'DK-22214',
+  '29': 'DK-22210',
+  '38': 'DK-22225',
+  '50': 'DK-22223',
+  '54': 'DK-22211',
+  '62': 'DK-22205',
+};
+
+// Nominal fixed media dimensions; the backend determines the printable area.
+export const LABEL_PRINTER_DIE_CUT: Readonly<Partial<Record<string, { width: number; length: number; part: string }>>> = {
+  '29x90': { width: 29, length: 90, part: 'DK-11201' },
+};
 
 export type AppSettingsUpdate = Partial<Omit<AppSettings, 'octoeverywhere_api_key_configured'>>;
 
@@ -2240,7 +2304,14 @@ export interface SliceRequest {
   // One flow per slicer extruder (#3136); omitted, the backend reads it from
   // the printers, and slices for Standard when none says.
   nozzle_volume_type?: ('Standard' | 'High Flow')[];
+  // Dual-nozzle printers (#3814): the side each filament prints from, one per
+  // filament_presets entry: 1 left, 2 right, 0 Bambuddy picks. Omitted, it
+  // picks every one.
+  filament_map?: NozzleSide[];
 }
+
+// A filament_map entry: 1 left nozzle, 2 right nozzle, 0 Bambuddy's pick (#3814).
+export type NozzleSide = 0 | 1 | 2;
 
 // GET /api/v1/slicer/presets — unified listing across cloud / local / standard.
 export type SlicerCloudStatus = 'ok' | 'not_authenticated' | 'expired' | 'unreachable';
@@ -2307,6 +2378,10 @@ export interface LoadedSpoolPrinter {
   // Slice dialog's nozzle flow default (#3136). flow is null when the printer
   // reports a material (X1 / P1) or nothing. Absent from an older backend.
   nozzles?: { extruder_id: number; diameter: string | null; flow: string | null }[];
+  // A nozzle rack's (H2C) nozzles, carriage and dock, all extruder 0: the
+  // carriage prints with whichever a part needs, so its flow is the one they
+  // share at the profile's size. Empty or absent elsewhere.
+  rack?: { extruder_id: number; diameter: string | null; flow: string | null }[];
 }
 export interface LoadedSpoolsResponse {
   printers: LoadedSpoolPrinter[];
@@ -2338,6 +2413,8 @@ export interface SlicerPipeline {
   process_preset: PresetRef;
   filament_presets: PresetRef[];
   bed_type: string | null;
+  // The nozzle side per filament (#3814); null: Bambuddy picks them all.
+  filament_map?: NozzleSide[] | null;
   target_kind: 'specific_printer' | 'printer_class';
   target_printer_id: number | null;
   target_model_class: string | null;
@@ -2353,6 +2430,7 @@ export interface SlicerPipelineCreateRequest {
   process_preset: PresetRef;
   filament_presets: PresetRef[];
   bed_type?: string | null;
+  filament_map?: NozzleSide[] | null;
 }
 export type SlicerPipelineUpdateRequest = Partial<SlicerPipelineCreateRequest> & {
   target_kind?: 'specific_printer' | 'printer_class';
@@ -3086,6 +3164,11 @@ export interface PrintQueueItem {
     position: number;
     // This alternative's slice clears its own plate (#3576)
     clears_plate: boolean;
+    // This alternative's own filament needs, checked for its model (#3815)
+    required_filament_types?: string[] | null;
+    filament_overrides?: PrintQueueItem['filament_overrides'];
+    // The plate this alternative prints (#3846)
+    plate_id?: number | null;
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;
@@ -3130,6 +3213,8 @@ export interface PrintQueueItem {
   clears_plate: boolean;
   preheat_override: 'inherit' | 'on' | 'off';
   preheat_chamber_target_override: number | null;
+  // The preheat's max wait ran out before its targets and the job went anyway (#3839).
+  preheat_note?: PreheatNote | null;
   status: 'pending' | 'printing' | 'completed' | 'failed' | 'skipped' | 'cancelled';
   started_at: string | null;
   completed_at: string | null;
@@ -3159,6 +3244,7 @@ export interface PrintQueueItem {
   been_jumped?: boolean;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  label?: string | null;  // The user's own label, such as an order number (#3847)
   cleanup_library_after_dispatch?: boolean;
   /** Which rack position each filament group prints from, on a nozzle-rack
    *  machine (#1784): `{ [group_id]: 1-based position }`. Re-checked against
@@ -3281,6 +3367,7 @@ export interface PrintQueueItemCreate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  label?: string | null;  // The user's own label, such as an order number (#3847)
   // Batch: create multiple copies (creates a batch if > 1)
   quantity?: number;
   // Existing batch to add this item into (multi-plate auto-batch flow).
@@ -3377,6 +3464,7 @@ export interface PrintQueueItemUpdate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  label?: string | null;  // The user's own label, such as an order number (#3847)
   cost_center_id?: number | null;
   estimated_cost?: number | null;
   /** Which rack position each filament group prints from, on a nozzle-rack
@@ -3408,6 +3496,7 @@ export interface PrintQueueBulkUpdate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  label?: string | null;  // The user's own label, such as an order number (#3847)
   cost_center_id?: number | null;
   estimated_cost?: number | null;
 }
@@ -3449,6 +3538,10 @@ export interface KProfile {
   ams_id: number;
   tray_id: number;
   setting_id: string | null;
+  // The one nozzle the profile was measured on, where the printer files it per
+  // nozzle (a hotend rack): 16 + rack position, and that hotend's serial.
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfileCreate {
@@ -3463,6 +3556,8 @@ export interface KProfileCreate {
   ams_id?: number;
   tray_id?: number;
   setting_id?: string | null;
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfileDelete {
@@ -3472,6 +3567,8 @@ export interface KProfileDelete {
   nozzle_diameter: string;  // e.g., "0.4"
   filament_id: string;  // Bambu filament identifier
   setting_id?: string | null;  // Setting ID (for X1C series)
+  nozzle_pos?: number | null;
+  nozzle_sn?: string | null;
 }
 
 export interface KProfilesResponse {
@@ -4622,6 +4719,8 @@ export interface SpoolKProfile {
   extruder: number;
   nozzle_diameter: string;
   nozzle_type: string | null;
+  /** The rack hotend the profile is for (16 + rack position); null off a rack printer. */
+  nozzle_pos?: number | null;
   k_value: number;
   name: string | null;
   cali_idx: number | null;
@@ -4634,6 +4733,7 @@ export interface SpoolKProfileInput {
   extruder?: number;
   nozzle_diameter?: string;
   nozzle_type?: string | null;
+  nozzle_pos?: number | null;
   k_value: number;
   name?: string | null;
   cali_idx?: number | null;
@@ -4664,6 +4764,13 @@ export interface SpoolFilamentPresetInput {
   nozzle_diameter: string;
   slicer_filament: string | null;
   slicer_filament_name: string | null;
+}
+
+// The nozzle range a spool's slicer preset carries (#3769).
+export interface PresetNozzleRange {
+  nozzle_temp_min: number | null;
+  nozzle_temp_max: number | null;
+  source: 'local' | 'cloud' | 'system' | null;
 }
 
 export interface SpoolFilamentPreset extends SpoolFilamentPresetInput {
@@ -5078,7 +5185,7 @@ export type Permission =
   | 'inventory:read' | 'inventory:create' | 'inventory:update' | 'inventory:delete' | 'inventory:view_assignments'
   | 'inventory:forecast_read' | 'inventory:forecast_write'
   | 'smart_plugs:read' | 'smart_plugs:create' | 'smart_plugs:update' | 'smart_plugs:delete' | 'smart_plugs:control'
-  | 'camera:view'
+  | 'camera:view' | 'camera:view_own'
   | 'maintenance:read' | 'maintenance:create' | 'maintenance:update' | 'maintenance:delete'
   | 'kprofiles:read' | 'kprofiles:create' | 'kprofiles:update' | 'kprofiles:delete'
   | 'notifications:read' | 'notifications:create' | 'notifications:update' | 'notifications:delete' | 'notifications:user_email'
@@ -5490,6 +5597,8 @@ export interface QueueHistoryFilters {
   printerId?: number | null;
   status?: string;
   location?: string;
+  /** Part of the job's own label (#3847). */
+  label?: string;
 }
 
 export interface QueueHistoryParams extends QueueHistoryFilters {
@@ -5512,6 +5621,7 @@ function queueHistorySearch(params: QueueHistoryParams): URLSearchParams {
   if (params.printerId) search.set('printer_id', String(params.printerId));
   if (params.status) search.set('status', params.status);
   if (params.location) search.set('location', params.location);
+  if (params.label) search.set('label', params.label);
   if (params.sortBy) search.set('sort_by', params.sortBy);
   if (params.reverse) search.set('reverse', 'true');
   if (params.limit !== undefined) search.set('limit', String(params.limit));
@@ -6197,6 +6307,8 @@ export const api = {
         }>;
       }>;
       is_multi_plate: boolean;
+      // The bed the file was prepared for (#3813); null when it does not say.
+      build_volume?: { x: number; y: number; z: number } | null;
     }>(`/printers/${printerId}/files/plates?path=${encodeURIComponent(path)}`),
   getPrinterFilePlateThumbnail: (printerId: number, plateIndex: number, path: string) =>
     withMediaToken(`${API_BASE}/printers/${printerId}/files/plate-thumbnail/${plateIndex}?path=${encodeURIComponent(path)}`),
@@ -7382,6 +7494,9 @@ export const api = {
     request<{ message: string }>(`/queue/${id}/cancel`, { method: 'POST' }),
   stopQueueItem: (id: number) =>
     request<{ message: string }>(`/queue/${id}/stop`, { method: 'POST' }),
+  /** End a job's preheat or heat soak and send it now (#3839). 409 when it is not heating. */
+  startQueueItemNow: (id: number) =>
+    request<{ message: string }>(`/queue/${id}/start-now`, { method: 'POST' }),
   /**
    * Start a staged queue item. The backend re-checks live filament deficit
    * for the assigned spool and, when short, returns 409 with a structured
@@ -7578,6 +7693,9 @@ export const api = {
       nozzle_temp_min: number;
       nozzle_temp_max: number;
       cali_idx: number;
+      // "No K profile" picked by the user: also removes the profile stored
+      // on the slot's spool for this nozzle (#3857).
+      clear_k_profile?: boolean;
       nozzle_diameter: string;
       setting_id?: string;
       kprofile_filament_id?: string;
@@ -7612,6 +7730,9 @@ export const api = {
     }
     if (config.orca_profile_id) {
       params.set('orca_profile_id', config.orca_profile_id);
+    }
+    if (config.clear_k_profile) {
+      params.set('clear_k_profile', 'true');
     }
     return request<{
       success: boolean;
@@ -7874,6 +7995,13 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(presets),
     }),
+  /**
+   * The nozzle temperature range the slicer preset `slicerFilament` names carries (#3769),
+   * resolved for the signed-in user. All fields are null when the preset is unknown, has no
+   * range or cannot be looked up; nothing is stored.
+   */
+  getPresetNozzleRange: (slicerFilament: string) =>
+    request<PresetNozzleRange>(`/inventory/preset-nozzle-range?${new URLSearchParams({ slicer_filament: slicerFilament })}`),
   getProfileDefaults: () => request<ProfileDefault[]>('/inventory/profile-defaults'),
   resolveProfileDefault: (key: ProfileDefaultKey) => {
     const params = new URLSearchParams({
@@ -8379,6 +8507,10 @@ export const api = {
     ),
   getCameraStatus: (printerId: number) =>
     request<{ active: boolean; stalled: boolean }>(`/printers/${printerId}/camera/status`),
+  // Whether the camera may be opened now: with camera:view_own only, while the
+  // printer runs a queue job of the caller's (#3854).
+  getCameraAccess: (printerId: number) =>
+    request<{ allowed: boolean }>(`/printers/${printerId}/camera/access`),
   diagnoseCamera: (printerId: number) =>
     request<CameraDiagnoseResult>(`/printers/${printerId}/camera/diagnose`, { method: 'POST' }),
   diagnosePrinter: (printerId: number) =>
@@ -8858,8 +8990,8 @@ export const api = {
   getLibraryFileDownloadUrl: (id: number) => `${API_BASE}/library/files/${id}/download`,
   createLibrarySlicerToken: (fileId: number) =>
     request<{ token: string }>(`/library/files/${fileId}/slicer-token`, { method: 'POST' }),
-  getLibrarySlicerDownloadUrl: (fileId: number, token: string, filename: string) =>
-    `${API_BASE}/library/files/${fileId}/dl/${token}/${encodeURIComponent(buildSlicerUrlFilename(filename))}`,
+  getLibrarySlicerDownloadUrl: (fileId: number, token: string, filename: string, fileType?: string | null) =>
+    `${API_BASE}/library/files/${fileId}/dl/${token}/${encodeURIComponent(buildSlicerUrlFilename(filename, fileType))}`,
   downloadLibraryFile: async (id: number, filename?: string): Promise<void> => {
     const headers: Record<string, string> = {};
     if (authToken) {

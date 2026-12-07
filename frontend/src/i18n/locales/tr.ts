@@ -320,7 +320,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Nozul Sayısı',
     autoArchive: 'Otomatik Arşivle',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Tabla {{now}} / {{target}} °C',
+      chamber: 'Hazne {{now}} / {{target}} °C',
+      soakLeft: '{{time}} kaldı',
+      startNow: 'Şimdi başlat',
+      startNowTitle: 'Beklemeyi bırak ve işi şimdi yazıcıya gönder',
+      startNowGone: 'İş artık ön ısıtılmıyor',
+      timedOut: 'Hazne {{target}} °C hedefinin {{reached}} °C değerine ulaştı, yine de başlatılıyor',
+      timedOutBed: 'Tabla {{target}} °C hedefinin {{reached}} °C değerine ulaştı, yine de başlatılıyor',
+    },
     status: {
+      preheating: 'Ön ısıtılıyor',
+      heatSoak: 'Isı dengeleme',
       available: 'Müsait',
       idle: 'Boşta',
       printing: 'Baskıda',
@@ -538,6 +551,9 @@ export default {
     nozzleFlow: 'Akış',
     nozzleHighFlow: 'Yüksek Akış',
     nozzleStandardFlow: 'Standart',
+    nozzleTpuHighFlow: 'TPU Yüksek Akış',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Yüksek Akış',
     // Firmware
     firmwareUpdate: 'Firmware Güncellemesi',
     firmwareInstructions: 'Yazıcının dokunmatik ekranında şuraya gidin:',
@@ -694,6 +710,7 @@ export default {
       noAmsRfid: "AMS RFID'yi yeniden okumak için izniniz yok",
       noSmartPlugControl: 'Akıllı prizleri kontrol etme izniniz yok',
       noCamera: 'Kameraları görüntüleme izniniz yok',
+      noCameraOwn: "Kamerayı yalnızca burada sıraya eklediğiniz bir baskı sürerken izleyebilirsiniz",
     },
     // Ekle/Düzenle modali
     modal: {
@@ -1664,6 +1681,8 @@ export default {
     },
     addedBy: '{{name}} tarafından eklendi',
     nextInQueue: 'Kuyrukta sıradaki',
+    alternative: 'Alternatif',
+    alternativeHint: 'İlk tercih {{model}}; boşta {{model}} olmadığında bu yazıcı işi alır.',
     clearPlateSuccess: 'Plaka temizlendi — sonraki baskıya hazır',
     plateNumber: 'Plaka {{index}}',
     // Toplu / miktar
@@ -1759,7 +1778,16 @@ export default {
       history: 'Geçmiş',
     },
     // Durum
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '{{printer}} üzerinde ön ısıtılıyor',
+      soakOnPrinter: '{{printer}} üzerinde ısı dengeleme · {{time}} kaldı',
+      noteMaxWait: 'Ön ısıtma {{minutes}} dk sonra beklemeyi bıraktı: hazne {{target}} °C hedefinin {{reached}} °C değerinde, yine de gönderildi',
+      noteMaxWaitBed: 'Ön ısıtma {{minutes}} dk sonra beklemeyi bıraktı: tabla {{target}} °C hedefinin {{reached}} °C değerinde, yine de gönderildi',
+    },
     status: {
+      preheating: 'Ön ısıtılıyor',
+      heatSoak: 'Isı dengeleme',
       pending: 'Beklemede',
       waiting: 'Bekliyor',
       printing: 'Yazdırılıyor',
@@ -1783,6 +1811,7 @@ export default {
       unassigned: 'Atanmamış',
       allStatus: 'Tüm Durumlar',
       allLocations: 'Tüm Konumlar',
+      label: 'Etikete göre filtrele',
       any: 'Herhangi',
     },
     // Sıralama
@@ -1838,6 +1867,8 @@ export default {
       description: 'Yalnızca değiştirilen ayarlar seçili öğelere uygulanacak.',
       printer: 'Yazıcı',
       noChange: '— Değişiklik yok —',
+      labelSet: 'Şuna ayarla',
+      labelClear: 'Kaldır',
       queueOptions: 'Kuyruk Seçenekleri',
       staged: 'Hazırlandı (manuel başlatma)',
       autoPowerOff: 'Baskı sonrası otomatik kapanma',
@@ -2307,7 +2338,9 @@ export default {
       notifications: 'Bildirimler',
       queue: 'İş Akışı',
       queueDispatch: 'Kuyruk ve Sevkıyat',
-      queuePipelines: 'Pipeline\'lar',
+      queuePrinting: 'Baskı',
+      queueFilament: 'Filament eşleştirme',
+      queuePipelines: 'Dilimleyici ve Pipeline\'lar',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Ağ',
@@ -2797,6 +2830,7 @@ export default {
       model: 'Yazıcı modeli',
       tape: 'Takılı bant',
       tapeOption: '{{width}} mm sürekli ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm kesilmiş ({{part}})',
       test: 'Test baskısı',
       testSent: 'Test etiketi gönderildi.',
       testAnswered: 'Test etiketi gönderildi. Yazıcının yanıtı: {{width}} mm {{media}} bant',
@@ -3395,6 +3429,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus Metrikleri',
+    mcp: {
+      title: 'MCP sunucusu (yapay zekâ asistanları)',
+      description: 'Claude veya ChatGPT gibi yapay zekâ asistanlarının Bambuddy\'yi Model Context Protocol üzerinden kullanmasını sağlar. Her asistan bir API anahtarıyla bağlanır ve anahtarın izinleri neyi görüp yapabileceğini belirler.',
+      enable: 'MCP uç noktasını etkinleştir',
+      enableHint: 'Varsayılan olarak kapalı.',
+      needsAuth: 'Kimlik doğrulama gerekir: önce Kimlik Doğrulama sekmesinden açın.',
+      urlLabel: 'Sunucu URL\'si',
+      keyHint: 'API anahtarını "Authorization: Bearer <key>" olarak veya X-API-Key başlığında gönderin. Bir yazıcıyı başlatan, durduran, ısıtan veya hareket ettiren araçlar yazıcı kontrolü olan bir anahtar gerektirir.',
+    },
     prometheusEndpointDescription: 'Prometheus/Grafana izleme için yazıcı metriklerini <code>/api/v1/metrics</code> adresinde sun.',
     bearerTokenOptional: 'Bearer Belirteci (isteğe bağlı)',
     bearerTokenHint: 'Ayarlandıysa, isteklerin <code>Authorization: Bearer <token></code> içermesi gerekir',
@@ -3567,7 +3610,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Dilimleyici Pipeline\'ları',
       subtitle: 'Yeniden kullanılabilir ön ayar paketleri (yazıcı + işlem + filamentler + tabla türü). Dilimleme diyalogundan bir tane kaydedin ve bir sonraki dosyaya tek tıkla uygulayın.',
@@ -4120,6 +4163,7 @@ export default {
       permissionsSelected: '{{count}} seçildi',
       noResults: 'Aramanızla eşleşen izin yok',
       websocketHint: 'Canlı güncellemeler için gereklidir. Bu izin olmadan arayüz düzenli yoklamaya geri döner.',
+      cameraViewOwnHint: "Yalnızca yazıcı, kullanıcının kendisinin sıraya eklediği bir baskıyı yürütürken. Tüm baskıları kapsayan camera:view varsa gerekmez.",
       adminOnlyHint: 'Yalnızca yöneticiler için geçerlidir; böylece kimse kendini yönetici yapamaz.',
       printerAccess: 'Yazıcı erişimi',
       adminsSeeAllPrinters: 'Yöneticiler her zaman tüm yazıcıları görür.',
@@ -5480,6 +5524,11 @@ export default {
     process: 'İşlem profili',
     filament: 'Filament profili',
     filamentSlot: 'Filament {{index}} ({{type}})',
+    addFilament: 'Filament ekle',
+    removeFilament: 'Filamenti kaldır',
+    addedFilamentUnused: 'Henüz kullanılmıyor: destekler veya bir bölge için seçin, yoksa dahil edilmez',
+    removeFilamentInUse: 'Bir işlem ayarı tarafından kullanılıyor. Önce o ayarı değiştirin.',
+    filamentLimitReached: 'En fazla {{max}} filament',
     filamentColour: 'Filament rengi',
     selectPreset: '— Bir ön ayar seçin —',
     loadingPresets: 'Ön ayarlar yükleniyor…',
@@ -5505,6 +5554,13 @@ export default {
       right: "Sağ",
       fromPrinter: "{{name}} üzerinde takılı olduğu gibi",
       unknown: "Bu modelin çevrimiçi hiçbir yazıcısı bu boyutta nozul akışını bildirmiyor. Baskıda kullandığınız nozulun akışını seçin.",
+    },
+    nozzleSide: {
+      label: "Nozul",
+      auto: "Otomatik",
+      autoTo: "Otomatik: {{side}}",
+      hint: "Otomatik, yazıcı profilinin boyutundaki nozulla basar. Burada seçilen taraf, projede kayıtlı atamanın yerini alır.",
+      wrongSize: "{{side}}: {{printer}} yazıcısında orada {{size}} mm nozul var, yazıcı profili {{profile}} mm için.",
     },
     autoOrient: 'Nesneleri otomatik yönlendir',
     autoOrientHint: 'Dilimleyici, dilimlemeden önce her nesneyi en iyi basılan yüzüne çevirir. Dosyada kayıtlı yönlendirmenin yerini alır.',
@@ -5745,6 +5801,8 @@ export default {
     labels: {
       roll: {
         option: 'Rulo (etiket yazıcısı bandı)',
+        dieCutHint: 'Sabit uzunluklu kesilmiş etiketler.',
+        mediaSize: 'Medya boyutu',
         hint: 'Seçtiğiniz uzunlukta kesilen sürekli bant, etiket yazıcıları için.',
         tape: 'Bant genişliği',
         length: 'Uzunluk (mm)',
@@ -5753,6 +5811,7 @@ export default {
       direct: {
         hint: 'Etiket yazıcısı, {{tape}} mm bantlı rulo biçimini kullanır.',
         hintAnyTape: 'Etiket yazıcısı rulo biçimini kullanır.',
+        hintDieCut: 'Etiket yazıcısı, {{media}} etiketli rulo biçimini kullanır.',
         note: 'Etiket yazıcısında siyah beyaz yazdırılır.',
         print: 'Etiket yazıcısında yazdır',
         printed_one: '{{count}} etiket yazdırıldı',
@@ -5761,6 +5820,7 @@ export default {
         printing_other: '{{count}} etiket yazdırılıyor…',
         tooMany: 'Tek seferde en fazla {{max}} etiket yazdırılabilir. Daha az makara seçin.',
         tooLong: 'Bu etiketler {{total}} mm bant gerektiriyor; tek bir baskıya en fazla {{max}} mm sığar. Daha az makara seçin veya daha kısa bir etiket kullanın.',
+        dieCutTooLong: 'Bu etiketler {{total}} mm bant gerektirir; tek baskıda en fazla {{max}} mm kullanılabilir. Daha az etiket yazdırın.',
         gatewayTimeout: "İstek Bambuddy'ye giderken zaman aşımına uğradı; tekrar denemeden önce etiketin yazdırılıp yazdırılmadığını kontrol edin.",
         jobTimedOut: 'Etiket yazıcısı beklenmesi {{minutes}} dakika sonra bırakıldı. Yazıcıyı kontrol edin; etiketler yine de yazdırılabilir.',
         jobUnknown: 'Bambuddy bu yazdırma işini artık tanımıyor. Tekrar denemeden önce etiketlerin yazdırılıp yazdırılmadığını kontrol edin.',
@@ -5975,6 +6035,13 @@ export default {
     storageLocationNone: 'Konum ayarlanmamış',
     lowStockThresholdOverride: 'Düşük stok eşiği (bu makara)',
     lowStockThresholdOverrideHelp: 'Global eşiği kullanmak için boş bırakın (%{{global}}).',
+    nozzleTemp: 'Nozul sıcaklığı',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Maks.',
+    nozzleTempFromPreset: 'ön ayardan',
+    nozzleTempHelp: 'İsteğe bağlı. Etiketlere basılır ve makara bir AMS yuvasına atandığında yazıcıya gönderilir.',
+    nozzleTempIncomplete: 'Hem en düşük hem de en yüksek değeri girin veya ikisini de boş bırakın.',
+    nozzleTempInvalid: '1 ile 500 arasında tam derece girin; en düşük değer en yüksek değerden büyük olamaz.',
     // Internal material / article number (#2870)
     materialNumber: 'Malzeme No.',
     materialNumberPlaceholder: 'örn. 15',
@@ -6215,6 +6282,8 @@ export default {
     kProfilesPerPrinter: 'K profilleri',
     kProfileNotSet: 'Ayarlanmadı',
     kProfileFlowMismatch: 'Bu profil {{profile}} nozul ile ölçüldü ancak takılı nozul {{fitted}}, bu yüzden uygulanmayacak',
+    kProfileStoredMismatchTag: 'bu filamentle eşleşmiyor',
+    kProfileStoredMismatch: 'Bu K profili makarada kayıtlı ancak filamentiyle eşleşmiyor. Kaldırmak için Ayarlanmadı\'yı seçin.',
     nozzle: 'Nozul',
     unknownModel: 'Bilinmeyen model',
     onePrinter: '1 yazıcı',
@@ -6415,6 +6484,7 @@ export default {
     },
     variants: {
       editNote: 'Bu alternatifler iş kuyruğa alınırken belirlendi. Değiştirmek için iptal edip yeniden kuyruğa alın.',
+      filamentsFor: '{{filename}} filamentleri: {{filaments}}',
       title: 'Yazıcı alternatifleri',
       help: 'Tek iş, tek kuyruk yeri. Uygun olan ilk boşalan yazıcı kendi dosyasını yazdırır.',
       unknownModel: 'Bilinmeyen model',
@@ -6473,6 +6543,8 @@ export default {
     invalidDateTime: 'Lütfen geçerli bir tarih ve saat girin',
     openCalendar: 'Takvimi aç',
     requireManualStart: 'Manuel başlatma gerektir',
+    label: 'Etiket',
+    labelPlaceholder: 'ör. Sipariş #7652',
     awaitingReviewNote: 'Baskınız incelemeyi bekliyor: kuyruğu yöneten biri başlattığında başlar.',
     requirePreviousSuccess: 'Yalnızca önceki baskı başarılıysa başlat',
     autoOffAfter: 'Bittiğinde yazıcıyı kapat',
@@ -6500,6 +6572,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: {{required}}g gerekli, eşleşen makaralarda toplam {{remaining}}g (AMS Filament Backup)',
     printAnyway: 'Yine de yazdır',
     forceColorMatch: 'Renk eşleşmesini zorla',
+    forcedColorStandIn: '{{color}} bekleniyor; gösterilen makara kullanılmayacak. Bunun yerine o makarayla yazdırmak için bir yuva seçin.',
     overrideGroupLoaded: 'Şu an yüklü',
     overrideGroupInventory: 'Envanterde, yüklü değil',
     overrideGroupSaved: 'Bu işle birlikte kaydedildi',
@@ -6542,6 +6615,7 @@ export default {
     submitPartial: '{{succeeded}} başarılı, {{failed}} başarısız',
     printJob: 'Baskı İşi',
     slicedForOtherModel: 'Dosya {{sliced}} için dilimlendi, ancak {{model}} üzerinde yazdırılıyor',
+    printerIncompatible: 'Dosya {{sliced}} için dilimlendi ve {{name}} ({{model}}) üzerinde yazdırılamaz: G-kodu başka bir yazıcı için. Uyumlu bir yazıcı seçin',
     archiveDataUnavailable: 'Arşiv verileri kullanılamıyor. Kaynak dosya silinmiş olabilir. Filament eşleme devre dışı.',
     operationFailed: 'İşlem tamamlanamadı',
     printerSelector: {
@@ -7076,6 +7150,7 @@ export default {
     leftOnly: 'Yalnızca Sol',
     rightOnly: 'Yalnızca Sağ',
     allFlow: 'Tüm Akış',
+    waitingForNozzles: 'Yazıcının nozullarını bildirmesi bekleniyor',
     hfOnly: 'Yalnızca HF',
     sOnly: 'Yalnızca S',
     sortName: 'Sırala: Ad',
@@ -7225,7 +7300,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS eşlemesini kaydet',
-      description: 'Dilimleyicinin kendi seçtiği AMS yuvasını (project_file MQTT komutundan) arşive kalıcı olarak kaydeder, böylece daha sonraki bir yeniden yazdırma dosyanın türünden/renginden yeniden türetmek yerine tam olarak aynı fiziksel makarayı yeniden kullanır. Varsayılan olarak kapalı.',
+      description: 'Dilimleyicinin kendi seçtiği AMS yuvasını (project_file MQTT komutundan) kuyruktaki işte tutar; iş yazdırılınca arşive geçer, böylece daha sonraki bir yeniden yazdırma dosyanın türünden/renginden yeniden türetmek yerine tam olarak aynı fiziksel makarayı yeniden kullanır. Varsayılan olarak kapalı.',
     },
     gcodeInjection: {
       title: 'G-code enjeksiyonu',
@@ -7260,7 +7335,7 @@ export default {
     howItWorks: {
       title: 'Nasıl çalışır',
       step1: "Aynı LAN'da, sanal yazıcılar dilimleyicinizde (Bambu Studio / OrcaSlicer) keşif yoluyla otomatik olarak görünür. Diğer ağlardan, IP adresi ve erişim koduyla manuel olarak ekleyin.",
-      step2: '3MF dosyalarını Bambuddy\'ye yüklemek için Arşiv, İnceleme ve Kuyruk modlarında dilimleyicinizdeki "Gönder" düğmesini kullanın. Dilimleyici "Baskı başarılı" gösterecek — dosya saklanır, yazdırılmaz.',
+      step2: '3MF dosyalarını Bambuddy\'ye yüklemek için Dosya Yöneticisi, İnceleme ve Kuyruk modlarında dilimleyicinizdeki "Gönder" düğmesini kullanın. Dilimleyici "Baskı başarılı" gösterecek — dosya saklanır, yazdırılmaz.',
       step3: 'Proxy modunda, sanal yazıcı tüm trafiği gerçek bir yazıcıya iletir — baskılar doğrudan bağlıymış gibi hemen başlar.',
     },
     toast: {
@@ -7485,6 +7560,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Akıllı prizleri kontrol etme izniniz yok',
+      noUpdate: 'Akıllı prizleri değiştirme izniniz yok',
+      noDelete: 'Akıllı prizleri silme izniniz yok',
+      noCreate: 'Akıllı priz ekleme izniniz yok',
+    },
     offline: 'Çevrimdışı',
     admin: 'Yönetici',
     openPlugAdminPage: 'Priz yönetici sayfasını aç',
@@ -7887,6 +7968,9 @@ export default {
     priority: 'Öncelik',
     pushoverRetry: 'Acil yeniden deneme (sn)',
     pushoverExpire: 'Acil sona erme (sn)',
+    pushoverSound: 'Bildirim sesi',
+    pushoverSoundPlaceholder: 'Cihaz varsayılanı',
+    pushoverSoundHelp: 'Yerleşik bir ses seçin veya Pushover hesabınızdaki özel bir sesin adını yazın, ardından "Yapılandırmayı Test Et" ile kontrol edin. Tüm yerleşik sesleri görmek için alanı temizleyin. Cihazın varsayılan sesini kullanmak için boş bırakın.',
     botToken: 'Bot Belirteci',
     chatId: 'Sohbet ID',
     telegramThreadId: 'Forum Konu Kimliği',

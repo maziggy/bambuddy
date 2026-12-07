@@ -320,7 +320,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Aantal nozzles',
     autoArchive: 'Automatisch archiveren',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bed {{now}} / {{target}} °C',
+      chamber: 'Kamer {{now}} / {{target}} °C',
+      soakLeft: 'nog {{time}}',
+      startNow: 'Nu starten',
+      startNowTitle: 'Stop met wachten en stuur de taak nu naar de printer',
+      startNowGone: 'De taak wordt niet meer voorverwarmd',
+      timedOut: 'Kamer bereikte {{reached}} van {{target}} °C, toch starten',
+      timedOutBed: 'Bed bereikte {{reached}} van {{target}} °C, toch starten',
+    },
     status: {
+      preheating: 'Voorverwarmen',
+      heatSoak: 'Doorwarmen',
       available: 'Beschikbaar',
       idle: 'Inactief',
       printing: 'Bezig met afdrukken',
@@ -541,6 +554,9 @@ export default {
     nozzleFlow: 'Flow',
     nozzleHighFlow: 'Hoge flow',
     nozzleStandardFlow: 'Standaard',
+    nozzleTpuHighFlow: 'TPU Hoge flow',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Hoge flow',
     // Firmware
     firmwareUpdate: 'Firmware-update',
     firmwareInstructions: 'Ga op het touchscreen van de printer naar',
@@ -697,6 +713,7 @@ export default {
       noAmsRfid: 'Je hebt geen toestemming om AMS-RFID opnieuw uit te lezen',
       noSmartPlugControl: 'Je hebt geen toestemming om slimme stekkers te bedienen',
       noCamera: 'Je hebt geen toestemming om camera\'s te bekijken',
+      noCameraOwn: "Je kunt de camera alleen bekijken terwijl hier een print loopt die jij in de wachtrij hebt gezet",
     },
     // Add/Edit modal
     modal: {
@@ -1674,6 +1691,8 @@ export default {
     },
     addedBy: 'Toegevoegd door {{name}}',
     nextInQueue: 'Volgende in wachtrij',
+    alternative: 'Alternatief',
+    alternativeHint: 'Eerste keus is {{model}}; deze printer neemt de taak over als er geen {{model}} vrij is.',
     clearPlateSuccess: 'Plaat vrijgegeven — klaar voor volgende afdruk',
     plateNumber: 'Plaat {{index}}',
     // Batch / quantity
@@ -1775,7 +1794,16 @@ export default {
       history: 'Geschiedenis',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Voorverwarmen op {{printer}}',
+      soakOnPrinter: 'Doorwarmen op {{printer}} · nog {{time}}',
+      noteMaxWait: 'Voorverwarmen stopte na {{minutes}} min met wachten: kamer {{reached}} van {{target}} °C, toch verzonden',
+      noteMaxWaitBed: 'Voorverwarmen stopte na {{minutes}} min met wachten: bed {{reached}} van {{target}} °C, toch verzonden',
+    },
     status: {
+      preheating: 'Voorverwarmen',
+      heatSoak: 'Doorwarmen',
       pending: 'In afwachting',
       waiting: 'Wachten',
       printing: 'Bezig met afdrukken',
@@ -1799,6 +1827,7 @@ export default {
       unassigned: 'Niet toegewezen',
       allStatus: 'Alle statussen',
       allLocations: 'Alle locaties',
+      label: 'Filteren op label',
       any: 'Elke',
     },
     // Sort
@@ -1854,6 +1883,8 @@ export default {
       description: 'Alleen gewijzigde instellingen worden toegepast op de geselecteerde items.',
       printer: 'Printer',
       noChange: '— Geen wijziging —',
+      labelSet: 'Instellen op',
+      labelClear: 'Verwijderen',
       queueOptions: 'Wachtrijopties',
       staged: 'Gereed voor handmatige start',
       autoPowerOff: 'Automatisch uitschakelen na afdruk',
@@ -2324,7 +2355,9 @@ export default {
       notifications: 'Meldingen',
       queue: 'Workflow',
       queueDispatch: 'Wachtrij en verzending',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Printen',
+      queueFilament: 'Filamentkoppeling',
+      queuePipelines: 'Slicer en pipelines',
       filament: 'Filament',
       camera: 'Camera',
       network: 'Netwerk',
@@ -2813,6 +2846,7 @@ export default {
       model: 'Printermodel',
       tape: 'Geplaatste tape',
       tapeOption: '{{width}} mm doorlopend ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm voorgesneden ({{part}})',
       test: 'Testafdruk',
       testSent: 'Testlabel verzonden.',
       testAnswered: 'Testlabel verzonden. De printer antwoordde: {{width}} mm {{media}}-tape',
@@ -3412,6 +3446,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus-metrics',
+    mcp: {
+      title: 'MCP-server (AI-assistenten)',
+      description: 'Laat AI-assistenten zoals Claude of ChatGPT Bambuddy gebruiken via het Model Context Protocol. Elke assistent verbindt met een API-sleutel, en de rechten van die sleutel bepalen wat hij kan zien en doen.',
+      enable: 'MCP-endpoint inschakelen',
+      enableHint: 'Standaard uit.',
+      needsAuth: 'Vereist authenticatie: zet die eerst aan op het tabblad Authenticatie.',
+      urlLabel: 'Server-URL',
+      keyHint: 'Stuur een API-sleutel als "Authorization: Bearer <key>" of in de header X-API-Key. Tools die een printer starten, stoppen, verwarmen of bewegen hebben een sleutel met printerbediening nodig.',
+    },
     prometheusEndpointDescription: 'Printermetrics beschikbaar stellen op <code>/api/v1/metrics</code> voor bewaking met Prometheus/Grafana.',
     bearerTokenOptional: 'Bearer-token (optioneel)',
     bearerTokenHint: 'Indien ingesteld moeten verzoeken <code>Authorization: Bearer <token></code> bevatten',
@@ -3587,7 +3630,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicerpipelines',
       subtitle: 'Herbruikbare bundels met presets (printer + proces + filamenten + bedtype). Sla er een op vanuit het Slice-dialoogvenster en pas deze met één klik toe op het volgende bestand.',
@@ -4147,6 +4190,7 @@ export default {
       permissionsSelected: '{{count}} geselecteerd',
       noResults: 'Geen machtigingen komen overeen met je zoekopdracht',
       websocketHint: 'Vereist voor live-updates. Zonder dit valt de interface terug op periodieke polling.',
+      cameraViewOwnHint: "Alleen zolang de printer een print uitvoert die ze zelf in de wachtrij hebben gezet. Niet nodig met camera:view, dat elke print omvat.",
       adminOnlyHint: 'Werkt alleen voor beheerders, zodat niemand zichzelf beheerder kan maken.',
       printerAccess: 'Printertoegang',
       adminsSeeAllPrinters: 'Beheerders zien altijd alle printers.',
@@ -5526,6 +5570,11 @@ export default {
     process: 'Procesprofiel',
     filament: 'Filamentprofiel',
     filamentSlot: 'Filament {{index}} ({{type}})',
+    addFilament: 'Filament toevoegen',
+    removeFilament: 'Filament verwijderen',
+    addedFilamentUnused: 'Nog niet gebruikt: kies het voor ondersteuning of een gebied, anders wordt het niet meegenomen',
+    removeFilamentInUse: 'Gebruikt door een procesinstelling. Wijzig eerst die instelling.',
+    filamentLimitReached: 'Maximaal {{max}} filamenten',
     filamentColour: 'Filamentkleur',
     selectPreset: '— Selecteer een preset —',
     loadingPresets: 'Presets laden…',
@@ -5551,6 +5600,13 @@ export default {
       right: "Rechts",
       fromPrinter: "Zoals gemonteerd in {{name}}",
       unknown: "Geen online printer van dit model meldt de doorstroming van zijn mondstuk in deze maat. Kies de doorstroming van het mondstuk waarmee je print.",
+    },
+    nozzleSide: {
+      label: "Mondstuk",
+      auto: "Automatisch",
+      autoTo: "Automatisch: {{side}}",
+      hint: "Automatisch print met het mondstuk van de maat van het printerprofiel. Een hier gekozen kant vervangt de toewijzing die in het project is opgeslagen.",
+      wrongSize: "{{side}}: {{printer}} heeft daar een mondstuk van {{size}} mm, het printerprofiel is voor {{profile}} mm.",
     },
     autoOrient: 'Objecten automatisch oriënteren',
     autoOrientHint: 'Laat de slicer elk object eerst naar de beste afdrukzijde draaien. Overschrijft de oriëntatie uit het bestand.',
@@ -5792,6 +5848,8 @@ export default {
     labels: {
       roll: {
         option: 'Rol (tape van de labelprinter)',
+        dieCutHint: 'Voorgesneden etiketten met een vaste lengte.',
+        mediaSize: 'Mediaformaat',
         hint: 'Doorlopende tape op de gekozen lengte afgesneden, voor labelprinters.',
         tape: 'Tapebreedte',
         length: 'Lengte (mm)',
@@ -5800,6 +5858,7 @@ export default {
       direct: {
         hint: 'De labelprinter gebruikt het rolformaat met {{tape}} mm tape.',
         hintAnyTape: 'De labelprinter gebruikt het rolformaat.',
+        hintDieCut: 'De labelprinter gebruikt het rolformaat met {{media}} labels.',
         note: 'Wordt in zwart-wit op de labelprinter afgedrukt.',
         print: 'Afdrukken op labelprinter',
         printed_one: '{{count}} label afgedrukt',
@@ -5808,6 +5867,7 @@ export default {
         printing_other: '{{count}} labels worden afgedrukt…',
         tooMany: 'Er kunnen maximaal {{max}} labels tegelijk worden afgedrukt. Selecteer minder spoelen.',
         tooLong: 'Deze labels hebben {{total}} mm tape nodig; per afdruk passen er maximaal {{max}} mm. Selecteer minder spoelen of gebruik een korter label.',
+        dieCutTooLong: 'Deze labels hebben {{total}} mm tape nodig; per afdruk is maximaal {{max}} mm mogelijk. Druk minder labels af.',
         gatewayTimeout: 'Het verzoek is onderweg naar Bambuddy verlopen; controleer of het label is afgedrukt voordat je het opnieuw probeert.',
         jobTimedOut: 'Het wachten op de labelprinter is na {{minutes}} minuten gestopt. Controleer de printer; de labels worden mogelijk nog afgedrukt.',
         jobUnknown: 'Bambuddy kent deze afdruktaak niet meer. Controleer of de labels zijn afgedrukt voordat je het opnieuw probeert.',
@@ -6027,6 +6087,13 @@ export default {
     storageLocationNone: 'Geen locatie ingesteld',
     lowStockThresholdOverride: 'Drempel lage voorraad (deze spoel)',
     lowStockThresholdOverrideHelp: 'Laat leeg om de globale drempel ({{global}}%) te gebruiken.',
+    nozzleTemp: 'Nozzletemperatuur',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Max.',
+    nozzleTempFromPreset: 'uit preset',
+    nozzleTempHelp: 'Optioneel. Wordt op labels gedrukt en naar de printer gestuurd wanneer de spoel aan een AMS-slot wordt toegewezen.',
+    nozzleTempIncomplete: 'Vul zowel het minimum als het maximum in, of laat beide leeg.',
+    nozzleTempInvalid: 'Vul hele graden in van 1 tot 500, waarbij het minimum niet hoger is dan het maximum.',
     // Internal material / article number (#2870)
     materialNumber: 'Materiaalnr.',
     materialNumberPlaceholder: 'bijv. 15',
@@ -6278,6 +6345,8 @@ export default {
     kProfilesPerPrinter: 'K-profielen',
     kProfileNotSet: 'Niet ingesteld',
     kProfileFlowMismatch: 'Dit profiel is gemeten met een {{profile}}-nozzle, maar er is een {{fitted}}-nozzle gemonteerd; het wordt dus niet toegepast',
+    kProfileStoredMismatchTag: 'past niet bij dit filament',
+    kProfileStoredMismatch: 'Dit K-profiel is bij de spoel opgeslagen maar past niet bij het filament. Kies Niet ingesteld om het te verwijderen.',
     nozzle: 'Nozzle',
     unknownModel: 'Onbekend model',
     onePrinter: '1 printer',
@@ -6484,6 +6553,7 @@ export default {
     },
     variants: {
       editNote: 'Deze alternatieven zijn ingesteld toen de taak in de wachtrij werd geplaatst. Annuleer en plaats opnieuw in de wachtrij om ze te wijzigen.',
+      filamentsFor: 'Filamenten voor {{filename}}: {{filaments}}',
       title: 'Printeralternatieven',
       help: 'Eén taak, één wachtrijpositie. De eerste passende printer die vrijkomt voert zijn bestand uit.',
       unknownModel: 'Onbekend model',
@@ -6542,6 +6612,8 @@ export default {
     invalidDateTime: 'Voer een geldige datum en tijd in',
     openCalendar: 'Kalender openen',
     requireManualStart: 'Handmatige start vereisen',
+    label: 'Label',
+    labelPlaceholder: 'bijv. Bestelling #7652',
     awaitingReviewNote: 'Je afdruk wacht op beoordeling: hij begint zodra iemand die de wachtrij beheert hem start.',
     requirePreviousSuccess: 'Alleen starten als vorige afdruk is geslaagd',
     autoOffAfter: 'Printer uitschakelen wanneer klaar',
@@ -6569,6 +6641,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: vereist {{required}}g, {{remaining}}g beschikbaar over overeenkomende spoelen (AMS Filament Backup)',
     printAnyway: 'Toch afdrukken',
     forceColorMatch: 'Kleurmatch afdwingen',
+    forcedColorStandIn: 'Wacht op {{color}}; de getoonde spoel wordt niet gebruikt. Kies een slot om in plaats daarvan met die spoel te printen.',
     overrideGroupLoaded: 'Nu geladen',
     overrideGroupInventory: 'In voorraad, niet geladen',
     overrideGroupSaved: 'Opgeslagen bij deze taak',
@@ -6611,6 +6684,7 @@ export default {
     submitPartial: '{{succeeded}} geslaagd, {{failed}} mislukt',
     printJob: 'Printtaak',
     slicedForOtherModel: 'Bestand is gesliced voor {{sliced}}, maar wordt geprint op {{model}}',
+    printerIncompatible: 'Bestand is gesliced voor {{sliced}} en kan niet geprint worden op {{name}} ({{model}}): de G-code is voor een andere printer. Kies een compatibele printer',
     archiveDataUnavailable: 'Archiefgegevens niet beschikbaar. Het bronbestand is mogelijk verwijderd. Filamenttoewijzing is uitgeschakeld.',
     operationFailed: 'Bewerking voltooien mislukt',
     printerSelector: {
@@ -7157,6 +7231,7 @@ export default {
     leftOnly: 'Alleen links',
     rightOnly: 'Alleen rechts',
     allFlow: 'Alle flowtypen',
+    waitingForNozzles: 'Wachten tot de printer zijn nozzles meldt',
     hfOnly: 'Alleen HF',
     sOnly: 'Alleen S',
     sortName: 'Sorteren: naam',
@@ -7312,7 +7387,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS-toewijzing opslaan',
-      description: 'Sla de AMS-slotkeuze van de slicer zelf (uit de MQTT-opdracht project_file) op in het archief, zodat bij later opnieuw afdrukken exact dezelfde fysieke spoel wordt gebruikt in plaats van opnieuw een keuze af te leiden uit type/kleur van het bestand. Standaard uit.',
+      description: 'Bewaar de AMS-slotkeuze van de slicer zelf (uit de MQTT-opdracht project_file) bij de wachtrijtaak; bij het afdrukken gaat die naar het archief, zodat bij later opnieuw afdrukken exact dezelfde fysieke spoel wordt gebruikt in plaats van opnieuw een keuze af te leiden uit type/kleur van het bestand. Standaard uit.',
     },
     gcodeInjection: {
       title: 'G-code-injectie',
@@ -7347,7 +7422,7 @@ export default {
     howItWorks: {
       title: 'Hoe het werkt',
       step1: 'Op hetzelfde LAN verschijnen virtuele printers automatisch in je slicer (Bambu Studio / OrcaSlicer) via detectie. Vanaf andere netwerken voeg je ze handmatig toe met IP-adres en toegangscode.',
-      step2: 'Gebruik in de modi Archief, Beoordelen en Wachtrij de knop "Verzenden" in je slicer om 3MF-bestanden naar Bambuddy te uploaden. De slicer toont "Afdruk geslaagd" — het bestand wordt opgeslagen, niet afgedrukt.',
+      step2: 'Gebruik in de modi Bestandsbeheer, Beoordelen en Wachtrij de knop "Verzenden" in je slicer om 3MF-bestanden naar Bambuddy te uploaden. De slicer toont "Afdruk geslaagd" — het bestand wordt opgeslagen, niet afgedrukt.',
       step3: 'In proxymodus stuurt de virtuele printer al het verkeer door naar een echte printer — afdrukken starten direct alsof je rechtstreeks verbonden bent.',
     },
     toast: {
@@ -7572,6 +7647,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Je hebt geen toestemming om slimme stekkers te bedienen',
+      noUpdate: 'Je hebt geen toestemming om slimme stekkers te wijzigen',
+      noDelete: 'Je hebt geen toestemming om slimme stekkers te verwijderen',
+      noCreate: 'Je hebt geen toestemming om slimme stekkers toe te voegen',
+    },
     offline: 'Offline',
     admin: 'Beheerder',
     openPlugAdminPage: 'Beheerpagina van stekker openen',
@@ -7990,6 +8071,9 @@ export default {
     priority: 'Prioriteit',
     pushoverRetry: 'Noodherhaling (s)',
     pushoverExpire: 'Noodverval (s)',
+    pushoverSound: 'Meldingsgeluid',
+    pushoverSoundPlaceholder: 'Standaard van apparaat',
+    pushoverSoundHelp: 'Kies een ingebouwd geluid of typ de naam van een eigen geluid uit je Pushover-account en controleer het met \'Configuratie testen\'. Maak het veld leeg om alle ingebouwde geluiden te zien. Laat leeg om het standaardgeluid van het apparaat te gebruiken.',
     botToken: 'Bottoken',
     chatId: 'Chat-ID',
     telegramThreadId: 'Forumtopic-ID',

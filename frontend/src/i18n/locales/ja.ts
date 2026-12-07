@@ -319,7 +319,20 @@ export default {
     model: 'モデル',
     nozzleCount: 'ノズル数',
     autoArchive: '自動アーカイブ',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'ベッド {{now}} / {{target}} °C',
+      chamber: 'チャンバー {{now}} / {{target}} °C',
+      soakLeft: '残り {{time}}',
+      startNow: '今すぐ開始',
+      startNowTitle: '待機をやめて、今すぐジョブをプリンターに送信します',
+      startNowGone: 'このジョブはもう予熱中ではありません',
+      timedOut: 'チャンバーは {{target}} °C 中 {{reached}} °C に到達、このまま開始します',
+      timedOutBed: 'ベッドは {{target}} °C 中 {{reached}} °C に到達、このまま開始します',
+    },
     status: {
+      preheating: '予熱中',
+      heatSoak: 'ヒートソーク',
       available: '利用可能',
       idle: '待機中',
       printing: '印刷中',
@@ -537,6 +550,9 @@ export default {
     nozzleFlow: 'フロー',
     nozzleHighFlow: 'ハイフロー',
     nozzleStandardFlow: 'スタンダード',
+    nozzleTpuHighFlow: 'TPU ハイフロー',
+    nozzleTpu285: 'TPU 2.85mm',
+    nozzleE3dHighFlow: 'E3D ハイフロー',
     // Firmware
     firmwareUpdate: 'ファームウェアアップデート',
     firmwareInstructions: 'プリンターのタッチスクリーンで',
@@ -693,6 +709,7 @@ export default {
       noAmsRfid: 'AMS RFIDを再読み取りする権限がありません',
       noSmartPlugControl: 'スマートプラグを制御する権限がありません',
       noCamera: 'カメラを表示する権限がありません',
+      noCameraOwn: "このプリンターで自分がキューに追加した印刷の実行中のみ、カメラを表示できます",
     },
     // Add/Edit modal
     modal: {
@@ -1663,6 +1680,8 @@ export default {
     },
     addedBy: '{{name}} が追加',
     nextInQueue: '次のキュー',
+    alternative: '代替',
+    alternativeHint: '第一候補は {{model}} です。空いている {{model}} がないとき、このプリンターがジョブを引き受けます。',
     clearPlateSuccess: 'プレートをクリアしました — 次の印刷の準備完了',
     plateNumber: 'プレート {{index}}',
     // Batch / quantity
@@ -1758,7 +1777,16 @@ export default {
       history: '履歴',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '{{printer}} で予熱中',
+      soakOnPrinter: '{{printer}} でヒートソーク · 残り {{time}}',
+      noteMaxWait: '予熱は {{minutes}} 分で待機を終了: チャンバー {{target}} °C 中 {{reached}} °C、そのまま送信',
+      noteMaxWaitBed: '予熱は {{minutes}} 分で待機を終了: ベッド {{target}} °C 中 {{reached}} °C、そのまま送信',
+    },
     status: {
+      preheating: '予熱中',
+      heatSoak: 'ヒートソーク',
       pending: '待機中',
       waiting: '待機中',
       printing: '印刷中',
@@ -1782,6 +1810,7 @@ export default {
       unassigned: '未割当',
       allStatus: 'すべてのステータス',
       allLocations: 'すべてのロケーション',
+      label: 'ラベルで絞り込み',
       any: 'すべて',
     },
     // Sort
@@ -1837,6 +1866,8 @@ export default {
       description: '変更した設定のみが選択されたアイテムに適用されます。',
       printer: 'プリンター',
       noChange: '— 変更なし —',
+      labelSet: '設定',
+      labelClear: '削除',
       queueOptions: 'キューオプション',
       staged: 'ステージ済み',
       autoPowerOff: '印刷後に自動電源オフ',
@@ -2305,7 +2336,9 @@ export default {
       notifications: '通知',
       queue: 'ワークフロー',
       queueDispatch: 'キューとディスパッチ',
-      queuePipelines: 'パイプライン',
+      queuePrinting: '印刷',
+      queueFilament: 'フィラメントの照合',
+      queuePipelines: 'スライサーとパイプライン',
       filament: 'フィラメント',
       camera: 'カメラ',
       network: 'ネットワーク',
@@ -2792,6 +2825,7 @@ export default {
       model: 'モデル',
       tape: 'セット済みのテープ',
       tapeOption: '{{width}} mm 連続テープ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm カット済みラベル ({{part}})',
       test: 'テスト印刷',
       testSent: 'テストラベルを送信しました。',
       testAnswered: 'テストラベルを送信しました。プリンターの応答: {{width}} mm {{media}} テープ',
@@ -3391,6 +3425,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheusメトリクス',
+    mcp: {
+      title: 'MCPサーバー（AIアシスタント）',
+      description: 'ClaudeやChatGPTなどのAIアシスタントがModel Context Protocol経由でBambuddyを利用できるようにします。各アシスタントはAPIキーで接続し、そのキーの権限で閲覧・操作できる範囲が決まります。',
+      enable: 'MCPエンドポイントを有効化',
+      enableHint: 'デフォルトはオフです。',
+      needsAuth: '認証が必要です。先に「認証」タブで有効にしてください。',
+      urlLabel: 'サーバーURL',
+      keyHint: 'APIキーは "Authorization: Bearer <key>" またはX-API-Keyヘッダーで送信します。プリンターの開始・停止・加熱・移動を行うツールには、プリンター制御権限のあるキーが必要です。',
+    },
     prometheusEndpointDescription: 'Prometheus/Grafanaモニタリング用に<code>/api/v1/metrics</code>でプリンターメトリクスを公開。',
     bearerTokenOptional: 'Bearerトークン（オプション）',
     bearerTokenHint: '設定時、リクエストに<code>Authorization: Bearer <token></code>が必要',
@@ -3564,7 +3607,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'スライサーパイプライン',
       subtitle: '再利用可能なプリセットバンドル（プリンター + プロセス + フィラメント + ベッドタイプ）。スライスダイアログから保存し、次のファイルにワンクリックで適用できます。',
@@ -4117,6 +4160,7 @@ export default {
       permissionsSelected: '{{count}}件選択',
       noResults: '検索に一致する権限がありません',
       websocketHint: 'ライブ更新に必要です。この権限がないと、インターフェースは定期的なポーリングに切り替わります。',
+      cameraViewOwnHint: "プリンターが本人がキューに追加した印刷を実行している間のみ。すべての印刷を含む camera:view がある場合は不要です。",
       adminOnlyHint: '誰も自分自身を管理者にできないよう、管理者にのみ有効です。',
       printerAccess: 'プリンターへのアクセス',
       adminsSeeAllPrinters: '管理者には常にすべてのプリンターが表示されます。',
@@ -5491,6 +5535,11 @@ export default {
     process: 'プロセスプロファイル',
     filament: 'フィラメントプロファイル',
     filamentSlot: 'フィラメント {{index}}（{{type}}）',
+    addFilament: 'フィラメントを追加',
+    removeFilament: 'フィラメントを削除',
+    addedFilamentUnused: 'まだ使われていません。サポートや領域に指定しないと含まれません',
+    removeFilamentInUse: 'プロセス設定で使用中です。先にその設定を変更してください。',
+    filamentLimitReached: 'フィラメントは最大 {{max}} 個です',
     filamentColour: 'フィラメントの色',
     selectPreset: '— プリセットを選択 —',
     loadingPresets: 'プリセットを読み込み中…',
@@ -5516,6 +5565,13 @@ export default {
       right: "右",
       fromPrinter: "{{name}} に装着されたもの",
       unknown: "この径のノズル流量を報告しているこのモデルのオンラインプリンターがありません。印刷に使うノズルの流量を選択してください。",
+    },
+    nozzleSide: {
+      label: "ノズル",
+      auto: "自動",
+      autoTo: "自動: {{side}}",
+      hint: "自動では、プリンタープロファイルの径のノズルで印刷します。ここで選んだ側は、プロジェクトに保存された割り当てを置き換えます。",
+      wrongSize: "{{side}}: {{printer}} のこの側のノズルは {{size}} mm ですが、プリンタープロファイルは {{profile}} mm 用です。",
     },
     autoOrient: 'オブジェクトの向きを自動で調整',
     autoOrientHint: 'スライスする前に、各オブジェクトを印刷に適した面へ自動で回転させます。ファイルに保存された向きは上書きされます。',
@@ -5756,6 +5812,8 @@ export default {
     labels: {
       roll: {
         option: 'ロール(ラベルプリンターのテープ)',
+        dieCutHint: '定型長のカット済みラベル。',
+        mediaSize: '用紙サイズ',
         hint: '選んだ長さにカットする連続テープ。ラベルプリンター用です。',
         tape: 'テープ幅',
         length: '長さ(mm)',
@@ -5764,6 +5822,7 @@ export default {
       direct: {
         hint: 'ラベルプリンターは {{tape}} mm テープのロール形式を使用します。',
         hintAnyTape: 'ラベルプリンターはロール形式を使用します。',
+        hintDieCut: 'ラベルプリンターは {{media}} のロール形式を使用します。',
         note: 'ラベルプリンターで白黒印刷されます。',
         print: 'ラベルプリンターで印刷',
         printed_one: '{{count}} 枚のラベルを印刷しました',
@@ -5772,6 +5831,7 @@ export default {
         printing_other: '{{count}} 枚のラベルを印刷中…',
         tooMany: '一度に印刷できるラベルは最大 {{max}} 枚です。スプールの選択数を減らしてください。',
         tooLong: 'これらのラベルには {{total}} mm のテープが必要ですが、1 回の印刷では最大 {{max}} mm までです。スプールの選択数を減らすか、短いラベルを使用してください。',
+        dieCutTooLong: 'これらのラベルには {{total}} mm のテープが必要ですが、1 回の印刷では最大 {{max}} mm までです。印刷するラベルの枚数を減らしてください。',
         gatewayTimeout: 'Bambuddy へ届く途中でリクエストがタイムアウトしました。再試行する前に、ラベルが印刷されたか確認してください。',
         jobTimedOut: '{{minutes}} 分後にラベルプリンターの待機を打ち切りました。プリンターを確認してください。ラベルはまだ印刷される可能性があります。',
         jobUnknown: 'Bambuddy はこの印刷ジョブをもう認識していません。再試行する前に、ラベルが印刷されたか確認してください。',
@@ -5987,6 +6047,13 @@ export default {
     storageLocationNone: '保管場所未設定',
     lowStockThresholdOverride: '在庫低下のしきい値（このスプール）',
     lowStockThresholdOverrideHelp: '空欄の場合、グローバル設定（{{global}}%）を使用します。',
+    nozzleTemp: 'ノズル温度',
+    nozzleTempMin: '最小',
+    nozzleTempMax: '最大',
+    nozzleTempFromPreset: 'プリセットから',
+    nozzleTempHelp: '任意。ラベルに印刷され、スプールをAMSスロットに割り当てるとプリンターに送信されます。',
+    nozzleTempIncomplete: '最小値と最大値の両方を入力するか、両方を空欄にしてください。',
+    nozzleTempInvalid: '1〜500の整数で入力してください。最小値は最大値以下にする必要があります。',
     // Internal material / article number (#2870)
     materialNumber: '資材番号',
     materialNumberPlaceholder: '例：15',
@@ -6233,6 +6300,8 @@ export default {
     kProfilesPerPrinter: 'Kプロファイル',
     kProfileNotSet: '未設定',
     kProfileFlowMismatch: 'このプロファイルは{{profile}}ノズルで測定されましたが、装着されているのは{{fitted}}ノズルのため適用されません',
+    kProfileStoredMismatchTag: 'このフィラメントと一致しません',
+    kProfileStoredMismatch: 'このKプロファイルはスプールに保存されていますが、フィラメントと一致しません。削除するには未設定を選択してください。',
     nozzle: 'ノズル',
     unknownModel: '不明なモデル',
     onePrinter: 'プリンター1台',
@@ -6439,6 +6508,7 @@ export default {
     },
     variants: {
       editNote: 'これらの候補はキュー追加時に決まります。変更するにはキャンセルして追加し直してください。',
+      filamentsFor: '{{filename}} のフィラメント: {{filaments}}',
       title: 'プリンターの候補',
       help: '1つのジョブ、キューは1枠。条件に合う最初に空いたプリンターがそのファイルを印刷します。',
       unknownModel: '不明なモデル',
@@ -6497,6 +6567,8 @@ export default {
     invalidDateTime: '有効な日時を入力してください',
     openCalendar: 'カレンダーを開く',
     requireManualStart: '手動開始を要求',
+    label: 'ラベル',
+    labelPlaceholder: '例: 注文 #7652',
     awaitingReviewNote: 'この印刷はレビュー待ちです。キューを管理する人が開始すると印刷が始まります。',
     requirePreviousSuccess: '前の印刷が成功した場合のみ開始',
     autoOffAfter: '完了後にプリンターの電源を切る',
@@ -6524,6 +6596,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: 必要 {{required}}g、一致するスプール合計で {{remaining}}g（AMSフィラメントバックアップ）',
     printAnyway: 'それでも印刷',
     forceColorMatch: 'カラーマッチを強制',
+    forcedColorStandIn: '{{color}} を待機中。表示中のスプールは使用されません。代わりにそのスプールで印刷するにはスロットを選択してください。',
     overrideGroupLoaded: '現在装着中',
     overrideGroupInventory: '在庫あり（未装着）',
     overrideGroupSaved: 'このジョブに保存済み',
@@ -6566,6 +6639,7 @@ export default {
     submitPartial: '{{succeeded}}件成功、{{failed}}件失敗',
     printJob: '印刷ジョブ',
     slicedForOtherModel: 'このファイルは{{sliced}}用にスライスされていますが、{{model}}で印刷します',
+    printerIncompatible: 'このファイルは{{sliced}}用にスライスされているため、{{name}}（{{model}}）では印刷できません。G-codeが別のプリンター用です。互換性のあるプリンターを選択してください',
     archiveDataUnavailable: 'アーカイブデータを利用できません。ソースファイルが削除された可能性があります。フィラメントマッピングは無効です。',
     operationFailed: '操作を完了できませんでした',
     printerSelector: {
@@ -7107,6 +7181,7 @@ export default {
     leftOnly: '左のみ',
     rightOnly: '右のみ',
     allFlow: 'すべてのフロー',
+    waitingForNozzles: 'プリンターがノズルを報告するのを待っています',
     hfOnly: 'HFのみ',
     sOnly: 'Sのみ',
     sortName: 'ソート: 名前',
@@ -7262,7 +7337,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMSマッピングを保存',
-      description: 'スライサー自身が選択したAMSスロット（project_file MQTTコマンドから）をアーカイブに保存し、後で再印刷する際にファイルのタイプ/色から再導出するのではなく、同じ物理スプールを再利用できるようにします。デフォルトはオフです。',
+      description: 'スライサー自身が選択したAMSスロット（project_file MQTTコマンドから）をキューのジョブに保持し、印刷時にアーカイブへ引き継ぎます。後で再印刷する際にファイルのタイプ/色から再導出するのではなく、同じ物理スプールを再利用できるようにします。デフォルトはオフです。',
     },
     gcodeInjection: {
       title: 'G-codeインジェクション',
@@ -7280,7 +7355,7 @@ export default {
     howItWorks: {
       title: '仕組み',
       step1: '同じLAN上では、仮想プリンターはスライサー（Bambu Studio / OrcaSlicer）に自動的に表示されます。他のネットワークからは、IPアドレスとアクセスコードで手動で追加してください。',
-      step2: 'アーカイブ、レビュー、キューモードでは、スライサーの「送信」ボタンを使用して3MFファイルをBambuddyにアップロードします。スライサーは「印刷成功」と表示しますが、ファイルは保存され、印刷はされません。',
+      step2: 'ファイル管理、レビュー、キューモードでは、スライサーの「送信」ボタンを使用して3MFファイルをBambuddyにアップロードします。スライサーは「印刷成功」と表示しますが、ファイルは保存され、印刷はされません。',
       step3: 'プロキシモードでは、仮想プリンターはすべてのトラフィックを実際のプリンターに転送します。直接接続されているかのように印刷がすぐに開始されます。',
     },
     toast: {
@@ -7522,6 +7597,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'スマートプラグを操作する権限がありません',
+      noUpdate: 'スマートプラグを変更する権限がありません',
+      noDelete: 'スマートプラグを削除する権限がありません',
+      noCreate: 'スマートプラグを追加する権限がありません',
+    },
     offline: 'オフライン',
     admin: '管理',
     openPlugAdminPage: 'プラグ管理ページを開く',
@@ -7940,6 +8021,9 @@ export default {
     priority: '優先度',
     pushoverRetry: '緊急再通知 (秒)',
     pushoverExpire: '緊急有効期限 (秒)',
+    pushoverSound: '通知音',
+    pushoverSoundPlaceholder: 'デバイスのデフォルト',
+    pushoverSoundHelp: '組み込みのサウンドを選ぶか、Pushover アカウントのカスタムサウンド名を入力し、「設定をテスト」で確認してください。欄を空にするとすべての組み込みサウンドが表示されます。空欄の場合はデバイスのデフォルトのサウンドが使われます。',
     botToken: 'ボットトークン',
     chatId: 'チャットID',
     telegramThreadId: 'フォーラムトピック ID',

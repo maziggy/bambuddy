@@ -149,6 +149,13 @@ class PrintQueueItem(Base):
     # exactly as before the migration.
     preheat_override: Mapped[str] = mapped_column(String(10), default="inherit", server_default="inherit")
     preheat_chamber_target_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Set when the preheat's max wait ran out before the targets were reached
+    # and the job was sent anyway (#3839): JSON with the reached and target
+    # temperatures. Kept for the job's history; None otherwise.
+    preheat_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The user's own label, such as an order number (#3847). Copied onto the
+    # run's note when the job prints, so History finds it too.
+    label: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     # Status: pending, printing, completed, failed, skipped, cancelled
     status: Mapped[str] = mapped_column(String(20), default="pending")

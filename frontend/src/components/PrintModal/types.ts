@@ -141,6 +141,8 @@ export interface ScheduleOptions {
   requirePreviousSuccess: boolean;
   autoOffAfter: boolean;
   gcodeInjection: boolean;
+  /** The user's own label on the job, such as an order number (#3847). */
+  label: string;
   staggerEnabled: boolean;
   staggerGroupSize: number;
   staggerIntervalMinutes: number;
@@ -156,6 +158,7 @@ export const DEFAULT_SCHEDULE_OPTIONS: ScheduleOptions = {
   requirePreviousSuccess: false,
   autoOffAfter: false,
   gcodeInjection: false,
+  label: '',
   staggerEnabled: false,
   staggerGroupSize: 2,
   staggerIntervalMinutes: 5,
@@ -316,6 +319,10 @@ export interface FilamentMappingProps {
   forceColorMatch?: Record<number, boolean>;
   /** Called when a slot's force-color-match checkbox is toggled. */
   onForceColorMatchChange?: (slotId: number, value: boolean) => void;
+  /** Slots whose tray is the one the job was saved with while the job keeps
+   *  its forced colour for them (#3711): shown as picked, but not a pick
+   *  made here, so they wait for the forced colour like an auto-filled slot. */
+  keptForcedSlots?: number[];
   /** Names the plate this panel maps, when one panel is rendered per selected
    *  plate. Each plate prints its own subset of the file's slots and gets its
    *  own AMS mapping, so the panels have to be told apart. */

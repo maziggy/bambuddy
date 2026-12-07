@@ -146,7 +146,7 @@ def setting_id_to_filament_id(setting_id: str) -> str:
 
 def derived_filament_id(base: str) -> str:
     """The filament_id the naming rule gives for a suffix-free setting_id,
-    without the table of exceptions. ``scripts/generate_filament_id_tables.py``
+    without the table of exceptions. ``scripts/generate_filament_tables.py``
     lists exactly the presets where this differs from Bambu's own id."""
     sunlu = _SUNLU_SETTING_ID.fullmatch(base)
     if sunlu:

@@ -694,3 +694,27 @@ async def test_each_slot_read_gets_its_k_profile_before_the_read_ends():
     # Applied before the read ends, so the printer is still held for it.
     assert seen == {"client": client, "slots": [(0, 1), (0, 2)], "printing": False}
     applied.assert_awaited_once_with(1, 0, 1)
+
+
+@pytest.mark.asyncio
+async def test_each_slot_read_gets_the_spools_own_preset_too():
+    """#3514: the queue's read puts the tag's profile back like Re-read RFID,
+    so a spool's own preset is applied again before the job starts."""
+    from backend.app.services.ams_rfid_reread import RereadResult
+
+    client = SimpleNamespace(state=_state(exist=0b0110, read_done=0))
+    preset = AsyncMock()
+
+    async def fake_reread(c, slots, *, is_printing, on_read):
+        on_read(0, 1)
+        return RereadResult(read=1, timed_out=1)
+
+    with (
+        patch("backend.app.services.print_scheduler.printer_manager.get_client", MagicMock(return_value=client)),
+        patch("backend.app.services.print_scheduler.reread_slots", fake_reread),
+        patch("backend.app.api.routes.printers._apply_pa_after_refresh", AsyncMock()),
+        patch("backend.app.api.routes.printers._apply_tag_preset_after_refresh", preset),
+    ):
+        await PrintScheduler()._run_rfid_reread(1, [(0, 1), (0, 2)])
+
+    preset.assert_awaited_once_with(1, 0, 1, None)

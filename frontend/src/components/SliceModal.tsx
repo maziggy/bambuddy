@@ -1,4 +1,4 @@
-import { Cloud, CloudOff, Cog, Grid2x2, Loader2, RefreshCw, Search, X } from 'lucide-react';
+import { Cloud, CloudOff, Cog, Grid2x2, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import {
   type PresetSource,
   type SliceJobProgress,
   type LoadedSpoolPrinter,
+  type NozzleSide,
   type SliceRequest,
   type SlicerCloudStatus,
   type UnifiedPreset,
@@ -51,8 +52,14 @@ import {
 import {
   defaultNozzleFlows,
   extruderCount,
+  fittedSides,
   hasNozzleFlowChoice,
+  hasNozzleSideChoice,
   profileNozzleDiameter,
+  autoSide,
+  resolvedSide,
+  sideMisfit,
+  sideSize,
   type NozzleFlowName,
 } from '../utils/sliceNozzleFlow';
 
@@ -79,9 +86,32 @@ function writeFlag(key: string, value: boolean): void {
 
 const NO_LOADED_PRINTERS: LoadedSpoolPrinter[] = [];
 
+// "Add filament" (#3826): the most filaments the dialog lets a slice carry,
+// the file's own included.
+const MAX_FILAMENTS = 16;
+
+// Added slots go to the backend only for the formats it pads or never trims:
+// a 3MF (sliced ones included, as an archive re-slice is) and STL / STEP.
+function canAddFilaments(filename: string): boolean {
+  return /\.(3mf|stl|step|stp)$/i.test(filename);
+}
+
+// A slot the user added past the file's own. Its preset and color are where
+// the row starts; picks made on the row afterwards live in the positional
+// lists like any other row's.
+interface AddedSlot {
+  preset: PresetRef | null;
+  colour: string | null;
+}
+
+// A row of the slot list: the file's own slots, then the added ones.
+type FilamentRow = PlateFilament & { added?: boolean; addedPreset?: PresetRef | null };
+
 export type SliceSource =
   | { kind: 'libraryFile'; id: number; filename: string }
-  | { kind: 'archive'; id: number; filename: string };
+  // printerId: the printer the archive printed on. A re-slice is for that
+  // printer, so its nozzles are the ones read (#3814).
+  | { kind: 'archive'; id: number; filename: string; printerId?: number | null };
 
 interface SliceModalProps {
   source: SliceSource;
@@ -332,6 +362,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // for every slot up front would defeat that chain, because a sent colour
   // outranks the preset's own `default_filament_colour` (#2977).
   const [filamentColours, setFilamentColours] = useState<(string | null)[]>([]);
+  // Slots added past the file's own (#3826). Kept apart from the file's slot
+  // list so a refetch, a plate change or "Slice all plates" can't drop them.
+  const [addedSlots, setAddedSlots] = useState<AddedSlot[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   // null = plate not yet picked (or single-plate / non-3MF — picker is skipped
   // and we'll backfill 1 at submit time). Set to a 1-indexed plate number once
@@ -409,6 +442,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       process_preset: PresetRef;
       filament_presets: PresetRef[];
       bed_type: string | null;
+      filament_map: NozzleSide[] | null;
     }) => api.createSlicerPipeline(body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['slicer-pipelines'] });
@@ -487,7 +521,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // drop the "— not used by this plate" suffix and the dropdowns become
   // selectable. Across the whole project, every defined slot IS used by
   // at least one plate, so this is correct in slice-all mode.
-  const filamentSlots = useMemo<PlateFilament[]>(() => {
+  const fileSlots = useMemo<PlateFilament[]>(() => {
     const reqs = filamentReqsQuery.data?.filaments ?? [];
     const base: PlateFilament[] =
       reqs.length > 0
@@ -498,6 +532,26 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     }
     return base;
   }, [sliceAllPlates, filamentReqsQuery.data]);
+  // The file's slots, then the ones the user added (#3826). Every positional
+  // list below (presets, colors, nozzle sides) indexes this combined list. An
+  // added row is always open to pick, and carries no material of its own, so
+  // the pre-pick's material rule never re-picks it.
+  const filamentSlots = useMemo<FilamentRow[]>(
+    () => [
+      ...fileSlots,
+      ...addedSlots.map((slot, i) => ({
+        slot_id: fileSlots.length + i + 1,
+        type: '',
+        color: slot.colour ?? '',
+        used_grams: 0,
+        used_meters: 0,
+        used_in_plate: true,
+        added: true,
+        addedPreset: slot.preset,
+      })),
+    ],
+    [fileSlots, addedSlots],
+  );
 
   const presetsQuery = useQuery({
     queryKey: ['slicerPresets'],
@@ -566,6 +620,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     () => buildCompatibilityIndex(printerModelsQuery.data ?? {}, printerParents),
     [printerModelsQuery.data, printerParents],
   );
+  // A row's material for its label. An added slot has no material of its own
+  // (#3826), nor does an STL's: the label names the picked profile's instead.
+  const slotType = (slot: FilamentRow, idx: number): string =>
+    slot.type
+    || (presetsQuery.data && findPreset(presetsQuery.data, filamentPresets[idx] ?? null, 'filament')?.filament_type)
+    || '';
 
   // What the connected printers have loaded (#3172), for the two filters and
   // the Pick screen. A caller who may not read printer status gets an error
@@ -605,20 +665,6 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   }, [selectedPrinterName, printerParents]);
   const nozzleExtruders = extruderCount(profileModel);
   const showNozzleFlow = hasNozzleFlowChoice(profileModel) && !useEmbedded;
-  const flowFromPrinter = useMemo(
-    () => defaultNozzleFlows(spoolPrinters, profileModel, profileDiameter),
-    [spoolPrinters, profileModel, profileDiameter],
-  );
-  // The user's own pick; kept while it fits the profile's extruder count.
-  const [chosenNozzleFlows, setChosenNozzleFlows] = useState<NozzleFlowName[] | null>(null);
-  const chosenFits = chosenNozzleFlows != null && chosenNozzleFlows.length === nozzleExtruders;
-  const nozzleFlows: NozzleFlowName[] = chosenFits
-    ? chosenNozzleFlows
-    : (flowFromPrinter?.flows ?? Array<NozzleFlowName>(nozzleExtruders).fill('Standard'));
-  // Sent when the user picked it or a printer said it. Otherwise the backend
-  // reads it from the printers the caller may use, which this dialog may not
-  // see without printers:read, and slices for Standard when none says.
-  const sendNozzleFlows = showNozzleFlow && (chosenFits || flowFromPrinter != null);
   const filamentNameIndex = useMemo(
     () => (presetsQuery.data ? buildFilamentNameIndex(presetsQuery.data) : new Map()),
     [presetsQuery.data],
@@ -719,6 +765,111 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     () => processFilamentSlots(effectiveProcessValues(presetValues, designOverrides, designKeys, processOverrides)),
     [presetValues, designOverrides, designKeys, processOverrides],
   );
+
+  // Nozzle side per filament (#3814). A dual-nozzle printer can carry two
+  // nozzle sizes, and the slicer prints every filament from the left one
+  // unless told otherwise. Auto (0) leaves it to Bambuddy, which puts it on
+  // the side of the profile's nozzle size; Left (1) / Right (2) are sent as
+  // given. Kept with the filament list it was picked for.
+  const showNozzleSide = hasNozzleSideChoice(profileModel) && !useEmbedded;
+  // Keyed on the file's slots, not the combined list: adding or removing a
+  // slot keeps the sides already picked.
+  const [pickedSides, setPickedSides] = useState<{ slots: PlateFilament[]; sides: NozzleSide[] }>({
+    slots: [],
+    sides: [],
+  });
+  const nozzleSides: NozzleSide[] = filamentSlots.map((_, i) =>
+    pickedSides.slots === fileSlots ? (pickedSides.sides[i] ?? 0) : 0,
+  );
+  const setNozzleSides = (sides: NozzleSide[]) => setPickedSides({ slots: fileSlots, sides });
+
+  // "Add filament" (#3826). Offered for the formats the backend pads, and not
+  // while the file's own settings drive the slice: that path loads no
+  // filament profiles for an added slot.
+  const showAddFilament = canAddFilaments(source.filename) && !useEmbedded;
+  const atFilamentLimit = filamentSlots.length >= MAX_FILAMENTS;
+  const highestProcessSlot = Math.max(0, ...processSlots);
+  // Only a 3MF has its unused added slots trimmed; an STL / STEP keeps every
+  // slot sent, so the "won't be included" hint would be wrong there. (A 3MF
+  // without a project config keeps them too, but that can't be told here.)
+  const trimsAddedSlots = /\.3mf$/i.test(source.filename);
+  // The color an added slot starts with: its preset's own, else slot 1's.
+  const addedSlotColour = (preset: PresetRef | null): string | null => {
+    const data = presetsQuery.data;
+    const own = data && preset ? findPreset(data, preset, 'filament')?.filament_colour : null;
+    return own || filamentColours[0] || filamentSlots[0]?.color || null;
+  };
+  // A positional list grown (with `fill`) or cut to `length`.
+  const fitTo = <T,>(current: T[], length: number, fill: T): T[] =>
+    Array.from({ length }, (_, i) => current[i] ?? fill);
+  const addFilament = () => {
+    if (atFilamentLimit) return;
+    const idx = filamentSlots.length;
+    const preset = filamentPresets[0] ?? null;
+    const colour = addedSlotColour(preset);
+    setAddedSlots((current) => [...current, { preset, colour }]);
+    setFilamentPresets((current) => [...fitTo(current, idx, null), preset]);
+    // The row's start color rides on the slot itself, so a plate change
+    // that clears the color overrides still leaves it.
+    setFilamentColours((current) => [...fitTo(current, idx, null), null]);
+    setNozzleSides([...nozzleSides, 0]);
+    // Picked by the user as much as a dropdown choice is: exempt from the
+    // loaded-spools re-pick.
+    explicitFilamentSlots.current.add(idx);
+  };
+  const removeLastFilament = () => {
+    if (addedSlots.length === 0) return;
+    const idx = filamentSlots.length - 1;
+    setAddedSlots((current) => current.slice(0, -1));
+    setFilamentPresets((current) => fitTo(current, idx, null));
+    setFilamentColours((current) => fitTo(current, idx, null));
+    setNozzleSides(nozzleSides.slice(0, idx));
+    explicitFilamentSlots.current.delete(idx);
+    if (pickerRow === idx) setPickerRow(null);
+  };
+  // The printers the slice is for: an archive's own printer, as the backend
+  // reads it for a re-slice, else every online printer of the model.
+  const archivePrinterId = source.kind === 'archive' ? (source.printerId ?? null) : null;
+  const nozzlePrinters = useMemo(
+    () => (archivePrinterId == null ? spoolPrinters : spoolPrinters.filter((p) => p.id === archivePrinterId)),
+    [spoolPrinters, archivePrinterId],
+  );
+  const fitted = useMemo(() => fittedSides(nozzlePrinters, profileModel), [nozzlePrinters, profileModel]);
+  const slotIsUsed = (slot: PlateFilament, idx: number) =>
+    slot.used_in_plate !== false || (!useEmbedded && processSlots.has(slot.slot_id ?? idx + 1));
+  // The sides the slice prints from, which alone need the profile's nozzle
+  // size for the flow default; null on a printer without the choice.
+  const usedSidesKey = showNozzleSide
+    ? [
+        ...new Set(
+          filamentSlots.flatMap((slot, i) =>
+            slotIsUsed(slot, i) ? [resolvedSide(nozzleSides[i], fitted, profileDiameter)] : [],
+          ),
+        ),
+      ]
+        .sort()
+        .join(',') || null
+    : null;
+  const flowFromPrinter = useMemo(
+    () =>
+      defaultNozzleFlows(
+        nozzlePrinters,
+        profileModel,
+        profileDiameter,
+        usedSidesKey == null ? null : new Set(usedSidesKey.split(',').map(Number)),
+      ),
+    [nozzlePrinters, profileModel, profileDiameter, usedSidesKey],
+  );
+  // The user's own pick; kept while it fits the profile's extruder count.
+  const [chosenNozzleFlows, setChosenNozzleFlows] = useState<NozzleFlowName[] | null>(null);
+  const chosenFits = chosenNozzleFlows != null && chosenNozzleFlows.length === nozzleExtruders;
+  const nozzleFlows: NozzleFlowName[] = chosenFits
+    ? chosenNozzleFlows
+    : (flowFromPrinter?.flows ?? Array<NozzleFlowName>(nozzleExtruders).fill('Standard'));
+  // Sent when the user picked it or a printer said it. Otherwise the backend
+  // reads it from the printers the caller may use, which this dialog may not
+  // see without printers:read, and slices for Standard when none says.
+  const sendNozzleFlows = showNozzleFlow && (chosenFits || flowFromPrinter != null);
 
   // "Slice as designed" is offered only when the source carries embedded
   // settings (a real project 3MF, not an STL) AND the picked printer matches
@@ -827,6 +978,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     setFilamentPresets((current) => {
       return filamentSlots.map((slot, i) => {
         const cur = current[i] ?? null;
+        if (!cur && slot.addedPreset) return slot.addedPreset;
         if (cur) {
           const p = findPreset(data, cur, 'filament');
           // Compatible with the printer is not on its own a reason to keep it:
@@ -953,6 +1105,10 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ...(autoOrient ? { auto_orient: true } : {}),
       ...(autoArrange ? { auto_arrange: true } : {}),
       ...(sendNozzleFlows ? { nozzle_volume_type: nozzleFlows } : {}),
+      // Sent only when a side was picked; all Auto is the same as none.
+      ...(showNozzleSide && nozzleSides.some((side) => side !== 0)
+        ? { filament_map: filamentPresets.map((_, i) => nozzleSides[i] ?? 0) }
+        : {}),
     };
   }
 
@@ -1077,7 +1233,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 <div className="space-y-4 min-w-0">
               {/* Slicer Pipelines (#1425): apply a saved preset bundle to all
                   four slots, or save the current selection as a pipeline.
-                  Pipelines are managed in Settings → Workflow → Pipelines. */}
+                  Pipelines are managed in Settings → Workflow → Slicer & Pipelines. */}
               <div className="flex flex-wrap items-center gap-2 px-2 py-1.5 rounded-md bg-bambu-dark/40 border border-bambu-dark-tertiary">
                 <span className="text-xs font-medium text-bambu-gray flex items-center gap-1">
                   <Cog className="w-3.5 h-3.5" /> {t('slice.pipelines.label', 'Pipeline')}
@@ -1100,8 +1256,27 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     setPrinterPreset(listed(picked.printer_preset));
                     setProcessPreset(listed(picked.process_preset));
                     setBedType(picked.bed_type);
+                    // A pipeline with more filaments than the slot list adds
+                    // the rest as added slots (#3826), all of them: the
+                    // backend leaves out the ones nothing prints with.
+                    const total = Math.max(
+                      filamentSlots.length,
+                      Math.min(picked.filament_presets.length, MAX_FILAMENTS),
+                    );
+                    const extra = picked.filament_presets
+                      .slice(filamentSlots.length, total)
+                      .map((ref) => {
+                        const preset = listed(ref);
+                        return { preset, colour: addedSlotColour(preset) };
+                      });
+                    if (extra.length > 0) {
+                      setAddedSlots((current) => [...current, ...extra]);
+                      setFilamentColours((current) => fitTo(current, total, null));
+                    }
                     setFilamentPresets((current) => {
-                      const next = current.length > 0 ? [...current] : picked.filament_presets.map(() => null);
+                      const next = current.length > 0
+                        ? fitTo(current, total, null)
+                        : picked.filament_presets.map(() => null);
                       for (let i = 0; i < next.length; i++) {
                         if (i < picked.filament_presets.length) {
                           next[i] = listed(picked.filament_presets[i]);
@@ -1113,6 +1288,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                       }
                       return next;
                     });
+                    // Its nozzle sides (#3814), padded like the filaments.
+                    setNozzleSides(
+                      fitTo(nozzleSides, total, 0 as NozzleSide).map((side, i) =>
+                        i < picked.filament_presets.length ? (picked.filament_map?.[i] ?? 0) : side,
+                      ),
+                    );
                     showToast(t('slice.pipelines.toast.applied', 'Applied "{{name}}"', { name: picked.name }), 'success');
                     // Reset the dropdown so the user can re-apply the same
                     // pipeline if needed (selects don't fire onChange when
@@ -1175,6 +1356,10 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                           process_preset: processPreset,
                           filament_presets: nonNull,
                           bed_type: bedType,
+                          filament_map:
+                            showNozzleSide && nozzleSides.some((side) => side !== 0)
+                              ? nonNull.map((_, i) => nozzleSides[i] ?? 0)
+                              : null,
                         });
                       }}
                       disabled={createPipelineMutation.isPending || !pipelineDraftName.trim()}
@@ -1396,7 +1581,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                   sourceName={source.filename}
                 />
               ) : (
-                filamentSlots.map((slot, idx) => {
+                <>
+                {filamentSlots.map((slot, idx) => {
                   // Slots flagged by the backend as not used by the
                   // picked plate are auto-picked from project metadata
                   // and disabled — the slicer CLI still needs a
@@ -1404,58 +1590,157 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                   // have to think about slots their plate doesn't
                   // paint with. used_in_plate defaults to true when
                   // missing (sliced 3MFs and the no-flag legacy path).
-                  const isUsed =
-                    slot.used_in_plate !== false || (!useEmbedded && processSlots.has(slot.slot_id ?? idx + 1));
+                  const isUsed = slotIsUsed(slot, idx);
+                  const rowType = slotType(slot, idx);
                   const baseLabel =
                     filamentSlots.length > 1
                       ? t('slice.filamentSlot', {
                           index: idx + 1,
-                          type: slot.type,
+                          type: rowType,
                         })
                       : t('slice.filament');
+                  const slotNumber = slot.slot_id ?? idx + 1;
+                  // The backend leaves out the added slots past the last one a
+                  // setting prints with (a gap before it stays); say so until a
+                  // setting uses this one or a later one.
+                  const addedUnused =
+                    slot.added && trimsAddedSlots && !useEmbedded && slotNumber > highestProcessSlot;
+                  const isLastAdded = slot.added && idx === filamentSlots.length - 1;
+                  const removeBlocked = processSlots.has(slotNumber);
                   const label = isUsed
                     ? baseLabel
                     : `${baseLabel} ${t('slice.notUsedByPlate')}`;
+                  const side = resolvedSide(nozzleSides[idx], fitted, profileDiameter);
+                  const sideName = (s: 1 | 2) => (s === 1 ? t('slice.nozzleFlow.left') : t('slice.nozzleFlow.right'));
+                  const sideLabel = (s: 1 | 2) => {
+                    const size = sideSize(fitted, s);
+                    return size ? `${sideName(s)} · ${size} mm` : sideName(s);
+                  };
+                  const bySize = autoSide(fitted, profileDiameter);
+                  const misfit = sideMisfit(fitted, side, profileDiameter);
                   return (
-                    <PresetDropdown
+                    <div
                       key={`filament-${idx}`}
-                      label={label}
-                      slot="filament"
-                      data={sortedPresets ?? presetsQuery.data}
-                      value={filamentPresets[idx] ?? null}
-                      onChange={(ref) => {
-                        explicitFilamentSlots.current.add(idx);
-                        setFilamentPresets((current) => {
-                          const next = current.length === filamentSlots.length
-                            ? [...current]
-                            : filamentSlots.map((_, i) => current[i] ?? null);
-                          next[idx] = ref;
-                          return next;
-                        });
-                      }}
-                      disabled={isEnqueuing || !isUsed || useEmbedded}
-                      // Shown for every filament slot now that it is editable,
-                      // not just multi-color ones: a single-slot STL is exactly
-                      // the case with no colour anywhere else to inherit.
-                      swatchColor={filamentColours[idx] ?? slot.color}
-                      swatchColorLabel={t('slice.filamentColour')}
-                      onSwatchColorChange={(colour) =>
-                        setFilamentColours((current) => {
-                          const next = current.length === filamentSlots.length
-                            ? [...current]
-                            : filamentSlots.map((_, i) => current[i] ?? null);
-                          next[idx] = colour;
-                          return next;
-                        })
-                      }
-                      selectedPrinterName={selectedPrinterName}
-                      compatIndex={compatIndex}
-                      allowed={filamentFilter}
-                      filteredLabel={t('slice.filters.notLoaded', 'Not loaded')}
-                      onPick={loadedPrinters.length > 0 ? () => setPickerRow(idx) : undefined}
-                    />
+                      className="space-y-1"
+                      data-testid={`slice-filament-row-${idx}`}
+                      data-added={slot.added ? 'true' : undefined}
+                    >
+                      <PresetDropdown
+                        label={label}
+                        slot="filament"
+                        data={sortedPresets ?? presetsQuery.data}
+                        value={filamentPresets[idx] ?? null}
+                        onChange={(ref) => {
+                          explicitFilamentSlots.current.add(idx);
+                          setFilamentPresets((current) => {
+                            const next = current.length === filamentSlots.length
+                              ? [...current]
+                              : filamentSlots.map((_, i) => current[i] ?? null);
+                            next[idx] = ref;
+                            return next;
+                          });
+                        }}
+                        disabled={isEnqueuing || !isUsed || useEmbedded}
+                        // Shown for every filament slot now that it is editable,
+                        // not just multi-color ones: a single-slot STL is exactly
+                        // the case with no colour anywhere else to inherit.
+                        swatchColor={filamentColours[idx] ?? slot.color}
+                        swatchColorLabel={t('slice.filamentColour')}
+                        onSwatchColorChange={(colour) =>
+                          setFilamentColours((current) => {
+                            const next = current.length === filamentSlots.length
+                              ? [...current]
+                              : filamentSlots.map((_, i) => current[i] ?? null);
+                            next[idx] = colour;
+                            return next;
+                          })
+                        }
+                        selectedPrinterName={selectedPrinterName}
+                        compatIndex={compatIndex}
+                        allowed={filamentFilter}
+                        filteredLabel={t('slice.filters.notLoaded', 'Not loaded')}
+                        onPick={loadedPrinters.length > 0 ? () => setPickerRow(idx) : undefined}
+                      />
+                      {(addedUnused || isLastAdded) && (
+                        <div className="flex items-start justify-between gap-2 pl-1">
+                          <p className="text-xs text-bambu-gray/70">
+                            {addedUnused ? t('slice.addedFilamentUnused') : null}
+                          </p>
+                          {isLastAdded && (
+                            <button
+                              type="button"
+                              onClick={removeLastFilament}
+                              disabled={isEnqueuing || removeBlocked}
+                              title={removeBlocked ? t('slice.removeFilamentInUse') : undefined}
+                              aria-label={t('slice.removeFilament')}
+                              className="flex-shrink-0 inline-flex items-center gap-1 text-xs px-2 py-1 text-bambu-gray hover:text-white border border-bambu-dark-tertiary rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              <X className="w-3 h-3" />
+                              {t('slice.removeFilament')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {showNozzleSide && isUsed && (
+                        <div className="pl-1" data-testid={`slice-nozzle-side-${idx}`}>
+                          <label className="flex items-center gap-2 text-xs text-bambu-gray">
+                            <span className="shrink-0">{t('slice.nozzleSide.label')}</span>
+                            <select
+                              value={nozzleSides[idx]}
+                              aria-label={`${t('slice.nozzleSide.label')}: ${label}`}
+                              title={t('slice.nozzleSide.hint')}
+                              onChange={(e) => {
+                                const next = [...nozzleSides];
+                                next[idx] = Number(e.target.value) as NozzleSide;
+                                setNozzleSides(next);
+                              }}
+                              disabled={isEnqueuing}
+                              className="px-2 py-1 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-xs focus:outline-none focus:border-bambu-gray disabled:opacity-50"
+                            >
+                              <option value={0}>
+                                {bySize
+                                  ? t('slice.nozzleSide.autoTo', { side: `${sideName(bySize)} · ${profileDiameter} mm` })
+                                  : t('slice.nozzleSide.auto')}
+                              </option>
+                              <option value={1}>{sideLabel(1)}</option>
+                              <option value={2}>{sideLabel(2)}</option>
+                            </select>
+                          </label>
+                          {misfit && (
+                            <p className="text-xs text-amber-400 mt-1" role="alert">
+                              {t('slice.nozzleSide.wrongSize', {
+                                side: sideName(side),
+                                printer: misfit.printerName,
+                                size: misfit.sizes[side],
+                                profile: profileDiameter,
+                              })}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
-                })
+                })}
+                {showAddFilament && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={addFilament}
+                      disabled={isEnqueuing || atFilamentLimit || filamentPresets[0] == null}
+                      title={atFilamentLimit ? t('slice.filamentLimitReached', { max: MAX_FILAMENTS }) : undefined}
+                      className="inline-flex items-center gap-1 text-xs px-2 py-1 bg-bambu-green/20 hover:bg-bambu-green/30 text-bambu-green border border-bambu-green/40 rounded disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <Plus className="w-3 h-3" />
+                      {t('slice.addFilament')}
+                    </button>
+                    {atFilamentLimit && (
+                      <span className="text-xs text-bambu-gray/70">
+                        {t('slice.filamentLimitReached', { max: MAX_FILAMENTS })}
+                      </span>
+                    )}
+                  </div>
+                )}
+                </>
               )}
                 </div>
 
@@ -1610,7 +1895,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
             compatIndex={compatIndex}
             slotLabel={
               filamentSlots.length > 1
-                ? t('slice.filamentSlot', { index: pickerRow + 1, type: filamentSlots[pickerRow].type })
+                ? t('slice.filamentSlot', { index: pickerRow + 1, type: slotType(filamentSlots[pickerRow], pickerRow) })
                 : t('slice.filament')
             }
             onClose={() => setPickerRow(null)}

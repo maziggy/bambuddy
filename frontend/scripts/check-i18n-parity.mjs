@@ -149,6 +149,7 @@ const DE_COGNATES = [
   'Hostname', 'Backend', 'K-Profile', 'Kernel',  // #3631: same word in this language
   'A4 (210 × 297 mm)',  // #3296 page size name in the custom label sheet form — ISO name and metric size, written the same
   'Apps',  // notifications badge for messages from connected apps — same word
+  'Alternative',  // #3815 queue job marker — same word in German
   '{{ams}} · Slot {{slot}}',  // #2587 runout slot label — "Slot" is the DE term too
   'Auto',  // calibrationMode_auto — German UI uses the loanword (matches BambuStudio DE)
   'Name', 'Status', 'Tag', 'Tags', 'Online', 'Offline', 'Standard', 'Modus',
@@ -232,6 +233,7 @@ const FR_COGNATES = [
   'EC984C,#6CD4BC,A66EB9,D87694',
   'Proxy', 'Navigation', 'Budget', 'Commit', 'Designer',
   'Compact',  // cam-wall status overlay mode — same word in French
+  'Alternative',  // #3815 queue job marker — same word in French
   'ntfy, Pushover, Discord, etc.',
   '{{filament}} @ {{temp}}°C',  // drying badge: filament code + universal °C
   'Simple', 'Expert',  // slicer settings visibility tiers — identical words in French
@@ -491,6 +493,7 @@ const UK_COGNATES = [
 const NL_COGNATES = [
   '{{day}} {{hour}}: {{count}} print', '{{day}} {{hour}}: {{count}} prints', 'AMS {{amsId}} T{{trayId}} · Printer #{{printerId}}', 'Tag: {{tag}}', 'Printer {{id}}', 'URL *', '{{count}} tag', '{{count}} tags', 'Cache', '~{{weight}}g filament', '{{date}}: {{count}} print', '{{date}}: {{count}} prints',  // #3638: same in this language
   'Database', 'Backend', 'In AMS', 'Kernel',  // #3631: same word in this language
+  'Bed {{now}} / {{target}} °C',  // #3839 preheat on the printer card — "bed" is the Dutch word too
   'Account',  // #3602 account menu — the Dutch word for a user account
   '{{page}} · {{width}} × {{height}} mm · {{capacity}} labels ({{cols}} × {{rows}})',  // #3296 custom sheet summary — "labels" is the Dutch word too
   'A4 (210 × 297 mm)',  // #3296 page size name in the custom label sheet form — ISO name and metric size, written the same

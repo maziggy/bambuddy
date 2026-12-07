@@ -21,6 +21,8 @@ import {
 } from '../../utils/slicerPrinterMatch';
 import { flowApplies, flowLabel, normaliseFlow } from '../../utils/nozzleFlow';
 import type { NozzleFlow } from '../../utils/nozzleFlow';
+import { kProfileHotendNumber } from '../../utils/rackHotend';
+import { isRackPrinterModel } from '../../utils/trayIds';
 
 /**
  * The spool form's Printers tab: which filament preset this spool uses on each
@@ -254,6 +256,28 @@ export function PrinterProfilesSection({
     entry.printer.connected
       ? entry.calibrations.filter(cal => isMatchingCalibration(cal, formData))
       : [];
+
+  /**
+   * The K profiles chosen for one printer, whether or not anything on the
+   * printer still matches them (#3857). Every one of these is saved, so every
+   * one has to be on screen: a profile stored for another filament, or kept
+   * while the printer is offline, was otherwise saved back unseen and applied
+   * at the next RFID read with no way to clear it.
+   */
+  const chosenFor = (entry: PrinterWithCalibrations) => {
+    const prefix = `${entry.printer.id}:`;
+    return Array.from(selectedProfiles.keys()).filter(key => key.startsWith(prefix));
+  };
+
+  /** The grid's rows: every size the model offers, plus any a stored choice is for. */
+  const gridDiameters = (entry: PrinterWithCalibrations, diameters: string[]) => {
+    const extra = chosenFor(entry)
+      .map(key => key.split(':')[2])
+      .filter(diameter => diameter && !diameters.includes(diameter));
+    return extra.length === 0
+      ? diameters
+      : Array.from(new Set([...diameters, ...extra])).sort((a, b) => parseFloat(a) - parseFloat(b));
+  };
 
   /**
    * Grid cells that could hold a K profile but do not -- the left rail's
@@ -560,7 +584,8 @@ export function PrinterProfilesSection({
                         <p className="text-sm text-bambu-gray italic py-1">
                           {t('inventory.noKProfilesMatch')}
                         </p>
-                      ) : (
+                      ) : null}
+                      {(matching.length > 0 || chosenFor(entry).length > 0) && (
                         /* A grid rather than a list of rows: nozzle size down
                            the side, hotend across the top. A dual-nozzle
                            machine has up to eight cells, and stacked rows made
@@ -584,7 +609,7 @@ export function PrinterProfilesSection({
                             </span>
                           ))}
 
-                          {active.diameters.map(diameter => (
+                          {gridDiameters(entry, active.diameters).map(diameter => (
                             <Fragment key={diameter}>
                               <span className="text-xs font-mono text-bambu-gray">{diameter}mm</span>
                               {columns(entry).map(column => {
@@ -595,7 +620,13 @@ export function PrinterProfilesSection({
                                 );
                                 const key = hotendKey(entry.printer.id, column.extruder, diameter);
                                 const chosen = selectedProfiles.get(key);
-                                if (candidates.length === 0) {
+                                // Chosen but not among the matches: stored for
+                                // another filament, or the printer is offline.
+                                // Kept as an option of its own so it shows and
+                                // can be set to Not set (#3857).
+                                const chosenUnlisted =
+                                  !!chosen && !candidates.some(cal => cal.cali_idx === chosen.cali_idx);
+                                if (candidates.length === 0 && !chosen) {
                                   return (
                                     // The printer has no calibration for this
                                     // size on this hotend. Shown rather than
@@ -618,17 +649,31 @@ export function PrinterProfilesSection({
                                 // look configured and quietly do nothing.
                                 const fitted = fittedFlow(entry, column.extruder);
                                 const chosenFlow = normaliseFlow(chosen?.nozzle_id);
-                                const flowMismatch = !!chosen && !flowApplies(chosen.nozzle_id, fitted);
+                                // Not where each slot has a hotend of its own
+                                // (H3C, P3C): the profile is one rack hotend's
+                                // there, and the nozzle on the toolhead says
+                                // nothing about that one. An H2C's profile names
+                                // a rack nozzle too, but its slots feed the
+                                // toolhead, so the assign skips it on flow.
+                                const flowMismatch = !!chosen
+                                  && !(isRackPrinterModel(entry.printer.model)
+                                    && kProfileHotendNumber(chosen.nozzle_pos) !== null)
+                                  && !flowApplies(chosen.nozzle_id, fitted);
+                                // Offline, nothing can be matched; the stored
+                                // choice is shown without calling it wrong.
+                                const notMatching = chosenUnlisted && entry.printer.connected;
                                 return (
                                   <select
                                     key={key}
                                     title={
-                                      flowMismatch
-                                        ? t('inventory.kProfileFlowMismatch', {
-                                            profile: flowLabel(chosenFlow),
-                                            fitted: flowLabel(fitted),
-                                          })
-                                        : undefined
+                                      notMatching
+                                        ? t('inventory.kProfileStoredMismatch')
+                                        : flowMismatch
+                                          ? t('inventory.kProfileFlowMismatch', {
+                                              profile: flowLabel(chosenFlow),
+                                              fitted: flowLabel(fitted),
+                                            })
+                                          : undefined
                                     }
                                     aria-label={`${entry.printer.name} ${column.label} ${diameter}mm`}
                                     value={chosen ? String(chosen.cali_idx) : ''}
@@ -639,10 +684,17 @@ export function PrinterProfilesSection({
                                       chooseProfile(entry.printer.id, column.extruder, diameter, cal);
                                     }}
                                     className={`min-w-0 px-2 py-1.5 bg-bambu-dark-secondary border rounded-lg text-sm text-white focus:outline-none focus:border-bambu-green ${
-                                      flowMismatch ? 'border-amber-500/60' : 'border-bambu-dark-tertiary'
+                                      flowMismatch || notMatching ? 'border-amber-500/60' : 'border-bambu-dark-tertiary'
                                     }`}
                                   >
                                     <option value="">{t('inventory.kProfileNotSet')}</option>
+                                    {chosenUnlisted && (
+                                      <option value={String(chosen.cali_idx)}>
+                                        {`${flowLabel(chosenFlow) ? `[${flowLabel(chosenFlow)}] ` : ''}${chosen.name || chosen.filament_id || `#${chosen.cali_idx}`}  K=${chosen.k_value.toFixed(3)}${
+                                          notMatching ? ` (${t('inventory.kProfileStoredMismatchTag')})` : ''
+                                        }`}
+                                      </option>
+                                    )}
                                     {candidates.map(cal => {
                                       // The flow the profile was measured on.
                                       // Shown because the same filament reads a
@@ -653,9 +705,14 @@ export function PrinterProfilesSection({
                                       // declares none (an X1C declares none at
                                       // all), since there is nothing to say.
                                       const label = flowLabel(normaliseFlow(cal.nozzle_id));
+                                      // On a hotend rack, which hotend it is
+                                      // filed under: two of one size each have
+                                      // their own.
+                                      const hotend = kProfileHotendNumber(cal.nozzle_pos);
+                                      const hotendSuffix = hotend === null ? '' : ` \u00b7 ${t('printers.temperatures.mounted', { n: hotend })}`;
                                       return (
                                         <option key={cal.cali_idx} value={cal.cali_idx}>
-                                          {`${label ? `[${label}] ` : ''}${cal.name || cal.filament_id}  K=${cal.k_value.toFixed(3)}`}
+                                          {`${label ? `[${label}] ` : ''}${cal.name || cal.filament_id}  K=${cal.k_value.toFixed(3)}${hotendSuffix}`}
                                         </option>
                                       );
                                     })}

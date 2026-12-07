@@ -113,6 +113,15 @@ class TestRackPositionNumbering:
     def test_the_six_positions_map_to_the_ids_the_printer_uses(self):
         assert [rack_position_to_nozzle_id(p) for p in RACK_POSITIONS] == [16, 17, 18, 19, 20, 21]
 
+    def test_the_h2c_plan_keeps_six_positions_while_rack_ids_reach_an_h3c_s_nine(self):
+        """Widening the rack ids for the H3C (#3828) must not hand an H2C a seventh dock."""
+        from backend.app.services.bambu_mqtt import _RACK_NOZZLE_IDS, resolve_rack_nozzle_mapping
+
+        assert sorted(_RACK_NOZZLE_IDS) == list(range(16, 25))
+        assert rack_position_to_nozzle_id(7) is None
+        assert resolve_rack_nozzle_mapping([1, 0], 21) is not None
+        assert resolve_rack_nozzle_mapping([1, 0], 22) is None
+
     @pytest.mark.parametrize("position", [0, -1, 7, 16])
     def test_a_position_outside_the_rack_names_no_nozzle(self, position):
         assert rack_position_to_nozzle_id(position) is None

@@ -348,3 +348,19 @@ class TestQueueWithVariants:
         # others, and every consumer derives progress from the items instead.
         assert batch.archive_id is None
         assert batch.library_file_id is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_the_queue_names_each_candidates_plate(self, async_client, sliced_file_factory, printer_factory):
+        """Each alternative prints its own plate; the card names it per model (#3846)."""
+        await printer_factory(model="H2S")
+        await printer_factory(model="H2C")
+        h2s = await sliced_file_factory("H2S")
+        h2c = await sliced_file_factory("H2C")
+
+        payload = {"variants": [{"library_file_id": h2s.id, "plate_id": 3}, {"library_file_id": h2c.id}]}
+        item_id = (await async_client.post("/api/v1/queue/", json=payload)).json()["id"]
+
+        items = (await async_client.get("/api/v1/queue/")).json()
+        variants = next(i for i in items if i["id"] == item_id)["variants"]
+        assert [v["plate_id"] for v in variants] == [3, None]

@@ -12,6 +12,7 @@ import { SkipObjectsModal, SkipObjectsIcon } from '../components/SkipObjectsModa
 import { CameraDiagnoseModal } from '../components/CameraDiagnoseModal';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
+import { useOwnPrintCamera } from '../hooks/useOwnPrintCamera';
 import { isSideways, useSidewaysBox } from '../hooks/useSidewaysBox';
 import { isStandaloneWebApp, readOpenerTabId, requestCameraPopIn } from '../utils/camera';
 
@@ -46,6 +47,9 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
   const { hasPermission, authEnabled, user } = useAuth();
   const { printerId } = useParams<{ printerId: string }>();
   const id = parseInt(printerId || '0', 10);
+  // camera:view_own (#3854): no reconnecting once their print is over, and no
+  // diagnostics, which need camera:view.
+  const { ownOnly, printOver, stillWatching } = useOwnPrintCamera(id);
   const [searchParams] = useSearchParams();
   const fpsParam = parseInt(searchParams.get('fps') || '15', 10);
   const fps = Math.min(Math.max(isNaN(fpsParam) ? 15 : fpsParam, 1), 30);
@@ -308,7 +312,7 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
   useEffect(() => {
     // Only skip stall check during initial load, reconnecting, or transitioning
     // Continue checking even during streamError to detect recovery
-    if (streamMode !== 'stream' || streamLoading || isReconnecting || transitioning) {
+    if (streamMode !== 'stream' || streamLoading || isReconnecting || transitioning || printOver) {
       if (stallCheckIntervalRef.current) {
         clearInterval(stallCheckIntervalRef.current);
         stallCheckIntervalRef.current = null;
@@ -342,9 +346,11 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
           stallCheckIntervalRef.current = null;
         }
         setStreamLoading(false);
-        attemptReconnect();
+        if (await stillWatching()) attemptReconnect();
       } catch {
-        // Ignore fetch errors - server might be temporarily unavailable
+        // Ignore fetch errors - server might be temporarily unavailable. A
+        // camera:view_own status is refused once the print is over, though.
+        if (ownOnly) void stillWatching();
       }
     }, STALL_CHECK_INTERVAL);
 
@@ -354,26 +360,29 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
         stallCheckIntervalRef.current = null;
       }
     };
-  }, [streamMode, streamLoading, streamError, isReconnecting, transitioning, id, attemptReconnect]);
+  }, [streamMode, streamLoading, streamError, isReconnecting, transitioning, printOver, ownOnly, stillWatching, id, attemptReconnect]);
 
   const handleStreamError = (e: React.SyntheticEvent<HTMLImageElement>) => {
     // Clearing the src (reconnect, restart, mode switch) fires error with an empty src.
     if (!e.currentTarget.getAttribute('src')) return;
     setStreamLoading(false);
 
-    // Only auto-reconnect for live stream mode
-    if (streamMode === 'stream' && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
-      attemptReconnect();
-    } else if (streamMode === 'snapshot' && !snapshotRetriedRef.current) {
-      snapshotRetriedRef.current = true;
-      if (snapshotRetryTimerRef.current) clearTimeout(snapshotRetryTimerRef.current);
-      snapshotRetryTimerRef.current = setTimeout(() => {
-        snapshotRetryTimerRef.current = null;
-        setImageKey(Date.now());
-      }, SNAPSHOT_RETRY_MS);
-    } else {
-      setStreamError(true);
-    }
+    void stillWatching().then((watching) => {
+      if (!watching) return;
+      // Only auto-reconnect for live stream mode
+      if (streamMode === 'stream' && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+        attemptReconnect();
+      } else if (streamMode === 'snapshot' && !snapshotRetriedRef.current) {
+        snapshotRetriedRef.current = true;
+        if (snapshotRetryTimerRef.current) clearTimeout(snapshotRetryTimerRef.current);
+        snapshotRetryTimerRef.current = setTimeout(() => {
+          snapshotRetryTimerRef.current = null;
+          setImageKey(Date.now());
+        }, SNAPSHOT_RETRY_MS);
+      } else {
+        setStreamError(true);
+      }
+    });
   };
 
   const handleStreamLoad = () => {
@@ -805,6 +814,7 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
           >
             <RefreshCw className={`w-4 h-4 text-bambu-gray ${isDisabled ? 'animate-spin' : ''}`} />
           </button>
+          {!ownOnly && (
           <button
             onClick={() => setShowDiagnoseModal(true)}
             className="p-1.5 hover:bg-bambu-dark-tertiary rounded"
@@ -812,6 +822,7 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
           >
             <Stethoscope className="w-4 h-4 text-bambu-gray" />
           </button>
+          )}
           {/* No other Bambuddy tab can take it in a home-screen web app. */}
           {!isStandaloneWebApp() && (
           <button
@@ -893,14 +904,21 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
                   >
                     {t('camera.retry')}
                   </button>
+                  {!ownOnly && (
                   <button
                     onClick={() => setShowDiagnoseModal(true)}
                     className="px-4 py-2 bg-bambu-dark border border-bambu-dark-tertiary text-bambu-gray hover:text-white rounded transition-colors"
                   >
                     {t('camera.diagnose.button')}
                   </button>
+                  )}
                 </div>
               </div>
+            </div>
+          )}
+          {printOver && (
+            <div className="absolute inset-0 flex items-center justify-center bg-black z-20">
+              <p className="text-white text-center p-4">{t('printers.permission.noCameraOwn')}</p>
             </div>
           )}
           <img

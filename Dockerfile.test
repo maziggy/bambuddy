@@ -6,8 +6,10 @@ WORKDIR /app
 
 # Install system dependencies for testing
 # procps: pkill, which a camera test uses to clean up its fake ffmpeg.
+# git: the filament table generator test builds a throwaway repo.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    git \
     procps \
     && rm -rf /var/lib/apt/lists/*
 
@@ -36,6 +38,10 @@ RUN mkdir -p /app/data /app/logs /app/archive
 ENV PYTHONUNBUFFERED=1
 ENV DATA_DIR=/app/data
 ENV TESTING=1
+# Bytecode goes outside the mounted backend/. Without it, pytest reuses the
+# .pyc files a host run left in backend/**/__pycache__; they name the host
+# path, so inspect.getsource() (MCP file-route detection) finds no source.
+ENV PYTHONPYCACHEPREFIX=/tmp/pycache
 
 # Test image runs pytest and exits — there is no long-running service
 # to probe. HEALTHCHECK NONE is the documented Docker opt-out and

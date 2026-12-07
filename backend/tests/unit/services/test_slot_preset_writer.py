@@ -199,3 +199,77 @@ async def test_spoolman_helper_skips_when_tray_info_idx_unknown(db_session, prin
     )
     result = await db_session.execute(select(SlotPresetMapping).where(SlotPresetMapping.printer_id == printer.id))
     assert result.scalar_one_or_none() is None
+
+
+async def _spool_row(db_session):
+    from backend.app.models.spool import Spool
+
+    spool = Spool(
+        material="PLA",
+        subtype="Matte",
+        brand="Bambu Lab",
+        rgba="B15533FF",
+        label_weight=1000,
+        weight_used=0,
+        slicer_filament="GFA01",
+        slicer_filament_name="Bambu PLA Matte",
+    )
+    db_session.add(spool)
+    await db_session.commit()
+    return spool
+
+
+async def _row(db_session, printer_id):
+    return (
+        await db_session.execute(select(SlotPresetMapping).where(SlotPresetMapping.printer_id == printer_id))
+    ).scalar_one()
+
+
+@pytest.mark.asyncio
+async def test_the_per_model_preset_sent_is_the_one_named(db_session, printer_factory):
+    """#3514: a per-model custom preset was sent, but the slot card named the
+    spool's base preset, and its id derived from the shared filament id."""
+    from backend.app.services.slot_preset_writer import upsert_slot_preset_for_spool
+
+    printer = await printer_factory()
+    spool = await _spool_row(db_session)
+    await upsert_slot_preset_for_spool(
+        db=db_session,
+        spool=spool,
+        printer_id=printer.id,
+        ams_id=1,
+        tray_id=0,
+        tray_info_idx="GFA01",
+        setting_id="PFUSb326759a8ec7a5",
+        configured_tray_info_idx="GFA01",
+        slicer_filament="PFUSb326759a8ec7a5",
+        slicer_filament_name="# Bambu PLA Matte @BBL H2C 0.4 nozzle (Custom)",
+    )
+    await db_session.commit()
+
+    row = await _row(db_session, printer.id)
+    assert (row.preset_id, row.preset_name) == (
+        "PFUSb326759a8ec7a5",
+        "# Bambu PLA Matte @BBL H2C 0.4 nozzle (Custom)",
+    )
+
+
+@pytest.mark.asyncio
+async def test_without_a_per_model_preset_the_spools_own_is_named(db_session, printer_factory):
+    from backend.app.services.slot_preset_writer import upsert_slot_preset_for_spool
+
+    printer = await printer_factory()
+    spool = await _spool_row(db_session)
+    await upsert_slot_preset_for_spool(
+        db=db_session,
+        spool=spool,
+        printer_id=printer.id,
+        ams_id=1,
+        tray_id=0,
+        tray_info_idx="GFA01",
+        setting_id="GFSA01",
+    )
+    await db_session.commit()
+
+    row = await _row(db_session, printer.id)
+    assert (row.preset_id, row.preset_name) == ("GFSA01", "Bambu PLA Matte")

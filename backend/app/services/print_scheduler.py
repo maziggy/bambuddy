@@ -8,7 +8,7 @@ import re
 import time
 import uuid
 import zipfile
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -117,6 +117,7 @@ from backend.app.utils.filename import InvalidFilenameError, derive_remote_filen
 from backend.app.utils.library_paths import move_library_photos
 from backend.app.utils.local_time import utcnow_naive
 from backend.app.utils.printer_models import (
+    gcode_mismatch_message,
     is_dual_nozzle_model,
     is_gcode_compatible,
     is_nozzle_rack_model,
@@ -125,6 +126,7 @@ from backend.app.utils.printer_models import (
 )
 from backend.app.utils.threemf_tools import (
     default_plate_number,
+    extract_extruder_nozzles_from_3mf,
     extract_rack_plan_from_3mf,
     extract_slot_extruders_from_3mf,
     plate_bed_temperature,
@@ -577,6 +579,8 @@ class _ModelCandidate:
     variant: "PrintQueueVariant | None" = None
     # Nozzle diameter (mm) the file was sliced for, None when unknown (#3536).
     sliced_nozzle: float | None = None
+    # Size per MQTT extruder the plate prints with, None when unknown (#3814).
+    extruder_nozzles: dict[int, float] | None = None
 
 
 def _sliced_for_model(archive, library_file) -> str | None:
@@ -606,6 +610,41 @@ def _sliced_nozzle(archive, library_file) -> float | None:
     except (TypeError, ValueError):
         return None
     return value if value > 0 else None
+
+
+# (path, mtime_ns, size, plate) -> extract_extruder_nozzles_from_3mf's answer.
+# Candidates are rebuilt on every scheduler pass, the file rarely changes.
+_EXTRUDER_NOZZLES_CACHE: "OrderedDict[tuple, dict[int, float] | None]" = OrderedDict()
+_EXTRUDER_NOZZLES_CACHE_MAX = 256
+
+
+def _file_extruder_nozzles(archive, library_file, plate_id: int | None) -> dict[int, float] | None:
+    """Nozzle size per MQTT extruder a queued file's plate prints with (#3814).
+
+    None when unknown, which never holds a printer back: no file, a file that
+    cannot be read, or a single-nozzle one (see
+    ``extract_extruder_nozzles_from_3mf``). Never raises.
+    """
+    try:
+        if archive is not None:
+            path = settings.base_dir / archive.file_path
+        elif library_file is not None:
+            lib_path = Path(library_file.file_path)
+            path = lib_path if lib_path.is_absolute() else settings.base_dir / library_file.file_path
+        else:
+            return None
+        stat = path.stat()
+        key = (str(path), stat.st_mtime_ns, stat.st_size, plate_id)
+        if key in _EXTRUDER_NOZZLES_CACHE:
+            _EXTRUDER_NOZZLES_CACHE.move_to_end(key)
+            return _EXTRUDER_NOZZLES_CACHE[key]
+        needed = extract_extruder_nozzles_from_3mf(path, plate_id=_effective_plate_id(plate_id, path))
+    except Exception:
+        return None
+    _EXTRUDER_NOZZLES_CACHE[key] = needed
+    while len(_EXTRUDER_NOZZLES_CACHE) > _EXTRUDER_NOZZLES_CACHE_MAX:
+        _EXTRUDER_NOZZLES_CACHE.popitem(last=False)
+    return needed
 
 
 def _filament_constraints(candidate: _ModelCandidate) -> tuple[list[str] | None, list[dict] | None]:
@@ -695,6 +734,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
                 required_filament_types=item.required_filament_types,
                 filament_overrides=item.filament_overrides,
                 sliced_nozzle=_sliced_nozzle(item.archive, item.library_file),
+                extruder_nozzles=_file_extruder_nozzles(item.archive, item.library_file, item.plate_id),
             )
         ]
 
@@ -714,6 +754,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
             filament_overrides=v.filament_overrides,
             variant=v,
             sliced_nozzle=_sliced_nozzle(None, v.library_file),
+            extruder_nozzles=_file_extruder_nozzles(None, v.library_file, v.plate_id),
         )
         for v in ordered
     ]
@@ -1251,20 +1292,28 @@ def _nozzle_info_by_id(status) -> dict[int, dict]:
     return by_id
 
 
-# What the firmware puts in a nozzle's serial number when the carriage or dock
-# is empty. Measured on an H2C at idle, where the rack-side hotend had parked
-# its nozzle back in the rack (#2885).
+# What the firmware puts in a nozzle's serial number when it has none to report:
+# an empty carriage or dock, and also a nozzle without a chip. The H2C's fixed
+# left hotend (id 1) has no chip and reads "N/A" with max_temp 0 whatever is
+# fitted (#3803), so this alone never means "empty" there.
 _EMPTY_NOZZLE_SERIAL = "N/A"
+
+# On a rack machine, the hotend on the tool-changer carriage: the only one that
+# can hand its nozzle back to the rack and stand empty. Physical id 0 on the
+# H2C; the fixed hotend is id 1 (bambu_mqtt._FIXED_NOZZLE_ID).
+_RACK_HOTEND_ID = 0
 
 
 def _nozzle_is_mounted(entry: dict | None) -> bool:
-    """Whether a ``nozzle_info`` entry describes hardware that is actually there.
+    """Whether the rack carriage's ``nozzle_info`` entry describes a nozzle that is there.
 
-    A hotend entry is reported whether or not a nozzle is mounted, and an empty
-    carriage keeps the *last* nozzle's diameter — measured on an H2C at idle,
-    where id 1 read ``diameter "0.4"`` with ``max_temp 0``, ``serial_number
-    "N/A"`` and ``wear 0`` because that hotend had parked its nozzle back in
-    the dock. So the diameter is not a presence signal (#2885).
+    Only asked about the tool-changer carriage of a rack machine (see
+    :func:`_installed_nozzle_diameters`): a hotend entry is reported whether or
+    not a nozzle is mounted, and a carriage that has parked its nozzle in the
+    rack may keep the *last* nozzle's diameter, so the diameter alone is not a
+    presence signal (#2885). It is not asked about the H2C's fixed hotend: that
+    one has no chip and reads ``serial_number "N/A"`` with ``max_temp 0`` with
+    a nozzle fitted, which #2885 first misread as an empty carriage (#3803).
 
     Emptiness has to be stated, not merely unstated. The serial must be the
     firmware's explicit ``"N/A"`` marker *and* the temperature rating must be
@@ -1294,12 +1343,16 @@ def _installed_nozzle_diameters(status) -> list[float]:
     told us its nozzle hardware" — callers must treat that as unknown, not as a
     mismatch, so we never block a print on missing data.
 
-    A hotend whose ``nozzle_info`` entry says nothing is mounted is skipped even
-    though ``nozzles`` still carries a diameter for it: that value is stale, and
-    counting it would let a slice match a nozzle the machine does not have
-    (#2885). Printers that report no ``nozzle_info`` at all are unaffected.
+    On a rack machine, the carriage hotend is skipped when its ``nozzle_info``
+    entry says nothing is mounted, even though ``nozzles`` still carries a
+    diameter for it: that value may be stale, and counting it would let a slice
+    match a nozzle the machine does not have (#2885). Every other hotend counts
+    whenever it reports a diameter: the H2C's fixed hotend and all hotends of a
+    machine without a rack can't park their nozzle, and a nozzle without a chip
+    reads like an empty one there (#3803).
     """
     info = _nozzle_info_by_id(status)
+    has_rack = any(nozzle_id in _RACK_NOZZLE_IDS for nozzle_id in info)
     diameters: list[float] = []
     for index, nozzle in enumerate(getattr(status, "nozzles", None) or []):
         raw = getattr(nozzle, "nozzle_diameter", "") or ""
@@ -1307,8 +1360,11 @@ def _installed_nozzle_diameters(status) -> list[float]:
             value = float(raw)
         except (TypeError, ValueError):
             continue
-        if value > 0 and _nozzle_is_mounted(info.get(index)):
-            diameters.append(value)
+        if value <= 0:
+            continue
+        if has_rack and index == _RACK_HOTEND_ID and not _nozzle_is_mounted(info.get(index)):
+            continue
+        diameters.append(value)
     return diameters
 
 
@@ -1316,8 +1372,8 @@ def _rack_nozzle_diameters(status) -> list[float]:
     """Diameters sitting in the tool-changer rack, nearest dock first (#2885).
 
     Keyed off the nozzle ids themselves rather than the printer model: only a
-    rack machine ever reports ids 16-21, so there is no model registry to keep
-    in sync. An empty dock is simply absent from the payload — measured on an
+    rack machine ever reports ids 16 and up (16-21 on an H2C, 16-24 on an H3C),
+    so there is no model registry to keep in sync. An empty dock is simply absent from the payload — measured on an
     H2C whose R2 (id 17) was empty and unlisted while R1/R3/R4/R5/R6 were all
     present — so appearing here already means "a nozzle is in that dock".
 
@@ -1385,7 +1441,66 @@ def _nozzle_mismatch_message(
     )
 
 
-def _wrong_nozzle_label(printer_name: str, status, sliced_nozzle: float | None) -> str | None:
+# The side each MQTT extruder id is on, on every Bambu dual-nozzle printer.
+_EXTRUDER_SIDE = {0: "right", 1: "left"}
+
+
+def _extruder_nozzle_misses(status, extruder_nozzles: dict[int, float] | None) -> list[tuple[int, float, float]]:
+    """``(MQTT extruder id, size sliced for, size fitted)`` per extruder whose
+    fitted nozzle is not the size the file prints with there (#3814).
+
+    #1899 passes a dual-nozzle printer when either nozzle is the file's size,
+    so an H2D with 0.2 on the left and 0.4 on the right took a 0.4 file that
+    prints on the left. Only a POSITIVE mismatch counts: an extruder the
+    printer reports no size for, an unknown file, and a nozzle-rack machine
+    (H2C, which fetches the nozzle a part needs) give none.
+    """
+    if status is None or not extruder_nozzles:
+        return []
+    if any(nozzle_id in _RACK_NOZZLE_IDS for nozzle_id in _nozzle_info_by_id(status)):
+        return []
+    nozzles = getattr(status, "nozzles", None) or []
+    misses: list[tuple[int, float, float]] = []
+    for extruder_id, needed in sorted(extruder_nozzles.items(), reverse=True):
+        if not 0 <= extruder_id < len(nozzles):
+            continue
+        try:
+            fitted = float(getattr(nozzles[extruder_id], "nozzle_diameter", "") or 0)
+        except (TypeError, ValueError):
+            continue
+        if fitted > 0 and abs(fitted - needed) >= 0.05:
+            misses.append((extruder_id, needed, fitted))
+    return misses
+
+
+def _side(extruder_id: int) -> str:
+    return _EXTRUDER_SIDE.get(extruder_id, f"extruder {extruder_id}")
+
+
+def _extruder_mismatch_message(status, extruder_nozzles: dict[int, float] | None) -> str | None:
+    """The start guard's message for ``_extruder_nozzle_misses``, else None."""
+    misses = _extruder_nozzle_misses(status, extruder_nozzles)
+    if not misses:
+        return None
+    sliced = ", ".join(f"the {_side(e)} nozzle for {needed:g}mm" for e, needed, _ in misses)
+    fitted = ", ".join(f"{have:g}mm on the {_side(e)}" for e, _, have in misses)
+    return (
+        f"File sliced to print with {sliced}, but the printer has {fitted}. "
+        f"Re-slice it for the side that has the nozzle, or fit the matching nozzle before printing."
+    )
+
+
+def describe_extruder_nozzles(extruder_nozzles: dict[int, float]) -> str:
+    """``{1: 0.4}`` -> ``"left 0.4mm"``, left first."""
+    return ", ".join(f"{_side(e)} {d:g}mm" for e, d in sorted(extruder_nozzles.items(), reverse=True))
+
+
+def _wrong_nozzle_label(
+    printer_name: str,
+    status,
+    sliced_nozzle: float | None,
+    extruder_nozzles: dict[int, float] | None = None,
+) -> str | None:
     """Label of a printer that cannot print a *sliced_nozzle* file, else None (#3536).
 
     Used by the "Any <model>" pick, which before #3536 ignored the nozzle and
@@ -1394,13 +1509,17 @@ def _wrong_nozzle_label(printer_name: str, status, sliced_nozzle: float | None) 
     nozzles), so a printer is only ever skipped on a POSITIVE mismatch. The
     decision stays in ``_nozzle_mismatch_message`` (same tolerance, same rack
     rule as the start guard); this only formats the name for the wait reason.
+    ``extruder_nozzles`` adds the start guard's per-side check (#3814).
     """
     if status is None:
         return None
     installed = _installed_nozzle_diameters(status)
     rack = _rack_nozzle_diameters(status)
     if _nozzle_mismatch_message(sliced_nozzle, installed, rack) is None:
-        return None
+        misses = _extruder_nozzle_misses(status, extruder_nozzles)
+        if not misses:
+            return None
+        return f"{printer_name} ({', '.join(f'{_side(e)} {have:g}mm' for e, _, have in misses)})"
     where = _format_diameters(installed) if installed else "no nozzle mounted"
     if rack:
         where += f", rack {_format_diameters(rack)}"
@@ -1736,6 +1855,9 @@ class PrintScheduler:
         # The same, for the MQTT relay's filament/low event: its own record, so
         # one channel having been told never silences the other.
         self._relayed_filament_low: set[tuple[int, int, int, int]] = set()
+        # Both records are stored (#3877): a restart used to send every alert
+        # that was still true again. Loaded once, before the first check.
+        self._filament_low_loaded = False
         # Earliest monotonic time the next low-filament check may run (#2913).
         self._filament_low_next_check: float = 0.0
         # SKU key -> (condition, events told) for a SKU that is alerting (#2955): the
@@ -1859,6 +1981,14 @@ class PrintScheduler:
         # `notify_dispatch_cancelled` from the queue routes, consumed by
         # `_preheat_sleep`, and cleared when the dispatch exits.
         self._cancelled_dispatches: set[int] = set()
+        # Item ids whose preheat the user cut short with Start now (#3839).
+        # Like the cancel set: consumed by `_preheat_sleep`, cleared when the
+        # stage ends. `_preheating` holds the items in the stage right now.
+        self._skip_preheat: set[int] = set()
+        self._preheating: set[int] = set()
+        # Item id -> the preheat note (JSON) its dispatch writes with the move
+        # to printing; dropped when the dispatch ends without one (#3839).
+        self._preheat_notes: dict[int, str] = {}
         # printer_id -> monotonic time it was first seen terminal while one of
         # its queue rows was still 'printing'. Reset by any non-terminal
         # observation, so it measures an unbroken run rather than a total.
@@ -2797,6 +2927,22 @@ class PrintScheduler:
                         skip_reasons["printer_out_of_scope"] = skip_reasons.get("printer_out_of_scope", 0) + 1
                         continue
 
+                    # Cross-model safety gate (#2578) for a job on one printer
+                    # (#3843): the queue routes refuse it, but a row from
+                    # before, a virtual printer or a pipeline run can still
+                    # name a printer of another model, which runs whatever it
+                    # is sent. Held, not failed: moving it fixes it.
+                    printer_model = pinned_printers.get(item.printer_id, ("", ""))[1]
+                    sliced_for = _sliced_for_model(item.archive, item.library_file)
+                    if gcode_mismatch_message(sliced_for, printer_model):
+                        await hold_item(
+                            item,
+                            f"File was sliced for {sliced_for}, which is not compatible with {printer_model} "
+                            "— move it to a printer of a compatible model",
+                        )
+                        skip_reasons["sliced_model_mismatch"] = skip_reasons.get("sliced_model_mismatch", 0) + 1
+                        continue
+
                     # Held by a sensor interlock (#1148). Checked before the
                     # busy_printers test that would otherwise swallow it
                     # silently — "waiting for a printer" and "waiting for you
@@ -3238,6 +3384,7 @@ class PrintScheduler:
                                 unmatched_on=unmatched_on,
                                 refused_uploads={pid: self._upload_refusal_kind.get(pid) for pid in backoff_printers},
                                 sliced_nozzle=candidate.sliced_nozzle,
+                                extruder_nozzles=candidate.extruder_nozzles,
                                 holds_out=call_holds,
                                 unmatched_todo=lambda pid, item=item: self._unmatched_todo_memo.get(
                                     self._unmatched_key(item, pid), []
@@ -3815,11 +3962,12 @@ class PrintScheduler:
         self._wake.set()
 
     async def _run_rfid_reread(self, printer_id: int, slots: list[tuple[int, int]]) -> None:
-        """Read ``slots`` on ``printer_id``, then re-apply each read slot's K-profile as Re-read RFID does."""
+        """Read ``slots`` on ``printer_id``, then re-apply each read slot's K-profile
+        and the spool's own preset over the tag's (#3514), as Re-read RFID does."""
         client = printer_manager.get_client(printer_id)
         if client is None:
             return
-        from backend.app.api.routes.printers import _apply_pa_after_refresh
+        from backend.app.api.routes.printers import _after_refresh
 
         read: list[tuple[int, int]] = []
         result = await reread_slots(
@@ -3829,15 +3977,15 @@ class PrintScheduler:
             on_read=lambda ams_id, slot: read.append((ams_id, slot)),
         )
         # Awaited, not spawned as Re-read RFID does: the printer stays held
-        # until each read slot has its K-profile, so the job cannot start
-        # before it is applied.
+        # until each read slot has its K-profile and preset, so the job
+        # cannot start before they are applied.
         # A slot the printer was never asked to read (refused, stopped, out of
         # time) is tried again on a later pass.
         tried = self._rfid_tried.get(printer_id)
         if tried is not None:
             tried.difference_update(set(slots) - set(result.sent))
         if read:
-            await asyncio.gather(*(_apply_pa_after_refresh(printer_id, a, s) for a, s in read))
+            await asyncio.gather(*(_after_refresh(printer_id, a, s, None) for a, s in read))
         logger.info(
             "AMS read on printer %s done: %d read, %d timed out%s%s",
             printer_id,
@@ -3943,6 +4091,7 @@ class PrintScheduler:
                 # running; drop it so the set cannot grow without bound and a
                 # re-queued item never inherits a stale cancellation.
                 self._cancelled_dispatches.discard(item_id)
+                self._preheat_notes.pop(item_id, None)
                 # Release the claim on every exit. Once dispatch has finished the
                 # row's status carries the lock (printing/failed/cancelled are all
                 # != pending), so the token is only needed for the duration of the
@@ -4483,7 +4632,10 @@ class PrintScheduler:
                 # the nozzle is readable here. Fail-safe: no status or no reported
                 # nozzle means "fits" (None) and the printer is woken as before.
                 label = _wrong_nozzle_label(
-                    printer.name, printer_manager.get_status(printer.id), candidate.sliced_nozzle
+                    printer.name,
+                    printer_manager.get_status(printer.id),
+                    candidate.sliced_nozzle,
+                    candidate.extruder_nozzles,
                 )
                 if label:
                     logger.info(
@@ -4559,6 +4711,7 @@ class PrintScheduler:
         unmatched_on: Callable[[int], Awaitable[list[str]]] | None = None,
         refused_uploads: Mapping[int, FtpFailureKind | None] | None = None,
         sliced_nozzle: float | None = None,
+        extruder_nozzles: dict[int, float] | None = None,
         holds_out: dict[int, list[TodoFilament]] | None = None,
         unmatched_todo: Callable[[int], list[TodoFilament]] | None = None,
         short_is_missing: bool = False,
@@ -4599,6 +4752,9 @@ class PrintScheduler:
             sliced_nozzle: Nozzle diameter the file was sliced for (#3536). A printer
                            without that nozzle is passed over; None (unknown) passes
                            every printer, as before.
+            extruder_nozzles: The size per MQTT extruder the plate prints with (#3814).
+                              A printer whose nozzle on such a side is another size
+                              is passed over too; None passes every printer.
             holds_out: Filled with the filaments each printer lacks, by printer id, when
                        the answer is a filament wait (#3615). Nothing else changes.
             unmatched_todo: The structured form of what ``unmatched_on`` names (#3615).
@@ -4680,7 +4836,9 @@ class PrintScheduler:
             # fits (_wrong_nozzle_label returns None). Checked first on purpose: a
             # wrong-nozzle printer that is busy, excluded or offline must not read as
             # "Busy"/"Offline", which would hold the job silently forever.
-            wrong_nozzle = _wrong_nozzle_label(printer.name, printer_manager.get_status(printer.id), sliced_nozzle)
+            wrong_nozzle = _wrong_nozzle_label(
+                printer.name, printer_manager.get_status(printer.id), sliced_nozzle, extruder_nozzles
+            )
             if wrong_nozzle:
                 printers_wrong_nozzle.append(wrong_nozzle)
                 continue
@@ -4862,6 +5020,13 @@ class PrintScheduler:
             or printers_offline_no_plug
             or printers_missing_filament
         ):
+            if extruder_nozzles:
+                # The file prints from given sides (#3814); naming one size would
+                # read as wrong for a printer that has it on the other side.
+                return None, (
+                    f"No {normalized_model}{location_suffix} has the nozzles the file prints with "
+                    f"({describe_extruder_nozzles(extruder_nozzles)}): {', '.join(printers_wrong_nozzle)}"
+                )
             return None, (
                 f"No {normalized_model}{location_suffix} has a {sliced_nozzle:g}mm nozzle: "
                 f"{', '.join(printers_wrong_nozzle)}"
@@ -7479,8 +7644,6 @@ class PrintScheduler:
         cannot resolve to a spool has no remaining weight it can stand behind,
         and guessing one is how the remain percentage would have got in.
         """
-        from backend.app.models.spool import Spool
-
         # Time-gated rather than run on every pass. run() sleeps
         # _fast_check_interval -- 3 seconds -- on any productive pass, and the
         # early-return path counts as productive while an upload is in flight
@@ -7496,6 +7659,52 @@ class PrintScheduler:
         if now < self._filament_low_next_check:
             return
         self._filament_low_next_check = now + _FILAMENT_LOW_MIN_INTERVAL
+
+        await self._load_filament_low_notified()
+        before = (set(self._notified_filament_low), set(self._relayed_filament_low))
+        try:
+            await self._check_filament_low_slots(db)
+        finally:
+            if (self._notified_filament_low, self._relayed_filament_low) != before:
+                await self._save_filament_low_notified()
+
+    async def _load_filament_low_notified(self) -> None:
+        """Restore the low-filament alerts sent before the restart (#3877).
+
+        A failed read only costs that protection once: it is logged and not
+        retried, so the check is not held up by it.
+        """
+        if self._filament_low_loaded:
+            return
+        self._filament_low_loaded = True
+        from backend.app.services.filament_low_notified import NOTIFY, RELAY, load_filament_low_notified
+
+        try:
+            loaded = await load_filament_low_notified()
+        except Exception as e:
+            logger.warning("Could not load the low-filament alerts already sent: %s", e)
+            return
+        self._notified_filament_low |= loaded[NOTIFY]
+        self._relayed_filament_low |= loaded[RELAY]
+
+    async def _save_filament_low_notified(self) -> None:
+        """Store the low-filament alerts sent so far (#3877).
+
+        A failed write only costs that protection for the next restart, so it is
+        logged and the check goes on.
+        """
+        from backend.app.services.filament_low_notified import NOTIFY, RELAY, save_filament_low_notified
+
+        try:
+            await save_filament_low_notified(
+                lambda: {NOTIFY: self._notified_filament_low, RELAY: self._relayed_filament_low}
+            )
+        except Exception as e:
+            logger.warning("Could not store the low-filament alerts already sent: %s", e)
+
+    async def _check_filament_low_slots(self, db: AsyncSession) -> None:
+        """The body of ``_check_filament_low``, after its time gate."""
+        from backend.app.models.spool import Spool
 
         try:
             # on_filament_low defaults to off on every provider, so on most
@@ -8055,7 +8264,10 @@ class PrintScheduler:
             printer_ids |= {
                 pid
                 for pid in cache[key]
-                if _wrong_nozzle_label("", printer_manager.get_status(pid), candidate.sliced_nozzle) is None
+                if _wrong_nozzle_label(
+                    "", printer_manager.get_status(pid), candidate.sliced_nozzle, candidate.extruder_nozzles
+                )
+                is None
             }
         return printer_ids
 
@@ -9581,12 +9793,24 @@ class PrintScheduler:
         # A print sent for it earlier that never started is not one any more.
         self._forget_unstarted_print(item_id, unless_printing=False)
 
+    def request_preheat_skip(self, item_id: int) -> bool:
+        """Start now: end an item's preheat or heat soak and send it (#3839).
+
+        Returns False when the item is not in the stage (it never was, or the
+        stage just ended), so the route can say so. Advisory like a cancel.
+        """
+        if item_id not in self._preheating:
+            return False
+        self._skip_preheat.add(item_id)
+        return True
+
     async def _preheat_sleep(self, item_id: int, seconds: float) -> bool:
         """Sleep in slices, returning False as soon as the item stops wanting preheat.
 
         A single long ``asyncio.sleep`` cannot notice a cancellation that lands
         while it is parked, so the wait is chopped into
-        ``_PREHEAT_CANCEL_CHECK_SECONDS`` slices with a check after each.
+        ``_PREHEAT_CANCEL_CHECK_SECONDS`` slices with a check after each. Start
+        now (#3839) ends the sleep early with True: the item still prints.
         """
         remaining = float(seconds)
         while remaining > 0:
@@ -9595,6 +9819,8 @@ class PrintScheduler:
             remaining -= slice_secs
             if item_id in self._cancelled_dispatches:
                 return False
+            if item_id in self._skip_preheat:
+                return True
         return True
 
     def _preheat_flap_to_cooling(self, item_id: int, printer: Printer) -> None:
@@ -9818,174 +10044,227 @@ class PrintScheduler:
                                 logger.warning("Queue item %s: fast-path chamber M141 failed: %s", item.id, exc)
                         return True
 
-        logger.info(
-            "Queue item %s: preheat starting — bed=%d°C chamber_target=%d°C (source=%s override=%s "
-            "model=%s has_heater=%s has_sensor=%s) max_wait=%ds soak=%ds",
-            item.id,
-            bed_target,
-            chamber_target if do_chamber else 0,
-            chamber_source,
-            override,
-            model,
-            has_heater,
-            has_sensor,
-            max_wait,
-            soak_seconds,
-        )
-
-        # Preheat rollback registry: everything we set below is recorded here so
-        # `_dispatch_one`'s finally clause can unwind the whole heating regime
-        # (bed off, chamber off, airduct back to cooling) on any non-success
-        # exit. Populated as each command succeeds; consumed and cleared by
-        # `_dispatch_one`.
-        pin = self._preheat_pin.setdefault(printer.id, set())
-
-        # Dispatch heaters. set_bed_temperature / set_chamber_temperature already
-        # cache the target locally so the polling reads below see consistent
-        # state (firmware MQTT echoes lag by ~1s).
+        # What the card, the queue row and the Cam Wall show (#3839).
+        job_name = (getattr(archive, "print_name", None) or getattr(archive, "filename", None)) if archive else None
+        stage_info: dict = {
+            "queue_item_id": item.id,
+            # Who may press Start now, as for starting the job.
+            "created_by_id": getattr(item, "created_by_id", None),
+            "job_name": job_name,
+            "stage": "preheat",
+            "bed_target": int(bed_target),
+            "chamber_target": int(chamber_target) if do_chamber else 0,
+            "chamber_measured": bool(do_chamber and has_sensor),
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "wait_ends_at": (datetime.now(timezone.utc) + timedelta(seconds=max_wait)).isoformat(),
+            "soak_seconds": int(soak_seconds),
+            "soak_ends_at": None,
+            "timed_out": False,
+            "bed_reached": None,
+            "chamber_reached": None,
+        }
+        self._preheating.add(item.id)
+        printer_manager.set_queue_preheat(printer.id, dict(stage_info))
         try:
-            client.set_bed_temperature(bed_target)
-            pin.add("bed")
-            self._preheat_pin_bed[printer.id] = bed_target
-        except Exception as exc:
-            logger.warning("Queue item %s: preheat bed M140 failed: %s", item.id, exc)
-            return True
+            logger.info(
+                "Queue item %s: preheat starting — bed=%d°C chamber_target=%d°C (source=%s override=%s "
+                "model=%s has_heater=%s has_sensor=%s) max_wait=%ds soak=%ds",
+                item.id,
+                bed_target,
+                chamber_target if do_chamber else 0,
+                chamber_source,
+                override,
+                model,
+                has_heater,
+                has_sensor,
+                max_wait,
+                soak_seconds,
+            )
 
-        # Airduct mode (#1468 follow-up). Models with the cooling/heating flap
-        # (H2C/H2D/H2D Pro/H2S/X2D/P2S) keep the flap whatever the user last
-        # left it on, regardless of M141. Default cooling actively vents the
-        # chamber, so a `chamber_target > 0` print with the flap stuck in
-        # cooling never converges — the heater fights the open exhaust. We
-        # flip the flap BEFORE M141 to "heating" when the preheat wants
-        # chamber heat, and back to "cooling" when it doesn't (PLA-only print
-        # on an H2D that was previously running ABS would otherwise stay in
-        # heating mode and overheat PLA). The current-state read keeps the
-        # command idempotent — no MQTT chatter when the flap is already where
-        # we want it.
-        if supports_airduct(model):
-            desired_airduct = "heating" if chamber_target > 0 else "cooling"
-            desired_id = _AIRDUCT_MODE_HEATING if desired_airduct == "heating" else _AIRDUCT_MODE_COOLING
-            current_state = printer_manager.get_status(printer.id)
-            current_airduct = getattr(current_state, "airduct_mode", None) if current_state else None
-            if current_airduct != desired_id:
-                try:
-                    client.set_airduct_mode(desired_airduct)
-                    # As in the fast path: only pin a rollback for a flap we
-                    # saw in cooling. `current_airduct` of None means no mode
-                    # has been observed, so there is nothing to restore to.
-                    if desired_airduct == "heating" and current_airduct == _AIRDUCT_MODE_COOLING:
-                        pin.add("airduct")
-                except Exception as exc:
-                    logger.warning(
-                        "Queue item %s: preheat airduct %s mode failed: %s",
-                        item.id,
-                        desired_airduct,
-                        exc,
-                    )
+            # Preheat rollback registry: everything we set below is recorded here so
+            # `_dispatch_one`'s finally clause can unwind the whole heating regime
+            # (bed off, chamber off, airduct back to cooling) on any non-success
+            # exit. Populated as each command succeeds; consumed and cleared by
+            # `_dispatch_one`.
+            pin = self._preheat_pin.setdefault(printer.id, set())
 
-        if do_chamber and has_heater:
+            # Dispatch heaters. set_bed_temperature / set_chamber_temperature already
+            # cache the target locally so the polling reads below see consistent
+            # state (firmware MQTT echoes lag by ~1s).
             try:
-                client.set_chamber_temperature(chamber_target)
-                pin.add("chamber")
+                client.set_bed_temperature(bed_target)
+                pin.add("bed")
+                self._preheat_pin_bed[printer.id] = bed_target
             except Exception as exc:
-                logger.warning("Queue item %s: preheat chamber M141 failed: %s", item.id, exc)
+                logger.warning("Queue item %s: preheat bed M140 failed: %s", item.id, exc)
+                return True
 
-        # Release the pooled DB connection before the (potentially many-minute)
-        # heat-soak wait below (#2572). Every setting this method needs is read
-        # above; the wait/soak loop only polls printer_manager state and sleeps —
-        # it never touches the DB. Without this the caller's transaction sat
-        # "idle in transaction" for the whole soak, pinning one pooled connection
-        # per preheating printer. expire_on_commit=False keeps item/printer
-        # readable afterwards; there are no pending writes to lose here.
-        await db.commit()
+            # Airduct mode (#1468 follow-up). Models with the cooling/heating flap
+            # (H2C/H2D/H2D Pro/H2S/X2D/P2S) keep the flap whatever the user last
+            # left it on, regardless of M141. Default cooling actively vents the
+            # chamber, so a `chamber_target > 0` print with the flap stuck in
+            # cooling never converges — the heater fights the open exhaust. We
+            # flip the flap BEFORE M141 to "heating" when the preheat wants
+            # chamber heat, and back to "cooling" when it doesn't (PLA-only print
+            # on an H2D that was previously running ABS would otherwise stay in
+            # heating mode and overheat PLA). The current-state read keeps the
+            # command idempotent — no MQTT chatter when the flap is already where
+            # we want it.
+            if supports_airduct(model):
+                desired_airduct = "heating" if chamber_target > 0 else "cooling"
+                desired_id = _AIRDUCT_MODE_HEATING if desired_airduct == "heating" else _AIRDUCT_MODE_COOLING
+                current_state = printer_manager.get_status(printer.id)
+                current_airduct = getattr(current_state, "airduct_mode", None) if current_state else None
+                if current_airduct != desired_id:
+                    try:
+                        client.set_airduct_mode(desired_airduct)
+                        # As in the fast path: only pin a rollback for a flap we
+                        # saw in cooling. `current_airduct` of None means no mode
+                        # has been observed, so there is nothing to restore to.
+                        if desired_airduct == "heating" and current_airduct == _AIRDUCT_MODE_COOLING:
+                            pin.add("airduct")
+                    except Exception as exc:
+                        logger.warning(
+                            "Queue item %s: preheat airduct %s mode failed: %s",
+                            item.id,
+                            desired_airduct,
+                            exc,
+                        )
 
-        # Wait for convergence. Bed warm-up is fast (~5 min from cold); chamber
-        # via M141 takes a few minutes; chamber via bed radiation can take 20+.
-        # Poll every 3s — frequent enough for responsive logging without
-        # spamming the MQTT state stream. The "converged" predicate is:
-        #   bed reached target (within 2°C tolerance for floating-point + heater hysteresis),
-        #   AND
-        #   chamber phase satisfied (no chamber phase, no sensor, or sensor reached target).
-        BED_TOLERANCE = 2.0
-        CHAMBER_TOLERANCE = 2.0
-        POLL_INTERVAL = 3.0
-        deadline = asyncio.get_event_loop().time() + max_wait
+            if do_chamber and has_heater:
+                try:
+                    client.set_chamber_temperature(chamber_target)
+                    pin.add("chamber")
+                except Exception as exc:
+                    logger.warning("Queue item %s: preheat chamber M141 failed: %s", item.id, exc)
 
-        while True:
-            state = printer_manager.get_status(printer.id)
-            if state is None:
-                logger.warning("Queue item %s: preheat lost state during wait", item.id)
-                break
+            # Release the pooled DB connection before the (potentially many-minute)
+            # heat-soak wait below (#2572). Every setting this method needs is read
+            # above; the wait/soak loop only polls printer_manager state and sleeps —
+            # it never touches the DB. Without this the caller's transaction sat
+            # "idle in transaction" for the whole soak, pinning one pooled connection
+            # per preheating printer. expire_on_commit=False keeps item/printer
+            # readable afterwards; there are no pending writes to lose here.
+            await db.commit()
 
-            temps = state.temperatures or {}
-            bed_now = float(temps.get("bed", 0) or 0)
-            chamber_now = float(temps.get("chamber", 0) or 0)
-            bed_ok = bed_now >= bed_target - BED_TOLERANCE
+            # Wait for convergence. Bed warm-up is fast (~5 min from cold); chamber
+            # via M141 takes a few minutes; chamber via bed radiation can take 20+.
+            # Poll every 3s — frequent enough for responsive logging without
+            # spamming the MQTT state stream. The "converged" predicate is:
+            #   bed reached target (within 2°C tolerance for floating-point + heater hysteresis),
+            #   AND
+            #   chamber phase satisfied (no chamber phase, no sensor, or sensor reached target).
+            BED_TOLERANCE = 2.0
+            CHAMBER_TOLERANCE = 2.0
+            POLL_INTERVAL = 3.0
+            deadline = asyncio.get_event_loop().time() + max_wait
 
-            if not do_chamber:
-                chamber_ok = True  # phase disabled or model has neither sensor nor heater
-            elif not has_sensor:
-                chamber_ok = True  # P1S etc — can't read, rely on soak timer only
-            else:
-                chamber_ok = chamber_now >= chamber_target - CHAMBER_TOLERANCE
+            while True:
+                state = printer_manager.get_status(printer.id)
+                if state is None:
+                    logger.warning("Queue item %s: preheat lost state during wait", item.id)
+                    break
 
-            if bed_ok and chamber_ok:
-                logger.info(
-                    "Queue item %s: preheat target reached (bed=%.1f chamber=%.1f) — entering soak",
-                    item.id,
-                    bed_now,
-                    chamber_now,
-                )
-                break
+                temps = state.temperatures or {}
+                bed_now = float(temps.get("bed", 0) or 0)
+                chamber_now = float(temps.get("chamber", 0) or 0)
+                bed_ok = bed_now >= bed_target - BED_TOLERANCE
 
-            if asyncio.get_event_loop().time() >= deadline:
-                logger.info(
-                    "Queue item %s: preheat max_wait reached (bed=%.1f/%d chamber=%.1f/%d) — falling through to soak",
-                    item.id,
-                    bed_now,
-                    bed_target,
-                    chamber_now,
-                    chamber_target if do_chamber else 0,
-                )
-                break
+                if not do_chamber:
+                    chamber_ok = True  # phase disabled or model has neither sensor nor heater
+                elif not has_sensor:
+                    chamber_ok = True  # P1S etc — can't read, rely on soak timer only
+                else:
+                    chamber_ok = chamber_now >= chamber_target - CHAMBER_TOLERANCE
 
-            if not await self._preheat_sleep(item.id, POLL_INTERVAL):
-                logger.info(
-                    "Queue item %s: preheat aborted — item cancelled or deleted while waiting for temperature",
-                    item.id,
-                )
-                return False
-
-        if soak_seconds > 0:
-            if do_chamber and has_sensor:
-                remaining = self._chamber_soak_remaining(printer.id, float(chamber_target), soak_seconds)
-            else:
-                remaining = soak_seconds  # no sensor — can't verify history, run full soak
-            if remaining > 0:
-                logger.info(
-                    "Queue item %s: preheat soak — holding for %ds (of %ds configured; chamber "
-                    "has been above target for ~%ds already)",
-                    item.id,
-                    remaining,
-                    soak_seconds,
-                    soak_seconds - remaining,
-                )
-                if not await self._preheat_sleep(item.id, remaining):
+                if bed_ok and chamber_ok:
                     logger.info(
-                        "Queue item %s: preheat aborted — item cancelled or deleted during soak",
+                        "Queue item %s: preheat target reached (bed=%.1f chamber=%.1f) — entering soak",
+                        item.id,
+                        bed_now,
+                        chamber_now,
+                    )
+                    break
+
+                if asyncio.get_event_loop().time() >= deadline:
+                    logger.info(
+                        "Queue item %s: preheat max_wait reached (bed=%.1f/%d chamber=%.1f/%d) — falling through to soak",
+                        item.id,
+                        bed_now,
+                        bed_target,
+                        chamber_now,
+                        chamber_target if do_chamber else 0,
+                    )
+                    # Shown on the card for the rest of the stage (the soak),
+                    # and kept on the job once it is sent (#3839): the print
+                    # started short of its targets.
+                    stage_info.update(
+                        timed_out=True,
+                        bed_reached=round(bed_now, 1),
+                        chamber_reached=round(chamber_now, 1) if do_chamber and has_sensor else None,
+                    )
+                    printer_manager.set_queue_preheat(printer.id, dict(stage_info))
+                    self._preheat_notes[item.id] = json.dumps(
+                        {
+                            "kind": "max_wait",
+                            "waited_seconds": int(max_wait),
+                            "bed": round(bed_now, 1),
+                            "bed_target": int(bed_target),
+                            "chamber": stage_info["chamber_reached"],
+                            "chamber_target": stage_info["chamber_target"],
+                        }
+                    )
+                    break
+
+                if not await self._preheat_sleep(item.id, POLL_INTERVAL):
+                    logger.info(
+                        "Queue item %s: preheat aborted — item cancelled or deleted while waiting for temperature",
                         item.id,
                     )
                     return False
-            else:
-                logger.info(
-                    "Queue item %s: preheat soak skipped — chamber has been above %d°C for ≥%ds",
-                    item.id,
-                    chamber_target,
-                    soak_seconds,
-                )
+                if item.id in self._skip_preheat:
+                    logger.info("Queue item %s: preheat ended by Start now (bed=%.1f)", item.id, bed_now)
+                    break
 
-        logger.info("Queue item %s: preheat complete — proceeding to upload", item.id)
-        return True
+            if soak_seconds > 0 and item.id not in self._skip_preheat:
+                if do_chamber and has_sensor:
+                    remaining = self._chamber_soak_remaining(printer.id, float(chamber_target), soak_seconds)
+                else:
+                    remaining = soak_seconds  # no sensor — can't verify history, run full soak
+                if remaining > 0:
+                    stage_info.update(
+                        stage="soak",
+                        soak_ends_at=(datetime.now(timezone.utc) + timedelta(seconds=remaining)).isoformat(),
+                    )
+                    printer_manager.set_queue_preheat(printer.id, dict(stage_info))
+                    logger.info(
+                        "Queue item %s: preheat soak — holding for %ds (of %ds configured; chamber "
+                        "has been above target for ~%ds already)",
+                        item.id,
+                        remaining,
+                        soak_seconds,
+                        soak_seconds - remaining,
+                    )
+                    if not await self._preheat_sleep(item.id, remaining):
+                        logger.info(
+                            "Queue item %s: preheat aborted — item cancelled or deleted during soak",
+                            item.id,
+                        )
+                        return False
+                else:
+                    logger.info(
+                        "Queue item %s: preheat soak skipped — chamber has been above %d°C for ≥%ds",
+                        item.id,
+                        chamber_target,
+                        soak_seconds,
+                    )
+
+            logger.info("Queue item %s: preheat complete — proceeding to upload", item.id)
+            return True
+        finally:
+            self._preheating.discard(item.id)
+            self._skip_preheat.discard(item.id)
+            printer_manager.set_queue_preheat(printer.id, None)
 
     async def _power_on_and_wait(self, plug: SmartPlug, printer_id: int, db: AsyncSession) -> bool:
         """Turn on smart plug and wait for printer to connect.
@@ -10545,7 +10824,12 @@ class PrintScheduler:
                     db, item, printer_id=printer.id
                 ):
                     continue
-                if _wrong_nozzle_label(printer.name, printer_manager.get_status(printer.id), candidate.sliced_nozzle):
+                if _wrong_nozzle_label(
+                    printer.name,
+                    printer_manager.get_status(printer.id),
+                    candidate.sliced_nozzle,
+                    candidate.extruder_nozzles,
+                ):
                     continue
                 return printer
         return None
@@ -10621,6 +10905,7 @@ class PrintScheduler:
                 is_short=is_short,
                 unmatched_on=unmatched_on,
                 sliced_nozzle=candidates[0].sliced_nozzle,
+                extruder_nozzles=candidates[0].extruder_nozzles,
             )
             # Every idle printer short comes back as the first of them.
             if match_id is None or await is_short(match_id):
@@ -11648,34 +11933,46 @@ class PrintScheduler:
         # set to test against is "reachable", not "currently mounted". This runs
         # well before the rack picker at the bottom of this method, so without
         # the rack in scope here that picker never got the chance to run.
+        #
+        # A dual-nozzle printer is also checked per side (#3814): the file's
+        # plate prints from given extruders, and a 0.4 file printing on the
+        # left of an H2D with 0.2 left and 0.4 right passed the either-nozzle
+        # check above. Same fail-safe: only sides the file and the printer
+        # both state a size for are compared.
         sliced_nozzle = archive.nozzle_diameter if archive else None
+        nozzle_status = printer_manager.get_status(printer.id)
+        mismatch_msg = None
         if sliced_nozzle:
-            nozzle_status = printer_manager.get_status(item.printer_id)
             installed = _installed_nozzle_diameters(nozzle_status)
             rack = _rack_nozzle_diameters(nozzle_status)
             mismatch_msg = _nozzle_mismatch_message(sliced_nozzle, installed, rack)
-            if mismatch_msg:
-                if not await self._fail_dispatch(db, item, mismatch_msg):
-                    return
-                logger.warning("Queue item %s: nozzle mismatch — %s", item.id, mismatch_msg)
-                await notification_service.on_queue_job_failed(
-                    job_name=filename.replace(".gcode.3mf", "").replace(".3mf", ""),
-                    printer_id=printer.id,
-                    printer_name=printer.name,
-                    reason=mismatch_msg,
-                    db=db,
-                )
-                try:
-                    await ws_manager.send_queue_item_failed(
-                        user_id=item.created_by_id,
-                        queue_item_id=item.id,
-                        printer_id=item.printer_id,
-                        reason="nozzle_mismatch",
-                    )
-                except Exception:
-                    pass
-                await self._power_off_if_needed(db, item)
+        if not mismatch_msg and nozzle_status is not None and reports_two_nozzles(nozzle_status):
+            mismatch_msg = _extruder_mismatch_message(
+                nozzle_status,
+                extract_extruder_nozzles_from_3mf(file_path, plate_id=_effective_plate_id(item.plate_id, file_path)),
+            )
+        if mismatch_msg:
+            if not await self._fail_dispatch(db, item, mismatch_msg):
                 return
+            logger.warning("Queue item %s: nozzle mismatch — %s", item.id, mismatch_msg)
+            await notification_service.on_queue_job_failed(
+                job_name=filename.replace(".gcode.3mf", "").replace(".3mf", ""),
+                printer_id=printer.id,
+                printer_name=printer.name,
+                reason=mismatch_msg,
+                db=db,
+            )
+            try:
+                await ws_manager.send_queue_item_failed(
+                    user_id=item.created_by_id,
+                    queue_item_id=item.id,
+                    printer_id=item.printer_id,
+                    reason="nozzle_mismatch",
+                )
+            except Exception:
+                pass
+            await self._power_off_if_needed(db, item)
+            return
 
         # Preheat / heat-soak (#1468) — fires before upload so the printer's
         # bed (and chamber, if applicable) is at temperature when the firmware
@@ -12040,6 +12337,9 @@ class PrintScheduler:
                 started_at=now_utc,
                 billing_run_id=billing_run_id,
                 color_substitutions=color_substitutions,
+                # Only a job that is sent keeps its preheat's shortfall, and a
+                # send without one clears an earlier attempt's (#3839).
+                preheat_note=self._preheat_notes.pop(item.id, None),
             )
         )
         await db.commit()

@@ -320,7 +320,20 @@ export default {
     model: 'Modelo',
     nozzleCount: 'Número de Bicos',
     autoArchive: 'Arquivamento Automático',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Mesa {{now}} / {{target}} °C',
+      chamber: 'Câmara {{now}} / {{target}} °C',
+      soakLeft: 'faltam {{time}}',
+      startNow: 'Iniciar agora',
+      startNowTitle: 'Parar de esperar e enviar o trabalho para a impressora agora',
+      startNowGone: 'O trabalho não está mais pré-aquecendo',
+      timedOut: 'A câmara atingiu {{reached}} de {{target}} °C, iniciando mesmo assim',
+      timedOutBed: 'A mesa atingiu {{reached}} de {{target}} °C, iniciando mesmo assim',
+    },
     status: {
+      preheating: 'Pré-aquecendo',
+      heatSoak: 'Estabilização térmica',
       available: 'Disponível',
       idle: 'Ocioso',
       printing: 'Imprimindo',
@@ -538,6 +551,9 @@ export default {
     nozzleFlow: 'Fluxo',
     nozzleHighFlow: 'Alto Fluxo',
     nozzleStandardFlow: 'Fluxo Padrão',
+    nozzleTpuHighFlow: 'TPU Alto Fluxo',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Alto Fluxo',
     // Firmware
     firmwareUpdate: 'Atualização de Firmware',
     firmwareInstructions: 'No visor da impressora, vá para',
@@ -694,6 +710,7 @@ export default {
       noAmsRfid: 'Você não tem permissão para reler RFID AMS',
       noSmartPlugControl: 'Você não tem permissão para controlar tomadas inteligentes',
       noCamera: 'Você não tem permissão para visualizar câmeras',
+      noCameraOwn: "Você só pode ver a câmera enquanto uma impressão que você colocou na fila estiver em andamento aqui",
     },
     // Add/Edit modal
     modal: {
@@ -1664,6 +1681,8 @@ export default {
     },
     addedBy: 'Adicionado por {{name}}',
     nextInQueue: 'Próximo na fila',
+    alternative: 'Alternativa',
+    alternativeHint: 'A primeira escolha é {{model}}; esta impressora assume o trabalho quando nenhuma {{model}} estiver livre.',
     clearPlateSuccess: 'Placa limpa — pronta para a próxima impressão',
     plateNumber: 'Placa {{index}}',
     // Batch / quantity
@@ -1759,7 +1778,16 @@ export default {
       history: 'Histórico',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Pré-aquecendo em {{printer}}',
+      soakOnPrinter: 'Estabilização térmica em {{printer}} · faltam {{time}}',
+      noteMaxWait: 'O pré-aquecimento parou de esperar após {{minutes}} min: câmara {{reached}} de {{target}} °C, enviado mesmo assim',
+      noteMaxWaitBed: 'O pré-aquecimento parou de esperar após {{minutes}} min: mesa {{reached}} de {{target}} °C, enviado mesmo assim',
+    },
     status: {
+      preheating: 'Pré-aquecendo',
+      heatSoak: 'Estabilização térmica',
       pending: 'Pendente',
       waiting: 'Aguardando',
       printing: 'Imprimindo',
@@ -1783,6 +1811,7 @@ export default {
       unassigned: 'Não Atribuído',
       allStatus: 'Todos os Status',
       allLocations: 'Todos os Locais',
+      label: 'Filtrar por rótulo',
       any: 'Qualquer',
     },
     // Sort
@@ -1838,6 +1867,8 @@ export default {
       description: 'Apenas as configurações alteradas serão aplicadas aos itens selecionados.',
       printer: 'Impressora',
       noChange: '— Sem alterações —',
+      labelSet: 'Definir como',
+      labelClear: 'Remover',
       queueOptions: 'Opções de Fila',
       staged: 'Preparado (início manual)',
       autoPowerOff: 'Desligamento automático após impressão',
@@ -2305,7 +2336,9 @@ export default {
       notifications: 'Notificações',
       queue: 'Fluxo',
       queueDispatch: 'Fila e Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impressão',
+      queueFilament: 'Correspondência de filamento',
+      queuePipelines: 'Slicer e Pipelines',
       filament: 'Filamento',
       camera: 'Câmera',
       network: 'Rede',
@@ -2748,6 +2781,7 @@ export default {
       model: 'Modelo',
       tape: 'Fita carregada',
       tapeOption: '{{width}} mm contínua ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm pré-cortadas ({{part}})',
       test: 'Impressão de teste',
       testSent: 'Etiqueta de teste enviada.',
       testAnswered: 'Etiqueta de teste enviada. A impressora respondeu: fita {{media}} de {{width}} mm',
@@ -3335,6 +3369,15 @@ export default {
       prefixWildcard: "O prefixo de descoberta não pode conter + nem #.",
     },
     prometheusMetrics: 'Métricas Prometheus',
+    mcp: {
+      title: 'Servidor MCP (assistentes de IA)',
+      description: 'Permite que assistentes de IA como Claude ou ChatGPT usem o Bambuddy pelo Model Context Protocol. Cada assistente se conecta com uma chave de API, e as permissões da chave decidem o que ele pode ver e fazer.',
+      enable: 'Ativar endpoint MCP',
+      enableHint: 'Desativado por padrão.',
+      needsAuth: 'Requer autenticação: ative-a primeiro na aba Autenticação.',
+      urlLabel: 'URL do servidor',
+      keyHint: 'Envie uma chave de API como "Authorization: Bearer <key>" ou no cabeçalho X-API-Key. Ferramentas que iniciam, param, aquecem ou movem uma impressora precisam de uma chave com controle da impressora.',
+    },
     prometheusEndpointDescription: 'Expor métricas da impressora em <code>/api/v1/metrics</code> para monitoramento Prometheus/Grafana.',
     bearerTokenOptional: 'Token Bearer (opcional)',
     bearerTokenHint: 'Se definido, as requisições devem incluir <code>Authorization: Bearer <token></code>',
@@ -3551,7 +3594,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines do Slicer',
       subtitle: 'Pacotes de predefinições reutilizáveis (impressora + processo + filamentos + tipo de mesa). Salve um a partir do diálogo Cortar e aplique com um clique no próximo arquivo.',
@@ -4104,6 +4147,7 @@ export default {
       permissionsSelected: '{{count}} selecionada(s)',
       noResults: 'Nenhuma permissão corresponde à sua pesquisa',
       websocketHint: 'Necessário para atualizações em tempo real. Sem esta permissão, a interface recorre à sondagem periódica.',
+      cameraViewOwnHint: "Somente enquanto a impressora executa uma impressão que eles mesmos colocaram na fila. Desnecessário com camera:view, que abrange todas as impressões.",
       adminOnlyHint: 'Só tem efeito para administradores, para que ninguém possa se tornar administrador.',
       printerAccess: 'Acesso às impressoras',
       adminsSeeAllPrinters: 'Administradores sempre veem todas as impressoras.',
@@ -5478,6 +5522,11 @@ export default {
     process: 'Perfil de processo',
     filament: 'Perfil de filamento',
     filamentSlot: 'Filamento {{index}} ({{type}})',
+    addFilament: 'Adicionar filamento',
+    removeFilament: 'Remover filamento',
+    addedFilamentUnused: 'Ainda não usado: escolha-o para suportes ou uma região, ou ele não será incluído',
+    removeFilamentInUse: 'Usado por uma configuração do processo. Altere essa configuração primeiro.',
+    filamentLimitReached: 'No máximo {{max}} filamentos',
     filamentColour: 'Cor do filamento',
     selectPreset: '— Selecione uma predefinição —',
     loadingPresets: 'Carregando predefinições…',
@@ -5503,6 +5552,13 @@ export default {
       right: "Direito",
       fromPrinter: "Como instalado em {{name}}",
       unknown: "Nenhuma impressora deste modelo online informa o fluxo do bico neste tamanho. Escolha o fluxo do bico com que você imprime.",
+    },
+    nozzleSide: {
+      label: "Bico",
+      auto: "Automático",
+      autoTo: "Automático: {{side}}",
+      hint: "Automático imprime com o bico do tamanho do perfil da impressora. Um lado escolhido aqui substitui a atribuição salva no projeto.",
+      wrongSize: "{{side}}: {{printer}} tem ali um bico de {{size}} mm, o perfil da impressora é para {{profile}} mm.",
     },
     autoOrient: 'Orientar os objetos automaticamente',
     autoOrientHint: 'O fatiador gira cada objeto para o lado que imprime melhor antes de fatiar. Substitui a orientação salva no arquivo.',
@@ -5743,6 +5799,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolo (fita da impressora de etiquetas)',
+        dieCutHint: 'Etiquetas pré-cortadas de comprimento fixo.',
+        mediaSize: 'Tamanho da mídia',
         hint: 'Fita contínua cortada no comprimento escolhido, para impressoras de etiquetas.',
         tape: 'Largura da fita',
         length: 'Comprimento (mm)',
@@ -5751,6 +5809,7 @@ export default {
       direct: {
         hint: 'A impressora de etiquetas usa o formato de rolo com fita de {{tape}} mm.',
         hintAnyTape: 'A impressora de etiquetas usa o formato de rolo.',
+        hintDieCut: 'A impressora de etiquetas usa o formato de rolo com etiquetas de {{media}}.',
         note: 'Impresso em preto e branco na impressora de etiquetas.',
         print: 'Imprimir na impressora de etiquetas',
         printed_one: '{{count}} etiqueta impressa',
@@ -5759,6 +5818,7 @@ export default {
         printing_other: 'Imprimindo {{count}} etiquetas…',
         tooMany: 'No máximo {{max}} etiquetas podem ser impressas de uma vez. Selecione menos carretéis.',
         tooLong: 'Essas etiquetas precisam de {{total}} mm de fita; cabem no máximo {{max}} mm em uma impressão. Selecione menos carretéis ou use uma etiqueta mais curta.',
+        dieCutTooLong: 'Estas etiquetas precisam de {{total}} mm de fita; uma impressão comporta no máximo {{max}} mm. Imprima menos etiquetas.',
         gatewayTimeout: 'A solicitação expirou no caminho até o Bambuddy; verifique se a etiqueta foi impressa antes de tentar novamente.',
         jobTimedOut: 'A espera pela impressora de etiquetas foi interrompida após {{minutes}} minutos. Verifique a impressora; as etiquetas ainda podem ser impressas.',
         jobUnknown: 'O Bambuddy não reconhece mais este trabalho de impressão. Verifique se as etiquetas foram impressas antes de tentar novamente.',
@@ -5974,6 +6034,13 @@ export default {
     storageLocationNone: 'Sem local definido',
     lowStockThresholdOverride: 'Limite de estoque baixo (este carretel)',
     lowStockThresholdOverrideHelp: 'Deixe em branco para usar o limite global ({{global}}%).',
+    nozzleTemp: 'Temperatura do bico',
+    nozzleTempMin: 'Mín.',
+    nozzleTempMax: 'Máx.',
+    nozzleTempFromPreset: 'do predefinido',
+    nozzleTempHelp: 'Opcional. Impressa nas etiquetas e enviada à impressora quando o carretel é atribuído a um slot do AMS.',
+    nozzleTempIncomplete: 'Informe o mínimo e o máximo, ou deixe ambos em branco.',
+    nozzleTempInvalid: 'Informe graus inteiros de 1 a 500, com o mínimo não superior ao máximo.',
     // Internal material / article number (#2870)
     materialNumber: 'Nº do Material',
     materialNumberPlaceholder: 'ex. 15',
@@ -6219,6 +6286,8 @@ export default {
     kProfilesPerPrinter: 'Perfis K',
     kProfileNotSet: 'Não definido',
     kProfileFlowMismatch: 'Este perfil foi medido com um bico {{profile}}, mas há um bico {{fitted}} instalado, portanto não será aplicado',
+    kProfileStoredMismatchTag: 'não corresponde a este filamento',
+    kProfileStoredMismatch: 'Este perfil K está salvo no carretel, mas não corresponde ao filamento. Escolha Não definido para removê-lo.',
     nozzle: 'Bico',
     unknownModel: 'Modelo desconhecido',
     onePrinter: '1 impressora',
@@ -6425,6 +6494,7 @@ export default {
     },
     variants: {
       editNote: 'Estas alternativas foram definidas ao enfileirar o trabalho. Cancele e enfileire de novo para alterá-las.',
+      filamentsFor: 'Filamentos de {{filename}}: {{filaments}}',
       title: 'Alternativas de impressora',
       help: 'Um trabalho, uma vaga na fila. A primeira impressora compatível que ficar livre imprime o arquivo dela.',
       unknownModel: 'Modelo desconhecido',
@@ -6483,6 +6553,8 @@ export default {
     invalidDateTime: 'Digite uma data e hora válidas',
     openCalendar: 'Abrir calendário',
     requireManualStart: 'Exigir início manual',
+    label: 'Rótulo',
+    labelPlaceholder: 'ex.: Pedido #7652',
     awaitingReviewNote: 'Sua impressão aguarda revisão: ela começa quando alguém que gerencia a fila a iniciar.',
     requirePreviousSuccess: 'Iniciar somente se a impressão anterior foi concluída com sucesso',
     autoOffAfter: 'Desligar impressora ao finalizar',
@@ -6510,6 +6582,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: necessário {{required}}g, {{remaining}}g disponíveis entre bobinas correspondentes (AMS Filament Backup)',
     printAnyway: 'Imprimir mesmo assim',
     forceColorMatch: 'Forçar correspondência de cor',
+    forcedColorStandIn: 'Aguardando {{color}}; o carretel mostrado não será usado. Escolha um slot para imprimir com esse carretel.',
     overrideGroupLoaded: 'Carregado agora',
     overrideGroupInventory: 'No estoque, não carregado',
     overrideGroupSaved: 'Salvo com este trabalho',
@@ -6552,6 +6625,7 @@ export default {
     submitPartial: '{{succeeded}} com sucesso, {{failed}} com falha',
     printJob: 'Trabalho de impressão',
     slicedForOtherModel: 'O arquivo foi fatiado para {{sliced}}, mas será impresso em {{model}}',
+    printerIncompatible: 'O arquivo foi fatiado para {{sliced}} e não pode ser impresso em {{name}} ({{model}}): o G-code é para outra impressora. Escolha uma impressora compatível',
     archiveDataUnavailable: 'Dados do arquivo indisponíveis. O arquivo de origem pode ter sido excluído. O mapeamento de filamentos está desativado.',
     operationFailed: 'Falha ao concluir a operação',
     printerSelector: {
@@ -7093,6 +7167,7 @@ export default {
     leftOnly: 'Apenas Esquerdo',
     rightOnly: 'Apenas Direito',
     allFlow: 'Todo Fluxo',
+    waitingForNozzles: 'Aguardando a impressora listar seus bicos',
     hfOnly: 'Apenas HF',
     sOnly: 'Apenas S',
     sortName: 'Ordenar: Nome',
@@ -7248,7 +7323,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Salvar mapeamento de AMS',
-      description: 'Persiste a escolha de slot AMS feita pelo próprio fatiador (do comando MQTT project_file) no arquivo, para que uma reimpressão posterior reutilize o mesmo carretel físico em vez de derivá-lo novamente do tipo/cor do arquivo. Desativado por padrão.',
+      description: 'Mantém no trabalho da fila a escolha de slot AMS feita pelo próprio fatiador (do comando MQTT project_file); ela vai para o arquivo quando o trabalho é impresso, para que uma reimpressão posterior reutilize o mesmo carretel físico em vez de derivá-lo novamente do tipo/cor do arquivo. Desativado por padrão.',
     },
     gcodeInjection: {
       title: 'Injeção de G-code',
@@ -7266,7 +7341,7 @@ export default {
     howItWorks: {
       title: 'Como funciona',
       step1: 'Complete o guia de configuração para sua plataforma',
-      step2: 'Ative a impressora virtual e defina um código de acesso',
+      step2: 'Nos modos Gerenciador de Arquivos, Revisar e Fila, use o botão "Enviar" do seu fatiador para enviar arquivos 3MF ao Bambuddy. O fatiador mostrará "Impressão bem-sucedida" — o arquivo é armazenado, não impresso.',
       step3: 'No Bambu Studio ou OrcaSlicer, vá para "Adicionar Impressora"',
     },
     toast: {
@@ -7508,6 +7583,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Você não tem permissão para controlar tomadas inteligentes',
+      noUpdate: 'Você não tem permissão para alterar tomadas inteligentes',
+      noDelete: 'Você não tem permissão para excluir tomadas inteligentes',
+      noCreate: 'Você não tem permissão para adicionar tomadas inteligentes',
+    },
     offline: 'Offline',
     admin: 'Administrador',
     openPlugAdminPage: 'Abrir o painel de administração da tomada inteligente',
@@ -7926,6 +8007,9 @@ export default {
     priority: 'Prioridade',
     pushoverRetry: 'Repetição de emergência (s)',
     pushoverExpire: 'Expiração de emergência (s)',
+    pushoverSound: 'Som da notificação',
+    pushoverSoundPlaceholder: 'Padrão do dispositivo',
+    pushoverSoundHelp: 'Escolha um som integrado ou digite o nome de um som personalizado da sua conta Pushover e confira com "Testar Configuração". Limpe o campo para ver todos os sons integrados. Deixe vazio para usar o som padrão do dispositivo.',
     botToken: 'Token do Bot',
     chatId: 'ID do Chat',
     telegramThreadId: 'ID do tópico do fórum',

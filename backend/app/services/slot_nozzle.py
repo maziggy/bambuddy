@@ -38,22 +38,44 @@ The distinction is invisible on a machine with matching nozzles, since both
 conventions then return the same string -- which is why it went unnoticed for so
 long, and why this is the single place to change if a future model contradicts
 it.
+
+## Printers with a hotend rack
+
+On an H3C or P3C a slot does not feed "the extruder": rack AMS slot ``k`` and
+external input ``255 - k`` feed hotend ``k`` and no other
+(``DevAmsTray::get_nozzle_addr_id`` in Bambu Studio), and the nine hotends can
+differ in size and flow. ``nozzles[0]`` is only the one on the toolhead at the
+moment, so a slot of a 0.6 hotend was given the 0.4 presets and K profiles
+while a 0.4 was mounted. ``rack_hotend_for_slot`` finds the slot's own hotend.
 """
 
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 
 from backend.app.utils.fts_routing import slot_extruder
 from backend.app.utils.printer_models import is_dual_nozzle_model
-from backend.app.utils.tray_ids import TrayLayout
+from backend.app.utils.tray_ids import (
+    EXTERNAL_AMS_ID,
+    TrayLayout,
+    external_hotend,
+    external_tray_id,
+    is_rack_ams,
+)
 
 logger = logging.getLogger(__name__)
 
 # What a printer that has told us nothing is assumed to have fitted. Matches
 # the default every call site used before this module existed.
 DEFAULT_NOZZLE_DIAMETER = "0.4"
+
+# A rack hotend's id in the printer's nozzle list, and its ``nozzle_pos`` in a
+# calibration entry: 16 + its rack position (Studio's ``0x10 | addr_id``).
+RACK_NOZZLE_ID_BASE = 16
+# The id the hotend on the toolhead reports instead; ``addr_id`` keeps its position.
+MOUNTED_NOZZLE_ID = 0
 
 
 @dataclass(frozen=True)
@@ -65,8 +87,12 @@ class SlotNozzle:
     # row keep the None so "unknown" is not written as "the right-hand nozzle".
     extruder: int | None
     diameter: str
-    # "HH" (high flow), "HS" (standard), or None when the printer has not said.
+    # The flow as ``normalise_flow`` gives it ("HS", "HH", "HU", "HT", "HB"), or
+    # None when the printer has not said.
     flow: str | None = None
+    # On a printer with a hotend rack, the hotend this slot feeds, as a K
+    # profile names it: 16 + its rack position. None on every other printer.
+    nozzle_pos: int | None = None
 
     @property
     def extruder_or_default(self) -> int:
@@ -95,6 +121,44 @@ class SlotNozzle:
             return True
         return normalise_flow(stored_flow) == self.flow
 
+    def hotend_matches(self, stored_nozzle_pos: int | None) -> bool:
+        """Whether a stored K profile's rack nozzle is the one this slot feeds.
+
+        Unknown on either side matches, as with the flow: every row stored
+        before the nozzle was recorded has NULL, and so has every row of a
+        printer without a rack. Once both sides name a hotend they have to
+        agree -- two rack hotends of one size and flow each have their own
+        calibration, and a spool moved from one slot to another must not take
+        the first hotend's profile along (#3828).
+        """
+        if stored_nozzle_pos is None or self.nozzle_pos is None:
+            return True
+        return stored_nozzle_pos == self.nozzle_pos
+
+    def applies(self, stored) -> bool:
+        """Whether a stored K-profile row (flow in ``nozzle_type``, hotend in ``nozzle_pos``) is for this nozzle."""
+        return self.flow_matches(getattr(stored, "nozzle_type", None)) and self.hotend_matches(
+            getattr(stored, "nozzle_pos", None)
+        )
+
+
+# The second letter of a nozzle type and the flow it means, as Bambu Studio
+# reads it (``_str2_nozzle_flow_type`` in DevNozzleSystem.cpp), each as the two
+# letters a calibration entry files that flow under (``_generate_nozzle_id``):
+# HS Standard, HH High Flow, HU TPU High Flow, HT TPU 2.85 mm, HB E3D High Flow.
+#
+# Studio also folds A and X into Standard and E into High Flow. They stay
+# unknown here: unknown matches any stored profile, and no printer reporting
+# them has been checked for what its calibration entries say.
+_FLOW_BY_LETTER = {
+    "S": "HS",
+    "H": "HH",
+    "U": "HU",
+    "T": "HT",
+    "B": "HB",
+}
+_FLOW_CODE = re.compile(r"^H([A-Z])(?:\d\d|$)")
+
 
 def normalise_flow(raw: str | None) -> str | None:
     """The flow-type code in a nozzle id or type string, or None.
@@ -104,9 +168,20 @@ def normalise_flow(raw: str | None) -> str | None:
     the fitted nozzle reports its type as ``HH01`` -- measured on an H2D, and
     the reason this compares two characters rather than four. The trailing
     digits are a hardware variant the calibration table normalises to ``00``.
+
+    An H3C's TPU hotend reports ``HT01`` (#3828): a flow of its own, so a
+    Standard nozzle's profile of the same size is not that hotend's. A nozzle
+    material spelled out (``hardened_steel``) names no flow.
     """
-    text = (raw or "").strip().upper()
-    return text[:2] if text[:2] in ("HH", "HS") else None
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().upper()
+    # Standard and High Flow by their first two letters alone, as before the
+    # other three were read, so nothing that was a flow stops being one.
+    if text[:2] in ("HH", "HS"):
+        return text[:2]
+    match = _FLOW_CODE.match(text)
+    return _FLOW_BY_LETTER.get(match.group(1)) if match else None
 
 
 def reports_two_nozzles(state) -> bool:
@@ -185,6 +260,62 @@ def nozzle_diameter_for_extruder(state, extruder: int | None, model: str | None 
     return DEFAULT_NOZZLE_DIAMETER
 
 
+def rack_position_for_slot(state, ams_id: int, tray_id: int) -> int | None:
+    """The rack position (0-based) of the hotend a slot feeds on a printer with a hotend rack.
+
+    None on every other printer and for a slot that is neither a rack AMS's
+    nor an external input.
+    """
+    layout = TrayLayout.from_state(state)
+    if ams_id == EXTERNAL_AMS_ID:
+        return external_hotend(external_tray_id(tray_id)) if layout.rack else None
+    if is_rack_ams(layout.ams_type(ams_id)):
+        return tray_id
+    return None
+
+
+def rack_hotend_for_slot(state, ams_id: int, tray_id: int) -> dict | None:
+    """The hotend a slot feeds on a printer with a hotend rack, as its ``nozzle_rack`` entry.
+
+    None where ``rack_position_for_slot`` is, and while the printer has not
+    listed that hotend.
+    """
+    position = rack_position_for_slot(state, ams_id, tray_id)
+    if position is None:
+        return None
+
+    for entry in getattr(state, "nozzle_rack", None) or []:
+        if not isinstance(entry, dict):
+            continue
+        nozzle_id = entry.get("id")
+        if nozzle_id == RACK_NOZZLE_ID_BASE + position or (
+            nozzle_id == MOUNTED_NOZZLE_ID and entry.get("addr_id") == position
+        ):
+            return entry
+    return None
+
+
+def rack_nozzle_pos_for_serial(state, serial: str | None) -> int | None:
+    """Where the hotend with this serial sits now, as a K profile's ``nozzle_pos``; None when the printer lists none.
+
+    A hotend keeps its serial when it is moved to another holder, so a profile
+    read from a file or a backup is filed by where its hotend is today.
+    """
+    if not serial:
+        return None
+    rack = getattr(state, "nozzle_rack", None)
+    for entry in rack if isinstance(rack, list) else []:
+        if not isinstance(entry, dict) or entry.get("serial_number") != serial:
+            continue
+        nozzle_id = entry.get("id")
+        if isinstance(nozzle_id, int) and nozzle_id >= RACK_NOZZLE_ID_BASE:
+            return nozzle_id
+        addr_id = entry.get("addr_id")
+        if nozzle_id == MOUNTED_NOZZLE_ID and isinstance(addr_id, int) and addr_id >= 0:
+            return RACK_NOZZLE_ID_BASE + addr_id
+    return None
+
+
 def resolve_slot_nozzle(state, ams_id: int, tray_id: int, model: str | None = None) -> SlotNozzle:
     """The extruder an AMS slot feeds and that nozzle's diameter.
 
@@ -200,6 +331,26 @@ def resolve_slot_nozzle(state, ams_id: int, tray_id: int, model: str | None = No
         getattr(state, "ams_extruder_map", None),
         getattr(state, "ams_switch_inlet", None),
     )
+    rack_position = rack_position_for_slot(state, ams_id, tray_id)
+    if rack_position is not None:
+        nozzle_pos = RACK_NOZZLE_ID_BASE + rack_position
+        hotend = rack_hotend_for_slot(state, ams_id, tray_id)
+        hotend_diameter = str(hotend.get("diameter") or "").strip() if hotend else ""
+        if hotend is not None and hotend_diameter:
+            return SlotNozzle(
+                extruder=extruder,
+                diameter=hotend_diameter,
+                flow=normalise_flow(hotend.get("type")),
+                nozzle_pos=nozzle_pos,
+            )
+        # The slot's hotend is not listed (yet). The toolhead nozzle's size is
+        # the best guess left; its flow says nothing about another hotend, so
+        # it is left unknown, which matches any profile.
+        return SlotNozzle(
+            extruder=extruder,
+            diameter=nozzle_diameter_for_extruder(state, extruder, model),
+            nozzle_pos=nozzle_pos,
+        )
     return SlotNozzle(
         extruder=extruder,
         diameter=nozzle_diameter_for_extruder(state, extruder, model),

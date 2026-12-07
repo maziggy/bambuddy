@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -784,6 +784,16 @@ export function ModelViewer({
   // The last framed bounds, so Reset returns to the framed view rather than
   // a fixed camera pose that ignores where the model was placed.
   const fitBoxRef = useRef<THREE.Box3 | null>(null);
+  // A stable bed: the default prop is a new object on every render, and the
+  // bed may arrive after the model (#3813). The scene is built with the bed of
+  // the moment and the bed effect below resizes it in place.
+  const volumeKey = `${buildVolume.x}x${buildVolume.y}x${buildVolume.z}`;
+  const volume = useMemo(
+    () => ({ x: buildVolume.x, y: buildVolume.y, z: buildVolume.z }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [volumeKey],
+  );
+  const builtVolumeRef = useRef<BuildVolume | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [parsedData, setParsedData] = useState<Parsed3MFData | null>(null);
@@ -878,7 +888,7 @@ export function ModelViewer({
     keyLight.shadow.normalBias = 0.02;
     // Three's default shadow camera is a +/-5 unit box; on a 256mm bed the
     // model falls entirely outside it and no shadow is drawn at all.
-    const shadowExtent = Math.max(buildVolume.x, buildVolume.y) * 0.75;
+    const shadowExtent = Math.max(volume.x, volume.y) * 0.75;
     keyLight.shadow.camera.left = -shadowExtent;
     keyLight.shadow.camera.right = shadowExtent;
     keyLight.shadow.camera.top = shadowExtent;
@@ -889,15 +899,16 @@ export function ModelViewer({
     scene.add(keyLight);
     keyLightRef.current = keyLight;
 
+    builtVolumeRef.current = volume;
     // Grid - use the larger dimension for the grid size
-    const gridSize = Math.max(buildVolume.x, buildVolume.y);
+    const gridSize = Math.max(volume.x, volume.y);
     const gridDivisions = Math.ceil(gridSize / 16);
     const gridHelper = new THREE.GridHelper(gridSize, gridDivisions, 0x444444, 0x333333);
     scene.add(gridHelper);
     gridRef.current = gridHelper;
 
     // Build plate indicator
-    const plateGeometry = new THREE.PlaneGeometry(buildVolume.x, buildVolume.y);
+    const plateGeometry = new THREE.PlaneGeometry(volume.x, volume.y);
     const plateMaterial = new THREE.MeshBasicMaterial({
       color: 0x00ae42,
       transparent: true,
@@ -916,7 +927,7 @@ export function ModelViewer({
     // Without a contact shadow the model reads as pasted onto the background
     // rather than resting on the bed.
     const shadowCatcher = new THREE.Mesh(
-      new THREE.PlaneGeometry(buildVolume.x, buildVolume.y),
+      new THREE.PlaneGeometry(volume.x, volume.y),
       new THREE.ShadowMaterial({ opacity: 0.22 }),
     );
     shadowCatcher.rotation.x = -Math.PI / 2;
@@ -1052,7 +1063,45 @@ export function ModelViewer({
       keyLightRef.current = null;
       shadowCatcherRef.current = null;
     };
-  }, [url, buildVolume, fileType, t]);
+      // The bed is read when the scene is built and kept up to date by the
+    // effect below: a bed that arrives later (#3813) must not reload the model.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, fileType, t]);
+
+  // --- The bed follows the build volume without reloading the model (#3813) --
+  // Declared before the placement effect, which moves the new grid to the
+  // plate centre in the same commit.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene || builtVolumeRef.current === volume) return;
+    builtVolumeRef.current = volume;
+    const size = Math.max(volume.x, volume.y);
+    const old = gridRef.current;
+    const grid = new THREE.GridHelper(size, Math.ceil(size / 16), 0x444444, 0x333333);
+    if (old) {
+      grid.position.copy(old.position);
+      scene.remove(old);
+      old.geometry.dispose();
+      (old.material as THREE.Material).dispose();
+    }
+    scene.add(grid);
+    gridRef.current = grid;
+    for (const mesh of [plateRef.current, shadowCatcherRef.current]) {
+      if (!mesh) continue;
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.PlaneGeometry(volume.x, volume.y);
+    }
+    const light = keyLightRef.current;
+    if (light) {
+      const extent = size * 0.75;
+      light.shadow.camera.left = -extent;
+      light.shadow.camera.right = extent;
+      light.shadow.camera.top = extent;
+      light.shadow.camera.bottom = -extent;
+      light.shadow.camera.far = extent * 6;
+      light.shadow.camera.updateProjectionMatrix();
+    }
+  }, [volume]);
 
   useEffect(() => {
     if (!sceneRef.current || !cameraRef.current || !controlsRef.current) return;
@@ -1100,13 +1149,13 @@ export function ModelViewer({
     const selectedPlateOffset = (!isPlainModel && selectedPlateId != null)
       ? parsedData!.plateOffsets.get(selectedPlateId)
       : undefined;
-    const plateCenterX = buildVolume.x / 2;
-    const plateCenterZ = buildVolume.y / 2;
+    const plateCenterX = volume.x / 2;
+    const plateCenterZ = volume.y / 2;
 
     if (selectedPlateBounds) {
       // Printer minimum Y is the front edge: maximum Z in the viewer.
       group.position.x = selectedPlateBounds.minX - box.min.x;
-      group.position.z = buildVolume.y - selectedPlateBounds.minY - box.max.z;
+      group.position.z = volume.y - selectedPlateBounds.minY - box.max.z;
     } else if (selectedPlateOffset && parsedData!.buildItems.length > 0) {
       group.position.x = plateCenterX - selectedPlateOffset.offsetX;
       group.position.z = plateCenterZ + selectedPlateOffset.offsetY;
@@ -1115,7 +1164,7 @@ export function ModelViewer({
       group.position.z = plateCenterZ - center.z;
     } else {
       // The printer origin is the front-left corner of the displayed bed.
-      group.position.z = buildVolume.y;
+      group.position.z = volume.y;
     }
 
     if (plateRef.current) {
@@ -1139,7 +1188,7 @@ export function ModelViewer({
 
     // Adjust camera to fit model
     fitBoxRef.current = finalBox;
-    fitCameraToBox(cameraRef.current, controlsRef.current, finalBox, Math.hypot(buildVolume.x, buildVolume.y));
+    fitCameraToBox(cameraRef.current, controlsRef.current, finalBox, Math.hypot(volume.x, volume.y));
 
     setLoading(false);
 
@@ -1172,14 +1221,14 @@ export function ModelViewer({
         }
       });
     }
-  }, [parsedData, stlGeometry, stepMeshes, selectedPlateId, filamentColors, buildVolume]);
+  }, [parsedData, stlGeometry, stepMeshes, selectedPlateId, filamentColors, volume]);
 
   const resetView = () => {
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     if (!camera || !controls) return;
     if (fitBoxRef.current) {
-      fitCameraToBox(camera, controls, fitBoxRef.current, Math.hypot(buildVolume.x, buildVolume.y));
+      fitCameraToBox(camera, controls, fitBoxRef.current, Math.hypot(volume.x, volume.y));
     } else {
       camera.position.set(150, 150, 150);
       controls.target.set(0, 50, 0);

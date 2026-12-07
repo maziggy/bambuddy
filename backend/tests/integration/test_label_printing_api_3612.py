@@ -215,6 +215,39 @@ class TestPrintEndpoint:
         assert "4200 mm" in resp.json()["detail"] and "4000 mm" in resp.json()["detail"]
 
     @pytest.mark.asyncio
+    async def test_die_cut_tape_cap_counts_physical_length(self, async_client: AsyncClient, db_session):
+        await configure(db_session, label_printer_tape="29x90")
+        body = {"spool_ids": list(range(1, 46)), "template": "roll", "roll": {"tape": "29x90", "length_mm": 40}}
+        with patched(FakeDriver()):
+            resp = await async_client.post(PRINT, json=body)
+        assert resp.status_code == 422
+        detail = resp.json()["detail"]
+        assert "4050 mm" in detail and "4000 mm" in detail
+        assert "Print fewer labels." in detail
+        assert "shorter" not in detail
+
+    @pytest.mark.asyncio
+    async def test_die_cut_44_labels_are_within_the_cap(self, async_client: AsyncClient, db_session):
+        await configure(db_session, label_printer_tape="29x90")
+        body = {
+            "spool_ids": await make_spools(db_session, 44),
+            "template": "roll",
+            "roll": {"tape": "29x90", "length_mm": 90},
+        }
+        driver = FakeDriver(track_alive=False)
+        with (
+            patched(driver),
+            patch("backend.app.api.routes.labels.render_labels", return_value=b"%PDF"),
+            patch(
+                "backend.app.api.routes.labels.iter_pdf_images",
+                side_effect=lambda *a, **k: (Image.new("L", (991, 306), 255) for _ in range(44)),
+            ),
+        ):
+            job = await print_and_wait(async_client, body)
+        assert job["state"] == "done" and job["total"] == 44
+        assert len(driver.sizes) == 44
+
+    @pytest.mark.asyncio
     async def test_hundred_40mm_labels_are_within_the_cap(self, async_client: AsyncClient, db_session, spool):
         await configure(db_session)
         body = {
@@ -259,6 +292,13 @@ class TestPrintEndpoint:
         resp = await async_client.post("/api/v1/inventory/labels/print", json=body)
         assert resp.status_code == 400
         assert "50 mm" in resp.json()["detail"]
+
+    @pytest.mark.asyncio
+    async def test_die_cut_media_mismatch_names_media(self, async_client: AsyncClient, db_session, spool):
+        await configure(db_session, label_printer_tape="29x90")
+        resp = await async_client.post(PRINT, json={"spool_ids": [spool.id], **ROLL})
+        assert resp.status_code == 400
+        assert "29 x 90 mm die-cut media" in resp.json()["detail"]
 
     @pytest.mark.asyncio
     async def test_limits(self, async_client: AsyncClient, db_session):
@@ -455,7 +495,7 @@ class TestPrintEndpoint:
     @pytest.mark.parametrize(
         ("key", "value", "text"),
         [
-            ("label_printer_tape", "99", "tape"),
+            ("label_printer_tape", "99", "media size"),
             ("label_printer_model", "QL-1", "model"),
             ("label_printer_type", "dymo", "type"),
             ("label_printer_host", "169.254.169.254", "Label printer address"),

@@ -95,6 +95,7 @@ from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS, d
 from backend.app.services.queue_position import lock_queue_positions, max_queue_position, next_queue_position
 from backend.app.services.queue_todo import TodoJob, build_todo
 from backend.app.utils.printer_models import (
+    gcode_mismatch_message,
     is_gcode_compatible,
     normalize_printer_model,
 )
@@ -110,6 +111,50 @@ router = APIRouter(prefix="/queue", tags=["queue"])
 
 # Answer to a caller who may not start a job that waits for review (#1620)
 _AWAITING_REVIEW = "This job waits for review: someone who can manage all queue jobs has to start it"
+
+
+def _json_list(raw: str | None) -> list | None:
+    """A JSON list column, or None when empty or unreadable."""
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if isinstance(value, list) else None
+
+
+def queued_for_model(model: str):
+    """The clause for an "Any <model>" job that ``model`` may print (#3815).
+
+    A job with alternatives names only its first candidate's model on the row;
+    the others are in ``print_queue_variants``, and the scheduler offers the job
+    to each of them whose file is still in the library, not in the trash
+    (``_candidates_for``), so a printer of any of those models lists it too.
+    """
+    model = model.lower()
+    return or_(
+        and_(~PrintQueueItem.variants.any(), func.lower(PrintQueueItem.target_model) == model),
+        PrintQueueItem.variants.any(
+            and_(
+                func.lower(PrintQueueVariant.target_model) == model,
+                PrintQueueVariant.library_file.has(LibraryFile.deleted_at.is_(None)),
+            )
+        ),
+    )
+
+
+def offered_to_model(item: PrintQueueItem, model: str) -> bool:
+    """``queued_for_model`` for a loaded item: the models the scheduler offers it to."""
+    model = model.lower()
+    if not item.variants:
+        return bool(item.target_model) and item.target_model.lower() == model
+    return any(
+        variant.target_model.lower() == model
+        and variant.library_file is not None
+        and variant.library_file.deleted_at is None
+        for variant in item.variants
+    )
 
 
 def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
@@ -129,6 +174,9 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             target_model=v.target_model,
             position=v.position,
             clears_plate=bool(v.clears_plate),
+            required_filament_types=_json_list(v.required_filament_types),
+            filament_overrides=_json_list(v.filament_overrides),
+            plate_id=v.plate_id,
         )
         for v in item.variants
     ]
@@ -548,6 +596,17 @@ def _apply_clears_plate_update(item: PrintQueueItem, update_data: dict) -> None:
         variant.clears_plate = bool(sent)
 
 
+def _preheat_note(raw: str | None) -> dict | None:
+    """The stored preheat note (#3839); a row it can't be read from has none."""
+    if not raw:
+        return None
+    try:
+        note = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return note if isinstance(note, dict) else None
+
+
 def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
     """Add nested archive/printer/library_file info to response."""
     # Parse ams_mapping from JSON string BEFORE model_validate
@@ -645,6 +704,8 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "clears_plate": _effective_clears_plate(item),
         "preheat_override": item.preheat_override,
         "preheat_chamber_target_override": item.preheat_chamber_target_override,
+        "preheat_note": _preheat_note(item.preheat_note),
+        "label": item.label,
         "status": item.status,
         "started_at": item.started_at,
         "completed_at": item.completed_at,
@@ -827,6 +888,18 @@ def printed_plate_of_multi_plate_file(file_path: Path | None) -> int | None:
     return _effective_plate_id(None, file_path)
 
 
+async def _queue_item_sliced_for(db: AsyncSession, item: PrintQueueItem) -> str | None:
+    """The model a queue item's file was sliced for, None when it does not say."""
+    if item.archive_id:
+        result = await db.execute(select(PrintArchive.sliced_for_model).where(PrintArchive.id == item.archive_id))
+        return result.scalar_one_or_none()
+    if item.library_file_id:
+        result = await db.execute(select(LibraryFile).where(LibraryFile.id == item.library_file_id))
+        lib = result.scalar_one_or_none()
+        return (lib.file_metadata or {}).get("sliced_for_model") if lib else None
+    return None
+
+
 async def _active_printer_model(db: AsyncSession, model: str) -> str | None:
     """The model as an active printer spells it, matched without regard to case
     as the scheduler matches it ("x1c" finds the X1Cs); None when no active
@@ -911,14 +984,14 @@ async def list_queue(
                         PrintQueueItem.printer_id == printer_id,
                         and_(
                             PrintQueueItem.printer_id.is_(None),
-                            func.lower(PrintQueueItem.target_model) == effective_model.lower(),
+                            queued_for_model(effective_model),
                         ),
                     )
                 )
             else:
                 query = query.where(PrintQueueItem.printer_id == printer_id)
     elif target_model:
-        query = query.where(func.lower(PrintQueueItem.target_model) == target_model.lower())
+        query = query.where(queued_for_model(target_model))
     if status:
         # Several statuses, comma-separated (?status=pending,printing).
         statuses = [part.strip() for part in status.split(",") if part.strip()]
@@ -1101,6 +1174,7 @@ def _history_conditions(
     printer_id: int | None,
     status: str | None,
     location: str | None,
+    label: str | None = None,
 ) -> list:
     """WHERE clauses for the history the caller sees under the page's filters.
 
@@ -1133,6 +1207,9 @@ def _history_conditions(
                 ),
             )
         )
+    if label and label.strip():
+        # Part of the job's own label, such as an order number (#3847).
+        conditions.append(PrintQueueItem.label.icontains(label.strip(), autoescape=True))
     return conditions
 
 
@@ -1141,6 +1218,7 @@ async def list_queue_history(
     printer_id: int | None = Query(None, description="Filter by printer (-1 for unassigned)"),
     status: str | None = Query(None, description="One of completed, failed, skipped, cancelled"),
     location: str | None = Query(None, description="Filter by location"),
+    label: str | None = Query(None, description="Filter by part of the job's label (#3847)"),
     sort_by: Literal["date", "name", "printer"] = Query("date"),
     reverse: bool = Query(False, description="Flip the default order (newest first, A to Z)"),
     # No practical cap: "Show more" can grow the page to the whole history,
@@ -1164,7 +1242,7 @@ async def list_queue_history(
     for over a minute.
     """
     user, can_read_all = auth_result
-    conditions = _history_conditions(user, can_read_all, printer_scope, printer_id, status, location)
+    conditions = _history_conditions(user, can_read_all, printer_scope, printer_id, status, location, label)
 
     total = (await db.execute(select(func.count(PrintQueueItem.id)).where(*conditions))).scalar_one()
 
@@ -1265,6 +1343,7 @@ async def clear_queue_history(
     printer_id: int | None = Query(None, description="Filter by printer (-1 for unassigned)"),
     status: str | None = Query(None, description="One of completed, failed, skipped, cancelled"),
     location: str | None = Query(None, description="Filter by location"),
+    label: str | None = Query(None, description="Filter by part of the job's label (#3847)"),
     db: AsyncSession = Depends(get_db, scope="function"),
     auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
         require_ownership_permission(
@@ -1297,7 +1376,9 @@ async def clear_queue_history(
     # owner may delete every run but read only their own gets no actor from
     # the delete check, and would otherwise clear everyone's history.
     user = user if user is not None else read_user
-    conditions = _history_conditions(user, can_modify_all and can_read_all, printer_scope, printer_id, status, location)
+    conditions = _history_conditions(
+        user, can_modify_all and can_read_all, printer_scope, printer_id, status, location, label
+    )
     # The order the page listed them in when it deleted them one by one, which
     # decides which of an order's runs is the last one left to keep.
     items = (
@@ -1529,10 +1610,12 @@ async def add_to_queue(
         ensure_model_target_allowed(current_user, printer_scope)
 
     # Validate printer exists (if assigned)
+    target_printer: Printer | None = None
     if data.printer_id is not None:
         printer_scope.ensure(data.printer_id)
         result = await db.execute(select(Printer).where(Printer.id == data.printer_id))
-        if not result.scalar_one_or_none():
+        target_printer = result.scalar_one_or_none()
+        if not target_printer:
             raise HTTPException(400, "Printer not found")
 
     # Validate target_model has active printers. Skipped for cross-model items:
@@ -1590,20 +1673,18 @@ async def add_to_queue(
         require_clear_plate_permission(actor)
 
     # Cross-model safety gate (#2578): a G-code 3MF sliced for one model must
-    # not be queued for dispatch to an incompatible model. The UI can no longer
-    # produce such rows, but API-created rows must be rejected here too — the
-    # scheduler assigns model-based items to hardware with no human in the loop.
-    if target_model_norm:
+    # not be queued for dispatch to an incompatible model, whether the job
+    # waits for any printer of a model or names one printer (#3843): the
+    # printer runs whatever it is sent.
+    gate_model = target_model_norm or (target_printer.model if target_printer else None)
+    if gate_model:
         sliced_for = None
         if archive:
             sliced_for = archive.sliced_for_model
         elif library_file and library_file.file_metadata:
             sliced_for = library_file.file_metadata.get("sliced_for_model")
-        if not is_gcode_compatible(sliced_for, target_model_norm):
-            raise HTTPException(
-                400,
-                f"File was sliced for {sliced_for} and cannot be dispatched to {target_model_norm} printers",
-            )
+        if mismatch := gcode_mismatch_message(sliced_for, gate_model):
+            raise HTTPException(400, mismatch)
 
     # Extract filament types for model-based assignment (used by scheduler for validation)
     required_filament_types = None
@@ -1892,6 +1973,7 @@ async def add_to_queue(
             confirm_outcome=data.confirm_outcome,
             clears_plate=clears_plate,
             preheat_override=data.preheat_override,
+            label=data.label,
             preheat_chamber_target_override=data.preheat_chamber_target_override,
             gcode_injection=data.gcode_injection,
             cleanup_library_after_dispatch=data.cleanup_library_after_dispatch,
@@ -1985,10 +2067,12 @@ async def bulk_update_queue_items(
         raise HTTPException(400, "No fields to update")
 
     # Validate printer_id if being changed
+    bulk_printer: Printer | None = None
     if "printer_id" in update_data and update_data["printer_id"] is not None:
         printer_scope.ensure(update_data["printer_id"])
         result = await db.execute(select(Printer).where(Printer.id == update_data["printer_id"]))
-        if not result.scalar_one_or_none():
+        bulk_printer = result.scalar_one_or_none()
+        if not bulk_printer:
             raise HTTPException(400, "Printer not found")
 
     # Fetch all items, minus any bound to a printer the caller can't see (#1727)
@@ -2012,6 +2096,8 @@ async def bulk_update_queue_items(
 
     updated_count = 0
     skipped_count = 0
+    # Left where they are: sliced for a model the new printer can't run (#3843)
+    mismatched_count = 0
     validates_billing_fields = "cost_center_id" in update_data or "estimated_cost" in update_data
     spoolman_once = SpoolmanOnce()  # one spool list for every item priced below
 
@@ -2051,6 +2137,14 @@ async def bulk_update_queue_items(
         # single edit refuses to override.
         if rebinds and item.variants:
             skipped_count += 1
+            continue
+        # Cross-model safety gate (#2578, #3843), as the single edit applies it.
+        if (
+            rebinds
+            and bulk_printer is not None
+            and gcode_mismatch_message(await _queue_item_sliced_for(db, item), bulk_printer.model)
+        ):
+            mismatched_count += 1
             continue
         if validates_billing_fields:
             # Priced as it is stored below: on another printer without the
@@ -2099,12 +2193,22 @@ async def bulk_update_queue_items(
 
     await db.commit()
 
-    logger.info("Bulk updated %s queue items, skipped %s", updated_count, skipped_count)
+    logger.info(
+        "Bulk updated %s queue items, skipped %s, %s sliced for another model",
+        updated_count,
+        skipped_count,
+        mismatched_count,
+    )
     return PrintQueueBulkUpdateResponse(
         updated_count=updated_count,
-        skipped_count=skipped_count,
+        skipped_count=skipped_count + mismatched_count,
         message=f"Updated {updated_count} items"
-        + (f", skipped {skipped_count} non-pending/not-owned" if skipped_count else ""),
+        + (f", skipped {skipped_count} non-pending/not-owned" if skipped_count else "")
+        + (
+            f", skipped {mismatched_count} sliced for a model {bulk_printer.model} can't run"
+            if mismatched_count and bulk_printer
+            else ""
+        ),
     )
 
 
@@ -2982,8 +3086,12 @@ async def update_queue_item(
     if "printer_id" in update_data and update_data["printer_id"] is not None:
         printer_scope.ensure(update_data["printer_id"])
         result = await db.execute(select(Printer).where(Printer.id == update_data["printer_id"]))
-        if not result.scalar_one_or_none():
+        new_printer = result.scalar_one_or_none()
+        if not new_printer:
             raise HTTPException(400, "Printer not found")
+        # Cross-model safety gate (#2578, #3843), as for a target model below.
+        if mismatch := gcode_mismatch_message(await _queue_item_sliced_for(db, item), new_printer.model):
+            raise HTTPException(400, mismatch)
 
     # Validate target_model has active printers
     if "target_model" in update_data and update_data["target_model"]:
@@ -2994,20 +3102,8 @@ async def update_queue_item(
 
         # Cross-model safety gate (#2578) — same check as the create route, so
         # a mismatched target can't be introduced by editing either.
-        sliced_for = None
-        if item.archive_id:
-            result = await db.execute(select(PrintArchive.sliced_for_model).where(PrintArchive.id == item.archive_id))
-            sliced_for = result.scalar_one_or_none()
-        elif item.library_file_id:
-            result = await db.execute(select(LibraryFile).where(LibraryFile.id == item.library_file_id))
-            lib = result.scalar_one_or_none()
-            if lib and lib.file_metadata:
-                sliced_for = lib.file_metadata.get("sliced_for_model")
-        if not is_gcode_compatible(sliced_for, update_data["target_model"]):
-            raise HTTPException(
-                400,
-                f"File was sliced for {sliced_for} and cannot be dispatched to {update_data['target_model']} printers",
-            )
+        if mismatch := gcode_mismatch_message(await _queue_item_sliced_for(db, item), update_data["target_model"]):
+            raise HTTPException(400, mismatch)
 
     # A job that now waits for any printer of a model keeps nothing that was
     # resolved against one printer: the scheduler picks the printer and maps
@@ -3397,6 +3493,40 @@ async def cancel_queue_item(
 
     logger.info("Cancelled queue item %s", item_id)
     return {"message": "Queue item cancelled"}
+
+
+@router.post("/{item_id}/start-now")
+async def start_queue_item_now(
+    item_id: int,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
+        require_ownership_permission(
+            Permission.QUEUE_UPDATE_ALL,
+            Permission.QUEUE_UPDATE_OWN,
+        )
+    ),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """End a job's queue preheat or heat soak and send it now (#3839).
+
+    The same rights as starting a job. 409 when the job is not heating (the
+    stage just ended, or it never ran), so a late click changes nothing.
+    """
+    user, can_modify_all = auth_result
+
+    result = await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))
+    item = result.scalar_one_or_none()
+    if not item or not printer_scope.allows(item.printer_id):
+        raise HTTPException(404, "Queue item not found")
+    if not can_modify_all and user is not None and item.created_by_id != user.id:
+        raise HTTPException(403, "You can only start your own queue items")
+
+    from backend.app.services.print_scheduler import scheduler as _scheduler
+
+    if item.status != "pending" or not _scheduler.request_preheat_skip(item_id):
+        raise HTTPException(409, "This job is not preheating")
+    logger.info("Queue item %s: Start now — ending its preheat", item_id)
+    return {"message": "Starting now"}
 
 
 @router.post("/{item_id}/stop")

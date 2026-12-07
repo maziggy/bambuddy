@@ -63,10 +63,12 @@ from backend.app.models.user import User
 from backend.app.schemas.auth import SMTPSettings
 from backend.app.schemas.github_backup import RestoreCategory
 from backend.app.schemas.settings import ADMIN_ONLY_SETTING_KEYS, AppSettings, AppSettingsUpdate
+from backend.app.services.bambu_mqtt import kprofile_nozzle_fields, kprofile_nozzle_pos
 from backend.app.services.git_providers.factory import get_provider_backend
 from backend.app.services.model_providers.manyfold.config import normalize_url
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.secret_fields import SETTINGS_SECRETS, SMTP_DESTINATIONS, is_secret_setting_key
+from backend.app.services.slot_nozzle import rack_nozzle_pos_for_serial
 
 logger = logging.getLogger(__name__)
 
@@ -2586,6 +2588,21 @@ class GitHubRestoreService:
                     nozzle_id = (getattr(match, "nozzle_id", None) if match else None) or p.get("nozzle_id")
                     if nozzle_id:
                         entry["nozzle_id"] = nozzle_id
+                    # The rack nozzle the profile belongs to, the live one first
+                    # for the same reason; without it a rack printer files the
+                    # restored profile under no nozzle.
+                    live_pos = getattr(match, "nozzle_pos", None) if match else None
+                    if live_pos is not None:
+                        entry.update(kprofile_nozzle_fields(live_pos, getattr(match, "nozzle_sn", None)))
+                    else:
+                        # No live profile to take it from: the backup's hotend,
+                        # only if the printer still lists that serial, and at
+                        # the position it has now. A hotend that has gone leaves
+                        # the profile under no nozzle rather than a wrong one.
+                        backup_sn = p.get("nozzle_sn")
+                        entry.update(
+                            kprofile_nozzle_fields(rack_nozzle_pos_for_serial(client.state, backup_sn), backup_sn)
+                        )
                     profile_dicts.append(entry)
                 if not profile_dicts:
                     continue
@@ -2726,6 +2743,18 @@ class GitHubRestoreService:
         extruder_id = entry.get("extruder_id")
         if isinstance(extruder_id, int) and any(getattr(c, "extruder_id", None) is not None for c in candidates):
             candidates = [c for c in candidates if getattr(c, "extruder_id", None) == extruder_id]
+
+        # A hotend rack printer files the same preset once per hotend, and those
+        # profiles share filament, extruder and setting_id: without this one
+        # hotend's K is written over another's. By serial first, as the hotend's
+        # position changes when it is moved to another holder; conditional on
+        # both sides naming a nozzle, like the extruder above.
+        nozzle_sn = entry.get("nozzle_sn")
+        nozzle_pos = kprofile_nozzle_pos(entry.get("nozzle_pos"))
+        if nozzle_sn and any(getattr(c, "nozzle_sn", None) for c in candidates):
+            candidates = [c for c in candidates if getattr(c, "nozzle_sn", None) == nozzle_sn]
+        elif nozzle_pos is not None and any(getattr(c, "nozzle_pos", None) is not None for c in candidates):
+            candidates = [c for c in candidates if getattr(c, "nozzle_pos", None) == nozzle_pos]
 
         available = [c for c in candidates if c.slot_id not in claimed]
         if not available:

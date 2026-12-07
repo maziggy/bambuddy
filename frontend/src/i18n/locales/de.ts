@@ -320,7 +320,20 @@ export default {
     model: 'Modell',
     nozzleCount: 'Düsenanzahl',
     autoArchive: 'Automatische Archivierung',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bett {{now}} / {{target}} °C',
+      chamber: 'Kammer {{now}} / {{target}} °C',
+      soakLeft: 'noch {{time}}',
+      startNow: 'Jetzt starten',
+      startNowTitle: 'Nicht länger warten und den Auftrag jetzt an den Drucker senden',
+      startNowGone: 'Der Auftrag heizt nicht mehr vor',
+      timedOut: 'Kammer hat {{reached}} von {{target}} °C erreicht, Start trotzdem',
+      timedOutBed: 'Bett hat {{reached}} von {{target}} °C erreicht, Start trotzdem',
+    },
     status: {
+      preheating: 'Vorheizen',
+      heatSoak: 'Durchwärmen',
       available: 'Verfügbar',
       idle: 'Bereit',
       printing: 'Druckt',
@@ -538,6 +551,9 @@ export default {
     nozzleFlow: 'Durchfluss',
     nozzleHighFlow: 'Hoher Durchfluss',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Hoher Durchfluss',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Hoher Durchfluss',
     // Firmware
     firmwareUpdate: 'Firmware-Update',
     firmwareInstructions: 'Gehen Sie auf dem Touchscreen des Druckers zu',
@@ -694,6 +710,7 @@ export default {
       noAmsRfid: 'Sie haben keine Berechtigung, AMS-RFID erneut zu lesen',
       noSmartPlugControl: 'Sie haben keine Berechtigung, Smart Plugs zu steuern',
       noCamera: 'Sie haben keine Berechtigung, Kameras anzuzeigen',
+      noCameraOwn: "Sie können die Kamera nur ansehen, während hier ein von Ihnen eingereihter Druck läuft",
     },
     // Add/Edit modal
     modal: {
@@ -1664,6 +1681,8 @@ export default {
     },
     addedBy: 'Hinzugefügt von {{name}}',
     nextInQueue: 'Nächster in der Warteschlange',
+    alternative: 'Alternative',
+    alternativeHint: 'Erste Wahl ist {{model}}; dieser Drucker übernimmt den Auftrag, wenn kein {{model}} frei ist.',
     clearPlateSuccess: 'Druckplatte freigegeben — bereit für nächsten Druck',
     plateNumber: 'Platte {{index}}',
     // Batch / quantity
@@ -1759,7 +1778,16 @@ export default {
       history: 'Verlauf',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Heizt vor auf {{printer}}',
+      soakOnPrinter: 'Durchwärmen auf {{printer}} · noch {{time}}',
+      noteMaxWait: 'Vorheizen hat nach {{minutes}} min aufgehört zu warten: Kammer {{reached}} von {{target}} °C, trotzdem gesendet',
+      noteMaxWaitBed: 'Vorheizen hat nach {{minutes}} min aufgehört zu warten: Bett {{reached}} von {{target}} °C, trotzdem gesendet',
+    },
     status: {
+      preheating: 'Vorheizen',
+      heatSoak: 'Durchwärmen',
       pending: 'Ausstehend',
       waiting: 'Wartend',
       printing: 'Druckt',
@@ -1783,6 +1811,7 @@ export default {
       unassigned: 'Nicht zugewiesen',
       allStatus: 'Alle Status',
       allLocations: 'Alle Standorte',
+      label: 'Nach Bezeichnung filtern',
       any: 'Beliebig',
     },
     // Sort
@@ -1838,6 +1867,8 @@ export default {
       description: 'Nur geänderte Einstellungen werden auf ausgewählte Elemente angewendet.',
       printer: 'Drucker',
       noChange: '— Keine Änderung —',
+      labelSet: 'Setzen auf',
+      labelClear: 'Entfernen',
       queueOptions: 'Warteschlangenoptionen',
       staged: 'Bereitgestellt (manueller Start)',
       autoPowerOff: 'Nach Druck automatisch ausschalten',
@@ -2306,7 +2337,9 @@ export default {
       notifications: 'Benachrichtigungen',
       queue: 'Workflow',
       queueDispatch: 'Warteschlange & Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Drucken',
+      queueFilament: 'Filamentzuordnung',
+      queuePipelines: 'Slicer und Pipelines',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Netzwerk',
@@ -2793,6 +2826,7 @@ export default {
       model: 'Modell',
       tape: 'Eingelegtes Band',
       tapeOption: '{{width}} mm Endlosband ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm vorgestanzt ({{part}})',
       test: 'Testdruck',
       testSent: 'Testetikett gesendet.',
       testAnswered: 'Testetikett gesendet. Der Drucker meldet: {{width}} mm {{media}}-Band',
@@ -3392,6 +3426,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus-Metriken',
+    mcp: {
+      title: 'MCP-Server (KI-Assistenten)',
+      description: 'Ermöglicht KI-Assistenten wie Claude oder ChatGPT, Bambuddy über das Model Context Protocol zu nutzen. Jeder Assistent verbindet sich mit einem API-Schlüssel, dessen Berechtigungen bestimmen, was er sehen und tun darf.',
+      enable: 'MCP-Endpunkt aktivieren',
+      enableHint: 'Standardmäßig aus.',
+      needsAuth: 'Erfordert Authentifizierung: Zuerst im Tab Authentifizierung einschalten.',
+      urlLabel: 'Server-URL',
+      keyHint: 'API-Schlüssel als "Authorization: Bearer <key>" oder im Header X-API-Key senden. Werkzeuge, die einen Drucker starten, stoppen, heizen oder bewegen, brauchen einen Schlüssel mit Druckersteuerung.',
+    },
     prometheusEndpointDescription: 'Druckermetriken unter <code>/api/v1/metrics</code> für Prometheus/Grafana-Überwachung bereitstellen.',
     bearerTokenOptional: 'Bearer-Token (optional)',
     bearerTokenHint: 'Wenn gesetzt, müssen Anfragen <code>Authorization: Bearer <token></code> enthalten',
@@ -3564,7 +3607,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicer-Pipelines',
       subtitle: 'Wiederverwendbare Preset-Bundles (Drucker + Prozess + Filamente + Druckplatte). Speichern Sie eines aus dem Slice-Dialog und wenden Sie es beim nächsten Datei-Slice mit einem Klick an.',
@@ -4117,6 +4160,7 @@ export default {
       permissionsSelected: '{{count}} ausgewählt',
       noResults: 'Keine Berechtigungen entsprechen Ihrer Suche',
       websocketHint: 'Erforderlich für Live-Aktualisierungen. Ohne diese Berechtigung greift die Oberfläche auf regelmäßiges Abrufen zurück.',
+      cameraViewOwnHint: "Nur solange der Drucker einen Druck ausführt, den sie selbst eingereiht haben. Mit camera:view nicht nötig, das jeden Druck umfasst.",
       adminOnlyHint: 'Wirkt nur für Administratoren, damit sich niemand selbst zum Admin machen kann.',
       printerAccess: 'Druckerzugriff',
       adminsSeeAllPrinters: 'Administratoren sehen immer alle Drucker.',
@@ -5491,6 +5535,11 @@ export default {
     process: 'Prozess-Profil',
     filament: 'Filament-Profil',
     filamentSlot: 'Filament {{index}} – {{type}}',
+    addFilament: 'Filament hinzufügen',
+    removeFilament: 'Filament entfernen',
+    addedFilamentUnused: 'Noch nicht verwendet: für Stützen oder einen Bereich auswählen, sonst wird es nicht übernommen',
+    removeFilamentInUse: 'Wird von einer Prozesseinstellung verwendet. Ändere zuerst diese Einstellung.',
+    filamentLimitReached: 'Höchstens {{max}} Filamente',
     filamentColour: 'Filamentfarbe',
     selectPreset: '— Profil auswählen —',
     loadingPresets: 'Profile werden geladen…',
@@ -5516,6 +5565,13 @@ export default {
       right: "Rechts",
       fromPrinter: "Wie in {{name}} eingebaut",
       unknown: "Kein Drucker dieses Modells ist online und meldet den Durchfluss seiner Düse in dieser Größe. Wählen Sie den Durchfluss der Düse, mit der Sie drucken.",
+    },
+    nozzleSide: {
+      label: "Düse",
+      auto: "Automatisch",
+      autoTo: "Automatisch: {{side}}",
+      hint: "Automatisch druckt mit der Düse in der Größe des Druckerprofils. Eine hier gewählte Seite ersetzt die im Projekt gespeicherte Zuordnung.",
+      wrongSize: "{{side}}: {{printer}} hat dort eine {{size}}-mm-Düse, das Druckerprofil ist für {{profile}} mm.",
     },
     autoOrient: 'Objekte automatisch ausrichten',
     autoOrientHint: 'Der Slicer dreht jedes Objekt zuerst auf die am besten druckbare Seite. Überschreibt die Ausrichtung aus der Datei.',
@@ -5756,6 +5812,8 @@ export default {
     labels: {
       roll: {
         option: 'Rolle (Etikettendrucker-Band)',
+        dieCutHint: 'Vorgestanzte Etiketten mit fester Länge.',
+        mediaSize: 'Mediengröße',
         hint: 'Endlosband, auf die gewählte Länge zugeschnitten, für Etikettendrucker.',
         tape: 'Bandbreite',
         length: 'Länge (mm)',
@@ -5764,6 +5822,7 @@ export default {
       direct: {
         hint: 'Der Etikettendrucker verwendet das Rollenformat mit {{tape}} mm Band.',
         hintAnyTape: 'Der Etikettendrucker verwendet das Rollenformat.',
+        hintDieCut: 'Der Etikettendrucker verwendet das Rollenformat mit Etiketten im Format {{media}}.',
         note: 'Wird auf dem Etikettendrucker in Schwarzweiß gedruckt.',
         print: 'Auf Etikettendrucker drucken',
         printed_one: '{{count}} Etikett gedruckt',
@@ -5772,6 +5831,7 @@ export default {
         printing_other: '{{count}} Etiketten werden gedruckt …',
         tooMany: 'Es können höchstens {{max}} Etiketten auf einmal gedruckt werden. Wählen Sie weniger Spulen aus.',
         tooLong: 'Diese Etiketten benötigen {{total}} mm Band; pro Druck sind höchstens {{max}} mm möglich. Wählen Sie weniger Spulen oder ein kürzeres Etikett.',
+        dieCutTooLong: 'Diese Etiketten benötigen {{total}} mm Band; pro Druck sind höchstens {{max}} mm möglich. Drucken Sie weniger Etiketten.',
         gatewayTimeout: 'Die Anfrage ist auf dem Weg zu Bambuddy in ein Zeitlimit gelaufen. Prüfen Sie, ob das Etikett gedruckt wurde, bevor Sie es erneut versuchen.',
         jobTimedOut: 'Das Warten auf den Etikettendrucker wurde nach {{minutes}} Minuten abgebrochen. Prüfen Sie den Drucker; die Etiketten werden eventuell noch gedruckt.',
         jobUnknown: 'Bambuddy kennt diesen Druckauftrag nicht mehr. Prüfen Sie, ob die Etiketten gedruckt wurden, bevor Sie es erneut versuchen.',
@@ -5987,6 +6047,13 @@ export default {
     storageLocationNone: 'Kein Lagerort',
     lowStockThresholdOverride: 'Niedrigbestandsschwelle (diese Spule)',
     lowStockThresholdOverrideHelp: 'Leer lassen, um den globalen Schwellenwert ({{global}}%) zu verwenden.',
+    nozzleTemp: 'Düsentemperatur',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Max.',
+    nozzleTempFromPreset: 'aus Preset',
+    nozzleTempHelp: 'Optional. Wird auf Etiketten gedruckt und an den Drucker gesendet, wenn die Spule einem AMS-Slot zugewiesen wird.',
+    nozzleTempIncomplete: 'Gib Minimum und Maximum an oder lass beide Felder leer.',
+    nozzleTempInvalid: 'Gib ganze Grad von 1 bis 500 an, das Minimum darf das Maximum nicht überschreiten.',
     // Internal material / article number (#2870)
     materialNumber: 'Material-Nr.',
     materialNumberPlaceholder: 'z. B. 15',
@@ -6233,6 +6300,8 @@ export default {
     kProfilesPerPrinter: 'K-Profile',
     kProfileNotSet: 'Nicht gesetzt',
     kProfileFlowMismatch: 'Dieses Profil wurde mit einer {{profile}}-Düse gemessen, eingebaut ist aber eine {{fitted}}-Düse — es wird daher nicht angewendet',
+    kProfileStoredMismatchTag: 'passt nicht zu diesem Filament',
+    kProfileStoredMismatch: 'Dieses K-Profil ist an der Spule gespeichert, passt aber nicht zu ihrem Filament. Wählen Sie Nicht gesetzt, um es zu entfernen.',
     nozzle: 'Düse',
     unknownModel: 'Unbekanntes Modell',
     onePrinter: '1 Drucker',
@@ -6439,6 +6508,7 @@ export default {
     },
     variants: {
       editNote: 'Diese Alternativen wurden beim Einreihen festgelegt. Zum Ändern abbrechen und neu einreihen.',
+      filamentsFor: 'Filamente für {{filename}}: {{filaments}}',
       title: 'Drucker-Alternativen',
       help: 'Ein Auftrag, ein Warteschlangenplatz. Der erste passende Drucker, der frei wird, druckt seine Datei.',
       unknownModel: 'Unbekanntes Modell',
@@ -6497,6 +6567,8 @@ export default {
     invalidDateTime: 'Bitte ein gültiges Datum und eine gültige Uhrzeit eingeben',
     openCalendar: 'Kalender öffnen',
     requireManualStart: 'Manuellen Start erfordern',
+    label: 'Bezeichnung',
+    labelPlaceholder: 'z. B. Bestellung #7652',
     awaitingReviewNote: 'Ihr Druck wartet auf Freigabe: Er beginnt, sobald jemand, der die Warteschlange verwaltet, ihn startet.',
     requirePreviousSuccess: 'Nur starten, wenn der vorherige Druck erfolgreich war',
     autoOffAfter: 'Drucker nach Abschluss ausschalten',
@@ -6524,6 +6596,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: benötigt {{required}}g, {{remaining}}g über passende Spulen verfügbar (AMS Filament Backup)',
     printAnyway: 'Trotzdem drucken',
     forceColorMatch: 'Farbe erzwingen',
+    forcedColorStandIn: 'Wartet auf {{color}}; die angezeigte Spule wird nicht verwendet. Wähle einen Slot, um stattdessen mit dieser Spule zu drucken.',
     overrideGroupLoaded: 'Aktuell geladen',
     overrideGroupInventory: 'Im Lager, nicht geladen',
     overrideGroupSaved: 'Mit diesem Auftrag gespeichert',
@@ -6566,6 +6639,7 @@ export default {
     submitPartial: '{{succeeded}} erfolgreich, {{failed}} fehlgeschlagen',
     printJob: 'Druckauftrag',
     slicedForOtherModel: 'Die Datei wurde für {{sliced}} geslict, wird aber auf {{model}} gedruckt',
+    printerIncompatible: 'Die Datei wurde für {{sliced}} geslict und kann nicht auf {{name}} ({{model}}) gedruckt werden: Ihr G-Code ist für einen anderen Drucker. Wähle einen kompatiblen Drucker',
     archiveDataUnavailable: 'Archivdaten nicht verfügbar. Die Quelldatei wurde möglicherweise gelöscht. Die Filamentzuordnung ist deaktiviert.',
     operationFailed: 'Vorgang konnte nicht abgeschlossen werden',
     printerSelector: {
@@ -7106,6 +7180,7 @@ export default {
     leftOnly: 'Nur links',
     rightOnly: 'Nur rechts',
     allFlow: 'Alle Flusstypen',
+    waitingForNozzles: 'Warte, bis der Drucker seine Düsen meldet',
     hfOnly: 'Nur HF',
     sOnly: 'Nur S',
     sortName: 'Sortieren: Name',
@@ -7261,7 +7336,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'AMS-Zuordnung speichern',
-      description: 'Speichert die vom Slicer selbst gewählte AMS-Steckplatz-Zuordnung (aus dem MQTT-Befehl project_file) im Archiv, sodass ein späterer erneuter Druck dieselbe physische Spule verwendet, anstatt sie erneut aus Typ/Farbe der Datei abzuleiten. Standardmäßig deaktiviert.',
+      description: 'Behält die vom Slicer selbst gewählte AMS-Steckplatz-Zuordnung (aus dem MQTT-Befehl project_file) am Warteschlangen-Auftrag; beim Druck geht sie ins Archiv, sodass ein späterer erneuter Druck dieselbe physische Spule verwendet, anstatt sie erneut aus Typ/Farbe der Datei abzuleiten. Standardmäßig deaktiviert.',
     },
     gcodeInjection: {
       title: 'G-code-Injektion',
@@ -7296,7 +7371,7 @@ export default {
     howItWorks: {
       title: 'So funktioniert es',
       step1: 'Im selben LAN erscheinen virtuelle Drucker automatisch in Ihrem Slicer (Bambu Studio / OrcaSlicer). Aus anderen Netzwerken fügen Sie sie manuell per IP-Adresse und Zugangscode hinzu.',
-      step2: 'Verwenden Sie im Archiv-, Überprüfungs- und Warteschlangen-Modus die "Senden"-Funktion im Slicer, um 3MF-Dateien an Bambuddy zu senden. Der Slicer zeigt "Druck erfolgreich" — die Datei wird gespeichert, nicht gedruckt.',
+      step2: 'Verwenden Sie im Dateimanager-, Überprüfen- und Warteschlangen-Modus die "Senden"-Funktion im Slicer, um 3MF-Dateien an Bambuddy zu senden. Der Slicer zeigt "Druck erfolgreich" — die Datei wird gespeichert, nicht gedruckt.',
       step3: 'Im Proxy-Modus leitet der virtuelle Drucker den gesamten Datenverkehr an einen echten Drucker weiter — Drucke starten sofort wie bei einer direkten Verbindung.',
     },
     toast: {
@@ -7521,6 +7596,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Sie haben keine Berechtigung, Smart Plugs zu steuern',
+      noUpdate: 'Sie haben keine Berechtigung, Smart Plugs zu ändern',
+      noDelete: 'Sie haben keine Berechtigung, Smart Plugs zu löschen',
+      noCreate: 'Sie haben keine Berechtigung, Smart Plugs hinzuzufügen',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Plug-Admin-Seite öffnen',
@@ -7939,6 +8020,9 @@ export default {
     priority: 'Priorität',
     pushoverRetry: 'Notfall-Wiederholung (s)',
     pushoverExpire: 'Notfall-Ablauf (s)',
+    pushoverSound: 'Benachrichtigungston',
+    pushoverSoundPlaceholder: 'Gerätestandard',
+    pushoverSoundHelp: 'Wähle einen integrierten Ton oder gib den Namen eines eigenen Tons aus deinem Pushover-Konto ein und prüfe ihn mit „Konfiguration testen“. Leere das Feld, um alle integrierten Töne zu sehen. Leer lassen, um den Standardton des Geräts zu verwenden.',
     botToken: 'Bot-Token',
     chatId: 'Chat-ID',
     telegramThreadId: 'Forum-Themen-ID',

@@ -67,7 +67,18 @@ def test_every_tape_renders_at_exact_dots(tape):
     assert len(images) == 2
     # Landscape: width = length, height = printable dots (rendering may be a pixel off).
     assert abs(images[0].height - TAPES[tape].printable_dots) <= 1
-    assert abs(images[0].width - round(80 / 25.4 * 300)) <= 1
+    assert abs(images[0].width - round(layout.length_mm / 25.4 * 300)) <= 1
+
+
+@pytest.mark.parametrize("requested_length", [20, 40, 90, 200])
+def test_die_cut_layout_uses_fixed_printable_length(requested_length):
+    layout = RollLayout("29x90", requested_length)
+    assert layout.length_mm == pytest.approx(991 / 300 * 25.4)
+    assert label_size_mm(layout) == pytest.approx((991 / 300 * 25.4, 306 / 300 * 25.4))
+    assert not layout.across_tape
+    image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True), 300))
+    assert abs(image.width - 991) <= 1
+    assert abs(image.height - 306) <= 1
 
 
 def test_no_sheet_capacity():

@@ -76,9 +76,9 @@ def canonical_filament_type(ftype: str | None) -> str:
 # is the list Bambuddy itself offers when a preset is created, so every value in
 # it has to appear here -- ``TestTheMaterialsBambuddyOffers`` fails if one does
 # not. On top of that, every "Generic X" entry in
-# ``cloud._BUILTIN_FILAMENT_NAMES`` names a real type, the "Bambu X" entries add
-# the composites, and the frontend's ``parsePresetName`` list contributes
-# PEEK / PEI / PC-CF / PC-ABS.
+# ``filament_names.BUILTIN_FILAMENT_NAMES`` names a real type, the "Bambu X"
+# entries add the composites, and the frontend's ``parsePresetName`` list
+# contributes PEEK / PEI / PC-CF / PC-ABS.
 #
 # A filled or foamed variant is a type of its own, not a flavour of the base
 # material: PLA-AERO is a foaming PLA and PLA-GF a glass-filled one, and a slot

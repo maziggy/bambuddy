@@ -139,6 +139,30 @@ describe('isGcodeCompatible', () => {
     expect(isGcodeCompatible('X1C', 'P2S')).toBe(false);
   });
 
+  // The same pairs as the backend's test, so the print dialog never refuses a
+  // printer the queue accepts, nor lets one through it refuses (#3843).
+  it.each([
+    ['P1S', 'Bambu Lab P1S'],
+    ['P1S', 'C12'],
+    ['X1C', 'Bambu Lab X1 Carbon'],
+    ['X1C', 'X1 Carbon'],
+    ['X1C', 'BL-P001'],
+    ['A1 Mini', 'A1M'],
+    ['A1 Mini', 'N1'],
+    ['H2D', 'O1D'],
+    ['H2D Pro', 'O1E'],
+    ['P2S', 'N7'],
+  ])('reads %s and %s as one model', (sliced, printer) => {
+    expect(isGcodeCompatible(sliced, printer)).toBe(true);
+    expect(isGcodeCompatible(printer, sliced)).toBe(true);
+  });
+
+  it('still tells models apart in any spelling', () => {
+    expect(isGcodeCompatible('A1', 'Bambu Lab P1S')).toBe(false);
+    expect(isGcodeCompatible('N2S', 'A1M')).toBe(false);
+    expect(isGcodeCompatible('O1D', 'O1S')).toBe(false);
+  });
+
   it('is fail-safe on unknown metadata', () => {
     expect(isGcodeCompatible(null, 'H2D')).toBe(true);
     expect(isGcodeCompatible('X1C', null)).toBe(true);
@@ -238,5 +262,35 @@ describe('filterCompatibleQueueItems — printer-targeted jobs (#3133)', () => {
   it('still filters the same job while it targets any printer of a model', () => {
     const item = { id: 1, printer_id: null, target_model: 'P2S', filament_overrides: boneWhite } as unknown as PrintQueueItem;
     expect(filterCompatibleQueueItems([item], loadedTypes, loadedBrown)).toHaveLength(0);
+  });
+});
+
+describe('filterCompatibleQueueItems — a job with alternatives (#3815)', () => {
+  // Queued for an H3C first and an H2D second: the row carries the H3C slice's
+  // needs, the H2D slice needs PETG.
+  const job = {
+    id: 1,
+    printer_id: null,
+    target_model: 'H3C',
+    required_filament_types: ['PLA'],
+    filament_overrides: null,
+    variants: [
+      { library_file_id: 1, filename: 'a_h3c.3mf', target_model: 'H3C', position: 0, clears_plate: false, required_filament_types: ['PLA'] },
+      { library_file_id: 2, filename: 'a_h2d.3mf', target_model: 'H2D', position: 1, clears_plate: false, required_filament_types: ['PETG'] },
+    ],
+  } as unknown as PrintQueueItem;
+
+  it("checks an H2D against the H2D slice's filament, not the first one's", () => {
+    expect(filterCompatibleQueueItems([job], new Set(['PETG']), undefined, undefined, 'H2D')).toEqual([job]);
+    expect(filterCompatibleQueueItems([job], new Set(['PLA']), undefined, undefined, 'H2D')).toEqual([]);
+  });
+
+  it('checks the first model against its own slice', () => {
+    expect(filterCompatibleQueueItems([job], new Set(['PLA']), undefined, undefined, 'h3c')).toEqual([job]);
+    expect(filterCompatibleQueueItems([job], new Set(['PETG']), undefined, undefined, 'H3C')).toEqual([]);
+  });
+
+  it('uses the row when the printer model is not given', () => {
+    expect(filterCompatibleQueueItems([job], new Set(['PLA']))).toEqual([job]);
   });
 });

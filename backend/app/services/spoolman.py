@@ -78,9 +78,9 @@ def _tray_preset_extra(tray: AMSTray) -> dict:
         return {}
     name = None
     try:
-        from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
+        from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
-        name = _BUILTIN_FILAMENT_NAMES.get(preset)
+        name = BUILTIN_FILAMENT_NAMES.get(preset)
     except Exception:  # noqa: BLE001 - a display name; the preset is what counts
         name = None
     name = name or (tray.tray_sub_brands or "").strip() or None

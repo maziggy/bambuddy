@@ -320,7 +320,20 @@ export default {
     model: '型號',
     nozzleCount: '噴嘴數量',
     autoArchive: '自動歸檔',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: '熱床 {{now}} / {{target}} °C',
+      chamber: '腔室 {{now}} / {{target}} °C',
+      soakLeft: '剩餘 {{time}}',
+      startNow: '立即開始',
+      startNowTitle: '停止等待，立即將工作傳送到印表機',
+      startNowGone: '此工作已不在預熱中',
+      timedOut: '腔室達到 {{reached}} / {{target}} °C，仍然開始',
+      timedOutBed: '熱床達到 {{reached}} / {{target}} °C，仍然開始',
+    },
     status: {
+      preheating: '預熱中',
+      heatSoak: '熱浸',
       available: '可用',
       idle: '空閒',
       printing: '列印中',
@@ -538,6 +551,9 @@ export default {
     nozzleFlow: '流量',
     nozzleHighFlow: '高流量',
     nozzleStandardFlow: '標準',
+    nozzleTpuHighFlow: 'TPU 高流量',
+    nozzleTpu285: 'TPU 2.85 公釐',
+    nozzleE3dHighFlow: 'E3D 高流量',
     // Firmware
     firmwareUpdate: '韌體更新',
     firmwareInstructions: '在印表機觸控式螢幕上，前往',
@@ -694,6 +710,7 @@ export default {
       noAmsRfid: '您沒有重新讀取 AMS RFID 的權限',
       noSmartPlugControl: '您沒有控制智慧插座的權限',
       noCamera: '您沒有檢視攝影機的權限',
+      noCameraOwn: "僅當此印表機正在列印您加入佇列的工作時才能檢視攝影機",
     },
     // Add/Edit modal
     modal: {
@@ -1664,6 +1681,8 @@ export default {
     },
     addedBy: '由 {{name}} 新增',
     nextInQueue: '佇列中的下一個',
+    alternative: '備選',
+    alternativeHint: '首選是 {{model}}；沒有空閒的 {{model}} 時，這台印表機接手此工作。',
     clearPlateSuccess: '列印板已清理 — 準備進行下一個列印',
     plateNumber: '板 {{index}}',
     // Batch / quantity
@@ -1759,7 +1778,16 @@ export default {
       history: '歷史',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: '在 {{printer}} 上預熱',
+      soakOnPrinter: '在 {{printer}} 上熱浸 · 剩餘 {{time}}',
+      noteMaxWait: '預熱在 {{minutes}} 分鐘後停止等待：腔室 {{reached}} / {{target}} °C，仍已傳送',
+      noteMaxWaitBed: '預熱在 {{minutes}} 分鐘後停止等待：熱床 {{reached}} / {{target}} °C，仍已傳送',
+    },
     status: {
+      preheating: '預熱中',
+      heatSoak: '熱浸',
       pending: '等待中',
       waiting: '等待中',
       printing: '列印中',
@@ -1783,6 +1811,7 @@ export default {
       unassigned: '未分配',
       allStatus: '所有狀態',
       allLocations: '所有位置',
+      label: '依標籤篩選',
       any: '任意',
     },
     // Sort
@@ -1838,6 +1867,8 @@ export default {
       description: '僅更改的設定將套用於所選項目。',
       printer: '印表機',
       noChange: '— 不更改 —',
+      labelSet: '設定為',
+      labelClear: '移除',
       queueOptions: '佇列選項',
       staged: '暫存（手動開始）',
       autoPowerOff: '列印後自動關機',
@@ -2305,7 +2336,9 @@ export default {
       notifications: '通知',
       queue: '工作流程',
       queueDispatch: '佇列與分派',
-      queuePipelines: '管線',
+      queuePrinting: '列印',
+      queueFilament: '線材匹配',
+      queuePipelines: '切片器與管線',
       filament: '耗材',
       camera: '攝影機',
       network: '網路',
@@ -2793,6 +2826,7 @@ export default {
       model: '型號',
       tape: '已裝入的標籤帶',
       tapeOption: '{{width}} mm 連續標籤帶({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm 模切標籤 ({{part}})',
       test: '測試列印',
       testSent: '測試標籤已送出。',
       testAnswered: '測試標籤已送出。印表機回應：{{width}} mm {{media}}標籤帶',
@@ -3380,6 +3414,15 @@ export default {
       prefixWildcard: "探索前綴不能包含 + 或 #。",
     },
     prometheusMetrics: 'Prometheus 指標',
+    mcp: {
+      title: 'MCP 伺服器（AI 助理）',
+      description: '讓 Claude、ChatGPT 等 AI 助理透過 Model Context Protocol 使用 Bambuddy。每個助理使用一組 API 金鑰連線，金鑰的權限決定它能檢視和執行的內容。',
+      enable: '啟用 MCP 端點',
+      enableHint: '預設為關閉。',
+      needsAuth: '需要身份驗證：請先在「身份驗證」分頁中開啟。',
+      urlLabel: '伺服器 URL',
+      keyHint: '以 "Authorization: Bearer <key>" 或 X-API-Key 標頭傳送 API 金鑰。啟動、停止、加熱或移動印表機的工具需要具有印表機控制權限的金鑰。',
+    },
     prometheusEndpointDescription: '在 <code>/api/v1/metrics</code> 公開印表機指標，用於Prometheus/Grafana監控。',
     bearerTokenOptional: 'Bearer權杖（可選）',
     bearerTokenHint: '設定後，請求必須包含 <code>Authorization: Bearer <token></code>',
@@ -3551,7 +3594,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: '切片機管線',
       subtitle: '可重複使用的預設組合（印表機 + 製程 + 耗材 + 熱床類型）。在切片對話框中儲存一個，下次切片檔案時一鍵套用。',
@@ -4104,6 +4147,7 @@ export default {
       permissionsSelected: '已選 {{count}} 個',
       noResults: '沒有權限匹配您的搜尋',
       websocketHint: '即時更新所需。缺少此權限時，介面將回退到定期輪詢。',
+      cameraViewOwnHint: "僅在印表機執行其本人加入佇列的列印時有效。擁有涵蓋所有列印的 camera:view 時無需此權限。",
       adminOnlyHint: '僅對管理員生效，以防任何人將自己設為管理員。',
       printerAccess: '印表機存取',
       adminsSeeAllPrinters: '管理員一律可以看到所有印表機。',
@@ -5478,6 +5522,11 @@ export default {
     process: '製程設定檔',
     filament: '耗材設定檔',
     filamentSlot: '耗材 {{index}}（{{type}}）',
+    addFilament: '新增耗材',
+    removeFilament: '移除耗材',
+    addedFilamentUnused: '尚未使用：請將其用於支撐或某個區域，否則不會被納入',
+    removeFilamentInUse: '已被某項工藝設定使用。請先變更該設定。',
+    filamentLimitReached: '最多 {{max}} 種耗材',
     filamentColour: '耗材顏色',
     selectPreset: '— 選擇預設 —',
     loadingPresets: '載入預設中…',
@@ -5503,6 +5552,13 @@ export default {
       right: "右",
       fromPrinter: "與 {{name}} 上安裝的一致",
       unknown: "此型號沒有在線印表機回報該尺寸噴嘴的流量。請選擇您列印所用噴嘴的流量。",
+    },
+    nozzleSide: {
+      label: "噴嘴",
+      auto: "自動",
+      autoTo: "自動：{{side}}",
+      hint: "自動會使用與印表機設定檔尺寸相同的噴嘴列印。此處選擇的一側會取代專案中儲存的分配。",
+      wrongSize: "{{side}}：{{printer}} 這一側是 {{size}} mm 噴嘴，而印表機設定檔適用於 {{profile}} mm。",
     },
     autoOrient: '自動擺正模型',
     autoOrientHint: '切片前由切片器將每個模型轉到最適合列印的一面，會覆蓋檔案中儲存的朝向。',
@@ -5743,6 +5799,8 @@ export default {
     labels: {
       roll: {
         option: '捲筒(標籤印表機標籤帶)',
+        dieCutHint: '固定長度的模切標籤。',
+        mediaSize: '媒體尺寸',
         hint: '依所選長度裁切的連續標籤帶，適用於標籤印表機。',
         tape: '標籤帶寬度',
         length: '長度(mm)',
@@ -5751,6 +5809,7 @@ export default {
       direct: {
         hint: '標籤印表機使用 {{tape}} mm 標籤帶的捲筒格式。',
         hintAnyTape: '標籤印表機使用捲筒格式。',
+        hintDieCut: '標籤印表機使用 {{media}} 的捲筒格式。',
         note: '在標籤印表機上以黑白方式列印。',
         print: '在標籤印表機上列印',
         printed_one: '已列印 {{count}} 張標籤',
@@ -5759,6 +5818,7 @@ export default {
         printing_other: '正在列印 {{count}} 張標籤…',
         tooMany: '一次最多可列印 {{max}} 張標籤。請選擇較少的線軸。',
         tooLong: '這些標籤需要 {{total}} mm 的標籤帶；一次列印最多 {{max}} mm。請選擇較少的線軸或使用較短的標籤。',
+        dieCutTooLong: '這些標籤需要 {{total}} mm 的標籤帶；一次列印最多 {{max}} mm。請減少列印的標籤數量。',
         gatewayTimeout: '要求在前往 Bambuddy 的途中逾時；請先檢查標籤是否已列印，再重試。',
         jobTimedOut: '等待標籤印表機 {{minutes}} 分鐘後已停止等待。請檢查印表機；標籤可能仍會列印。',
         jobUnknown: 'Bambuddy 已不再記得此列印工作。請先檢查標籤是否已列印，再重試。',
@@ -5974,6 +6034,13 @@ export default {
     storageLocationNone: '未設定位置',
     lowStockThresholdOverride: '低庫存閾值（此料盤）',
     lowStockThresholdOverrideHelp: '留空以使用全域閾值（{{global}}%）。',
+    nozzleTemp: '噴嘴溫度',
+    nozzleTempMin: '最低',
+    nozzleTempMax: '最高',
+    nozzleTempFromPreset: '來自預設',
+    nozzleTempHelp: '選填。會列印在標籤上，並在耗材盤指派到 AMS 插槽時傳送給列印機。',
+    nozzleTempIncomplete: '請同時填寫最低與最高溫度，或將兩者都留空。',
+    nozzleTempInvalid: '請輸入 1 到 500 之間的整數，最低溫度不可高於最高溫度。',
     // Internal material / article number (#2870)
     materialNumber: '料號',
     materialNumberPlaceholder: '例如：15',
@@ -6225,6 +6292,8 @@ export default {
     kProfilesPerPrinter: 'K 值設定檔',
     kProfileNotSet: '未設定',
     kProfileFlowMismatch: '此設定檔是在 {{profile}} 噴嘴上測得的，但目前裝的是 {{fitted}} 噴嘴，因此不會套用',
+    kProfileStoredMismatchTag: '與此線材不符',
+    kProfileStoredMismatch: '此 K 設定檔已儲存在料盤上，但與其線材不符。選擇「未設定」即可移除。',
     nozzle: '噴嘴',
     unknownModel: '未知機型',
     onePrinter: '1 台印表機',
@@ -6425,6 +6494,7 @@ export default {
     },
     variants: {
       editNote: '這些備選在工作加入佇列時確定。如需變更，請取消後重新加入佇列。',
+      filamentsFor: '{{filename}} 的耗材：{{filaments}}',
       title: '印表機備選',
       help: '一項工作，佔一個佇列位。第一台空閒且相符的印表機會列印它對應的檔案。',
       unknownModel: '未知型號',
@@ -6483,6 +6553,8 @@ export default {
     invalidDateTime: '請輸入有效的日期和時間',
     openCalendar: '開啟日曆',
     requireManualStart: '要求手動開始',
+    label: '標籤',
+    labelPlaceholder: '例如：訂單 #7652',
     awaitingReviewNote: '你的列印正在等待審核：管理佇列的人啟動後才會開始。',
     requirePreviousSuccess: '僅在上一次列印成功後開始',
     autoOffAfter: '完成後關閉印表機',
@@ -6510,6 +6582,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}：需要 {{required}}g，相符料卷共剩餘 {{remaining}}g（AMS 備用料盤）',
     printAnyway: '仍然列印',
     forceColorMatch: '強制顏色匹配',
+    forcedColorStandIn: '等待 {{color}}；不會使用所示耗材。選擇一個槽位以改用該耗材列印。',
     overrideGroupLoaded: '目前已載入',
     overrideGroupInventory: '庫存中，未載入',
     overrideGroupSaved: '隨此工作儲存',
@@ -6552,6 +6625,7 @@ export default {
     submitPartial: '{{succeeded}} 個成功，{{failed}} 個失敗',
     printJob: '列印工作',
     slicedForOtherModel: '檔案是為 {{sliced}} 切片的，但將在 {{model}} 上列印',
+    printerIncompatible: '檔案是為 {{sliced}} 切片的，無法在 {{name}}（{{model}}）上列印：其 G-code 適用於其他印表機。請選擇相容的印表機',
     archiveDataUnavailable: '無法使用歸檔資料。原始檔可能已被刪除。耗材對應已停用。',
     operationFailed: '無法完成操作',
     printerSelector: {
@@ -7093,6 +7167,7 @@ export default {
     leftOnly: '僅左側',
     rightOnly: '僅右側',
     allFlow: '所有流量',
+    waitingForNozzles: '正在等待列印機回報噴嘴',
     hfOnly: '僅高流量',
     sOnly: '僅標準',
     sortName: '排序：名稱',
@@ -7248,7 +7323,7 @@ export default {
     },
     saveAmsMapping: {
       title: '儲存 AMS 對應',
-      description: '將切片軟體自行選擇的 AMS 槽位（來自 project_file MQTT 指令）儲存到封存中，讓之後的重新列印能重複使用同一捲實體線材，而不是依檔案的類型/顏色重新推導。預設關閉。',
+      description: '將切片軟體自行選擇的 AMS 槽位（來自 project_file MQTT 指令）保留在佇列工作上；列印時寫入封存，讓之後的重新列印能重複使用同一捲實體線材，而不是依檔案的類型/顏色重新推導。預設關閉。',
     },
     gcodeInjection: {
       title: 'G-code 注入',
@@ -7283,7 +7358,7 @@ export default {
     howItWorks: {
       title: '工作原理',
       step1: '在同一區域網路中，虛擬印表機會透過發現機制自動出現在您的切片軟體（Bambu Studio / OrcaSlicer）中。從其他網路，透過 IP 位址和存取碼手動新增。',
-      step2: '在歸檔、審核和佇列模式下，使用切片軟體中的"傳送"按鈕將 3MF 檔案上傳到 Bambuddy。切片軟體會顯示"列印成功"— 檔案已儲存，未列印。',
+      step2: '在檔案管理器、審核和佇列模式下，使用切片軟體中的"傳送"按鈕將 3MF 檔案上傳到 Bambuddy。切片軟體會顯示"列印成功"— 檔案已儲存，未列印。',
       step3: '在代理模式下，虛擬印表機將所有流量中繼到真實印表機 — 列印會立即開始，就像直接連線一樣。',
     },
     toast: {
@@ -7507,6 +7582,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: '您沒有控制智慧插座的權限',
+      noUpdate: '您沒有修改智慧插座的權限',
+      noDelete: '您沒有刪除智慧插座的權限',
+      noCreate: '您沒有新增智慧插座的權限',
+    },
     offline: '離線',
     admin: '管理',
     openPlugAdminPage: '開啟插座管理頁面',
@@ -7925,6 +8006,9 @@ export default {
     priority: '優先順序',
     pushoverRetry: '緊急重試 (秒)',
     pushoverExpire: '緊急逾時 (秒)',
+    pushoverSound: '通知音效',
+    pushoverSoundPlaceholder: '裝置預設',
+    pushoverSoundHelp: '選擇內建音效，或輸入你 Pushover 帳戶中自訂音效的名稱，然後用「測試設定」確認。清空此欄可查看全部內建音效。留空則使用裝置的預設音效。',
     botToken: '機器人權杖',
     chatId: '聊天 ID',
     telegramThreadId: '論壇主題 ID',

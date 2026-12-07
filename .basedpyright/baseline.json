@@ -1702,22 +1702,6 @@
             {
                 "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 45,
-                    "endColumn": 59,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 48,
-                    "endColumn": 65,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
                     "startColumn": 56,
                     "endColumn": 81,
                     "lineCount": 1
@@ -3781,14 +3765,6 @@
                 "code": "reportAssignmentType",
                 "range": {
                     "startColumn": 27,
-                    "endColumn": 70,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 55,
                     "endColumn": 70,
                     "lineCount": 1
                 }

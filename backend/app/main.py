@@ -109,6 +109,7 @@ from backend.app.core.database import async_session, engine, init_db
 from backend.app.core.static_assets import AssetStaticFiles
 from backend.app.core.tasks import spawn_background_task
 from backend.app.core.websocket import ws_manager
+from backend.app.mcp_server import install_mcp_endpoint
 from backend.app.services import (
     kprofile_drift,
     pause_eta,
@@ -139,6 +140,7 @@ from backend.app.services.bambu_ftp import (
 )
 from backend.app.services.bambu_mqtt import PrinterState
 from backend.app.services.camera_light import camera_light
+from backend.app.services.camera_own_view import ends_own_camera_views
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
 from backend.app.services.github_backup import github_backup_service
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
@@ -2936,6 +2938,7 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
     """
     logger = logging.getLogger(__name__)
 
+    from backend.app.utils.ams_slot_colors import slot_colors
     from backend.app.utils.color_utils import colors_similar as _colors_similar
 
     # Auto-unlink spool assignments with stale fingerprints. Under the
@@ -3047,6 +3050,21 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                                 assignment.spool_id,
                                 assignment.ams_id,
                                 assignment.tray_id,
+                            )
+                        # Reloaded: the tag set its own profile again. A spool
+                        # with a preset of its own gets that back (#3514).
+                        if not (printing_now and _slot_feeds_print(printer_id, assignment.ams_id, assignment.tray_id)):
+                            from backend.app.services.tag_preset import apply_internal_spool_preset
+
+                            await apply_internal_spool_preset(
+                                db,
+                                printer_id=printer_id,
+                                ams_id=assignment.ams_id,
+                                tray_id=assignment.tray_id,
+                                spool=spool,
+                                current_tray=current_tray,
+                                new_load=False,
+                                assigned_by_user_id=assignment.assigned_by_user_id,
                             )
                         continue
                     # Different BL spool or unrecognized — unlink so auto-assign can match
@@ -3294,8 +3312,15 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                                 support_filament_type(t, spool.slicer_filament, support_name).upper()
                                 for t in spool_types
                             }
+                            # A multi-colour spool goes to a printer that reads
+                            # cols with all its colours (#3767); the slot may
+                            # report any of them. Other printers get rgba only,
+                            # so there a stop is another spool.
+                            spool_colors = [spool_color]
+                            if getattr(printer_manager.get_status(printer_id), "manual_multi_color", False) is True:
+                                spool_colors += slot_colors(spool.rgba, spool.extra_colors)[0]
                             if (
-                                _colors_similar(cur_color, spool_color)
+                                any(_colors_similar(cur_color, c) for c in spool_colors)
                                 and printer_filament_type(cur_type).upper() in spool_types
                             ):
                                 logger.info(
@@ -3601,6 +3626,11 @@ async def on_ams_change(printer_id: int, ams_data: list):
     # session registers none for the print that is running.
     _print_active = _print_active or printing_now
 
+    # A slot that reports empty starts a new load for the preset-over-tag check (#3514).
+    from backend.app.services.tag_preset import forget_empty_slots
+
+    forget_empty_slots(printer_id, ams_data)
+
     # MQTT relay - publish AMS change
     try:
         printer_info = printer_manager.get_printer(printer_id)
@@ -3833,6 +3863,20 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 tray_info_idx=tray_info_idx,
                             )
                             await db.commit()
+                            # The tag set its own profile; a spool with a preset of
+                            # its own gets that one, as on a manual assign (#3514).
+                            if not (printing_now and _slot_feeds_print(printer_id, ams_id, tray_id)):
+                                from backend.app.services.tag_preset import apply_internal_spool_preset
+
+                                await apply_internal_spool_preset(
+                                    db,
+                                    printer_id=printer_id,
+                                    ams_id=ams_id,
+                                    tray_id=tray_id,
+                                    spool=spool,
+                                    current_tray=tray,
+                                    new_load=True,
+                                )
                             if known_by_tag:
                                 rfid_assigned.append((spool.id, (printer_id, ams_id, tray_id)))
                             await ws_manager.broadcast(
@@ -4126,6 +4170,23 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                     ams_id=ams_id,
                                     tray_id=tray.tray_id,
                                 )
+                                # A tag read: the spool's own preset over the
+                                # tag's profile, once per load (#3514).
+                                if spool_tag and not (
+                                    printing_now and _slot_feeds_print(printer_id, ams_id, tray.tray_id)
+                                ):
+                                    from backend.app.services.tag_preset import apply_spoolman_spool_preset
+
+                                    await apply_spoolman_spool_preset(
+                                        db,
+                                        printer_id=printer_id,
+                                        ams_id=ams_id,
+                                        tray_id=tray.tray_id,
+                                        spoolman_spool=result,
+                                        current_tray_info_idx=tray.tray_info_idx or "",
+                                        # A spool new to this slot was just loaded.
+                                        new_load=spoolman_slot_map.get((ams_id, tray.tray_id)) != result["id"],
+                                    )
                     except Exception as e:
                         logger.error("Error syncing AMS %s tray %s: %s", ams_id, tray.tray_id, e)
 
@@ -5840,6 +5901,9 @@ async def _start_slicer_resend_run(
     return archive
 
 
+# camera:view_own streams (#3854) end with every print start and end, whoever
+# calls the handler (the printer manager, reconcile_stale_active_prints).
+@ends_own_camera_views(starts_print=True)
 async def on_print_start(printer_id: int, data: dict):
     """Handle print start - archive the 3MF file immediately."""
     logger = logging.getLogger(__name__)
@@ -8683,6 +8747,11 @@ async def _restore_usage_tracking_session(printer_id: int, state, db, logger) ->
                     restored.append(tuple(entry))
             state.tray_change_log = restored
 
+        # The pushall's tray_now was read before the mapping was restored, so
+        # an external-only print may still show the idle AMS slot (#3832).
+        client = printer_manager.get_client(printer_id)
+        if client is not None:
+            client.apply_external_feed()
         tray_now = state.tray_now
         if 0 <= tray_now <= 254:
             if not state.tray_change_log:
@@ -10103,6 +10172,7 @@ async def _cleanup_sd_card_after_print(
         logger.warning("SD card file cleanup failed for printer %s: %s", printer_id, e)
 
 
+@ends_own_camera_views(starts_print=False)
 async def on_print_complete(printer_id: int, data: dict):
     """Handle print completion - update the archive status.
 
@@ -14366,6 +14436,10 @@ app.include_router(octoeverywhere.router, prefix=app_settings.api_prefix)
 app.include_router(metrics.router, prefix=app_settings.api_prefix)
 app.include_router(virtual_printers.router, prefix=app_settings.api_prefix)
 app.include_router(spoolbuddy.router, prefix=app_settings.api_prefix)
+
+# MCP endpoint (#3818). Answers 404 until the mcp_enabled setting is on. Added
+# here so it comes before the SPA catch-all route at the end of this module.
+install_mcp_endpoint(app)
 
 
 # Serve static files (React build)

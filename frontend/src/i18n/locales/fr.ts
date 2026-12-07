@@ -320,7 +320,20 @@ export default {
     model: 'Modèle',
     nozzleCount: 'Nombre de buses',
     autoArchive: 'Auto-archivage',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Plateau {{now}} / {{target}} °C',
+      chamber: 'Caisson {{now}} / {{target}} °C',
+      soakLeft: 'encore {{time}}',
+      startNow: 'Démarrer maintenant',
+      startNowTitle: 'Arrêter d\'attendre et envoyer la tâche à l\'imprimante maintenant',
+      startNowGone: 'La tâche n\'est plus en préchauffage',
+      timedOut: 'Le caisson a atteint {{reached}} sur {{target}} °C, démarrage quand même',
+      timedOutBed: 'Le plateau a atteint {{reached}} sur {{target}} °C, démarrage quand même',
+    },
     status: {
+      preheating: 'Préchauffage',
+      heatSoak: 'Stabilisation thermique',
       available: 'Disponible',
       idle: 'Inactif',
       printing: 'Impression en cours',
@@ -538,6 +551,9 @@ export default {
     nozzleFlow: 'Débit',
     nozzleHighFlow: 'Haut débit',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Haut débit',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Haut débit',
     // Firmware
     firmwareUpdate: 'Mise à jour Firmware',
     firmwareInstructions: 'Sur l\'écran de l\'imprimante, allez dans',
@@ -694,6 +710,7 @@ export default {
       noAmsRfid: 'Pas d\'autorisation pour le RFID',
       noSmartPlugControl: 'Pas d\'autorisation pour les prises',
       noCamera: 'Pas d\'autorisation pour les caméras',
+      noCameraOwn: "Vous ne pouvez voir la caméra que pendant l'impression d'une tâche que vous avez mise en file",
     },
     // Add/Edit modal
     modal: {
@@ -1664,6 +1681,8 @@ export default {
     },
     addedBy: 'Ajouté par {{name}}',
     nextInQueue: 'Prochain en file',
+    alternative: 'Alternative',
+    alternativeHint: 'Le premier choix est {{model}} ; cette imprimante prend la tâche quand aucune {{model}} n\'est libre.',
     clearPlateSuccess: 'Plateau vidé — prêt pour l\'impression suivante',
     plateNumber: 'Plateau {{index}}',
     // Batch / quantity
@@ -1759,7 +1778,16 @@ export default {
       history: 'Historique',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Préchauffage sur {{printer}}',
+      soakOnPrinter: 'Stabilisation thermique sur {{printer}} · encore {{time}}',
+      noteMaxWait: 'Le préchauffage a cessé d\'attendre après {{minutes}} min : caisson {{reached}} sur {{target}} °C, envoyé quand même',
+      noteMaxWaitBed: 'Le préchauffage a cessé d\'attendre après {{minutes}} min : plateau {{reached}} sur {{target}} °C, envoyé quand même',
+    },
     status: {
+      preheating: 'Préchauffage',
+      heatSoak: 'Stabilisation thermique',
       pending: 'En attente',
       waiting: 'En attente',
       printing: 'Impression',
@@ -1783,6 +1811,7 @@ export default {
       unassigned: 'Non assigné',
       allStatus: 'Tous les statuts',
       allLocations: 'Tous les emplacements',
+      label: 'Filtrer par libellé',
       any: 'Tout',
     },
     // Sort
@@ -1838,6 +1867,8 @@ export default {
       description: 'Seuls les changements seront appliqués.',
       printer: 'Imprimante',
       noChange: '— Aucun changement —',
+      labelSet: 'Définir',
+      labelClear: 'Supprimer',
       queueOptions: 'Options de file',
       staged: 'Préparé (manuel)',
       autoPowerOff: 'Extinction auto après',
@@ -2305,7 +2336,9 @@ export default {
       notifications: 'Notifications',
       queue: 'Flux de travail',
       queueDispatch: 'File & Distribution',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Impression',
+      queueFilament: 'Correspondance du filament',
+      queuePipelines: 'Slicer et pipelines',
       filament: 'Filament',
       camera: 'Caméra',
       network: 'Réseau',
@@ -2748,6 +2781,7 @@ export default {
       model: 'Modèle',
       tape: 'Ruban installé',
       tapeOption: 'Ruban continu de {{width}} mm ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm prédécoupé ({{part}})',
       test: 'Impression de test',
       testSent: 'Étiquette de test envoyée.',
       testAnswered: 'Étiquette de test envoyée. L\'imprimante a répondu : ruban {{media}} de {{width}} mm',
@@ -3336,6 +3370,15 @@ export default {
       prefixWildcard: "Le préfixe de découverte ne peut pas contenir + ni #.",
     },
     prometheusMetrics: 'Métriques Prometheus',
+    mcp: {
+      title: 'Serveur MCP (assistants IA)',
+      description: 'Permet aux assistants IA comme Claude ou ChatGPT d\'utiliser Bambuddy via le Model Context Protocol. Chaque assistant se connecte avec une clé API, dont les permissions décident de ce qu\'il peut voir et faire.',
+      enable: 'Activer le point de terminaison MCP',
+      enableHint: 'Désactivé par défaut.',
+      needsAuth: 'Nécessite l\'authentification : activez-la d\'abord dans l\'onglet Authentification.',
+      urlLabel: 'URL du serveur',
+      keyHint: 'Envoyez une clé API en "Authorization: Bearer <key>" ou dans l\'en-tête X-API-Key. Les outils qui démarrent, arrêtent, chauffent ou déplacent une imprimante exigent une clé avec le contrôle de l\'imprimante.',
+    },
     prometheusEndpointDescription: 'Exposer les métriques imprimante sur <code>/api/v1/metrics</code> pour la surveillance Prometheus/Grafana.',
     bearerTokenOptional: 'Token Bearer (optionnel)',
     bearerTokenHint: 'Si défini, les requêtes doivent inclure <code>Authorization: Bearer <token></code>',
@@ -3552,7 +3595,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Pipelines du Trancheur',
       subtitle: 'Lots de préréglages réutilisables (imprimante + processus + filaments + type de plateau). Enregistrez-en un depuis le dialogue Trancher et appliquez-le en un clic au fichier suivant.',
@@ -4105,6 +4148,7 @@ export default {
       permissionsSelected: '{{count}} sélectionnée(s)',
       noResults: 'Aucune permission ne correspond à votre recherche',
       websocketHint: "Requis pour les mises à jour en direct. Sans cette permission, l'interface bascule sur une actualisation périodique.",
+      cameraViewOwnHint: "Uniquement pendant que l'imprimante exécute une impression qu'ils ont eux-mêmes mise en file. Inutile avec camera:view, qui couvre toutes les impressions.",
       adminOnlyHint: "Ne s'applique qu'aux administrateurs, afin que personne ne puisse se rendre administrateur.",
       printerAccess: 'Accès aux imprimantes',
       adminsSeeAllPrinters: 'Les administrateurs voient toujours toutes les imprimantes.',
@@ -5479,6 +5523,11 @@ export default {
     process: 'Profil de processus',
     filament: 'Profil de filament',
     filamentSlot: 'Filament {{index}} – {{type}}',
+    addFilament: 'Ajouter un filament',
+    removeFilament: 'Retirer le filament',
+    addedFilamentUnused: 'Pas encore utilisé : choisissez-le pour les supports ou une zone, sinon il ne sera pas inclus',
+    removeFilamentInUse: "Utilisé par un réglage de traitement. Modifiez d'abord ce réglage.",
+    filamentLimitReached: '{{max}} filaments au maximum',
     filamentColour: 'Couleur du filament',
     selectPreset: '— Sélectionner un préréglage —',
     loadingPresets: 'Chargement des préréglages…',
@@ -5504,6 +5553,13 @@ export default {
       right: "Droite",
       fromPrinter: "Comme montée sur {{name}}",
       unknown: "Aucune imprimante de ce modèle en ligne n'indique le débit de sa buse à cette taille. Choisissez le débit de la buse avec laquelle vous imprimez.",
+    },
+    nozzleSide: {
+      label: "Buse",
+      auto: "Auto",
+      autoTo: "Auto : {{side}}",
+      hint: "Auto imprime avec la buse de la taille du profil d'imprimante. Un côté choisi ici remplace l'affectation enregistrée dans le projet.",
+      wrongSize: "{{side}} : {{printer}} y a une buse de {{size}} mm, le profil d'imprimante est pour {{profile}} mm.",
     },
     autoOrient: 'Orienter les objets automatiquement',
     autoOrientHint: "Le trancheur fait pivoter chaque objet sur sa meilleure face d'impression avant de trancher. Remplace l'orientation enregistrée dans le fichier.",
@@ -5744,6 +5800,8 @@ export default {
     labels: {
       roll: {
         option: 'Rouleau (ruban d\'imprimante d\'étiquettes)',
+        dieCutHint: 'Étiquettes prédécoupées de longueur fixe.',
+        mediaSize: 'Taille du support',
         hint: 'Ruban continu coupé à la longueur choisie, pour imprimantes d\'étiquettes.',
         tape: 'Largeur du ruban',
         length: 'Longueur (mm)',
@@ -5752,6 +5810,7 @@ export default {
       direct: {
         hint: 'L\'imprimante d\'étiquettes utilise le format rouleau avec un ruban de {{tape}} mm.',
         hintAnyTape: 'L\'imprimante d\'étiquettes utilise le format rouleau.',
+        hintDieCut: 'L\'imprimante d\'étiquettes utilise le format rouleau avec des étiquettes au format {{media}}.',
         note: 'Imprimé en noir et blanc sur l\'imprimante d\'étiquettes.',
         print: 'Imprimer sur l\'imprimante d\'étiquettes',
         printed_one: '{{count}} étiquette imprimée',
@@ -5760,6 +5819,7 @@ export default {
         printing_other: 'Impression de {{count}} étiquettes…',
         tooMany: 'Au maximum {{max}} étiquettes peuvent être imprimées à la fois. Sélectionnez moins de bobines.',
         tooLong: 'Ces étiquettes nécessitent {{total}} mm de ruban ; une impression accepte au maximum {{max}} mm. Sélectionnez moins de bobines ou utilisez une étiquette plus courte.',
+        dieCutTooLong: 'Ces étiquettes nécessitent {{total}} mm de ruban ; au maximum {{max}} mm par impression. Imprimez moins d’étiquettes.',
         gatewayTimeout: "La requête a expiré en route vers Bambuddy ; vérifiez si l'étiquette a été imprimée avant de réessayer.",
         jobTimedOut: "Fin de l'attente de l'imprimante d'étiquettes après {{minutes}} minutes. Vérifiez l'imprimante ; les étiquettes peuvent encore s'imprimer.",
         jobUnknown: "Bambuddy ne connaît plus ce travail d'impression. Vérifiez si les étiquettes ont été imprimées avant de réessayer.",
@@ -5975,6 +6035,13 @@ export default {
     storageLocationNone: 'Aucun emplacement défini',
     lowStockThresholdOverride: 'Seuil bas (cette bobine)',
     lowStockThresholdOverrideHelp: 'Laisser vide pour utiliser le seuil global ({{global}} %).',
+    nozzleTemp: 'Température de la buse',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Max.',
+    nozzleTempFromPreset: 'du preset',
+    nozzleTempHelp: 'Facultatif. Imprimée sur les étiquettes et envoyée à l\'imprimante lorsque la bobine est affectée à un emplacement AMS.',
+    nozzleTempIncomplete: 'Saisissez le minimum et le maximum, ou laissez les deux champs vides.',
+    nozzleTempInvalid: 'Saisissez des degrés entiers de 1 à 500, le minimum ne devant pas dépasser le maximum.',
     // Internal material / article number (#2870)
     materialNumber: 'N° matière',
     materialNumberPlaceholder: 'ex. 15',
@@ -6220,6 +6287,8 @@ export default {
     kProfilesPerPrinter: 'Profils K',
     kProfileNotSet: 'Non défini',
     kProfileFlowMismatch: 'Ce profil a été mesuré avec une buse {{profile}} alors qu\'une buse {{fitted}} est installée : il ne sera pas appliqué',
+    kProfileStoredMismatchTag: 'ne correspond pas à ce filament',
+    kProfileStoredMismatch: 'Ce profil K est enregistré sur la bobine mais ne correspond pas à son filament. Choisissez Non défini pour le retirer.',
     nozzle: 'Buse',
     unknownModel: 'Modèle inconnu',
     onePrinter: '1 imprimante',
@@ -6426,6 +6495,7 @@ export default {
     },
     variants: {
       editNote: 'Ces alternatives ont été définies lors de la mise en file. Annulez et remettez en file pour les modifier.',
+      filamentsFor: 'Filaments de {{filename}} : {{filaments}}',
       title: 'Alternatives d\'imprimante',
       help: 'Un travail, une place dans la file. La première imprimante compatible qui se libère imprime son fichier.',
       unknownModel: 'Modèle inconnu',
@@ -6484,6 +6554,8 @@ export default {
     invalidDateTime: 'Veuillez saisir une date et une heure valides',
     openCalendar: 'Ouvrir calendrier',
     requireManualStart: 'Démarrage manuel requis',
+    label: 'Libellé',
+    labelPlaceholder: 'p. ex. Commande n° 7652',
     awaitingReviewNote: 'Votre impression attend une validation : elle démarre quand une personne qui gère la file la lance.',
     requirePreviousSuccess: 'Démarrer seulement si l\'impression précédente a réussi',
     autoOffAfter: 'Éteindre l\'imprimante à la fin',
@@ -6511,6 +6583,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}} : nécessite {{required}}g, {{remaining}}g disponibles sur les bobines correspondantes (AMS Filament Backup)',
     printAnyway: 'Imprimer quand même',
     forceColorMatch: 'Forcer correspondance des couleurs',
+    forcedColorStandIn: 'Attend {{color}} ; la bobine affichée ne sera pas utilisée. Choisissez un emplacement pour imprimer avec cette bobine à la place.',
     overrideGroupLoaded: 'Chargé actuellement',
     overrideGroupInventory: 'En inventaire, non chargé',
     overrideGroupSaved: 'Enregistré avec cette tâche',
@@ -6553,6 +6626,7 @@ export default {
     submitPartial: '{{succeeded}} réussi(s), {{failed}} en échec',
     printJob: 'Tâche d\'impression',
     slicedForOtherModel: 'Le fichier a été découpé pour {{sliced}}, mais l\'impression se fait sur {{model}}',
+    printerIncompatible: 'Le fichier a été découpé pour {{sliced}} et ne peut pas être imprimé sur {{name}} ({{model}}) : son G-code est destiné à une autre imprimante. Choisissez une imprimante compatible',
     archiveDataUnavailable: 'Données de l\'archive indisponibles. Le fichier source a peut-être été supprimé. L\'association des filaments est désactivée.',
     operationFailed: 'Impossible de terminer l\'opération',
     printerSelector: {
@@ -7094,6 +7168,7 @@ export default {
     leftOnly: 'Gauche uniquement',
     rightOnly: 'Droite uniquement',
     allFlow: 'Tout débit',
+    waitingForNozzles: 'En attente de la liste des buses de l\'imprimante',
     hfOnly: 'HF uniquement',
     sOnly: 'S uniquement',
     sortName: 'Tri : Nom',
@@ -7249,7 +7324,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Enregistrer le mappage AMS',
-      description: 'Conserve dans l\'archive le choix d\'emplacement AMS propre au slicer (depuis la commande MQTT project_file), afin qu\'une réimpression ultérieure réutilise la même bobine physique au lieu de la redéduire à partir du type/de la couleur du fichier. Désactivé par défaut.',
+      description: 'Conserve sur la tâche en file le choix d\'emplacement AMS propre au slicer (depuis la commande MQTT project_file) ; il passe dans l\'archive à l\'impression, afin qu\'une réimpression ultérieure réutilise la même bobine physique au lieu de la redéduire à partir du type/de la couleur du fichier. Désactivé par défaut.',
     },
     gcodeInjection: {
       title: 'Injection G-code',
@@ -7267,7 +7342,7 @@ export default {
     howItWorks: {
       title: 'Fonctionnement',
       step1: 'Sur le même LAN, les imprimantes virtuelles apparaissent automatiquement dans votre slicer (Bambu Studio / OrcaSlicer). Depuis d\'autres réseaux, ajoutez-les manuellement par adresse IP et code d\'accès.',
-      step2: 'En mode Archive, Revue et File d\'attente, utilisez le bouton "Envoyer" dans votre slicer pour envoyer des fichiers 3MF à Bambuddy. Le slicer affichera "Impression réussie" — le fichier est stocké, pas imprimé.',
+      step2: 'En mode Gestionnaire de fichiers, Revue et File, utilisez le bouton "Envoyer" dans votre slicer pour envoyer des fichiers 3MF à Bambuddy. Le slicer affichera "Impression réussie" — le fichier est stocké, pas imprimé.',
       step3: 'En mode Proxy, l\'imprimante virtuelle relaie tout le trafic vers une vraie imprimante — les impressions démarrent immédiatement comme en connexion directe.',
     },
     toast: {
@@ -7509,6 +7584,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Vous n\'avez pas la permission de commander les prises connectées',
+      noUpdate: 'Vous n\'avez pas la permission de modifier les prises connectées',
+      noDelete: 'Vous n\'avez pas la permission de supprimer les prises connectées',
+      noCreate: 'Vous n\'avez pas la permission d\'ajouter des prises connectées',
+    },
     offline: 'Hors ligne',
     admin: 'Administrateur',
     openPlugAdminPage: 'Page admin de la prise',
@@ -7927,6 +8008,9 @@ export default {
     priority: 'Priorité',
     pushoverRetry: 'Réessai urgence (s)',
     pushoverExpire: 'Expiration urgence (s)',
+    pushoverSound: 'Son de notification',
+    pushoverSoundPlaceholder: 'Par défaut de l\'appareil',
+    pushoverSoundHelp: 'Choisissez un son intégré ou saisissez le nom d\'un son personnalisé de votre compte Pushover, puis vérifiez-le avec « Tester la configuration ». Videz le champ pour voir tous les sons intégrés. Laissez vide pour utiliser le son par défaut de l\'appareil.',
     botToken: 'Jeton du bot',
     chatId: 'ID du chat',
     telegramThreadId: 'ID du sujet de forum',

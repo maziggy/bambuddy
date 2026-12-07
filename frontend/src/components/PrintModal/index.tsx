@@ -182,6 +182,8 @@ export function PrintModal({
           filename: v.filename,
           sliced_for_model: v.target_model,
           clears_plate: v.clears_plate,
+          plate_id: v.plate_id,
+          filament_overrides: v.filament_overrides,
         }))
       : [];
   const hasEditingVariants = editingVariants.length > 0;
@@ -282,6 +284,7 @@ export function PrintModal({
         requirePreviousSuccess: queueItem.require_previous_success,
         autoOffAfter: queueItem.auto_off_after,
         gcodeInjection: queueItem.gcode_injection ?? false,
+        label: queueItem.label ?? '',
         staggerEnabled: false,
         staggerGroupSize: DEFAULT_SCHEDULE_OPTIONS.staggerGroupSize,
         staggerIntervalMinutes: DEFAULT_SCHEDULE_OPTIONS.staggerIntervalMinutes,
@@ -601,6 +604,22 @@ export function PrintModal({
     () => (isSeparateJobs && assignmentMode === 'model' ? filesIncompatibleWith(candidates, targetModel) : []),
     [isSeparateJobs, assignmentMode, candidates, targetModel],
   );
+
+  // Picked printers that can't run the file (#3843): refused like a model
+  // target (#2578), since a printer runs whatever G-code it is sent. Separate
+  // jobs name the files each printer can't run; one file, none.
+  const printersIncompatible = useMemo(() => {
+    if (assignmentMode !== 'printer') return [];
+    return selectedPrinters.flatMap((id) => {
+      const printer = printers?.find((p) => p.id === id);
+      if (!printer?.model) return [];
+      const files = isSeparateJobs
+        ? filesIncompatibleWith(candidates, printer.model).map((f) => f.filename)
+        : [];
+      if (isSeparateJobs ? files.length === 0 : isGcodeCompatible(slicedForModel, printer.model)) return [];
+      return [{ name: printer.name, model: printer.model, files }];
+    });
+  }, [assignmentMode, selectedPrinters, printers, isSeparateJobs, candidates, slicedForModel]);
 
   // Each mode starts from the assignment it is built on, as when the dialog
   // opens in it: the alternatives job is model-based with no printer chosen
@@ -1281,14 +1300,14 @@ export function PrintModal({
     });
   };
 
-  // Saving an existing job. Only Queue has a manual-start checkbox, so a
-  // scheduled job keeps whatever wait it had: a student's scheduled job waits
-  // for review (#1620), and editing it must not start it.
+  // Saving an existing job: Queue and Schedule both show the manual-start
+  // checkbox, opened with the job's own value, so a job that waits keeps
+  // waiting unless it is unticked -- a student's job waits for review (#1620),
+  // and editing it must not start it. Schedule used to keep the old value with
+  // no checkbox to clear it, so a virtual printer's job never started at its
+  // time (#3819).
   const editManualStart =
-    needsReview ||
-    (scheduleOptions.scheduleType === 'queue'
-      ? scheduleOptions.requireManualStart
-      : scheduleOptions.scheduleType === 'scheduled' && !!queueItem?.manual_start);
+    needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart);
 
   // `acknowledgedPrinters`: the printers whose filament warning the user
   // answered with "Print Anyway". Only their jobs skip the scheduler's check;
@@ -1442,6 +1461,16 @@ export function PrintModal({
     // gated per file below; the dialog's own file may no longer be listed.
     if (!isMultiFile && assignmentMode === 'model' && !isGcodeCompatible(slicedForModel, targetModel)) {
       showToast(t('printModal.crossModelBlocked', { sliced: slicedForModel, target: targetModel }), 'error');
+      return;
+    }
+    if (printersIncompatible.length > 0) {
+      const [first] = printersIncompatible;
+      showToast(
+        first.files.length > 0
+          ? t('printModal.multiFile.incompatible', { model: first.model, files: first.files.join(', ') })
+          : t('printModal.printerIncompatible', { sliced: slicedForModel, name: first.name, model: first.model }),
+        'error',
+      );
       return;
     }
     if (separateJobsIncompatible.length > 0) {
@@ -1639,7 +1668,8 @@ export function PrintModal({
           require_previous_success: scheduleOptions.requirePreviousSuccess,
           auto_off_after: scheduleOptions.autoOffAfter,
           gcode_injection: scheduleOptions.gcodeInjection,
-          manual_start: needsReview || (scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart),
+          label: scheduleOptions.label ?? '',
+          manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
           scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
             ? new Date(scheduleOptions.scheduledTime).toISOString()
             : undefined,
@@ -1726,7 +1756,8 @@ export function PrintModal({
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
-              manual_start: needsReview || (scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart),
+              label: scheduleOptions.label ?? '',
+              manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
               scheduled_time: scheduleOptions.scheduleType === 'scheduled' && scheduleOptions.scheduledTime
                 ? new Date(scheduleOptions.scheduledTime).toISOString()
                 : undefined,
@@ -1906,7 +1937,8 @@ export function PrintModal({
       require_previous_success: scheduleOptions.requirePreviousSuccess,
       auto_off_after: scheduleOptions.autoOffAfter,
       gcode_injection: scheduleOptions.gcodeInjection,
-      manual_start: needsReview || (scheduleOptions.scheduleType === 'queue' && scheduleOptions.requireManualStart),
+      label: scheduleOptions.label ?? '',
+      manual_start: needsReview || (scheduleOptions.scheduleType !== 'asap' && scheduleOptions.requireManualStart),
       // When the user clicks "Print Anyway" on the frontend deficit warning,
       // persist that acknowledgement so the scheduler doesn't immediately
       // re-flag the item on its first dispatch tick (#1698-followup).
@@ -1954,6 +1986,7 @@ export function PrintModal({
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
+              label: scheduleOptions.label ?? '',
               manual_start: editManualStart,
               ams_mapping: undefined,
               plate_id: plateId,
@@ -2017,6 +2050,7 @@ export function PrintModal({
                 require_previous_success: scheduleOptions.requirePreviousSuccess,
                 auto_off_after: scheduleOptions.autoOffAfter,
                 gcode_injection: scheduleOptions.gcodeInjection,
+                label: scheduleOptions.label ?? '',
                 manual_start: editManualStart,
                 ams_mapping: printerMapping,
                 // Only ever set here, never cleared: an earlier "Print Anyway"
@@ -2170,6 +2204,7 @@ export function PrintModal({
     // Cross-model mismatch cannot be queued (#2578); separate jobs per file.
     if (!isMultiFile && assignmentMode === 'model' && !isGcodeCompatible(slicedForModel, targetModel)) return false;
     if (separateJobsIncompatible.length > 0) return false;
+    if (printersIncompatible.length > 0) return false;
     // Each listed file's plate comes from the list, in either mode.
     if (isMultiFile && !candidatePlatesReady) return false;
 
@@ -2206,6 +2241,7 @@ export function PrintModal({
     isMultiFile,
     isSeparateJobs,
     separateJobsIncompatible,
+    printersIncompatible,
     candidatePlatesReady,
     billingEnabled,
     loadingCostCenters,
@@ -2304,6 +2340,24 @@ export function PrintModal({
   // is on screen is also whether a blocked filament already has its banner
   // there (#3522).
   const singleMappingPanelShown = !!showFilamentMapping && !archiveDataMissing && selectedPrinters.length === 1;
+  // A reopened job keeps its forced colour on a slot still on the tray it was
+  // saved with (`chosenTray` in handleSubmit), so that slot waits for the
+  // colour just like one the dialog filled itself (#3711).
+  const keptForcedSlots = useMemo(() => {
+    if (mode !== 'edit-queue-item' || !singleMappingPanelShown || isMultiPlateSelection || effectivePrinterId == null) {
+      return [];
+    }
+    if (sharedMappingPrinterId !== null && sharedMappingPrinterId !== effectivePrinterId) return [];
+    return (queueItem?.filament_overrides ?? [])
+      .filter((o) => o.force_color_match === true)
+      .map((o) => o.slot_id)
+      .filter((slotId) => {
+        const tray = manualMappings[slotId];
+        return tray != null && openedWithTray(effectivePrinterId, selectedPlate, slotId) === tray;
+      });
+    // openedWithTray reads only mode, queueItem and initialPlateId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, singleMappingPanelShown, isMultiPlateSelection, effectivePrinterId, sharedMappingPrinterId, queueItem, manualMappings, selectedPlate, initialPlateId]);
   const perPlateMappingPanelsShown = showPerPlateFilamentMapping && !archiveDataMissing;
   const mappingPanelShown = singleMappingPanelShown || perPlateMappingPanelsShown;
 
@@ -2615,8 +2669,24 @@ export function PrintModal({
               );
             })}
 
-            {/* Compatibility warning when sliced model doesn't match selected printer */}
-            {!isSeparateJobs && slicedForModel && assignmentMode === 'printer' && selectedPrinters.length === 1 && (() => {
+            {/* A picked printer that can't run the file: refused (#3843) */}
+            {printersIncompatible.map((p) => (
+              <div
+                key={p.name + p.model}
+                className="p-3 mb-2 bg-red-50 dark:bg-red-500/10 border border-red-300 dark:border-red-500/30 rounded-lg flex items-center gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0" />
+                <span className="text-sm text-red-700 dark:text-red-400">
+                  {p.files.length > 0
+                    ? t('printModal.multiFile.incompatible', { model: p.model, files: p.files.join(', ') })
+                    : t('printModal.printerIncompatible', { sliced: slicedForModel, name: p.name, model: p.model })}
+                </span>
+              </div>
+            ))}
+
+            {/* Compatibility warning when sliced model doesn't match selected printer
+                but its G-code runs there (the X1/P1 family) */}
+            {!isSeparateJobs && slicedForModel && assignmentMode === 'printer' && selectedPrinters.length === 1 && printersIncompatible.length === 0 && (() => {
               const selectedPrinter = printers?.find(p => p.id === selectedPrinters[0]);
               if (selectedPrinter && selectedPrinter.model && slicedForModel !== selectedPrinter.model) {
                 return (
@@ -2643,7 +2713,10 @@ export function PrintModal({
                   .filter((model): model is string => !!model),
               );
               return [...printerModels].map((printerModel) => {
-                const mismatched = filesNotSlicedFor(candidates, printerModel);
+                // The files it can't run are named in red above.
+                const mismatched = filesNotSlicedFor(candidates, printerModel).filter((f) =>
+                  isGcodeCompatible(f.sliced_for_model, printerModel),
+                );
                 if (mismatched.length === 0) return null;
                 return (
                   <div
@@ -2708,6 +2781,7 @@ export function PrintModal({
                 defaultCostPerKg={defaultCostPerKg}
                 forceColorMatch={forceColorMatch}
                 onForceColorMatchChange={handleForceColorMatchChange}
+                keptForcedSlots={keptForcedSlots}
                 archiveAmsMapping={archiveSlicerAmsMapping}
                 nozzleRackChoice={nozzleRackChoice}
                 onNozzleRackChoiceChange={setNozzleRackChoice}

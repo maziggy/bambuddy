@@ -1,4 +1,6 @@
 import { useState, useMemo, useEffect, useCallback, createContext, useContext } from 'react';
+import { PreheatStartNowButton, PreheatTemperatures } from '../components/QueuePreheat';
+import { formatCountdown, preheatNoteText, preheatTimedOutText, useSoakSecondsLeft, useTickingNow } from '../utils/queuePreheat';
 import { bulkUpdateToast } from '../utils/queueBulkUpdate';
 import { useTranslation } from 'react-i18next';
 import { keepPreviousData, useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -68,13 +70,16 @@ import {
   ThumbsUp,
   Eraser,
   ListChecks,
+  Flame,
+  Tag,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
 import { type TimeFormat, formatETA, formatDuration, formatRelativeTime, parseUTCDate } from '../utils/date';
 import { getBedTypeInfo } from '../utils/bedType';
 import { getColorName } from '../utils/colors';
-import { productLineOf, useFilamentNameByIdx } from '../components/PrintModal/useFilamentLabels';
+import { useFilamentNameByIdx } from '../components/PrintModal/useFilamentLabels';
+import { plannedQueueFilaments, plansAgree, plateLabelOf, variantPlans } from '../utils/queuePlannedFilaments';
 import type { PrintQueueItem, PrintQueueBulkUpdate, Permission, CalibrationMode, PrinterStatus, SlotSpoolIdentity } from '../api/client';
 import { formatSlotLabel, getEmptySlotKind, isAmsHtUnit } from '../utils/amsHelpers';
 import { locateTray, trayLayoutOf } from '../utils/trayIds';
@@ -232,51 +237,8 @@ function resolveQueueFilaments(
     return planned;
   };
 
-  const selectedPlate =
-    item.plate_id != null
-      ? plates.find((plate) => plate.index === item.plate_id)
-      : plates[0];
-
-  if (selectedPlate) {
-    const overrides = new Map(
-      (item.filament_overrides ?? []).map((override) => [override.slot_id, override]),
-    );
-
-    return selectedPlate.filaments
-      .filter((filament) => filament.used_in_plate !== false && filament.used_grams > 0)
-      .map((filament) => {
-        const override = overrides.get(filament.slot_id);
-        const color = override?.color ?? filament.color;
-        const type = override?.type ?? filament.type;
-        // An override is another filament: the plate's preset is not its own.
-        const productLine = override
-          ? productLineOf(override.tray_info_idx, override.type, filamentNameByIdx)
-          : productLineOf(filament.tray_info_idx, filament.type, filamentNameByIdx);
-
-        return resolveSlot({
-          slotId: filament.slot_id,
-          type,
-          color,
-          colorName: override?.color_name?.trim() || getColorName(color, productLine),
-        });
-      });
-  }
-
-  // The queue row can render before plate metadata arrives (or an old source
-  // may no longer expose it). Prefer a resolved physical tray when possible,
-  // then explicit queue overrides because they describe the user's intention.
-  if (item.filament_overrides?.length) {
-    return item.filament_overrides.map((override) =>
-      resolveSlot({
-        slotId: override.slot_id,
-        type: override.type,
-        color: override.color,
-        colorName:
-          override.color_name?.trim() ||
-          getColorName(override.color, productLineOf(override.tray_info_idx, override.type, filamentNameByIdx)),
-      }),
-    );
-  }
+  const planned = plannedQueueFilaments(item.plate_id, item.filament_overrides, plates, filamentNameByIdx);
+  if (planned) return planned.map(resolveSlot);
 
   // Last-resort compatibility fallback for older/simpler queue responses.
   if (item.filament_color) {
@@ -293,12 +255,82 @@ function resolveQueueFilaments(
   return [];
 }
 
+/** The filaments of a queued job: named swatches, or compact swatches past two. */
+function QueueFilamentList({ filaments }: { filaments: QueueFilamentDisplay[] }) {
+  return filaments.length > 2 ? (
+    <span
+      data-testid="queue-filament-compact"
+      className="flex items-center gap-0.5 flex-shrink-0"
+      title={filaments.map(queueFilamentLabel).join('\n')}
+      // The tooltip needs a hover; touch screens and screen readers
+      // get the same lines through the accessible name instead.
+      role="img"
+      aria-label={filaments.map(queueFilamentLabel).join(', ')}
+    >
+      {filaments.map((filament) => (
+        <FilamentSwatch
+          key={`filament-${filament.slotId}`}
+          rgba={filament.color}
+          extraColors={filament.extraColors}
+          effectType={filament.effectType}
+          subtype={filament.subtype}
+          className="w-2.5 h-2.5 sm:w-3 sm:h-3 pointer-events-none"
+          effectSize="table"
+        />
+      ))}
+      {filaments.some((filament) => filament.emptySlot) && (
+        <AlertCircle
+          className="w-3 h-3 ml-0.5 text-yellow-700 dark:text-yellow-400"
+          aria-hidden="true"
+        />
+      )}
+    </span>
+  ) : (
+    filaments.map((filament) => {
+      const mappedLabel = queueFilamentLabel(filament);
+      return (
+        <span
+          key={`filament-${filament.slotId}`}
+          className="flex items-center gap-1 sm:gap-1.5 min-w-0"
+          title={mappedLabel}
+        >
+          <FilamentSwatch
+            rgba={filament.color}
+            extraColors={filament.extraColors}
+            effectType={filament.effectType}
+            subtype={filament.subtype}
+            className="w-3 h-3 sm:w-3.5 sm:h-3.5"
+            effectSize="table"
+          />
+          <span
+            className={`truncate max-w-[110px] sm:max-w-[260px]${
+              filament.emptySlot ? ' text-yellow-700 dark:text-yellow-400' : ''
+            }`}
+          >
+            {mappedLabel}
+          </span>
+        </span>
+      );
+    })
+  );
+}
+
 function formatWeight(g: number, useKg = false): string {
   if (useKg && g >= 1000) return `${(g / 1000).toFixed(1)}kg`;
   return `${Math.round(g)}g`;
 }
 
-function StatusBadge({ status, waitingReason, printerState, t }: { status: PrintQueueItem['status']; waitingReason?: string | null; printerState?: string | null; t: (key: string) => string }) {
+function StatusBadge({ status, waitingReason, printerState, preheatStage, t }: { status: PrintQueueItem['status']; waitingReason?: string | null; printerState?: string | null; preheatStage?: 'preheat' | 'soak'; t: (key: string) => string }) {
+  // Heating its printer before it is sent (#3839).
+  if (status === 'pending' && preheatStage) {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border text-orange-700 dark:text-orange-400 bg-orange-50 dark:bg-orange-400/10 border-orange-200 dark:border-orange-400/20">
+        <Flame className="w-3.5 h-3.5" />
+        {preheatStage === 'soak' ? t('queue.status.heatSoak') : t('queue.status.preheating')}
+      </span>
+    );
+  }
+
   // Special case: pending with waiting_reason shows as "Waiting"
   if (status === 'pending' && waitingReason) {
     return (
@@ -375,6 +407,9 @@ function BulkEditModal({
   const [confirmOutcome, setConfirmOutcome] = useState<boolean | 'unchanged'>('unchanged');
   const [clearsPlate, setClearsPlate] = useState<boolean | 'unchanged'>('unchanged');
   const [nozzleOffsetCali, setNozzleOffsetCali] = useState<CalibrationMode | 'unchanged'>('unchanged');
+  // The jobs' own label (#3847): set one for all of them, or remove it.
+  const [labelMode, setLabelMode] = useState<'unchanged' | 'set' | 'clear'>('unchanged');
+  const [labelText, setLabelText] = useState('');
 
   // Show the dual-nozzle-only toggle when the user has at least one
   // dual-nozzle printer registered (H2D/H2D Pro/H2C/X2D). Single-nozzle
@@ -397,13 +432,15 @@ function BulkEditModal({
     if (confirmOutcome !== 'unchanged') data.confirm_outcome = confirmOutcome;
     if (clearsPlate !== 'unchanged') data.clears_plate = clearsPlate;
     if (nozzleOffsetCali !== 'unchanged') data.nozzle_offset_cali = nozzleOffsetCali;
+    if (labelMode === 'set' && labelText.trim()) data.label = labelText;
+    if (labelMode === 'clear') data.label = null;
     onSave(data);
   };
 
   const hasChanges = printerId !== 'unchanged' || manualStart !== 'unchanged' || autoOffAfter !== 'unchanged' ||
     requirePreviousSuccess !== 'unchanged' || bedLevelling !== 'unchanged' || flowCali !== 'unchanged' ||
     vibrationCali !== 'unchanged' || layerInspect !== 'unchanged' || timelapse !== 'unchanged' || useAms !== 'unchanged' ||
-    confirmOutcome !== 'unchanged' || clearsPlate !== 'unchanged' || nozzleOffsetCali !== 'unchanged' || gcodeInjection !== 'unchanged';
+    confirmOutcome !== 'unchanged' || clearsPlate !== 'unchanged' || nozzleOffsetCali !== 'unchanged' || gcodeInjection !== 'unchanged' || labelMode === 'clear' || (labelMode === 'set' && !!labelText.trim());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
@@ -441,6 +478,32 @@ function BulkEditModal({
                 <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
+          </div>
+
+          {/* Label (#3847) */}
+          <div>
+            <label htmlFor="bulkLabelMode" className="block text-sm font-medium text-white mb-2">{t('printModal.label')}</label>
+            <select
+              id="bulkLabelMode"
+              value={labelMode}
+              onChange={(e) => setLabelMode(e.target.value as 'unchanged' | 'set' | 'clear')}
+              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+            >
+              <option value="unchanged">{t('queue.bulkEdit.noChange')}</option>
+              <option value="set">{t('queue.bulkEdit.labelSet')}</option>
+              <option value="clear">{t('queue.bulkEdit.labelClear')}</option>
+            </select>
+            {labelMode === 'set' && (
+              <input
+                type="text"
+                maxLength={100}
+                value={labelText}
+                onChange={(e) => setLabelText(e.target.value)}
+                placeholder={t('printModal.labelPlaceholder')}
+                aria-label={t('printModal.label')}
+                className="mt-2 w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+              />
+            )}
           </div>
 
           {/* Queue Options */}
@@ -658,12 +721,16 @@ function SortableQueueItem({
   // stored AMS mapping also needs it so the card can turn global tray ids into
   // the actual slot / colour that will feed the print (#3132). React Query
   // deduplicates rows sharing a printer.
+  // A pending job on a printer may be the one heating it (#3839); the stage
+  // comes with the printer status, which the WebSocket keeps current.
   const { data: status } = useQuery({
     queryKey: ['printerStatus', item.printer_id],
     queryFn: () => api.getPrinterStatus(item.printer_id!),
     refetchInterval: printerState === 'printing' ? 30000 : false,
-    enabled: item.printer_id != null && (printerState === 'printing' || hasPhysicalAmsMapping),
+    enabled: item.printer_id != null && (printerState === 'printing' || hasPhysicalAmsMapping || item.status === 'pending'),
   });
+  const preheat = item.status === 'pending' && status?.queue_preheat?.queue_item_id === item.id ? status.queue_preheat : null;
+  const soakSecondsLeft = useSoakSecondsLeft(preheat);
 
   // Inventory identity is display-only: printer telemetry knows the tray colour
   // and material but not that a third-party spool is e.g. "eSUN PLA Basic".
@@ -713,7 +780,7 @@ function SortableQueueItem({
   const platesData = isLibraryFile ? libraryPlatesData : archivePlatesData;
   const plates = platesData?.plates ?? [];
   const filamentNameByIdx = useFilamentNameByIdx();
-  const queueFilaments = resolveQueueFilaments(
+  const itemFilaments = resolveQueueFilaments(
     item,
     plates,
     loadedFilaments,
@@ -721,6 +788,38 @@ function SortableQueueItem({
     t('ams.empty'),
     filamentNameByIdx,
   );
+
+  // A job with alternatives (#671) has no file of its own until one is
+  // dispatched: each version prints its own plate in its own filaments (#3846).
+  // One left after the other's file was purged counts too: the job still has
+  // no colours of its own to show.
+  const pendingVariants = (item.variants?.length ?? 0) > 0 && !item.printer_id ? item.variants! : [];
+  const variantPlateQueries = useQueries({
+    queries: pendingVariants.map((v) => ({
+      queryKey: ['library-file-plates', v.library_file_id],
+      queryFn: () => api.getLibraryFilePlates(v.library_file_id),
+    })),
+  });
+  const plans = pendingVariants.length
+    ? variantPlans(
+        pendingVariants,
+        variantPlateQueries.map((q) => q.data),
+        (index) => t('queue.plateNumber', { index }),
+        filamentNameByIdx,
+      )
+    : [];
+  // One plate label and one set of colours when every version agrees,
+  // otherwise one per model ("P1S: Red / P2S: Blue").
+  const plansShared = plans.length > 0 && plansAgree(plans);
+  const plansPerModel = plans.length > 0 && !plansShared;
+  const queueFilaments = plansShared ? plans[0].filaments : plansPerModel ? [] : itemFilaments;
+  // A held job keeps the file and plate of the version it was offered as; the
+  // title must not name that plate for the whole job.
+  const plateLabel = plans.length
+    ? plansShared
+      ? plans[0].plateLabel
+      : null
+    : plateLabelOf(platesData, item.plate_id, (index) => t('queue.plateNumber', { index }));
 
   const canReorder = hasPermission('queue:reorder');
   const {
@@ -747,10 +846,21 @@ function SortableQueueItem({
   // (see etaEligibleIds). etaNow is the caller's ticking clock — deriving the
   // ETA from it rather than from Date.now() keeps this render deterministic and
   // stops the value freezing at first paint.
+  // A job heating its printer finishes after the rest of the wait too
+  // (#3839): the soak left, or the whole soak while it still heats.
+  const preheatWaitSeconds = preheat
+    ? preheat.stage === 'soak'
+      ? (soakSecondsLeft ?? 0)
+      : preheat.soak_seconds
+    : 0;
+  // The page's clock only ticks while it shows ETAs of its own; a heating row
+  // may not be one of them, so it keeps its own.
+  const preheatNow = useTickingNow(preheat != null, 30000);
   const queueItemEta =
-    isPending && showEta && item.print_time_seconds != null && item.print_time_seconds > 0
-      ? formatETA(item.print_time_seconds / 60, timeFormat, t, etaNow)
+    isPending && (showEta || preheat) && item.print_time_seconds != null && item.print_time_seconds > 0
+      ? formatETA((item.print_time_seconds + preheatWaitSeconds) / 60, timeFormat, t, preheat ? preheatNow : etaNow)
       : null;
+  const preheatNote = preheatNoteText(item.preheat_note, t);
 
   const isMobileSelectable = isPending && onToggleSelect;
   const thumbnailUrl = queueItemThumbnailUrl(item);
@@ -870,7 +980,7 @@ function SortableQueueItem({
           <div className="flex items-center gap-2 mb-1">
             <p className="text-sm sm:text-base text-white font-medium truncate">
               {queueItemDisplayName(item, (n) => t('common.plusNMore', { count: n }))}
-              {(platesData?.is_multi_plate ?? false) && item.plate_id !== undefined && item.plate_id !== null && ` • ${plates.find(plate => plate.index === item.plate_id)?.name || t('queue.plateNumber', { index: item.plate_id })}`}
+              {plateLabel && ` • ${plateLabel}`}
             </p>
             {item.archive_id ? (
               <Link
@@ -889,6 +999,16 @@ function SortableQueueItem({
                 <ExternalLink className="w-3.5 h-3.5" />
               </Link>
             ) : null}
+            {item.label && (
+              <span
+                data-testid="queue-item-label"
+                className="flex-shrink min-w-0 truncate max-w-[160px] sm:max-w-[240px] inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] sm:text-xs bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 rounded border border-amber-300 dark:border-amber-500/30"
+                title={item.label}
+              >
+                <Tag className="w-3 h-3 flex-shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </span>
+            )}
             {item.batch_name && (
               <span className="flex-shrink-0 px-1.5 py-0.5 text-[10px] sm:text-xs bg-cyan-100 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-300 rounded border border-cyan-300 dark:border-cyan-500/30">
                 {item.batch_name}
@@ -933,62 +1053,22 @@ function SortableQueueItem({
                 {formatWeight(item.filament_used_grams)}
               </span>
             )}
-            {queueFilaments.length > 2 ? (
-              <span
-                data-testid="queue-filament-compact"
-                className="flex items-center gap-0.5 flex-shrink-0"
-                title={queueFilaments.map(queueFilamentLabel).join('\n')}
-                // The tooltip needs a hover; touch screens and screen readers
-                // get the same lines through the accessible name instead.
-                role="img"
-                aria-label={queueFilaments.map(queueFilamentLabel).join(', ')}
-              >
-                {queueFilaments.map((filament) => (
-                  <FilamentSwatch
-                    key={`filament-${filament.slotId}`}
-                    rgba={filament.color}
-                    extraColors={filament.extraColors}
-                    effectType={filament.effectType}
-                    subtype={filament.subtype}
-                    className="w-2.5 h-2.5 sm:w-3 sm:h-3 pointer-events-none"
-                    effectSize="table"
-                  />
-                ))}
-                {queueFilaments.some((filament) => filament.emptySlot) && (
-                  <AlertCircle
-                    className="w-3 h-3 ml-0.5 text-yellow-700 dark:text-yellow-400"
-                    aria-hidden="true"
-                  />
-                )}
-              </span>
-            ) : (
-              queueFilaments.map((filament) => {
-                const mappedLabel = queueFilamentLabel(filament);
-                return (
-                  <span
-                    key={`filament-${filament.slotId}`}
-                    className="flex items-center gap-1 sm:gap-1.5 min-w-0"
-                    title={mappedLabel}
-                  >
-                    <FilamentSwatch
-                      rgba={filament.color}
-                      extraColors={filament.extraColors}
-                      effectType={filament.effectType}
-                      subtype={filament.subtype}
-                      className="w-3 h-3 sm:w-3.5 sm:h-3.5"
-                      effectSize="table"
-                    />
+            {plansPerModel
+              ? plans
+                  .filter((plan) => plan.filaments.length > 0 || plan.plateLabel)
+                  .map((plan) => (
                     <span
-                      className={`truncate max-w-[110px] sm:max-w-[260px]${
-                        filament.emptySlot ? ' text-yellow-700 dark:text-yellow-400' : ''
-                      }`}
+                      key={`variant-${plan.model}`}
+                      data-testid="queue-variant-filaments"
+                      className="flex items-center gap-1 sm:gap-1.5 min-w-0"
                     >
-                      {mappedLabel}
+                      <span className="flex-shrink-0 font-medium">
+                        {plan.plateLabel ? `${plan.model} · ${plan.plateLabel}:` : `${plan.model}:`}
+                      </span>
+                      <QueueFilamentList filaments={plan.filaments} />
                     </span>
-                  </span>
-                );
-              })
-            )}
+                  ))
+              : <QueueFilamentList filaments={queueFilaments} />}
             {(() => {
               // Build plate badge so the user knows which plate to mount before
               // walking to the printer (#1281). Hidden when the 3MF doesn't
@@ -1008,7 +1088,9 @@ function SortableQueueItem({
                 {item.created_by_username}
               </span>
             )}
-            {isPending && !item.manual_start && (
+            {/* A staged job shows its time too when it has one: it waits for that
+                time and then for Play (#3819). Without one it waits for Play alone. */}
+            {isPending && (!item.manual_start || !!item.scheduled_time) && (
               <span className="flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5" />
                 {/* An item with no scheduled time used to render as "ASAP", which is the
@@ -1130,6 +1212,40 @@ function SortableQueueItem({
             );
           })()}
 
+          {/* Heating its printer before it is sent (#3839). */}
+          {preheat && (
+            <div
+              className="text-[10px] sm:text-xs text-orange-600 dark:text-orange-400 mt-1.5 sm:mt-2 flex flex-wrap items-center gap-x-2 gap-y-1"
+              data-testid="queue-item-preheat"
+            >
+              <span className="font-medium">
+                {preheat.stage === 'soak' && soakSecondsLeft != null
+                  ? t('queue.preheat.soakOnPrinter', {
+                      printer: item.printer_name || `${t('common.printer')} #${item.printer_id}`,
+                      time: formatCountdown(soakSecondsLeft),
+                    })
+                  : t('queue.preheat.onPrinter', { printer: item.printer_name || `${t('common.printer')} #${item.printer_id}` })}
+              </span>
+              {preheatTimedOutText(preheat, t) ? (
+                <span className="text-amber-600 dark:text-amber-400">{preheatTimedOutText(preheat, t)}</span>
+              ) : (
+                <PreheatTemperatures preheat={preheat} temperatures={status?.temperatures} className="text-bambu-gray" />
+              )}
+              <PreheatStartNowButton preheat={preheat} />
+            </div>
+          )}
+
+          {/* The preheat ran out of time and the job went anyway (#3839). */}
+          {preheatNote && (
+            <p
+              className="text-[10px] sm:text-xs text-amber-700 dark:text-amber-400 mt-1.5 sm:mt-2 flex items-start gap-1"
+              data-testid="queue-item-preheat-note"
+            >
+              <Flame className="w-3 h-3 mt-0.5 flex-shrink-0" />
+              <span>{preheatNote}</span>
+            </p>
+          )}
+
           {/* Waiting reason for model-based assignments */}
           {item.waiting_reason && item.status === 'pending' && (
             <p className="text-[10px] sm:text-xs text-purple-700 dark:text-purple-400 mt-1.5 sm:mt-2 flex items-start gap-1">
@@ -1180,7 +1296,7 @@ function SortableQueueItem({
 
         {/* Status badge + Actions */}
         <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2 sm:gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} t={t} />
+          <StatusBadge status={item.status} waitingReason={item.waiting_reason} printerState={printerState} preheatStage={preheat?.stage} t={t} />
 
           <div className="flex items-center gap-0.5 sm:gap-1">
             {duplicate && canDuplicate(item) && (
@@ -1844,6 +1960,14 @@ export function QueuePage() {
   const [filterPrinter, setFilterPrinter] = useState<number | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('');
   const [filterLocation, setFilterLocation] = useState<string>('');
+  // Part of a job's own label, such as an order number (#3847). History is
+  // filtered on the server, so it waits for a pause in typing.
+  const [filterLabel, setFilterLabel] = useState('');
+  const [historyLabel, setHistoryLabel] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setHistoryLabel(filterLabel.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [filterLabel]);
   const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
   const [editItem, setEditItem] = useState<PrintQueueItem | null>(null);
   const [requeueItem, setRequeueItem] = useState<PrintQueueItem | null>(null);
@@ -2009,6 +2133,7 @@ export function QueuePage() {
     printerId: filterPrinter,
     status: filterStatus || undefined,
     location: filterLocation || undefined,
+    label: historyLabel || undefined,
   };
   const { data: historyPage, isLoading: historyLoading } = useQuery({
     queryKey: ['queue', 'history', historyFilters, historySortBy, historySortAsc, historyVisibleCount],
@@ -2249,6 +2374,11 @@ export function QueuePage() {
     return false;
   }, [filterLocation, printers]);
 
+  const matchesLabelFilter = useCallback((item: PrintQueueItem): boolean => {
+    const wanted = filterLabel.trim().toLowerCase();
+    return !wanted || (item.label ?? '').toLowerCase().includes(wanted);
+  }, [filterLabel]);
+
   const pendingItems = useMemo(() => {
     let items = queue?.filter(i => i.status === 'pending') || [];
 
@@ -2256,6 +2386,7 @@ export function QueuePage() {
     if (filterLocation) {
       items = items.filter(matchesLocationFilter);
     }
+    items = items.filter(matchesLabelFilter);
 
     // Helper to get scheduled time as timestamp (ASAP/placeholder = 0 for earliest)
     const getScheduledTime = (item: PrintQueueItem): number => {
@@ -2287,7 +2418,14 @@ export function QueuePage() {
       }
       return pendingSortAsc ? cmp : -cmp;
     });
-  }, [queue, pendingSortBy, pendingSortAsc, matchesLocationFilter, filterLocation, settings?.queue_shortest_first]);
+  }, [queue, pendingSortBy, pendingSortAsc, matchesLocationFilter, matchesLabelFilter, filterLocation, settings?.queue_shortest_first]);
+
+  // A filter that hides a selected job takes it out of the selection, so a
+  // bulk action only reaches jobs on screen.
+  useEffect(() => {
+    const visible = new Set(pendingItems.map((i) => i.id));
+    setSelectedItems((prev) => (prev.every((id) => visible.has(id)) ? prev : prev.filter((id) => visible.has(id))));
+  }, [pendingItems]);
 
   const handleSelectAll = () => {
     const allPendingIds = pendingItems.map(i => i.id);
@@ -2303,8 +2441,8 @@ export function QueuePage() {
     if (filterLocation) {
       items = items.filter(matchesLocationFilter);
     }
-    return items;
-  }, [queue, filterLocation, matchesLocationFilter]);
+    return items.filter(matchesLabelFilter);
+  }, [queue, filterLocation, matchesLocationFilter, matchesLabelFilter]);
 
   // Queue items eligible for an "if started now" ETA (#2740).
   //
@@ -2477,6 +2615,16 @@ export function QueuePage() {
     setActiveDragId(typeof id === 'number' || typeof id === 'string' ? id : null);
   };
 
+  // The new order of the rows on screen, as positions. A filter (printer,
+  // location, label #3847) hides other pending jobs: the visible ones then
+  // swap among the positions they already hold, so the hidden jobs keep
+  // theirs. Numbering them 1..n would put them ahead of every hidden job.
+  const positionsFor = (reordered: PrintQueueItem[]) => {
+    const filtered = filterPrinter != null || !!filterLocation || !!filterLabel.trim();
+    const slots = filtered ? reordered.map((i) => i.position).sort((a, b) => a - b) : null;
+    return reordered.map((item, index) => ({ id: item.id, position: slots ? slots[index] : index + 1 }));
+  };
+
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveDragId(null);
@@ -2533,11 +2681,7 @@ export function QueuePage() {
       ...remaining.slice(insertAt),
     ];
 
-    const updates = reordered.map((item, index) => ({
-      id: item.id,
-      position: index + 1,
-    }));
-    reorderMutation.mutate(updates);
+    reorderMutation.mutate(positionsFor(reordered));
   };
 
   // Group pending items by batch_id. Items with batch_id null render as
@@ -2599,9 +2743,7 @@ export function QueuePage() {
       ...movingItems,
       ...remaining.slice(insertAt),
     ];
-    reorderMutation.mutate(
-      reordered.map((item, index) => ({ id: item.id, position: index + 1 })),
-    );
+    reorderMutation.mutate(positionsFor(reordered));
   };
 
   // Build up/down thunks for the row at `idx` within its displayed sibling
@@ -2980,6 +3122,15 @@ export function QueuePage() {
             ))}
           </select>
         )}
+
+        <input
+          type="search"
+          value={filterLabel}
+          onChange={(e) => setFilterLabel(e.target.value)}
+          placeholder={t('queue.filter.label')}
+          aria-label={t('queue.filter.label')}
+          className="px-2 sm:px-3 py-2 text-sm sm:text-base bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none min-w-0 flex-1 sm:flex-none sm:w-48"
+        />
 
         <div className="hidden sm:block flex-1" />
 

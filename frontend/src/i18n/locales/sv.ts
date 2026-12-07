@@ -320,7 +320,20 @@ export default {
     model: 'Modell',
     nozzleCount: 'Antal munstycken',
     autoArchive: 'Autoarkivera',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bädd {{now}} / {{target}} °C',
+      chamber: 'Kammare {{now}} / {{target}} °C',
+      soakLeft: '{{time}} kvar',
+      startNow: 'Starta nu',
+      startNowTitle: 'Sluta vänta och skicka jobbet till skrivaren nu',
+      startNowGone: 'Jobbet förvärms inte längre',
+      timedOut: 'Kammaren nådde {{reached}} av {{target}} °C, startar ändå',
+      timedOutBed: 'Bädden nådde {{reached}} av {{target}} °C, startar ändå',
+    },
     status: {
+      preheating: 'Förvärmer',
+      heatSoak: 'Genomvärmning',
       available: 'Tillgänglig',
       idle: 'Inaktiv',
       printing: 'Skriver ut',
@@ -541,6 +554,9 @@ export default {
     nozzleFlow: 'Flöde',
     nozzleHighFlow: 'Högt flöde',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU Högt flöde',
+    nozzleTpu285: 'TPU 2,85 mm',
+    nozzleE3dHighFlow: 'E3D Högt flöde',
     // Firmware
     firmwareUpdate: 'Firmwareuppdatering',
     firmwareInstructions: 'På skrivarens pekskärm, gå till',
@@ -697,6 +713,7 @@ export default {
       noAmsRfid: 'Du har inte behörighet att läsa om AMS-RFID',
       noSmartPlugControl: 'Du har inte behörighet att kontrollera smarta kontakter',
       noCamera: 'Du har inte behörighet att visa kameror',
+      noCameraOwn: "Du kan bara se kameran medan en utskrift som du har köat pågår här",
     },
     // Add/Edit modal
     modal: {
@@ -1674,6 +1691,8 @@ export default {
     },
     addedBy: 'Tillagd av {{name}}',
     nextInQueue: 'Nästa i kön',
+    alternative: 'Alternativ',
+    alternativeHint: 'Förstahandsval är {{model}}; den här skrivaren tar jobbet när ingen {{model}} är ledig.',
     clearPlateSuccess: 'Platta rensad — redo för nästa utskrift',
     plateNumber: 'Platta {{index}}',
     // Batch / quantity
@@ -1775,7 +1794,16 @@ export default {
       history: 'Historik',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Förvärmer på {{printer}}',
+      soakOnPrinter: 'Genomvärmning på {{printer}} · {{time}} kvar',
+      noteMaxWait: 'Förvärmningen slutade vänta efter {{minutes}} min: kammare {{reached}} av {{target}} °C, skickat ändå',
+      noteMaxWaitBed: 'Förvärmningen slutade vänta efter {{minutes}} min: bädd {{reached}} av {{target}} °C, skickat ändå',
+    },
     status: {
+      preheating: 'Förvärmer',
+      heatSoak: 'Genomvärmning',
       pending: 'Väntande',
       waiting: 'Väntar',
       printing: 'Skriver ut',
@@ -1799,6 +1827,7 @@ export default {
       unassigned: 'Otilldelad',
       allStatus: 'Alla statusar',
       allLocations: 'Alla platser',
+      label: 'Filtrera på etikett',
       any: 'Valfri',
     },
     // Sort
@@ -1854,6 +1883,8 @@ export default {
       description: 'Endast ändrade inställningar kommer att tillämpas på valda poster.',
       printer: 'Skrivare',
       noChange: '— Ingen ändring —',
+      labelSet: 'Ange',
+      labelClear: 'Ta bort',
       queueOptions: 'Köalternativ',
       staged: 'Förberedd (manuell start)',
       autoPowerOff: 'Auto-avstängning efter utskrift',
@@ -2356,7 +2387,9 @@ export default {
       notifications: 'Notiser',
       queue: 'Arbetsflöde',
       queueDispatch: 'Kö och utskick',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Utskrift',
+      queueFilament: 'Filamentmatchning',
+      queuePipelines: 'Slicer och pipelines',
       filament: 'Filament',
       camera: 'Kamera',
       network: 'Nätverk',
@@ -2845,6 +2878,7 @@ export default {
       model: 'Modell',
       tape: 'Isatt tejp',
       tapeOption: '{{width}} mm kontinuerlig ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm stansade ({{part}})',
       test: 'Testutskrift',
       testSent: 'Testetikett skickad.',
       testAnswered: 'Testetikett skickad. Skrivaren svarade: {{width}} mm {{media}}-tejp',
@@ -3444,6 +3478,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus-mätvärden',
+    mcp: {
+      title: 'MCP-server (AI-assistenter)',
+      description: 'Låter AI-assistenter som Claude eller ChatGPT använda Bambuddy via Model Context Protocol. Varje assistent ansluter med en API-nyckel, och nyckelns behörigheter avgör vad den kan se och göra.',
+      enable: 'Aktivera MCP-slutpunkt',
+      enableHint: 'Av som standard.',
+      needsAuth: 'Kräver autentisering: slå först på den på fliken Autentisering.',
+      urlLabel: 'Serveradress',
+      keyHint: 'Skicka en API-nyckel som "Authorization: Bearer <key>" eller i rubriken X-API-Key. Verktyg som startar, stoppar, värmer eller flyttar en skrivare kräver en nyckel med skrivarstyrning.',
+    },
     prometheusEndpointDescription: 'Exponera skrivarmätvärden på <code>/api/v1/metrics</code> för Prometheus/Grafana-övervakning.',
     bearerTokenOptional: 'Bärar-token (valfritt)',
     bearerTokenHint: 'Om inställt måste förfrågningar inkludera <code>Authorization: Bearer <token></code>',
@@ -3619,7 +3662,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicer-pipelines',
       subtitle: 'Återanvändbara inställningspaket (skrivare + process + filament + byggplattstyp). Spara en från slicing-dialogrutan och använd den med ett klick på nästa fil.',
@@ -4179,6 +4222,7 @@ errors: {
       permissionsSelected: '{{count}} valda',
       noResults: 'Inga behörigheter matchar din sökning',
       websocketHint: 'Krävs för liveuppdateringar. Utan det faller gränssnittet tillbaka på periodisk avfrågning.',
+      cameraViewOwnHint: "Bara medan skrivaren kör en utskrift som de själva har köat. Behövs inte med camera:view, som omfattar alla utskrifter.",
       adminOnlyHint: 'Gäller bara för administratörer, så att ingen kan göra sig själv till administratör.',
       printerAccess: 'Skrivaråtkomst',
       adminsSeeAllPrinters: 'Administratörer ser alltid alla skrivare.',
@@ -5558,6 +5602,11 @@ errors: {
     process: 'Processprofil',
     filament: 'Filamentprofil',
     filamentSlot: 'Filament {{index}} ({{type}})',
+    addFilament: 'Lägg till filament',
+    removeFilament: 'Ta bort filament',
+    addedFilamentUnused: 'Används inte än: välj det för stöd eller ett område, annars tas det inte med',
+    removeFilamentInUse: 'Används av en processinställning. Ändra den inställningen först.',
+    filamentLimitReached: 'Högst {{max}} filament',
     filamentColour: 'Filamentfärg',
     selectPreset: '— Välj en förinställning —',
     loadingPresets: 'Laddar förinställningar…',
@@ -5583,6 +5632,13 @@ errors: {
       right: "Höger",
       fromPrinter: "Som monterat i {{name}}",
       unknown: "Ingen skrivare av den här modellen som är online rapporterar munstyckets flöde i den här storleken. Välj flödet för munstycket du skriver ut med.",
+    },
+    nozzleSide: {
+      label: "Munstycke",
+      auto: "Automatiskt",
+      autoTo: "Automatiskt: {{side}}",
+      hint: "Automatiskt skriver ut med munstycket i skrivarprofilens storlek. En sida som väljs här ersätter tilldelningen som sparats i projektet.",
+      wrongSize: "{{side}}: {{printer}} har ett munstycke på {{size}} mm där, skrivarprofilen är för {{profile}} mm.",
     },
     autoOrient: 'Auto-orientera objekt',
     autoOrientHint: 'Låt slicern vända varje objekt till dess bästa utskriftssida först. Åsidosätter det sätt modellen lades ner i filen.',
@@ -5824,6 +5880,8 @@ errors: {
     labels: {
       roll: {
         option: 'Rulle (etikettskrivarens tejp)',
+        dieCutHint: 'Stansade etiketter med fast längd.',
+        mediaSize: 'Mediestorlek',
         hint: 'Kontinuerlig tejp som klipps till vald längd, för etikettskrivare.',
         tape: 'Tejpbredd',
         length: 'Längd (mm)',
@@ -5832,6 +5890,7 @@ errors: {
       direct: {
         hint: 'Etikettskrivaren använder rullformatet med {{tape}} mm tejp.',
         hintAnyTape: 'Etikettskrivaren använder rullformatet.',
+        hintDieCut: 'Etikettskrivaren använder rullformatet med {{media}} etiketter.',
         note: 'Skrivs ut i svartvitt på etikettskrivaren.',
         print: 'Skriv ut på etikettskrivaren',
         printed_one: '{{count}} etikett utskriven',
@@ -5840,6 +5899,7 @@ errors: {
         printing_other: 'Skriver ut {{count}} etiketter…',
         tooMany: 'Högst {{max}} etiketter kan skrivas ut åt gången. Välj färre spolar.',
         tooLong: 'De här etiketterna kräver {{total}} mm tejp; högst {{max}} mm ryms i en utskrift. Välj färre spolar eller en kortare etikett.',
+        dieCutTooLong: 'Dessa etiketter behöver {{total}} mm tejp; högst {{max}} mm ryms i en utskrift. Skriv ut färre etiketter.',
         gatewayTimeout: 'Begäran fick timeout på vägen till Bambuddy; kontrollera om etiketten skrevs ut innan du försöker igen.',
         jobTimedOut: 'Slutade vänta på etikettskrivaren efter {{minutes}} minuter. Kontrollera skrivaren; etiketterna kan fortfarande skrivas ut.',
         jobUnknown: 'Bambuddy känner inte längre till det här utskriftsjobbet. Kontrollera om etiketterna skrevs ut innan du försöker igen.',
@@ -6059,6 +6119,13 @@ errors: {
     storageLocationNone: 'Ingen lagringsplats inställd',
     lowStockThresholdOverride: 'Lågt lagertröskelvärde (denna rulle)',
     lowStockThresholdOverrideHelp: 'Lämna tomt för att använda det globala tröskelvärdet ({{global}}%).',
+    nozzleTemp: 'Munstyckstemperatur',
+    nozzleTempMin: 'Min.',
+    nozzleTempMax: 'Max.',
+    nozzleTempFromPreset: 'från förinställning',
+    nozzleTempHelp: 'Valfritt. Skrivs ut på etiketter och skickas till skrivaren när spolen tilldelas en AMS-plats.',
+    nozzleTempIncomplete: 'Ange både minimum och maximum, eller lämna båda tomma.',
+    nozzleTempInvalid: 'Ange hela grader från 1 till 500, där minimum inte får vara högre än maximum.',
     // Internal material / article number (#2870)
     materialNumber: 'Materialnr',
     materialNumberPlaceholder: 't.ex. 15',
@@ -6309,6 +6376,8 @@ errors: {
     kProfilesPerPrinter: 'K-profiler',
     kProfileNotSet: 'Ej inställt',
     kProfileFlowMismatch: 'Denna profil mättes på ett {{profile}} munstycke men ett {{fitted}} munstycke är monterat, så det kommer inte att appliceras',
+    kProfileStoredMismatchTag: 'matchar inte detta filament',
+    kProfileStoredMismatch: 'Denna K-profil är sparad på spolen men matchar inte dess filament. Välj Ej inställt för att ta bort den.',
     nozzle: 'Munstycke',
     unknownModel: 'Okänd modell',
     onePrinter: '1 skrivare',
@@ -6515,6 +6584,7 @@ errors: {
     },
     variants: {
       editNote: 'Dessa alternativ sattes när jobbet köades. Avbryt och köa om för att ändra dem.',
+      filamentsFor: 'Filament för {{filename}}: {{filaments}}',
       title: 'Skrivaralternativ',
       help: 'Ett jobb, en köplats. Den första matchande skrivaren som blir ledig kör sin fil.',
       unknownModel: 'Okänd modell',
@@ -6573,6 +6643,8 @@ errors: {
     invalidDateTime: 'Ange ett giltigt datum och tid',
     openCalendar: 'Öppna kalender',
     requireManualStart: 'Kräv manuell start',
+    label: 'Etikett',
+    labelPlaceholder: 't.ex. Order #7652',
     awaitingReviewNote: 'Din utskrift väntar på granskning: den börjar när någon som hanterar kön startar den.',
     requirePreviousSuccess: 'Starta endast om föregående utskrift lyckades',
     autoOffAfter: 'Stäng av skrivaren när den är klar',
@@ -6600,6 +6672,7 @@ errors: {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: behöver {{required}}g, {{remaining}}g tillgängligt över matchande rullar (AMS-filamentbackup)',
     printAnyway: 'Skriv ut ändå',
     forceColorMatch: 'Tvinga färgmatchning',
+    forcedColorStandIn: 'Väntar på {{color}}; den visade spolen används inte. Välj ett fack för att skriva ut med den spolen i stället.',
     overrideGroupLoaded: 'Laddat nu',
     overrideGroupInventory: 'I lager, inte laddat',
     overrideGroupSaved: 'Sparat med det här jobbet',
@@ -6642,6 +6715,7 @@ errors: {
     submitPartial: '{{succeeded}} lyckades, {{failed}} misslyckades',
     printJob: 'Utskriftsjobb',
     slicedForOtherModel: 'Filen slicades för {{sliced}}, men skrivs ut på {{model}}',
+    printerIncompatible: 'Filen slicades för {{sliced}} och kan inte skrivas ut på {{name}} ({{model}}): dess G-kod är för en annan skrivare. Välj en kompatibel skrivare',
     archiveDataUnavailable: 'Arkivdata är inte tillgänglig. Källfilen kan ha tagits bort. Filamentmappning är inaktiverad.',
     operationFailed: 'Det gick inte att slutföra åtgärden',
     printerSelector: {
@@ -7188,6 +7262,7 @@ errors: {
     leftOnly: 'Endast vänster',
     rightOnly: 'Endast höger',
     allFlow: 'Allt flöde',
+    waitingForNozzles: 'Väntar på att skrivaren ska lista sina munstycken',
     hfOnly: 'Endast HF',
     sOnly: 'Endast S',
     sortName: 'Sortera: Namn',
@@ -7343,7 +7418,7 @@ errors: {
     },
     saveAmsMapping: {
       title: 'Spara AMS-mappning',
-      description: 'Bevara slicerns egna AMS-facksval (från project_file MQTT-kommando) i arkivet, så att en senare omutskrift återanvänder den exakta fysiska rullen istället för att härleda en ny från filens typ/färg. Avstängd som standard.',
+      description: 'Behåll slicerns egna AMS-facksval (från project_file MQTT-kommando) på köjobbet; vid utskrift följer det med till arkivet, så att en senare omutskrift återanvänder den exakta fysiska rullen istället för att härleda en ny från filens typ/färg. Avstängd som standard.',
     },
     gcodeInjection: {
       title: 'G-kod-injektering',
@@ -7378,7 +7453,7 @@ errors: {
     howItWorks: {
       title: 'Hur det fungerar',
       step1: 'På samma subnät visas virtuella skrivare automatiskt i din slicer (Bambu Studio / OrcaSlicer) via upptäckt. Från andra nätverk lägger du till dem manuellt via IP-adress och åtkomstkod.',
-      step2: 'I Arkiv-, Gransknings- och Kölägen, använd knappen "Skicka" i din slicer för att ladda upp 3MF-filer till Bambuddy. Slicern kommer att visa "Utskrift lyckades" — filen lagras, inte skrivs ut.',
+      step2: 'I lägena Filhanterare, Granskning och Kö, använd knappen "Skicka" i din slicer för att ladda upp 3MF-filer till Bambuddy. Slicern kommer att visa "Utskrift lyckades" — filen lagras, inte skrivs ut.',
       step3: 'I Proxyläge vidarebefordrar den virtuella skrivaren all trafik till en riktig skrivare — utskrifter startar omedelbart som om den vore ansluten direkt.',
     },
     toast: {
@@ -7603,6 +7678,12 @@ errors: {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'Du har inte behörighet att styra smarta kontakter',
+      noUpdate: 'Du har inte behörighet att ändra smarta kontakter',
+      noDelete: 'Du har inte behörighet att ta bort smarta kontakter',
+      noCreate: 'Du har inte behörighet att lägga till smarta kontakter',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Öppna kontakt-adminsida',
@@ -8021,6 +8102,9 @@ errors: {
     priority: 'Prioritet',
     pushoverRetry: 'Nödåterförsök (s)',
     pushoverExpire: 'Nödutgång (s)',
+    pushoverSound: 'Aviseringsljud',
+    pushoverSoundPlaceholder: 'Enhetens standard',
+    pushoverSoundHelp: 'Välj ett inbyggt ljud eller skriv namnet på ett eget ljud från ditt Pushover-konto och kontrollera det med ”Testa konfiguration”. Töm fältet för att se alla inbyggda ljud. Lämna tomt för att använda enhetens standardljud.',
     botToken: 'Bot-token',
     chatId: 'Chat-ID',
     telegramThreadId: 'Forumämnes-ID',

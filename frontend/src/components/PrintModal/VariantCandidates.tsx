@@ -3,6 +3,10 @@ import { useQueries } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Eraser, Layers, Printer as PrinterIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/client';
+import type { PrintQueueItem } from '../../api/client';
+import { FilamentSwatch } from '../FilamentSwatch';
+import { plannedQueueFilaments, plateLabelOf } from '../../utils/queuePlannedFilaments';
+import { useFilamentNameByIdx } from './useFilamentLabels';
 
 /** One sliced file of the list: an alternative of a cross-model job (#671), or one of the separate jobs (#3462). */
 export interface VariantCandidate {
@@ -11,6 +15,9 @@ export interface VariantCandidate {
   sliced_for_model: string | null;
   /** The file's own clears_plate flag (#3576); the toggle's starting value. */
   clears_plate?: boolean;
+  /** A queued alternative's plate and filament overrides, shown read-only (#3846). */
+  plate_id?: number | null;
+  filament_overrides?: PrintQueueItem['filament_overrides'];
 }
 
 interface VariantCandidatesProps {
@@ -86,27 +93,27 @@ export function VariantCandidates({
     !canSetClearsPlate && !candidate.clears_plate && !clearsPlateByFile?.[candidate.id];
 
   const plateQueries = useQueries({
-    // Read-only mode shows a job that is already queued — its plates were
-    // chosen when it was created, so there is nothing to fetch or offer.
-    queries: readOnly
-      ? []
-      : candidates.map((c) => ({
-          queryKey: ['library-file-plates', c.id],
-          queryFn: () => api.getLibraryFilePlates(c.id),
-          staleTime: 60_000,
-        })),
+    // Read-only mode shows a job that is already queued: its plates were
+    // chosen when it was created, so they are fetched only to name the plate
+    // and the filaments each file prints (#3846), not to offer a choice.
+    queries: candidates.map((c) => ({
+      queryKey: ['library-file-plates', c.id],
+      queryFn: () => api.getLibraryFilePlates(c.id),
+      staleTime: 60_000,
+    })),
   });
+  const filamentNameByIdx = useFilamentNameByIdx();
 
   const platesByFile = useMemo(() => {
     const out: Record<number, { index: number; name: string | null }[]> = {};
     candidates.forEach((c, i) => {
       const data = plateQueries[i]?.data;
-      if (data?.is_multi_plate && data.plates.length > 1) {
+      if (!readOnly && data?.is_multi_plate && data.plates.length > 1) {
         out[c.id] = data.plates.map((p) => ({ index: p.index, name: p.name }));
       }
     });
     return out;
-  }, [candidates, plateQueries]);
+  }, [candidates, plateQueries, readOnly]);
 
   // The dropdown shows the first plate when none is chosen; make that the
   // choice too, or the job is queued with no plate (all plates' filaments and
@@ -163,6 +170,18 @@ export function VariantCandidates({
           // resolves the candidate; echoing its own words here avoids a second,
           // possibly disagreeing, normalizer in the browser.
           const model = candidate.sliced_for_model;
+          const queued = plateQueries[index]?.data;
+          const queuedPlate = readOnly
+            ? plateLabelOf(queued, candidate.plate_id, (n) => t('printModal.plateN', { n }))
+            : null;
+          const queuedFilaments = readOnly
+            ? (plannedQueueFilaments(
+                candidate.plate_id ?? null,
+                candidate.filament_overrides ?? null,
+                queued?.plates ?? [],
+                filamentNameByIdx,
+              ) ?? [])
+            : [];
           return (
             <div
               key={candidate.id}
@@ -175,6 +194,34 @@ export function VariantCandidates({
               <span className="text-sm text-white truncate min-w-0 flex-1" title={candidate.filename}>
                 {candidate.filename}
               </span>
+
+              {queuedPlate && (
+                <span className="flex items-center gap-1 text-xs text-bambu-gray shrink-0">
+                  <Layers className="w-3 h-3" />
+                  {queuedPlate}
+                </span>
+              )}
+              {queuedFilaments.length > 0 && (
+                <span
+                  data-testid="variant-filaments"
+                  className="flex items-center gap-1 shrink-0"
+                  title={queuedFilaments.map((f) => [f.type, f.colorName].filter(Boolean).join(' · ')).join('\n')}
+                  role="img"
+                  aria-label={t('printModal.variants.filamentsFor', {
+                    filename: candidate.filename,
+                    filaments: queuedFilaments.map((f) => [f.type, f.colorName].filter(Boolean).join(' ')).join(', '),
+                  })}
+                >
+                  {queuedFilaments.map((f) => (
+                    <FilamentSwatch
+                      key={f.slotId}
+                      rgba={f.color}
+                      className="w-3 h-3 pointer-events-none"
+                      effectSize="table"
+                    />
+                  ))}
+                </span>
+              )}
 
               {plates && (
                 <label className="flex items-center gap-1 text-xs text-bambu-gray shrink-0">

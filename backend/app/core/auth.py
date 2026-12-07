@@ -33,6 +33,7 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, TokenType
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
+from backend.app.services.camera_own_view import own_open_run, print_changes
 from backend.app.services.last_used import LastUsedThrottle
 from backend.app.utils.local_time import utcnow_naive
 
@@ -330,6 +331,9 @@ _APIKEY_DENIED_PERMISSIONS: frozenset[Permission] = frozenset(
         # entries here — a key that may run a pipeline cannot rewrite what it
         # does.
         Permission.PIPELINES_WRITE,
+        # A key queues no prints of its own (#3854); its camera access is
+        # camera:view, under can_read_status.
+        Permission.CAMERA_VIEW_OWN,
     }
 )
 
@@ -1162,15 +1166,43 @@ class StreamOpener:
     long_lived_user_id: int | None = None
     long_lived_prefix: str | None = None
     started_at: datetime = field(default_factory=utcnow_naive)
+    # Opened on camera:view_own (#3854): the run it was opened for, and the
+    # printer's count of print starts and ends then (camera_own_view). None
+    # for a stream opened on camera:view.
+    own_run_id: int | None = None
+    own_print_changes: int = 0
 
 
-async def camera_stream_access(token: str) -> tuple[PrinterScope, StreamOpener] | None:
+# The answer to a camera:view_own user whose credential is good but whose print
+# the printer is not running (#3854). 403, not 401: the token is fine, and the
+# browser must not take it for an expired one and mint another.
+CAMERA_NOT_OWN_PRINT = "camera:view_own covers only a print of your own on this printer"
+
+
+async def _own_print_run(db: AsyncSession, user_id: int, printer_id: int) -> tuple[int, int] | None:
+    """camera:view_own (#3854): the run open on the printer and the printer's
+    print_changes, when that run is the user's."""
+    # Read before the run: a print starting or ending meanwhile ends the stream.
+    changes = print_changes(printer_id)
+    run_id = await own_open_run(db, printer_id, user_id)
+    return (run_id, changes) if run_id is not None else None
+
+
+async def camera_stream_access(
+    token: str, *, own_print_on: int | None = None
+) -> tuple[PrinterScope, StreamOpener] | None:
     """Verify a camera stream token: the minter's printer scope and who it is.
 
     Tries the ephemeral 60-minute token first (the common, browser-bound case)
     and falls through to long-lived tokens (#1108) for HA / kiosk integrations
     that paste a token once and expect it to keep working for days; those
     carry their owner's scope. None when the token is invalid.
+
+    With ``own_print_on`` (a printer id), a user's 60-minute token also passes
+    on camera:view_own while the print open on that printer is theirs (#3854);
+    the opener then names the run. Raises 403 (404 outside their printers)
+    when they hold camera:view_own and it is not. Long-lived tokens and API
+    keys need camera:view.
     """
     now = datetime.now(timezone.utc)
     async with async_session() as db:
@@ -1191,9 +1223,20 @@ async def camera_stream_access(token: str) -> tuple[PrinterScope, StreamOpener] 
         ):
             return None
         if row is not None:
-            # Minting it needed camera:view; a group or key change can take it away.
+            # Minting it needed camera:view or camera:view_own; a group or key
+            # change can take it away.
+            own: tuple[int, int] | None = None
             if not await principal_holds(db, row.username, row.api_key_id, Permission.CAMERA_VIEW):
-                return None
+                if row.api_key_id is not None or own_print_on is None or not row.username:
+                    return None
+                user = await get_user_by_username(db, row.username)
+                if user is None or not user.is_active or not user.has_permission(Permission.CAMERA_VIEW_OWN.value):
+                    return None
+                # A printer they may not see is not theirs to ask about.
+                (await principal_printer_scope(db, row.username, None)).ensure(own_print_on)
+                own = await _own_print_run(db, user.id, own_print_on)
+                if own is None:
+                    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=CAMERA_NOT_OWN_PRINT)
             scope = await principal_printer_scope(db, row.username, row.api_key_id)
             prefix = await usable_api_key_prefix(db, row.api_key_id) if row.api_key_id is not None else None
             # When the minting session began (see _minting_session_start), or
@@ -1205,6 +1248,8 @@ async def camera_stream_access(token: str) -> tuple[PrinterScope, StreamOpener] 
                 api_key_id=row.api_key_id,
                 api_key_prefix=prefix,
                 started_at=minted,
+                own_run_id=own[0] if own is not None else None,
+                own_print_changes=own[1] if own is not None else 0,
             )
 
         # Long-lived path. Imported lazily so the auth module stays importable
@@ -1243,6 +1288,9 @@ async def stream_opener_still_allowed(opener: StreamOpener, printer_id: int) -> 
     must not be revoked or expired; a stream opened while auth was off ends
     once it is on. In every case camera:view must still be held (by the
     token's owner for a long-lived one) and the printer must still be in scope.
+    A user's stream opened on camera:view_own (#3854) may go on without
+    camera:view while they hold camera:view_own and the run it was opened for
+    is still open on the printer and theirs.
     """
     from backend.app.models.long_lived_token import LongLivedToken
     from backend.app.services.long_lived_tokens import _is_expired
@@ -1278,7 +1326,13 @@ async def stream_opener_still_allowed(opener: StreamOpener, printer_id: int) -> 
                     scope = await principal_printer_scope(db, None, opener.api_key_id)
                 elif opener.username:
                     user = await get_user_by_username(db, opener.username)
-                    if user is None or not user.is_active or not user.has_permission(Permission.CAMERA_VIEW.value):
+                    if user is None or not user.is_active:
+                        return False
+                    if not user.has_permission(Permission.CAMERA_VIEW.value) and (
+                        opener.own_run_id is None
+                        or not user.has_permission(Permission.CAMERA_VIEW_OWN.value)
+                        or await own_open_run(db, printer_id, user.id) != opener.own_run_id
+                    ):
                         return False
                     changed = user.password_changed_at
                     if changed is not None and changed.replace(tzinfo=None) > opener.started_at:
@@ -2708,7 +2762,7 @@ def RequireAnyPermissionIfAuthEnabled(*permissions: str | Permission):
     return Depends(require_any_permission_if_auth_enabled(*permissions))
 
 
-def require_camera_stream_token_if_auth_enabled():
+def require_camera_stream_token_if_auth_enabled(*, own_prints: bool = False):
     """Dependency that validates a camera stream token query param when auth is enabled.
 
     Used for camera stream/snapshot endpoints that are loaded via <img> tags
@@ -2722,6 +2776,9 @@ def require_camera_stream_token_if_auth_enabled():
     camera-stream token costs ``camera:view``, which no thumbnail should
     require, and the token names no principal, so a route guarded by it cannot
     tell one user's rows from another's (#3025).
+
+    With ``own_prints``, for the live stream and the snapshot, a user's token
+    also passes on camera:view_own while the printer's print is theirs (#3854).
     """
 
     async def checker(
@@ -2745,7 +2802,7 @@ def require_camera_stream_token_if_auth_enabled():
                     (await api_key_printer_scope(db, api_key)).ensure(printer_id)
                     prefix = await usable_api_key_prefix(db, api_key.id)
                 return StreamOpener(auth_on=True, api_key_id=api_key.id, api_key_prefix=prefix)
-        access = await camera_stream_access(token) if token else None
+        access = await camera_stream_access(token, own_print_on=printer_id if own_prints else None) if token else None
         if access is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -2760,6 +2817,66 @@ def require_camera_stream_token_if_auth_enabled():
 
 
 RequireCameraStreamTokenIfAuthEnabled = Depends(require_camera_stream_token_if_auth_enabled())
+# The live stream and the snapshot: camera:view_own counts too (#3854).
+RequireCameraStreamTokenOrOwnPrintIfAuthEnabled = Depends(require_camera_stream_token_if_auth_enabled(own_prints=True))
+
+
+async def may_watch_camera(user: User | None, printer_id: int) -> bool:
+    """Whether a caller that passed camera:view or camera:view_own may watch
+    the printer's camera now: on camera:view, or while the print open on it is
+    theirs (#3854). None is auth off, or an API key, which needs camera:view."""
+    if user is None or user.has_permission(Permission.CAMERA_VIEW.value):
+        return True
+    async with async_session() as db:
+        return await own_open_run(db, printer_id, user.id) is not None
+
+
+def require_camera_view_access_if_auth_enabled():
+    """Whether the caller may watch the path's printer's camera now: on
+    camera:view, or on camera:view_own while the print open on it is theirs
+    (#3854). 403 without either permission, 404 for a printer that does not
+    exist or is outside their printers. An API key needs camera:view
+    (camera:view_own is not available to keys).
+    """
+    # camera:view_own first: with any-of, a key short of a scope is told which
+    # one by the last permission tried, and camera:view's names can_read_status.
+    permission_checker = require_any_permission_if_auth_enabled(Permission.CAMERA_VIEW_OWN, Permission.CAMERA_VIEW)
+
+    async def checker(
+        printer_id: int,
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)] = None,
+        x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
+    ) -> bool:
+        from backend.app.models.printer import Printer
+
+        user = await permission_checker(credentials=credentials, x_api_key=x_api_key)
+        scope = await resolve_request_printer_scope(credentials, x_api_key)
+        scope.ensure(printer_id)
+        async with async_session() as db:
+            if await db.scalar(select(Printer.id).where(Printer.id == printer_id)) is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Printer not found")
+        return await may_watch_camera(user, printer_id)
+
+    return checker
+
+
+def require_camera_view_or_own_print_if_auth_enabled():
+    """require_camera_view_access_if_auth_enabled, refusing with 403 when the caller
+    may not watch now. For the camera routes a viewer of their own print needs
+    beside the stream: its status and its stop (#3854)."""
+    access = require_camera_view_access_if_auth_enabled()
+
+    # A default, not Annotated: this module's annotations are strings, and a
+    # local dependency in one would not resolve.
+    async def checker(allowed: bool = Depends(access)) -> None:
+        if not allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=CAMERA_NOT_OWN_PRINT)
+
+    return checker
+
+
+RequireCameraViewAccessIfAuthEnabled = Depends(require_camera_view_access_if_auth_enabled())
+RequireCameraViewOrOwnPrintIfAuthEnabled = Depends(require_camera_view_or_own_print_if_auth_enabled())
 
 
 def require_camwall_token_if_auth_enabled():

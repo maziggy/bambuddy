@@ -322,7 +322,20 @@ export default {
     model: 'Model',
     nozzleCount: 'Nozzle Count',
     autoArchive: 'Auto Archive',
+    // Queue preheat / heat soak before a job is sent (#3839).
+    queuePreheat: {
+      bed: 'Bed {{now}} / {{target}} °C',
+      chamber: 'Chamber {{now}} / {{target}} °C',
+      soakLeft: '{{time}} left',
+      startNow: 'Start now',
+      startNowTitle: 'Stop waiting and send the job to the printer now',
+      startNowGone: 'The job is no longer preheating',
+      timedOut: 'Chamber reached {{reached}} of {{target}} °C, starting anyway',
+      timedOutBed: 'Bed reached {{reached}} of {{target}} °C, starting anyway',
+    },
     status: {
+      preheating: 'Preheating',
+      heatSoak: 'Heat soak',
       available: 'Available',
       idle: 'Idle',
       printing: 'Printing',
@@ -543,6 +556,9 @@ export default {
     nozzleFlow: 'Flow',
     nozzleHighFlow: 'High Flow',
     nozzleStandardFlow: 'Standard',
+    nozzleTpuHighFlow: 'TPU High Flow',
+    nozzleTpu285: 'TPU 2.85 mm',
+    nozzleE3dHighFlow: 'E3D High Flow',
     // Firmware
     firmwareUpdate: 'Firmware Update',
     firmwareInstructions: 'On the printer\'s touchscreen, go to',
@@ -699,6 +715,7 @@ export default {
       noAmsRfid: 'You do not have permission to re-read AMS RFID',
       noSmartPlugControl: 'You do not have permission to control smart plugs',
       noCamera: 'You do not have permission to view cameras',
+      noCameraOwn: "You can only watch the camera while a print you queued is running here",
     },
     // Add/Edit modal
     modal: {
@@ -1676,6 +1693,8 @@ export default {
     },
     addedBy: 'Added by {{name}}',
     nextInQueue: 'Next in queue',
+    alternative: 'Alternative',
+    alternativeHint: 'First choice is {{model}}; this printer takes the job when no {{model}} is free.',
     clearPlateSuccess: 'Plate cleared — ready for next print',
     plateNumber: 'Plate {{index}}',
     // Batch / quantity
@@ -1777,7 +1796,16 @@ export default {
       history: 'History',
     },
     // Status
+    // A job heating its printer before it is sent (#3839).
+    preheat: {
+      onPrinter: 'Preheating on {{printer}}',
+      soakOnPrinter: 'Heat soak on {{printer}} · {{time}} left',
+      noteMaxWait: 'Preheat stopped waiting after {{minutes}} min: chamber {{reached}} of {{target}} °C, sent anyway',
+      noteMaxWaitBed: 'Preheat stopped waiting after {{minutes}} min: bed {{reached}} of {{target}} °C, sent anyway',
+    },
     status: {
+      preheating: 'Preheating',
+      heatSoak: 'Heat soak',
       pending: 'Pending',
       waiting: 'Waiting',
       printing: 'Printing',
@@ -1801,6 +1829,7 @@ export default {
       unassigned: 'Unassigned',
       allStatus: 'All Status',
       allLocations: 'All Locations',
+      label: 'Filter by label',
       any: 'Any',
     },
     // Sort
@@ -1856,6 +1885,8 @@ export default {
       description: 'Only changed settings will be applied to selected items.',
       printer: 'Printer',
       noChange: '— No change —',
+      labelSet: 'Set to',
+      labelClear: 'Remove',
       queueOptions: 'Queue Options',
       staged: 'Staged (manual start)',
       autoPowerOff: 'Auto power off after print',
@@ -2326,7 +2357,9 @@ export default {
       notifications: 'Notifications',
       queue: 'Workflow',
       queueDispatch: 'Queue & Dispatch',
-      queuePipelines: 'Pipelines',
+      queuePrinting: 'Printing',
+      queueFilament: 'Filament Matching',
+      queuePipelines: 'Slicer & Pipelines',
       filament: 'Filament',
       camera: 'Camera',
       network: 'Network',
@@ -2815,6 +2848,7 @@ export default {
       model: 'Model',
       tape: 'Loaded tape',
       tapeOption: '{{width}} mm continuous ({{part}})',
+      dieCutTapeOption: '{{width}} × {{length}} mm die-cut ({{part}})',
       test: 'Test print',
       testSent: 'Test label sent.',
       testAnswered: 'Test label sent. Printer answered: {{width}} mm {{media}} tape',
@@ -3414,6 +3448,15 @@ export default {
     },
     // Prometheus
     prometheusMetrics: 'Prometheus Metrics',
+    mcp: {
+      title: 'MCP server (AI assistants)',
+      description: 'Lets AI assistants such as Claude or ChatGPT use Bambuddy over the Model Context Protocol. Each assistant connects with an API key, and the key\'s permissions decide what it can see and do.',
+      enable: 'Enable MCP endpoint',
+      enableHint: 'Off by default.',
+      needsAuth: 'Needs authentication: turn it on in the Authentication tab first.',
+      urlLabel: 'Server URL',
+      keyHint: 'Send an API key as "Authorization: Bearer <key>" or in the X-API-Key header. Tools that start, stop, heat or move a printer need a key with printer control.',
+    },
     prometheusEndpointDescription: 'Expose printer metrics at <code>/api/v1/metrics</code> for Prometheus/Grafana monitoring.',
     bearerTokenOptional: 'Bearer Token (optional)',
     bearerTokenHint: 'If set, requests must include <code>Authorization: Bearer <token></code>',
@@ -3589,7 +3632,7 @@ export default {
     },
 
     // Slicer Pipelines (#1425): list/edit/delete preset bundles users saved
-    // from the Slice dialog. Lives in Settings → Workflow → Pipelines sub-tab.
+    // from the Slice dialog. Lives in Settings → Workflow → Slicer & Pipelines sub-tab.
     pipelines: {
       title: 'Slicer Pipelines',
       subtitle: 'Reusable preset bundles (printer + process + filaments + bed type). Save one from the Slice dialog and apply it with a single click on the next file.',
@@ -4149,6 +4192,7 @@ export default {
       permissionsSelected: '{{count}} selected',
       noResults: 'No permissions match your search',
       websocketHint: 'Required for live updates. Without it, the interface falls back to periodic polling.',
+      cameraViewOwnHint: "Only while the printer runs a print they queued themselves. Not needed with camera:view, which covers every print.",
       adminOnlyHint: 'Only takes effect for administrators, so that no one can make themselves admin.',
       printerAccess: 'Printer access',
       adminsSeeAllPrinters: 'Administrators always see every printer.',
@@ -5528,6 +5572,11 @@ export default {
     process: 'Process profile',
     filament: 'Filament profile',
     filamentSlot: 'Filament {{index}} ({{type}})',
+    addFilament: 'Add filament',
+    removeFilament: 'Remove filament',
+    addedFilamentUnused: "Not used yet: pick it for supports or a region, or it won't be included",
+    removeFilamentInUse: 'Used by a process setting. Change that setting first.',
+    filamentLimitReached: 'At most {{max}} filaments',
     filamentColour: 'Filament colour',
     selectPreset: '— Select a preset —',
     loadingPresets: 'Loading presets…',
@@ -5553,6 +5602,13 @@ export default {
       right: "Right",
       fromPrinter: "As fitted on {{name}}",
       unknown: "No online printer of this model reports its nozzle flow at this size. Pick the flow of the nozzle you print with.",
+    },
+    nozzleSide: {
+      label: "Nozzle",
+      auto: "Auto",
+      autoTo: "Auto: {{side}}",
+      hint: "Auto prints on the nozzle of the printer profile's size. A side picked here replaces the map saved in the project.",
+      wrongSize: "{{side}}: {{printer}} has a {{size}} mm nozzle there, the printer profile is for {{profile}} mm.",
     },
     autoOrient: 'Auto-orient objects',
     autoOrientHint: 'Let the slicer turn each object onto its best printing side first. Overrides the way the model was laid down in the file.',
@@ -5794,6 +5850,8 @@ export default {
     labels: {
       roll: {
         option: 'Roll (label printer tape)',
+        dieCutHint: 'Die-cut labels, fixed length.',
+        mediaSize: 'Media size',
         hint: 'Continuous tape cut to the length you choose, for label printers.',
         tape: 'Tape width',
         length: 'Length (mm)',
@@ -5802,6 +5860,7 @@ export default {
       direct: {
         hint: 'The label printer takes the roll format with {{tape}} mm tape.',
         hintAnyTape: 'The label printer takes the roll format.',
+        hintDieCut: 'The label printer takes the roll format with {{media}} labels.',
         note: 'Printed in black and white on the label printer.',
         print: 'Print on label printer',
         printed_one: 'Printed {{count}} label',
@@ -5810,6 +5869,7 @@ export default {
         printing_other: 'Printing {{count}} labels…',
         tooMany: 'At most {{max}} labels can be printed at once. Select fewer spools.',
         tooLong: 'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Select fewer spools or use a shorter label.',
+        dieCutTooLong: 'These labels need {{total}} mm of tape; at most {{max}} mm fit in one print. Print fewer labels.',
         gatewayTimeout: 'The request timed out on the way to Bambuddy; check whether the label printed before trying again.',
         jobTimedOut: 'Stopped waiting for the label printer after {{minutes}} minutes. Check the printer; the labels may still print.',
         jobUnknown: 'Bambuddy no longer knows this print job. Check whether the labels printed before trying again.',
@@ -6029,6 +6089,14 @@ export default {
     storageLocationNone: 'No location set',
     lowStockThresholdOverride: 'Low-stock threshold (this spool)',
     lowStockThresholdOverrideHelp: 'Leave blank to use the global threshold ({{global}}%).',
+    // Optional nozzle temperature range, filled in from the slicer preset (#3769)
+    nozzleTemp: 'Nozzle temperature',
+    nozzleTempMin: 'Min',
+    nozzleTempMax: 'Max',
+    nozzleTempFromPreset: 'from preset',
+    nozzleTempHelp: 'Optional. Printed on labels and sent to the printer when the spool is assigned to an AMS slot.',
+    nozzleTempIncomplete: 'Enter both the minimum and the maximum, or leave both empty.',
+    nozzleTempInvalid: 'Enter whole degrees from 1 to 500, with the minimum not above the maximum.',
     // Internal material / article number (#2870)
     materialNumber: 'Material No.',
     materialNumberPlaceholder: 'e.g. 15',
@@ -6280,6 +6348,8 @@ export default {
     kProfilesPerPrinter: 'K profiles',
     kProfileNotSet: 'Not set',
     kProfileFlowMismatch: 'This profile was measured on a {{profile}} nozzle but a {{fitted}} nozzle is fitted, so it will not be applied',
+    kProfileStoredMismatchTag: 'doesn\'t match this filament',
+    kProfileStoredMismatch: 'This K profile is stored on the spool but does not match its filament. Choose Not set to remove it.',
     nozzle: 'Nozzle',
     unknownModel: 'Unknown model',
     onePrinter: '1 printer',
@@ -6486,6 +6556,7 @@ export default {
     },
     variants: {
       editNote: 'These alternatives were set when the job was queued. Cancel and re-queue to change them.',
+      filamentsFor: 'Filaments for {{filename}}: {{filaments}}',
       title: 'Printer alternatives',
       help: 'One job, one queue slot. The first matching printer to free up runs its file.',
       unknownModel: 'Unknown model',
@@ -6544,6 +6615,8 @@ export default {
     invalidDateTime: 'Please enter a valid date and time',
     openCalendar: 'Open calendar',
     requireManualStart: 'Require manual start',
+    label: 'Label',
+    labelPlaceholder: 'e.g. Order #7652',
     awaitingReviewNote: 'Your print waits for review: it starts once someone who manages the queue starts it.',
     requirePreviousSuccess: 'Only start if previous print succeeded',
     autoOffAfter: 'Power off printer when done',
@@ -6571,6 +6644,7 @@ export default {
     insufficientFilamentLinePooled: '{{printer}} - {{slot}}: needs {{required}}g, {{remaining}}g available across matching spools (AMS Filament Backup)',
     printAnyway: 'Print anyway',
     forceColorMatch: 'Force color match',
+    forcedColorStandIn: 'Waits for {{color}}; the spool shown will not be used. Pick a slot to print with that spool instead.',
     overrideGroupLoaded: 'Loaded now',
     overrideGroupInventory: 'In inventory, not loaded',
     overrideGroupSaved: 'Saved with this job',
@@ -6613,6 +6687,7 @@ export default {
     submitPartial: '{{succeeded}} succeeded, {{failed}} failed',
     printJob: 'Print Job',
     slicedForOtherModel: 'File was sliced for {{sliced}}, but printing on {{model}}',
+    printerIncompatible: 'File was sliced for {{sliced}} and cannot print on {{name}} ({{model}}): its G-code is for another printer. Pick a compatible printer',
     archiveDataUnavailable: 'Archive data unavailable. The source file may have been deleted. Filament mapping is disabled.',
     operationFailed: 'Failed to complete operation',
     printerSelector: {
@@ -7159,6 +7234,7 @@ export default {
     leftOnly: 'Left Only',
     rightOnly: 'Right Only',
     allFlow: 'All Flow',
+    waitingForNozzles: 'Waiting for the printer to list its nozzles',
     hfOnly: 'HF Only',
     sOnly: 'S Only',
     sortName: 'Sort: Name',
@@ -7314,7 +7390,7 @@ export default {
     },
     saveAmsMapping: {
       title: 'Save AMS mapping',
-      description: 'Persist the slicer\'s own AMS-slot pick (from the project_file MQTT command) onto the archive, so a later reprint reuses the exact physical spool instead of re-deriving one from the file\'s type/color. Off by default.',
+      description: 'Keep the slicer\'s own AMS-slot pick (from the project_file MQTT command) on the queued job; it goes onto the archive when the job prints, so a later reprint reuses the exact physical spool instead of re-deriving one from the file\'s type/color. Off by default.',
     },
     gcodeInjection: {
       title: 'G-code injection',
@@ -7349,7 +7425,7 @@ export default {
     howItWorks: {
       title: 'How it works',
       step1: 'On the same LAN, virtual printers appear in your slicer (Bambu Studio / OrcaSlicer) automatically via discovery. From other networks, add them manually by IP address and access code.',
-      step2: 'In Archive, Review, and Queue modes, use the "Send" button in your slicer to upload 3MF files to Bambuddy. The slicer will show "Print success" — the file is stored, not printed.',
+      step2: 'In File Manager, Review, and Queue modes, use the "Send" button in your slicer to upload 3MF files to Bambuddy. The slicer will show "Print success" — the file is stored, not printed.',
       step3: 'In Proxy mode, the virtual printer relays all traffic to a real printer — prints start immediately as if connected directly.',
     },
     toast: {
@@ -7574,6 +7650,12 @@ export default {
     },
   },
   smartPlugs: {
+    permission: {
+      noControl: 'You do not have permission to control smart plugs',
+      noUpdate: 'You do not have permission to change smart plugs',
+      noDelete: 'You do not have permission to delete smart plugs',
+      noCreate: 'You do not have permission to add smart plugs',
+    },
     offline: 'Offline',
     admin: 'Admin',
     openPlugAdminPage: 'Open plug admin page',
@@ -7992,6 +8074,9 @@ export default {
     priority: 'Priority',
     pushoverRetry: 'Emergency Retry (s)',
     pushoverExpire: 'Emergency Expire (s)',
+    pushoverSound: 'Notification Sound',
+    pushoverSoundPlaceholder: 'Device default',
+    pushoverSoundHelp: 'Pick a built-in sound or type the name of a custom sound from your Pushover account, then use Test Configuration to check it. Clear the field to see every built-in sound. Leave empty to use the device\'s default sound.',
     botToken: 'Bot Token',
     chatId: 'Chat ID',
     telegramThreadId: 'Forum Topic ID',

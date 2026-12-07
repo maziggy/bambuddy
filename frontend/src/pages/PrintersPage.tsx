@@ -1,9 +1,18 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { PreheatStartNowButton, PreheatTemperatures } from '../components/QueuePreheat';
+import {
+  formatCountdown,
+  preheatProgress,
+  preheatStageLabel,
+  preheatTimedOutText,
+  useSoakSecondsLeft,
+} from '../utils/queuePreheat';
 import { createPortal } from 'react-dom';
 import { compareFwVersions } from '../utils/firmwareVersion';
 import { mapModelCode } from '../utils/printerModel';
 import { formatPrintName } from '../utils/printName';
 import { isBedSlinger } from '../utils/bedSlinger';
+import { FLOW_NAME_KEYS, normaliseFlow } from '../utils/nozzleFlow';
 import { computePopoverPosition, type PopoverPosition } from '../utils/popoverPosition';
 import {
   isStandaloneWebApp,
@@ -85,7 +94,7 @@ function dryingBlockedKey(reasons: Array<number | string> | undefined): string {
   if (codes.includes(3)) return 'printers.drying.retractFilament';
   return 'printers.drying.cannotDryNow';
 }
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../contexts/ThemeContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -385,13 +394,11 @@ function nozzleTypeName(type: string, t: (key: string) => string): string {
   return type;
 }
 
-// Parse flow type from nozzle type code
-// HH = high flow, HS = standard/normal
+// The flow a nozzle type code names: HS standard, HH high flow, HU / HT the TPU
+// nozzles, HB E3D high flow.
 function nozzleFlowName(type: string, t: (key: string) => string): string {
-  if (!type) return '';
-  if (type.startsWith('HH')) return t('printers.nozzleHighFlow');
-  if (type.startsWith('HS')) return t('printers.nozzleStandardFlow');
-  return '';
+  const flow = normaliseFlow(type);
+  return flow ? t(FLOW_NAME_KEYS[flow]) : '';
 }
 
 // Per-slot hover card for nozzle rack
@@ -2802,8 +2809,8 @@ function PrinterCard({
   // An empty Set means no filaments are loaded — jobs requiring specific types are incompatible.
   const queueCount = useMemo(() => {
     if (!queueItems?.length) return 0;
-    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants).length;
-  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants]);
+    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model).length;
+  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model]);
 
   // Fetch currently printing queue item to show who started it (Issue #206)
   const { data: printingQueueItems } = useQuery({
@@ -2822,6 +2829,24 @@ function PrinterCard({
   // Combine both sources: queue item user takes precedence, then reprint user
   const currentPrintUser = printingQueueItems?.[0]?.created_by_username || reprintUser?.username;
 
+  // camera:view_own (#3854): the camera button works while this printer runs a
+  // queue job of the user's. The server decides; asked again when the print
+  // changes, and every 30 s while one runs, as its run is written a moment
+  // after the print starts.
+  const ownCameraOnly = !hasPermission('camera:view') && hasPermission('camera:view_own');
+  const printRunning = status?.state === 'RUNNING' || status?.state === 'PAUSE';
+  const { data: cameraAccess } = useQuery({
+    queryKey: ['cameraAccess', printer.id, status?.subtask_name],
+    queryFn: () => api.getCameraAccess(printer.id),
+    enabled: ownCameraOnly && printRunning,
+    refetchInterval: 30000,
+    // The last answer stays while a new one is asked, so the button does not
+    // flicker off and on.
+    placeholderData: keepPreviousData,
+  });
+  const canOpenCamera = hasPermission('camera:view') || (ownCameraOnly && printRunning && cameraAccess?.allowed === true);
+  const noCameraTitle = ownCameraOnly ? t('printers.permission.noCameraOwn') : t('printers.permission.noCamera');
+
   // Last print of this printer. One shared request for every card on the page
   // (the key is the same for all of them); each card picks its own row.
   const { data: lastPrint } = useQuery({
@@ -2831,6 +2856,8 @@ function PrinterCard({
   });
   const isPrintingOrPaused = status?.state === 'RUNNING' || status?.state === 'PAUSE';
   const needsPlateClear = requirePlateClear && status?.awaiting_plate_clear === true;
+  const queuePreheat = status?.queue_preheat ?? null;
+  const soakSecondsLeft = useSoakSecondsLeft(queuePreheat);
   // Post-print outcome confirmation on the card (#1898): while the plate-clear
   // gate is up and the just-finished print asked for a verdict, offer
   // Good/Reject right where the operator releases the plate. Releasing the
@@ -4709,7 +4736,11 @@ function PrinterCard({
                       ? 100
                       : 0;
                 const isActiveCompactPrint = status.state === 'RUNNING' || status.state === 'PAUSE';
-                const compactProgressClass = hasProblem
+                // A queue job heating the printer before it is sent (#3839).
+                const compactPreheat = !isActiveCompactPrint ? queuePreheat : null;
+                const compactProgressClass = compactPreheat
+                  ? 'bg-orange-400'
+                  : hasProblem
                   ? 'bg-status-error'
                   : status.state === 'PAUSE'
                     ? 'bg-status-warning'
@@ -4728,7 +4759,9 @@ function PrinterCard({
                       <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-bambu-dark-tertiary">
                         <div
                           className={`${compactProgressClass} h-1.5 rounded-full transition-all`}
-                          style={{ width: `${compactProgress}%` }}
+                          style={{
+                            width: `${compactPreheat ? preheatProgress(compactPreheat, status.temperatures, soakSecondsLeft) : compactProgress}%`,
+                          }}
                         />
                       </div>
                       <span className={`w-9 shrink-0 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActiveCompactPrint ? 'text-white' : 'text-bambu-gray'}`}>
@@ -4742,6 +4775,12 @@ function PrinterCard({
                         same ETA styling so S and M read alike. The row keeps its height
                         when idle so cards don't shift as prints start and stop. */}
                     <div className="mt-1 flex min-h-[14px] items-center gap-2 overflow-hidden text-[length:var(--pc-t11,11px)] leading-none text-bambu-gray">
+                      {compactPreheat && (
+                        <span className="flex min-w-0 items-center gap-1 truncate text-orange-400" data-testid="compact-preheat">
+                          {preheatStageLabel(compactPreheat, t)}
+                          {soakSecondsLeft != null && ` · ${t('printers.queuePreheat.soakLeft', { time: formatCountdown(soakSecondsLeft) })}`}
+                        </span>
+                      )}
                       {hasCompactEta && (
                         <>
                           <span className="flex shrink-0 items-center gap-1">
@@ -4779,10 +4818,17 @@ function PrinterCard({
                 {/* Current Print or Idle Placeholder */}
                 {(() => {
                   const isActivePrint = !!(status.current_print && (status.state === 'RUNNING' || status.state === 'PAUSE'));
-                  const showRetainedPrint = !isActivePrint && needsPlateClear && retainedPrintJob;
-                  const printName = isActivePrint ? activePrintName : showRetainedPrint ? retainedPrintJob.name : null;
+                  // A queue job heating this printer before it is sent (#3839):
+                  // the card shows it instead of the finished print before it.
+                  const preheat = !isActivePrint ? queuePreheat : null;
+                  const showRetainedPrint = !isActivePrint && !preheat && needsPlateClear && retainedPrintJob;
+                  const printName = isActivePrint ? activePrintName : preheat ? preheat.job_name : showRetainedPrint ? retainedPrintJob.name : null;
                   const coverUrl = isActivePrint ? status.cover_url : showRetainedPrint ? retainedPrintJob.coverUrl : null;
-                  const progress = isActivePrint ? (status.progress || 0) : showRetainedPrint ? 100 : 0;
+                  const progress = isActivePrint
+                    ? (status.progress || 0)
+                    : preheat
+                      ? preheatProgress(preheat, status.temperatures, soakSecondsLeft)
+                      : showRetainedPrint ? 100 : 0;
 
                   // A running print always has at least one object, so a count of
                   // zero means "not loaded", not "nothing to skip" — after a
@@ -4829,7 +4875,9 @@ function PrinterCard({
                         />
                         <div className="flex h-24 max-[520px]:h-20 min-w-0 flex-1 flex-col justify-between pt-1">
                           <div className="flex min-h-[18px] items-center gap-2 pr-8">
-                            <p className="min-w-0 truncate text-sm text-bambu-gray">{getStatusDisplay(status.state, status.stg_cur_name, t)}</p>
+                            <p className={`min-w-0 truncate text-sm ${preheat ? 'text-orange-400' : 'text-bambu-gray'}`}>
+                              {preheat ? preheatStageLabel(preheat, t) : getStatusDisplay(status.state, status.stg_cur_name, t)}
+                            </p>
                             {plateStatusPill}
                           </div>
                           <p className={`min-h-[18px] truncate pr-8 text-sm ${printName ? 'text-white' : 'text-bambu-gray/70'}`}>
@@ -4838,14 +4886,31 @@ function PrinterCard({
                           <div className="flex h-3 items-center gap-2 text-sm">
                             <div className="h-1.5 min-w-0 flex-1 rounded-full bg-bambu-dark-tertiary">
                               <div
-                                className={`${isActivePrint ? (status.state === 'PAUSE' ? 'bg-status-warning' : 'bg-bambu-green') : showRetainedPrint ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'} h-1.5 rounded-full transition-all`}
+                                className={`${isActivePrint ? (status.state === 'PAUSE' ? 'bg-status-warning' : 'bg-bambu-green') : preheat ? 'bg-orange-400' : showRetainedPrint ? 'bg-bambu-green' : 'bg-bambu-dark-tertiary'} h-1.5 rounded-full transition-all`}
                                 style={{ width: `${progress}%` }}
                               />
                             </div>
-                            <span className={`w-9 shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActivePrint || showRetainedPrint ? 'text-white' : 'text-bambu-gray'}`}>{isActivePrint || showRetainedPrint ? `${Math.round(progress)}%` : '---%'}</span>
+                            {preheat ? (
+                              <span className="shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none text-white" data-testid="preheat-soak-left">
+                                {soakSecondsLeft != null ? t('printers.queuePreheat.soakLeft', { time: formatCountdown(soakSecondsLeft) }) : ''}
+                              </span>
+                            ) : (
+                              <span className={`w-9 shrink-0 pr-1 text-right text-[length:var(--pc-t11,11px)] leading-none ${isActivePrint || showRetainedPrint ? 'text-white' : 'text-bambu-gray'}`}>{isActivePrint || showRetainedPrint ? `${Math.round(progress)}%` : '---%'}</span>
+                            )}
                           </div>
                           <div className="flex min-h-[16px] items-center gap-2 text-xs text-bambu-gray">
-                            {isActivePrint ? (
+                            {preheat ? (
+                              <>
+                                {preheatTimedOutText(preheat, t) ? (
+                                  <span className="min-w-0 truncate text-amber-400" title={preheatTimedOutText(preheat, t) ?? undefined}>
+                                    {preheatTimedOutText(preheat, t)}
+                                  </span>
+                                ) : (
+                                  <PreheatTemperatures preheat={preheat} temperatures={status.temperatures} />
+                                )}
+                                <PreheatStartNowButton preheat={preheat} className="ml-auto" />
+                              </>
+                            ) : isActivePrint ? (
                               <>
                                 {status.remaining_time != null && status.remaining_time > 0 && (
                                   <>
@@ -7121,12 +7186,14 @@ function PrinterCard({
 
               <div className="flex items-center gap-2">
                 {/* Auto-off */}
+                {/* Saved as a plug setting, so it needs smart_plugs:update like
+                    any other edit, not smart_plugs:control (#3855). */}
                 <button
                   onClick={() => toggleAutoOffMutation.mutate(!smartPlug.auto_off)}
-                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:control')}
-                  title={!hasPermission('smart_plugs:control') ? t('printers.permission.noSmartPlugControl') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
+                  disabled={toggleAutoOffMutation.isPending || smartPlug.auto_off_executed || !hasPermission('smart_plugs:update')}
+                  title={!hasPermission('smart_plugs:update') ? t('smartPlugs.permission.noUpdate') : (smartPlug.auto_off_executed ? t('printers.autoOffExecuted') : t('printers.autoOffAfterPrint'))}
                   className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                    !hasPermission('smart_plugs:control')
+                    !hasPermission('smart_plugs:update')
                       ? 'bg-bambu-dark-tertiary/50 text-bambu-gray/50'
                       : smartPlug.auto_off || smartPlug.auto_off_executed
                         ? 'bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30'
@@ -7177,9 +7244,14 @@ function PrinterCard({
                             setHaToggleConfirm(script);
                           }
                         }}
-                        disabled={runScriptMutation.isPending}
-                        title={isScript ? t('printers.haRunEntity', { entity: script.ha_entity_id }) : t('printers.haToggleEntity', { entity: script.ha_entity_id })}
-                        className="px-2 py-0.5 text-xs bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 hover:bg-blue-500/30 rounded transition-colors flex items-center gap-1"
+                        // Runs through the plug's /control, which needs smart_plugs:control (#3855).
+                        disabled={runScriptMutation.isPending || !hasPermission('smart_plugs:control')}
+                        title={
+                          !hasPermission('smart_plugs:control')
+                            ? t('printers.permission.noSmartPlugControl')
+                            : isScript ? t('printers.haRunEntity', { entity: script.ha_entity_id }) : t('printers.haToggleEntity', { entity: script.ha_entity_id })
+                        }
+                        className="px-2 py-0.5 text-xs bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400 hover:bg-blue-500/30 rounded transition-colors flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <Play className="w-[var(--pc-i25,0.625rem)] h-[var(--pc-i25,0.625rem)]" />
                         {script.name}
@@ -7213,8 +7285,8 @@ function PrinterCard({
                     variant="secondary"
                     size="sm"
                     onClick={() => openCameraIn(cameraViewMode)}
-                    disabled={!status?.connected || !hasPermission('camera:view')}
-                    title={!hasPermission('camera:view') ? t('printers.permission.noCamera') : (cameraViewMode === 'embedded' ? t('printers.openCameraOverlay') : t('printers.openCameraWindow'))}
+                    disabled={!status?.connected || !canOpenCamera}
+                    title={!canOpenCamera ? noCameraTitle : (cameraViewMode === 'embedded' ? t('printers.openCameraOverlay') : t('printers.openCameraWindow'))}
                     className={webApp ? footerIconButtonClass : `${footerIconButtonClass} !rounded-r-none`}
                   >
                     <Video className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
@@ -7230,8 +7302,8 @@ function PrinterCard({
                       const rect = e.currentTarget.getBoundingClientRect();
                       setCameraMenuAnchor({ x: rect.left, y: rect.bottom + 4 });
                     }}
-                    disabled={!status?.connected || !hasPermission('camera:view')}
-                    title={!hasPermission('camera:view') ? t('printers.permission.noCamera') : t('settings.cameraViewMode')}
+                    disabled={!status?.connected || !canOpenCamera}
+                    title={!canOpenCamera ? noCameraTitle : t('settings.cameraViewMode')}
                     aria-label={t('settings.cameraViewMode')}
                     // Not footerIconButtonClass plus an override: both widths
                     // would carry !important and the stylesheet's own order,
@@ -7902,7 +7974,7 @@ function PrinterCard({
           printerId={printer.id}
           slotInfo={configureSlotModal}
           printerModel={mapModelCode(printer.model) || undefined}
-          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId)}
+          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId, configureSlotModal.trayId)}
           printerState={status?.state}
           onSuccess={() => {
             // Refresh slot presets to show updated profile name
@@ -9697,7 +9769,7 @@ export function PrintersPage() {
     queryFn: api.getPrinters,
   });
 
-  // /printers#printer-card-<id> (the queue "To do" list, #3615): once the
+  // /#printer-card-<id> (the queue "To do" list, #3615): once the
   // printers are loaded, bring that card into view; in S mode open it.
   // Keyed on the navigation (location.key), so following the same link again
   // scrolls again; marked handled only once the card was there to act on, so
@@ -10546,7 +10618,11 @@ export function PrintersPage() {
         <div className={`relative ${inMenu ? 'w-full' : ''}`}>
           <button
             onClick={() => setShowPowerDropdown(!showPowerDropdown)}
-            className={`h-8 flex items-center gap-1.5 px-2 text-sm rounded-lg border transition-colors ${
+            // Every entry switches a plug on, which the server refuses without
+            // smart_plugs:control (#3855).
+            disabled={!hasPermission('smart_plugs:control')}
+            title={hasPermission('smart_plugs:control') ? undefined : t('printers.permission.noSmartPlugControl')}
+            className={`h-8 flex items-center gap-1.5 px-2 text-sm rounded-lg border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
               inMenu
                 ? 'w-full justify-between bg-bambu-dark border-bambu-dark-tertiary text-white hover:bg-bambu-dark-tertiary hover:text-white'
                 : 'bg-bambu-dark border-bambu-dark-tertiary text-white hover:bg-bambu-dark-tertiary'

@@ -97,6 +97,7 @@ from backend.app.services.spoolman import (
 )
 from backend.app.services.spoolman_tracking import get_fallback_spool_tag_for_slot, is_slot_fallback_tag
 from backend.app.services.tag_conflict import tag_already_linked
+from backend.app.utils.ams_slot_colors import live_tag_colors, slot_colors
 from backend.app.utils.color_utils import spoolman_color_hex
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import (
@@ -1999,6 +2000,13 @@ async def apply_spoolman_spool_to_slot(
     tray_color = (mapped.get("rgba") or "808080FF").upper()
     if len(tray_color) == 6:
         tray_color = tray_color + "FF"
+    # Its colours for a printer that reads them from cols/ctype (#3767).
+    tray_colors, tray_ctype = slot_colors(
+        tray_color,
+        mapped.get("extra_colors"),
+        subtype=subtype,
+        multi_color_direction=mapped.get("multi_color_direction"),
+    )
 
     # Printer state, read here rather than further down because the
     # per-model preset override below needs the slot's nozzle
@@ -2009,6 +2017,12 @@ async def apply_spoolman_spool_to_slot(
     # K-profile cascade silently skipped state.kprofiles, defaulted
     # nozzle_diameter to 0.4, and left slot_extruder unset.)
     state = printer_manager.get_status(printer_id)
+    # A slot holding the spool's own RFID tag keeps the colours the tag
+    # gave it (#3767).
+    if (
+        tag_colors := live_tag_colors(state, ams_id, tray_id, mapped.get("tray_uuid"), mapped.get("tag_uid"))
+    ) is not None:
+        tray_colors, tray_ctype = tag_colors
     slot_nozzle = resolve_slot_nozzle(state, ams_id, tray_id, printer_manager.get_model(printer_id))
     nozzle_diameter = slot_nozzle.diameter
 
@@ -2107,7 +2121,7 @@ async def apply_spoolman_spool_to_slot(
     for kp in kp_rows:
         if kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
             continue
-        if not slot_nozzle.flow_matches(kp.nozzle_type):
+        if not slot_nozzle.applies(kp):
             continue
         if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
             exact_kp = kp
@@ -2201,6 +2215,8 @@ async def apply_spoolman_spool_to_slot(
         nozzle_temp_min=temp_min,
         nozzle_temp_max=temp_max,
         setting_id=effective_setting_id,
+        tray_colors=tray_colors,
+        tray_ctype=tray_ctype,
         then_weight=then_weight,
     )
     # A printer that is switched off refuses the publish; nothing
@@ -2444,6 +2460,7 @@ def _k_profile_to_dict(p: SpoolmanKProfile) -> dict:
         "extruder": p.extruder,
         "nozzle_diameter": p.nozzle_diameter,
         "nozzle_type": p.nozzle_type,
+        "nozzle_pos": p.nozzle_pos,
         "k_value": p.k_value,
         "name": p.name,
         "cali_idx": p.cali_idx,
@@ -2814,6 +2831,7 @@ async def save_spoolman_k_profiles(
                 extruder=profile.extruder,
                 nozzle_diameter=profile.nozzle_diameter,
                 nozzle_type=profile.nozzle_type,
+                nozzle_pos=profile.nozzle_pos,
                 k_value=profile.k_value,
                 name=profile.name,
                 cali_idx=profile.cali_idx,

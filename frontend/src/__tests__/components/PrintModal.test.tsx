@@ -3309,6 +3309,95 @@ describe('PrintModal default printer', () => {
   });
 });
 
+describe('PrintModal — a printer that cannot run the file (#3843)', () => {
+  const BLOCKED = 'File was sliced for A1 and cannot print on P1S (P1S): its G-code is for another printer. Pick a compatible printer';
+  const printButton = () => screen.getAllByRole('button').find((b) => b.textContent?.trim() === 'Print')!;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json(mockPrinters)),
+      http.get('/api/v1/settings/', () => HttpResponse.json({ default_printer_id: null, currency: 'USD' })),
+      http.get('/api/v1/archives/:id', () =>
+        HttpResponse.json({ id: 1, filename: 'whale.3mf', sliced_for_model: 'A1' }),
+      ),
+      http.get('/api/v1/archives/:id/plates', () => HttpResponse.json({ is_multi_plate: false, plates: [] })),
+      http.get('/api/v1/archives/:id/filament-requirements', () => HttpResponse.json({ filaments: [] })),
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json({ connected: true, state: 'IDLE', ams: [], vt_tray: [] }),
+      ),
+    );
+  });
+
+  it('marks the printers of another model and does not let them be picked', async () => {
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Whale" onClose={vi.fn()} />);
+
+    // No A1 among the printers, so all are listed.
+    const p1s = (await screen.findByText('P1S', { selector: 'p.font-medium' })).closest('button')!;
+    expect(p1s).toBeDisabled();
+    expect(screen.getAllByText(/incompatible with A1 G-code/)).toHaveLength(3);
+    await user.click(p1s);
+    expect(screen.queryByText('1 printer selected')).not.toBeInTheDocument();
+  });
+
+  it('leaves them out of "Select all"', async () => {
+    server.use(
+      http.get('/api/v1/printers/', () =>
+        HttpResponse.json([
+          ...mockPrinters,
+          { id: 4, name: 'A1 One', model: 'A1', ip_address: '192.168.1.103', enabled: true, is_active: true },
+          { id: 5, name: 'A1 Two', model: 'A1', ip_address: '192.168.1.104', enabled: true, is_active: true },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Whale" onClose={vi.fn()} />);
+    await user.click(await screen.findByText('show all'));
+
+    await user.click(screen.getByText('Select all'));
+
+    expect(await screen.findByText('2 printers selected')).toBeInTheDocument();
+  });
+
+  it('refuses the printer the dialog was opened for', async () => {
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Whale" initialSelectedPrinterIds={[2]} onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    expect(screen.queryByText(/but printing on/)).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(printButton()).toBeDisabled();
+  });
+
+  it('lets a queued job on such a printer be moved off it', async () => {
+    const user = userEvent.setup();
+    render(
+      <PrintModal mode="edit-queue-item" queueItem={createMockQueueItem({ printer_id: 2 })} archiveId={1} archiveName="Whale" onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    await user.click(screen.getByText('P1S', { selector: 'p.font-medium' }));
+    await waitFor(() => expect(screen.queryByText(BLOCKED)).not.toBeInTheDocument());
+  });
+
+  it('only warns about a printer of the X1/P1 family', async () => {
+    server.use(
+      http.get('/api/v1/archives/:id', () =>
+        HttpResponse.json({ id: 1, filename: 'whale.3mf', sliced_for_model: 'X1C' }),
+      ),
+    );
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Whale" initialSelectedPrinterIds={[2]} onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText('File was sliced for X1C, but printing on P1S')).toBeInTheDocument();
+    expect(screen.queryByText(/cannot print on/)).not.toBeInTheDocument();
+    await waitFor(() => expect(printButton()).toBeEnabled());
+  });
+});
+
 describe('PrintModal — "Force color match" on a specific printer is saved (#3445)', () => {
   const mockOnClose = vi.fn();
 
@@ -3400,6 +3489,8 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     );
 
     expect(await openMapping(user)).toBeChecked();
+    // Its tray holds the forced black: nothing to wait for.
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
     await submit(user);
 
     await waitFor(() => expect(patched).toHaveLength(1));
@@ -3452,6 +3543,8 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     );
 
     expect(await openMapping(user)).toBeChecked();
+    // Shown on its saved tray, which now holds green: it waits for black (#3711).
+    expect(screen.getByTestId('forced-stand-in')).toHaveTextContent(/Waits for/);
     await submit(user);
 
     await waitFor(() => expect(patched).toHaveLength(1));
@@ -3474,6 +3567,8 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     await openMapping(user);
     await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
     await user.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /A1/ }));
+    // Moved by hand: green is now the slot's filament, nothing to wait for.
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
     await submit(user);
 
     await waitFor(() => expect(patched).toHaveLength(1));
@@ -3569,6 +3664,75 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     });
   });
 
+  describe('a forced job moved from a model to one printer (#3711)', () => {
+    const WHITE_FORCED = { slot_id: 1, type: 'PLA', color: '#CBC6B8', tray_info_idx: 'GFA01', force_color_match: true };
+
+    // Queued by a virtual printer with Force color match for "any P1S"; no
+    // white is loaded, so the dialog stands in the first PLA of another colour.
+    const openModelJobOnPrinter01 = async (user: ReturnType<typeof userEvent.setup>) => {
+      render(
+        <PrintModal
+          mode="edit-queue-item"
+          archiveId={1}
+          archiveName="Job"
+          queueItem={createMockQueueItem({
+            printer_id: null,
+            target_model: 'P1S',
+            ams_mapping: null,
+            filament_overrides: [WHITE_FORCED],
+          } as Partial<PrintQueueItem>)}
+          onClose={mockOnClose}
+        />,
+      );
+      await user.click(await screen.findByText(/specific printer/i));
+      await user.click(await screen.findByText('Printer 01'));
+      await user.click(await screen.findByText(/filament mapping/i));
+    };
+
+    it('says the slot the dialog filled itself waits for its colour', async () => {
+      const user = userEvent.setup();
+      await openModelJobOnPrinter01(user);
+
+      expect(await screen.findByTestId('forced-stand-in')).toHaveTextContent(/Waits for/);
+      await submit(user);
+
+      // As the hint says: still asking for white. The scheduler refuses the
+      // green stand-in and matches the forced slot again at dispatch.
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0].printer_id).toBe(1);
+      expect(patched[0].filament_overrides).toEqual([expect.objectContaining(WHITE_FORCED)]);
+    });
+
+    it('prints with the spool picked for the slot, even the one the dialog stood in', async () => {
+      const user = userEvent.setup();
+      await openModelJobOnPrinter01(user);
+
+      // A1 holds the green the dialog stood in itself: picking it is a choice.
+      await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
+      await user.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /A1/ }));
+      expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
+      await submit(user);
+
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0].ams_mapping).toEqual([0]);
+      expect(patched[0].filament_overrides).toEqual([
+        expect.objectContaining({ slot_id: 1, color: '#68724D', force_color_match: true }),
+      ]);
+    });
+  });
+
+  it('does not say an unforced slot waits: a stand-in of another colour prints', async () => {
+    const user = userEvent.setup();
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Job" initialSelectedPrinterIds={[1]} onClose={mockOnClose} />,
+    );
+
+    expect(await screen.findByRole('checkbox', { name: /force color match/i })).not.toBeChecked();
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /force color match/i }));
+    expect(screen.getByTestId('forced-stand-in')).toBeInTheDocument();
+  });
+
   it('waits for the sliced colour when the box is ticked on a tray the dialog matched itself', async () => {
     const user = userEvent.setup();
     render(
@@ -3584,6 +3748,8 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     expect(posted[0].filament_overrides).toEqual([
       expect.objectContaining({ slot_id: 1, type: 'PLA', color: '#CBC6B8', force_color_match: true }),
     ]);
+    // ...and says so next to the stand-in (#3711).
+    expect(screen.getByTestId('forced-stand-in')).toHaveTextContent(/Waits for/);
   });
 
   it('sends nothing for a slot left unticked and unchanged', async () => {

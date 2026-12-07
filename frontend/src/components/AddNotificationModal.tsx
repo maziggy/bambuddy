@@ -21,7 +21,18 @@ interface ConfigField {
   showIf?: (config: Record<string, string>) => boolean;
   advanced?: boolean;
   pattern?: string;
+  // Values offered in a <datalist> under a text input; the user can still type any other value.
+  suggestions?: readonly string[];
 }
+
+// Built-in Pushover sound names, from https://pushover.net/api#sounds (#1637).
+// Offered as suggestions only: a custom sound uploaded to the user's Pushover
+// account is used by its name, so the field accepts any text.
+const PUSHOVER_SOUNDS = [
+  'pushover', 'bike', 'bugle', 'cashregister', 'classical', 'cosmic', 'falling', 'gamelan',
+  'incoming', 'intermission', 'magic', 'mechanical', 'pianobar', 'siren', 'spacealarm',
+  'tugboat', 'alien', 'climb', 'persistent', 'echo', 'updown', 'vibrate', 'none',
+] as const;
 
 const NOTIFY_METRICS = ['progress', 'eta', 'layers', 'nozzle', 'bed', 'chamber'] as const;
 type NotifyMetric = (typeof NOTIFY_METRICS)[number];
@@ -173,7 +184,10 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
         live_activity_metrics: notifyMetrics,
         time_sensitive: config.time_sensitive === 'true',
       }
-    : config;
+    : providerType === 'pushover' && config.sound !== undefined
+      // A sound name pasted with spaces around it is stored and tested trimmed (#1637).
+      ? { ...config, sound: config.sound.trim() }
+      : config;
 
   // Test configuration mutation
   const testMutation = useMutation({
@@ -344,6 +358,17 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
             required: false,
             showIf: (cfg: Record<string, string>) => cfg.priority === '2',
           },
+          // Notification sound (#1637). Left empty, the backend sends no sound
+          // param and the phone plays its own default sound.
+          {
+            key: 'sound',
+            label: t('notifications.pushoverSound'),
+            placeholder: t('notifications.pushoverSoundPlaceholder'),
+            help: t('notifications.pushoverSoundHelp'),
+            type: 'text',
+            required: false,
+            suggestions: PUSHOVER_SOUNDS,
+          },
         ];
       case 'notify':
         return [
@@ -508,6 +533,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               id={`notification-config-${field.key}`}
               type={field.type}
               pattern={field.pattern}
+              list={field.suggestions ? `notification-config-${field.key}-suggestions` : undefined}
               value={config[field.key] || ''}
               onChange={(e) => {
                 setConfig({ ...config, [field.key]: e.target.value });
@@ -524,6 +550,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               placeholder={field.placeholder}
               className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
             />
+          )}
+          {field.suggestions && (
+            <datalist id={`notification-config-${field.key}-suggestions`}>
+              {field.suggestions.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
           )}
           {config[field.key] === SECRET_PLACEHOLDER && (
             <p className="text-xs text-bambu-gray mt-1">{t('common.secretKept')}</p>

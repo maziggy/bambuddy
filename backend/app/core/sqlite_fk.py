@@ -105,6 +105,8 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         # A printer given a deleted one's id would never be told about the
         # faults that printer was notified about (#3486).
         ("hms_notified_faults", "printer_id"),
+        # ... and never be told its slots ran low, for the same reason (#3877).
+        ("filament_low_notified", "printer_id"),
         # A profile default's K profile would select a calibration slot on
         # the next printer given the id (#1326).
         ("filament_profile_default_k_profile", "printer_id"),
@@ -153,6 +155,8 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         ("slicer_pipelines", "created_by"),
         # A new user given the id would have their cloud sign-in used for the
         # slot's preset (#3519).
+        # A preset owned by a deleted user must not pass to the next user given the id (#3514).
+        ("slicer_preset_resolutions", "user_id"),
         ("spool_assignment", "assigned_by_user_id"),
         ("spoolman_slot_assignments", "assigned_by_user_id"),
         ("sponsor_toast_state", "user_id"),

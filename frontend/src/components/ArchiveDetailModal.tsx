@@ -609,7 +609,7 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
         />
       )}
       {showSlice && (
-        <SliceModal source={{ kind: 'archive', id: archive.id, filename: name || 'model' }} onClose={() => setShowSlice(false)} />
+        <SliceModal source={{ kind: 'archive', id: archive.id, filename: name || 'model', printerId: archive.printer_id }} onClose={() => setShowSlice(false)} />
       )}
       {confirmRun != null && (
         <ConfirmOutcomeDialog

@@ -121,6 +121,12 @@ from backend.app.services.slice_output_check import (
     unresolved_filament_message,
     unresolved_filament_slots,
 )
+from backend.app.services.slicer_3mf_pad import (
+    AddedFilament,
+    pad_project_filaments,
+    project_filament_count,
+    slot_count_for_slice,
+)
 from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES, generate_stl_thumbnail
 from backend.app.utils.filename import (
     MAX_FILENAME_BYTES,
@@ -129,7 +135,7 @@ from backend.app.utils.filename import (
     validate_print_filename,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
-from backend.app.utils.printer_models import is_gcode_compatible
+from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_rack_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.slicer_strings import first_slicer_string
 from backend.app.utils.threemf_tools import (
@@ -138,6 +144,7 @@ from backend.app.utils.threemf_tools import (
     carries_gcode,
     default_plate_gcode_name,
     expand_to_project_slots,
+    extract_build_volume_from_3mf,
     extract_embedded_presets_from_3mf,
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
@@ -3369,6 +3376,7 @@ async def add_files_to_queue(
     if request.printer_id is not None and target_model_norm:
         raise HTTPException(400, "Cannot specify both printer_id and target_model")
 
+    printer_row: Printer | None = None
     if request.printer_id is not None:
         printer_scope.ensure(request.printer_id)
         printer_row = (await db.execute(select(Printer).where(Printer.id == request.printer_id))).scalar_one_or_none()
@@ -3502,21 +3510,14 @@ async def add_files_to_queue(
             # when some active printer answers to it.
             item_printer_id = request.printer_id
             item_target_model: str | None = None
+            sliced_for = (lib_file.file_metadata or {}).get("sliced_for_model")
+            # A named printer runs whatever it is sent (#3843), as a model does.
+            gate_model = printer_row.model if item_printer_id is not None and printer_row else target_model_norm
+            if mismatch := gcode_mismatch_message(sliced_for, gate_model):
+                errors.append(AddToQueueError(file_id=file_id, filename=lib_file.filename, error=mismatch))
+                continue
             if item_printer_id is None:
                 if target_model_norm:
-                    sliced_for = (lib_file.file_metadata or {}).get("sliced_for_model")
-                    if not is_gcode_compatible(sliced_for, target_model_norm):
-                        errors.append(
-                            AddToQueueError(
-                                file_id=file_id,
-                                filename=lib_file.filename,
-                                error=(
-                                    f"File was sliced for {sliced_for} and cannot be dispatched to "
-                                    f"{target_model_norm} printers"
-                                ),
-                            )
-                        )
-                        continue
                     item_target_model = target_model_norm
                 else:
                     inferred = resolve_variant_model(lib_file)
@@ -3637,9 +3638,17 @@ async def get_library_file_plates(
 
     # Only 3MF files have plates
     if not lib_file.filename.lower().endswith(".3mf"):
-        return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+        return {
+            "file_id": file_id,
+            "filename": lib_file.filename,
+            "plates": [],
+            "is_multi_plate": False,
+            "build_volume": None,
+        }
 
     plates = []
+    # The bed the file was prepared for, for the preview grid (#3813).
+    build_volume: dict[str, float] | None = None
     # Printer / process preset names the 3MF was prepared with — used by the
     # SliceModal to default its dropdowns (#1325). Initialised here so the
     # final return never raises NameError when the file isn't a valid zip.
@@ -3652,6 +3661,7 @@ async def get_library_file_plates(
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
+            build_volume = extract_build_volume_from_3mf(zf)
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             if _PROJECT_SETTINGS_PATH in namelist:
                 try:
@@ -3702,7 +3712,13 @@ async def get_library_file_plates(
 
             if not plate_indices:
                 # No plate metadata found
-                return {"file_id": file_id, "filename": lib_file.filename, "plates": [], "is_multi_plate": False}
+                return {
+                    "file_id": file_id,
+                    "filename": lib_file.filename,
+                    "plates": [],
+                    "is_multi_plate": False,
+                    "build_volume": build_volume,
+                }
 
             plate_indices.sort()
 
@@ -3892,6 +3908,7 @@ async def get_library_file_plates(
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         "design_overrides": design_overrides,
+        "build_volume": build_volume,
     }
 
 
@@ -4681,6 +4698,71 @@ async def _run_slicer_with_fallback(
     if request.process_overrides:
         presets["process"] = apply_process_overrides(presets["process"], request.process_overrides)
 
+    # "Slice as designed" (#2611): honour the file's embedded
+    # project_settings.config instead of the picked profile triplet. Only
+    # meaningful for a 3MF that actually carries embedded settings; the UI
+    # gates the toggle on the picked printer matching the design's target,
+    # so this path never re-targets across printer models.
+    embedded_mode = bool(request.use_embedded_settings and is_3mf)
+
+    # The request's per-slot lists, fitted below to the slots the slice keeps.
+    # Everything after this reads these, never the request's own (#3826).
+    filament_presets = list(request.filament_presets)
+    filament_colours = list(request.filament_colours)
+    requested_map = list(request.filament_map) if request.filament_map is not None else None
+    # The embedded-settings fallback loads no filament profiles, so it slices
+    # the file without the padded slots below: a config naming filaments that
+    # nothing loads would only give the CLI another way to fail.
+    unpadded_bytes = primary_bytes
+    if is_3mf and not embedded_mode:
+        file_slots = project_filament_count(primary_bytes)
+        # #3826: a slice has a slot if the file has it, the dialog added it, or
+        # the process settings print with it. Read after every process layer
+        # above, so a support slot picked in the dialog counts. Gap slots stay
+        # (an interface on slot 3 keeps slot 2), and the unused-slot
+        # substitution below gives them the plate's own profile.
+        keep = slot_count_for_slice(
+            file_slots, _process_filament_slots(presets["process"], primary_bytes), len(filament_jsons)
+        )
+        if keep < len(filament_jsons):
+            logger.info(
+                "Slice keeps %d of %d filaments: the project has %s and the process settings print with "
+                "none of the slots past that",
+                keep,
+                len(filament_jsons),
+                file_slots,
+            )
+            filament_jsons = filament_jsons[:keep]
+            filament_presets = filament_presets[:keep]
+            filament_colours = filament_colours[:keep]
+            if requested_map is not None:
+                requested_map = requested_map[:keep]
+        if file_slots and keep > file_slots:
+            added: list[AddedFilament] = []
+            for i in range(file_slots, keep):
+                try:
+                    profile = json.loads(filament_jsons[i])
+                except json.JSONDecodeError:
+                    profile = None
+                if not isinstance(profile, dict):
+                    # Padded with slot 1's values, which is still a config the CLI reads.
+                    added.append(AddedFilament(profile={}, colour="#FFFFFF"))
+                    continue
+                # The color #2977 patched on can come from the source plate's
+                # slot list, which is no source for a slot the file does not
+                # have: the added slot's color is the dialog's, else the
+                # preset's own, else white, and the profile and the padded
+                # project config must agree on it.
+                colour = (
+                    (filament_colours[i].strip() if i < len(filament_colours) and filament_colours[i] else "")
+                    or _preset_default_colour(profile)
+                    or "#FFFFFF"
+                )
+                profile["filament_colour"] = [colour]
+                filament_jsons[i] = json.dumps(profile)
+                added.append(AddedFilament(profile=profile, colour=colour))
+            primary_bytes = pad_project_filaments(primary_bytes, added)
+
     # #3497: the slicer CLI leaves different_settings_to_system empty, so the
     # keys set above are not marked as changed in the output 3MF and Bambu
     # Studio reopens it with the stock preset's values. Only for a system
@@ -4699,12 +4781,6 @@ async def _run_slicer_with_fallback(
     )
 
     used_embedded_settings = False
-    # "Slice as designed" (#2611): honour the file's embedded
-    # project_settings.config instead of the picked profile triplet. Only
-    # meaningful for a 3MF that actually carries embedded settings; the UI
-    # gates the toggle on the picked printer matching the design's target,
-    # so this path never re-targets across printer models.
-    embedded_mode = bool(request.use_embedded_settings and is_3mf)
     # The schema takes either slicer's plate names, but Bambu Studio slices a
     # name it does not know as Cool Plate (#3359).
     if not embedded_mode and preferred == "bambu_studio" and request.bed_type in ORCA_ONLY_BED_TYPES:
@@ -4828,39 +4904,107 @@ async def _run_slicer_with_fallback(
     # The embedded-settings path loads no filament profiles to map.
     # A Bambu Studio project whose plate the user already mapped by hand
     # keeps that map: a planned one would overwrite it in the plate settings.
-    filament_map = request.filament_map
+    #
+    # A side picked per filament in the Slice dialog (#3814) is kept as given;
+    # an entry of 0 ("Auto") is filled the way a missing map is. Then the map
+    # is fitted to the nozzle sizes of the printer the slice is for: a
+    # filament the slicer would print through a nozzle of another size than
+    # the profile's moves to the side that has it (``nozzle_fit``).
+    from backend.app.services.nozzle_fit import AUTO_EXTRUDER
+
+    def _allows(printer_id: int) -> bool:
+        if target_printer_id is not None and printer_id != target_printer_id:
+            return False
+        return printer_scope.allows(printer_id)
+
+    profile_model = _printer_model_from_profile(presets["printer"])
+    locked = {i for i, side in enumerate(requested_map or []) if side != AUTO_EXTRUDER}
+    filament_map: list[int] | None = None
+    if locked and requested_map is not None:
+        filament_map = list(requested_map)
+    # A plate mapped by hand in Bambu Studio keeps its map, read here only to
+    # fit it: a filament on it that prints through a nozzle of another size
+    # moves, the rest stays (#3814). Only the plate being sliced counts; a
+    # slice of all plates, or a file whose plate cannot be read, keeps every
+    # plate's map whenever any is Manual, as before.
     manual_plate_map = False
-    if filament_map is None and not embedded_mode and is_3mf:
-        from backend.app.services.slicer_3mf_convert import has_manual_plate_filament_map
-
-        manual_plate_map = has_manual_plate_filament_map(primary_bytes)
-    if filament_map is None and not embedded_mode and not manual_plate_map:
-        from backend.app.services.filament_map import auto_filament_map
-
-        def _allows(printer_id: int) -> bool:
-            if target_printer_id is not None and printer_id != target_printer_id:
-                return False
-            return printer_scope.allows(printer_id)
-
-        filament_map = await auto_filament_map(
-            db,
-            target_model=_printer_model_from_profile(presets["printer"]),
-            printer_json=presets["printer"],
-            filament_jsons=filament_jsons,
-            allows=_allows,
-            used_slots=used_slots,
+    plate_map: list[int] | None = None
+    if not locked and not embedded_mode and is_3mf:
+        from backend.app.services.slicer_3mf_convert import (
+            PLATE_NOT_FOUND,
+            has_manual_plate_filament_map,
+            plate_filament_map,
         )
-    map_was_planned = filament_map is not None and request.filament_map is None
+
+        own = plate_filament_map(primary_bytes, request.plate) if request.plate != 0 else PLATE_NOT_FOUND
+        if own is PLATE_NOT_FOUND:
+            manual_plate_map = has_manual_plate_filament_map(primary_bytes)
+        elif own is not None:
+            manual_plate_map = True
+            plate_map = own if len(own) == len(filament_jsons) else None
+    size_moved = False
+    if not embedded_mode and (not manual_plate_map or plate_map is not None):
+        from backend.app.services.filament_map import HOME_EXTRUDER, auto_filament_map
+        from backend.app.services.nozzle_fit import fit_for_printers, fitted_nozzles_for
+
+        if plate_map is not None:
+            filament_map = plate_map
+        elif filament_map is None or AUTO_EXTRUDER in filament_map:
+            planned = await auto_filament_map(
+                db,
+                target_model=profile_model,
+                printer_json=presets["printer"],
+                filament_jsons=filament_jsons,
+                allows=_allows,
+                used_slots=used_slots,
+            )
+            if filament_map is None:
+                filament_map = planned
+            else:
+                filament_map = [
+                    side if side != AUTO_EXTRUDER else (planned[i] if planned and i < len(planned) else HOME_EXTRUDER)
+                    for i, side in enumerate(filament_map)
+                ]
+        if len(locked) < len(filament_jsons):
+            printers = await fitted_nozzles_for(db, target_model=profile_model, allows=_allows)
+            fitted_map = fit_for_printers(
+                presets["printer"],
+                filament_map,
+                len(filament_jsons),
+                printers,
+                model=profile_model,
+                used_slots=used_slots,
+                locked=locked,
+            )
+            if fitted_map is not filament_map and fitted_map != filament_map:
+                logger.info(
+                    "Filament map %s -> %s: %s %s the profile's nozzle size on that side",
+                    filament_map,
+                    fitted_map,
+                    ", ".join(name for name, _ in printers),
+                    "has" if len(printers) == 1 else "have",
+                )
+                filament_map = fitted_map
+                size_moved = True
+        if plate_map is not None and not size_moved:
+            # Nothing to change: the plate keeps its own map, untouched.
+            filament_map = None
+    # Retried without a map only when Bambuddy planned it from the spools
+    # alone: a map that put a filament on the nozzle of the right size, or one
+    # with a side the caller picked, must not fall back to the default.
+    map_was_planned = filament_map is not None and not locked and not size_moved
 
     # The nozzle flow (#3136): without it the CLI slices every extruder for a
     # Standard nozzle, and a printer with a High Flow nozzle warns that the
     # file does not match it. One flow per extruder of the profile: the CLI
     # indexes the list by extruder, so a short one is refused here rather than
     # sent. Missing, it is read from the printers the caller may use, the
-    # target printer when there is one. The embedded-settings path keeps the
-    # file's own flow, which the CLI leaves alone there.
+    # target printer when there is one, and only the extruders the map prints
+    # from need the profile's nozzle size (#3814). The embedded-settings path
+    # keeps the file's own flow, which the CLI leaves alone there.
     nozzle_volume_type: list[str] | None = None
     if not embedded_mode:
+        from backend.app.services.nozzle_fit import used_extruders
         from backend.app.services.nozzle_volume_type import auto_nozzle_volume_type
 
         if request.nozzle_volume_type is not None:
@@ -4875,17 +5019,17 @@ async def _run_slicer_with_fallback(
                 )
             nozzle_volume_type = list(request.nozzle_volume_type)
         else:
-
-            def _flow_allows(printer_id: int) -> bool:
-                if target_printer_id is not None and printer_id != target_printer_id:
-                    return False
-                return printer_scope.allows(printer_id)
-
             nozzle_volume_type = await auto_nozzle_volume_type(
                 db,
-                target_model=_printer_model_from_profile(presets["printer"]),
+                target_model=profile_model,
                 printer_json=presets["printer"],
-                allows=_flow_allows,
+                allows=_allows,
+                # A nozzle rack (H2C) maps no filaments here, so which of its
+                # extruders the slice uses is not known: every one has to say,
+                # as the Slice dialog asks.
+                used_extruders=used_extruders(filament_map or plate_map, len(filament_jsons), used_slots)
+                if (not manual_plate_map or plate_map is not None) and not is_nozzle_rack_model(profile_model)
+                else None,
             )
 
     async def _slice_with_profiles(**kwargs):
@@ -5133,8 +5277,10 @@ async def _run_slicer_with_fallback(
             # differ from the failed attempt only in where the print
             # config came from, so dropping them here would silently
             # produce an un-arranged result the user did ask for.
+            # The bytes are the sanitized file before any #3826 padding: this
+            # path loads no filament profiles for the added slots to describe.
             result = await service.slice_without_profiles(
-                model_bytes=primary_bytes,
+                model_bytes=unpadded_bytes,
                 model_filename=model_filename,
                 plate=request.plate,
                 export_3mf=request.export_3mf,
@@ -5194,7 +5340,7 @@ async def _run_slicer_with_fallback(
         if unresolved:
             logger.warning(
                 "%s",
-                unresolved_filament_message(unresolved, [ref.id for ref in request.filament_presets]),
+                unresolved_filament_message(unresolved, [ref.id for ref in filament_presets]),
             )
 
     return result, used_embedded_settings

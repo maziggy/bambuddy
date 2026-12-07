@@ -116,6 +116,11 @@ from backend.app.utils.filament_types import canonical_filament_type
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
 from backend.app.utils.library_paths import move_library_photos
 from backend.app.utils.local_time import utcnow_naive
+from backend.app.utils.mixed_filaments import (
+    extract_mixed_filaments_from_3mf,
+    pad_mapping_for_mixed_slots,
+    project_slot_count,
+)
 from backend.app.utils.printer_models import (
     gcode_mismatch_message,
     is_dual_nozzle_model,
@@ -1073,6 +1078,40 @@ def _consumed_mapping_entries(mapping: list | None, required: list[dict] | None)
             return None
         entries.append(mapping[slot_id - 1])
     return entries or None
+
+
+def _pad_ams_mapping_for_mixed_slots(ams_mapping: list | None, file_path: Path | None, item_id: int) -> list | None:
+    """Give a file with mixed filament slots one mapping entry per project slot (#3901).
+
+    Bambu Studio sends -1 for every mixed slot after the physical ones (31
+    entries for a P3C print with 5 physical slots and 26 mixes, captured
+    2026-12-07); the MQTT builder already turns each -1 into ``{255, 255}`` in
+    ``ams_mapping2``, as Studio does. Only the command being sent is padded, not
+    the queue item. A file without mixes, a mapping that is already long enough
+    (a capture from Studio) and a file that cannot be read are passed through
+    untouched: this must never stop a print.
+    """
+    if not isinstance(ams_mapping, list) or file_path is None:
+        return ams_mapping
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            mixes = extract_mixed_filaments_from_3mf(zf)
+            slot_count = project_slot_count(zf) if mixes else None
+    except (zipfile.BadZipFile, OSError):
+        return ams_mapping
+    if slot_count is None:
+        return ams_mapping
+
+    padded = pad_mapping_for_mixed_slots(ams_mapping, slot_count)
+    if len(padded) != len(ams_mapping):
+        logger.info(
+            "Queue item %s: padded AMS mapping from %d to %d entries for %d mixed slots (#3901)",
+            item_id,
+            len(ams_mapping),
+            len(padded),
+            len(mixes),
+        )
+    return padded
 
 
 def _plate_uses_only_external(mapping: list | None, required: list[dict] | None, rack: bool = False) -> bool:
@@ -12691,6 +12730,10 @@ class PrintScheduler:
             await kprofile_drift.reapply_lost_kprofiles(item.printer_id, _used_global_tray_ids(item), throttle=False)
         except Exception:
             logger.exception("Queue item %s: K-profile check before dispatch failed", item.id)
+
+        # A file with mixed filament slots gets an entry per project slot, -1 for
+        # each mix, as Bambu Studio sends it (#3901). No-op for every other file.
+        ams_mapping = _pad_ams_mapping_for_mixed_slots(ams_mapping, file_path, item.id)
 
         # Start the print with AMS mapping, plate_id and print options.
         # nozzle_mapping rides through verbatim — JSON string captured from

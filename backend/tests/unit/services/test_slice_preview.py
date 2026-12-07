@@ -575,6 +575,40 @@ class TestPreviewSanitisesSentinels:
         assert stub.calls[0] is original
 
     @pytest.mark.asyncio
+    async def test_the_slicer_is_handed_repaired_model_settings(self):
+        """A file Bambuddy sliced before #3898 carries the CLI's unescaped
+        quotes, and the CLI refuses to load it again."""
+        import io
+        import zipfile
+
+        import defusedxml.ElementTree as ET
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as zf:
+            with zipfile.ZipFile(io.BytesIO(_make_project_3mf({"layer_height": "0.2"}))) as src:
+                for name in src.namelist():
+                    zf.writestr(name, src.read(name))
+            zf.writestr(
+                "Metadata/model_settings.config",
+                '<config>\n  <object id="2">\n'
+                '    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n'
+                "  </object>\n</config>\n",
+            )
+        body = _make_sliced_3mf(plate_id=1, filaments=[{"id": "1", "type": "PLA", "color": "#000"}])
+        stub = _RecordingService(body)
+        with patch.object(slice_preview, "SlicerApiService", lambda **kw: stub):
+            await get_preview_filaments(
+                kind="library_file",
+                source_id=1,
+                plate_id=1,
+                file_bytes=buffer.getvalue(),
+                file_name="x.3mf",
+                api_url="http://sidecar",
+            )
+        with zipfile.ZipFile(io.BytesIO(stub.calls[0])) as sent:
+            ET.fromstring(sent.read("Metadata/model_settings.config"))
+
+    @pytest.mark.asyncio
     async def test_the_gcode_retry_keeps_the_sanitisation(self):
         # Both faults at once. The retry derives from the sanitised bytes, so
         # it must not reintroduce the sentinel while blanking the template --

@@ -159,6 +159,8 @@ from backend.app.utils.threemf_tools import (
     extract_project_filaments_from_3mf,
     is_unsliced_3mf,
     process_slots_in_config,
+    read_model_settings,
+    repair_3mf_model_settings,
     sanitize_project_settings_sentinels,
     select_plate_gcode_name,
     supports_enabled_in_config,
@@ -3740,8 +3742,7 @@ async def get_library_file_plates(
             object_names_by_id: dict[str, str] = {}
             if "Metadata/model_settings.config" in namelist:
                 try:
-                    model_content = zf.read("Metadata/model_settings.config").decode()
-                    model_root = ET.fromstring(model_content)
+                    model_root = read_model_settings(zf)
                     for obj_elem in model_root.findall(".//object"):
                         obj_id = obj_elem.get("id")
                         if not obj_id:
@@ -4703,6 +4704,9 @@ async def _run_slicer_with_fallback(
         # The preview-slice path applies the same sanitiser in
         # ``slice_preview.get_preview_filaments``.
         primary_bytes = sanitize_project_settings_sentinels(primary_bytes)
+        # #3898: a file Bambuddy sliced before carries the slicer's
+        # unescaped model_settings.config, which the CLI refuses to load.
+        primary_bytes = repair_3mf_model_settings(primary_bytes)
 
         # #2622: the process settings the file's designer moved off the stock
         # preset. Read once — the support patch below needs to know which of
@@ -5394,6 +5398,12 @@ async def _run_slicer_with_fallback(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     finally:
         await service.close()
+
+    # #3898: the CLI writes model_settings.config with unescaped quotes when
+    # given settings files (upstream BambuStudio#9699). Stored repaired, so
+    # Bambu Studio and Bambuddy's own readers can open the file.
+    if request.export_3mf:
+        result = result._replace(content=repair_3mf_model_settings(result.content))
 
     # Backstop for #2838. Only the standard tier, and only when the presets we
     # sent were actually used: there the sidecar resolved a bundled preset by

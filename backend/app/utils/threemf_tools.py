@@ -2178,10 +2178,10 @@ def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> s
     render only one filament dropdown for what's clearly a multi-colour
     print (#1150 follow-up).
     """
-    if "Metadata/model_settings.config" not in zf.namelist():
+    if MODEL_SETTINGS_PATH not in zf.namelist():
         return set()
     try:
-        root = ET.fromstring(zf.read("Metadata/model_settings.config").decode())
+        root = read_model_settings(zf)
     except (ET.ParseError, OSError):
         return set()
 
@@ -2366,6 +2366,85 @@ def _is_sentinel(value: object, sentinel: str) -> bool:
     if isinstance(value, (str, int)):
         return str(value) == sentinel
     return False
+
+
+MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
+
+# One ``<metadata key=".." value=".."/>`` line of a model_settings.config, its
+# value taken greedily up to the line's closing ``"/>``. Bambu Studio writes
+# each on a line of its own.
+_METADATA_VALUE_LINE = re.compile(rb'^(\s*<metadata key="[^"]*" value=")(.*)("\s*/>\s*)$')
+
+
+def repair_model_settings_xml(data: bytes) -> bytes:
+    """A ``model_settings.config`` with the quotes inside its values escaped (#3898).
+
+    Bambu Studio's command-line slicer, given settings files, copies the
+    process settings onto every object and writes a list value with its own
+    quotes unescaped: ``value=""Bambu Lab H3C 0.4 nozzle""`` (upstream
+    BambuStudio#9699). The XML then does not parse: Bambu Studio and its
+    slicer refuse the file, and Bambuddy's own readers lose the plate and
+    object names. Each such value gets its inner ``"`` written as ``&quot;``,
+    which is what the value means.
+
+    Returns ``data`` unchanged when it parses already, or when the repair
+    would not make it parse.
+    """
+    try:
+        ET.fromstring(data)
+        return data
+    except ET.ParseError:
+        pass
+    lines = data.split(b"\n")
+    repaired_lines = 0
+    for index, line in enumerate(lines):
+        match = _METADATA_VALUE_LINE.match(line)
+        if match and b'"' in match.group(2):
+            lines[index] = match.group(1) + match.group(2).replace(b'"', b"&quot;") + match.group(3)
+            repaired_lines += 1
+    if not repaired_lines:
+        return data
+    repaired = b"\n".join(lines)
+    try:
+        ET.fromstring(repaired)
+    except ET.ParseError:
+        return data
+    logger.info("model_settings.config: escaped the quotes in %d value(s) the slicer wrote unescaped", repaired_lines)
+    return repaired
+
+
+def read_model_settings(zf: zipfile.ZipFile) -> XmlElement:
+    """A 3MF's ``model_settings.config``, parsed through :func:`repair_model_settings_xml`.
+
+    Raises ``KeyError`` when the archive has none, and ``ParseError`` when it
+    does not parse even after the repair.
+    """
+    return ET.fromstring(repair_model_settings_xml(zf.read(MODEL_SETTINGS_PATH)))
+
+
+def repair_3mf_model_settings(zip_bytes: bytes) -> bytes:
+    """``zip_bytes`` with its ``model_settings.config`` repaired (:func:`repair_model_settings_xml`).
+
+    Every other entry is kept byte for byte. Returns the input unchanged when
+    nothing needs repairing, and for anything that is not a readable zip.
+    """
+    from io import BytesIO
+
+    try:
+        with zipfile.ZipFile(BytesIO(zip_bytes), "r") as zin:
+            if MODEL_SETTINGS_PATH not in zin.namelist():
+                return zip_bytes
+            original = zin.read(MODEL_SETTINGS_PATH)
+            repaired = repair_model_settings_xml(original)
+            if repaired is original:
+                return zip_bytes
+            dst = BytesIO()
+            with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+                for item in zin.infolist():
+                    zout.writestr(item, repaired if item.filename == MODEL_SETTINGS_PATH else zin.read(item.filename))
+            return dst.getvalue()
+    except (zipfile.BadZipFile, OSError):
+        return zip_bytes
 
 
 def sanitize_project_settings_sentinels(zip_bytes: bytes) -> bytes:

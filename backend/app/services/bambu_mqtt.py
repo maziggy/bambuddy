@@ -307,6 +307,13 @@ def ams3h_drying_zone(zone_info: object) -> dict | None:
     return None
 
 
+def drying_zone_slots(ams_unit: dict) -> tuple[int, ...]:
+    """The slots of a rack AMS's drying zone, as lifted onto the unit; empty when not reported."""
+    raw = ams_unit.get("dry_zone_slots")
+    slots = {_mqtt_int(slot) for slot in raw} if isinstance(raw, list) else set()
+    return tuple(sorted(slot for slot in slots if slot is not None and slot >= 0))
+
+
 def ams3h_drying_cooling_temp(filament: str) -> int:
     """`cooling_temp` for an AMS 3H drying start: the filament's softening temperature."""
     base = (filament or "").upper().split("-")[0].split(" ")[0]
@@ -996,6 +1003,11 @@ class DryingCycleEnd:
     (Bambuddy started mid-cycle) the peak is only a lower bound on the length.
     ``target_temp`` / ``target_hours`` are known only for cycles Bambuddy itself
     started, because the printer never echoes them.
+
+    ``slots`` are the slots the cycle dried. None means the whole unit, as on
+    every AMS but a rack AMS: an AMS 3H dries only the two slots of its drying
+    zone (#3891). An empty tuple is a rack AMS whose drying zone was never
+    reported, so no slot is known to have been dried.
     """
 
     ams_id: int
@@ -1004,6 +1016,7 @@ class DryingCycleEnd:
     start_seen: bool
     target_temp: int | None = None
     target_hours: int | None = None
+    slots: tuple[int, ...] | None = None
 
 
 @dataclass
@@ -4616,6 +4629,10 @@ class BambuMQTTClient:
                     self._dry_cycles[ams_id] = cycle
                 elif current > int(cycle["peak"]):
                     cycle["peak"] = current
+                # The slots this cycle dries, on a rack AMS: its drying zone's,
+                # from the first push that reports them (#3891).
+                if not cycle.get("slots"):
+                    cycle["slots"] = drying_zone_slots(ams_unit)
             # Stall detection: stamp value CHANGES only — a live countdown
             # decrements once a minute, so repeats of the same value within
             # the minute must not refresh the stamp, and a frame without a
@@ -4649,7 +4666,11 @@ class BambuMQTTClient:
                         self.on_drying_complete(ams_id)
                 cycle = self._dry_cycles.pop(ams_id, None) or {"peak": previous, "start_seen": False, "target": None}
                 if self.on_drying_cycle_end:
-                    self.on_drying_cycle_end(self._drying_cycle_end(ams_id, previous, cycle))
+                    self.on_drying_cycle_end(
+                        self._drying_cycle_end(
+                            ams_id, previous, cycle, self._drying_cycle_slots(ams_id, ams_unit, cycle)
+                        )
+                    )
 
         # Create a hash of relevant AMS data to detect changes.
         # Hash the MERGED state, not the raw incoming ams_list: a removal signalled
@@ -4701,8 +4722,27 @@ class BambuMQTTClient:
         if self._pending_assignments:
             self._check_assignment_verifications()
 
+    def _drying_cycle_slots(self, ams_id: int, ams_unit: dict, cycle: dict[str, object]) -> tuple[int, ...] | None:
+        """The slots a finished cycle dried: None for a whole-unit AMS (#3891).
+
+        A rack AMS dries only its drying zone. Its slots are the ones seen while
+        the cycle ran, else the ones reported at its end; with neither, the
+        empty tuple says that no slot is known to have been dried.
+        """
+        kind = ams_type_from_info(ams_unit.get("info")) or dict(self.tray_layout.units).get(
+            ams_id, unit_ams_type(ams_id)
+        )
+        if not is_rack_ams(kind):
+            return None
+        seen = cycle.get("slots")
+        if isinstance(seen, tuple) and seen:
+            return seen
+        return drying_zone_slots(ams_unit)
+
     @staticmethod
-    def _drying_cycle_end(ams_id: int, remaining: int, cycle: dict[str, object]) -> DryingCycleEnd:
+    def _drying_cycle_end(
+        ams_id: int, remaining: int, cycle: dict[str, object], slots: tuple[int, ...] | None = None
+    ) -> DryingCycleEnd:
         """Build the cycle-end report from the record kept while it ran."""
         target = cycle.get("target")
         target_temp: int | None = None
@@ -4720,6 +4760,7 @@ class BambuMQTTClient:
             start_seen=bool(cycle.get("start_seen")),
             target_temp=target_temp,
             target_hours=target_hours,
+            slots=slots,
         )
 
     def _note_drying_out_of_sight(self, *, power_cut: bool = False, disconnected: bool = False) -> None:

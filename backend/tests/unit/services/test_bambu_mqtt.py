@@ -8924,6 +8924,15 @@ class TestDryingCycleEndReport:
         assert report.start_seen is True
         assert report.target_temp is None
 
+    def test_a_regular_ams_dries_the_whole_unit(self, mqtt_client):
+        """Only a rack AMS names slots (#3891); here every spool was dried."""
+        self._push(mqtt_client, 0)
+        self._push(mqtt_client, 360)
+        self._push(mqtt_client, 0)
+
+        [report] = mqtt_client._cycle_reports
+        assert report.slots is None
+
     def test_first_sighting_mid_cycle_is_not_the_start(self, mqtt_client):
         """Bambuddy came up while the AMS was already drying."""
         self._push(mqtt_client, 200)

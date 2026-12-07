@@ -798,6 +798,68 @@ class TestDrying:
         assert (sent["ams_id"], sent["mode"], sent["cooling_temp"]) == (32, 0, 0)
         assert "zone_id" not in sent
 
+    def _cycle_reports(self, frames_zones: list[tuple[list, str]]) -> list:
+        """Ingest one frame per (zones, unit info) pair and return the cycle-end reports."""
+        client = _client()
+        reports: list = []
+        client.on_drying_cycle_end = reports.append
+        for zones, info in frames_zones:
+            frame = _frame()
+            unit = frame["ams"]["ams"][0]
+            unit["zone_info"] = copy.deepcopy(zones)
+            unit["info"] = info
+            unit["dry_info"] = "1"
+            client._process_message({"print": frame})
+        return reports
+
+    @staticmethod
+    def _with_dry_time(zones: list, minutes: int, slots: list | None = None) -> list:
+        zones = copy.deepcopy(zones)
+        for zone in zones:
+            zone["dry_time"] = minutes
+        if slots is not None:
+            zones[0]["zone_slots"] = slots
+        return zones
+
+    def test_cycle_end_names_the_dried_slots(self):
+        """#3891: only the drying zone's spools were dried, not the unit's."""
+        reports = self._cycle_reports(
+            [
+                (self._with_dry_time(self.ZONES, 0), "240842006"),
+                (self._with_dry_time(self.ZONES, 675), "240842026"),
+                (self._with_dry_time(self.ZONES, 0), "240842006"),
+            ]
+        )
+        [report] = reports
+        assert report.ams_id == 32
+        assert report.slots == (5, 7)
+
+    def test_slots_seen_during_the_cycle_win_over_the_end(self):
+        """The end frame may describe the zones differently; the cycle dried
+        the slots its zone held while it ran."""
+        reports = self._cycle_reports(
+            [
+                (self._with_dry_time(self.ZONES, 675), "240842026"),
+                (self._with_dry_time(self.ZONES, 0, slots=[0, 1]), "240842006"),
+            ]
+        )
+        [report] = reports
+        assert report.slots == (5, 7)
+
+    def test_slots_first_reported_at_the_end_are_used(self):
+        client = _client()
+        slots = client._drying_cycle_slots(32, {"id": "32", "dry_zone_slots": [7, 5]}, {"slots": ()})
+        assert slots == (5, 7)
+
+    def test_a_rack_ams_without_a_drying_zone_names_no_slot(self):
+        """Empty, not None: None would mark every spool of the unit (#3891)."""
+        client = _client()
+        assert client._drying_cycle_slots(32, {"id": "32"}, {"slots": ()}) == ()
+
+    def test_a_regular_ams_names_no_slots(self):
+        client = _client()
+        assert client._drying_cycle_slots(0, {"id": "0", "dry_zone_slots": [5, 7]}, {"slots": (5, 7)}) is None
+
     def test_cooling_temps(self):
         assert ams3h_drying_cooling_temp("PLA") == 65
         assert ams3h_drying_cooling_temp("PETG-CF") == 75

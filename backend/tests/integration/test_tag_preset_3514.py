@@ -667,6 +667,38 @@ class TestUnits:
                 )
         apply.assert_awaited_once()
 
+    async def test_a_spoolman_spools_preset_carries_its_weight(self, db_session: AsyncSession):
+        """Sent as an assign sends it, with Spoolman's record of the spool: without
+        it the slot was set with no weight and counted as having had it (#3585)."""
+        apply = AsyncMock(return_value=True)
+        spoolman_spool = {"id": 42, "filament": {"material": "PLA"}, "remaining_weight": 640.0, "extra": {}}
+        client = MagicMock()
+        with (
+            patch("backend.app.api.routes.spoolman_inventory.apply_spoolman_spool_to_slot", apply),
+            patch(
+                "backend.app.api.routes._spoolman_helpers._map_spoolman_spool",
+                return_value={"material": "PLA", "slicer_filament": PRESET, "slicer_filament_name": "META"},
+            ),
+            patch(
+                "backend.app.services.slicer_filament_resolver.resolve_slicer_filament",
+                AsyncMock(return_value=("SUN20011", PRESET, None, None)),
+            ),
+            patch("backend.app.services.printer_manager.printer_manager"),
+            patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=client)),
+        ):
+            await tag_preset.apply_spoolman_spool_preset(
+                db_session,
+                printer_id=1,
+                ams_id=0,
+                tray_id=0,
+                spoolman_spool=spoolman_spool,
+                current_tray_info_idx=TAG_IDX,
+                new_load=True,
+            )
+        apply.assert_awaited_once()
+        assert apply.await_args.kwargs["spool"] is spoolman_spool
+        assert apply.await_args.kwargs["client"] is client
+
     async def test_the_spoolman_tag_sync_asks_for_it(
         self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
     ):

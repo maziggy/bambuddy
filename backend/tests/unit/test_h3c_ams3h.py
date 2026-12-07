@@ -18,12 +18,15 @@ import copy
 import json
 from unittest.mock import MagicMock
 
+import pytest
+
 from backend.app.services.bambu_mqtt import (
     BambuMQTTClient,
     ams3h_drying_cooling_temp,
     resolve_external_spools_in_mapping,
 )
 from backend.app.services.printer_manager import ams_units_to_dicts, resolve_expected_tray
+from backend.app.services.slot_filament_weight import FilamentWeight
 from backend.app.utils.tray_ids import AmsType, TrayLayout
 
 FRAME = {
@@ -795,6 +798,68 @@ class TestDrying:
         assert (sent["ams_id"], sent["mode"], sent["cooling_temp"]) == (32, 0, 0)
         assert "zone_id" not in sent
 
+    def _cycle_reports(self, frames_zones: list[tuple[list, str]]) -> list:
+        """Ingest one frame per (zones, unit info) pair and return the cycle-end reports."""
+        client = _client()
+        reports: list = []
+        client.on_drying_cycle_end = reports.append
+        for zones, info in frames_zones:
+            frame = _frame()
+            unit = frame["ams"]["ams"][0]
+            unit["zone_info"] = copy.deepcopy(zones)
+            unit["info"] = info
+            unit["dry_info"] = "1"
+            client._process_message({"print": frame})
+        return reports
+
+    @staticmethod
+    def _with_dry_time(zones: list, minutes: int, slots: list | None = None) -> list:
+        zones = copy.deepcopy(zones)
+        for zone in zones:
+            zone["dry_time"] = minutes
+        if slots is not None:
+            zones[0]["zone_slots"] = slots
+        return zones
+
+    def test_cycle_end_names_the_dried_slots(self):
+        """#3891: only the drying zone's spools were dried, not the unit's."""
+        reports = self._cycle_reports(
+            [
+                (self._with_dry_time(self.ZONES, 0), "240842006"),
+                (self._with_dry_time(self.ZONES, 675), "240842026"),
+                (self._with_dry_time(self.ZONES, 0), "240842006"),
+            ]
+        )
+        [report] = reports
+        assert report.ams_id == 32
+        assert report.slots == (5, 7)
+
+    def test_slots_seen_during_the_cycle_win_over_the_end(self):
+        """The end frame may describe the zones differently; the cycle dried
+        the slots its zone held while it ran."""
+        reports = self._cycle_reports(
+            [
+                (self._with_dry_time(self.ZONES, 675), "240842026"),
+                (self._with_dry_time(self.ZONES, 0, slots=[0, 1]), "240842006"),
+            ]
+        )
+        [report] = reports
+        assert report.slots == (5, 7)
+
+    def test_slots_first_reported_at_the_end_are_used(self):
+        client = _client()
+        slots = client._drying_cycle_slots(32, {"id": "32", "dry_zone_slots": [7, 5]}, {"slots": ()})
+        assert slots == (5, 7)
+
+    def test_a_rack_ams_without_a_drying_zone_names_no_slot(self):
+        """Empty, not None: None would mark every spool of the unit (#3891)."""
+        client = _client()
+        assert client._drying_cycle_slots(32, {"id": "32"}, {"slots": ()}) == ()
+
+    def test_a_regular_ams_names_no_slots(self):
+        client = _client()
+        assert client._drying_cycle_slots(0, {"id": "0", "dry_zone_slots": [5, 7]}, {"slots": (5, 7)}) is None
+
     def test_cooling_temps(self):
         assert ams3h_drying_cooling_temp("PLA") == 65
         assert ams3h_drying_cooling_temp("PETG-CF") == 75
@@ -823,3 +888,96 @@ class TestDrying:
         (card,) = ams_units_to_dicts(_ingested().state.raw_data["ams"], lambda *a: None)
         assert (card["dryer_slots"], card["dryer_humidity"], card["dryer_temp"]) == ([], None, None)
         assert card["humidity"] is None
+
+
+class TestFilamentWeight:
+    """set_filament_weight: a slot's total and remaining grams, as Bambu Studio sends them.
+
+    Verified on an H3C: 965 g of 1000 g set on an untagged slot made the tray
+    report remain 96 instead of -1. Studio sends it only once the printer has
+    accepted the slot's ams_filament_setting (CtrlSetFilamentWeightAfter).
+    """
+
+    WEIGHT = FilamentWeight(total=1000, remain=965)
+
+    def _set(self, client: BambuMQTTClient, weight: FilamentWeight | None = WEIGHT, ams_id: int = 32) -> str:
+        assert client.ams_set_filament_setting(
+            ams_id=ams_id,
+            tray_id=4,
+            tray_info_idx="GFL99",
+            tray_type="PLA",
+            tray_sub_brands="",
+            tray_color="F7D959FF",
+            nozzle_temp_min=190,
+            nozzle_temp_max=230,
+            then_weight=weight,
+        )
+        return _last_payload(client)["sequence_id"]
+
+    def _answer(self, client: BambuMQTTClient, seq: str, **answer) -> None:
+        client._process_message({"print": {"command": "ams_filament_setting", "sequence_id": seq, **answer}})
+
+    def test_the_weight_follows_an_accepted_setting(self):
+        client = _wired(_ingested())
+        seq = self._set(client)
+        assert seq != "0", "the answer is matched by a sequence_id of the setting's own"
+        assert client._client.publish.call_count == 1
+
+        self._answer(client, seq, result="success")
+
+        sent = _last_payload(client)
+        assert {k: v for k, v in sent.items() if k != "sequence_id"} == {
+            "command": "set_filament_weight",
+            "ams_id": 32,
+            "slot_id": 4,
+            "total": 1000,
+            "remain": 965,
+            "src_id": 1,
+        }
+        assert sent["sequence_id"] != seq
+
+    def test_a_bambu_spools_weight_is_taken_too(self):
+        client = _wired(_ingested())
+        self._answer(client, self._set(client, FilamentWeight(1000, 1000, rfid=True)), result="success")
+        assert _last_payload(client)["command"] == "set_filament_weight"
+
+    @pytest.mark.parametrize("answer", [{"result": "fail", "reason": "no filament"}, {}])
+    def test_a_refused_or_bare_answer_drops_the_weight(self, answer):
+        client = _wired(_ingested())
+        self._answer(client, self._set(client), **answer)
+        assert client._client.publish.call_count == 1
+
+    def test_another_commands_answer_leaves_it_waiting(self):
+        client = _wired(_ingested())
+        seq = self._set(client)
+        self._answer(client, "0", result="success")
+        assert client._client.publish.call_count == 1
+        self._answer(client, seq, result="success")
+        assert _last_payload(client)["command"] == "set_filament_weight"
+
+    def test_a_late_answer_drops_the_weight(self):
+        client = _wired(_ingested())
+        client._weight_after_setting_timeout = -1.0
+        self._answer(client, self._set(client), result="success")
+        assert client._client.publish.call_count == 1
+
+    def test_without_a_weight_the_setting_is_sent_as_before(self):
+        client = _wired(_ingested())
+        assert self._set(client, weight=None) == "0"
+        assert client._weights_after_setting == {}
+
+    @pytest.mark.parametrize(
+        ("model", "ams_id", "weight"),
+        [
+            ("X1C", 0, WEIGHT),  # Studio offers no weight editing there
+            ("H3C", 255, WEIGHT),  # the external spool's addressing is not captured
+            ("H3C", 32, FilamentWeight(1000, 1001)),  # more left than the spool holds
+            ("H3C", 32, FilamentWeight(2000, 1500, rfid=True)),  # over Studio's 1000 g for a Bambu spool
+        ],
+    )
+    def test_a_weight_the_printer_does_not_take_is_not_sent(self, model, ams_id, weight):
+        client = _wired(_ingested(model=model))
+        seq = self._set(client, weight, ams_id=ams_id)
+        assert seq == "0"
+        assert not client.ams_set_filament_weight(ams_id, 4, weight)
+        assert client._client.publish.call_count == 1

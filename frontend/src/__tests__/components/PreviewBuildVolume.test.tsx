@@ -80,10 +80,14 @@ describe('preview bed size (#3813)', () => {
     render(<FileManagerModal printerId={1} printerName="H2D" onClose={vi.fn()} />);
     await screen.findByText('h2d.gcode.3mf');
     fireEvent.click(screen.getByTitle('3D View'));
-    const viewer = await screen.findByTestId('model-viewer');
-    expect(viewer.getAttribute('data-volume')).toBe('350x320x325');
+    // The bed comes with the plates, which can answer after the viewer mounts (#3893).
+    await waitFor(() =>
+      expect(screen.getByTestId('model-viewer').getAttribute('data-volume')).toBe('350x320x325'),
+    );
     fireEvent.click(screen.getByRole('button', { name: /G-code/i }));
-    expect((await screen.findByTestId('toolpath-viewer')).getAttribute('data-volume')).toBe('350x320x325');
+    await waitFor(() =>
+      expect(screen.getByTestId('toolpath-viewer').getAttribute('data-volume')).toBe('350x320x325'),
+    );
   });
 
   it('draws the G-code page of a library file on its bed', async () => {

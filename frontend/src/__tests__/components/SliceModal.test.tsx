@@ -2230,8 +2230,10 @@ describe('SliceModal — process settings in "slice as designed" mode', () => {
     // sent on this path.
     expect(screen.getByPlaceholderText('Search settings')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Expert' })).toBeDisabled();
-    expect(screen.getByText(/Not used while/)).toBeInTheDocument();
-    expect(screen.getByText('Inactive')).toBeInTheDocument();
+    // In the process box's header: the filament settings box below it (#3878)
+    // says the same of itself.
+    expect(within(header).getByText(/Not used while/)).toBeInTheDocument();
+    expect(within(header).getByText('Inactive')).toBeInTheDocument();
   });
 
   it('sends no process overrides once the file drives the slice', async () => {

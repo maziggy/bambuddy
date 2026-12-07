@@ -387,7 +387,7 @@ class TestSliceRouteWiring:
         ):
             for extra in extra_patches:
                 stack.enter_context(extra)
-            await _run_slicer_with_fallback(
+            self.outcome = await _run_slicer_with_fallback(
                 SimpleNamespace(get=AsyncMock(return_value=None)),
                 model_bytes=model_bytes,
                 model_filename=model_filename,
@@ -397,6 +397,46 @@ class TestSliceRouteWiring:
                 target_printer_id=target_printer_id,
             )
         return service, lookup
+
+    async def test_the_sliced_3mf_is_stored_with_valid_model_settings(self):
+        """The CLI writes unescaped quotes into model_settings.config (#3898)."""
+        import defusedxml.ElementTree as ET
+
+        from backend.app.services.slicer_api import SliceResult
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(
+                "Metadata/model_settings.config",
+                '<config>\n  <object id="2">\n'
+                '    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n'
+                "  </object>\n</config>\n",
+            )
+        sliced = SliceResult(content=buffer.getvalue(), print_time_seconds=1, filament_used_g=1.0, filament_used_mm=1.0)
+        await self._run(self._request(), slice_effect=[sliced])
+        result, _ = self.outcome
+        with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+            root = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        assert [m.get("value") for m in root.iter("metadata")] == ['"Bambu Lab H3C 0.4 nozzle"']
+
+    async def test_a_3mf_sliced_before_is_handed_to_the_slicer_repaired(self):
+        """The CLI refuses to load its own unescaped model_settings.config (#3898)."""
+        import defusedxml.ElementTree as ET
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("3D/3dmodel.model", "<model/>")
+            archive.writestr(
+                "Metadata/model_settings.config",
+                '<config>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n'
+                '  <object id="2">\n'
+                '    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n'
+                "  </object>\n</config>\n",
+            )
+        service, _ = await self._run(self._request(), model_bytes=buffer.getvalue(), model_filename="old.3mf")
+        sent = service.slice_with_profiles.await_args.kwargs["model_bytes"]
+        with zipfile.ZipFile(io.BytesIO(sent)) as archive:
+            ET.fromstring(archive.read("Metadata/model_settings.config"))
 
     async def test_the_planned_map_is_sent(self):
         service, _ = await self._run(self._request())

@@ -10,6 +10,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useUiSettings } from '../hooks/useUiSettings';
 import { formatSlotLabel, getEmptySlotKind, rackExternalLabel } from '../utils/amsHelpers';
 import { externalSlotIndex, externalTrayId, trayLayoutOf } from '../utils/trayIds';
+import { externalSlotName, useExternalSlots } from '../utils/externalSlot';
 import { findMaterialMismatch, type MaterialMismatch } from '../utils/assignMismatch';
 import { getSwatchStyle } from '../utils/colors';
 import { inventoryLocationsQueryKey, invalidateInventoryLocations } from '../utils/inventoryQueries';
@@ -149,6 +150,9 @@ export function QrAssignTargetModal({ isOpen, onClose, spoolmanMode = false }: Q
     enabled: isOpen && step === 'target' && tab === 'ams' && effectivePrinterId !== null,
   });
 
+  // User-given names of the external inputs (#3874)
+  const { data: externalSlots } = useExternalSlots(effectivePrinterId, isOpen && step === 'target' && tab === 'ams');
+
   const slots = useMemo<SlotOption[]>(() => {
     if (!status) return [];
     const out: SlotOption[] = [];
@@ -170,10 +174,11 @@ export function QrAssignTargetModal({ isOpen, onClose, spoolmanMode = false }: Q
     const rack = trayLayoutOf(status.ams, externals).rack;
     for (const vt of externals) {
       const trayId = externalSlotIndex(vt.id ?? 254);
-      out.push({ amsId: 255, trayId, isHt: false, isExternal: true, label: externalLabel(t, externals.length, trayId, rack), tray: vt });
+      const label = externalSlotName(externalSlots, vt.id ?? 254) ?? externalLabel(t, externals.length, trayId, rack);
+      out.push({ amsId: 255, trayId, isHt: false, isExternal: true, label, tray: vt });
     }
     return out;
-  }, [status, t]);
+  }, [status, externalSlots, t]);
 
   const assignMutation = useMutation({
     mutationFn: async ({ spoolId, tg }: { spoolId: number; tg: AssignTarget }): Promise<{ pendingConfig: boolean; printerOffline?: boolean }> => {

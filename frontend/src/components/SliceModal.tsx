@@ -1,4 +1,4 @@
-import { Cloud, CloudOff, Cog, Grid2x2, Loader2, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Cloud, CloudOff, Cog, Grid2x2, Loader2, Plus, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,9 +21,18 @@ import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { PlatePickerModal } from './PlatePickerModal';
 import { SliceSpoolPicker } from './SliceSpoolPicker';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
+import SliceFilamentSettings from './SliceFilamentSettings';
 import type { DesignOverride, PlateFilament } from '../types/plates';
 import type { SettingValue } from '../types/slicerSettings';
 import { effectiveProcessValues, processFilamentSlots } from '../utils/processFilamentSlots';
+import {
+  designFilamentSettingKeysPayload,
+  filamentSettingOverridesPayload,
+  hasFilamentSettingErrors,
+  slotFilamentSettings,
+  type FilamentSettingKey,
+  type FilamentSettingValues,
+} from '../utils/filamentSettingOverrides';
 import {
   presetCompatibility,
   buildCompatibilityIndex,
@@ -424,6 +433,15 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // pickers above them.
   const isWideLayout = useIsWideLayout();
   const panelOpen = isWideLayout || settingsExpanded;
+  // Filament slots whose settings (#3878) are opened under their row.
+  const [openFilamentSettings, setOpenFilamentSettings] = useState<ReadonlySet<number>>(new Set());
+  const toggleFilamentSettings = (idx: number) =>
+    setOpenFilamentSettings((current) => {
+      const next = new Set(current);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
 
   // Slicer Pipelines (#1425) — apply a saved preset bundle to all four slots
   // with one pick, or save the current selection as a new pipeline.
@@ -783,6 +801,29 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   );
   const setNozzleSides = (sides: NozzleSide[]) => setPickedSides({ slots: fileSlots, sides });
 
+  // Filament settings per slot (#3878): what is typed in each slot's fields,
+  // and which of the file's values are ticked. Kept like the nozzle sides: with
+  // the file's slots, so a plate change clears them and adding or removing a
+  // slot does not.
+  const [pickedFilamentSettings, setPickedFilamentSettings] = useState<{
+    slots: PlateFilament[];
+    typed: FilamentSettingValues[];
+    ticked: FilamentSettingKey[][];
+  }>({ slots: [], typed: [], ticked: [] });
+  const filamentSettingsCurrent = pickedFilamentSettings.slots === fileSlots;
+  const filamentSettingsTyped: FilamentSettingValues[] = filamentSlots.map((_, i) =>
+    filamentSettingsCurrent ? (pickedFilamentSettings.typed[i] ?? {}) : {},
+  );
+  const filamentSettingsTicked: FilamentSettingKey[][] = filamentSlots.map((_, i) =>
+    filamentSettingsCurrent ? (pickedFilamentSettings.ticked[i] ?? []) : [],
+  );
+  const setFilamentSettings = (typed: FilamentSettingValues[], ticked: FilamentSettingKey[][]) =>
+    setPickedFilamentSettings({ slots: fileSlots, typed, ticked });
+  // The settings the file's own filaments changed, per file slot. An added
+  // slot has no file filament, so nothing to offer.
+  const fileFilamentSettings = platesQuery.data?.design_filament_setting_overrides ?? [];
+  const fileSettingsFor = (idx: number) => (idx < fileSlots.length ? fileFilamentSettings[idx] : undefined);
+
   // "Add filament" (#3826). Offered for the formats the backend pads, and not
   // while the file's own settings drive the slice: that path loads no
   // filament profiles for an added slot.
@@ -824,6 +865,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     setFilamentPresets((current) => fitTo(current, idx, null));
     setFilamentColours((current) => fitTo(current, idx, null));
     setNozzleSides(nozzleSides.slice(0, idx));
+    // A slot added again later starts from its preset, not the removed one's settings.
+    setFilamentSettings(filamentSettingsTyped.slice(0, idx), filamentSettingsTicked.slice(0, idx));
+    setOpenFilamentSettings((current) => {
+      const next = new Set(current);
+      next.delete(idx);
+      return next;
+    });
     explicitFilamentSlots.current.delete(idx);
     if (pickerRow === idx) setPickerRow(null);
   };
@@ -837,6 +885,26 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   const fitted = useMemo(() => fittedSides(nozzlePrinters, profileModel), [nozzlePrinters, profileModel]);
   const slotIsUsed = (slot: PlateFilament, idx: number) =>
     slot.used_in_plate !== false || (!useEmbedded && processSlots.has(slot.slot_id ?? idx + 1));
+  // What each slot's filament settings come to (#3878). A slot the plate does
+  // not print with sends none: the backend gives it a used slot's profile.
+  const filamentSettingsPerSlot = filamentSlots.map((slot, i) =>
+    slotIsUsed(slot, i) ? slotFilamentSettings(fileSettingsFor(i), filamentSettingsTicked[i], filamentSettingsTyped[i]) : {},
+  );
+  // Sent as the process side sends them: the keys ticked from the file, whose
+  // values the backend reads from the file itself (as design_overrides), and
+  // the values typed, which win (as process_overrides).
+  const designFilamentSettingKeys = designFilamentSettingKeysPayload(
+    filamentSlots.map((slot, i) =>
+      slotIsUsed(slot, i) ? filamentSettingsTicked[i].filter((key) => fileSettingsFor(i)?.[key] != null) : [],
+    ),
+  );
+  const filamentSettingOverrides = filamentSettingOverridesPayload(
+    filamentSlots.map((slot, i) => (slotIsUsed(slot, i) ? slotFilamentSettings(undefined, [], filamentSettingsTyped[i]) : {})),
+  );
+  // Only the slots on screen: a value left in a slot the plate no longer
+  // prints with is not sent, so it must not hold up the slice either.
+  const filamentSettingsInvalid =
+    !useEmbedded && hasFilamentSettingErrors(filamentSettingsTyped.filter((_, i) => slotIsUsed(filamentSlots[i], i)));
   // The sides the slice prints from, which alone need the profile's nozzle
   // size for the flow default; null on a printer without the choice.
   const usedSidesKey = showNozzleSide
@@ -1100,6 +1168,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ...(!useEmbedded && Object.keys(processOverrides).length > 0
         ? { process_overrides: serializedProcessOverrides }
         : {}),
+      // The filament settings per slot (#3878): the keys carried from the
+      // file and the values typed. Patched onto the resolved filament
+      // profiles, which the embedded-settings path does not load, and left
+      // out when no slot sets any, so the request is what it was.
+      ...(!useEmbedded && designFilamentSettingKeys ? { design_filament_setting_keys: designFilamentSettingKeys } : {}),
+      ...(!useEmbedded && filamentSettingOverrides ? { filament_setting_overrides: filamentSettingOverrides } : {}),
       // Sent only when on. The backend defaults both to false, so omitting
       // them keeps the request identical to what older clients send.
       ...(autoOrient ? { auto_orient: true } : {}),
@@ -1121,7 +1195,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     processPreset != null &&
     filamentReqsQuery.isSuccess &&
     filamentPresets.length > 0 &&
-    filamentPresets.every((r) => r != null);
+    filamentPresets.every((r) => r != null) &&
+    // A filament setting the backend would refuse is shown on its field.
+    !filamentSettingsInvalid;
   const isEnqueuing = enqueueMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
@@ -1660,7 +1736,39 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                         allowed={filamentFilter}
                         filteredLabel={t('slice.filters.notLoaded', 'Not loaded')}
                         onPick={loadedPrinters.length > 0 ? () => setPickerRow(idx) : undefined}
+                        settingsToggle={
+                          isUsed
+                            ? {
+                                open: openFilamentSettings.has(idx),
+                                changed: Object.keys(filamentSettingsPerSlot[idx] ?? {}).length,
+                                invalid: !useEmbedded && hasFilamentSettingErrors([filamentSettingsTyped[idx] ?? {}]),
+                                label: `${t('slice.filamentSettings.title')}: ${baseLabel}`,
+                                onToggle: () => toggleFilamentSettings(idx),
+                              }
+                            : undefined
+                        }
                       />
+                      {isUsed && openFilamentSettings.has(idx) && (
+                        <SliceFilamentSettings
+                          slotIndex={idx}
+                          slotLabel={baseLabel}
+                          fileValues={fileSettingsFor(idx)}
+                          typed={filamentSettingsTyped[idx] ?? {}}
+                          ticked={filamentSettingsTicked[idx] ?? []}
+                          onTypedChange={(values) => {
+                            const next = [...filamentSettingsTyped];
+                            next[idx] = values;
+                            setFilamentSettings(next, filamentSettingsTicked);
+                          }}
+                          onTickedChange={(keys) => {
+                            const next = [...filamentSettingsTicked];
+                            next[idx] = keys;
+                            setFilamentSettings(filamentSettingsTyped, next);
+                          }}
+                          embedded={useEmbedded}
+                          disabled={isEnqueuing}
+                        />
+                      )}
                       {(addedUnused || isLastAdded) && (
                         <div className="flex items-start justify-between gap-2 pl-1">
                           <p className="text-xs text-bambu-gray/70">
@@ -2078,6 +2186,15 @@ interface PresetDropdownProps {
   filteredLabel?: string;
   // Opens the loaded-spools picker for this row.
   onPick?: () => void;
+  // Filament rows: the button that opens the slot's filament settings
+  // (#3878) under the row, with how many are set.
+  settingsToggle?: {
+    open: boolean;
+    changed: number;
+    invalid: boolean;
+    label: string;
+    onToggle: () => void;
+  };
 }
 
 function PresetDropdown({
@@ -2095,6 +2212,7 @@ function PresetDropdown({
   allowed,
   filteredLabel,
   onPick,
+  settingsToggle,
 }: PresetDropdownProps) {
   const { t } = useTranslation();
   // Reveals the other-printer group for this slot only. Per-dropdown rather
@@ -2402,6 +2520,31 @@ function PresetDropdown({
         >
           <Grid2x2 className="w-4 h-4" aria-hidden />
           {t('slice.loadedSpools.pick', 'Pick')}
+        </button>
+      )}
+      {settingsToggle && (
+        <button
+          type="button"
+          onClick={settingsToggle.onToggle}
+          aria-expanded={settingsToggle.open}
+          aria-label={settingsToggle.label}
+          title={settingsToggle.label}
+          data-testid="slice-filament-settings-toggle"
+          className={`relative flex items-center px-2.5 rounded-md bg-bambu-dark border text-sm transition-colors hover:text-white hover:border-bambu-gray ${
+            settingsToggle.open ? 'border-bambu-gray text-white' : 'border-bambu-dark-tertiary text-bambu-gray'
+          }`}
+        >
+          <SlidersHorizontal className="w-4 h-4" aria-hidden />
+          {(settingsToggle.changed > 0 || settingsToggle.invalid) && (
+            <span
+              className={`absolute -top-1.5 -right-1.5 min-w-4 h-4 px-1 rounded-full text-[10px] leading-4 text-center text-white ${
+                settingsToggle.invalid ? 'bg-red-500' : 'bg-bambu-green'
+              }`}
+              data-testid="slice-filament-settings-count"
+            >
+              {settingsToggle.invalid ? '!' : settingsToggle.changed}
+            </span>
+          )}
         </button>
       )}
       </div>

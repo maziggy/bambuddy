@@ -1831,3 +1831,32 @@ describe('filament rules (#3522)', () => {
     expect(result.current.amsMapping).toEqual([1]);
   });
 });
+
+describe('buildLoadedFilaments - external input names (#3874)', () => {
+  const dual = createPrinterStatus([], [
+    { id: 254, tray_type: 'PETG', tray_color: 'FFFFFFFF' } as PrinterStatus['vt_tray'][number],
+    { id: 255, tray_type: 'PLA', tray_color: '000000FF' } as PrinterStatus['vt_tray'][number],
+  ]);
+
+  it('keeps Ext-L / Ext-R / External without a name', () => {
+    expect(buildLoadedFilaments(dual).map((f) => f.label)).toEqual(['Ext-L', 'Ext-R']);
+    const single = createPrinterStatus([], [
+      { id: 255, tray_type: 'PLA', tray_color: '000000FF' } as PrinterStatus['vt_tray'][number],
+    ]);
+    expect(buildLoadedFilaments(single, undefined, undefined, {}).map((f) => f.label)).toEqual(['External']);
+  });
+
+  it('uses the name the user gave an input, the default label for the others', () => {
+    const loaded = buildLoadedFilaments(dual, undefined, undefined, { 255: { name: 'ASR 5th Wheel', link: null } });
+    expect(loaded.map((f) => f.label)).toEqual(['Ext-L', 'ASR 5th Wheel']);
+    // The slot it maps to is unchanged.
+    expect(loaded.map((f) => f.globalTrayId)).toEqual([254, 255]);
+  });
+
+  it('useFilamentMapping passes the names through to its loaded filaments', () => {
+    const { result } = renderHook(() =>
+      useFilamentMapping(undefined, dual, {}, false, undefined, undefined, undefined, { 254: { name: 'Dryer', link: null } }),
+    );
+    expect(result.current.loadedFilaments.map((f) => f.label)).toEqual(['Dryer', 'Ext-R']);
+  });
+});

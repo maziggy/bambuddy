@@ -2997,7 +2997,7 @@ export default {
     printDryingEnabled: 'Kontynuuj suszenie podczas drukowania',
     printDryingEnabledDescription: 'Pozwól, aby automatyczne suszenie działało podczas wydruku na obsługiwanym sprzęcie (H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L z aktualnym firmware). Temperatura suszenia jest automatycznie ograniczana do 5°C poniżej ustawienia dla bezczynności, aby chronić szpule.',
     dryingPresets: 'Ustawienia suszenia',
-    dryingPresetsDescription: 'Temperatura i czas dla każdego rodzaju filamentu. AMS 2 Pro używa niższych temperatur, AMS-HT obsługuje wyższe.',
+    dryingPresetsDescription: 'Zapasowa temperatura i czas dla każdego rodzaju filamentu, dla szpul bez profilu Bambu Studio; dla pozostałych używane są ustawienia Bambu Studio. AMS 2 Pro używa niższych temperatur, AMS-HT i AMS 3H obsługują wyższe.',
     dryingFilament: 'Filament',
     humidityThresholds: 'Progi wilgotności',
     humidityThresholdsDescription: 'Próg wilgotności dla każdego filamentu, uruchamiający automatyczne suszenie i alarmy. Przy mieszanym załadunku jednego AMS używany jest najniższy próg.',

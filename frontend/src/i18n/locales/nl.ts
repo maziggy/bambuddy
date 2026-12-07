@@ -2995,7 +2995,7 @@ export default {
     printDryingEnabled: 'Doorgaan met drogen tijdens afdrukken',
     printDryingEnabledDescription: 'Sta toe dat automatisch drogen tijdens een afdruk blijft draaien op ondersteunde hardware (H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L met recente firmware). De droogtemperatuur wordt automatisch begrensd op 5°C onder de inactieve preset om spoelen te beschermen.',
     dryingPresets: 'Droogpresets',
-    dryingPresetsDescription: 'Temperatuur en duur per filamenttype. AMS 2 Pro gebruikt lagere temperaturen, AMS-HT ondersteunt hogere temperaturen.',
+    dryingPresetsDescription: 'Reservetemperatuur en -duur per filamenttype, voor spoelen zonder Bambu Studio-profiel; voor de rest worden de instellingen van Bambu Studio zelf gebruikt. AMS 2 Pro gebruikt lagere temperaturen, AMS-HT en AMS 3H ondersteunen hogere temperaturen.',
     dryingFilament: 'Filament',
     humidityThresholds: 'Luchtvochtigheidsdrempels',
     humidityThresholdsDescription: 'Luchtvochtigheidsdrempel per filament voor automatisch drogen en alarmen. Bij gemengde lading in één AMS wordt de laagste drempel gebruikt.',

@@ -2978,7 +2978,7 @@ export default {
     printDryingEnabled: 'Continuar secado durante la impresión',
     printDryingEnabledDescription: 'Permite que el secado automático siga funcionando durante una impresión en hardware compatible (H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L con firmware reciente). La temperatura de secado se limita automáticamente 5°C por debajo del preajuste en reposo para proteger las bobinas.',
     dryingPresets: 'Preajustes de secado',
-    dryingPresetsDescription: 'Temperatura y duración por tipo de filamento. El AMS 2 Pro usa temperaturas más bajas; el AMS-HT admite temperaturas más altas.',
+    dryingPresetsDescription: 'Temperatura y duración de respaldo por tipo de filamento, para bobinas sin perfil de Bambu Studio; para el resto se usan los ajustes de Bambu Studio. El AMS 2 Pro usa temperaturas más bajas; el AMS-HT y el AMS 3H admiten temperaturas más altas.',
     dryingFilament: 'Filamento',
     humidityThresholds: 'Umbrales de humedad',
     humidityThresholdsDescription: 'Disparador de humedad por tipo de filamento para autosecado y alarmas. Cargas mixtas en un AMS usan el umbral más bajo.',

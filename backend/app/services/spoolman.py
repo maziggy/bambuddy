@@ -161,20 +161,25 @@ class SpoolmanClient:
             await self._client.aclose()
             self._client = None
 
-    async def health_check(self) -> bool:
-        """Check if Spoolman server is reachable; returns True if healthy."""
+    async def health_check(self, *, log_failure: bool = True) -> bool:
+        """Check if Spoolman server is reachable; returns True if healthy.
+
+        ``log_failure=False`` for a caller that asks repeatedly while it is
+        down and logs the outage itself.
+        """
         try:
             client = await self._get_client()
             response = await client.get(f"{self.api_url}/health")
             self._connected = response.status_code == 200
             return self._connected
         except Exception as e:
-            logger.warning(
-                "Spoolman health check failed (url=%s, type=%s): %s",
-                self.api_url,
-                type(e).__name__,
-                e,
-            )
+            if log_failure:
+                logger.warning(
+                    "Spoolman health check failed (url=%s, type=%s): %s",
+                    self.api_url,
+                    type(e).__name__,
+                    e,
+                )
             self._connected = False
             return False
 

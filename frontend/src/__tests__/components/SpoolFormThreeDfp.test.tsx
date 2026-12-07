@@ -164,6 +164,10 @@ describe('SpoolFormModal + 3D Filament Profiles', () => {
     vi.mocked(api.threedfpStatus).mockResolvedValue({ connected: true, email: 'me@example.com' });
     vi.mocked(api.threedfpLookup).mockResolvedValue({ results: [JADE] });
     vi.mocked(api.getThreedfpSpoolLink).mockResolvedValue({ filament_id: null });
+    // The section can fetch the filament it just looked up: the test client's
+    // gcTime of 0 may drop the entry apply() seeded before useQuery subscribes
+    // (#3893). clearAllMocks keeps an earlier test's value, so set one here.
+    vi.mocked(api.threedfpGetFilament).mockImplementation(async (id: number) => ({ ...JADE, id }));
   });
 
   it('fills the form from a lookup and links the new spool', async () => {

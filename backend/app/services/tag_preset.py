@@ -339,6 +339,7 @@ async def apply_spoolman_spool_preset(
         from backend.app.api.routes.spoolman_inventory import apply_spoolman_spool_to_slot
         from backend.app.services.printer_manager import printer_manager
         from backend.app.services.spool_filament_preset import resolve_spoolman_preset
+        from backend.app.services.spoolman import get_spoolman_client
 
         mapped = _map_spoolman_spool(spoolman_spool)
         lookup_user = await _lookup_user(db, assigned_by_user_id)
@@ -367,6 +368,10 @@ async def apply_spoolman_spool_preset(
             printer_id=printer_id,
             ams_id=ams_id,
             tray_id=tray_id,
+            # As an assign sends it: the slot gets the spool's weight with the
+            # setting (#3585).
+            spool=spoolman_spool,
+            client=await get_spoolman_client(),
         )
     except Exception as exc:
         logger.warning(

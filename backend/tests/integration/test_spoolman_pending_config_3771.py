@@ -187,6 +187,17 @@ class TestTheReplay:
         assert apply.await_args.kwargs["mapped"]["material"] == "PLA"
         assert row.pending_config is False
 
+    async def test_the_replay_sends_the_spools_weight_with_the_setting(self, db_session, printer_factory):
+        """Spoolman's record goes with it, from which the slot gets its remaining weight."""
+        printer = await printer_factory()
+        await _pending_row(db_session, printer.id)
+        apply = AsyncMock(return_value=True)
+
+        await self._replay(db_session, printer.id, apply=apply)
+
+        assert apply.await_args.kwargs["spool"] == SAMPLE_SPOOL
+        assert apply.await_args.kwargs["client"] is not None
+
     async def test_still_not_sent_stays_pending(self, db_session, printer_factory):
         printer = await printer_factory()
         await _pending_row(db_session, printer.id)

@@ -1235,6 +1235,65 @@ def _mqtt_commands_rejected(status) -> bool:
     return False
 
 
+def _format_fault_code(full_code: str) -> str:
+    """A fault code the way the printer screen and Bambu's wiki write it.
+
+    "05024014" (a ``print_error``) reads "0502-4014"; a 16-digit ``hms[]`` code
+    reads "0300-0200-0001-8012".
+    """
+    return "-".join(full_code[i : i + 4] for i in range(0, len(full_code), 4))
+
+
+def _fault_codes(status) -> frozenset[str]:
+    """The fault codes a printer status holds."""
+    return frozenset(
+        err.full_code for err in getattr(status, "hms_errors", None) or [] if getattr(err, "full_code", "")
+    )
+
+
+def _start_failure_faults(status, pre_codes: frozenset[str] = frozenset()) -> list:
+    """The faults a start-failure message quotes, at most three.
+
+    Faults that appeared since the send are preferred over ones the printer
+    already held (``pre_codes``), which can be left from an earlier job.
+    Among those, faults that stopped the task (level 1) are preferred. The
+    command verification fault has its own path (#2732) and is never quoted.
+    """
+    faults = [
+        err
+        for err in getattr(status, "hms_errors", None) or []
+        if getattr(err, "full_code", "") and getattr(err, "full_code", "") != HMS_MQTT_VERIFY_FAILED
+    ]
+    faults = [err for err in faults if err.full_code not in pre_codes] or faults
+    stopping = [err for err in faults if getattr(err, "severity", 0) == 1]
+    return (stopping or faults)[:3]
+
+
+def _start_failure_message(status, pre_codes: frozenset[str] = frozenset()) -> str:
+    """The queue item's error when the printer answered the start with FAILED.
+
+    Quotes the faults the printer reported, so the user sees the printer's own
+    reason (#3886: "The slice file is incomplete ...") rather than a guess.
+    """
+    quoted = _start_failure_faults(status, pre_codes)
+    if not quoted:
+        return (
+            "The printer refused to start the print and reported no error code. "
+            "Check the printer's screen, then start the job again."
+        )
+    parts = []
+    for err in quoted:
+        text = f"HMS {_format_fault_code(err.full_code)}"
+        description = getattr(err, "description", None)
+        if description:
+            text += f": {description}"
+        parts.append(text)
+    return (
+        f"The printer refused to start the print ({'; '.join(parts)}). "
+        "Sending the same file again would be refused the same way."
+    )
+
+
 def _drying_ams_ids(status) -> list[int]:
     """AMS unit ids currently running a drying cycle, per firmware telemetry.
 
@@ -12427,6 +12486,9 @@ class PrintScheduler:
         pre_state = getattr(pre_status, "state", None) if pre_status else None
         pre_subtask_id = getattr(pre_status, "subtask_id", None) if pre_status else None
         pre_gcode_file = getattr(pre_status, "gcode_file", None) if pre_status else None
+        # The faults held before the send: the watchdog prefers new ones when it
+        # quotes why the printer refused the job (#3886).
+        pre_fault_codes = _fault_codes(pre_status)
 
         # #1721: respect the user's explicit timelapse choice. The #1397
         # force-on at dispatch was removed because it caused per-layer nozzle
@@ -12711,6 +12773,7 @@ class PrintScheduler:
                         pre_subtask_id,
                         pre_gcode_file,
                         created_by_id=toast_uid,
+                        pre_fault_codes=pre_fault_codes,
                     ),
                     name=f"watchdog-print-start-{item.id}",
                 )
@@ -12831,6 +12894,7 @@ class PrintScheduler:
         phase_b_timeout: float = 180.0,
         poll_interval: float = 3.0,
         created_by_id: int | None = None,
+        pre_fault_codes: frozenset[str] = frozenset(),
     ) -> None:
         """Revert a queue item if the printer never acknowledges the start command.
 
@@ -12865,8 +12929,24 @@ class PrintScheduler:
         burns an upload slot the rest of the farm is queued behind — that path
         is for a printer that might still come good, which this one cannot
         (#2732). It fails the item on the spot with the actual reason instead.
+
+        Both phases also watch for the printer answering the start with
+        ``FAILED``. A printer that refuses the file itself (HMS 0502-4014, "the
+        slice file is incomplete") can go PREPARE -> FAILED between two polls,
+        so the active state is never seen; the item then waited out the full
+        window and went back to pending to be sent again (#3886). It is failed
+        at once with the printer's own fault text. A FAILED left over from an
+        earlier print does not count: when the printer was already FAILED
+        before the send, it must show another state first.
         """
         last_status = None
+        # The printer answered this send with FAILED (#3886). Latched like
+        # command_rejected; the status it was seen in carries the fault text.
+        start_failed_status = None
+        # Whether the printer has been out of FAILED since the send: a FAILED
+        # from the previous print sits there until the printer takes the new
+        # file, and must not be read as this one failing.
+        left_failed = pre_state != "FAILED"
         landed_on_subtask = False
         # Latched, not level-tested: state.hms_errors is rebuilt from scratch on
         # every push carrying an `hms` key, so the fault can come and go between
@@ -12919,6 +12999,11 @@ class PrintScheduler:
             if _mqtt_commands_rejected(status):
                 command_rejected = True
                 break
+            if status.state != "FAILED":
+                left_failed = True
+            elif left_failed:
+                start_failed_status = status
+                break
             refusal = getattr(printer_manager.get_client(printer_id), "last_start_refusal", None)
             if isinstance(refusal, tuple):
                 start_refusal = refusal
@@ -12959,6 +13044,39 @@ class PrintScheduler:
                 if _mqtt_commands_rejected(status):
                     command_rejected = True
                     break
+                if status.state != "FAILED":
+                    left_failed = True
+                elif left_failed:
+                    start_failed_status = status
+                    break
+
+        if start_failed_status is not None and not [
+            err for err in _start_failure_faults(start_failed_status) if err.full_code not in pre_fault_codes
+        ]:
+            # The fault can arrive in a later push than the FAILED state. Give it
+            # a few polls, so the job's error names the printer's reason.
+            for _ in range(3):
+                await asyncio.sleep(poll_interval)
+                status = printer_manager.get_status(printer_id)
+                if status is None:
+                    continue
+                if status.state in _ACTIVE_PRINT_STATES:
+                    # It started after all: a running print wins, as in the
+                    # polling phases above.
+                    scheduler._release_dispatch_hold(printer_id)
+                    scheduler._sent_unstarted_print.pop(queue_item_id, None)
+                    try:
+                        await ws_manager.send_queue_item_acked(
+                            user_id=created_by_id,
+                            queue_item_id=queue_item_id,
+                            printer_id=printer_id,
+                        )
+                    except Exception:
+                        pass
+                    return
+                if status.state == "FAILED" and _fault_codes(status) - pre_fault_codes:
+                    start_failed_status = status
+                    break
 
         # No active-state transition. Revert the item so the scheduler can retry.
         # Drop the in-memory hold so the retry isn't blocked by it.
@@ -12975,10 +13093,13 @@ class PrintScheduler:
                 ", ".join(str(i) for i in drying_ams_ids),
             )
 
-        # Four outcomes from the revert attempt, each routed differently:
+        # The outcomes of the revert attempt, each routed differently:
         #   "reverted":          row flipped from printing -> pending, run recovery
         #   "gave_up":           same, but the retry budget is spent — row failed
         #                        rather than pending, so it stops going round again
+        #   "command_rejected":  HMS 0500-0500-0001-0007, failed at once (#2732)
+        #   "start_failed":      the printer answered with FAILED, failed at once
+        #                        with its fault text (#3886)
         #   "already_moved_on":  item.status != 'printing' (completed/cancelled by
         #                        on_print_complete or user). Skip recovery entirely
         #                        — the print clearly landed somewhere even if the
@@ -13026,6 +13147,20 @@ class PrintScheduler:
                 item.completed_at = datetime.now(timezone.utc)
                 await db.commit()
                 return "command_rejected"
+            if start_failed_status is not None:
+                # No retry budget either: the printer looked at this file and
+                # refused it, and it will refuse the same upload again (#3886).
+                item.status = "failed"
+                item.error_message = _start_failure_message(start_failed_status, pre_fault_codes)
+                item.completed_at = datetime.now(timezone.utc)
+                await release_budget_reservation(
+                    db,
+                    source_type="print_queue",
+                    source_id=item.id,
+                    status="released",
+                )
+                await db.commit()
+                return "start_failed"
             if item.dispatch_attempts >= DISPATCH_MAX_ATTEMPTS:
                 item.status = "failed"
                 if drying_ams_ids:
@@ -13076,7 +13211,7 @@ class PrintScheduler:
             )
             revert_outcome = "revert_failed"
 
-        if revert_outcome in ("command_rejected", "gave_up"):
+        if revert_outcome in ("command_rejected", "start_failed", "gave_up"):
             # The item is failed: its print user and expected print must not
             # pass the printer's next print off as Bambuddy's.
             scheduler._forget_unstarted_print(queue_item_id, unless_printing=True)
@@ -13116,6 +13251,28 @@ class PrintScheduler:
             # Same reasoning as the landed_on_subtask path below: the file is on
             # the printer and a forced reconnect would only add 0500_4003 to a
             # problem that has nothing to do with the MQTT session (#1150).
+            return
+        if revert_outcome == "start_failed":
+            logger.error(
+                "Queue item %s: printer %d answered the print command with FAILED (%s) — "
+                "failing the item without retrying, the same file would be refused again (#3886)",
+                queue_item_id,
+                printer_id,
+                ", ".join(
+                    _format_fault_code(err.full_code)
+                    for err in getattr(start_failed_status, "hms_errors", None) or []
+                    if getattr(err, "full_code", "")
+                )
+                or "no fault code",
+            )
+            await scheduler._notify_dispatch_gave_up(
+                queue_item_id,
+                printer_id,
+                created_by_id,
+                reason="Printer refused to start the print",
+            )
+            # The file landed and the printer has already answered: a forced
+            # reconnect would only add 0500_4003 (#1150).
             return
         if revert_outcome == "gave_up":
             logger.error(

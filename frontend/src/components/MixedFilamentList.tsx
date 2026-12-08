@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { MixedFilament } from '../types/plates';
 import { useMixRecipes } from '../utils/filamentMixer';
+import { MixEditor, type MixEdit } from './MixEditor';
 import { describeMix, mixSwatch } from '../utils/mixedFilaments';
 
 interface MixedFilamentListProps {
@@ -10,6 +12,9 @@ interface MixedFilamentListProps {
   filaments: ReadonlyArray<{ slot_id: number; color: string }>;
   /** The color label each physical row shows, index-aligned with `filaments`. */
   labels?: ReadonlyArray<string>;
+  /** The Slice dialog's edits by mix slot (#3919); with `onEdit`, each mix can be tuned. */
+  edits?: ReadonlyMap<number, MixEdit>;
+  onEdit?: (slotId: number, edit: MixEdit | null) => void;
 }
 
 /**
@@ -17,10 +22,11 @@ interface MixedFilamentListProps {
  * and what it is printed from. A mix is never a slot, so nothing here maps or
  * picks; Bambuddy sends the printer -1 for it, as Bambu Studio does.
  */
-export function MixedFilamentList({ mixes, filaments, labels }: MixedFilamentListProps) {
+export function MixedFilamentList({ mixes, filaments, labels, edits, onEdit }: MixedFilamentListProps) {
   const { t } = useTranslation();
   // Gradient swatches use Studio's measured blends once they are loaded.
   useMixRecipes();
+  const [open, setOpen] = useState<number | null>(null);
   if (!mixes || mixes.length === 0) return null;
 
   const slotLabel = (n: number) => t('mixedFilament.slotN', { n });
@@ -38,10 +44,24 @@ export function MixedFilamentList({ mixes, filaments, labels }: MixedFilamentLis
       </p>
       <div data-testid="mix-grid" className="columns-[17rem] gap-x-4" style={{ columnCount: mixes.length }}>
         {mixes.map((mix) => {
-          const recipe = describeMix(mix, filaments, labels, slotLabel);
-          const swatch = mixSwatch(mix, recipe);
+          const edit = edits?.get(mix.slot_id);
+          // The row reads as the mix will print: an edit's shares, range and color.
+          const shown = edit
+            ? {
+                ...mix,
+                color: edit.color,
+                ratios: edit.ratios ?? mix.ratios,
+                gradient:
+                  edit.gradientRange && mix.gradient
+                    ? { start: edit.gradientRange[0], end: edit.gradientRange[1] }
+                    : mix.gradient,
+              }
+            : mix;
+          const recipe = describeMix(shown, filaments, labels, slotLabel);
+          const swatch = mixSwatch(shown, recipe);
           return (
-            <div key={mix.slot_id} data-testid={`mix-row-${mix.slot_id}`} className="mb-1.5 flex items-start gap-x-1.5 break-inside-avoid">
+            <div key={mix.slot_id} className="break-inside-avoid">
+            <div data-testid={`mix-row-${mix.slot_id}`} className="mb-1.5 flex items-start gap-x-1.5 break-inside-avoid">
               <span
                 data-testid="mix-swatch"
                 className="mt-0.5 w-3 h-3 rounded-full border border-white/20 flex-shrink-0"
@@ -68,6 +88,25 @@ export function MixedFilamentList({ mixes, filaments, labels }: MixedFilamentLis
                   <span className="whitespace-nowrap text-bambu-gray">{`${recipe.gradient.start}% → ${recipe.gradient.end}%`}</span>
                 )}
               </span>
+              {onEdit && (
+                <button
+                  type="button"
+                  onClick={() => setOpen(open === mix.slot_id ? null : mix.slot_id)}
+                  aria-expanded={open === mix.slot_id}
+                  className="ml-auto whitespace-nowrap text-bambu-green hover:underline"
+                >
+                  {t('slice.mixed.edit')}
+                </button>
+              )}
+            </div>
+            {onEdit && open === mix.slot_id && (
+              <MixEditor
+                mix={mix}
+                parts={recipe.parts.map((p) => ({ slotId: p.slotId, color: p.color ?? '', label: p.label }))}
+                edit={edit}
+                onChange={(next) => onEdit(mix.slot_id, next)}
+              />
+            )}
             </div>
           );
         })}

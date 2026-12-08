@@ -7,12 +7,13 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { SliceModal, type SliceSource } from '../../components/SliceModal';
 import { SliceJobTrackerProvider } from '../../contexts/SliceJobTrackerContext';
 import { api, type UnifiedPresetsResponse } from '../../api/client';
+import { loadMixRecipes } from '../../utils/filamentMixer';
 
 vi.mock('../../api/client', () => ({
   api: {
@@ -184,5 +185,68 @@ describe('SliceModal — mixed-color project (#3919)', () => {
 
     expect(screen.getAllByTestId(/^mix-row-/)).toHaveLength(3);
     await waitFor(() => expect(filamentSelects().every((s) => !s.disabled)).toBe(true));
+  });
+
+  describe('tuning a mix', () => {
+    beforeEach(async () => {
+      await loadMixRecipes();
+    });
+
+    async function slice(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+      await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+      return mockApi.sliceLibraryFile.mock.calls[0][1];
+    }
+
+    it('sends the edited mix only', async () => {
+      const user = userEvent.setup();
+      renderModal();
+      await ready();
+
+      await user.click(within(await screen.findByTestId('mix-row-6')).getByRole('button', { name: 'Tune' }));
+      fireEvent.change(screen.getByRole('slider', { name: /Share of/ }), { target: { value: '40' } });
+
+      const body = await slice(user);
+      expect(body.mixed_edits).toEqual([{ slot_id: 6, ratios: [0.4, 0.6], color: '#7B4D77' }]);
+      expect(body.filament_presets).toHaveLength(5);
+    });
+
+    it('sends no edits for an untouched project', async () => {
+      const user = userEvent.setup();
+      renderModal();
+      await ready();
+
+      expect((await slice(user)).mixed_edits).toBeUndefined();
+    });
+
+    it('drops the edits when the dialog is closed', async () => {
+      const user = userEvent.setup();
+      const { unmount } = renderModal();
+      await ready();
+      await user.click(within(await screen.findByTestId('mix-row-6')).getByRole('button', { name: 'Tune' }));
+      fireEvent.change(screen.getByRole('slider', { name: /Share of/ }), { target: { value: '40' } });
+      unmount();
+
+      renderModal();
+      await ready();
+      expect((await slice(user)).mixed_edits).toBeUndefined();
+    });
+
+    it('recolors an untouched mix when a component gets another color', async () => {
+      const user = userEvent.setup();
+      renderModal();
+      await ready();
+
+      // Slot 3 (#E24585) becomes the kit's magenta; mix 6 is slots 2 and 3, mix 8 is 4 and 2.
+      fireEvent.change(screen.getAllByLabelText('Filament colour')[2], { target: { value: '#ec008c' } });
+
+      const body = await slice(user);
+      const edits = body.mixed_edits as Array<{ slot_id: number }>;
+      expect(edits.map((e) => e.slot_id)).toEqual([6, 7]);
+      expect(edits[0]).toEqual({ slot_id: 6, ratios: [0.5, 0.5], color: expect.stringMatching(/^#[0-9A-F]{6}$/) });
+      expect(within(screen.getByTestId('mix-row-6')).getByTestId('mix-swatch').style.background).not.toBe(
+        'rgb(111, 81, 125)',
+      );
+    });
   });
 });

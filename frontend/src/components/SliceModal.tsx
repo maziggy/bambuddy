@@ -3,6 +3,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MixedFilamentList } from './MixedFilamentList';
+import type { MixEdit } from './MixEditor';
+import { studioMixColor } from '../utils/mixedFilaments';
 import {
   api,
   type PresetRef,
@@ -380,6 +382,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // and we'll backfill 1 at submit time). Set to a 1-indexed plate number once
   // the user picks one (or implicitly for single-plate sources).
   const [selectedPlate, setSelectedPlate] = useState<number | null>(null);
+  // Mix tuning (#3919), by mix slot. Dialog state only: never stored, and
+  // dropped with the plate it was made for.
+  const [mixEdits, setMixEdits] = useState<ReadonlyMap<number, MixEdit>>(() => new Map());
+  useEffect(() => {
+    setMixEdits(new Map());
+  }, [selectedPlate]);
   // "Slice all plates" mode: sends ``plate=0`` to the backend which forwards
   // ``--slice 0`` to the BS CLI, producing a single output 3MF whose
   // ``Metadata/plate_N.gcode`` entries are *all* plates sliced together —
@@ -571,6 +579,42 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     ],
     [fileSlots, addedSlots],
   );
+
+  // A mixed-color project's mixes (#3919), each with the color Bambu Studio
+  // gives it from the colors picked here: a mix whose components keep the
+  // project's colors keeps its own, as does an untouched one; any other is
+  // recomputed, and sent, so the sliced file shows the mix as it will print.
+  const rowColour = (slotId: number): string => {
+    const i = fileSlots.findIndex((s) => s.slot_id === slotId);
+    return i < 0 ? '' : filamentColours[i] || fileSlots[i].color || '';
+  };
+  const projectColour = (slotId: number) => fileSlots.find((s) => s.slot_id === slotId)?.color ?? '';
+  const mixes = useMemo(() => filamentReqsQuery.data?.mixed_filaments ?? [], [filamentReqsQuery.data]);
+  const mixState = mixes.map((mix) => {
+    const edit = mixEdits.get(mix.slot_id);
+    const recolored = mix.components.some((id) => rowColour(id).toUpperCase() !== projectColour(id).toUpperCase());
+    const colour = edit || recolored ? (studioMixColor(mix, rowColour, edit?.ratios) ?? edit?.color ?? mix.color) : mix.color;
+    return { mix, edit, send: Boolean(edit) || recolored, colour };
+  });
+  const shownMixes = mixState.map(({ mix, colour }) => ({ ...mix, color: colour }));
+  const mixedEdits: NonNullable<SliceRequest['mixed_edits']> = mixState
+    .filter((m) => m.send)
+    .map(({ mix, edit, colour }) =>
+      mix.gradient
+        ? {
+            slot_id: mix.slot_id,
+            gradient_range: edit?.gradientRange ?? [mix.gradient.start, mix.gradient.end],
+            color: colour,
+          }
+        : { slot_id: mix.slot_id, ratios: edit?.ratios ?? mix.ratios, color: colour },
+    );
+  const editMix = (slotId: number, edit: MixEdit | null) =>
+    setMixEdits((current) => {
+      const next = new Map(current);
+      if (edit) next.set(slotId, edit);
+      else next.delete(slotId);
+      return next;
+    });
 
   const presetsQuery = useQuery({
     queryKey: ['slicerPresets'],
@@ -1147,6 +1191,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       filament_colours: filamentSlots.map(
         (slot, i) => filamentColours[i] ?? slot.color ?? '',
       ),
+      ...(mixedEdits.length > 0 ? { mixed_edits: mixedEdits } : {}),
       ...(plate != null ? { plate } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
       // The preset refs above are still sent (the backend validator requires
@@ -1851,7 +1896,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 )}
                 {/* A mixed-color project's mixes are printed from the physical rows
                     above, so they get no preset of their own (#3919). */}
-                <MixedFilamentList mixes={filamentReqsQuery.data?.mixed_filaments} filaments={fileSlots} />
+                <MixedFilamentList
+                  mixes={shownMixes}
+                  filaments={fileSlots.map((slot) => ({ slot_id: slot.slot_id, color: rowColour(slot.slot_id) }))}
+                  edits={mixEdits}
+                  onEdit={editMix}
+                />
                 </>
               )}
                 </div>

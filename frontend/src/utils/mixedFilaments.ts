@@ -83,3 +83,24 @@ export function mixSwatch(mix: MixedFilament, recipe: MixRecipe): string {
   }
   return `linear-gradient(to right, ${recipe.parts.map((p) => p.color ?? FALLBACK).join(', ')})`;
 }
+
+/**
+ * A mix's color as Bambu Studio recomputes it from its components' colors
+ * (`recompute_mixed_slot_colors`, src/slic3r/GUI/FilamentBitmapUtils.cpp,
+ * v02.09.02.62): a gradient is its first and last components at 50/50 whatever
+ * its range, any other mix its components at `ratios` (the mix's own by
+ * default). Null when a component has no usable color.
+ */
+export function studioMixColor(
+  mix: MixedFilament,
+  colorOf: (slotId: number) => string | null | undefined,
+  ratios: number[] = mix.ratios,
+): string | null {
+  const gradient = mix.gradient !== null && mix.components.length >= 2;
+  const ids = gradient ? [mix.components[0], mix.components[mix.components.length - 1]] : mix.components;
+  const weights = gradient ? [0.5, 0.5] : ratios;
+  if (ids.length === 0 || weights.length !== ids.length) return null;
+  const colors = ids.map((id) => colorOf(id) ?? '');
+  if (colors.some((c) => !/^#[0-9a-f]{6}/i.test(c))) return null;
+  return mixColor(colors, weights);
+}

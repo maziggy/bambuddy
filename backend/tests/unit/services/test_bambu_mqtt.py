@@ -4753,6 +4753,20 @@ class TestStartPrintAmsMapping:
         cmd = self._get_published_command(mqtt_client)
         assert cmd["nozzle_offset_cali"] == 0
 
+    @pytest.mark.parametrize("model", ["H3C", "N10", "P3C", "N11"])
+    def test_nozzle_offset_cali_sent_to_rack_printers(self, mqtt_client, model):
+        """H3C / P3C: one extruder, hotends from a rack. Bambu Studio offers the
+        calibration and sends auto (2); a multi-hotend job sent with 0 was
+        refused with 0502-4014 (#3886)."""
+        mqtt_client.model = model
+        mqtt_client.start_print("test.3mf")
+        assert self._get_published_command(mqtt_client)["nozzle_offset_cali"] == 2
+
+    def test_nozzle_offset_cali_off_on_a_rack_printer(self, mqtt_client):
+        mqtt_client.model = "H3C"
+        mqtt_client.start_print("test.3mf", nozzle_offset_cali="off")
+        assert self._get_published_command(mqtt_client)["nozzle_offset_cali"] == 0
+
 
 class TestStartPrintUniqueIdentityFields:
     """Regression guard: project_id/subtask_id/task_id must be unique per submission (#1011).
@@ -8998,3 +9012,26 @@ class TestDryingCycleEndReport:
         assert report.target_temp == 65
         assert report.target_hours == 2
         assert report.peak_minutes == 120
+
+
+class TestNozzleOffsetCaliModelListsAgree:
+    """NOZZLE_OFFSET_CALI_MODELS is kept in the backend and in frontend utils/printerModel.ts (#3886)."""
+
+    def test_frontend_and_backend_lists_match(self):
+        import re
+        from pathlib import Path
+
+        from backend.app.utils.printer_models import NOZZLE_OFFSET_CALI_MODELS
+
+        relative = Path("frontend") / "src" / "utils" / "printerModel.ts"
+        source = next(
+            (c for parent in Path(__file__).resolve().parents if (c := parent / relative).is_file()),
+            None,
+        )
+        if source is None:
+            pytest.skip("frontend sources not present in this checkout")
+        match = re.search(
+            r"const NOZZLE_OFFSET_CALI_MODELS = new Set\(\[(.*?)\]\)", source.read_text(encoding="utf-8"), re.DOTALL
+        )
+        assert match, "NOZZLE_OFFSET_CALI_MODELS not found in printerModel.ts"
+        assert set(re.findall(r"'([^']+)'", match.group(1))) == set(NOZZLE_OFFSET_CALI_MODELS)

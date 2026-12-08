@@ -7096,7 +7096,11 @@ class BambuMQTTClient:
             # model name for the brief window after connect before push data
             # arrives. _is_dual_nozzle only ever flips False→True, so it's safe
             # as the primary signal.
-            from backend.app.utils.printer_models import is_dual_nozzle_model, is_nozzle_rack_model
+            from backend.app.utils.printer_models import (
+                is_dual_nozzle_model,
+                is_nozzle_rack_model,
+                supports_nozzle_offset_cali,
+            )
 
             is_dual_nozzle = self._is_dual_nozzle or is_dual_nozzle_model(self.model)
             # The scheduler's filament check (#3522) reads the feed with the
@@ -7301,10 +7305,13 @@ class BambuMQTTClient:
                     # 0 = never, 1 = force, 2 = auto (skip if recent). #1721 saw
                     # stage 39 ("Nozzle offset calibration") still queued on 2 —
                     # again the auto contract, not a failure to suppress.
-                    # BambuStudio exposes the toggle only for dual-nozzle
-                    # (H2D/H2D Pro/H2C/X2D); single-nozzle prints resolve to 0 so
-                    # firmware never runs a calibration the head doesn't support.
-                    "nozzle_offset_cali": nozzle_cali_int if is_dual_nozzle else 0,
+                    # BambuStudio exposes the toggle for the two-nozzle printers
+                    # and the H3C / P3C (rack hotends, #3886); other printers
+                    # get 0 so firmware never runs a calibration the head
+                    # doesn't support.
+                    "nozzle_offset_cali": (
+                        nozzle_cali_int if is_dual_nozzle or supports_nozzle_offset_cali(self.model) else 0
+                    ),
                     "subtask_name": filename.replace(".3mf", "").replace(".gcode", ""),
                     "profile_id": "0",
                     "project_id": submission_id,

@@ -2886,7 +2886,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Contar resultados sin responder como buenos al despejar la cama',
     confirmDefaultGoodOnPlateClearDescription: 'Cuando se despeja la cama (manualmente o por la siguiente impresión en cola) y la pregunta sobre el resultado de la impresión sigue sin responder, registrarla automáticamente como pieza buena. La impresión cuenta entonces como buena en cuanto se despeja la cama; una respuesta posterior por Telegram o por enlace solo muestra el resultado ya registrado.',
     defaultNozzleOffsetCali: 'Calibración del offset de boquillas',
-    defaultNozzleOffsetCaliDesc: 'Calibrar los desplazamientos entre boquillas',
+    defaultNozzleOffsetCaliDesc: 'Calibrar los desplazamientos entre fusores',
     tempFanPresetsTitle: 'Predefinidos de temperatura y ventilador',
     tempFanPresetsDescription: 'Personalice los valores de selección rápida en las ventanas emergentes de temperatura y velocidad del ventilador de la tarjeta de impresora. El botón Apagar siempre se muestra.',
     tempFanPresetsNozzle: 'Temperatura de la boquilla',

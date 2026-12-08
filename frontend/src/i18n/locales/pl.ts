@@ -2905,7 +2905,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Traktuj nieudzielone odpowiedzi o wyniku jako dobre po zwolnieniu płyty',
     confirmDefaultGoodOnPlateClearDescription: 'Gdy płyta zostanie zwolniona (ręcznie lub przez następny wydruk z kolejki), a pytanie o wynik wydruku nadal nie ma odpowiedzi, automatycznie zapisz go jako dobrą część. Wydruk liczy się wtedy jako dobry od razu po zwolnieniu płyty; późniejsza odpowiedź przez Telegram lub link pokazuje już tylko zapisany wynik.',
     defaultNozzleOffsetCali: 'Kalibracja przesunięcia dysz',
-    defaultNozzleOffsetCaliDesc: 'Kalibruj przesunięcia dysz między ekstruderami',
+    defaultNozzleOffsetCaliDesc: 'Kalibruj przesunięcia między hotendami',
     tempFanPresetsTitle: 'Wartości temperatury i wentylatora',
     tempFanPresetsDescription: 'Dostosuj wartości szybkiego wyboru w okienkach temperatury i prędkości wentylatora na karcie drukarki. Przycisk Wyłącz jest zawsze widoczny.',
     tempFanPresetsNozzle: 'Temperatura dyszy',

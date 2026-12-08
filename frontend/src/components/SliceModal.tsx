@@ -2,6 +2,7 @@ import { Cloud, CloudOff, Cog, Grid2x2, Loader2, Plus, RefreshCw, Search, Slider
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MixedFilamentList } from './MixedFilamentList';
 import {
   api,
   type PresetRef,
@@ -1848,6 +1849,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     )}
                   </div>
                 )}
+                {/* A mixed-color project's mixes are printed from the physical rows
+                    above, so they get no preset of their own (#3919). */}
+                <MixedFilamentList mixes={filamentReqsQuery.data?.mixed_filaments} filaments={fileSlots} />
                 </>
               )}
                 </div>

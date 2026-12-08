@@ -1,0 +1,188 @@
+/**
+ * The Slice dialog on a Bambu Studio mixed-color project (#3919).
+ *
+ * The mixes are printed from the physical filaments, so the dialog picks a
+ * preset for each physical slot only and lists the mixes under them. An added
+ * filament is a new physical slot after the project's own.
+ */
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { render } from '../utils';
+import { SliceModal, type SliceSource } from '../../components/SliceModal';
+import { SliceJobTrackerProvider } from '../../contexts/SliceJobTrackerContext';
+import { api, type UnifiedPresetsResponse } from '../../api/client';
+
+vi.mock('../../api/client', () => ({
+  api: {
+    getSlicerPresets: vi.fn(),
+    sliceLibraryFile: vi.fn(),
+    sliceArchive: vi.fn(),
+    getSliceJob: vi.fn(),
+    getLibraryFilePlates: vi.fn(),
+    getArchivePlates: vi.fn(),
+    getLibraryFileFilamentRequirements: vi.fn(),
+    getArchiveFilamentRequirements: vi.fn(),
+    getSettings: vi.fn().mockResolvedValue({}),
+    updateSettings: vi.fn().mockResolvedValue({}),
+    listSlicerPipelines: vi.fn(),
+    createSlicerPipeline: vi.fn(),
+    getSlicerPrinterModels: vi.fn(),
+    getSlicerPresetValues: vi.fn(),
+    getSlicerLoadedSpools: vi.fn(),
+  },
+}));
+
+const mockApi = api as unknown as Record<string, ReturnType<typeof vi.fn>>;
+
+const PRESETS: UnifiedPresetsResponse = {
+  orca_cloud: { printer: [], process: [], filament: [] },
+  cloud: {
+    printer: [{ id: 'P1', name: 'H3C', source: 'cloud' }],
+    process: [{ id: 'PR1', name: '0.12mm', source: 'cloud' }],
+    filament: [{ id: 'F-PLA', name: 'Cloud PLA', source: 'cloud', filament_type: 'PLA', filament_colour: '#FFFFFF' }],
+  },
+  local: { printer: [], process: [], filament: [] },
+  standard: { printer: [], process: [], filament: [] },
+  cloud_status: 'ok',
+  orca_cloud_status: 'ok',
+};
+
+const COLOURS = ['#FFFFFF', '#0090DA', '#E24585', '#FCE300', '#000000'];
+const PHYSICAL = COLOURS.map((color, i) => ({
+  slot_id: i + 1,
+  type: 'PLA',
+  color,
+  used_grams: 5,
+  used_meters: 1,
+  used_in_plate: true,
+}));
+const mix = (slot_id: number, components: number[], color: string) => ({
+  slot_id,
+  color,
+  components,
+  ratios: components.map(() => 1 / components.length),
+  gradient: null,
+  used_in_plate: true,
+});
+const MIXES = [mix(6, [2, 3], '#6F517D'), mix(7, [3, 4], '#D26251'), mix(8, [4, 2], '#7DB16A')];
+
+const LIBRARY_3MF: SliceSource = { kind: 'libraryFile', id: 100, filename: 'Yacht.3mf' };
+
+function renderModal() {
+  return render(
+    <SliceJobTrackerProvider>
+      <SliceModal source={LIBRARY_3MF} onClose={vi.fn()} />
+    </SliceJobTrackerProvider>,
+  );
+}
+
+function filamentSelects(): HTMLSelectElement[] {
+  return (screen.getAllByRole('combobox') as HTMLSelectElement[])
+    .filter(
+      (el) =>
+        el.getAttribute('aria-label') !== 'Apply pipeline' &&
+        !(el.getAttribute('aria-label') ?? '').startsWith('Nozzle'),
+    )
+    .slice(3);
+}
+
+async function ready() {
+  await waitFor(() => expect(screen.getByText('H3C')).toBeDefined());
+  await waitFor(() => expect(filamentSelects()[0].value).toBe('cloud:F-PLA'));
+}
+
+describe('SliceModal — mixed-color project (#3919)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi.getSlicerPresets.mockResolvedValue(PRESETS);
+    mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
+    mockApi.getLibraryFilePlates.mockResolvedValue({ file_id: 100, filename: 'Yacht.3mf', is_multi_plate: false, plates: [] });
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Yacht.3mf',
+      plate_id: 1,
+      filaments: PHYSICAL,
+      mixed_filaments: MIXES,
+    });
+    mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
+    mockApi.getSlicerLoadedSpools.mockResolvedValue({ printers: [] });
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42, status: 'pending', status_url: '/api/v1/slice-jobs/42' });
+  });
+
+  it('picks a preset for each physical slot and lists the mixes under them', async () => {
+    renderModal();
+    await ready();
+
+    expect(filamentSelects()).toHaveLength(5);
+    const rows = await screen.findAllByTestId(/^mix-row-/);
+    expect(rows.map((r) => r.getAttribute('data-testid'))).toEqual(['mix-row-6', 'mix-row-7', 'mix-row-8']);
+    expect(within(rows[0]).getAllByTestId('mix-part')).toHaveLength(2);
+  });
+
+  it('sends one preset per physical slot', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    await ready();
+
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+    const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
+    expect(body.filament_presets).toHaveLength(5);
+    expect(body.filament_colours).toEqual(COLOURS);
+  });
+
+  it('adds a filament as the next physical slot', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    await ready();
+
+    await user.click(screen.getByRole('button', { name: 'Add filament' }));
+    expect(filamentSelects()).toHaveLength(6);
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+    const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
+    expect(body.filament_presets).toHaveLength(6);
+    // The mixes still read from the five physical slots.
+    expect(screen.getAllByTestId(/^mix-row-/)).toHaveLength(3);
+  });
+
+  it('lists the mixes when slicing every plate', async () => {
+    const user = userEvent.setup();
+    const plate = (index: number, name: string) => ({
+      index,
+      name,
+      objects: [name],
+      has_thumbnail: false,
+      thumbnail_url: null,
+      print_time_seconds: null,
+      filament_used_grams: null,
+      filaments: [],
+    });
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Yacht.3mf',
+      is_multi_plate: true,
+      plates: [plate(1, 'Hull'), plate(2, 'Sail')],
+    });
+    // Plate 1 alone prints slot 1; every slot is open once all plates are sliced.
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Yacht.3mf',
+      plate_id: 1,
+      filaments: PHYSICAL.map((f) => ({ ...f, used_in_plate: f.slot_id === 1 })),
+      mixed_filaments: MIXES,
+    });
+    renderModal();
+
+    await user.click(await screen.findByRole('button', { name: /Plate 1.*Hull/ }));
+    await ready();
+    await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
+
+    expect(screen.getAllByTestId(/^mix-row-/)).toHaveLength(3);
+    await waitFor(() => expect(filamentSelects().every((s) => !s.disabled)).toBe(true));
+  });
+});

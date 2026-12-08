@@ -737,6 +737,8 @@ export default {
       autoArchiveLabel: 'Archivia automaticamente stampe completate',
       wearCostLabel: 'Costo di usura per ora di stampa ({{currency}})',
       wearCostHelp: 'Quanto costa un\'ora di stampa a questa stampante in usura e ricambi. Viene aggiunto al costo di ogni stampa da ora in poi; le stampe precedenti non cambiano. Lascia vuoto per disattivarlo.',
+      abrasiveWearCostLabel: 'Costo di usura per ora di stampa con filamento abrasivo ({{currency}})',
+      abrasiveWearCostHelp: 'Per i filamenti che richiedono un ugello temprato, come quelli con fibra di carbonio o di vetro (CF, GF) e quelli fosforescenti. Una stampa paga questa tariffa per la quota abrasiva del peso del suo filamento e la tariffa normale per il resto. Lascia vuoto per usare la tariffa normale.',
       dispatchPriorityLabel: 'Priorità per i lavori di qualsiasi modello',
       dispatchPriorityHelp: "Usata quando l'ordine delle stampanti per i lavori di qualsiasi modello è sulla priorità delle stampanti. Si sceglie prima il numero più basso; vuoto va per ultimo.",
       requirePlateClearLabel: "Richiedi conferma piatto libero",

@@ -6113,6 +6113,10 @@ async def _run_migrations(conn):
     await _safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN wear_cost {float_type}")
     await _safe_execute(conn, f"ALTER TABLE print_archives ADD COLUMN wear_cost {float_type}")
 
+    # Migration: a second wear rate for the abrasive share of a run (#3911).
+    # Nullable: without one the normal rate covers abrasive filament too.
+    await _safe_execute(conn, f"ALTER TABLE printers ADD COLUMN abrasive_wear_cost_per_hour {float_type}")
+
     # Migration: a printer's place in the pick order of "Any model" jobs (#2915).
     # Nullable: no printer has one until the order setting is "priority" and one is set.
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN dispatch_priority INTEGER")

@@ -704,6 +704,8 @@ export default {
       autoArchiveLabel: '완료된 인쇄 자동 아카이브',
       wearCostLabel: '출력 시간당 마모 비용 ({{currency}})',
       wearCostHelp: '이 프린터로 한 시간 출력할 때 드는 마모 및 부품 비용입니다. 지금부터 모든 출력의 비용에 더해지며, 이전 출력은 바뀌지 않습니다. 비워 두면 꺼집니다.',
+      abrasiveWearCostLabel: '연마성 필라멘트 출력 시간당 마모 비용 ({{currency}})',
+      abrasiveWearCostHelp: '탄소 섬유나 유리 섬유(CF, GF), 축광 필라멘트처럼 경화 노즐이 필요한 필라멘트용입니다. 출력의 필라멘트 무게 중 연마성 비율에는 이 요율이, 나머지에는 일반 요율이 적용됩니다. 비워 두면 일반 요율을 사용합니다.',
       dispatchPriorityLabel: '모델 지정 작업 우선순위',
       dispatchPriorityHelp: '모델 지정 작업의 프린터 순서가 프린터별 우선순위일 때 사용합니다. 작은 숫자가 먼저 선택되고, 비어 있으면 마지막입니다.',
       requirePlateClearLabel: "플레이트 비움 확인 필요",

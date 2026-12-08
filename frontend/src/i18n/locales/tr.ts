@@ -737,6 +737,8 @@ export default {
       autoArchiveLabel: 'Tamamlanan baskıları otomatik arşivle',
       wearCostLabel: 'Baskı saati başına aşınma maliyeti ({{currency}})',
       wearCostHelp: 'Bir saatlik baskının bu yazıcıya aşınma ve parça olarak maliyeti. Bundan sonra her baskının maliyetine eklenir; önceki baskılar değişmez. Kapatmak için boş bırakın.',
+      abrasiveWearCostLabel: 'Aşındırıcı filament için baskı saati başına aşınma maliyeti ({{currency}})',
+      abrasiveWearCostHelp: 'Karbon veya cam elyaf katkılı (CF, GF) ve karanlıkta parlayan filamentler gibi sertleştirilmiş nozul gerektiren filamentler için. Bir baskı, filament ağırlığının aşındırıcı kısmı için bu ücreti, kalanı için normal ücreti öder. Normal ücreti kullanmak için boş bırakın.',
       dispatchPriorityLabel: 'Herhangi model işleri için öncelik',
       dispatchPriorityHelp: 'Herhangi model işleri için yazıcı sırası yazıcıların önceliğine ayarlıyken kullanılır. En küçük sayı önce seçilir; boş olan en sona gider.',
       requirePlateClearLabel: "Plaka temizleme onayı gerektir",

@@ -742,6 +742,8 @@ export default {
       autoArchiveLabel: 'Automatycznie archiwizuj ukończone wydruki',
       wearCostLabel: 'Koszt zużycia na godzinę druku ({{currency}})',
       wearCostHelp: 'Ile godzina drukowania kosztuje tę drukarkę w zużyciu i częściach. Od teraz jest doliczany do kosztu każdego wydruku; wcześniejsze wydruki nie są zmieniane. Pozostaw puste, aby wyłączyć.',
+      abrasiveWearCostLabel: 'Koszt zużycia na godzinę druku filamentem ściernym ({{currency}})',
+      abrasiveWearCostHelp: 'Dla filamentów, które wymagają hartowanej dyszy, np. z włóknem węglowym lub szklanym (CF, GF) i świecących w ciemności. Wydruk płaci tę stawkę za ścierną część masy filamentu, a zwykłą stawkę za resztę. Pozostaw puste, aby użyć zwykłej stawki.',
       dispatchPriorityLabel: 'Priorytet dla zadań na dowolny model',
       dispatchPriorityHelp: 'Używany, gdy kolejność drukarek dla zadań na dowolny model ustawiono na priorytet drukarek. Najniższy numer jest wybierany pierwszy; puste idzie na koniec.',
       requirePlateClearLabel: "Wymagaj potwierdzenia opróżnienia płyty",

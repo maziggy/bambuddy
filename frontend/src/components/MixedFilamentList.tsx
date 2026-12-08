@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { MixedFilament } from '../types/plates';
+import { useMixRecipes } from '../utils/filamentMixer';
 import { describeMix, mixSwatch } from '../utils/mixedFilaments';
 
 interface MixedFilamentListProps {
@@ -18,6 +19,8 @@ interface MixedFilamentListProps {
  */
 export function MixedFilamentList({ mixes, filaments, labels }: MixedFilamentListProps) {
   const { t } = useTranslation();
+  // Gradient swatches use Studio's measured blends once they are loaded.
+  useMixRecipes();
   if (!mixes || mixes.length === 0) return null;
 
   const slotLabel = (n: number) => t('mixedFilament.slotN', { n });

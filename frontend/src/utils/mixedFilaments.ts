@@ -1,4 +1,5 @@
 import type { MixedFilament } from '../types/plates';
+import { mixColor } from './filamentMixer';
 import { getColorName } from './colors';
 
 /** One physical filament a mix is printed from. `color` is null when the plate
@@ -57,13 +58,13 @@ export function describeMix(
 
 const FALLBACK = '#808080';
 
-/** `a` and `b` (#RRGGBB) mixed with `shareA` of `a`, as #RRGGBB; null for anything else. */
+/**
+ * `a` and `b` (#RRGGBB) mixed with `shareA` of `a`, as #RRGGBB, the way Bambu
+ * Studio colors a gradient's bands (#3919); null for anything else.
+ */
 export function blendHex(a: string, b: string, shareA: number): string | null {
-  const rgb = (hex: string) => (/^#[0-9a-f]{6}$/i.test(hex) ? [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) : null);
-  const [ca, cb] = [rgb(a), rgb(b)];
-  if (!ca || !cb) return null;
-  const channel = (i: number) => Math.round(ca[i] * shareA + cb[i] * (1 - shareA));
-  return `#${[0, 1, 2].map((i) => channel(i).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+  if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return null;
+  return mixColor([a, b], [shareA, 1 - shareA]);
 }
 
 /**

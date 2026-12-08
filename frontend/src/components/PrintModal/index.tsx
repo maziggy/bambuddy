@@ -57,6 +57,7 @@ import type {
 import { DEFAULT_PRINT_OPTIONS, DEFAULT_SCHEDULE_OPTIONS } from './types';
 import { NumberInput } from '../NumberInput';
 import { hasGcodeSnippets, useUiSettings } from '../../hooks/useUiSettings';
+import { supportsNozzleOffsetCali } from '../../utils/printerModel';
 
 /** Same filament: type ignoring case, colour as RRGGBB ignoring `#`, case and alpha. */
 function isSameFilament(a: { type: string; color: string }, b: { type: string; color: string }): boolean {
@@ -2609,22 +2610,17 @@ export function PrintModal({
     }
   }
 
-  // Dual-nozzle gate for the Nozzle Offset Calibration toggle (#1682).
-  // Mirrors backend `DUAL_NOZZLE_MODELS` so model-based assignment can show
-  // the toggle without a specific printer selected. For printer-mode we rely
-  // on the canonical `nozzle_count` field auto-detected from MQTT.
-  const DUAL_NOZZLE_MODELS = useMemo(
-    () => new Set(['H2D', 'H2DPRO', 'H2C', 'X2D']),
-    [],
-  );
+  // Gate for the Nozzle Offset Calibration toggle (#1682): two-nozzle
+  // printers and the H3C / P3C (#3886). Model-based assignment goes by the
+  // model; printer mode also by the `nozzle_count` detected from MQTT.
   const showDualNozzleOptions = useMemo(() => {
-    if (assignmentMode === 'model') {
-      if (!targetModel) return false;
-      return DUAL_NOZZLE_MODELS.has(targetModel.toUpperCase().replace(/[\s-]/g, ''));
-    }
+    if (assignmentMode === 'model') return supportsNozzleOffsetCali(targetModel);
     if (!printers || selectedPrinters.length === 0) return false;
-    return selectedPrinters.some(id => printers.find(p => p.id === id)?.nozzle_count === 2);
-  }, [assignmentMode, targetModel, printers, selectedPrinters, DUAL_NOZZLE_MODELS]);
+    return selectedPrinters.some(id => {
+      const printer = printers.find(p => p.id === id);
+      return !!printer && supportsNozzleOffsetCali(printer.model, printer.nozzle_count);
+    });
+  }, [assignmentMode, targetModel, printers, selectedPrinters]);
 
   return (
     <div

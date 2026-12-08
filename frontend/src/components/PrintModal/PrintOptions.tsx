@@ -29,7 +29,7 @@ const BOOLEAN_MODES = ['off', 'on'] as const;
 /**
  * Print options toggle panel with collapsible UI.
  * Shows bed levelling, flow/vibration calibration, layer inspection, timelapse,
- * and (for dual-nozzle printers only) nozzle offset calibration.
+ * and (for two-nozzle printers and the H3C / P3C) nozzle offset calibration.
  */
 export function PrintOptionsPanel({
   options,

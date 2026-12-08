@@ -416,6 +416,19 @@ def is_dual_nozzle_model(model: str | None) -> bool:
     return normalized in DUAL_NOZZLE_MODELS
 
 
+# Printers Bambu Studio offers nozzle offset calibration for (its printer
+# files' support_nozzle_offset_calibration): the two-nozzle printers and the
+# H3C / P3C, whose hotends come from a rack. Sent as 0 ("never") to an H3C, a
+# multi-hotend job was refused with 0502-4014 (#3886). Must match
+# NOZZLE_OFFSET_CALI_MODELS in frontend utils/printerModel.ts (a test checks).
+NOZZLE_OFFSET_CALI_MODELS = DUAL_NOZZLE_MODELS | frozenset(["H3C", "N10", "P3C", "N11"])
+
+
+def supports_nozzle_offset_cali(model: str | None) -> bool:
+    """Whether a print command to ``model`` carries the nozzle offset calibration choice."""
+    return _model_key(model) in NOZZLE_OFFSET_CALI_MODELS
+
+
 # Chamber heater runs only in the airduct's heating mode (in cooling mode the
 # H3C acks M141 and stays off; the H2 series heats in either).
 CHAMBER_HEATER_NEEDS_HEATING_MODE_MODELS = frozenset(["H3C", "N10"])

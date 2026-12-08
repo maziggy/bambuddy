@@ -382,8 +382,8 @@ describe('SliceModal — mixed-color project (#3919)', () => {
       await user.click(await screen.findByRole('button', { name: /Process settings/ }));
       await screen.findByPlaceholderText('Search settings');
       await user.click(screen.getByRole('button', { name: 'Advanced' }));
-      await user.type(screen.getByPlaceholderText('Search settings'), 'Mixed color sublayer');
-      const tick = await screen.findByRole('checkbox', { name: /source file's value for Mixed color sublayer/ });
+      await user.type(screen.getByPlaceholderText('Search settings'), 'Mixed-color sublayer');
+      const tick = await screen.findByRole('checkbox', { name: /source file's value for Mixed-color sublayer/ });
       expect((tick as HTMLInputElement).checked).toBe(true);
       await user.click(tick);
 

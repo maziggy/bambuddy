@@ -5598,7 +5598,7 @@ export default {
       reset: 'Reset',
       sublayerOff: 'Gradient mixes print as alternating 50/50 layers with mixed-color sublayers off.',
       turnOn: 'Turn it on',
-      variableLayerHeight: 'Mixed color sublayer is enabled. Using it with variable layer height may affect print quality.',
+      variableLayerHeight: 'Mixed-color sublayer is enabled. Using it with variable layer height may affect print quality.',
       orcaUnsupported: 'OrcaSlicer can\'t slice mixed-color filaments. Switch the slicer to Bambu Studio in Settings to slice this project.',
     },
     removeFilament: 'Remove filament',

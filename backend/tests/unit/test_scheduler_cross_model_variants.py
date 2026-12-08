@@ -249,10 +249,14 @@ async def queue_db():
 async def _add_variant_item(ctx, specs):
     """Seed one pending queue item with a variant per (model, overrides) spec."""
     async with ctx.session_maker() as db:
+        # As queueing does: Shortest Job First orders the job by its shortest
+        # version until a printer takes one.
+        estimates = [spec["print_time_seconds"] for spec in specs if spec.get("print_time_seconds")]
         item = PrintQueueItem(
             status="pending",
             position=1,
             target_model=specs[0]["model"],
+            print_time_seconds=min(estimates) if estimates else None,
         )
         db.add(item)
         await db.flush()
@@ -369,6 +373,78 @@ async def test_first_matching_variant_wins_and_is_folded_onto_the_row(queue_db):
             await db.execute(select(PrintQueueVariant).where(PrintQueueVariant.target_model == "H2C"))
         ).scalar_one()
         assert item.library_file_id == chosen.library_file_id
+
+
+@pytest.mark.asyncio
+async def test_a_checked_but_waiting_job_keeps_its_shortest_time(queue_db):
+    """Checking a version against a printer folds its file onto the row, and a
+    job that does not start keeps it. Its time must not follow: Shortest Job
+    First would order it by whichever version was checked last, not the
+    shortest, and the queue page, which orders it by the shortest, would
+    disagree with the scheduler."""
+    item_id = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    scheduler = PrintScheduler()
+
+    async def _find(db, model, exclude_ids, *args, **kwargs):
+        # Each printer of the model has its filament checked, which is what
+        # folds the version's file onto the row; none has enough.
+        await kwargs["is_short"]({"H2S": 1, "H2C": 2}[model])
+        return None, f"Not enough filament on {model}"
+
+    with patch.object(scheduler, "_filament_short_on", AsyncMock(return_value=True)):
+        await _run_check_queue(queue_db, scheduler, AsyncMock(side_effect=_find))
+
+    item = await _get_item(queue_db, item_id)
+    assert item.printer_id is None
+    async with queue_db.session_maker() as db:
+        checked_last = (
+            await db.execute(select(PrintQueueVariant).where(PrintQueueVariant.target_model == "H2C"))
+        ).scalar_one()
+    assert item.library_file_id == checked_last.library_file_id, "the H2C version was checked last"
+    assert item.print_time_seconds == 900, "still ordered by its shortest version"
+
+
+@pytest.mark.asyncio
+async def test_a_job_given_back_by_its_printer_orders_by_its_shortest_time_again(queue_db):
+    """A printer that takes the job and then gives it back (upload refused,
+    plate changer empty) returns it to the pool, where any version may run."""
+    item_id = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    async with queue_db.session_maker() as db:
+        item = (await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))).scalar_one()
+        item.printer_id = 2
+        item.print_time_seconds = 1200
+        await db.commit()
+        assert await PrintScheduler._release_model_assignment(db, item, 2)
+
+    item = await _get_item(queue_db, item_id)
+    assert item.printer_id is None
+    assert item.print_time_seconds == 900
+
+
+@pytest.mark.asyncio
+async def test_a_plain_job_given_back_keeps_its_time(queue_db):
+    async with queue_db.session_maker() as db:
+        item = PrintQueueItem(status="pending", position=1, target_model="H2C", printer_id=2, print_time_seconds=1200)
+        db.add(item)
+        await db.commit()
+        assert await PrintScheduler._release_model_assignment(db, item, 2)
+        item_id = item.id
+
+    item = await _get_item(queue_db, item_id)
+    assert item.printer_id is None
+    assert item.print_time_seconds == 1200
 
 
 @pytest.mark.asyncio

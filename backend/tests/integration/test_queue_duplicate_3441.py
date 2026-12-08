@@ -174,6 +174,50 @@ async def test_cross_model_candidates_are_copied(async_client, db_session):
     assert [(v.library_file_id, v.target_model) for v in variants] == [(first.id, "X1C"), (second.id, "H2D")]
 
 
+async def test_a_copy_of_a_job_with_alternatives_orders_by_its_shortest_version(
+    async_client, db_session, printer_factory
+):
+    """The original carries the time of the version its printer took (#671);
+    the copy waits for any printer again, so Shortest Job First orders it by
+    its shortest version, as a newly queued job."""
+    printer = await printer_factory(model="H2D")
+    first = await _library_file(db_session, "a.gcode.3mf")
+    second = await _library_file(db_session, "b.gcode.3mf")
+    original = await _item(
+        db_session,
+        printer_id=printer.id,
+        target_model="H2D",
+        library_file_id=second.id,
+        print_time_seconds=1200,
+        status="printing",
+    )
+    db_session.add_all(
+        [
+            PrintQueueVariant(
+                queue_item_id=original.id,
+                library_file_id=first.id,
+                target_model="X1C",
+                position=0,
+                print_time_seconds=900,
+            ),
+            PrintQueueVariant(
+                queue_item_id=original.id,
+                library_file_id=second.id,
+                target_model="H2D",
+                position=1,
+                print_time_seconds=1200,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    (copy_id,) = (await _duplicate(async_client, [original.id]))["created_ids"]
+
+    copy = await _load(copy_id)
+    assert copy.printer_id is None
+    assert copy.print_time_seconds == 900
+
+
 async def test_jobs_that_cannot_be_copied_are_skipped(async_client, db_session, printer_factory, archive_factory):
     printer = await printer_factory()
     archive = await archive_factory(printer.id)

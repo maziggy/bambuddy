@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from fastapi import HTTPException
-from sqlalchemy import delete, false, func, or_, select, true, update
+from sqlalchemy import case, delete, exists, false, func, or_, select, true, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -106,7 +106,7 @@ from backend.app.services.printer_manager import (
     supports_drying,
     supports_drying_while_printing,
 )
-from backend.app.services.queue_item_printer import drop_printer_resolved
+from backend.app.services.queue_item_printer import drop_printer_resolved, shortest_variant_time
 from backend.app.services.queue_todo import (
     FilamentHold,
     ShortTray,
@@ -3712,6 +3712,7 @@ class PrintScheduler:
                         # Assign printer and start - clear waiting reason
                         item.printer_id = printer_id
                         item.waiting_reason = None
+                        self._take_variant_time(item, chosen)
                         logger.info("Model-based assignment: queue item %s assigned to printer %s", item.id, printer_id)
 
                         printer = await self._get_printer(db, printer_id)
@@ -3764,6 +3765,7 @@ class PrintScheduler:
                             )
                             item.printer_id = None
                             drop_printer_resolved(item)
+                            self._give_back_variant_time(item)
                             item.waiting_reason = unmappable.reason
                             await db.commit()
                             skip_reasons["filament_out_of_scope"] = skip_reasons.get("filament_out_of_scope", 0) + 1
@@ -3781,6 +3783,7 @@ class PrintScheduler:
                                 waiting_reason = f"{_FILAMENT_WAIT_PREFIX}{wanted}{suffix}"
                                 item.printer_id = None
                                 drop_printer_resolved(item)
+                                self._give_back_variant_time(item)
                                 item.waiting_reason = waiting_reason
                                 await db.commit()
                                 if has_priority:
@@ -4233,7 +4236,17 @@ class PrintScheduler:
 
         Only while it is still pending on this printer: a cancel, or a move the
         user made during the upload, stands. Returns whether the row was released.
+
+        A job with alternatives (#671) orders by its shortest version again, not
+        by the one this printer took.
         """
+        has_variants = exists().where(PrintQueueVariant.queue_item_id == PrintQueueItem.id)
+        shortest = (
+            select(func.min(PrintQueueVariant.print_time_seconds))
+            .where(PrintQueueVariant.queue_item_id == PrintQueueItem.id)
+            .where(PrintQueueVariant.print_time_seconds > 0)
+            .scalar_subquery()
+        )
         result = cast(
             CursorResult,
             await db.execute(
@@ -4241,7 +4254,11 @@ class PrintScheduler:
                 .where(PrintQueueItem.id == item.id)
                 .where(PrintQueueItem.status == "pending")
                 .where(PrintQueueItem.printer_id == printer_id)
-                .values(printer_id=None, error_message=None)
+                .values(
+                    printer_id=None,
+                    error_message=None,
+                    print_time_seconds=case((has_variants, shortest), else_=PrintQueueItem.print_time_seconds),
+                )
                 .execution_options(synchronize_session=False)
             ),
         )
@@ -5624,6 +5641,12 @@ class PrintScheduler:
         Safe to run and re-run: the item's file columns are only ever *read* when it
         has no variants, so an item that gets resolved and then skipped (library-row
         conflict, previous-print gate) is simply resolved again on the next pass.
+
+        It also runs for every candidate *checked* against a printer (filament
+        checks read the file off the row), so the row's estimate is left alone:
+        it is what Shortest Job First orders a waiting job by, the shortest
+        version's, and writing the checked version's would move the job each
+        pass. ``_take_variant_time`` writes the version a printer takes.
         """
         variant = candidate.variant
         if variant is None:
@@ -5647,11 +5670,25 @@ class PrintScheduler:
         item.required_filament_types = variant.required_filament_types
         # The chosen printer's slice decides whether its plate clears itself (#3576).
         item.clears_plate = variant.clears_plate
-        if variant.print_time_seconds is not None:
-            # The row carried the shortest candidate's estimate so SJF could order
-            # it before a printer was known; now that one is chosen, record what is
-            # actually going to run so history and the ETA agree with reality.
-            item.print_time_seconds = variant.print_time_seconds
+
+    @staticmethod
+    def _take_variant_time(item: PrintQueueItem, candidate: _ModelCandidate | None) -> None:
+        """Record the estimate of the version a printer has just taken (#671).
+
+        The row carried the shortest version's estimate so Shortest Job First
+        could order it before a printer was known; now that one is taken,
+        record what is actually going to run so history and the ETA agree with
+        reality. ``_give_back_variant_time`` undoes it if the printer gives the
+        job back.
+        """
+        if candidate is not None and candidate.variant is not None and candidate.variant.print_time_seconds:
+            item.print_time_seconds = candidate.variant.print_time_seconds
+
+    @staticmethod
+    def _give_back_variant_time(item: PrintQueueItem) -> None:
+        """A job with alternatives back in the pool orders by its shortest version again."""
+        if item.variants:
+            item.print_time_seconds = shortest_variant_time(item.variants)
 
     async def _creator_filament_scope(self, db: AsyncSession, user_id: int | None) -> FilamentScope:
         """The filament scope of a job's creator (#3522), resolved once per creator per pass.
@@ -11449,6 +11486,7 @@ class PrintScheduler:
             # conflict worth recomputing over.
             item.printer_id = None
             drop_printer_resolved(item)
+            self._give_back_variant_time(item)
         await db.commit()
 
         job_name = await self._get_job_name(db, item)

@@ -27,3 +27,15 @@ def drop_printer_resolved(item: Any, keep: Iterable[str] = ()) -> None:
     for field, default in PRINTER_RESOLVED_DEFAULTS.items():
         if field not in kept:
             setattr(item, field, default)
+
+
+def shortest_variant_time(variants: Iterable[Any]) -> int | None:
+    """The time Shortest Job First orders a job with alternatives by (#671).
+
+    Until a printer takes one of its versions the job could run any of them,
+    so its row carries the shortest version's estimate; None when no version
+    has one. The version a printer takes writes its own time instead, and it
+    goes back to this when the printer gives the job back.
+    """
+    known = [v.print_time_seconds for v in variants if v.print_time_seconds]
+    return min(known) if known else None

@@ -75,6 +75,10 @@ def remapped_3mf(*, gcode: bool = False) -> bytes:
     return out.getvalue()
 
 
+# The mocked sidecar client of the last ``_slice``, for a call that raises.
+LAST_SERVICE: list = []
+
+
 async def _slice(
     source: bytes,
     *,
@@ -89,15 +93,20 @@ async def _slice(
     request = SliceRequest(
         printer_preset=PresetRef(source="standard", id="Bambu Lab P3C 0.4 nozzle"),
         process_preset=PresetRef(source="standard", id="0.20mm Standard @BBL P3C"),
-        filament_presets=[PresetRef(source="standard", id=PLA)] * presets,
+        filament_presets=request_fields.pop("filament_presets", None)
+        or [PresetRef(source="standard", id=PLA)] * presets,
         plate=1,
         **request_fields,
     )
     service = MagicMock()
     service.close = AsyncMock()
+    LAST_SERVICE[:] = [service]
     service.slice_with_profiles = AsyncMock(side_effect=slicer_api_module.SlicerApiServerError("stop here"))
     service.slice_without_profiles = AsyncMock(side_effect=slicer_api_module.SlicerApiServerError("stop here"))
-    service.remap_filaments = AsyncMock(return_value=remap_returns)
+    service.remap_filaments = AsyncMock(
+        side_effect=remap_returns if isinstance(remap_returns, Exception) else None,
+        return_value=remap_returns,
+    )
 
     settings = {
         "preferred_slicer": slicer,
@@ -249,8 +258,62 @@ class TestAddedFilament:
         assert caught.value.status_code == 400
         assert "needs an updated Bambu Studio sidecar" in caught.value.detail
 
+    @pytest.mark.parametrize(
+        "error, status",
+        [("SlicerApiUnavailableError", 502), ("SlicerTimeoutError", 504)],
+    )
+    async def test_a_sidecar_that_is_down_during_the_remap(self, error, status):
+        from backend.app.services import slicer_api as slicer_api_module
+
+        with pytest.raises(HTTPException) as caught:
+            await _slice(
+                mixed_3mf(),
+                presets=3,
+                filament_colours=["#0090DA", "#E24585", "#FF8000"],
+                process_overrides=INTERFACE_ON_3,
+                remap_returns=getattr(slicer_api_module, error)("down"),
+                raise_errors=True,
+            )
+        assert caught.value.status_code == status
+        assert LAST_SERVICE[0].close.await_count == 1
+
     async def test_no_remap_without_an_added_filament(self):
         service = await _slice(mixed_3mf(), presets=2)
 
         assert service.remap_filaments.await_count == 0
         assert len(service.slice_with_profiles.await_args.kwargs["filament_profile_jsons"]) == 2
+
+
+def _object_on(data: bytes, slot: int) -> bytes:
+    """``data`` with its one object printed on ``slot``."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            payload = src.read(info)
+            if info.filename == "Metadata/model_settings.config":
+                payload = payload.replace(b'key="extruder" value="1"', f'key="extruder" value="{slot}"'.encode())
+            dst.writestr(info, payload)
+    return out.getvalue()
+
+
+class TestFilamentsUsedThroughAMix:
+    """A plate that prints only a mix uses its components' spools (#3919 review)."""
+
+    def test_the_plate_uses_the_mix_components(self):
+        from backend.app.services.slicer_3mf_convert import plate_used_slots
+
+        assert plate_used_slots(_object_on(mixed_3mf(), 3), 1, set()) == {1, 2, 3}
+
+    @pytest.mark.asyncio
+    async def test_each_component_keeps_its_own_preset(self):
+        PETG = "Bambu PETG HF @BBL P3C"
+        # Slot 1 prints the interface, so it is the plate's lowest used slot: before
+        # #3919's fix, slot 2 (used only through the mix) took slot 1's preset.
+        service = await _slice(
+            _object_on(mixed_3mf(), 3),
+            filament_presets=[PresetRef(source="standard", id=PLA), PresetRef(source="standard", id=PETG)],
+            process_overrides={"support_interface_filament": "1", "enable_support": "1"},
+        )
+
+        jsons = service.slice_with_profiles.await_args.kwargs["filament_profile_jsons"]
+        assert PETG in jsons[1]

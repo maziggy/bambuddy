@@ -5287,17 +5287,18 @@ async def _run_slicer_with_fallback(
     # one between plates — so it isn't part of this condition.
     use_arrange_slice_all = arrange_flag and request.plate == 0 and request.export_3mf
 
-    if mixed_remap is not None:
-        primary_bytes = await _remap_mixed_project(
-            service,
-            primary_bytes,
-            model_filename=model_filename,
-            presets=presets,
-            filament_jsons=filament_jsons,
-            remap=mixed_remap,
-        )
-
     try:
+        # Inside the outer try, so a sidecar that is down or stalls during the
+        # remap is reported like any slice, and the client is closed (#3919).
+        if mixed_remap is not None:
+            primary_bytes = await _remap_mixed_project(
+                service,
+                primary_bytes,
+                model_filename=model_filename,
+                presets=presets,
+                filament_jsons=filament_jsons,
+                remap=mixed_remap,
+            )
         try:
             if use_arrange_slice_all:
                 from backend.app.services.slicer_3mf_convert import (

@@ -100,4 +100,13 @@ describe('MixEditor', () => {
 
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
+
+  it('a mix without usable shares starts from equal ones', () => {
+    const onChange = vi.fn();
+    render(<MixEditor mix={{ ...twoColor, ratios: [] }} parts={parts.slice(0, 2)} onChange={onChange} />);
+
+    expect((screen.getByRole('slider', { name: /Blue/ }) as HTMLInputElement).value).toBe('50');
+    fireEvent.change(screen.getByRole('slider', { name: /Blue/ }), { target: { value: '40' } });
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ ratios: [0.4, 0.6] }));
+  });
 });

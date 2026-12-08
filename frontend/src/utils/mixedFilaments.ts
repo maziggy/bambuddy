@@ -88,19 +88,34 @@ export function mixSwatch(mix: MixedFilament, recipe: MixRecipe): string {
  * A mix's color as Bambu Studio recomputes it from its components' colors
  * (`recompute_mixed_slot_colors`, src/slic3r/GUI/FilamentBitmapUtils.cpp,
  * v02.09.02.62): a gradient is its first and last components at 50/50 whatever
- * its range, any other mix its components at `ratios` (the mix's own by
- * default). Null when a component has no usable color.
+ * its range, any other mix its components at `ratios` (the mix's own, as
+ * Studio reads them, by default). Null when a component has no usable color.
  */
 export function studioMixColor(
   mix: MixedFilament,
   colorOf: (slotId: number) => string | null | undefined,
-  ratios: number[] = mix.ratios,
+  ratios?: number[],
 ): string | null {
   const gradient = mix.gradient !== null && mix.components.length >= 2;
   const ids = gradient ? [mix.components[0], mix.components[mix.components.length - 1]] : mix.components;
-  const weights = gradient ? [0.5, 0.5] : ratios;
+  const weights = gradient ? [0.5, 0.5] : (ratios ?? studioRatios(mix));
   if (ids.length === 0 || weights.length !== ids.length) return null;
   const colors = ids.map((id) => colorOf(id) ?? '');
   if (colors.some((c) => !/^#[0-9a-f]{6}/i.test(c))) return null;
   return mixColor(colors, weights);
+}
+
+/**
+ * A mix's shares as Bambu Studio reads them (`parse_mixed_ratios`,
+ * src/libslic3r/FilamentMixer.cpp): non-positive values dropped, a list that
+ * doesn't match the components taken as equal shares, any other normalized
+ * to a sum of 1.
+ */
+export function studioRatios(mix: MixedFilament): number[] {
+  const n = mix.components.length;
+  const positive = mix.ratios.filter((r) => r > 0);
+  if (n === 0) return [];
+  if (positive.length !== n) return mix.components.map(() => 1 / n);
+  const sum = positive.reduce((a, b) => a + b, 0);
+  return Math.abs(sum - 1) > 1e-6 ? positive.map((r) => r / sum) : positive;
 }

@@ -15,6 +15,8 @@ interface MixedFilamentListProps {
   /** The Slice dialog's edits by mix slot (#3919); with `onEdit`, each mix can be tuned. */
   edits?: ReadonlyMap<number, MixEdit>;
   onEdit?: (slotId: number, edit: MixEdit | null) => void;
+  /** Colors to show in place of the mixes' own, by mix slot: the Slice dialog's recolors. */
+  shownColors?: ReadonlyMap<number, string>;
 }
 
 /**
@@ -22,7 +24,7 @@ interface MixedFilamentListProps {
  * and what it is printed from. A mix is never a slot, so nothing here maps or
  * picks; Bambuddy sends the printer -1 for it, as Bambu Studio does.
  */
-export function MixedFilamentList({ mixes, filaments, labels, edits, onEdit }: MixedFilamentListProps) {
+export function MixedFilamentList({ mixes, filaments, labels, edits, onEdit, shownColors }: MixedFilamentListProps) {
   const { t } = useTranslation();
   // Gradient swatches use Studio's measured blends once they are loaded.
   useMixRecipes();
@@ -46,17 +48,20 @@ export function MixedFilamentList({ mixes, filaments, labels, edits, onEdit }: M
         {mixes.map((mix) => {
           const edit = edits?.get(mix.slot_id);
           // The row reads as the mix will print: an edit's shares, range and color.
+          const shownColor = shownColors?.get(mix.slot_id);
           const shown = edit
             ? {
                 ...mix,
-                color: edit.color,
+                color: shownColor ?? edit.color,
                 ratios: edit.ratios ?? mix.ratios,
                 gradient:
                   edit.gradientRange && mix.gradient
                     ? { start: edit.gradientRange[0], end: edit.gradientRange[1] }
                     : mix.gradient,
               }
-            : mix;
+            : shownColor
+              ? { ...mix, color: shownColor }
+              : mix;
           const recipe = describeMix(shown, filaments, labels, slotLabel);
           const swatch = mixSwatch(shown, recipe);
           return (

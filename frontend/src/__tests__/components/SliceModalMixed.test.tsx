@@ -152,9 +152,9 @@ describe('SliceModal — mixed-color project (#3919)', () => {
     expect(screen.getAllByTestId(/^mix-row-/)).toHaveLength(3);
   });
 
-  it('lists the mixes when slicing every plate', async () => {
+  it('lists every plate\'s mixes when slicing every plate', async () => {
     const user = userEvent.setup();
-    const plate = (index: number, name: string) => ({
+    const plate = (index: number, name: string, mixed_filaments: typeof MIXES) => ({
       index,
       name,
       objects: [name],
@@ -163,28 +163,35 @@ describe('SliceModal — mixed-color project (#3919)', () => {
       print_time_seconds: null,
       filament_used_grams: null,
       filaments: [],
+      mixed_filaments,
     });
+    // As the backend answers: each plate lists its own mixes, and the
+    // requirements are those of the plate picked (plate 1, with mix 6 only).
     mockApi.getLibraryFilePlates.mockResolvedValue({
       file_id: 100,
       filename: 'Yacht.3mf',
       is_multi_plate: true,
-      plates: [plate(1, 'Hull'), plate(2, 'Sail')],
+      plates: [plate(1, 'Hull', [MIXES[0]]), plate(2, 'Sail', [MIXES[1], MIXES[2]])],
     });
-    // Plate 1 alone prints slot 1; every slot is open once all plates are sliced.
     mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
       file_id: 100,
       filename: 'Yacht.3mf',
       plate_id: 1,
-      filaments: PHYSICAL.map((f) => ({ ...f, used_in_plate: f.slot_id === 1 })),
-      mixed_filaments: MIXES,
+      filaments: PHYSICAL.map((f) => ({ ...f, used_in_plate: f.slot_id <= 3 })),
+      mixed_filaments: [MIXES[0]],
     });
     renderModal();
 
     await user.click(await screen.findByRole('button', { name: /Plate 1.*Hull/ }));
     await ready();
+    expect(screen.getAllByTestId(/^mix-row-/)).toHaveLength(1);
     await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
 
-    expect(screen.getAllByTestId(/^mix-row-/)).toHaveLength(3);
+    expect(screen.getAllByTestId(/^mix-row-/).map((r) => r.getAttribute('data-testid'))).toEqual([
+      'mix-row-6',
+      'mix-row-7',
+      'mix-row-8',
+    ]);
     await waitFor(() => expect(filamentSelects().every((s) => !s.disabled)).toBe(true));
   });
 
@@ -206,6 +213,10 @@ describe('SliceModal — mixed-color project (#3919)', () => {
 
       await user.click(within(await screen.findByTestId('mix-row-6')).getByRole('button', { name: 'Tune' }));
       fireEvent.change(screen.getByRole('slider', { name: /Share of/ }), { target: { value: '40' } });
+
+      // Before is the project's color, New the edited one.
+      expect(screen.getByTestId('mix-before').style.background).toBe('rgb(111, 81, 125)');
+      expect(screen.getByTestId('mix-after').style.background).toBe('rgb(123, 77, 119)');
 
       const body = await slice(user);
       expect(body.mixed_edits).toEqual([{ slot_id: 6, ratios: [0.4, 0.6], color: '#7B4D77' }]);
@@ -231,6 +242,28 @@ describe('SliceModal — mixed-color project (#3919)', () => {
       renderModal();
       await ready();
       expect((await slice(user)).mixed_edits).toBeUndefined();
+    });
+
+    it('recolors a mix with the shares Studio reads from its own', async () => {
+      const user = userEvent.setup();
+      // Studio reads an empty list as equal shares and normalizes any other sum.
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+        file_id: 100,
+        filename: 'Yacht.3mf',
+        plate_id: 1,
+        filaments: PHYSICAL,
+        mixed_filaments: [{ ...MIXES[0], ratios: [] }, { ...MIXES[1], ratios: [0.3, 0.3] }],
+      });
+      renderModal();
+      await ready();
+
+      fireEvent.change(screen.getAllByLabelText('Filament colour')[2], { target: { value: '#ec008c' } });
+
+      const edits = (await slice(user)).mixed_edits as Array<{ slot_id: number; ratios: number[] }>;
+      expect(edits.map((e) => [e.slot_id, e.ratios])).toEqual([
+        [6, [0.5, 0.5]],
+        [7, [0.5, 0.5]],
+      ]);
     });
 
     it('recolors an untouched mix when a component gets another color', async () => {

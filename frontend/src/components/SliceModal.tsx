@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MixedFilamentList } from './MixedFilamentList';
 import type { MixEdit } from './MixEditor';
-import { studioMixColor } from '../utils/mixedFilaments';
+import { studioMixColor, studioRatios } from '../utils/mixedFilaments';
 import { effectiveSublayer } from '../utils/mixedSublayer';
 import {
   api,
@@ -590,14 +590,29 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     return i < 0 ? '' : filamentColours[i] || fileSlots[i].color || '';
   };
   const projectColour = (slotId: number) => fileSlots.find((s) => s.slot_id === slotId)?.color ?? '';
-  const mixes = useMemo(() => filamentReqsQuery.data?.mixed_filaments ?? [], [filamentReqsQuery.data]);
+  // Slicing every plate prints every plate's mixes; the requirements are the
+  // picked plate's only, so the plates list supplies the rest.
+  const mixes = useMemo(() => {
+    const own = filamentReqsQuery.data?.mixed_filaments ?? [];
+    if (!sliceAllPlates) return own;
+    const bySlot = new Map(own.map((m) => [m.slot_id, m]));
+    for (const plate of platesQuery.data?.plates ?? []) {
+      for (const m of plate.mixed_filaments ?? []) if (!bySlot.has(m.slot_id)) bySlot.set(m.slot_id, m);
+    }
+    return [...bySlot.values()].sort((a, b) => a.slot_id - b.slot_id);
+  }, [filamentReqsQuery.data, platesQuery.data, sliceAllPlates]);
   const mixState = mixes.map((mix) => {
     const edit = mixEdits.get(mix.slot_id);
-    const recolored = mix.components.some((id) => rowColour(id).toUpperCase() !== projectColour(id).toUpperCase());
+    // A recolor resends the mix's own shares (as Studio reads them) or range.
+    const resendable =
+      !mix.gradient ||
+      (mix.gradient.start > 0 && mix.gradient.start < 1 && mix.gradient.end > 0 && mix.gradient.end < 1);
+    const recolored =
+      resendable && mix.components.some((id) => rowColour(id).toUpperCase() !== projectColour(id).toUpperCase());
     const colour = edit || recolored ? (studioMixColor(mix, rowColour, edit?.ratios) ?? edit?.color ?? mix.color) : mix.color;
     return { mix, edit, send: Boolean(edit) || recolored, colour };
   });
-  const shownMixes = mixState.map(({ mix, colour }) => ({ ...mix, color: colour }));
+  const shownMixColours = new Map(mixState.map(({ mix, colour }) => [mix.slot_id, colour]));
   const mixedEdits: NonNullable<SliceRequest['mixed_edits']> = mixState
     .filter((m) => m.send)
     .map(({ mix, edit, colour }) =>
@@ -607,7 +622,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
             gradient_range: edit?.gradientRange ?? [mix.gradient.start, mix.gradient.end],
             color: colour,
           }
-        : { slot_id: mix.slot_id, ratios: edit?.ratios ?? mix.ratios, color: colour },
+        : { slot_id: mix.slot_id, ratios: edit?.ratios ?? studioRatios(mix), color: colour },
     );
   const editMix = (slotId: number, edit: MixEdit | null) =>
     setMixEdits((current) => {
@@ -1906,7 +1921,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 {/* A mixed-color project's mixes are printed from the physical rows
                     above, so they get no preset of their own (#3919). */}
                 <MixedFilamentList
-                  mixes={shownMixes}
+                  mixes={mixes}
+                  shownColors={shownMixColours}
                   filaments={fileSlots.map((slot) => ({ slot_id: slot.slot_id, color: rowColour(slot.slot_id) }))}
                   edits={mixEdits}
                   onEdit={orcaMixed ? undefined : editMix}

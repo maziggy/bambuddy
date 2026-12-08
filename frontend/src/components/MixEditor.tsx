@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import type { MixedFilament } from '../types/plates';
-import { studioMixColor } from '../utils/mixedFilaments';
+import { studioMixColor, studioRatios } from '../utils/mixedFilaments';
 
 /** One mix's tuning in the Slice dialog (#3919), sent with the slice only. */
 export interface MixEdit {
@@ -75,7 +75,7 @@ export function MixEditor({ mix, parts, edit, onChange }: MixEditorProps) {
       </div>
     );
   } else {
-    const shares = (edit?.ratios ?? mix.ratios).map(percent);
+    const shares = (edit?.ratios ?? studioRatios(mix)).map(percent);
     // The last share is whatever the others leave, so the shares always add up to 100.
     const lead = shares.slice(0, -1);
     const rest = 100 - lead.reduce((s, v) => s + v, 0);

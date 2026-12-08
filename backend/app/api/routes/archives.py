@@ -4778,6 +4778,17 @@ async def get_archive_capabilities(
                             except ValueError:
                                 pass  # Skip filament entry with non-numeric ID
 
+                    # A mixed filament is a slot of its own (#3919): an object
+                    # printed with it is colored as the mix, not the default.
+                    if filament_map:
+                        for mixed in root.findall(".//mixed_filament"):
+                            try:
+                                slot = int(mixed.get("id", ""))
+                            except ValueError:
+                                continue
+                            if slot >= 1 and mixed.get("color"):
+                                filament_map.setdefault(slot - 1, mixed.get("color"))
+
                     if filament_map:
                         max_tool = max(filament_map.keys())
                         for i in range(max_tool + 1):

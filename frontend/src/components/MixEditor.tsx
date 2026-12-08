@@ -125,24 +125,28 @@ export function MixEditor({ mix, parts, edit, onChange }: MixEditorProps) {
 
   const after = edit?.color ?? color(edit?.ratios);
   return (
-    <div data-testid={`mix-editor-${mix.slot_id}`} className="mt-1 mb-2 ml-4 space-y-1.5 text-xs">
+    <div
+      data-testid={`mix-editor-${mix.slot_id}`}
+      className="mt-2 pt-2 space-y-2 border-t border-bambu-dark-tertiary text-xs"
+    >
       {controls}
+      <p className="text-bambu-gray/70">{t('slice.mixed.minShare')}</p>
       <div className="flex items-center gap-2 text-bambu-gray">
         <span>{t('slice.mixed.before')}</span>
         <span
           data-testid="mix-before"
-          className="w-4 h-4 rounded-full border border-white/20"
+          className="w-5 h-5 rounded-full border border-white/20"
           style={{ background: mix.color }}
           aria-hidden="true"
         />
-        <span>{t('slice.mixed.after')}</span>
+        <span aria-hidden="true">→</span>
         <span
           data-testid="mix-after"
-          className="w-4 h-4 rounded-full border border-white/20"
+          className="w-5 h-5 rounded-full border border-white/20"
           style={{ background: after }}
           aria-hidden="true"
         />
-        <span className="text-bambu-gray/70">{t('slice.mixed.minShare')}</span>
+        <span>{t('slice.mixed.after')}</span>
         {edit && (
           <button type="button" onClick={() => onChange(null)} className="ml-auto text-bambu-green hover:underline">
             {t('slice.mixed.reset')}

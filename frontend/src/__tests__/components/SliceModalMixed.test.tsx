@@ -223,6 +223,25 @@ describe('SliceModal — mixed-color project (#3919)', () => {
       expect(body.filament_presets).toHaveLength(5);
     });
 
+    it('opens the editor as one panel with its mix, and closes it', async () => {
+      const user = userEvent.setup();
+      renderModal();
+      await ready();
+
+      await user.click(within(await screen.findByTestId('mix-row-6')).getByRole('button', { name: 'Tune' }));
+      const panel = screen.getByTestId('mix-panel-6');
+      expect(within(panel).getByTestId('mix-row-6')).toBeTruthy();
+      expect(within(panel).getByTestId('mix-editor-6')).toBeTruthy();
+      expect(panel.getAttribute('data-open')).toBe('true');
+
+      // Opening another mix closes the first.
+      await user.click(within(screen.getByTestId('mix-row-7')).getByRole('button', { name: 'Tune' }));
+      expect(screen.queryByTestId('mix-editor-6')).toBeNull();
+      await user.click(within(screen.getByTestId('mix-row-7')).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByTestId('mix-editor-7')).toBeNull();
+      expect(screen.getByTestId('mix-panel-7').getAttribute('data-open')).toBe('false');
+    });
+
     it('sends no edits for an untouched project', async () => {
       const user = userEvent.setup();
       renderModal();

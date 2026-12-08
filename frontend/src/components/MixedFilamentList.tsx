@@ -64,9 +64,22 @@ export function MixedFilamentList({ mixes, filaments, labels, edits, onEdit, sho
               : mix;
           const recipe = describeMix(shown, filaments, labels, slotLabel);
           const swatch = mixSwatch(shown, recipe);
+          const isOpen = onEdit !== undefined && open === mix.slot_id;
           return (
-            <div key={mix.slot_id} className="break-inside-avoid">
-            <div data-testid={`mix-row-${mix.slot_id}`} className="mb-1.5 flex items-start gap-x-1.5 break-inside-avoid">
+            // The open mix and its editor form one raised panel, set apart from
+            // the rows around it; closed, the panel has no visible edge.
+            <div
+              key={mix.slot_id}
+              data-testid={`mix-panel-${mix.slot_id}`}
+              data-open={isOpen}
+              className={`-mx-2 px-2 break-inside-avoid rounded-lg border ${
+                isOpen ? 'my-1.5 py-2 border-bambu-green/40 bg-bambu-dark shadow-lg' : 'border-transparent'
+              }`}
+            >
+            <div
+              data-testid={`mix-row-${mix.slot_id}`}
+              className={`flex items-start gap-x-1.5 break-inside-avoid ${isOpen ? '' : 'mb-1.5'}`}
+            >
               <span
                 data-testid="mix-swatch"
                 className="mt-0.5 w-3 h-3 rounded-full border border-white/20 flex-shrink-0"
@@ -96,15 +109,18 @@ export function MixedFilamentList({ mixes, filaments, labels, edits, onEdit, sho
               {onEdit && (
                 <button
                   type="button"
-                  onClick={() => setOpen(open === mix.slot_id ? null : mix.slot_id)}
-                  aria-expanded={open === mix.slot_id}
-                  className="ml-auto whitespace-nowrap text-bambu-green hover:underline"
+                  onClick={() => setOpen(isOpen ? null : mix.slot_id)}
+                  aria-expanded={isOpen}
+                  // Muted until it matters: green once the mix is tuned, white while open.
+                  className={`ml-auto pl-2 whitespace-nowrap hover:underline ${
+                    isOpen ? 'text-white' : edit ? 'text-bambu-green' : 'text-bambu-gray hover:text-bambu-green'
+                  }`}
                 >
-                  {t('slice.mixed.edit')}
+                  {isOpen ? t('common.close') : t('slice.mixed.edit')}
                 </button>
               )}
             </div>
-            {onEdit && open === mix.slot_id && (
+            {isOpen && onEdit && (
               <MixEditor
                 mix={mix}
                 parts={recipe.parts.map((p) => ({ slotId: p.slotId, color: p.color ?? '', label: p.label }))}

@@ -83,7 +83,16 @@ export function MixedFilamentList({ mixes, filaments, labels, edits, onEdit, sho
               <span
                 data-testid="mix-swatch"
                 className="mt-0.5 w-3 h-3 rounded-full border border-white/20 flex-shrink-0"
-                style={{ background: swatch, backgroundOrigin: 'border-box' }}
+                // Longhands only. Mixed with the background shorthand, a
+                // backgroundOrigin is reset by the browser each time React
+                // rewrites the background (a recolor or a tuned mix), and the
+                // gradient then repeats under the border, rimming the swatch
+                // with the opposite end's color.
+                style={
+                  swatch.startsWith('linear-gradient')
+                    ? { backgroundImage: swatch, backgroundOrigin: 'border-box' }
+                    : { backgroundColor: swatch }
+                }
                 aria-hidden="true"
               />
               {/* One block beside the swatch, so a long recipe wraps under its first

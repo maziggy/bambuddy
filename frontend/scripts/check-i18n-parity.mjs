@@ -145,6 +145,7 @@ function isAlwaysAllowedIdentical(value) {
 // German loanwords / cognates from English are extensive. Most short technical
 // UI labels are identical in DE. List below curates the legitimate ones.
 const DE_COGNATES = [
+  'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the DE term too
   'Tag: {{tag}}', 'Original:', 'URL *', 'Name (A-Z)', 'Name (Z-A)',  // #3638: same in this language
   'Hostname', 'Backend', 'K-Profile', 'Kernel',  // #3631: same word in this language
   'A4 (210 × 297 mm)',  // #3296 page size name in the custom label sheet form — ISO name and metric size, written the same
@@ -248,6 +249,7 @@ const FR_COGNATES = [
 
 // Italian cognates.
 const IT_COGNATES = [
+  'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the IT term too
   'WiFi: {{signal}} dBm - {{strength}}', 'Tag: {{tag}}', '{{speed}}x (output: {{duration}})', 'Output:', 'URL *', '{{count}} tag',  // #3638: same in this language
   'Database', 'Backend', 'Kernel',  // #3631: same word in this language
   'Account',  // #3602 account menu — the Italian word for a user account
@@ -303,6 +305,7 @@ const JA_COGNATES = [
 
 // Portuguese (BR) cognates.
 const PT_BR_COGNATES = [
+  'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the PT-BR term too
   'Original:', 'URL *', '{{count}} tag', '{{count}} tags',  // #3638: same in this language
   'total: {{cost}}', 'Backend', 'Kernel',  // #3631: same word in this language
   'A4 (210 × 297 mm)',  // #3296 page size name in the custom label sheet form — ISO name and metric size, written the same
@@ -494,6 +497,7 @@ const UK_COGNATES = [
 // are used untranslated by Dutch slicer users. Each entry below was
 // checked individually against the Dutch translation in #2891.
 const NL_COGNATES = [
+  'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the NL term too
   '{{day}} {{hour}}: {{count}} print', '{{day}} {{hour}}: {{count}} prints', 'AMS {{amsId}} T{{trayId}} · Printer #{{printerId}}', 'Tag: {{tag}}', 'Printer {{id}}', 'URL *', '{{count}} tag', '{{count}} tags', 'Cache', '~{{weight}}g filament', '{{date}}: {{count}} print', '{{date}}: {{count}} prints',  // #3638: same in this language
   'Database', 'Backend', 'In AMS', 'Kernel',  // #3631: same word in this language
   'Bed {{now}} / {{target}} °C',  // #3839 preheat on the printer card — "bed" is the Dutch word too

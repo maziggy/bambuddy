@@ -7500,6 +7500,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Filament mieszany",
+    hint: "Drukowany naprzemiennymi cienkimi warstwami powyższych filamentów. Nie zajmuje gniazda.",
+    count: "Mieszane: {{count}}",
+    slotN: "Gniazdo {{n}}",
+  },
   modelViewer: {
     stepConverting: 'Konwertowanie modelu STEP… {{seconds}} s',
     stepSlowHint: 'Duże pliki STEP mogą wymagać minuty lub dłużej.',

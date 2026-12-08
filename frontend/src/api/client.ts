@@ -1,6 +1,6 @@
 import type { KProfileWriteResult } from '../utils/kprofileWrite';
 import type { BambuCatalogColor } from '../utils/colors';
-import type { ArchivePlatesResponse, LibraryFilePlatesResponse } from '../types/plates';
+import type { ArchivePlatesResponse, LibraryFilePlatesResponse, MixedFilament } from '../types/plates';
 import { batched, byField, byId } from './batch';
 
 const API_BASE = '/api/v1';
@@ -6333,6 +6333,7 @@ export const api = {
           used_grams: number;
           used_meters: number;
         }>;
+        mixed_filaments?: MixedFilament[];
       }>;
       is_multi_plate: boolean;
       // The bed the file was prepared for (#3813); null when it does not say.
@@ -7032,6 +7033,8 @@ export const api = {
         /** Slicer filament preset id, e.g. GFG03; '' when the 3MF names none. */
         tray_info_idx?: string;
       }>;
+      /** The plate's mixed filaments, never part of `filaments` (#3901). */
+      mixed_filaments?: MixedFilament[];
     }>(`/archives/${archiveId}/filament-requirements${qs.toString() ? `?${qs}` : ''}`);
   },
   uploadArchivesBulk: async (files: File[], printerId?: number): Promise<BulkUploadResult> => {
@@ -9160,6 +9163,8 @@ export const api = {
         /** Slicer filament preset id, e.g. GFG03; '' when the 3MF names none. */
         tray_info_idx?: string;
       }>;
+      /** The plate's mixed filaments, never part of `filaments` (#3901). */
+      mixed_filaments?: MixedFilament[];
     }>(`/library/files/${fileId}/filament-requirements${qs.toString() ? `?${qs}` : ''}`);
   },
 

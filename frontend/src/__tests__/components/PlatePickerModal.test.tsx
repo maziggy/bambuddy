@@ -97,4 +97,18 @@ describe('PlatePickerModal', () => {
     const img = screen.getByAltText(/plate 1/i) as HTMLImageElement;
     expect(img.src).toContain('/api/v1/archives/42/plate-thumbnail/1');
   });
+
+  it('counts mixes', () => {
+    const filament = { type: 'PLA', color: '#FFFFFF', used_grams: 1, used_meters: 1 };
+    const mix = { type: 'PLA', color: '#373737', components: [1, 2], ratios: [0.5, 0.5], gradient: null };
+    const plates = [
+      makePlate({
+        filaments: [1, 2, 3, 4].map((slot_id) => ({ ...filament, slot_id })),
+        mixed_filaments: [5, 6].map((slot_id) => ({ ...mix, slot_id })),
+      }),
+    ];
+    render(<PlatePickerModal plates={plates} onSelect={() => {}} onClose={() => {}} />);
+
+    expect(screen.getByText(/4 filaments \+ 2 mixed/)).toBeInTheDocument();
+  });
 });

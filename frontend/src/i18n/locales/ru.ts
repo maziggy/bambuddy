@@ -7173,6 +7173,13 @@ export default {
       message: "Удалить «{{name}}»? Все службы этого виртуального принтера будут остановлены.",
     },
   },
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Смешанный филамент",
+    hint: "Печатается чередованием тонких слоёв филаментов выше. Не занимает слот.",
+    count: "Смешанных: {{count}}",
+    slotN: "Слот {{n}}",
+  },
   modelViewer: {
     stepConverting: "Преобразование STEP-модели… {{seconds}} с",
     stepSlowHint: "Большие STEP-файлы могут обрабатываться минуту и дольше.",

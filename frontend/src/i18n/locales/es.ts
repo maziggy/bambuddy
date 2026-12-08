@@ -7458,6 +7458,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Filamento mezclado",
+    hint: "Se imprime alternando capas finas de los filamentos de arriba. No ocupa ninguna ranura.",
+    count: "{{count}} mezclados",
+    slotN: "Ranura {{n}}",
+  },
   modelViewer: {
     stepConverting: 'Convirtiendo el modelo STEP… {{seconds}} s',
     stepSlowHint: 'Los archivos STEP grandes pueden tardar un minuto o más.',

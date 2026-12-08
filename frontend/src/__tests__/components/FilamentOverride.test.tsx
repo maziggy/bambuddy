@@ -1038,3 +1038,26 @@ describe('FilamentOverride inventory group (#3590)', () => {
     expect(screen.queryAllByRole('group')).toHaveLength(0);
   });
 });
+
+describe('FilamentOverride — mixed filaments (#3901)', () => {
+  it('lists mixes at the end of the panel', () => {
+    render(
+      <FilamentOverride
+        filamentReqs={{
+          ...defaultFilamentReqs,
+          mixed_filaments: [
+            { slot_id: 2, type: 'PLA', color: '#7F0000', components: [1, 3], ratios: [0.35, 0.65], gradient: null },
+          ],
+        }}
+        availableFilaments={defaultAvailable}
+        overrides={{}}
+        onChange={mockOnChange}
+      />
+    );
+
+    expect(screen.getByText('Mixed filament · 1')).toBeInTheDocument();
+    expect(screen.getByTestId('mix-row-2')).toHaveTextContent('35%');
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+  });
+});
+

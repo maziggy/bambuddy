@@ -7532,6 +7532,13 @@ errors: {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Blandat filament",
+    hint: "Skrivs ut genom att växla tunna lager av filamenten ovan. Upptar ingen plats.",
+    count: "{{count}} blandade",
+    slotN: "Plats {{n}}",
+  },
   modelViewer: {
     stepConverting: 'Konverterar STEP-modellen… {{seconds}} s',
     stepSlowHint: 'Stora STEP-filer kan ta en minut eller mer.',

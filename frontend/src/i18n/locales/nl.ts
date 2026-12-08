@@ -7501,6 +7501,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Gemengd filament",
+    hint: "Geprint door dunne lagen van de filamenten hierboven af te wisselen. Neemt geen slot in.",
+    count: "{{count}} gemengd",
+    slotN: "Slot {{n}}",
+  },
   modelViewer: {
     stepConverting: 'STEP-model wordt geconverteerd… {{seconds}} s',
     stepSlowHint: 'Grote STEP-bestanden kunnen een minuut of langer duren.',

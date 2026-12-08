@@ -77,6 +77,7 @@ from backend.app.services.printer_media import VIDEO_SUFFIXES, match_ipcam_chunk
 from backend.app.utils.archive_paths import archive_photos_dir, find_archive_photo
 from backend.app.utils.http import build_content_disposition, download_error_response, safe_download_filename
 from backend.app.utils.local_time import day_zone, local_date_end, local_date_start, to_naive_utc
+from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
 from backend.app.utils.threemf_tools import (
     default_plate_gcode_name,
     expand_to_project_slots,
@@ -5402,6 +5403,7 @@ async def get_archive_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
+                        "mixed_filaments": extract_mixed_filaments_from_3mf(zf, plate_id=idx),
                         "bed_type": meta.get("bed_type"),
                     }
                 )
@@ -5548,9 +5550,14 @@ async def get_filament_requirements(
         raise HTTPException(404, "Archive file not found")
 
     filaments = []
+    # Mixed slots are listed apart: they are printed from the filaments
+    # above and never mapped to a tray (#3901).
+    mixed_filaments: list[dict] = []
 
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
+            mixed_filaments = extract_mixed_filaments_from_3mf(zf, plate_id=plate_id)
+
             # Parse slice_info.config for filament requirements
             if "Metadata/slice_info.config" in zf.namelist():
                 content = zf.read("Metadata/slice_info.config").decode()
@@ -5693,6 +5700,7 @@ async def get_filament_requirements(
         "filename": archive.filename,
         "plate_id": plate_id,
         "filaments": filaments,
+        "mixed_filaments": mixed_filaments,
     }
 
 

@@ -144,6 +144,7 @@ from backend.app.utils.filename import (
     validate_print_filename,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
+from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
 from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_rack_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.slicer_strings import first_slicer_string
@@ -3907,6 +3908,7 @@ async def get_library_file_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
+                        "mixed_filaments": extract_mixed_filaments_from_3mf(zf, plate_id=idx),
                     }
                 )
 
@@ -4054,12 +4056,23 @@ async def get_library_file_filament_requirements(
 
     # Only 3MF files have parseable filament info
     if not lib_file.filename.lower().endswith(".3mf"):
-        return {"file_id": file_id, "filename": lib_file.filename, "plate_id": plate_id, "filaments": []}
+        return {
+            "file_id": file_id,
+            "filename": lib_file.filename,
+            "plate_id": plate_id,
+            "filaments": [],
+            "mixed_filaments": [],
+        }
 
     filaments = []
+    # Mixed slots are listed apart: they are printed from the filaments
+    # above and never mapped to a tray (#3901).
+    mixed_filaments: list[dict] = []
 
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
+            mixed_filaments = extract_mixed_filaments_from_3mf(zf, plate_id=plate_id)
+
             # Parse slice_info.config for filament requirements
             if "Metadata/slice_info.config" in zf.namelist():
                 content = zf.read("Metadata/slice_info.config").decode()
@@ -4217,6 +4230,7 @@ async def get_library_file_filament_requirements(
         "filename": lib_file.filename,
         "plate_id": plate_id,
         "filaments": filaments,
+        "mixed_filaments": mixed_filaments,
     }
 
 

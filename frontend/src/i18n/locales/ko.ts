@@ -7185,6 +7185,13 @@ export default {
       installerFailed: '스크립트를 만들 수 없습니다'
     }
   },
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "혼합 필라멘트",
+    hint: "위 필라멘트의 얇은 층을 번갈아 쌓아 출력합니다. 슬롯에 넣지 않습니다.",
+    count: "혼합 {{count}}개",
+    slotN: "슬롯 {{n}}",
+  },
   modelViewer: {
     stepConverting: 'STEP 모델 변환 중… {{seconds}}초',
     stepSlowHint: '큰 STEP 파일은 1분 이상 걸릴 수 있습니다.',

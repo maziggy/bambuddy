@@ -1,0 +1,74 @@
+import { useTranslation } from 'react-i18next';
+import type { MixedFilament } from '../types/plates';
+import { describeMix, mixSwatch } from '../utils/mixedFilaments';
+
+interface MixedFilamentListProps {
+  /** The plate's mixed filaments (#3901); renders nothing when there are none. */
+  mixes: MixedFilament[] | undefined;
+  /** The plate's physical filaments the mixes are printed from. */
+  filaments: ReadonlyArray<{ slot_id: number; color: string }>;
+  /** The color label each physical row shows, index-aligned with `filaments`. */
+  labels?: ReadonlyArray<string>;
+}
+
+/**
+ * A plate's mixed filaments, under its physical ones: what each mix looks like
+ * and what it is printed from. A mix is never a slot, so nothing here maps or
+ * picks; Bambuddy sends the printer -1 for it, as Bambu Studio does.
+ */
+export function MixedFilamentList({ mixes, filaments, labels }: MixedFilamentListProps) {
+  const { t } = useTranslation();
+  if (!mixes || mixes.length === 0) return null;
+
+  const slotLabel = (n: number) => t('mixedFilament.slotN', { n });
+
+  // A CMYKW project easily has two dozen mixes, each only a few words long, so
+  // they fill the width in as many columns as fit rather than one per line.
+  // CSS columns rather than a grid: the list reads down each column, in slot
+  // order, then across. Never more columns than mixes: the column width is a
+  // minimum, so a single mix gets the whole width instead of wrapping in the
+  // first of several empty columns.
+  return (
+    <div className="mt-2 text-xs">
+      <p className="mb-1.5 text-bambu-gray" title={t('mixedFilament.hint')}>
+        {`${t('mixedFilament.heading')} · ${mixes.length}`}
+      </p>
+      <div data-testid="mix-grid" className="columns-[17rem] gap-x-4" style={{ columnCount: mixes.length }}>
+        {mixes.map((mix) => {
+          const recipe = describeMix(mix, filaments, labels, slotLabel);
+          const swatch = mixSwatch(mix, recipe);
+          return (
+            <div key={mix.slot_id} data-testid={`mix-row-${mix.slot_id}`} className="mb-1.5 flex items-start gap-x-1.5 break-inside-avoid">
+              <span
+                data-testid="mix-swatch"
+                className="mt-0.5 w-3 h-3 rounded-full border border-white/20 flex-shrink-0"
+                style={{ background: swatch, backgroundOrigin: 'border-box' }}
+                aria-hidden="true"
+              />
+              {/* One block beside the swatch, so a long recipe wraps under its first
+                  color; each separator stays on the line of the color after it. */}
+              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
+                {recipe.parts.map((part, i) => (
+                  <span key={part.slotId} data-testid="mix-part" className="flex items-center gap-1.5 whitespace-nowrap">
+                    {i > 0 && <span className="text-bambu-gray">{recipe.gradient ? '→' : '+'}</span>}
+                    <span className="flex items-center gap-1 text-white">
+                      <span
+                        className="w-2 h-2 rounded-full border border-white/20 flex-shrink-0"
+                        style={{ background: part.color ?? 'transparent' }}
+                        aria-hidden="true"
+                      />
+                      {part.percent === null ? part.label : `${part.label} ${part.percent}%`}
+                    </span>
+                  </span>
+                ))}
+                {recipe.gradient && (
+                  <span className="whitespace-nowrap text-bambu-gray">{`${recipe.gradient.start}% → ${recipe.gradient.end}%`}</span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

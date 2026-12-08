@@ -25,13 +25,15 @@ export function MixedFilamentList({ mixes, filaments, labels }: MixedFilamentLis
   // A CMYKW project easily has two dozen mixes, each only a few words long, so
   // they fill the width in as many columns as fit rather than one per line.
   // CSS columns rather than a grid: the list reads down each column, in slot
-  // order, then across.
+  // order, then across. Never more columns than mixes: the column width is a
+  // minimum, so a single mix gets the whole width instead of wrapping in the
+  // first of several empty columns.
   return (
     <div className="mt-2 text-xs">
       <p className="mb-1.5 text-bambu-gray" title={t('mixedFilament.hint')}>
         {`${t('mixedFilament.heading')} · ${mixes.length}`}
       </p>
-      <div data-testid="mix-grid" className="columns-[17rem] gap-x-4">
+      <div data-testid="mix-grid" className="columns-[17rem] gap-x-4" style={{ columnCount: mixes.length }}>
         {mixes.map((mix) => {
           const recipe = describeMix(mix, filaments, labels, slotLabel);
           const swatch = mixSwatch(mix, recipe);

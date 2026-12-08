@@ -46,6 +46,17 @@ describe('MixedFilamentList', () => {
     expect(screen.queryByTestId('mix-swatch')).not.toBeInTheDocument();
   });
 
+  it('never lays out more columns than there are mixes', () => {
+    // A single mix takes the whole width rather than the first of several
+    // 17rem columns, where a three-colour recipe wrapped half way.
+    const one = render(<MixedFilamentList mixes={[ratioMix]} filaments={filaments} labels={labels} />);
+    expect(screen.getByTestId('mix-grid').style.columnCount).toBe('1');
+    one.unmount();
+
+    render(<MixedFilamentList mixes={[ratioMix, gradientMix]} filaments={filaments} labels={labels} />);
+    expect(screen.getByTestId('mix-grid').style.columnCount).toBe('2');
+  });
+
   it('ratio row', () => {
     render(<MixedFilamentList mixes={[ratioMix]} filaments={filaments} labels={labels} />);
 

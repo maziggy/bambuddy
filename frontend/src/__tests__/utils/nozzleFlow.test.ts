@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { flowApplies, flowLabel, flowNozzleIdPrefix, normaliseFlow } from '../../utils/nozzleFlow';
+import { flowApplies, flowLabel, flowNozzleIdPrefix, normaliseFlow, volumeTypeFlow } from '../../utils/nozzleFlow';
 
 describe('normaliseFlow', () => {
   it('reads Standard and High Flow from a nozzle id, a type and the bare code', () => {
@@ -57,5 +57,19 @@ describe('flowApplies', () => {
   it('still matches when either side names no flow', () => {
     expect(flowApplies('', 'HT01')).toBe(true);
     expect(flowApplies('HS00-0.4', 'hardened_steel')).toBe(true);
+  });
+});
+
+describe('volumeTypeFlow (#3883)', () => {
+  it('reads the flow names a slice writes', () => {
+    expect(volumeTypeFlow('High Flow')).toBe('HH');
+    expect(volumeTypeFlow(' standard ')).toBe('HS');
+    expect(volumeTypeFlow('TPU High Flow')).toBe('HU');
+  });
+
+  it('leaves any other name unknown', () => {
+    expect(volumeTypeFlow('Hybrid')).toBeNull();
+    expect(volumeTypeFlow('')).toBeNull();
+    expect(volumeTypeFlow(undefined)).toBeNull();
   });
 });

@@ -6655,6 +6655,11 @@ export default {
     overrideForFilament: 'Filament override for {{name}}',
     sameTypeDifferentColorDetail: 'Same type, different color: needs {{required}}, slot has {{loaded}}',
     requiredTypeNotInPrinter: 'Required filament type not found in printer.',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "Wrong hotend",
+    slotOnOtherHotend: "This slot feeds another hotend; the file was sliced for {{hotend}}",
+    noSlotOnHotend: "No slot of {{hotend}} holds this filament",
+    wrongHotendNotice: "On this printer each slot feeds its own hotend. Load the filament in a slot whose hotend is the one the file was sliced for, or the job waits for it.",
     filamentBlockedSlot: 'Your group can\'t use {{filament}}',
     filamentBlockedFile: 'This file uses a filament your group can\'t print with: {{filaments}}',
     whenToPrint: 'When to print',
@@ -10111,6 +10116,12 @@ export default {
     plateIsClear: "Plate is clear",
     or: "or",
     noStock: "none left in inventory",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "{{diameter}} mm {{flow}} hotend",
+    hotendAnyFlow: "{{diameter}} mm hotend",
+    hotendNumbered: "hotend {{number}}, {{diameter}} mm {{flow}}",
+    hotendNumberedAnyFlow: "hotend {{number}}, {{diameter}} mm",
+    hotendNumberOnly: "hotend {{number}}",
     short: {
       plain: "Not enough {{filament}}",
       in: "Not enough {{filament}} in {{slots}}",

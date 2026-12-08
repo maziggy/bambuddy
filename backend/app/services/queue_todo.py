@@ -54,6 +54,12 @@ class TodoFilament:
 
     ``no_stock`` marks a filament no spool in the inventory has left (#3590).
 
+    ``hotend_number`` is the rack hotend an H3C / P3C file was sliced for
+    (#3883), numbered from 1 as the printer shows it: the spool has to go in
+    that hotend's slot. ``hotend_diameter`` and ``hotend_volume_type`` are its
+    size and flow, "0.6" and "High Flow". None and empty when the file names
+    none.
+
     ``short`` marks a filament that is loaded but in too little amount (#3137):
     it is not missing, a spool holds less than the job needs. ``short_trays``
     name the tray of that spool and ``required_grams`` is what the job prints
@@ -66,6 +72,9 @@ class TodoFilament:
     color_name: str = ""
     no_stock: bool = False
     nozzle: int | None = None
+    hotend_number: int | None = None
+    hotend_diameter: str = ""
+    hotend_volume_type: str = ""
     short: bool = field(default=False, compare=False)
     short_trays: tuple[ShortTray, ...] = field(default=(), compare=False)
     required_grams: float | None = field(default=None, compare=False)
@@ -88,12 +97,26 @@ class FilamentHold:
 def todo_filament_from_requirement(req: Mapping) -> TodoFilament:
     """A TodoFilament from a requirement or override dict (type/color/color_name/nozzle_id)."""
     nozzle = req.get("nozzle_id")
+    position = req.get("rack_position")
+    hotend_diameter = _hotend_diameter(req.get("nozzle_diameter"))
     return TodoFilament(
         type=str(req.get("type") or "").upper(),
         color=normalize_hex(req.get("color")),
         color_name=str(req.get("color_name") or ""),
         nozzle=nozzle if type(nozzle) is int and nozzle in (0, 1) else None,
+        hotend_number=position + 1 if type(position) is int and position >= 0 else None,
+        hotend_diameter=hotend_diameter,
+        hotend_volume_type=str(req.get("volume_type") or "").strip() if hotend_diameter else "",
     )
+
+
+def _hotend_diameter(value: object) -> str:
+    """``"0.60"`` -> ``"0.6"``; empty for a missing, unreadable or non-positive size."""
+    try:
+        diameter = float(str(value or "").strip())
+    except ValueError:
+        return ""
+    return f"{diameter:g}" if diameter > 0 else ""
 
 
 def normalize_hex(value: object) -> str:
@@ -159,6 +182,9 @@ def _fil_key(filaments: Iterable[TodoFilament], trays: bool = True) -> tuple:
             f.type,
             f.color,
             f.nozzle,
+            f.hotend_number,
+            f.hotend_diameter,
+            f.hotend_volume_type,
             f.short,
             f.no_stock,
             tuple((t.ams_id, t.tray_id) for t in f.short_trays) if trays else (),
@@ -319,6 +345,9 @@ def build_todo(
                         "color_name": f.color_name,
                         "no_stock": f.no_stock,
                         "nozzle": f.nozzle,
+                        "hotend_number": f.hotend_number,
+                        "hotend_diameter": f.hotend_diameter,
+                        "hotend_volume_type": f.hotend_volume_type,
                         "short": f.short,
                         "short_trays": [
                             {"ams_id": t.ams_id, "tray_id": t.tray_id, "remaining_grams": t.remaining_grams}

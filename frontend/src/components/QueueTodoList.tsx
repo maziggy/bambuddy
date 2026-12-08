@@ -13,6 +13,7 @@ import { PlateClearedIcon } from './icons/PlateClearedIcon';
 import { QUEUE_TODO_KEY } from '../hooks/useQueueTodo';
 import { useStartQueueItem } from '../hooks/useStartQueueItem';
 import { formatAssignmentSlotLabel } from '../utils/amsHelpers';
+import { formatRackHotend } from '../utils/rackHotend';
 
 const KIND_ICON: Record<QueueTodoKind, React.ComponentType<{ className?: string }>> = {
   plate_clear: PlateClearedIcon,
@@ -247,6 +248,15 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
                 {(f.nozzle === 0 || f.nozzle === 1) && (
                   <span data-testid="todo-nozzle">
                     ({t(f.nozzle === 1 ? 'printModal.leftNozzleTooltip' : 'printModal.rightNozzleTooltip')})
+                  </span>
+                )}
+                {(f.hotend_number != null || f.hotend_diameter) && (
+                  <span data-testid="todo-hotend">
+                    ({formatRackHotend(t, {
+                      number: f.hotend_number,
+                      diameter: f.hotend_diameter,
+                      volumeType: f.hotend_volume_type,
+                    })})
                   </span>
                 )}
                 {f.no_stock && (

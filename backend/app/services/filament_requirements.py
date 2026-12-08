@@ -22,7 +22,7 @@ from pathlib import Path
 
 from backend.app.utils.threemf_tools import (
     extract_nozzle_mapping_from_3mf,
-    extract_rack_plan_from_3mf,
+    extract_rack_requirements_from_3mf,
     slice_filament_is_used,
 )
 
@@ -130,8 +130,26 @@ def annotate_rack_groups(filaments: list[dict], file_path: Path, plate_id: int |
     on one implementation: the three filament-requirements paths (archive,
     library and this module's own parser) each build their filament list
     differently and would otherwise drift.
+
+    On an H3C or P3C, whose one extruder takes every hotend of the rack, each
+    filament also gets the hotend it was sliced for (#3883): ``rack_position``
+    (0-based, the file's ``group_id``) and that hotend's ``nozzle_diameter`` and
+    ``volume_type``. There a slot feeds one hotend and no other, so the matcher
+    must only pick the slot of that position, and only while its hotend is
+    still the size and flow the file was sliced for.
     """
-    rack_plan = extract_rack_plan_from_3mf(file_path, plate_id=plate_id)
+    rack_nozzles, rack_plan = extract_rack_requirements_from_3mf(file_path, plate_id=plate_id)
+    if rack_nozzles:
+        for filament in filaments:
+            hotend = rack_nozzles.get(filament.get("slot_id", 0))
+            if hotend is None:
+                continue
+            if hotend.position is not None:
+                filament["rack_position"] = hotend.position
+            if hotend.nozzle_diameter:
+                filament["nozzle_diameter"] = hotend.nozzle_diameter
+                filament["volume_type"] = hotend.volume_type
+
     if rack_plan is None:
         return
 

@@ -113,7 +113,13 @@ from backend.app.services.queue_todo import (
     filament_identity,
     todo_filament_from_requirement,
 )
-from backend.app.services.slot_nozzle import reports_two_nozzles
+from backend.app.services.slot_nozzle import (
+    RackHotend,
+    rack_hotend_fits,
+    rack_hotend_nozzle,
+    rack_position_for_slot,
+    reports_two_nozzles,
+)
 from backend.app.services.smart_plug_manager import is_monitor_only, publish_plug_state, smart_plug_manager
 from backend.app.services.spool_assignment_notifications import (
     _global_tray_from_assignment,
@@ -148,7 +154,9 @@ from backend.app.utils.threemf_tools import (
     select_plate_gcode_name,
 )
 from backend.app.utils.tray_ids import (
+    EXTERNAL_AMS_ID,
     TrayLayout,
+    external_slot_index,
     is_ams_ht_id,
     is_external_tray,
     reconcile_use_ams,
@@ -1677,7 +1685,66 @@ def _describe_filament(entry: dict, nozzle_key: str) -> str:
         parts.append("(right nozzle)")
     elif nozzle == 1:
         parts.append("(left nozzle)")
+    # The rack hotend an H3C / P3C file was sliced for (#3883): the spool has to
+    # go in a slot whose hotend is that one, so the text names it.
+    hotend = _describe_hotend(entry)
+    if hotend:
+        parts.append(f"({hotend})")
     return " ".join(parts)
+
+
+def _hotend_text(position: int | None, size: str) -> str:
+    """``"hotend 4, 0.6mm High Flow"``: the rack hotend by number, its size and flow as detail (#3883).
+
+    ``position`` is 0-based and shown as the number on the printer, from 1.
+    ``"0.6mm High Flow hotend"`` without a position, ``""`` with neither.
+    """
+    if position is None:
+        return f"{size} hotend" if size else ""
+    return f"hotend {position + 1}, {size}" if size else f"hotend {position + 1}"
+
+
+def _describe_hotend(entry: dict) -> str:
+    """The rack hotend a requirement was sliced for (#3883), as :func:`_hotend_text` gives it, else ""."""
+    position = entry.get("rack_position")
+    if not isinstance(position, int) or isinstance(position, bool) or position < 0:
+        position = None
+    size = ""
+    try:
+        diameter = float(str(entry.get("nozzle_diameter") or "").strip())
+    except ValueError:
+        diameter = 0.0
+    if diameter > 0:
+        flow = str(entry.get("volume_type") or "").strip()
+        size = f"{diameter:g}mm {flow}" if flow else f"{diameter:g}mm"
+    return _hotend_text(position, size)
+
+
+def _describe_rack_hotend(hotend: RackHotend | None, position: int | None) -> str:
+    """The rack hotend a tray feeds, as reported, for a log line: ``"hotend 4, 0.4mm HS"``."""
+    if hotend is None:
+        return _hotend_text(position, "") or "an unreported hotend"
+    size = f"{hotend.diameter:g}mm {hotend.flow}" if hotend.flow else f"{hotend.diameter:g}mm"
+    return _hotend_text(position, size)
+
+
+def _tray_feeds_sliced_hotend(req: dict, tray: dict) -> bool:
+    """Whether a loaded tray feeds the rack hotend a requirement was sliced for (#3883).
+
+    On an H3C or P3C the filament has to come from the slot of the rack position
+    the file names: the printer refuses any other (HMS 0502-4014, #3886) or
+    stalls at the purge chute (#3898), even from a slot whose hotend is the same
+    size and flow. The size and flow then catch a hotend swapped since slicing.
+    Unknown on either side is not filtered: a file naming no hotend, a tray off
+    the rack, a hotend the printer has not reported.
+    """
+    position = req.get("rack_position")
+    have = tray.get("rack_position")
+    if position is not None and have is not None and have != position:
+        return False
+    if not req.get("nozzle_diameter"):
+        return True
+    return rack_hotend_fits(tray.get("rack_hotend"), req.get("nozzle_diameter"), req.get("volume_type"))
 
 
 def _unmatched_filament_message(required: list[dict], loaded: list[dict]) -> str:
@@ -6450,6 +6517,16 @@ class PrintScheduler:
             if want and have and want != have:
                 return f"slot {slot_id} needs {req.get('type')} but tray {tray} holds {loaded_tray.get('type')}"
 
+            # The tray does not feed the rack hotend the file was sliced for
+            # (#3883): another position, or the hotend was swapped since the job
+            # was mapped. Only a positive mismatch; "Print anyway" keeps the
+            # mapping, as for a wrong type.
+            if not _tray_feeds_sliced_hotend(req, loaded_tray):
+                return (
+                    f"slot {slot_id} was sliced for {_describe_hotend(req)} but tray {tray} feeds "
+                    f"{_describe_rack_hotend(loaded_tray.get('rack_hotend'), loaded_tray.get('rack_position'))}"
+                )
+
             # A forced slot fits only a tray the matcher would give it (#3280).
             if req.get("force_color_match"):
                 want_idx = req.get("tray_info_idx") or ""
@@ -6876,6 +6953,9 @@ class PrintScheduler:
                             "is_external": False,
                             "global_tray_id": global_tray_id,
                             "extruder_id": ams_extruder_map.get(str(ams_id)),
+                            # The hotend this slot feeds on a rack printer (#3883).
+                            "rack_position": rack_position_for_slot(status, ams_id, tray_id) if layout.rack else None,
+                            "rack_hotend": rack_hotend_nozzle(status, ams_id, tray_id) if layout.rack else None,
                             "remain": tray.get("remain", -1),
                         }
                     )
@@ -6899,6 +6979,16 @@ class PrintScheduler:
                         # 254 = VIRTUAL_TRAY_DEPUTY_ID feeds extruder 1 (left),
                         # 255 = VIRTUAL_TRAY_MAIN_ID feeds extruder 0 (right).
                         "extruder_id": (255 - tray_id) if is_dual_nozzle else None,
+                        "rack_position": (
+                            rack_position_for_slot(status, EXTERNAL_AMS_ID, external_slot_index(tray_id))
+                            if layout.rack
+                            else None
+                        ),
+                        "rack_hotend": (
+                            rack_hotend_nozzle(status, EXTERNAL_AMS_ID, external_slot_index(tray_id))
+                            if layout.rack
+                            else None
+                        ),
                         "remain": vt.get("remain", -1),
                     }
                 )
@@ -7183,6 +7273,14 @@ class PrintScheduler:
             req_nozzle_id = req.get("nozzle_id")
             if req_nozzle_id is not None and not fts_installed:
                 available = [f for f in available if f.get("extruder_id") == req_nozzle_id]
+
+            # Rack hotend filtering (#3883): on an H3C every slot is extruder 0,
+            # but each feeds its own hotend of the rack. Only the slot of the
+            # position the file was sliced for is picked, while its hotend is
+            # still that size and flow, with no fallback: the job is held
+            # instead. See _tray_feeds_sliced_hotend for what is not filtered.
+            if req.get("rack_position") is not None or req.get("nozzle_diameter"):
+                available = [f for f in available if _tray_feeds_sliced_hotend(req, f)]
 
             # Sort by remaining filament (ascending) so lowest-remain spool wins .find().
             # Inventory-tracked spools sort before MQTT-only ones (#1508); see

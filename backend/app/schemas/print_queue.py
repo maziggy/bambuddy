@@ -638,6 +638,11 @@ class QueueTodoFilament(BaseModel):
     no_stock: bool = False
     # The nozzle a dual-nozzle file wants it on: 0 right, 1 left, None when it names none.
     nozzle: int | None = None
+    # The rack hotend an H3C / P3C file was sliced for (#3883): its number from 1, and its size and
+    # flow ("0.6", "High Flow"). None and empty when the file names none.
+    hotend_number: int | None = None
+    hotend_diameter: str = ""
+    hotend_volume_type: str = ""
     # The filament is loaded, but its spool holds less than the job needs (#3137).
     short: bool = False
     # The tray of that spool. Empty when it is not known, or when the entry lists several printers.

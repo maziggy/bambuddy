@@ -1236,6 +1236,25 @@ interface FileCardProps {
   t: TFunction;
 }
 
+const ROW_PAGE_SIZE = 200;
+
+// Sits after the last drawn row and asks for the next page once it scrolls
+// near view. Keyed by the row count, so it remounts after each page and asks
+// again while it is still in view.
+function ShowMoreRows({ onVisible }: { onVisible: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) onVisible();
+    }, { rootMargin: '600px' });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onVisible]);
+  return <div ref={ref} className="h-px" aria-hidden="true" />;
+}
+
 function FileCard({ file, isSelected, isHighlighted, onSelect, onDelete, onDownload, onPrint, onSlice, onOpenInSlicer, onRunPipeline, useSlicerApi, desktopSlicer, canSlice, onPreview, onRename, onDetails, onGenerateThumbnail, onTagClick, thumbnailVersion, hasPermission, canModify, authEnabled, showModified, t }: FileCardProps) {
   // Viewport coordinates rather than a flag, because the menu is rendered by
   // `ContextMenu` at `position: fixed` and anchored to the button (#2846). The
@@ -2170,6 +2189,21 @@ export function FileManagerPage() {
     [files, searchQuery, filterType, filterUsername, sortField, sortDirection],
   );
   const filteredAndSortedFiles = useMemo(() => rowFiles(libraryRows), [libraryRows]);
+  // The grid and list draw rows a page at a time: drawing all of a large
+  // library at once ("All Files" with thousands of files) blocks the page for
+  // seconds. A new folder, Internal/External bucket, search, tag filter, type
+  // filter, user filter or sort starts again at one page.
+  const [rowLimit, setRowLimit] = useState(ROW_PAGE_SIZE);
+  const showMoreRows = useCallback(() => setRowLimit((n) => n + ROW_PAGE_SIZE), []);
+  useEffect(() => {
+    setRowLimit(ROW_PAGE_SIZE);
+  }, [selectedFolderId, topLevelView, searchQuery, tagFilterKey, filterType, filterUsername, sortField, sortDirection]);
+  // Draw enough pages that a highlighted file's row exists to scroll to.
+  useEffect(() => {
+    if (highlightedFileId === null) return;
+    const rowIndex = libraryRows.findIndex((row) => rowFiles([row]).some((f) => f.id === highlightedFileId));
+    if (rowIndex >= 0) setRowLimit((n) => Math.max(n, rowIndex + 1));
+  }, [highlightedFileId, libraryRows]);
   // What the arrow keys walk: one file per row.
   const paneNavFiles = useMemo(() => libraryRows.map(rowLeadFile), [libraryRows]);
 
@@ -4152,7 +4186,7 @@ export function FileManagerPage() {
           ) : viewMode === 'grid' ? (
             <div className="flex-1 lg:overflow-y-auto">
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4">
-                {libraryRows.map((row) => {
+                {libraryRows.slice(0, rowLimit).map((row) => {
                   if (row.kind === 'group') {
                     return <VariantGroupCard key={`group-${row.id}`} row={row} {...variantViewProps} />;
                   }
@@ -4188,6 +4222,7 @@ export function FileManagerPage() {
                   );
                 })}
               </div>
+              {libraryRows.length > rowLimit && <ShowMoreRows key={rowLimit} onVisible={showMoreRows} />}
             </div>
           ) : (
             <div className="flex-1 lg:overflow-y-auto">
@@ -4217,7 +4252,7 @@ export function FileManagerPage() {
                   <div />
                 </div>
                 {/* List rows */}
-                {libraryRows.map((row) => {
+                {libraryRows.slice(0, rowLimit).map((row) => {
                   if (row.kind === 'group') {
                     return (
                       <VariantGroupListRow
@@ -4374,6 +4409,7 @@ export function FileManagerPage() {
                   );
                 })}
               </div>
+              {libraryRows.length > rowLimit && <ShowMoreRows key={rowLimit} onVisible={showMoreRows} />}
             </div>
           )}
         </div>

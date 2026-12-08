@@ -2935,7 +2935,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Räkna obesvarade resultat som godkända när plattan rensas',
     confirmDefaultGoodOnPlateClearDescription: 'När plattan rensas (manuellt eller av nästa utskrift i kön) och utskriftens resultatfråga fortfarande är obesvarad, registreras utskriften automatiskt som en godkänd del. Utskriften räknas då som godkänd så snart plattan rensas; ett svar via Telegram eller länk därefter visar bara det registrerade resultatet.',
     defaultNozzleOffsetCali: 'Munstyckesoffsetkalibrering',
-    defaultNozzleOffsetCaliDesc: 'Kalibrera munstyckesoffsetar mellan extruderare',
+    defaultNozzleOffsetCaliDesc: 'Kalibrera offsetar mellan värmeblock',
     tempFanPresetsTitle: 'Temperatur- och fläktförinställningar',
     tempFanPresetsDescription: 'Anpassa snabbvalsvärden som visas i skrivarkortets temperatur- och fläkthastighets-popovers. Av-knappen visas alltid.',
     tempFanPresetsNozzle: 'Munstyckstemperatur',
@@ -7531,6 +7531,13 @@ errors: {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Blandat filament",
+    hint: "Skrivs ut genom att växla tunna lager av filamenten ovan. Upptar ingen plats.",
+    count: "{{count}} blandade",
+    slotN: "Plats {{n}}",
+  },
   modelViewer: {
     stepConverting: 'Konverterar STEP-modellen… {{seconds}} s',
     stepSlowHint: 'Stora STEP-filer kan ta en minut eller mer.',

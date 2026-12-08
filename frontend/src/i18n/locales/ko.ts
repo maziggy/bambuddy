@@ -2760,7 +2760,7 @@ export default {
     confirmDefaultGoodOnPlateClear: '플레이트 비움 시 미응답 결과를 양품으로 기록',
     confirmDefaultGoodOnPlateClearDescription: '플레이트 비움이 확인될 때(수동 또는 다음 대기열 인쇄에 의해) 해당 인쇄의 결과 확인이 아직 응답되지 않았다면 자동으로 양품으로 기록합니다. 플레이트를 비우는 순간 해당 인쇄는 양품으로 처리되며, 그 뒤에 텔레그램이나 링크로 답해도 이미 기록된 결과만 표시됩니다.',
     defaultNozzleOffsetCali: '노즐 오프셋 보정',
-    defaultNozzleOffsetCaliDesc: '익스트루더 간 노즐 오프셋 보정',
+    defaultNozzleOffsetCaliDesc: '핫엔드 간 오프셋 보정',
     tempFanPresetsTitle: '온도 및 팬 프리셋',
     tempFanPresetsDescription: '프린터 카드의 온도 및 팬 속도 팝오버에 표시되는 빠른 선택 값을 사용자 지정합니다. 끄기 버튼은 항상 표시됩니다.',
     tempFanPresetsNozzle: '노즐 온도',
@@ -7183,6 +7183,13 @@ export default {
       installerHint: 'Bambu Studio와 OrcaSlicer용 스크립트를 다운로드합니다. Windows: 더블클릭하고 확인 창을 승인하세요. 이후 슬라이서가 업데이트될 때마다 인증서를 다시 추가합니다. Linux / macOS: bash로 실행하고, 슬라이서 업데이트 후 다시 실행하세요.',
       installerFailed: '스크립트를 만들 수 없습니다'
     }
+  },
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "혼합 필라멘트",
+    hint: "위 필라멘트의 얇은 층을 번갈아 쌓아 출력합니다. 슬롯에 넣지 않습니다.",
+    count: "혼합 {{count}}개",
+    slotN: "슬롯 {{n}}",
   },
   modelViewer: {
     stepConverting: 'STEP 모델 변환 중… {{seconds}}초',

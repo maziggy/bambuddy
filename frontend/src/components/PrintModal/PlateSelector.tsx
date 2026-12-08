@@ -121,7 +121,11 @@ export function PlateSelector({
                   {plate.objects.length > 0
                     ? plate.objects.slice(0, 3).join(', ') +
                       (plate.objects.length > 3 ? '...' : '')
-                    : `${plate.filaments.length} filament${plate.filaments.length !== 1 ? 's' : ''}`}
+                    : `${plate.filaments.length} filament${plate.filaments.length !== 1 ? 's' : ''}${
+                        plate.mixed_filaments?.length
+                          ? ` + ${t('mixedFilament.count', { count: plate.mixed_filaments.length })}`
+                          : ''
+                      }`}
                   {plate.print_time_seconds != null ? ` • ${formatDuration(plate.print_time_seconds)}` : ''}
                 </p>
                 {(() => {

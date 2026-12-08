@@ -8,6 +8,7 @@ import type { SlotSpoolIdentity } from '../../api/client';
 import { useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { effectivePreferLowest, filamentTypesCompatible, forcedColorsMatch, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
+import { MixedFilamentList } from '../MixedFilamentList';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
 import { useFilamentLabels } from './useFilamentLabels';
@@ -646,6 +647,12 @@ export function FilamentMapping({
             </div>
             );
           })}
+          {/* Mixes are printed from the rows above, never from a slot (#3901). */}
+          <MixedFilamentList
+            mixes={filamentReqs?.mixed_filaments}
+            filaments={filamentReqs?.filaments ?? []}
+            labels={filamentLabels.map((l) => l.colorLabel)}
+          />
           <div className="text-xs text-bambu-gray">
             {t('printModal.totalCost')}{' '}
             <span className="text-white">

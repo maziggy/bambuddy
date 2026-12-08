@@ -116,6 +116,11 @@ from backend.app.utils.filament_types import canonical_filament_type
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
 from backend.app.utils.library_paths import move_library_photos
 from backend.app.utils.local_time import utcnow_naive
+from backend.app.utils.mixed_filaments import (
+    extract_mixed_filaments_from_3mf,
+    pad_mapping_for_mixed_slots,
+    project_slot_count,
+)
 from backend.app.utils.printer_models import (
     gcode_mismatch_message,
     is_dual_nozzle_model,
@@ -1073,6 +1078,48 @@ def _consumed_mapping_entries(mapping: list | None, required: list[dict] | None)
             return None
         entries.append(mapping[slot_id - 1])
     return entries or None
+
+
+def _mixed_project_slot_count(file_path: Path | None) -> int | None:
+    """The project's slot count when the file has mixed filament slots, else None (#3901).
+
+    Read from the file being sent before G-code injection swaps it for a copy:
+    that copy is deleted right after the upload, long before the print command
+    is built. Never raises; a file it cannot read counts as having no mixes,
+    and the print goes out as it would have before.
+    """
+    if file_path is None:
+        return None
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            return project_slot_count(zf) if extract_mixed_filaments_from_3mf(zf) else None
+    except Exception as e:
+        logger.warning("Could not read mixed filament slots from %s: %s", file_path, e)
+        return None
+
+
+def _pad_ams_mapping_for_mixed_slots(ams_mapping: list | None, slot_count: int | None, item_id: int) -> list | None:
+    """Give a file with mixed filament slots one mapping entry per project slot (#3901).
+
+    Bambu Studio sends -1 for every mixed slot after the physical ones (31
+    entries for a P3C print with 5 physical slots and 26 mixes, captured
+    2026-12-07); the MQTT builder already turns each -1 into ``{255, 255}`` in
+    ``ams_mapping2``, as Studio does. Only the command being sent is padded, not
+    the queue item. ``slot_count`` is None for a file without mixes, which is
+    passed through as the very same list, and a mapping that is already long
+    enough (a capture from Studio) is never shortened.
+    """
+    if not isinstance(ams_mapping, list) or slot_count is None:
+        return ams_mapping
+    padded = pad_mapping_for_mixed_slots(ams_mapping, slot_count)
+    if len(padded) != len(ams_mapping):
+        logger.info(
+            "Queue item %s: padded AMS mapping from %d to %d entries for mixed filament slots (#3901)",
+            item_id,
+            len(ams_mapping),
+            len(padded),
+        )
+    return padded
 
 
 def _plate_uses_only_external(mapping: list | None, required: list[dict] | None, rack: bool = False) -> bool:
@@ -7069,13 +7116,22 @@ class PrintScheduler:
         # built by slot_id below, so the order only decides who goes first.
         # Among forced slots, those naming a variant first, as
         # `_get_missing_force_color_slots` counts them.
-        for req in sorted(
-            required,
-            key=lambda r: (
-                not r.get("force_color_match"),
-                bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
-            ),
-        ):
+        # Two passes (#3917): every slot first takes its good match (the variant
+        # in the right colour, the exact colour, a similar one); a slot without
+        # one is queued again at the end and then takes the nearest colour of
+        # its type. A fallback picked in the first pass took the first tray of
+        # the type, which could be the one a later slot matched exactly.
+        queue: list[tuple[dict, bool]] = [
+            (r, False)
+            for r in sorted(
+                required,
+                key=lambda r: (
+                    not r.get("force_color_match"),
+                    bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
+                ),
+            )
+        ]
+        for req, fallback_pass in queue:  # grows while it runs: the second pass
             req_type = (req.get("type") or "").upper()
             req_color = req.get("color", "")
             req_tray_info_idx = req.get("tray_info_idx", "")
@@ -7090,6 +7146,9 @@ class PrintScheduler:
             similar_match = None
             similar_distance = float("inf")
             type_only_match = None
+            # The fallbacks take the nearest colour, not the first tray (#3917).
+            idx_other_distance = float("inf")
+            type_only_distance = float("inf")
 
             # Get available trays (not already used)
             available = [f for f in loaded if f["global_tray_id"] not in used_tray_ids]
@@ -7207,8 +7266,12 @@ class PrintScheduler:
                             if distance is not None and distance < similar_distance:
                                 similar_match = f
                                 similar_distance = distance
-                        elif not idx_other_color:
-                            idx_other_color = f
+                        else:
+                            distance = self._color_distance(f_color, req_color)
+                            distance = float("inf") if distance is None else distance
+                            if idx_other_color is None or distance < idx_other_distance:
+                                idx_other_color = f
+                                idx_other_distance = distance
 
             # If no idx match of the right colour yet, do standard type/color matching on all available trays
             if not forced and not idx_match and not exact_match and not similar_match:
@@ -7232,10 +7295,18 @@ class PrintScheduler:
                         if distance is not None and distance < similar_distance:
                             similar_match = f
                             similar_distance = distance
-                    elif not type_only_match:
-                        type_only_match = f
+                    else:
+                        distance = self._color_distance(f_color, req_color)
+                        distance = float("inf") if distance is None else distance
+                        if type_only_match is None or distance < type_only_distance:
+                            type_only_match = f
+                            type_only_distance = distance
 
-            match = idx_match or exact_match or similar_match or idx_other_color or type_only_match
+            good = idx_match or exact_match or similar_match
+            if good is None and not fallback_pass and (idx_other_color or type_only_match):
+                queue.append((req, True))
+                continue
+            match = good or idx_other_color or type_only_match
             if match:
                 used_tray_ids.add(match["global_tray_id"])
                 comparisons.append({"slot_id": req.get("slot_id", 0), "global_tray_id": match["global_tray_id"]})
@@ -12050,6 +12121,11 @@ class PrintScheduler:
         # than each site below repeating `item.plate_id or 1`.
         effective_plate_id = _effective_plate_id(item.plate_id, file_path)
 
+        # Mixed filament slots (#3901), read now: G-code injection below may swap
+        # `file_path` for a copy that is deleted after the upload. Injection only
+        # changes G-code, so the mixes are the same in both.
+        mixed_slot_count = _mixed_project_slot_count(file_path)
+
         # G-code injection for auto-print systems (#422)
         injected_path = None
         # #2547: tracked separately from `injected_path`, which is also set when
@@ -12691,6 +12767,10 @@ class PrintScheduler:
             await kprofile_drift.reapply_lost_kprofiles(item.printer_id, _used_global_tray_ids(item), throttle=False)
         except Exception:
             logger.exception("Queue item %s: K-profile check before dispatch failed", item.id)
+
+        # A file with mixed filament slots gets an entry per project slot, -1 for
+        # each mix, as Bambu Studio sends it (#3901). No-op for every other file.
+        ams_mapping = _pad_ams_mapping_for_mixed_slots(ams_mapping, mixed_slot_count, item.id)
 
         # Start the print with AMS mapping, plate_id and print options.
         # nozzle_mapping rides through verbatim — JSON string captured from

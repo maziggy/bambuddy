@@ -2905,7 +2905,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Traktuj nieudzielone odpowiedzi o wyniku jako dobre po zwolnieniu płyty',
     confirmDefaultGoodOnPlateClearDescription: 'Gdy płyta zostanie zwolniona (ręcznie lub przez następny wydruk z kolejki), a pytanie o wynik wydruku nadal nie ma odpowiedzi, automatycznie zapisz go jako dobrą część. Wydruk liczy się wtedy jako dobry od razu po zwolnieniu płyty; późniejsza odpowiedź przez Telegram lub link pokazuje już tylko zapisany wynik.',
     defaultNozzleOffsetCali: 'Kalibracja przesunięcia dysz',
-    defaultNozzleOffsetCaliDesc: 'Kalibruj przesunięcia dysz między ekstruderami',
+    defaultNozzleOffsetCaliDesc: 'Kalibruj przesunięcia między hotendami',
     tempFanPresetsTitle: 'Wartości temperatury i wentylatora',
     tempFanPresetsDescription: 'Dostosuj wartości szybkiego wyboru w okienkach temperatury i prędkości wentylatora na karcie drukarki. Przycisk Wyłącz jest zawsze widoczny.',
     tempFanPresetsNozzle: 'Temperatura dyszy',
@@ -7502,6 +7502,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Filament mieszany",
+    hint: "Drukowany naprzemiennymi cienkimi warstwami powyższych filamentów. Nie zajmuje gniazda.",
+    count: "Mieszane: {{count}}",
+    slotN: "Gniazdo {{n}}",
+  },
   modelViewer: {
     stepConverting: 'Konwertowanie modelu STEP… {{seconds}} s',
     stepSlowHint: 'Duże pliki STEP mogą wymagać minuty lub dłużej.',

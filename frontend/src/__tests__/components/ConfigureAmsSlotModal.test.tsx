@@ -1397,6 +1397,27 @@ describe('ConfigureAmsSlotModal — per-nozzle K-profiles', () => {
     });
     expect((api.configureAmsSlot as ReturnType<typeof vi.fn>).mock.calls[0][3].cali_idx).toBe(15);
   });
+
+  it('lists each colour of the preset once when another material contains its name (#3915)', async () => {
+    (api.getCloudSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+      filament: [{ setting_id: 'GFSU95_00', name: 'Bambu TPU 95A HF @BBL H2D', filament_id: 'GFU00' }],
+    });
+    // Seeded since #3850: the hand-kept "TPU 95A" rows and Studio's "TPU 95A HF" ones.
+    (api.getColorCatalog as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 1, manufacturer: 'Bambu Lab', material: 'TPU 95A', color_name: 'Black', hex_color: '#101820', is_default: true },
+      { id: 2, manufacturer: 'Bambu Lab', material: 'TPU 95A HF', color_name: 'Black', hex_color: '#101820', is_default: true },
+    ]);
+    render(
+      <ConfigureAmsSlotModal
+        {...defaultProps}
+        slotInfo={{ ...defaultProps.slotInfo, trayType: 'TPU', savedPresetId: 'GFSU95_00' }}
+      />,
+    );
+
+    const label = await screen.findByText('Bambu TPU 95A HF colors:');
+    const presetColors = label.parentElement!.querySelectorAll('button');
+    expect(Array.from(presetColors).map(b => b.textContent)).toEqual(['Black']);
+  });
 });
 
 describe('ConfigureAmsSlotModal — the K profile stored on the spool (#3857)', () => {

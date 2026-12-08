@@ -2882,7 +2882,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'プレートクリア時に未回答の結果を良品として記録',
     confirmDefaultGoodOnPlateClearDescription: 'プレートがクリアされた際（手動またはキューの次の印刷による）、その印刷の結果確認が未回答の場合、自動的に良品として記録します。プレートがクリアされた時点でその印刷は良品として扱われ、その後に Telegram やリンクから回答しても、記録済みの結果が表示されるだけです。',
     defaultNozzleOffsetCali: 'ノズルオフセットキャリブレーション',
-    defaultNozzleOffsetCaliDesc: 'エクストルーダー間のノズルオフセットを校正',
+    defaultNozzleOffsetCaliDesc: 'ホットエンド間のオフセットを校正',
     tempFanPresetsTitle: '温度・ファンプリセット',
     tempFanPresetsDescription: 'プリンターカードの温度およびファン速度ポップオーバーに表示されるクイック選択値をカスタマイズします。オフボタンは常に表示されます。',
     tempFanPresetsNozzle: 'ノズル温度',
@@ -7450,6 +7450,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "混色フィラメント",
+    hint: "上のフィラメントの薄い層を交互に重ねて印刷します。スロットには装填しません。",
+    count: "混色 {{count}}",
+    slotN: "スロット {{n}}",
+  },
   modelViewer: {
     stepConverting: 'STEPモデルを変換中… {{seconds}}秒',
     stepSlowHint: 'サイズの大きいSTEPファイルは1分以上かかることがあります。',

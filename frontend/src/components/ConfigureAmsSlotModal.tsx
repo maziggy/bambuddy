@@ -13,6 +13,7 @@ import { getAmsLabel } from '../utils/amsHelpers';
 import { getSwatchStyle } from '../utils/colors';
 import { useCancellableTimeout } from '../hooks/useCancellableTimeout';
 import { flowApplies, flowLabel, normaliseFlow } from '../utils/nozzleFlow';
+import { catalogColorsForPreset } from '../utils/presetCatalogColors';
 import { kProfileHotendNumber, rackHotendForSlot } from '../utils/rackHotend';
 import { useToast } from '../contexts/ToastContext';
 import { ACTIVE_PRINT_STATES } from '../utils/printer';
@@ -887,36 +888,7 @@ export function ConfigureAmsSlotModal({
   // Filter color catalog entries matching the selected preset's brand + material
   const catalogColors = useMemo(() => {
     if (!colorCatalog || !selectedPresetInfo) return [];
-
-    const { fullName, brand } = selectedPresetInfo;
-
-    // Try to find colors matching the full preset name (e.g., "PLA Metal")
-    // The catalog uses the variant as part of the material field (e.g., material="PLA Metal")
-    // Extract the full material+variant from the preset name
-    const materialVariant = fullName.replace(/^(Bambu\s*(Lab)?|eSUN|Polymaker|Overture|Sunlu|Hatchbox)\s*/i, '').trim();
-
-    return colorCatalog.filter(entry => {
-      const entryMaterial = (entry.material || '').toUpperCase();
-      const entryManufacturer = entry.manufacturer.toUpperCase();
-
-      // Match material: try full material+variant first, then just material type
-      const materialMatch = entryMaterial === materialVariant.toUpperCase()
-        || entryMaterial.includes(materialVariant.toUpperCase())
-        || materialVariant.toUpperCase().includes(entryMaterial);
-
-      if (!materialMatch) return false;
-
-      // If brand is present, also match manufacturer
-      if (brand) {
-        const upperBrand = brand.toUpperCase();
-        // Fuzzy match: "Bambu" matches "Bambu Lab", etc.
-        if (!entryManufacturer.includes(upperBrand) && !upperBrand.includes(entryManufacturer)) {
-          return false;
-        }
-      }
-
-      return true;
-    });
+    return catalogColorsForPreset(colorCatalog, selectedPresetInfo.fullName, selectedPresetInfo.brand);
   }, [colorCatalog, selectedPresetInfo]);
 
   // Dual-nozzle if the printer reported calibration profiles for more than one

@@ -2838,7 +2838,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Contar resultados sem resposta como bons ao liberar a placa',
     confirmDefaultGoodOnPlateClearDescription: 'Quando a placa é liberada (manualmente ou pela próxima impressão na fila) e a pergunta sobre o resultado da impressão ainda não foi respondida, registrá-la automaticamente como peça boa. A impressão passa a contar como boa assim que a placa é liberada; uma resposta posterior por Telegram ou por link apenas mostra o resultado registrado.',
     defaultNozzleOffsetCali: 'Calibração de offset dos bicos',
-    defaultNozzleOffsetCaliDesc: 'Calibrar offsets entre extrusores',
+    defaultNozzleOffsetCaliDesc: 'Calibrar offsets entre hotends',
     tempFanPresetsTitle: 'Predefinições de temperatura e ventilador',
     tempFanPresetsDescription: 'Personalize os valores de seleção rápida exibidos nos popovers de temperatura e velocidade do ventilador do cartão da impressora. O botão Desligar sempre é exibido.',
     tempFanPresetsNozzle: 'Temperatura do bico',
@@ -7436,6 +7436,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Filamento misturado",
+    hint: "Impresso alternando camadas finas dos filamentos acima. Não ocupa um slot.",
+    count: "{{count}} misturado(s)",
+    slotN: "Slot {{n}}",
+  },
   modelViewer: {
     stepConverting: 'Convertendo o modelo STEP… {{seconds}} s',
     stepSlowHint: 'Arquivos STEP grandes podem levar um minuto ou mais.',

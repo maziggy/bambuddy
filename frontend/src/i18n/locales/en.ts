@@ -2905,7 +2905,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Count unanswered outcomes as good on plate release',
     confirmDefaultGoodOnPlateClearDescription: 'When the plate is released (manually or by the next queued print) and the print\'s outcome prompt is still unanswered, record it as a good part automatically. The print then counts as good as soon as the plate is released; a Telegram or link answer after that only shows the recorded result.',
     defaultNozzleOffsetCali: 'Nozzle Offset Calibration',
-    defaultNozzleOffsetCaliDesc: 'Calibrate nozzle offsets between extruders',
+    defaultNozzleOffsetCaliDesc: 'Calibrate the offsets between hotends',
     tempFanPresetsTitle: 'Temperature & Fan Presets',
     tempFanPresetsDescription: 'Customize the quick-select values shown in printer-card temperature and fan-speed popovers. The Off button is always shown.',
     tempFanPresetsNozzle: 'Nozzle temperature',
@@ -7503,6 +7503,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Mixed filament",
+    hint: "Printed by alternating thin layers of the filaments above. Not loaded in a slot.",
+    count: "{{count}} mixed",
+    slotN: "Slot {{n}}",
+  },
   modelViewer: {
     stepConverting: 'Converting STEP model… {{seconds}} s',
     stepSlowHint: 'Large STEP files can take a minute or more.',

@@ -68,7 +68,11 @@ export function PlatePickerModal({ plates, onSelect, onClose }: PlatePickerModal
                         (plate.objects.length > 3 ? '…' : '')
                       : plate.object_count != null && plate.object_count > 0
                       ? t('archives.platePicker.objectCount', { count: plate.object_count })
-                      : `${plate.filaments.length} filament${plate.filaments.length !== 1 ? 's' : ''}`}
+                      : `${plate.filaments.length} filament${plate.filaments.length !== 1 ? 's' : ''}${
+                        plate.mixed_filaments?.length
+                          ? ` + ${t('mixedFilament.count', { count: plate.mixed_filaments.length })}`
+                          : ''
+                      }`}
                     {plate.print_time_seconds != null ? ` • ${formatDuration(plate.print_time_seconds)}` : ''}
                   </p>
                 </div>

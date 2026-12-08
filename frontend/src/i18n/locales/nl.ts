@@ -2903,7 +2903,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Onbeantwoorde resultaten als goed tellen bij plaatvrijgave',
     confirmDefaultGoodOnPlateClearDescription: 'Wanneer de plaat wordt vrijgegeven (handmatig of door de volgende afdruk in de wachtrij) en de resultaatvraag van de afdruk nog onbeantwoord is, wordt deze automatisch als goed onderdeel geregistreerd. De afdruk geldt dan als goed zodra de plaat wordt vrijgegeven; een antwoord via Telegram of link daarna toont alleen nog het opgeslagen resultaat.',
     defaultNozzleOffsetCali: 'Nozzle-offsetkalibratie',
-    defaultNozzleOffsetCaliDesc: 'Nozzle-offsets tussen extruders kalibreren',
+    defaultNozzleOffsetCaliDesc: 'Offsets tussen hotends kalibreren',
     tempFanPresetsTitle: 'Voorinstellingen temperatuur en ventilator',
     tempFanPresetsDescription: 'Pas de snelkeuzewaarden aan die worden weergegeven in pop-overs voor temperatuur en ventilatorsnelheid op printerkaarten. De knop Uit wordt altijd weergegeven.',
     tempFanPresetsNozzle: 'Nozzletemperatuur',
@@ -7500,6 +7500,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Gemengd filament",
+    hint: "Geprint door dunne lagen van de filamenten hierboven af te wisselen. Neemt geen slot in.",
+    count: "{{count}} gemengd",
+    slotN: "Slot {{n}}",
+  },
   modelViewer: {
     stepConverting: 'STEP-model wordt geconverteerd… {{seconds}} s',
     stepSlowHint: 'Grote STEP-bestanden kunnen een minuut of langer duren.',

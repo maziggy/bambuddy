@@ -2887,7 +2887,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Plaka temizlendiğinde yanıtsız sonuçları iyi olarak say',
     confirmDefaultGoodOnPlateClearDescription: 'Plaka temizlendi olarak onaylandığında (elle veya kuyruktaki bir sonraki baskıyla) ve baskının sonuç sorusu hâlâ yanıtsızsa, otomatik olarak iyi parça olarak kaydet. Plaka temizlendiği anda baskı iyi sayılır; sonrasında Telegram veya bağlantı üzerinden verilen yanıt yalnızca kayıtlı sonucu gösterir.',
     defaultNozzleOffsetCali: 'Nozül Ofset Kalibrasyonu',
-    defaultNozzleOffsetCaliDesc: 'Ekstrüderler arasındaki nozül ofsetlerini kalibre et',
+    defaultNozzleOffsetCaliDesc: 'Hotendler arasındaki ofsetleri kalibre et',
     tempFanPresetsTitle: 'Sıcaklık ve Fan Ön Ayarları',
     tempFanPresetsDescription: 'Yazıcı kartı sıcaklık ve fan hızı pencerelerinde gösterilen hızlı seçim değerlerini özelleştirin. Kapalı düğmesi her zaman gösterilir.',
     tempFanPresetsNozzle: 'Nozül sıcaklığı',
@@ -7413,6 +7413,13 @@ export default {
   },
 
   // Model Görüntüleyici
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Karışık filament",
+    hint: "Yukarıdaki filamentlerin ince katmanları sırayla basılarak üretilir. Bir yuva kullanmaz.",
+    count: "{{count}} karışık",
+    slotN: "Yuva {{n}}",
+  },
   modelViewer: {
     stepConverting: 'STEP modeli dönüştürülüyor… {{seconds}} sn',
     stepSlowHint: 'Büyük STEP dosyaları bir dakika veya daha uzun sürebilir.',

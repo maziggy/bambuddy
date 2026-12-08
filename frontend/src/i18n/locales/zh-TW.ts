@@ -2883,7 +2883,7 @@ export default {
     confirmDefaultGoodOnPlateClear: '熱床清空時將未回答的結果計為良品',
     confirmDefaultGoodOnPlateClearDescription: '當熱床被清空（手動或由下一個佇列列印觸發）而該列印的成品結果詢問仍未回答時，自動將其記錄為良品。熱床被清空後，該列印即算作良品；之後透過 Telegram 或連結作答只會顯示已記錄的結果。',
     defaultNozzleOffsetCali: '噴嘴偏移校準',
-    defaultNozzleOffsetCaliDesc: '校準兩個擠出機之間的噴嘴偏移',
+    defaultNozzleOffsetCaliDesc: '校準熱端之間的偏移',
     tempFanPresetsTitle: '溫度與風扇預設',
     tempFanPresetsDescription: '自訂印表機卡片溫度和風扇速度彈出視窗中顯示的快速選擇值。「關閉」按鈕始終顯示。',
     tempFanPresetsNozzle: '噴嘴溫度',
@@ -7436,6 +7436,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "混色線材",
+    hint: "由上方線材的薄層交替列印而成。不佔用料槽。",
+    count: "混色 {{count}} 個",
+    slotN: "料槽 {{n}}",
+  },
   modelViewer: {
     stepConverting: '正在轉換 STEP 模型… {{seconds}} 秒',
     stepSlowHint: '較大的 STEP 檔案可能需要一分鐘或更長時間。',

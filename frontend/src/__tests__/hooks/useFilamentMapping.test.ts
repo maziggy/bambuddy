@@ -1860,3 +1860,70 @@ describe('buildLoadedFilaments - external input names (#3874)', () => {
     expect(result.current.loadedFilaments.map((f) => f.label)).toEqual(['Dryer', 'Ext-R']);
   });
 });
+
+// #3917: with no tray close enough, a slot took the first tray of its type,
+// which could be the one a later slot matched exactly. Every slot now takes
+// its good match first, then the rest the nearest colour.
+describe('fallback to the nearest colour (#3917)', () => {
+  // A CMYK kit with Black and Red ahead of Magenta and Yellow.
+  const CMYK = createPrinterStatus([
+    {
+      id: 0,
+      tray: [
+        { id: 0, tray_type: 'PLA', tray_color: '000000FF' },
+        { id: 1, tray_type: 'PLA', tray_color: 'FFFFFFFF' },
+        { id: 2, tray_type: 'PLA', tray_color: '0086D6FF' },
+        { id: 3, tray_type: 'PLA', tray_color: 'C12E1FFF' },
+      ],
+    },
+    {
+      id: 1,
+      tray: [
+        { id: 0, tray_type: 'PLA', tray_color: 'EC008CFF' },
+        { id: 1, tray_type: 'PLA', tray_color: 'F4EE2AFF' },
+      ],
+    },
+  ]);
+  const PALETTE = {
+    filaments: [
+      { slot_id: 1, type: 'PLA', color: '#E24585', used_grams: 5 },
+      { slot_id: 2, type: 'PLA', color: '#FCE300', used_grams: 5 },
+      { slot_id: 3, type: 'PLA', color: '#000000', used_grams: 5 },
+    ],
+  };
+
+  it('maps Bambu PLA Palette colours like Bambu Studio', () => {
+    const items = buildFilamentComparison(PALETTE, buildLoadedFilaments(CMYK), {});
+    expect(buildAmsMapping(items)).toEqual([4, 5, 0]);
+    // Magenta and Yellow are still no colour match.
+    expect(items.map((i) => i.status)).toEqual(['type_only', 'type_only', 'match']);
+  });
+
+  it('never lets a fallback take a tray a later slot matches exactly', () => {
+    const reqs = {
+      filaments: [
+        { slot_id: 1, type: 'PLA', color: '#333333', used_grams: 5 },
+        { slot_id: 2, type: 'PLA', color: '#000000', used_grams: 5 },
+      ],
+    };
+    // Black is the grey slot's nearest tray, but the black slot has it exactly.
+    const [grey, black] = computeAmsMapping(reqs, CMYK) ?? [];
+    expect(black).toBe(0);
+    expect(grey).not.toBe(0);
+  });
+
+  it('picks the nearest of several trays of the right variant in other colours', () => {
+    const matte = createPrinterStatus([
+      {
+        id: 0,
+        tray: [
+          { id: 0, tray_type: 'PLA', tray_color: '00FF00FF', tray_info_idx: 'GFA01' },
+          { id: 1, tray_type: 'PLA', tray_color: 'C12E1FFF', tray_info_idx: 'GFA01' },
+          { id: 2, tray_type: 'PLA', tray_color: 'E24585FF', tray_info_idx: 'GFA00' },
+        ],
+      },
+    ]);
+    const reqs = { filaments: [{ slot_id: 1, type: 'PLA', color: '#7A1010', used_grams: 5, tray_info_idx: 'GFA01' }] };
+    expect(computeAmsMapping(reqs, matte)).toEqual([1]);
+  });
+});

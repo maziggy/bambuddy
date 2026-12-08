@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mapModelCode } from '../../utils/printerModel';
+import { mapModelCode, supportsNozzleOffsetCali } from '../../utils/printerModel';
 
 describe('mapModelCode', () => {
   // A real P1P 3MF carries C11 next to "Bambu Lab P1P"; the X1 Carbon's code
@@ -32,5 +32,19 @@ describe('mapModelCode', () => {
   it('returns an empty string for a missing model', () => {
     expect(mapModelCode(null)).toBe('');
     expect(mapModelCode('')).toBe('');
+  });
+});
+
+describe('supportsNozzleOffsetCali (#3886)', () => {
+  it.each(['H2D', 'H2D Pro', 'H2C', 'X2D', 'H3C', 'N10', 'P3C', 'N11', 'h3c'])('%s takes the choice', (model) => {
+    expect(supportsNozzleOffsetCali(model)).toBe(true);
+  });
+
+  it.each(['P1S', 'X1C', 'H2S', 'P2S', 'A1 Mini', '', null])('%s does not', (model) => {
+    expect(supportsNozzleOffsetCali(model)).toBe(false);
+  });
+
+  it('a printer reporting two nozzles does', () => {
+    expect(supportsNozzleOffsetCali('Unknown', 2)).toBe(true);
   });
 });

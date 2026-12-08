@@ -6,6 +6,7 @@ import {
   normalizeColorForCompare,
   colorsAreSimilar,
   filamentTypesCompatible,
+  findNearestColor,
   findNearestSimilar,
   formatSlotLabel,
   getGlobalTrayId,
@@ -336,57 +337,40 @@ export function buildFilamentComparison(
   // First, mark all manually assigned trays as used
   const usedTrayIds = new Set<number>(Object.values(manualMappings));
 
-  return filamentReqs.filaments.map((req) => {
+  // Manual overrides first, then two passes (#3917): every slot takes its
+  // good match (the variant in the right colour, the exact colour, a similar
+  // one) before any slot falls back to another colour, so a fallback can never
+  // take the tray a later slot matches exactly.
+  const results: (FilamentComparison | undefined)[] = filamentReqs.filaments.map((req) => {
     const slotId = req.slot_id || 0;
-
-    // Check if there's a manual override for this slot
-    if (slotId > 0 && manualMappings[slotId] !== undefined) {
-      const manualTrayId = manualMappings[slotId];
-      const manualLoaded = loadedFilaments.find((f) => f.globalTrayId === manualTrayId);
-
-      if (manualLoaded) {
-        const typeMatch = filamentTypesCompatible(manualLoaded.type, req.type);
-        const colorMatch = coloursMatch(manualLoaded.color, req.color);
-
-        let status: FilamentStatus;
-        if (typeMatch && colorMatch) {
-          status = 'match';
-        } else if (typeMatch) {
-          status = 'type_only';
-        } else {
-          status = 'mismatch';
-        }
-
-        return {
-          ...req,
-          loaded: manualLoaded,
-          hasFilament: true,
-          typeMatch,
-          colorMatch,
-          status,
-          isManual: true,
-        };
-      }
+    if (slotId <= 0 || manualMappings[slotId] === undefined) return undefined;
+    const manualLoaded = loadedFilaments.find((f) => f.globalTrayId === manualMappings[slotId]);
+    if (!manualLoaded) return undefined;
+    const typeMatch = filamentTypesCompatible(manualLoaded.type, req.type);
+    const colorMatch = coloursMatch(manualLoaded.color, req.color);
+    let status: FilamentStatus;
+    if (typeMatch && colorMatch) {
+      status = 'match';
+    } else if (typeMatch) {
+      status = 'type_only';
+    } else {
+      status = 'mismatch';
     }
+    return { ...req, loaded: manualLoaded, hasFilament: true, typeMatch, colorMatch, status, isManual: true };
+  });
 
-    // Auto-match: Find a loaded filament
-    // Priority: tray_info_idx match of the right colour > exact color > similar color >
-    // tray_info_idx match of another colour > type-only (#3733)
-    // IMPORTANT: Exclude trays that are already assigned (manually or auto)
-    const reqTrayInfoIdx = req.tray_info_idx || '';
-
-    // Get available trays (not already used). A tray the user's groups block is
-    // never auto-picked (#3522); a manual pick of one is kept above as theirs,
-    // and the scheduler re-picks it at dispatch.
+  // The trays a slot may take, in the order ties are broken by.
+  const availableFor = (req: FilamentRequirement): LoadedFilament[] => {
+    // Not already used. A tray the user's groups block is never auto-picked
+    // (#3522); a manual pick of one is kept above as theirs, and the scheduler
+    // re-picks it at dispatch.
     let available = loadedFilaments.filter((f) => !usedTrayIds.has(f.globalTrayId) && !f.blocked);
-
     // Nozzle-aware filtering: restrict to trays on the correct nozzle.
     // This is a hard filter — cross-nozzle assignment causes print failures.
     // Skip when an FTS is installed: it can route any slot to either extruder.
     if (req.nozzle_id != null && !ftsActive) {
       available = available.filter((f) => f.extruderId === req.nozzle_id);
     }
-
     // Sort lowest-first when the preference is on. Inventory-tracked spools
     // sort before MQTT-only ones; see preferLowestSortKey for the rationale.
     if (preferLowest) {
@@ -397,92 +381,70 @@ export function buildFilamentComparison(
         ),
       );
     }
+    return available;
+  };
 
-    let idxMatch: LoadedFilament | undefined;
-    let exactMatch: LoadedFilament | undefined;
-    let similarMatch: LoadedFilament | undefined;
-    let typeOnlyMatch: LoadedFilament | undefined;
-    // The right variant in the wrong colour: better than any other colour of the
-    // type, worse than the right colour in another variant (#3733).
-    let idxOtherColour: LoadedFilament | undefined;
-
-    // Check if tray_info_idx is unique among available trays
+  // Priority: tray_info_idx match of the right colour > exact color > similar color
+  // (pass 1) > tray_info_idx match of another colour > type-only (pass 2), the
+  // fallbacks taking the nearest colour (#3733, #3917).
+  const goodMatch = (req: FilamentRequirement): LoadedFilament | undefined => {
+    const available = availableFor(req);
+    const reqTrayInfoIdx = req.tray_info_idx || '';
     if (reqTrayInfoIdx) {
       const idxMatches = available.filter((f) => f.trayInfoIdx === reqTrayInfoIdx);
       if (idxMatches.length === 1) {
         // Unique tray_info_idx - only definitive when the colour matches too
-        if (coloursMatch(idxMatches[0].color, req.color)) idxMatch = idxMatches[0];
-        else idxOtherColour = idxMatches[0];
+        if (coloursMatch(idxMatches[0].color, req.color)) return idxMatches[0];
       } else if (idxMatches.length > 1) {
         // Multiple trays with same tray_info_idx - use color matching among them
-        if (preferLowest) {
-          idxMatches.sort((a, b) =>
-            compareSortKeys(
-              preferLowestSortKey(a, inventoryByTrayId),
-              preferLowestSortKey(b, inventoryByTrayId),
-            ),
-          );
-        }
-        exactMatch = idxMatches.find(
-          (f) =>
-            filamentTypesCompatible(f.type, req.type) &&
-            normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color)
-        );
-        if (!exactMatch) {
-          similarMatch = findNearestSimilar(
-            idxMatches.filter((f) => filamentTypesCompatible(f.type, req.type)),
-            req.color,
-            (f) => f.color,
-          );
-        }
-        if (!exactMatch && !similarMatch) {
-          idxOtherColour = idxMatches.find(
-            (f) => filamentTypesCompatible(f.type, req.type)
-          );
-        }
+        const compatible = idxMatches.filter((f) => filamentTypesCompatible(f.type, req.type));
+        const match =
+          compatible.find((f) => normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color)) ??
+          findNearestSimilar(compatible, req.color, (f) => f.color);
+        if (match) return match;
       }
     }
+    const compatible = available.filter((f) => filamentTypesCompatible(f.type, req.type));
+    return (
+      compatible.find((f) => normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color)) ??
+      findNearestSimilar(compatible, req.color, (f) => f.color)
+    );
+  };
 
-    // If no idx match of the right colour, do standard type/color matching on all available trays
-    if (!idxMatch && !exactMatch && !similarMatch) {
-      exactMatch = available.find(
-        (f) =>
-          filamentTypesCompatible(f.type, req.type) &&
-          normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color)
-      );
-      if (!exactMatch) {
-        similarMatch = findNearestSimilar(
-          available.filter((f) => filamentTypesCompatible(f.type, req.type)),
-          req.color,
-          (f) => f.color,
-        );
-      }
-      if (!exactMatch && !similarMatch && !idxOtherColour) {
-        typeOnlyMatch = available.find(
-          (f) => filamentTypesCompatible(f.type, req.type)
-        );
-      }
+  const fallbackMatch = (req: FilamentRequirement): LoadedFilament | undefined => {
+    const available = availableFor(req);
+    const reqTrayInfoIdx = req.tray_info_idx || '';
+    // The right variant in the wrong colour: better than any other colour of the
+    // type, worse than the right colour in another variant (#3733). A unique
+    // variant match counts whatever its type reads; several are narrowed to the type.
+    if (reqTrayInfoIdx) {
+      const idxMatches = available.filter((f) => f.trayInfoIdx === reqTrayInfoIdx);
+      const sameVariant =
+        idxMatches.length === 1 ? idxMatches : idxMatches.filter((f) => filamentTypesCompatible(f.type, req.type));
+      const nearestVariant = findNearestColor(sameVariant, req.color, (f) => f.color);
+      if (nearestVariant) return nearestVariant;
     }
+    return findNearestColor(
+      available.filter((f) => filamentTypesCompatible(f.type, req.type)),
+      req.color,
+      (f) => f.color,
+    );
+  };
 
-    const loaded = idxMatch || exactMatch || similarMatch || idxOtherColour || typeOnlyMatch || undefined;
-
+  const autoResult = (req: FilamentRequirement, loaded: LoadedFilament | undefined): FilamentComparison => {
     // Mark this tray as used so it won't be assigned to another slot
     if (loaded) {
       usedTrayIds.add(loaded.globalTrayId);
     }
-
     const hasFilament = !!loaded;
     const typeMatch = hasFilament;
     // #2687: judge the colour on the tray we actually picked, never on which
     // branch found it. tray_info_idx identifies the filament *variant* — GFA00
     // is PLA Basic, GFA01 PLA Matte, GFA17 PLA Translucent — not an individual
     // spool, so one Matte spool idx-matches every Matte requirement whatever
-    // colour it is. The old rule ("same spool = same color") therefore reported
-    // red-required-on-green-loaded as a match, while manually picking that same
-    // tray reported the mismatch honestly. Variant still decides *selection*
-    // (#2650: Basic is not Matte) — it just no longer decides the verdict.
+    // colour it is. Variant still decides *selection* (#2650: Basic is not
+    // Matte) — it just no longer decides the verdict.
     const colorMatch = hasFilament && coloursMatch(loaded.color, req.color);
-
     // No tray of the required type at all is a type mismatch; otherwise the
     // colour decides between a full match and type-only.
     let status: FilamentStatus;
@@ -493,17 +455,18 @@ export function buildFilamentComparison(
     } else {
       status = 'type_only';
     }
+    return { ...req, loaded, hasFilament, typeMatch, colorMatch, status, isManual: false };
+  };
 
-    return {
-      ...req,
-      loaded,
-      hasFilament,
-      typeMatch,
-      colorMatch,
-      status,
-      isManual: false,
-    };
+  filamentReqs.filaments.forEach((req, i) => {
+    if (results[i]) return;
+    const loaded = goodMatch(req);
+    if (loaded) results[i] = autoResult(req, loaded);
   });
+  filamentReqs.filaments.forEach((req, i) => {
+    if (!results[i]) results[i] = autoResult(req, fallbackMatch(req));
+  });
+  return results as FilamentComparison[];
 }
 
 /**

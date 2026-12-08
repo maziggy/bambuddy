@@ -7116,13 +7116,22 @@ class PrintScheduler:
         # built by slot_id below, so the order only decides who goes first.
         # Among forced slots, those naming a variant first, as
         # `_get_missing_force_color_slots` counts them.
-        for req in sorted(
-            required,
-            key=lambda r: (
-                not r.get("force_color_match"),
-                bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
-            ),
-        ):
+        # Two passes (#3917): every slot first takes its good match (the variant
+        # in the right colour, the exact colour, a similar one); a slot without
+        # one is queued again at the end and then takes the nearest colour of
+        # its type. A fallback picked in the first pass took the first tray of
+        # the type, which could be the one a later slot matched exactly.
+        queue: list[tuple[dict, bool]] = [
+            (r, False)
+            for r in sorted(
+                required,
+                key=lambda r: (
+                    not r.get("force_color_match"),
+                    bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
+                ),
+            )
+        ]
+        for req, fallback_pass in queue:  # grows while it runs: the second pass
             req_type = (req.get("type") or "").upper()
             req_color = req.get("color", "")
             req_tray_info_idx = req.get("tray_info_idx", "")
@@ -7137,6 +7146,9 @@ class PrintScheduler:
             similar_match = None
             similar_distance = float("inf")
             type_only_match = None
+            # The fallbacks take the nearest colour, not the first tray (#3917).
+            idx_other_distance = float("inf")
+            type_only_distance = float("inf")
 
             # Get available trays (not already used)
             available = [f for f in loaded if f["global_tray_id"] not in used_tray_ids]
@@ -7254,8 +7266,12 @@ class PrintScheduler:
                             if distance is not None and distance < similar_distance:
                                 similar_match = f
                                 similar_distance = distance
-                        elif not idx_other_color:
-                            idx_other_color = f
+                        else:
+                            distance = self._color_distance(f_color, req_color)
+                            distance = float("inf") if distance is None else distance
+                            if idx_other_color is None or distance < idx_other_distance:
+                                idx_other_color = f
+                                idx_other_distance = distance
 
             # If no idx match of the right colour yet, do standard type/color matching on all available trays
             if not forced and not idx_match and not exact_match and not similar_match:
@@ -7279,10 +7295,18 @@ class PrintScheduler:
                         if distance is not None and distance < similar_distance:
                             similar_match = f
                             similar_distance = distance
-                    elif not type_only_match:
-                        type_only_match = f
+                    else:
+                        distance = self._color_distance(f_color, req_color)
+                        distance = float("inf") if distance is None else distance
+                        if type_only_match is None or distance < type_only_distance:
+                            type_only_match = f
+                            type_only_distance = distance
 
-            match = idx_match or exact_match or similar_match or idx_other_color or type_only_match
+            good = idx_match or exact_match or similar_match
+            if good is None and not fallback_pass and (idx_other_color or type_only_match):
+                queue.append((req, True))
+                continue
+            match = good or idx_other_color or type_only_match
             if match:
                 used_tray_ids.add(match["global_tray_id"])
                 comparisons.append({"slot_id": req.get("slot_id", 0), "global_tray_id": match["global_tray_id"]})

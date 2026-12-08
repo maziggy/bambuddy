@@ -26,6 +26,7 @@ from backend.app.utils.printer_models import model_rack_ams
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
     TrayLayout,
+    decode_wire_slot,
     external_slot_index,
     is_ams_ht_id,
     is_external_tray,
@@ -1462,6 +1463,8 @@ def resolve_expected_tray(
     - ``4``-``15`` -> already a global regular-AMS ID, returned as-is
 
     A printer with a rack AMS (``tray_layout``) reports the rack's raw slot 0-8.
+    With another AMS attached as well, a slot 0-3 is placed by the mapping or
+    not at all (#3906).
 
     Returns ``None`` for anything it can't place, so the caller surfaces a
     "check the printer" message instead of pointing at the wrong slot.
@@ -1471,6 +1474,19 @@ def resolve_expected_tray(
     layout = tray_layout or TrayLayout()
     if layout.rack_units:
         rack_tray = layout.raw_slot_to_global(raw_slot)
+        rack_ids = {uid for uid, _ in layout.rack_units}
+        if (
+            rack_tray is not None
+            and 0 <= raw_slot <= 3
+            and any(uid not in rack_ids and not is_ht for uid, is_ht in ams_layout)
+        ):
+            # An AMS on a rack input reports the same bare slot (#3906): the
+            # print's mapping names the one at it, else it can't be placed.
+            mapped = {decode_wire_slot(v, layout) for v in mapping_raw} if isinstance(mapping_raw, list) else set()
+            candidates = set(mapped_trays_with_slot(mapping_raw, raw_slot))
+            if rack_tray in mapped:
+                candidates.add(rack_tray)
+            return candidates.pop() if len(candidates) == 1 else None
         if rack_tray is not None:
             return rack_tray
         return raw_slot if is_ams_ht_id(raw_slot) or layout.is_external(raw_slot) else None

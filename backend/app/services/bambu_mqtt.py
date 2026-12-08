@@ -3808,9 +3808,11 @@ class BambuMQTTClient:
                 )
                 self.state.active_extruder = new_extruder
         extruder_info = extruder.get("info")
-        if not isinstance(extruder_info, list) or len(extruder_info) < 2:
+        # One entry on a single-nozzle printer: the H3C's names the unit its
+        # bare tray_now slot is on, a regular AMS or the AMS 3H (#3906).
+        if not isinstance(extruder_info, list) or not extruder_info:
             return False
-        # Parse H2D snow field (slot now) for accurate tray_now disambiguation
+        # Parse the snow field (slot now) for accurate tray_now disambiguation
         # snow encodes AMS ID in high byte: ams_id = snow >> 8, slot = snow & 0xFF
         snow_read: set[int] = set()
         for ext_info in extruder_info:
@@ -3833,6 +3835,23 @@ class BambuMQTTClient:
                     )
                 self.state.h2d_extruder_snow[ext_id] = global_tray
         return self.state.active_extruder in snow_read
+
+    def _rack_printer_ams_tray(self, layout: TrayLayout, raw_slot: int) -> int | None:
+        """The regular AMS / AMS-HT tray a rack printer's bare ``tray_now`` slot names, else None (#3906).
+
+        An AMS plugged into one of the AMS 3H's inputs reports its slot as the
+        same bare 0-3 as the rack's own slots. The active nozzle's snow names
+        the unit. As on the H2D, a snow from an earlier frame counts only while
+        it agrees with the slot. None leaves the slot on the rack.
+        """
+        snow_tray = self.state.h2d_extruder_snow.get(self.state.active_extruder)
+        # Not a rack slot (28+) or an input: those the rack mapping places.
+        if snow_tray is None or not (0 <= snow_tray <= 15 or is_ams_ht_id(snow_tray)):
+            return None
+        snow_slot = layout.slot_key(snow_tray)[1]
+        if snow_slot != raw_slot and not self._snow_in_frame:
+            return None
+        return snow_tray
 
     def _parse_extruder_slots(self, data: dict) -> None:
         """Read which AMS slot each extruder is fed from — ``device.extruder.info``.
@@ -3982,6 +4001,11 @@ class BambuMQTTClient:
                 self._note_rack_ams(rack_layout)
                 if rack_layout.rack_units and not self._is_dual_nozzle:
                     rack_tray = rack_layout.raw_slot_to_global(parsed_tray_now)
+                    # An AMS plugged into a rack input reports the same bare
+                    # slot: the nozzle's snow names the unit (#3906).
+                    fed_tray = self._rack_printer_ams_tray(rack_layout, parsed_tray_now)
+                    if fed_tray is not None:
+                        rack_tray = fed_tray
                     # 255 (nothing on the toolhead, also mid-swap) and any
                     # external input id are kept as reported.
                     self.state.tray_now = rack_tray if rack_tray is not None else parsed_tray_now

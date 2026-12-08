@@ -1,13 +1,17 @@
+import { knownSeconds, printableVariants, type TimedVariant } from './queuePrintTime';
+
 /**
  * The order the scheduler will actually dispatch pending queue items in.
  *
  * The backend decides this in SQL (`print_scheduler.check_queue`):
  *
  *     ORDER BY been_jumped DESC,
- *              print_time_seconds ASC NULLS LAST,
+ *              <print time> ASC NULLS LAST,
  *              position, id
  *
- * with the first two keys only when Shortest-Job-First is on. It is one order
+ * with the first two keys only when Shortest-Job-First is on. The print time
+ * is the row's, except for a job with alternatives no printer has taken yet:
+ * see `schedulingPrintTime`. It is one order
  * across the whole queue, not one per printer (#3200): a job pinned to a
  * printer and an "Any <model>" job both want that printer, and the one higher
  * in this order gets it. Every UI surface that claims to show queue order has
@@ -23,22 +27,24 @@ interface OrderableQueueItem {
   print_time_seconds?: number | null;
   position: number;
   id?: number;
-  variants?: Array<{ print_time_seconds?: number | null }>;
+  variants?: TimedVariant[];
 }
 
 /**
- * The duration Shortest-Job-First orders an item by. For a job with
- * alternatives that no printer has taken yet, the scheduler keeps the
- * shortest version's time on the row, while the queue shows the longest as
- * the job's time (#3823): order by the shortest here too, as the scheduler
- * does. Such a job may carry a version's file while it waits (the scheduler
- * writes each version it checks onto the row), so it counts as taken only
- * once it has a printer, as on the queue page. Null when unknown.
+ * The duration Shortest-Job-First orders an item by. A job with alternatives
+ * that no printer has taken yet orders by the shortest time of its versions
+ * that can print (a time of 0 or less is unknown), worked out from the
+ * versions as the scheduler does (`_sjf_print_time`), while the queue shows
+ * the longest as the job's time (#3823). Such a job may carry a version's
+ * file while it waits (the scheduler writes each version it checks onto the
+ * row), so it counts as taken only once it has a printer, as on the queue
+ * page. Null when unknown.
  */
 export function schedulingPrintTime(item: OrderableQueueItem): number | null {
-  const variants = item.variants ?? [];
-  if (variants.length > 0 && item.printer_id == null) {
-    const known = variants.map((v) => v.print_time_seconds).filter((s): s is number => !!s);
+  if ((item.variants?.length ?? 0) > 0 && item.printer_id == null) {
+    const known = printableVariants(item.variants)
+      .map((v) => knownSeconds(v.print_time_seconds))
+      .filter((s): s is number => s != null);
     return known.length > 0 ? Math.min(...known) : null;
   }
   return item.print_time_seconds ?? null;

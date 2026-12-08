@@ -151,3 +151,69 @@ class TestAlternativesPrintTime:
 
         item = await _queued(async_client, (await _queue_variants(async_client, h2d.id, x1c.id)).json()["id"])
         assert item["print_time_seconds"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_version_in_the_trash_counts_for_no_time(
+        self, async_client, db_session, timed_file_factory, printer_factory
+    ):
+        """It never prints, so the job is not "up to" its time."""
+        from datetime import datetime
+
+        await printer_factory(model="H2D")
+        await printer_factory(model="X1C")
+        h2d = await timed_file_factory("H2D", 32700)
+        x1c = await timed_file_factory("X1C", 10800)
+        item_id = (await _queue_variants(async_client, h2d.id, x1c.id)).json()["id"]
+        h2d.deleted_at = datetime(2026, 1, 1)
+        await db_session.commit()
+
+        item = await _queued(async_client, item_id)
+        assert item["print_time_seconds"] == 10800
+        assert [v["file_available"] for v in item["variants"]] == [False, True]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_every_version_in_the_trash_leaves_no_time(
+        self, async_client, db_session, timed_file_factory, printer_factory
+    ):
+        from datetime import datetime
+
+        await printer_factory(model="H2D")
+        await printer_factory(model="X1C")
+        h2d = await timed_file_factory("H2D", 32700)
+        x1c = await timed_file_factory("X1C", 10800)
+        item_id = (await _queue_variants(async_client, h2d.id, x1c.id)).json()["id"]
+        h2d.deleted_at = x1c.deleted_at = datetime(2026, 1, 1)
+        await db_session.commit()
+
+        item = await _queued(async_client, item_id)
+        assert item["print_time_seconds"] is None
+        assert [v["file_available"] for v in item["variants"]] == [False, False]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_version_of_0_seconds_has_no_time(
+        self, async_client, db_session, timed_file_factory, printer_factory
+    ):
+        from backend.app.models.print_queue import PrintQueueVariant
+
+        await printer_factory(model="H2D")
+        await printer_factory(model="X1C")
+        h2d = await timed_file_factory("H2D", 32700)
+        x1c = await timed_file_factory("X1C", 10800)
+        item_id = (await _queue_variants(async_client, h2d.id, x1c.id)).json()["id"]
+        # A time the slicer reported as 0 (or less) says nothing.
+        versions = {
+            v.library_file_id: v
+            for v in (
+                await db_session.execute(select(PrintQueueVariant).where(PrintQueueVariant.queue_item_id == item_id))
+            ).scalars()
+        }
+        versions[h2d.id].print_time_seconds = -1
+        await db_session.commit()
+        assert (await _queued(async_client, item_id))["print_time_seconds"] == 10800
+
+        versions[x1c.id].print_time_seconds = 0
+        await db_session.commit()
+        assert (await _queued(async_client, item_id))["print_time_seconds"] is None

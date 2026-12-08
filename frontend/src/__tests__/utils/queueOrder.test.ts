@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { compareQueueOrder, queueLaneKey } from '../../utils/queueOrder';
+import { compareQueueOrder, queueLaneKey, schedulingPrintTime } from '../../utils/queueOrder';
 
 interface Item {
   id: number;
@@ -17,7 +17,7 @@ interface Item {
   print_time_seconds?: number | null;
   position: number;
   library_file_id?: number | null;
-  variants?: Array<{ print_time_seconds?: number | null }>;
+  variants?: Array<{ print_time_seconds?: number | null; file_available?: boolean }>;
 }
 
 const item = (id: number, over: Partial<Item> = {}): Item => ({
@@ -168,5 +168,22 @@ describe('compareQueueOrder for a job with alternatives (#3823)', () => {
       alternatives(2, 2, [32700, 3600], { printer_id: 2, library_file_id: 99 }),
     ];
     expect(idsInOrder(items, true)).toEqual([1, 2]);
+  });
+});
+
+describe('schedulingPrintTime counts only versions that can print (#3823)', () => {
+  const waiting = (variants: Item['variants']) => ({ position: 1, printer_id: null, print_time_seconds: 5000, variants });
+
+  it('leaves out a version in the trash, as the scheduler does', () => {
+    expect(schedulingPrintTime(waiting([{ print_time_seconds: 900, file_available: false }, { print_time_seconds: 1200 }]))).toBe(1200);
+  });
+
+  it('treats 0 or less as no time', () => {
+    expect(schedulingPrintTime(waiting([{ print_time_seconds: 0 }, { print_time_seconds: 1200 }]))).toBe(1200);
+    expect(schedulingPrintTime(waiting([{ print_time_seconds: -1 }, { print_time_seconds: 1200 }]))).toBe(1200);
+  });
+
+  it('has no time when every version is in the trash', () => {
+    expect(schedulingPrintTime(waiting([{ print_time_seconds: 900, file_available: false }]))).toBeNull();
   });
 });

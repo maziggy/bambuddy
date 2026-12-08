@@ -26,12 +26,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 import backend.app.models  # noqa: F401 - populate Base.metadata
 import backend.app.services.archive as archive_module
 import backend.app.services.print_scheduler as scheduler_module
-from backend.app.core.database import Base
+from backend.app.core.database import Base, _set_sqlite_pragmas
 from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
@@ -43,7 +44,11 @@ SCHEDULER_LOGGER = "backend.app.services.print_scheduler"
 @pytest.fixture
 async def one_printer(tmp_path):
     """One printer, and a factory for the queue items a test needs on it."""
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    # A file, not :memory:: an in-memory SQLite shares one connection between
+    # every session, so the scheduler's concurrent upload tasks could roll back
+    # each other's writes. See _test_engine in test_scheduler_concurrent_dispatch.
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'queue.db'}", echo=False)
+    event.listen(engine.sync_engine, "connect", _set_sqlite_pragmas)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     session_maker = async_sessionmaker(engine, expire_on_commit=False)

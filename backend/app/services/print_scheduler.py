@@ -588,18 +588,33 @@ class _ModelCandidate:
     extruder_nozzles: dict[int, float] | None = None
 
 
+def _variant_can_print(variant) -> bool:
+    """Whether a version's file is there to print: not deleted, not in the trash.
+
+    The same test ``_candidates_for`` drops the others with; the queue API
+    reports it per version, so the page leaves them out of a job's time too.
+    """
+    return variant.library_file is not None and variant.library_file.deleted_at is None
+
+
 def _sjf_print_time(item) -> int | None:
     """The time Shortest Job First orders a pending job by.
 
     A job with alternatives (#671) that no printer has taken could run any of
-    its versions, so it orders by its shortest; the row's own time is only the
-    job's once a printer has taken a version. Worked out from the versions
-    rather than stored, so a deleted version or a row written before this
-    rule cannot leave a stale time behind. ``_sjf_print_time_sql`` is the
-    same in the queue query; the queue page's ``schedulingPrintTime`` too.
+    its versions that can print, so it orders by the shortest of them; a time
+    of 0 or less is unknown, and a job with none known sorts last. The row's
+    own time is only the job's once a printer has taken a version. Worked out
+    from the versions rather than stored, so a deleted version or a row
+    written before this rule cannot leave a stale time behind.
+    ``_sjf_print_time_sql`` is the same in the queue query; the queue page's
+    ``schedulingPrintTime`` too.
     """
     if item.printer_id is None and item.variants:
-        known = [v.print_time_seconds for v in item.variants if v.print_time_seconds]
+        known = [
+            v.print_time_seconds
+            for v in item.variants
+            if _variant_can_print(v) and v.print_time_seconds is not None and v.print_time_seconds > 0
+        ]
         return min(known) if known else None
     return item.print_time_seconds
 
@@ -608,8 +623,10 @@ def _sjf_print_time_sql():
     """``_sjf_print_time`` as a column expression, for ORDER BY."""
     shortest = (
         select(func.min(PrintQueueVariant.print_time_seconds))
+        .join(LibraryFile, LibraryFile.id == PrintQueueVariant.library_file_id)
         .where(PrintQueueVariant.queue_item_id == PrintQueueItem.id)
         .where(PrintQueueVariant.print_time_seconds > 0)
+        .where(LibraryFile.deleted_at.is_(None))
         .correlate(PrintQueueItem)
         .scalar_subquery()
     )
@@ -780,7 +797,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
     # on with ``deleted_at`` set, which no foreign key can express), and SQLite
     # ships with ``PRAGMA foreign_keys`` off, so the ON DELETE CASCADE never
     # fires there and a hard delete leaves the variant row pointing at nothing.
-    usable = [v for v in item.variants if v.library_file is not None and v.library_file.deleted_at is None]
+    usable = [v for v in item.variants if _variant_can_print(v)]
 
     ordered = sorted(usable, key=lambda v: (v.attempt_count or 0, v.position, v.id))
     return [
@@ -3414,6 +3431,10 @@ class PrintScheduler:
                     # user's priority order so the pick is reproducible when more
                     # than one printer is free in the same pass.
                     candidates = _candidates_for(item)
+                    # What the queue ordered it by, for the starvation guard
+                    # below: assigning a printer turns the key into the taken
+                    # version's time.
+                    ordered_by = _sjf_print_time(item)
                     item_scope = await _creator_scope(item.created_by_id)
                     printer_id = None
                     chosen: _ModelCandidate | None = None
@@ -3849,7 +3870,7 @@ class PrintScheduler:
                         claim_printer(printer_id)
 
                         # SJF starvation guard: mark items that were jumped
-                        if sjf_enabled and (item_time := _sjf_print_time(item)) is not None:
+                        if sjf_enabled and (item_time := ordered_by) is not None:
                             for other in items:
                                 if (
                                     other.id != item.id
@@ -5632,10 +5653,12 @@ class PrintScheduler:
         conflict, previous-print gate) is simply resolved again on the next pass.
 
         It also runs for every candidate *checked* against a printer (filament
-        checks read the file off the row), so the row's estimate is left alone:
-        it is what Shortest Job First orders a waiting job by, the shortest
-        version's, and writing the checked version's would move the job each
-        pass. ``_take_variant_time`` writes the version a printer takes.
+        checks read the file off the row), and a job that does not start keeps
+        the file of the version checked last: a file on a job with versions is
+        no pick until it has a printer. The row's estimate is left alone, as a
+        checked version is not what runs; Shortest Job First orders a waiting
+        job by its versions (``_sjf_print_time``), and ``_take_variant_time``
+        writes the time of the version a printer takes.
         """
         variant = candidate.variant
         if variant is None:
@@ -5673,7 +5696,8 @@ class PrintScheduler:
         whatever the row holds.
         """
         if candidate is not None and candidate.variant is not None:
-            item.print_time_seconds = candidate.variant.print_time_seconds or None
+            seconds = candidate.variant.print_time_seconds
+            item.print_time_seconds = seconds if seconds is not None and seconds > 0 else None
 
     async def _creator_filament_scope(self, db: AsyncSession, user_id: int | None) -> FilamentScope:
         """The filament scope of a job's creator (#3522), resolved once per creator per pass.

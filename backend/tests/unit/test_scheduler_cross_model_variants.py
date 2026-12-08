@@ -13,6 +13,7 @@ like it was queued for that file all along.
 """
 
 from contextlib import ExitStack
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -33,6 +34,7 @@ from backend.app.services.print_scheduler import (
     _candidate_model_label,
     _candidates_for,
     _collapse_waiting_reasons,
+    _sjf_print_time,
     _sjf_print_time_sql,
 )
 
@@ -272,6 +274,8 @@ async def _add_variant_item(ctx, specs):
                 file_size=10,
                 file_type="gcode.3mf",
                 file_metadata={"sliced_for_model": spec.get("sliced_for", spec["model"])},
+                # A version whose file is in the trash never prints.
+                deleted_at=datetime(2026, 1, 1) if spec.get("trashed") else None,
             )
             db.add(lib)
             await db.flush()
@@ -908,3 +912,101 @@ async def test_a_taken_version_without_a_time_leaves_none_on_the_job(queue_db):
     assert item.printer_id == 2
     assert item.target_model == "H2C"
     assert item.print_time_seconds is None
+
+
+@pytest.mark.asyncio
+async def test_the_starvation_guard_compares_by_the_time_the_job_was_ordered_by(queue_db):
+    """The job with alternatives goes first on its 900 version but the H2C,
+    the only free printer, takes its 1200 one. The 1000 job ahead of it in the
+    queue was overtaken by a job ordered as shorter: it is marked jumped, as
+    the guard compares by the time the order used, not the taken version's."""
+    await _enable_sjf(queue_db)
+    plain_job = await _add_plain_h2c_item(queue_db, position=0, seconds=1000)
+    variant_job = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+
+    assert await _who_gets_the_h2c(queue_db) == variant_job
+    assert (await _get_item(queue_db, variant_job)).print_time_seconds == 1200
+    assert (await _get_item(queue_db, plain_job)).been_jumped is True
+
+
+@pytest.mark.asyncio
+async def test_a_version_in_the_trash_does_not_count_toward_the_order(queue_db):
+    """The scheduler never dispatches a version whose file is in the trash, so
+    its 900 is not the job's: it orders by the 1200 it can run."""
+    await _enable_sjf(queue_db)
+    variant_job = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900, "trashed": True},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    plain_job = await _add_plain_h2c_item(queue_db, position=2, seconds=1000)
+
+    assert await _sjf_key(queue_db, variant_job) == 1200
+    assert await _who_gets_the_h2c(queue_db) == plain_job
+
+
+@pytest.mark.asyncio
+async def test_a_version_of_0_seconds_is_an_unknown_time(queue_db):
+    """A time of 0 says nothing about how long it prints; it would put the job
+    in front of every other."""
+    await _enable_sjf(queue_db)
+    variant_job = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 0},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    plain_job = await _add_plain_h2c_item(queue_db, position=2, seconds=1000)
+
+    assert await _sjf_key(queue_db, variant_job) == 1200
+    assert await _who_gets_the_h2c(queue_db) == plain_job
+
+
+@pytest.mark.asyncio
+async def test_a_job_with_every_version_in_the_trash_sorts_last_and_is_held(queue_db):
+    await _enable_sjf(queue_db)
+    variant_job = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900, "trashed": True},
+            {"model": "H2C", "print_time_seconds": 1200, "trashed": True},
+        ],
+    )
+    plain_job = await _add_plain_h2c_item(queue_db, position=2, seconds=1000)
+
+    assert await _sjf_key(queue_db, variant_job) is None
+    assert await _who_gets_the_h2c(queue_db) == plain_job
+    assert "has been deleted" in (await _get_item(queue_db, variant_job)).waiting_reason
+
+
+def _keyed_item(*versions, printer_id=None, row=5000):
+    return SimpleNamespace(
+        printer_id=printer_id,
+        print_time_seconds=row,
+        variants=[
+            SimpleNamespace(
+                print_time_seconds=seconds,
+                library_file=None if missing else SimpleNamespace(deleted_at=datetime(2026, 1, 1) if trashed else None),
+            )
+            for seconds, trashed, missing in versions
+        ],
+    )
+
+
+def test_the_in_memory_key_counts_only_versions_that_can_print_with_a_known_time():
+    """The starvation guards' key: the same rule as the queue query's."""
+    assert _sjf_print_time(_keyed_item((900, True, False), (1200, False, False))) == 1200
+    assert _sjf_print_time(_keyed_item((900, False, True), (1200, False, False))) == 1200
+    assert _sjf_print_time(_keyed_item((0, False, False), (1200, False, False))) == 1200
+    assert _sjf_print_time(_keyed_item((-5, False, False), (1200, False, False))) == 1200
+    assert _sjf_print_time(_keyed_item((900, True, False), (1200, True, False))) is None
+    assert _sjf_print_time(_keyed_item((900, False, False), printer_id=2)) == 5000, "taken: the row's"

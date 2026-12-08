@@ -194,8 +194,17 @@ describe('PrintModal cross-model mode on a multi-plate file', () => {
     reqUrls = [];
     mockBackend();
     server.use(
+      // The H2D version holds two of the three plates: versions whose plates
+      // differ keep a plate dropdown each, which is what these tests cover.
+      // Versions with the same plates share one plate grid instead (#3812,
+      // PrintModalAlternativesPlates.test.tsx).
       http.get('/api/v1/library/files/:id/plates', ({ params }) =>
-        HttpResponse.json({ file_id: Number(params.id), filename: 'x', plates: PLATES, is_multi_plate: true }),
+        HttpResponse.json({
+          file_id: Number(params.id),
+          filename: 'x',
+          plates: Number(params.id) === 12 ? PLATES.slice(0, 2) : PLATES,
+          is_multi_plate: true,
+        }),
       ),
       http.get('/api/v1/library/files/:id/filament-requirements', ({ request }) => {
         reqUrls.push(request.url);

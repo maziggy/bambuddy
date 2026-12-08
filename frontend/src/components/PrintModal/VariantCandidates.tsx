@@ -26,6 +26,9 @@ interface VariantCandidatesProps {
   /** file id -> chosen plate, for the multi-plate candidates only. */
   plateByFile: Record<number, number | null>;
   onPlateChange: (fileId: number, plateId: number | null) => void;
+  /** Hides the per-file plate dropdowns: every file holds the same plates and
+   *  the dialog's shared plate grid sets them all (#3812). */
+  hidePlatePickers?: boolean;
   /** file id -> the value the user toggled (#3576). Files absent here show
    *  their own flag and are sent without one. */
   clearsPlateByFile?: Record<number, boolean>;
@@ -78,6 +81,7 @@ export function VariantCandidates({
   onReorder,
   plateByFile,
   onPlateChange,
+  hidePlatePickers = false,
   clearsPlateByFile,
   onClearsPlateChange,
   canSetClearsPlate = true,
@@ -223,7 +227,7 @@ export function VariantCandidates({
                 </span>
               )}
 
-              {plates && (
+              {plates && !hidePlatePickers && (
                 <label className="flex items-center gap-1 text-xs text-bambu-gray shrink-0">
                   <Layers className="w-3 h-3" />
                   <select

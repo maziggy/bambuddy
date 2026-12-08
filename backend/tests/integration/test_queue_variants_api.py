@@ -364,3 +364,57 @@ class TestQueueWithVariants:
         items = (await async_client.get("/api/v1/queue/")).json()
         variants = next(i for i in items if i["id"] == item_id)["variants"]
         assert [v["plate_id"] for v in variants] == [3, None]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_plates_of_a_version_group_fill_one_order(
+        self, async_client, db_session, sliced_file_factory, printer_factory
+    ):
+        """Several plates of a version group go into one batch, a target per
+        plate (#3812). Each job names its plate, as a single file's do, so the
+        order counts its runs per plate and owes nothing once both are queued."""
+        await printer_factory(model="H2S")
+        await printer_factory(model="H2C")
+        h2s = await sliced_file_factory("H2S")
+        h2c = await sliced_file_factory("H2C")
+
+        batch = await async_client.post(
+            "/api/v1/queue/batches",
+            json={
+                "name": "bracket · 2 plates",
+                "plates": [
+                    {"plate_id": 1, "plate_name": "Plate 1", "quantity_target": 1, "sort_order": 0},
+                    {"plate_id": 3, "plate_name": "Plate 3", "quantity_target": 2, "sort_order": 1},
+                ],
+            },
+        )
+        assert batch.status_code == 200
+        batch_id = batch.json()["id"]
+
+        for plate, quantity in ((1, 1), (3, 2)):
+            r = await async_client.post(
+                "/api/v1/queue/",
+                json={
+                    "variants": [
+                        {"library_file_id": h2s.id, "plate_id": plate},
+                        {"library_file_id": h2c.id, "plate_id": plate},
+                    ],
+                    "plate_id": plate,
+                    "batch_id": batch_id,
+                    "quantity": quantity,
+                },
+            )
+            assert r.status_code == 200
+            assert r.json()["batch_id"] == batch_id
+
+        progress = (await async_client.get(f"/api/v1/queue/batches/{batch_id}")).json()
+        assert progress["target_count"] == 3
+        assert progress["remaining_count"] == 0
+        assert [(p["plate_id"], p["pending_count"], p["remaining"]) for p in progress["plates"]] == [
+            (1, 1, 0),
+            (3, 2, 0),
+        ]
+        # One batch: the quantity of plate 3 did not open another.
+        from backend.app.models.print_batch import PrintBatch
+
+        assert len((await db_session.execute(select(PrintBatch))).scalars().all()) == 1

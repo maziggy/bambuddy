@@ -22,9 +22,17 @@ describe('alternativeTimes (#3823)', () => {
     expect(alternativeTimes({ variants: [v('H2D', null), v('X1C', 3600)] })?.differs).toBe(true);
   });
 
-  it('is null once a printer picked a version, for an ordinary job, and with no time at all', () => {
-    expect(alternativeTimes({ library_file_id: 7, variants: [v('H2D', 1), v('X1C', 2)] })).toBeNull();
-    expect(alternativeTimes({ archive_id: 7, variants: [v('H2D', 1), v('X1C', 2)] })).toBeNull();
+  it('still lists them while a checked version\'s file is on a job no printer has taken', () => {
+    // The scheduler writes each version it checks onto the row, and a job that
+    // does not start keeps it: that is no pick.
+    expect(alternativeTimes({ library_file_id: 7, printer_id: null, variants: [v('H2D', 32700), v('X1C', 10800)] })?.differs).toBe(
+      true,
+    );
+  });
+
+  it('is null once a printer took a version, for an ordinary job, and with no time at all', () => {
+    expect(alternativeTimes({ library_file_id: 7, printer_id: 2, variants: [v('H2D', 1), v('X1C', 2)] })).toBeNull();
+    expect(alternativeTimes({ printer_id: 2, variants: [v('H2D', 1), v('X1C', 2)] })).toBeNull();
     expect(alternativeTimes({ variants: [] })).toBeNull();
     expect(alternativeTimes({})).toBeNull();
     expect(alternativeTimes({ variants: [v('H2D', null), v('X1C', null)] })).toBeNull();

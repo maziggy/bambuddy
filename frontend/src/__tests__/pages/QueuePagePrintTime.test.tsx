@@ -139,6 +139,41 @@ describe('QueuePage print time of jobs with alternatives', () => {
     expect(time.getAttribute('title')).toContain('H2D: —');
   });
 
+  it('still says "up to" while a checked version\'s file is on a job no printer has taken', async () => {
+    // The scheduler writes each version it checks onto the row, and a job
+    // that does not start keeps it; the backend still reports the longest.
+    serve([
+      {
+        ...alternativesJob(1, 'bracket', 32700, 10800, 1),
+        library_file_id: 21,
+        library_file_name: 'bracket-h2d.gcode.3mf',
+      },
+    ]);
+    render(<QueuePage />);
+
+    const time = await screen.findByTestId('queue-item-print-time');
+    expect(time).toHaveTextContent('up to 9h 5m');
+    expect(time.getAttribute('title')).toBe('Print time per printer model\nH2D: 9h 5m\nX1C: 3h 0m');
+  });
+
+  it('shows the taken version\'s time once a printer took one', async () => {
+    serve([
+      {
+        ...alternativesJob(1, 'bracket', 32700, 10800, 1),
+        printer_id: 1,
+        printer_name: 'X1C-1',
+        library_file_id: 22,
+        library_file_name: 'bracket-x1c.gcode.3mf',
+        print_time_seconds: 10800,
+      },
+    ]);
+    render(<QueuePage />);
+
+    const time = await screen.findByTestId('queue-item-print-time');
+    expect(time).toHaveTextContent(/^3h 0m$/);
+    expect(time).not.toHaveAttribute('title');
+  });
+
   it('leaves an ordinary job as it was', async () => {
     serve([archiveJob(1, 'Short', 3600, 1)]);
     render(<QueuePage />);

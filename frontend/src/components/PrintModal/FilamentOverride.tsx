@@ -4,6 +4,7 @@ import { Circle, RotateCcw, Palette, AlertTriangle } from 'lucide-react';
 import type { InventoryFilament } from '../../api/client';
 import { getColorName, resolveSpoolColorName } from '../../utils/colors';
 import { canonicalFilamentType, normalizeColorForCompare } from '../../utils/amsHelpers';
+import { MixedFilamentList } from '../MixedFilamentList';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
 import { findStoredMatch } from './inventoryMatch';
@@ -437,6 +438,12 @@ export function FilamentOverride({
             </div>
           );
         })}
+        {/* Mixes are printed from the rows above, never from a slot (#3901). */}
+        <MixedFilamentList
+          mixes={filamentReqs?.mixed_filaments}
+          filaments={filamentReqs?.filaments ?? []}
+          labels={labels.map((l) => l.colorLabel)}
+        />
       </div>
     </div>
   );

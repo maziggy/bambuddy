@@ -7411,6 +7411,13 @@ export default {
   },
 
   // Model Görüntüleyici
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "Karışık filament",
+    hint: "Yukarıdaki filamentlerin ince katmanları sırayla basılarak üretilir. Bir yuva kullanmaz.",
+    count: "{{count}} karışık",
+    slotN: "Yuva {{n}}",
+  },
   modelViewer: {
     stepConverting: 'STEP modeli dönüştürülüyor… {{seconds}} sn',
     stepSlowHint: 'Büyük STEP dosyaları bir dakika veya daha uzun sürebilir.',

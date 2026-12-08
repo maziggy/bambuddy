@@ -1917,6 +1917,7 @@ async def get_printer_file_plates(
 
     import defusedxml.ElementTree as ET
 
+    from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
     from backend.app.utils.threemf_tools import extract_build_volume_from_3mf, read_model_settings
 
     printer = await _load_printer_or_404(printer_id)
@@ -2135,6 +2136,7 @@ async def get_printer_file_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
+                        "mixed_filaments": extract_mixed_filaments_from_3mf(zf, plate_id=idx),
                     }
                 )
 

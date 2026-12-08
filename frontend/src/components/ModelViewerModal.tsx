@@ -632,6 +632,9 @@ export function ModelViewerModal({ archiveId, libraryFileId, title, fileType, on
                           {selectedPlate.filaments.length > 0 && (
                             <span>{t('modelViewer.filamentCount', { count: selectedPlate.filaments.length })}</span>
                           )}
+                          {selectedPlate.mixed_filaments?.length ? (
+                            <span>{t('mixedFilament.count', { count: selectedPlate.mixed_filaments.length })}</span>
+                          ) : null}
                         </div>
                       )}
                       {shouldPaginatePlates && (

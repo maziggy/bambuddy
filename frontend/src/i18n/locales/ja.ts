@@ -7446,6 +7446,13 @@ export default {
   },
 
   // Model Viewer
+  // Bambu Studio color mixing (#3901)
+  mixedFilament: {
+    heading: "混色フィラメント",
+    hint: "上のフィラメントの薄い層を交互に重ねて印刷します。スロットには装填しません。",
+    count: "混色 {{count}}",
+    slotN: "スロット {{n}}",
+  },
   modelViewer: {
     stepConverting: 'STEPモデルを変換中… {{seconds}}秒',
     stepSlowHint: 'サイズの大きいSTEPファイルは1分以上かかることがあります。',

@@ -147,6 +147,37 @@ describe('ArchiveDetailModal', () => {
     expect(within(items[1]).getByText('brim lifted')).toBeInTheDocument();
   });
 
+  it("shows the plate's mixes", async () => {
+    server.use(
+      http.get('/api/v1/archives/5/plates', () =>
+        HttpResponse.json({
+          archive_id: 5,
+          filename: 'planter.gcode.3mf',
+          plates: [
+            {
+              ...plate(1, 3300),
+              filaments: [
+                { slot_id: 1, type: 'PLA', color: '#FFFFFF', used_grams: 20, used_meters: 6 },
+                { slot_id: 2, type: 'PLA', color: '#000000', used_grams: 20, used_meters: 6 },
+              ],
+              mixed_filaments: [
+                { slot_id: 3, type: 'PLA', color: '#373737', components: [1, 2], ratios: [0.2, 0.8], gradient: null },
+              ],
+            },
+            plate(2, 3600),
+          ],
+          is_multi_plate: true,
+        }),
+      ),
+    );
+    render(<ArchiveDetailModal archiveId={Number(routeId)} onClose={onClose} />);
+
+    const row = await screen.findByTestId('mix-row-3');
+    expect(screen.getByText('Mixed filament · 1')).toBeInTheDocument();
+    expect(row).toHaveTextContent('20%');
+    expect(row).toHaveTextContent('80%');
+  });
+
   it('puts the file section before the plates', async () => {
     render(<ArchiveDetailModal archiveId={Number(routeId)} onClose={onClose} />);
     await screen.findByTestId('archive-plate-2');

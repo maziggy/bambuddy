@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { alternativeTimes, comparePrintTime } from '../../utils/queuePrintTime';
+import { alternativeTimes, comparePrintTime, knownSeconds } from '../../utils/queuePrintTime';
 
 const v = (model: string, seconds: number | null) => ({ target_model: model, print_time_seconds: seconds });
 
@@ -48,5 +48,35 @@ describe('comparePrintTime (#3823)', () => {
 
   it('sorts longest first when flipped, jobs without a time still last', () => {
     expect([...jobs].sort((a, b) => comparePrintTime(a, b, false)).map((j) => j.print_time_seconds)).toEqual([36000, 3600, null, 0]);
+  });
+});
+
+describe('versions that cannot print, and times of 0 or less (#3823)', () => {
+  it('leaves out a version whose file is in the trash, as the scheduler never runs it', () => {
+    const trashed = { ...v('H2D', 32700), file_available: false };
+    expect(alternativeTimes({ variants: [trashed, v('X1C', 10800), v('P1S', 10800)] })).toEqual({
+      times: [
+        { model: 'X1C', seconds: 10800 },
+        { model: 'P1S', seconds: 10800 },
+      ],
+      differs: false,
+    });
+  });
+
+  it('is null when every version is in the trash', () => {
+    expect(
+      alternativeTimes({ variants: [{ ...v('H2D', 1), file_available: false }, { ...v('X1C', 2), file_available: false }] }),
+    ).toBeNull();
+  });
+
+  it('treats 0 or less as no time', () => {
+    expect(knownSeconds(0)).toBeNull();
+    expect(knownSeconds(-1)).toBeNull();
+    expect(knownSeconds(null)).toBeNull();
+    expect(knownSeconds(5)).toBe(5);
+    expect(alternativeTimes({ variants: [v('H2D', -1), v('X1C', 3600)] })?.times).toEqual([
+      { model: 'H2D', seconds: null },
+      { model: 'X1C', seconds: 3600 },
+    ]);
   });
 });

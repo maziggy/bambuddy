@@ -3230,6 +3230,9 @@ export interface PrintQueueItem {
     plate_id?: number | null;
     // This alternative's own time, of its chosen plate (#3823)
     print_time_seconds?: number | null;
+    // Its file is there to print (not deleted, not in the trash); one that is
+    // not counts for neither the job's time nor its order (#3823)
+    file_available?: boolean;
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;

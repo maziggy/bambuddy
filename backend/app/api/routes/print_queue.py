@@ -180,6 +180,7 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             filament_overrides=_json_list(v.filament_overrides),
             plate_id=v.plate_id,
             print_time_seconds=v.print_time_seconds,
+            file_available=v.library_file is not None and v.library_file.deleted_at is None,
         )
         for v in item.variants
     ]
@@ -821,12 +822,17 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
                 if plate_meta.bed_type:
                     response.bed_type = plate_meta.bed_type
     # A job with alternatives runs whichever version a printer takes (#3823).
-    # Until one does, it shows the longest version's time, the worst case:
-    # the scheduler writes each version it checks against a printer onto the
-    # row, so the file read above may be one that never runs. Once a printer
-    # has taken one, as on the queue page, its file's time above stands.
+    # Until one does, it shows the longest time of the versions that can
+    # print (a time of 0 or less is unknown), the worst case: the scheduler
+    # writes each version it checks against a printer onto the row, so the
+    # file read above may be one that never runs. Once a printer has taken
+    # one, as on the queue page, its file's time above stands.
     if response.variants and item.printer_id is None:
-        estimates = [v.print_time_seconds for v in response.variants if v.print_time_seconds]
+        estimates = [
+            v.print_time_seconds
+            for v in response.variants
+            if v.file_available and v.print_time_seconds is not None and v.print_time_seconds > 0
+        ]
         response.print_time_seconds = max(estimates) if estimates else None
     if item.printer:
         response.printer_name = item.printer.name
@@ -2021,9 +2027,10 @@ async def add_to_queue(
             # An explicit job-level value applies to every alternative (#3576).
             for values in variant_values:
                 values["clears_plate"] = data.clears_plate
-        # SJF orders pending items before any printer is known, so the row carries
-        # the shortest candidate's estimate. Resolution replaces it with the one
-        # that actually runs.
+        # The row starts with the shortest candidate's estimate. Shortest Job
+        # First does not read it while no printer has taken a candidate (it
+        # works the shortest out from the candidates, see _sjf_print_time in
+        # the scheduler); the candidate a printer takes writes its own.
         estimates = [v["print_time_seconds"] for v in variant_values if v["print_time_seconds"]]
         for item in items:
             # Each copy in a quantity>1 batch gets its own candidate rows —

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from fastapi import HTTPException
-from sqlalchemy import case, delete, exists, false, func, or_, select, true, update
+from sqlalchemy import and_, case, delete, exists, false, func, or_, select, true, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -106,7 +106,7 @@ from backend.app.services.printer_manager import (
     supports_drying,
     supports_drying_while_printing,
 )
-from backend.app.services.queue_item_printer import drop_printer_resolved, shortest_variant_time
+from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_todo import (
     FilamentHold,
     ShortTray,
@@ -601,6 +601,38 @@ class _ModelCandidate:
     sliced_nozzle: float | None = None
     # Size per MQTT extruder the plate prints with, None when unknown (#3814).
     extruder_nozzles: dict[int, float] | None = None
+
+
+def _sjf_print_time(item) -> int | None:
+    """The time Shortest Job First orders a pending job by.
+
+    A job with alternatives (#671) that no printer has taken could run any of
+    its versions, so it orders by its shortest; the row's own time is only the
+    job's once a printer has taken a version. Worked out from the versions
+    rather than stored, so a deleted version or a row written before this
+    rule cannot leave a stale time behind. ``_sjf_print_time_sql`` is the
+    same in the queue query; the queue page's ``schedulingPrintTime`` too.
+    """
+    if item.printer_id is None and item.variants:
+        known = [v.print_time_seconds for v in item.variants if v.print_time_seconds]
+        return min(known) if known else None
+    return item.print_time_seconds
+
+
+def _sjf_print_time_sql():
+    """``_sjf_print_time`` as a column expression, for ORDER BY."""
+    shortest = (
+        select(func.min(PrintQueueVariant.print_time_seconds))
+        .where(PrintQueueVariant.queue_item_id == PrintQueueItem.id)
+        .where(PrintQueueVariant.print_time_seconds > 0)
+        .correlate(PrintQueueItem)
+        .scalar_subquery()
+    )
+    has_variants = exists().where(PrintQueueVariant.queue_item_id == PrintQueueItem.id).correlate(PrintQueueItem)
+    return case(
+        (and_(PrintQueueItem.printer_id.is_(None), has_variants), shortest),
+        else_=PrintQueueItem.print_time_seconds,
+    )
 
 
 def _sliced_for_model(archive, library_file) -> str | None:
@@ -2546,7 +2578,8 @@ class PrintScheduler:
                     )
                     .order_by(
                         PrintQueueItem.been_jumped.desc(),
-                        PrintQueueItem.print_time_seconds.asc().nullslast(),
+                        # A waiting job with alternatives by its shortest version.
+                        _sjf_print_time_sql().asc().nullslast(),
                         PrintQueueItem.position,
                         PrintQueueItem.id,
                     )
@@ -3380,7 +3413,7 @@ class PrintScheduler:
                     claim_printer(item.printer_id)
 
                     # SJF starvation guard: mark items that were jumped
-                    if sjf_enabled and item.print_time_seconds is not None:
+                    if sjf_enabled and (item_time := _sjf_print_time(item)) is not None:
                         pinned_model = pinned_printers.get(item.printer_id, ("", ""))[1]
                         for other in items:
                             if (
@@ -3390,10 +3423,7 @@ class PrintScheduler:
                                 and _could_take_printer(other, item.printer_id, pinned_model)
                                 and not other.been_jumped
                                 and other.position < item.position
-                                and (
-                                    other.print_time_seconds is None
-                                    or other.print_time_seconds > item.print_time_seconds
-                                )
+                                and ((other_time := _sjf_print_time(other)) is None or other_time > item_time)
                             ):
                                 other.been_jumped = True
                         await db.commit()
@@ -3765,7 +3795,6 @@ class PrintScheduler:
                             )
                             item.printer_id = None
                             drop_printer_resolved(item)
-                            self._give_back_variant_time(item)
                             item.waiting_reason = unmappable.reason
                             await db.commit()
                             skip_reasons["filament_out_of_scope"] = skip_reasons.get("filament_out_of_scope", 0) + 1
@@ -3783,7 +3812,6 @@ class PrintScheduler:
                                 waiting_reason = f"{_FILAMENT_WAIT_PREFIX}{wanted}{suffix}"
                                 item.printer_id = None
                                 drop_printer_resolved(item)
-                                self._give_back_variant_time(item)
                                 item.waiting_reason = waiting_reason
                                 await db.commit()
                                 if has_priority:
@@ -3843,7 +3871,7 @@ class PrintScheduler:
                         claim_printer(printer_id)
 
                         # SJF starvation guard: mark items that were jumped
-                        if sjf_enabled and item.print_time_seconds is not None:
+                        if sjf_enabled and (item_time := _sjf_print_time(item)) is not None:
                             for other in items:
                                 if (
                                     other.id != item.id
@@ -3852,10 +3880,7 @@ class PrintScheduler:
                                     and _could_take_printer(other, printer_id, item.target_model)
                                     and not other.been_jumped
                                     and other.position < item.position
-                                    and (
-                                        other.print_time_seconds is None
-                                        or other.print_time_seconds > item.print_time_seconds
-                                    )
+                                    and ((other_time := _sjf_print_time(other)) is None or other_time > item_time)
                                 ):
                                     other.been_jumped = True
                             await db.commit()
@@ -4236,17 +4261,7 @@ class PrintScheduler:
 
         Only while it is still pending on this printer: a cancel, or a move the
         user made during the upload, stands. Returns whether the row was released.
-
-        A job with alternatives (#671) orders by its shortest version again, not
-        by the one this printer took.
         """
-        has_variants = exists().where(PrintQueueVariant.queue_item_id == PrintQueueItem.id)
-        shortest = (
-            select(func.min(PrintQueueVariant.print_time_seconds))
-            .where(PrintQueueVariant.queue_item_id == PrintQueueItem.id)
-            .where(PrintQueueVariant.print_time_seconds > 0)
-            .scalar_subquery()
-        )
         result = cast(
             CursorResult,
             await db.execute(
@@ -4254,11 +4269,7 @@ class PrintScheduler:
                 .where(PrintQueueItem.id == item.id)
                 .where(PrintQueueItem.status == "pending")
                 .where(PrintQueueItem.printer_id == printer_id)
-                .values(
-                    printer_id=None,
-                    error_message=None,
-                    print_time_seconds=case((has_variants, shortest), else_=PrintQueueItem.print_time_seconds),
-                )
+                .values(printer_id=None, error_message=None)
                 .execution_options(synchronize_session=False)
             ),
         )
@@ -5675,20 +5686,16 @@ class PrintScheduler:
     def _take_variant_time(item: PrintQueueItem, candidate: _ModelCandidate | None) -> None:
         """Record the estimate of the version a printer has just taken (#671).
 
-        The row carried the shortest version's estimate so Shortest Job First
-        could order it before a printer was known; now that one is taken,
-        record what is actually going to run so history and the ETA agree with
-        reality. ``_give_back_variant_time`` undoes it if the printer gives the
-        job back.
+        Until then Shortest Job First orders the job by its shortest version
+        (``_sjf_print_time``); now that one is taken, record what is actually
+        going to run so history and the ETA agree with reality. A version
+        without an estimate leaves none, rather than another version's: the
+        ETA then falls back to the archive's, as for any job without one. A
+        job its printer gives back orders by its shortest version again
+        whatever the row holds.
         """
-        if candidate is not None and candidate.variant is not None and candidate.variant.print_time_seconds:
-            item.print_time_seconds = candidate.variant.print_time_seconds
-
-    @staticmethod
-    def _give_back_variant_time(item: PrintQueueItem) -> None:
-        """A job with alternatives back in the pool orders by its shortest version again."""
-        if item.variants:
-            item.print_time_seconds = shortest_variant_time(item.variants)
+        if candidate is not None and candidate.variant is not None:
+            item.print_time_seconds = candidate.variant.print_time_seconds or None
 
     async def _creator_filament_scope(self, db: AsyncSession, user_id: int | None) -> FilamentScope:
         """The filament scope of a job's creator (#3522), resolved once per creator per pass.
@@ -11486,7 +11493,6 @@ class PrintScheduler:
             # conflict worth recomputing over.
             item.printer_id = None
             drop_printer_resolved(item)
-            self._give_back_variant_time(item)
         await db.commit()
 
         job_name = await self._get_job_name(db, item)

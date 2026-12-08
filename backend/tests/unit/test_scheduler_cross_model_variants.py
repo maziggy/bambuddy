@@ -26,12 +26,14 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
+from backend.app.services.library_trash import delete_dependent_variants
 from backend.app.services.print_scheduler import (
     FilamentScopeHold,
     PrintScheduler,
     _candidate_model_label,
     _candidates_for,
     _collapse_waiting_reasons,
+    _sjf_print_time_sql,
 )
 
 # ---------------------------------------------------------------------------
@@ -322,6 +324,12 @@ async def _run_check_queue(ctx, scheduler, finder, waiting_notification=None, ma
         return await scheduler.check_queue()
 
 
+async def _sjf_key(ctx, item_id):
+    """The time the queue query orders this job by under Shortest Job First."""
+    async with ctx.session_maker() as db:
+        return (await db.execute(select(_sjf_print_time_sql()).where(PrintQueueItem.id == item_id))).scalar_one()
+
+
 async def _get_item(ctx, item_id):
     async with ctx.session_maker() as db:
         return (await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))).scalar_one()
@@ -331,7 +339,8 @@ def _finder_for(available: dict[str, int]):
     """Matcher that offers a printer only for the listed models."""
 
     async def _find(db, model, exclude_ids, *args, **kwargs):
-        if model in available:
+        # A printer taken earlier in the pass is excluded, as by the real matcher.
+        if model in available and available[model] not in exclude_ids:
             return available[model], None
         return None, f"No idle {model} printer"
 
@@ -367,6 +376,7 @@ async def test_first_matching_variant_wins_and_is_folded_onto_the_row(queue_db):
     assert item.ams_mapping is None
     assert item.nozzle_mapping == "[0, 1]"
     assert item.print_time_seconds == 1200, "the estimate now describes what will actually run"
+    assert await _sjf_key(queue_db, item_id) == 1200, "taken: it orders by what runs"
     assert item.waiting_reason is None
     assert item.archive_id is None
 
@@ -432,7 +442,7 @@ async def test_a_job_given_back_by_its_printer_orders_by_its_shortest_time_again
 
     item = await _get_item(queue_db, item_id)
     assert item.printer_id is None
-    assert item.print_time_seconds == 900
+    assert await _sjf_key(queue_db, item_id) == 900
 
 
 async def _taken_then_given_back(queue_db, scheduler, *extra_patches, mapping_result=None):
@@ -466,7 +476,8 @@ async def test_a_job_its_creator_s_filament_rules_give_back_orders_by_its_shorte
     assert item.printer_id is None
     assert item.waiting_reason == "Not allowed: PLA"
     assert item.target_model == "H2C", "the H2C version was taken"
-    assert item.print_time_seconds == 900
+    assert item.print_time_seconds == 1200, "the row keeps the taken version's time"
+    assert await _sjf_key(queue_db, item.id) == 900, "the job orders by its shortest version"
 
 
 @pytest.mark.asyncio
@@ -485,7 +496,8 @@ async def test_a_job_given_back_to_wait_for_filament_orders_by_its_shortest_time
     assert item.printer_id is None
     assert "PLA Red" in (item.waiting_reason or "")
     assert item.target_model == "H2C", "the H2C version was taken"
-    assert item.print_time_seconds == 900
+    assert item.print_time_seconds == 1200, "the row keeps the taken version's time"
+    assert await _sjf_key(queue_db, item.id) == 900, "the job orders by its shortest version"
 
 
 @pytest.mark.asyncio
@@ -502,7 +514,8 @@ async def test_a_job_held_for_unmatched_filament_orders_by_its_shortest_time(que
     assert item.printer_id is None
     assert item.manual_start is True, "held by the unmatched-filament gate"
     assert item.target_model == "H2C", "the H2C version was taken"
-    assert item.print_time_seconds == 900
+    assert item.print_time_seconds == 1200, "the row keeps the taken version's time"
+    assert await _sjf_key(queue_db, item.id) == 900, "the job orders by its shortest version"
 
 
 @pytest.mark.asyncio
@@ -723,3 +736,175 @@ async def test_tried_flagged_candidate_does_not_leak_clears_plate_to_the_winner(
     assert item.printer_id == 2
     assert item.target_model == "H2C"
     assert item.clears_plate is False
+
+
+# ---------------------------------------------------------------------------
+# Shortest Job First orders a waiting job by its shortest remaining version
+# ---------------------------------------------------------------------------
+
+
+async def _enable_sjf(ctx):
+    async with ctx.session_maker() as db:
+        db.add(Settings(key="queue_shortest_first", value="true"))
+        await db.commit()
+
+
+async def _add_plain_h2c_item(ctx, *, position, seconds, **fields):
+    async with ctx.session_maker() as db:
+        lib = LibraryFile(
+            filename=f"plain_{position}.gcode.3mf",
+            file_path=f"/library/plain_{position}.gcode.3mf",
+            file_size=10,
+            file_type="gcode.3mf",
+            file_metadata={"sliced_for_model": "H2C"},
+        )
+        db.add(lib)
+        await db.flush()
+        item = PrintQueueItem(
+            status="pending",
+            position=position,
+            target_model="H2C",
+            library_file_id=lib.id,
+            print_time_seconds=seconds,
+            **fields,
+        )
+        db.add(item)
+        await db.commit()
+        return item.id
+
+
+async def _set_row_time(ctx, item_id, seconds):
+    async with ctx.session_maker() as db:
+        item = (await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))).scalar_one()
+        item.print_time_seconds = seconds
+        await db.commit()
+
+
+async def _who_gets_the_h2c(ctx):
+    """One pass with only the H2C free: the first job in the queue's order takes it."""
+    scheduler = PrintScheduler()
+    # A job pinned to the H2C checks the printer itself rather than through the matcher.
+    with (
+        patch.object(scheduler, "_is_printer_idle", MagicMock(side_effect=lambda pid, *_a, **_k: pid == 2)),
+        patch(
+            "backend.app.services.print_scheduler.printer_manager.is_awaiting_plate_clear",
+            MagicMock(return_value=False),
+        ),
+    ):
+        await _run_check_queue(ctx, scheduler, _finder_for({"H2C": 2}))
+    async with ctx.session_maker() as db:
+        rows = (await db.execute(select(PrintQueueItem.id).where(PrintQueueItem.printer_id == 2))).scalars().all()
+    assert len(rows) == 1
+    return rows[0]
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_job_whose_shortest_version_was_deleted_orders_by_the_next(queue_db):
+    """Purging a version's file deletes its candidate row; the job's own row
+    still holds that version's 900, which nothing rewrites. It now runs 1200,
+    so a 1000 job behind it goes first, as the queue page shows."""
+    await _enable_sjf(queue_db)
+    variant_job = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    plain_job = await _add_plain_h2c_item(queue_db, position=2, seconds=1000)
+    async with queue_db.session_maker() as db:
+        h2s = (await db.execute(select(PrintQueueVariant).where(PrintQueueVariant.target_model == "H2S"))).scalar_one()
+        await delete_dependent_variants(db, [h2s.library_file_id])
+        await db.commit()
+    assert (await _get_item(queue_db, variant_job)).print_time_seconds == 900, "the stale time is still on the row"
+
+    assert await _who_gets_the_h2c(queue_db) == plain_job
+
+
+@pytest.mark.asyncio
+async def test_a_waiting_job_with_a_stale_stored_time_orders_by_its_shortest_version(queue_db):
+    """A queue from before this fix: the old resolver wrote the version checked
+    last (1200) onto a job that did not start. It orders by its shortest (900)
+    without anything rewriting the row."""
+    await _enable_sjf(queue_db)
+    variant_job = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    await _set_row_time(queue_db, variant_job, 1200)
+    await _add_plain_h2c_item(queue_db, position=2, seconds=1000)
+
+    assert await _who_gets_the_h2c(queue_db) == variant_job
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pinned", [False, True], ids=["any-h2c", "pinned"])
+async def test_the_starvation_guard_compares_a_waiting_job_by_its_shortest_version(queue_db, pinned):
+    """A shorter job lower in the queue taking a printer marks the jobs it
+    jumped. A waiting job with alternatives is 900 long, not the 1200 stale on
+    its row, so a 1000 job does not jump it."""
+    await _enable_sjf(queue_db)
+    variant_job = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    async with queue_db.session_maker() as db:
+        item = (await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == variant_job))).scalar_one()
+        item.print_time_seconds = 1200
+        # Held for the user's Start, so the 1000 job takes the H2C it wants.
+        item.manual_start = True
+        await db.commit()
+    # Either an "any H2C" job or one pinned to the H2C: both guards.
+    plain_job = await _add_plain_h2c_item(queue_db, position=2, seconds=1000, **({"printer_id": 2} if pinned else {}))
+
+    assert await _who_gets_the_h2c(queue_db) == plain_job
+    assert (await _get_item(queue_db, plain_job)).waiting_reason is None, "dispatched"
+    assert (await _get_item(queue_db, variant_job)).been_jumped is False
+
+
+@pytest.mark.asyncio
+async def test_the_starvation_guard_still_marks_a_longer_waiting_job(queue_db):
+    """The same guard against a job whose shortest version is longer."""
+    await _enable_sjf(queue_db)
+    variant_job = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 1100},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    async with queue_db.session_maker() as db:
+        item = (await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == variant_job))).scalar_one()
+        item.manual_start = True
+        await db.commit()
+    await _add_plain_h2c_item(queue_db, position=2, seconds=1000)
+
+    await _who_gets_the_h2c(queue_db)
+    assert (await _get_item(queue_db, variant_job)).been_jumped is True
+
+
+@pytest.mark.asyncio
+async def test_a_taken_version_without_a_time_leaves_none_on_the_job(queue_db):
+    """The H2C version has no estimate: the job must not keep the H2S
+    version's 900 for history and the ETA of a print that is not the H2S's."""
+    item_id = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": None},
+        ],
+    )
+    assert (await _get_item(queue_db, item_id)).print_time_seconds == 900
+
+    await _run_check_queue(queue_db, PrintScheduler(), _finder_for({"H2C": 2}))
+
+    item = await _get_item(queue_db, item_id)
+    assert item.printer_id == 2
+    assert item.target_model == "H2C"
+    assert item.print_time_seconds is None

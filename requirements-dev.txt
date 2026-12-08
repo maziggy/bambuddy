@@ -30,9 +30,9 @@ msgpack>=1.2.1
 # Transitive of pre-commit. 21.14.9 closes eight advisories in 21.14.6.
 # Not a runtime dep of Bambuddy — pinned here so the audit stays clean.
 virtualenv>=21.14.9
-# Transitive of pre-commit→virtualenv. 4.2.1 closes three advisories in
-# 3.x. Not a runtime dep of Bambuddy — pinned here so the audit stays clean.
-filelock>=4.2.1
+# Transitive of pre-commit→virtualenv. 4.3.0 closes 30 advisories in
+# 4.2.x. Not a runtime dep of Bambuddy — pinned here so the audit stays clean.
+filelock>=4.3.0
 # Transitive of bandit[sarif]→pbr. 84.1.0 closes one advisory in 83.x.
 # Not a runtime dep of Bambuddy — pinned here so the audit stays clean.
 setuptools>=84.1.0

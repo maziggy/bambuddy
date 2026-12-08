@@ -12,7 +12,7 @@ import weakref
 from unittest.mock import patch
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 
 from backend.app.services import label_renderer
 from backend.app.services.label_printers.base import (
@@ -30,8 +30,10 @@ from backend.app.services.label_printers.brother_ql import (
     LOCK_TIMEOUT_S,
     BrotherQLDriver,
     _check_status,
+    _plausible_status,
     _printer_lock,
     _StatusReader,
+    _test_image,
     build_job,
     build_page,
     fit_to_tape,
@@ -930,3 +932,32 @@ def test_continuous_blank_page_unchanged(tape, compress, cut):
         expected += (b"g\x00\x5a" + bytes(90)) * 3
     assert lines == 3
     assert page == expected + b"\x1a"
+
+
+class TestDieCut62x29:
+    def test_page_header_and_fixed_length(self):
+        page, lines = build_page(make_image("62x29", 271), "62x29", compress=False)
+        assert lines == 271
+        assert page.startswith(b"\x1biz\xce\x0b\x3e\x1d" + (271).to_bytes(4, "little") + b"\x00\x00")
+        assert b"\x1bid\x00\x00" in page
+
+    def test_status_of_a_ql600_with_this_roll(self):
+        # Read from a real QL-600 with DK-11209 loaded.
+        block = bytes.fromhex("802042344730000000003e0b00000300001d" + "00" * 14)
+        status = parse_status(block)
+        assert _plausible_status(block)
+        _check_status(status, TAPES["62x29"])
+        with pytest.raises(WrongMedia):
+            _check_status(status, TAPES["62"])
+
+    def test_test_label_reads_across_the_tape(self):
+        image = _test_image(config(9100, tape="62x29"))
+        assert image.size == (696, 271)
+        # Upright: the title is wider than tall. A turned label would swap these.
+        left, top, right, bottom = ImageOps.invert(image.crop((10, 8, 686, 52))).getbbox()
+        assert right - left > 5 * (bottom - top)
+        assert BrotherQLDriver().test_job(config(9100, tape="62x29")).lines == 271
+
+    def test_ql600_is_compressed(self):
+        cfg = LabelPrinterConfig(type="brother_ql", host="127.0.0.1", model="QL-600", tape="62x29")
+        assert b"M\x02" in BrotherQLDriver().test_job(cfg).data

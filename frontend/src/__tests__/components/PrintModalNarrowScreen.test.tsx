@@ -298,3 +298,54 @@ describe('custom slot mapping of one of several printers, with filament rules (#
     expect(options.find((o) => o.value === '1')).not.toBeDisabled();
   });
 });
+
+describe('custom slot mapping of one of several printers, shown as sent (#3917)', () => {
+  afterEach(() => cleanup());
+
+  it('shows the tray the mapping sends, not one matched for the slot alone', async () => {
+    const printer = (id: number) => ({ id, name: `H2C-${id}`, model: 'H2C', ip_address: `192.0.2.${id}`, is_active: true }) as unknown as Printer;
+    const tray = (globalTrayId: number, color: string) => ({
+      globalTrayId,
+      type: 'PLA',
+      color,
+      colorName: color,
+      amsId: 0,
+      trayId: globalTrayId,
+      isHt: false,
+      isExternal: false,
+      label: `AMS1-T${globalTrayId + 1}`,
+      trayInfoIdx: '',
+      remain: -1,
+    });
+    const result = (id: number): PrinterMappingResult => ({
+      printerId: id,
+      printerName: `H2C-${id}`,
+      status: undefined,
+      isLoading: false,
+      // Tray 0 is the slot's exact colour, but the mapping sends tray 1.
+      loadedFilaments: [tray(0, '#000000'), tray(1, '#FFFFFF')],
+      autoMapping: [1],
+      finalMapping: [1],
+      matchStatus: 'partial',
+      exactMatches: 0,
+      typeOnlyMatches: 1,
+      missingTypes: 0,
+      totalSlots: 1,
+      config: { useDefault: false, manualMappings: {}, autoConfigured: false },
+    });
+    render(
+      <PrinterSelector
+        printers={[printer(1), printer(2)]}
+        selectedPrinterIds={[1, 2]}
+        onMultiSelect={() => {}}
+        allowMultiple
+        printerMappingResults={[result(1), result(2)]}
+        filamentReqs={{ filaments: [{ slot_id: 1, type: 'PLA', color: '#000000', used_grams: 25, used_meters: 8.5 }] }}
+        onAutoConfigurePrinter={() => {}}
+        onUpdatePrinterConfig={() => {}}
+      />,
+    );
+    const [select] = await screen.findAllByRole('combobox');
+    expect((select as HTMLSelectElement).value).toBe('1');
+  });
+});

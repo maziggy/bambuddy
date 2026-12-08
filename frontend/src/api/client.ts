@@ -7577,6 +7577,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  updateBatch: (id: number, data: PrintBatchUpdate) =>
+    request<PrintBatch>(`/queue/batches/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
   dispatchBatch: (id: number, data: PrintBatchDispatchRequest = {}) =>
     request<PrintBatch>(`/queue/batches/${id}/dispatch`, {
       method: 'POST',

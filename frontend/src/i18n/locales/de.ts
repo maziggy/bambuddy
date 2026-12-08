@@ -2886,7 +2886,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Unbeantwortete Ergebnisse beim Räumen der Druckplatte als gut zählen',
     confirmDefaultGoodOnPlateClearDescription: 'Wenn die Druckplatte als geräumt gilt (manuell bestätigt oder durch den nächsten geplanten Druck) und die Ergebnisabfrage des Drucks noch unbeantwortet ist, wird er automatisch als Gutteil erfasst. Der Druck gilt dann als gut, sobald die Druckplatte als geräumt gilt; eine Telegram- oder Link-Antwort danach zeigt nur noch das gespeicherte Ergebnis.',
     defaultNozzleOffsetCali: 'Düsenversatz-Kalibrierung',
-    defaultNozzleOffsetCaliDesc: 'Düsenversatz zwischen Extrudern kalibrieren',
+    defaultNozzleOffsetCaliDesc: 'Versatz zwischen den Hotends kalibrieren',
     tempFanPresetsTitle: 'Temperatur- und Lüfter-Vorgaben',
     tempFanPresetsDescription: 'Passen Sie die Schnellwahlwerte in den Temperatur- und Lüfter-Popovers der Druckerkarte an. Die Aus-Schaltfläche wird immer angezeigt.',
     tempFanPresetsNozzle: 'Düsentemperatur',

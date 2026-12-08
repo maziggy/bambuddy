@@ -2841,7 +2841,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Conta gli esiti senza risposta come buoni alla liberazione del piatto',
     confirmDefaultGoodOnPlateClearDescription: 'Quando il piatto viene liberato (manualmente o dalla stampa successiva in coda) e la richiesta di esito della stampa è ancora senza risposta, registra automaticamente il pezzo come buono. La stampa vale come buona non appena il piatto viene liberato; una risposta successiva via Telegram o tramite link mostra solo il risultato registrato.',
     defaultNozzleOffsetCali: 'Calibrazione offset ugelli',
-    defaultNozzleOffsetCaliDesc: 'Calibra gli offset tra gli ugelli',
+    defaultNozzleOffsetCaliDesc: 'Calibra gli offset tra gli hotend',
     tempFanPresetsTitle: 'Preset di temperatura e ventola',
     tempFanPresetsDescription: 'Personalizza i valori di selezione rapida mostrati nei popover di temperatura e velocità ventola della scheda stampante. Il pulsante Off è sempre visibile.',
     tempFanPresetsNozzle: 'Temperatura ugello',

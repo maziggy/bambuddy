@@ -2890,7 +2890,7 @@ export default {
     confirmDefaultGoodOnPlateClear: 'Plaka temizlendiğinde yanıtsız sonuçları iyi olarak say',
     confirmDefaultGoodOnPlateClearDescription: 'Plaka temizlendi olarak onaylandığında (elle veya kuyruktaki bir sonraki baskıyla) ve baskının sonuç sorusu hâlâ yanıtsızsa, otomatik olarak iyi parça olarak kaydet. Plaka temizlendiği anda baskı iyi sayılır; sonrasında Telegram veya bağlantı üzerinden verilen yanıt yalnızca kayıtlı sonucu gösterir.',
     defaultNozzleOffsetCali: 'Nozül Ofset Kalibrasyonu',
-    defaultNozzleOffsetCaliDesc: 'Ekstrüderler arasındaki nozül ofsetlerini kalibre et',
+    defaultNozzleOffsetCaliDesc: 'Hotendler arasındaki ofsetleri kalibre et',
     tempFanPresetsTitle: 'Sıcaklık ve Fan Ön Ayarları',
     tempFanPresetsDescription: 'Yazıcı kartı sıcaklık ve fan hızı pencerelerinde gösterilen hızlı seçim değerlerini özelleştirin. Kapalı düğmesi her zaman gösterilir.',
     tempFanPresetsNozzle: 'Nozül sıcaklığı',

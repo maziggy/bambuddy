@@ -2763,7 +2763,7 @@ export default {
     confirmDefaultGoodOnPlateClear: '플레이트 비움 시 미응답 결과를 양품으로 기록',
     confirmDefaultGoodOnPlateClearDescription: '플레이트 비움이 확인될 때(수동 또는 다음 대기열 인쇄에 의해) 해당 인쇄의 결과 확인이 아직 응답되지 않았다면 자동으로 양품으로 기록합니다. 플레이트를 비우는 순간 해당 인쇄는 양품으로 처리되며, 그 뒤에 텔레그램이나 링크로 답해도 이미 기록된 결과만 표시됩니다.',
     defaultNozzleOffsetCali: '노즐 오프셋 보정',
-    defaultNozzleOffsetCaliDesc: '익스트루더 간 노즐 오프셋 보정',
+    defaultNozzleOffsetCaliDesc: '핫엔드 간 오프셋 보정',
     tempFanPresetsTitle: '온도 및 팬 프리셋',
     tempFanPresetsDescription: '프린터 카드의 온도 및 팬 속도 팝오버에 표시되는 빠른 선택 값을 사용자 지정합니다. 끄기 버튼은 항상 표시됩니다.',
     tempFanPresetsNozzle: '노즐 온도',

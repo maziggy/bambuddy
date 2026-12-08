@@ -19,14 +19,11 @@ import {
   normalizeColorForCompare,
   colorsAreSimilar,
   filamentTypesCompatible,
-  autoMatchFilament,
   filterFilamentsByNozzle,
-  effectivePreferLowest,
 } from '../../utils/amsHelpers';
 import type { PrinterSelectorProps, AssignmentMode } from './types';
 import type { PrinterMappingResult, PerPrinterConfig } from '../../hooks/useMultiPrinterFilamentMapping';
 import type { FilamentRequirement, LoadedFilament } from '../../hooks/useFilamentMapping';
-import { useUiSettings } from '../../hooks/useUiSettings';
 
 interface PrinterSelectorWithMappingProps extends PrinterSelectorProps {
   /** Per-printer mapping results (only used when multiple printers selected) */
@@ -70,7 +67,6 @@ function InlineMappingEditor({
 }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { data: uiSettings } = useUiSettings();
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleSlotChange = (slotId: number, value: string) => {
@@ -116,14 +112,14 @@ function InlineMappingEditor({
       loaded = printerResult.loadedFilaments.find((f) => f.globalTrayId === currentMapping);
       isManual = true;
     } else {
-      const usedTrayIds = new Set<number>(Object.values(printerResult.config.manualMappings));
-      loaded = autoMatchFilament(
-        req,
-        printerResult.loadedFilaments,
-        usedTrayIds,
-        effectivePreferLowest(uiSettings?.prefer_lowest_filament, printerResult.status?.ams_filament_backup),
-        printerResult.inventoryByTrayId,
-      ) as LoadedFilament | undefined;
+      // The tray the mapping sends for this slot, so the editor shows what is
+      // printed: matching each slot on its own let two slots show one tray and
+      // missed the two-pass fallback (#3917).
+      const trayId = printerResult.finalMapping?.[slotId - 1];
+      loaded =
+        trayId !== undefined && trayId >= 0
+          ? printerResult.loadedFilaments.find((f) => f.globalTrayId === trayId)
+          : undefined;
     }
 
     // Determine status

@@ -329,6 +329,9 @@ describe('SliceModal — mixed-color project (#3919)', () => {
 
       const note = await screen.findByText(/alternating 50\/50 layers/);
       expect(note.closest('[role="alert"]')).not.toBeNull();
+      // Above the mixes, where it is seen, not under a long list of them.
+      const grid = screen.getByTestId('mix-grid');
+      expect(note.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       await user.click(screen.getByRole('button', { name: 'Turn it on' }));
       await waitFor(() => expect(screen.queryByText(/alternating 50\/50 layers/)).toBeNull());
 

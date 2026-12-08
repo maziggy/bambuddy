@@ -347,6 +347,9 @@ function colourInputValue(raw: string | null | undefined): string {
     : SLICER_DEFAULT_COLOUR;
 }
 
+// The mixed-color notes (#3919): set apart, since they sit above a long list.
+const MIX_NOTE = 'mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-400';
+
 export function SliceModal({ source, onClose, defaultAutoArrange = false }: SliceModalProps) {
   const { t } = useTranslation();
   const { trackJob } = useSliceJobTracker();
@@ -1930,22 +1933,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     )}
                   </div>
                 )}
-                {/* A mixed-color project's mixes are printed from the physical rows
-                    above, so they get no preset of their own (#3919). */}
-                <MixedFilamentList
-                  mixes={mixes}
-                  shownColors={shownMixColours}
-                  filaments={fileSlots.map((slot) => ({ slot_id: slot.slot_id, color: rowColour(slot.slot_id) }))}
-                  edits={mixEdits}
-                  onEdit={orcaMixed ? undefined : editMix}
-                />
+                {/* Above the mixes: under a long list of them the notes went unseen. */}
                 {orcaMixed && (
-                  <p className="text-xs text-amber-400" role="alert">
+                  <p className={MIX_NOTE} role="alert">
                     {t('slice.mixed.orcaUnsupported')}
                   </p>
                 )}
                 {!orcaMixed && gradientUsed && !sublayerOn && (
-                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-amber-400" role="alert">
+                  <p className={`${MIX_NOTE} flex flex-wrap items-center gap-x-2`} role="alert">
                     {t('slice.mixed.sublayerOff')}
                     <button
                       type="button"
@@ -1961,10 +1956,19 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                   </p>
                 )}
                 {!orcaMixed && mixes.length > 0 && sublayerOn && filamentReqsQuery.data?.variable_layer_height && (
-                  <p className="text-xs text-amber-400" role="alert">
+                  <p className={MIX_NOTE} role="alert">
                     {t('slice.mixed.variableLayerHeight')}
                   </p>
                 )}
+                {/* A mixed-color project's mixes are printed from the physical rows
+                    above, so they get no preset of their own (#3919). */}
+                <MixedFilamentList
+                  mixes={mixes}
+                  shownColors={shownMixColours}
+                  filaments={fileSlots.map((slot) => ({ slot_id: slot.slot_id, color: rowColour(slot.slot_id) }))}
+                  edits={mixEdits}
+                  onEdit={orcaMixed ? undefined : editMix}
+                />
                 </>
               )}
                 </div>

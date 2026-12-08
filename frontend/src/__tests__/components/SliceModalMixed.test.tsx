@@ -297,9 +297,9 @@ describe('SliceModal — mixed-color project (#3919)', () => {
       const edits = body.mixed_edits as Array<{ slot_id: number }>;
       expect(edits.map((e) => e.slot_id)).toEqual([6, 7]);
       expect(edits[0]).toEqual({ slot_id: 6, ratios: [0.5, 0.5], color: expect.stringMatching(/^#[0-9A-F]{6}$/) });
-      expect(within(screen.getByTestId('mix-row-6')).getByTestId('mix-swatch').style.background).not.toBe(
-        'rgb(111, 81, 125)',
-      );
+      const recolored = within(screen.getByTestId('mix-row-6')).getByTestId('mix-swatch').style.backgroundColor;
+      expect(recolored).toMatch(/^rgb/);
+      expect(recolored).not.toBe('rgb(111, 81, 125)');
     });
   });
 
@@ -337,6 +337,60 @@ describe('SliceModal — mixed-color project (#3919)', () => {
       expect(mockApi.sliceLibraryFile.mock.calls[0][1].process_overrides).toMatchObject({
         enable_mixed_color_sublayer: '1',
       });
+    });
+
+    const fileSublayer = (value: string) =>
+      mockApi.getLibraryFilePlates.mockResolvedValue({
+        file_id: 100,
+        filename: 'Yacht.3mf',
+        is_multi_plate: false,
+        plates: [],
+        design_overrides: [
+          { key: 'enable_mixed_color_sublayer', value, printer_coupled: false, preset_defining: false },
+        ],
+      });
+
+    it("takes the file's sublayer setting, ticked, so the dialog shows what the slicer keeps", async () => {
+      const user = userEvent.setup();
+      sublayer('0');
+      fileSublayer('1');
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue(requirements());
+      renderModal();
+      await ready();
+      await screen.findByTestId('mix-row-9');
+
+      expect(screen.queryByText(/alternating 50\/50 layers/)).toBeNull();
+      await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+      await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+      const body = mockApi.sliceLibraryFile.mock.calls[0][1];
+      expect(body.design_overrides).toEqual(['enable_mixed_color_sublayer']);
+      expect(body.process_overrides?.enable_mixed_color_sublayer).toBeUndefined();
+    });
+
+    it("unticking the file's sublayer setting turns sublayers off, and says so", async () => {
+      const user = userEvent.setup();
+      sublayer('0');
+      fileSublayer('1');
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue(requirements());
+      renderModal();
+      await ready();
+      await screen.findByTestId('mix-row-9');
+
+      await user.click(await screen.findByRole('button', { name: /Process settings/ }));
+      await screen.findByPlaceholderText('Search settings');
+      await user.click(screen.getByRole('button', { name: 'Advanced' }));
+      await user.type(screen.getByPlaceholderText('Search settings'), 'Mixed color sublayer');
+      const tick = await screen.findByRole('checkbox', { name: /source file's value for Mixed color sublayer/ });
+      expect((tick as HTMLInputElement).checked).toBe(true);
+      await user.click(tick);
+
+      expect(await screen.findByText(/alternating 50\/50 layers/)).toBeTruthy();
+      await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+      await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+      const body = mockApi.sliceLibraryFile.mock.calls[0][1];
+      expect(body.design_overrides).toEqual([]);
+      // The slicer keeps a project's own value unless it is told otherwise.
+      expect(body.process_overrides).toMatchObject({ enable_mixed_color_sublayer: '0' });
     });
 
     it('says nothing when sublayers are on, or no gradient is used', async () => {

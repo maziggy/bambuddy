@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MixedFilamentList } from './MixedFilamentList';
 import type { MixEdit } from './MixEditor';
 import { studioMixColor, studioRatios } from '../utils/mixedFilaments';
-import { effectiveSublayer } from '../utils/mixedSublayer';
+import { effectiveSublayer, SUBLAYER_KEY, sublayerOverride } from '../utils/mixedSublayer';
 import {
   api,
   type PresetRef,
@@ -847,7 +847,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
 
   // Gradient mixes print as alternating 50/50 layers unless the slice turns
   // mixed-color sublayers on (#3919); the user is told, never blocked.
-  const sublayerOn = effectiveSublayer(processOverrides, designOverrides, presetValues);
+  const sublayerOn = effectiveSublayer(processOverrides, designOverrides, presetValues, designKeys);
+  // An unticked project sublayer value is sent as the preset's, or the slicer
+  // would keep the project's (#3919).
+  const sublayerExplicit = sublayerOverride(processOverrides, designOverrides, presetValues, designKeys);
+  const processOverridesToSend = sublayerExplicit
+    ? { ...serializedProcessOverrides, [SUBLAYER_KEY]: sublayerExplicit }
+    : serializedProcessOverrides;
   const gradientUsed = mixes.some((m) => m.gradient && m.used_in_plate !== false);
   // The OrcaSlicer CLI has no mixed filaments; the backend refuses the slice too.
   const { data: appSettings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
@@ -1042,7 +1048,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // settings", which still leaves the machine-coupled and preset-defining
   // keys for an explicit per-key choice.
   useEffect(() => {
-    setDesignKeys(useEmbedded ? new Set(designOverrides.map((o) => o.key)) : new Set());
+    // The project's mixed-color sublayer setting starts ticked (#3919): the
+    // slicer keeps it unless told otherwise, so an empty tick would misreport
+    // the slice. Unticking it sends the preset's value (sublayerOverride).
+    const keepSublayer = designOverrides.some((o) => o.key === SUBLAYER_KEY);
+    setDesignKeys(
+      useEmbedded ? new Set(designOverrides.map((o) => o.key)) : new Set(keepSublayer ? [SUBLAYER_KEY] : []),
+    );
   }, [designOverrides, useEmbedded]);
 
   // Printer pre-pick: defaults to the printer the 3MF was prepared for when
@@ -1235,8 +1247,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       // The user's own edits from the settings panel. Like design_overrides
       // these patch the resolved process JSON, so the embedded-settings path
       // (which sends no process JSON at all) cannot carry them.
-      ...(!useEmbedded && Object.keys(processOverrides).length > 0
-        ? { process_overrides: serializedProcessOverrides }
+      ...(!useEmbedded && Object.keys(processOverridesToSend).length > 0
+        ? { process_overrides: processOverridesToSend }
         : {}),
       // The filament settings per slot (#3878): the keys carried from the
       // file and the values typed. Patched onto the resolved filament

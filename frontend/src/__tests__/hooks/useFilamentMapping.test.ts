@@ -1769,6 +1769,139 @@ describe('buildLoadedFilaments - H3C rack printer', () => {
   });
 });
 
+// #3883: on an H3C every slot is extruder 0, but slot k feeds hotend k of the
+// rack, and the hotends differ. A 0.6 High Flow job went to slot 1, a 0.4, once
+// slot 4 (the 0.6 HF) no longer held the file's colour.
+describe('computeAmsMapping - H3C rack hotends (#3883)', () => {
+  const rackSlot = (id: number, diameter: string, type: string, addrId: number | null = null) => ({
+    id, nozzle_diameter: diameter, nozzle_type: type, addr_id: addrId, wear: null, stat: null,
+    max_temp: 0, serial_number: `SN${id}`, filament_color: '', filament_id: '', filament_type: '',
+  });
+  // Hotend 1 (0.4) is on the toolhead: id 0, position in addr_id. Hotend 4 is the 0.6 HF.
+  const H3C_RACK = [rackSlot(0, '0.4', 'HS01', 0), rackSlot(17, '0.4', 'HS01'), rackSlot(19, '0.6', 'HH01')];
+  const h3c = (
+    trays: { id: number; tray_type: string; tray_color: string }[],
+    nozzleRack: unknown[] = H3C_RACK,
+    vtTray: PrinterStatus['vt_tray'] = [],
+  ): PrinterStatus => {
+    const status = createPrinterStatus(
+      [{ id: 32, ams_type: 6, tray: trays.map((t) => ({ ...t, tray_info_idx: 'Pb452a8e' })) }] as unknown as PrinterStatus['ams'],
+      vtTray,
+    );
+    (status as any).nozzles = [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }, { nozzle_type: '', nozzle_diameter: '' }];
+    (status as any).ams_extruder_map = {};
+    (status as any).nozzle_rack = nozzleRack;
+    return status;
+  };
+  // Slot 1 (0.4) black PETG; slot 4 (0.6 HF) re-spooled in another colour.
+  const REPORT = [
+    { id: 0, tray_type: 'PETG', tray_color: '000000FF' },
+    { id: 3, tray_type: 'PETG', tray_color: '06402BFF' },
+  ];
+  const sliced06 = {
+    slot_id: 1, type: 'PETG', color: '#61C680', used_grams: 12, tray_info_idx: 'Pb452a8e',
+    rack_position: 3, nozzle_diameter: '0.60', volume_type: 'High Flow',
+  };
+
+  it('reads the position and hotend each slot feeds', () => {
+    const loaded = buildLoadedFilaments(h3c(REPORT));
+    expect(loaded.map((f) => [f.globalTrayId, f.rackPosition, f.rackHotend])).toEqual([
+      [28, 0, { diameter: 0.4, flow: 'HS' }],
+      [31, 3, { diameter: 0.6, flow: 'HH' }],
+    ]);
+  });
+
+  // #3886, #3898: every hotend the same, only the position decides.
+  const ALL_04 = Array.from({ length: 9 }, (_, i) => rackSlot(16 + i, '0.4', 'HS01'));
+  const petg04 = (position: number) => ({
+    slot_id: 1, type: 'PETG', color: '#61C680', used_grams: 12, tray_info_idx: 'Pb452a8e',
+    rack_position: position, nozzle_diameter: '0.40', volume_type: 'Standard',
+  });
+
+  it('picks the slot of the sliced position over a colour match on another', () => {
+    const trays = [{ id: 0, tray_type: 'PETG', tray_color: '61C680FF' }, { id: 2, tray_type: 'PETG', tray_color: '000000FF' }];
+    expect(computeAmsMapping({ filaments: [petg04(2)] }, h3c(trays, ALL_04))).toEqual([30]);
+  });
+
+  it('takes no other slot when the sliced position holds nothing', () => {
+    const trays = [{ id: 8, tray_type: 'PETG', tray_color: '61C680FF' }];
+    const comparison = buildFilamentComparison({ filaments: [petg04(0)] }, buildLoadedFilaments(h3c(trays, ALL_04)), {});
+    expect(buildAmsMapping(comparison)).toEqual([-1]);
+    expect(comparison[0].wrongHotend).toBe(true);
+  });
+
+  it('flags a manual pick of another position with the same hotend', () => {
+    const trays = [{ id: 0, tray_type: 'PETG', tray_color: '61C680FF' }, { id: 2, tray_type: 'PETG', tray_color: '000000FF' }];
+    const manual = buildFilamentComparison({ filaments: [petg04(2)] }, buildLoadedFilaments(h3c(trays, ALL_04)), { 1: 28 });
+    expect(manual[0]).toMatchObject({ isManual: true, wrongHotend: true });
+  });
+
+  it('picks the slot on the sliced hotend without a colour match', () => {
+    expect(computeAmsMapping({ filaments: [sliced06] }, h3c(REPORT))).toEqual([31]);
+  });
+
+  it('does not take the file colour on another hotend', () => {
+    const trays = [{ id: 0, tray_type: 'PETG', tray_color: '61C680FF' }, REPORT[1]];
+    expect(computeAmsMapping({ filaments: [sliced06] }, h3c(trays))).toEqual([31]);
+  });
+
+  it('leaves the slot unmatched rather than use another nozzle', () => {
+    const comparison = buildFilamentComparison({ filaments: [sliced06] }, buildLoadedFilaments(h3c([REPORT[0]])), {});
+    expect(comparison[0].status).toBe('mismatch');
+    expect(buildAmsMapping(comparison)).toEqual([-1]);
+  });
+
+  it('does not take the right size with another flow', () => {
+    const rack = [H3C_RACK[0], H3C_RACK[1], rackSlot(19, '0.6', 'HS01')];
+    expect(computeAmsMapping({ filaments: [sliced06] }, h3c(REPORT, rack))).toEqual([-1]);
+  });
+
+  it('keeps a manual pick on another hotend', () => {
+    const comparison = buildFilamentComparison({ filaments: [sliced06] }, buildLoadedFilaments(h3c(REPORT)), { 1: 28 });
+    expect(buildAmsMapping(comparison)).toEqual([28]);
+  });
+
+  it('matches an external input by the hotend it feeds', () => {
+    // 254 feeds position 1 (0.4), 252 feeds position 3 (0.6 HF).
+    const vt = [
+      { id: 254, tray_type: 'PETG', tray_color: '61C680FF' },
+      { id: 252, tray_type: 'PETG', tray_color: '06402BFF' },
+    ] as PrinterStatus['vt_tray'];
+    expect(computeAmsMapping({ filaments: [sliced06] }, h3c([], H3C_RACK, vt))).toEqual([252]);
+  });
+
+  it('flags a filament loaded only on other hotends, and a manual pick on one', () => {
+    const loaded = buildLoadedFilaments(h3c([REPORT[0]]));
+    expect(buildFilamentComparison({ filaments: [sliced06] }, loaded, {})[0].wrongHotend).toBe(true);
+    const manual = buildFilamentComparison({ filaments: [sliced06] }, buildLoadedFilaments(h3c(REPORT)), { 1: 28 });
+    expect(manual[0]).toMatchObject({ isManual: true, wrongHotend: true });
+  });
+
+  it('does not flag a match, or a type loaded nowhere', () => {
+    const matched = buildFilamentComparison({ filaments: [sliced06] }, buildLoadedFilaments(h3c(REPORT)), {});
+    expect(matched[0].wrongHotend).toBe(false);
+    const pla = buildLoadedFilaments(h3c([{ id: 0, tray_type: 'PLA', tray_color: 'FFFFFFFF' }]));
+    expect(buildFilamentComparison({ filaments: [sliced06] }, pla, {})[0].wrongHotend).toBe(false);
+  });
+
+  it('keeps to the position while the hotends are not reported', () => {
+    expect(computeAmsMapping({ filaments: [sliced06] }, h3c(REPORT, []))).toEqual([31]);
+  });
+
+  it('matches by size alone for a file that names no position', () => {
+    // Slot 1 (0.4) holds the requirement's exact colour: only the size keeps it out.
+    const bySize = { ...sliced06, color: '#000000', rack_position: undefined };
+    expect(computeAmsMapping({ filaments: [bySize] }, h3c(REPORT))).toEqual([31]);
+    expect(computeAmsMapping({ filaments: [bySize] }, h3c(REPORT, []))).toEqual([28]);
+  });
+
+  it('matches as before for a file that names no nozzle', () => {
+    // Slot 1's exact colour, on the 0.4: taken when nothing names a hotend.
+    const plain = { slot_id: 1, type: 'PETG', color: '#000000', used_grams: 12, tray_info_idx: 'Pb452a8e' };
+    expect(computeAmsMapping({ filaments: [plain] }, h3c(REPORT))).toEqual([28]);
+  });
+});
+
 // #3522: a user whose groups block a filament must never have it auto-picked.
 describe('filament rules (#3522)', () => {
   const blockMatte: FilamentPolicy[] = [

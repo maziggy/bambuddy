@@ -722,6 +722,117 @@ def _rack_plan(zf: zipfile.ZipFile, plate_id: int | None) -> RackPlan | None:
     )
 
 
+@dataclass(frozen=True)
+class SlicedHotend:
+    """The rack hotend one filament was sliced for on an H3C or P3C (#3883).
+
+    ``position`` is the filament's ``group_id``: on a one-extruder rack it is
+    the 0-based rack position, and the slot feeding that position is the only
+    one the printer accepts the filament from (#3886, #3898). None when the file
+    names no group. ``nozzle_diameter`` (``"0.60"``) and ``volume_type``
+    (``"High Flow"``) are what that hotend was, ``""`` where not named; they
+    catch a hotend swapped after slicing.
+    """
+
+    position: int | None
+    nozzle_diameter: str = ""
+    volume_type: str = ""
+
+
+def extract_rack_nozzles_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, SlicedHotend] | None:
+    """The hotend each filament was sliced for on a one-extruder rack printer (#3883).
+
+    ``{slot_id: SlicedHotend}``, from the ``group_id``, ``nozzle_diameter`` and
+    ``volume_type`` the slicer writes on each ``<filament>`` of
+    ``slice_info.config``. On an H3C or P3C a slot feeds one hotend of the rack
+    and no other, so the filament has to come from the slot of that hotend.
+
+    Only for a slice whose single extruder takes several nozzles
+    (``physical_extruder_map`` of one entry, ``extruder_max_nozzle_count`` above
+    one). Every other file gives None: a dual-nozzle file picks its nozzle with
+    ``nozzle_id``, and an H2C's rack is resolved per group by
+    :func:`extract_rack_plan_from_3mf`. A filament naming neither a group nor a
+    diameter, or one two plates in scope disagree about, is left out. Never
+    raises.
+    """
+    return extract_rack_requirements_from_3mf(file_path, plate_id)[0]
+
+
+def extract_rack_requirements_from_3mf(
+    file_path: Path, plate_id: int | None = None
+) -> tuple[dict[int, SlicedHotend] | None, RackPlan | None]:
+    """:func:`extract_rack_nozzles_from_3mf` and :func:`extract_rack_plan_from_3mf` from one read of the file.
+
+    Every filament-requirements path asks for both, and each would otherwise
+    open and parse the 3MF on its own. Never raises: a file that cannot be
+    read gives ``(None, None)``.
+    """
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            nozzles = _rack_nozzles(zf, plate_id)
+            try:
+                plan = _rack_plan(zf, plate_id=plate_id)
+            except Exception:
+                logger.exception("Unreadable rack plan in %s", file_path)
+                plan = None
+            return nozzles, plan
+    except (zipfile.BadZipFile, OSError) as exc:
+        logger.warning("Failed to read rack nozzles from %s: %s", file_path, exc)
+        return None, None
+
+
+def _rack_nozzles(zf: zipfile.ZipFile, plate_id: int | None) -> dict[int, SlicedHotend] | None:
+    """Body of :func:`extract_rack_nozzles_from_3mf`, on an already-open archive. Never raises."""
+    try:
+        names = zf.namelist()
+        if "Metadata/project_settings.config" not in names or "Metadata/slice_info.config" not in names:
+            return None
+        data = json.loads(zf.read("Metadata/project_settings.config").decode())
+        if not isinstance(data, dict):
+            return None
+        physical = data.get("physical_extruder_map")
+        counts = data.get("extruder_max_nozzle_count")
+        if not isinstance(physical, list) or len(physical) != 1:
+            return None
+        if not isinstance(counts, list) or len(counts) != 1 or int(str(counts[0])) <= 1:
+            return None
+        plates = _plates_in_scope(ET.fromstring(zf.read("Metadata/slice_info.config").decode()), plate_id)
+    except Exception as exc:
+        logger.warning("Failed to read rack nozzles: %s", exc)
+        return None
+
+    nozzles: dict[int, SlicedHotend] = {}
+    conflicting: set[int] = set()
+    for elem in (elem for plate in plates for elem in plate.findall(".//filament")):
+        try:
+            slot_id = int(elem.get("id") or "")
+        except ValueError:
+            continue
+        position = _group_position(elem.get("group_id"))
+        diameter = (elem.get("nozzle_diameter") or "").strip()
+        if position is None and not diameter:
+            continue
+        nozzle = SlicedHotend(
+            position=position,
+            nozzle_diameter=diameter,
+            volume_type=(elem.get("volume_type") or "").strip() if diameter else "",
+        )
+        if nozzles.setdefault(slot_id, nozzle) != nozzle:
+            conflicting.add(slot_id)
+    for slot_id in conflicting:
+        del nozzles[slot_id]
+    return nozzles or None
+
+
+def _group_position(value: str | None) -> int | None:
+    """A ``group_id`` as a rack position, or None when missing or not a number."""
+    try:
+        position = int((value or "").strip())
+    except ValueError:
+        return None
+    return position if position >= 0 else None
+
+
 def _plates_in_scope(si_root: XmlElement, plate_id: int | None) -> list[XmlElement]:
     """The ``<plate>`` elements a lookup should read, narrowed to one if asked.
 

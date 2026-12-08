@@ -4786,8 +4786,9 @@ async def get_archive_capabilities(
                                 slot = int(mixed.get("id", ""))
                             except ValueError:
                                 continue
-                            if slot >= 1 and mixed.get("color"):
-                                filament_map.setdefault(slot - 1, mixed.get("color"))
+                            mix_color = mixed.get("color")
+                            if slot >= 1 and mix_color:
+                                filament_map.setdefault(slot - 1, mix_color)
 
                     if filament_map:
                         max_tool = max(filament_map.keys())

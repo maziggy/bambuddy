@@ -82,11 +82,13 @@ def _apply(config: dict, edit: MixedEdit) -> None:
             raise MixedEditError(f"Mixed filament {slot}: the shares must add up to 1")
         _set_slot_value(config, "filament_mixed_sublayer_ratios", slot, _join(edit.ratios))
     else:
+        # The schema holds exactly one of ratios and gradient_range.
+        ends = edit.gradient_range or ()
         if not gradient:
             raise MixedEditError(f"Mixed filament {slot} is not a gradient")
-        if any(not 0 < end < 1 for end in edit.gradient_range):
+        if any(not 0 < end < 1 for end in ends):
             raise MixedEditError(f"Mixed filament {slot}: both ends of a gradient must be between 0 and 1")
-        _set_slot_value(config, "filament_mixed_gradient_range", slot, _join(edit.gradient_range))
+        _set_slot_value(config, "filament_mixed_gradient_range", slot, _join(ends))
 
     _set_slot_value(config, "filament_colour", slot, edit.color)
 

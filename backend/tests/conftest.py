@@ -313,6 +313,26 @@ def reset_usage_tracker_sessions():
 
 
 @pytest.fixture(autouse=True)
+def reset_user_stopped_printers():
+    """Drop the printers marked as stopped from the queue between tests.
+
+    ``main._user_stopped_printers`` is a module-level set, emptied only when the
+    marked printer's print completes. A test that marks printer 1 and ends there
+    leaves it set, and a later test on the same worker that reports a failed
+    print for printer 1 sees it turned into "cancelled". Only cleared when main
+    is already imported, so tests that never load it don't pay for the import."""
+    import sys
+
+    main = sys.modules.get("backend.app.main")
+    if main is not None:
+        main._user_stopped_printers.clear()
+    yield
+    main = sys.modules.get("backend.app.main")
+    if main is not None:
+        main._user_stopped_printers.clear()
+
+
+@pytest.fixture(autouse=True)
 def reset_ftp_stall_gate():
     """Drop the FTP client's per-printer stall cool-off and cleartext replies.
 

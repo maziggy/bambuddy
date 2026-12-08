@@ -3,7 +3,7 @@ import { AlertCircle, AlertTriangle, Eraser, Layers, Loader2, Pencil, Printer, T
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CostCenterSummary, PrintQueueItemCreate, PrintQueueItemUpdate, SlotMaterial, UiSettings } from '../../api/client';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
 import { Card, CardContent } from '../Card';
 import { Button } from '../Button';
@@ -1720,9 +1720,9 @@ export function PrintModal({
     // open, so a second Print sends only the rest, into the same batch, whose
     // targets always list what the run has actually queued.
     if (isCrossModel) {
-      const gridPlates: Array<number | null> = useAltPlateGrid
-        ? selectedPlateIds.filter((plateId) => !(plateId in altQueuedRuns))
-        : [null];
+      // The selection never holds a plate already queued: the plate
+      // auto-select effect drops them as soon as they are.
+      const gridPlates: Array<number | null> = useAltPlateGrid ? selectedPlateIds : [null];
       const severalPlates = gridPlates.length > 1;
       const run = altRun.current;
       const runsOf = (plateId: number | null) => (plateId != null ? quantityForPlate(plateId) : quantity);
@@ -1749,11 +1749,13 @@ export function PrintModal({
         if (run.batchId != null) {
           // The batch of an earlier Print takes the rest, unless it is gone
           // or closed (cancelled in the meantime): then a new one does.
+          // Without the right to edit it the batch keeps its targets, and
+          // the rest still joins it.
           try {
             const batch = await api.updateBatch(run.batchId, { plates: targetsFor(wanted) });
             if (batch.status !== 'active' && batch.status !== 'failed') run.batchId = null;
-          } catch {
-            run.batchId = null;
+          } catch (error) {
+            if (error instanceof ApiError && error.status === 404) run.batchId = null;
           }
         }
         const fresh = run.batchId == null ? targetsFor(sending) : [];
@@ -2401,8 +2403,6 @@ export function PrintModal({
     // For multi-plate files, need at least one plate selected. Separate jobs
     // take each file's plate from the candidate list, not from this selection.
     if (!isSeparateJobs && isMultiPlate && selectedPlates.size === 0) return false;
-    // Nothing left to send of an alternatives job's plates (#3812).
-    if (useAltPlateGrid && selectedPlateIds.every((plateId) => plateId in altQueuedRuns)) return false;
 
     // Every selected plate has to have answered before we can queue it: a plate
     // still in flight would be sent with no mapping and no overrides, and one that
@@ -2435,9 +2435,6 @@ export function PrintModal({
     separateJobsIncompatible,
     printersIncompatible,
     candidatePlatesReady,
-    useAltPlateGrid,
-    selectedPlateIds,
-    altQueuedRuns,
     billingEnabled,
     loadingCostCenters,
     selectedCostCenter,

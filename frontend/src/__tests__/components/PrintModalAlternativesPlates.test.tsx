@@ -439,6 +439,45 @@ describe('PrintModal alternatives with the same plates', () => {
     expect(posted[2].batch_id).toBe(72);
   });
 
+  it('keeps the rest in the same batch when the user may not edit it', async () => {
+    const user = userEvent.setup();
+    renderAlternatives();
+    await selectAll(user);
+    refuse(2);
+    server.use(
+      http.patch('/api/v1/queue/batches/:id', () => HttpResponse.json({ detail: 'Forbidden' }, { status: 403 })),
+    );
+    await user.click(printButton());
+    await waitFor(() => expect(posted).toHaveLength(2));
+    await waitFor(() => expect(printButton()).toBeEnabled());
+
+    await user.click(printButton());
+    await waitFor(() => expect(posted).toHaveLength(3));
+
+    expect(batches).toHaveLength(1);
+    expect(posted.map((p) => p.batch_id)).toEqual([71, 71, 71]);
+  });
+
+  it('starts a new batch when the old one is gone', async () => {
+    const user = userEvent.setup();
+    renderAlternatives();
+    await selectAll(user);
+    refuse(2);
+    await user.click(printButton());
+    await waitFor(() => expect(posted).toHaveLength(2));
+    await waitFor(() => expect(printButton()).toBeEnabled());
+
+    server.use(
+      http.patch('/api/v1/queue/batches/:id', () => HttpResponse.json({ detail: 'Batch not found' }, { status: 404 })),
+    );
+    fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '2' } });
+    await user.click(printButton());
+    await waitFor(() => expect(posted).toHaveLength(3));
+
+    expect(batches).toHaveLength(2);
+    expect(posted[2].batch_id).toBe(72);
+  });
+
   it('leaves the plates picked for separate jobs alone', async () => {
     const user = userEvent.setup();
     // A File Manager selection may be queued either way (#3462).

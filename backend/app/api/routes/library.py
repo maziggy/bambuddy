@@ -138,6 +138,13 @@ from backend.app.services.slicer_3mf_pad import (
     project_filament_count,
     slot_count_for_slice,
 )
+from backend.app.services.slicer_3mf_remap import (
+    FilamentRemap,
+    build_remap,
+    is_remap_result,
+    physical_slot_count,
+    repair_after_remap,
+)
 from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES, generate_stl_thumbnail
 from backend.app.utils.filename import (
     MAX_FILENAME_BYTES,
@@ -4604,6 +4611,47 @@ async def _filament_setting_changes(
     return changes
 
 
+async def _remap_mixed_project(
+    service,
+    model_bytes: bytes,
+    *,
+    model_filename: str,
+    presets: dict,
+    filament_jsons: list[str],
+    remap: FilamentRemap,
+) -> bytes:
+    """*model_bytes* with filaments added after its physical slots (#3919).
+
+    The sidecar runs the slicer's remap without slicing; the two settings that
+    remap resets are put back here. A sidecar that predates the remap slices
+    instead, which is refused rather than sliced with the filaments misnumbered.
+    """
+    from backend.app.services.slicer_api import SlicerApiServerError, SlicerInputError
+
+    try:
+        remapped = await service.remap_filaments(
+            model_bytes=model_bytes,
+            model_filename=model_filename,
+            printer_profile_json=presets["printer"],
+            process_profile_json=presets["process"],
+            filament_profile_jsons=filament_jsons,
+            remap=remap,
+        )
+    except (SlicerInputError, SlicerApiServerError) as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Couldn't add the filament to this mixed-color project: {exc}"
+        ) from exc
+    if not is_remap_result(remapped, len(remap.colours)):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Adding a filament to a mixed-color project needs an updated Bambu Studio sidecar. "
+                "Update the sidecar, or slice with the project's own filaments."
+            ),
+        )
+    return repair_after_remap(model_bytes, remapped, remap)
+
+
 async def _run_slicer_with_fallback(
     db: AsyncSession,
     *,
@@ -4840,8 +4888,13 @@ async def _run_slicer_with_fallback(
     # the file without the padded slots below: a config naming filaments that
     # nothing loads would only give the CLI another way to fail.
     unpadded_bytes = primary_bytes
+    # #3919: a mixed-color project's added filaments go in after its physical
+    # slots, through the slicer's own remap below, not appended after the mixes.
+    mixed_remap: FilamentRemap | None = None
     if is_3mf and not embedded_mode:
-        file_slots = project_filament_count(primary_bytes)
+        mixed_project = has_mixed_slots(primary_bytes)
+        # The dialog sends presets for the physical slots only (#3919).
+        file_slots = physical_slot_count(primary_bytes) if mixed_project else project_filament_count(primary_bytes)
         # #3826: a slice has a slot if the file has it, the dialog added it, or
         # the process settings print with it. Read after every process layer
         # above, so a support slot picked in the dialog counts. Gap slots stay
@@ -4887,7 +4940,10 @@ async def _run_slicer_with_fallback(
                 profile["filament_colour"] = [colour]
                 filament_jsons[i] = json.dumps(profile)
                 added.append(AddedFilament(profile=profile, colour=colour))
-            primary_bytes = pad_project_filaments(primary_bytes, added)
+            if mixed_project:
+                mixed_remap = build_remap(primary_bytes, [a.colour for a in added])
+            else:
+                primary_bytes = pad_project_filaments(primary_bytes, added)
 
     # #3497: the slicer CLI leaves different_settings_to_system empty, so the
     # keys set above are not marked as changed in the output 3MF and Bambu
@@ -5230,6 +5286,16 @@ async def _run_slicer_with_fallback(
     # Orient doesn't — it rotates objects where they stand and never moves
     # one between plates — so it isn't part of this condition.
     use_arrange_slice_all = arrange_flag and request.plate == 0 and request.export_3mf
+
+    if mixed_remap is not None:
+        primary_bytes = await _remap_mixed_project(
+            service,
+            primary_bytes,
+            model_filename=model_filename,
+            presets=presets,
+            filament_jsons=filament_jsons,
+            remap=mixed_remap,
+        )
 
     try:
         try:

@@ -17,6 +17,7 @@ from backend.app.core import database as _database_module
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.project import Project
+from backend.app.services.print_scheduler import _sjf_print_time_sql
 from backend.tests.integration import test_queue_review_1620 as review
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
@@ -174,22 +175,24 @@ async def test_cross_model_candidates_are_copied(async_client, db_session):
     assert [(v.library_file_id, v.target_model) for v in variants] == [(first.id, "X1C"), (second.id, "H2D")]
 
 
+@pytest.mark.parametrize("taken", [True, False], ids=["printing", "waiting"])
 async def test_a_copy_of_a_job_with_alternatives_orders_by_its_shortest_version(
-    async_client, db_session, printer_factory
+    async_client, db_session, printer_factory, taken
 ):
-    """The original carries the time of the version its printer took (#671);
-    the copy waits for any printer again, so Shortest Job First orders it by
-    its shortest version, as a newly queued job."""
+    """The original carries 1200: the time of the version its printer took
+    (#671), or, waiting, a version an older scheduler checked last. The copy
+    waits for any printer, so Shortest Job First orders it by its shortest
+    version, as a newly queued job."""
     printer = await printer_factory(model="H2D")
     first = await _library_file(db_session, "a.gcode.3mf")
     second = await _library_file(db_session, "b.gcode.3mf")
     original = await _item(
         db_session,
-        printer_id=printer.id,
+        printer_id=printer.id if taken else None,
         target_model="H2D",
         library_file_id=second.id,
         print_time_seconds=1200,
-        status="printing",
+        status="printing" if taken else "pending",
     )
     db_session.add_all(
         [
@@ -215,7 +218,11 @@ async def test_a_copy_of_a_job_with_alternatives_orders_by_its_shortest_version(
 
     copy = await _load(copy_id)
     assert copy.printer_id is None
-    assert copy.print_time_seconds == 900
+    async with _database_module.async_session() as session:
+        sjf_time = (
+            await session.execute(select(_sjf_print_time_sql()).where(PrintQueueItem.id == copy_id))
+        ).scalar_one()
+    assert sjf_time == 900
 
 
 async def test_jobs_that_cannot_be_copied_are_skipped(async_client, db_session, printer_factory, archive_factory):

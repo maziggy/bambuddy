@@ -4,8 +4,8 @@ import asyncio
 import base64
 import binascii
 import contextlib
-import hashlib
 import functools
+import hashlib
 import json
 import logging
 import os
@@ -131,6 +131,7 @@ from backend.app.services.slice_output_check import (
     unresolved_filament_message,
     unresolved_filament_slots,
 )
+from backend.app.services.slicer_3mf_mixed import MixedEditError, apply_mixed_edits, has_mixed_slots
 from backend.app.services.slicer_3mf_pad import (
     AddedFilament,
     pad_project_filaments,
@@ -4739,6 +4740,24 @@ async def _run_slicer_with_fallback(
         # #3898: a file Bambuddy sliced before carries the slicer's
         # unescaped model_settings.config, which the CLI refuses to load.
         primary_bytes = repair_3mf_model_settings(primary_bytes)
+
+        # #3919: OrcaSlicer has no mixed-color filaments; slicing a Bambu
+        # Studio mixed project there would print every mix as one of its slots.
+        if preferred == "orcaslicer" and has_mixed_slots(primary_bytes):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "OrcaSlicer can't slice mixed-color filaments. Switch the slicer to Bambu Studio "
+                    "in Settings to slice this project."
+                ),
+            )
+        # #3919: mixes tuned in the Slice dialog, for this slice only. Applied
+        # before the embedded/profile split so every path (and the fallback)
+        # slices the edited copy.
+        try:
+            primary_bytes = apply_mixed_edits(primary_bytes, request.mixed_edits)
+        except MixedEditError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         # #2622: the process settings the file's designer moved off the stock
         # preset. Read once — the support patch below needs to know which of

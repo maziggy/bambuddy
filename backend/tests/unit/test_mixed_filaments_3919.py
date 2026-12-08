@@ -29,7 +29,9 @@ PROJECT = {
 }
 
 # An unsliced Studio project still has a slice_info.config, with no filaments in it.
-EMPTY_SLICE_INFO = '<?xml version="1.0" encoding="UTF-8"?><config><plate><metadata key="index" value="1"/></plate></config>'
+EMPTY_SLICE_INFO = (
+    '<?xml version="1.0" encoding="UTF-8"?><config><plate><metadata key="index" value="1"/></plate></config>'
+)
 
 
 def _zip(project: dict | None = PROJECT, slice_info: str | None = EMPTY_SLICE_INFO) -> zipfile.ZipFile:

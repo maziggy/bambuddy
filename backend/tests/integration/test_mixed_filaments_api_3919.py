@@ -34,7 +34,9 @@ MODEL_SETTINGS = """<?xml version="1.0" encoding="UTF-8"?><config>
 <plate><metadata key="plater_id" value="2"/><model_instance><metadata key="object_id" value="3"/></model_instance></plate>
 </config>"""
 
-EMPTY_SLICE_INFO = '<?xml version="1.0" encoding="UTF-8"?><config><plate><metadata key="index" value="1"/></plate></config>'
+EMPTY_SLICE_INFO = (
+    '<?xml version="1.0" encoding="UTF-8"?><config><plate><metadata key="index" value="1"/></plate></config>'
+)
 
 MIX_4 = {"slot_id": 4, "type": "PLA", "color": "#6F517D", "components": [1, 2], "ratios": [0.4, 0.6], "gradient": None}
 

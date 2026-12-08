@@ -97,6 +97,7 @@ async function ready() {
 describe('SliceModal — mixed-color project (#3919)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockApi.getSettings.mockResolvedValue({});
     mockApi.getSlicerPresets.mockResolvedValue(PRESETS);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.getLibraryFilePlates.mockResolvedValue({ file_id: 100, filename: 'Yacht.3mf', is_multi_plate: false, plates: [] });
@@ -248,5 +249,80 @@ describe('SliceModal — mixed-color project (#3919)', () => {
         'rgb(111, 81, 125)',
       );
     });
+  });
+
+  describe('gradient sublayers', () => {
+    const GRADIENT = { ...mix(9, [2, 3], '#6F517D'), gradient: { start: 0.9, end: 0.1 } };
+    const requirements = (extra: Record<string, unknown> = {}) => ({
+      file_id: 100,
+      filename: 'Yacht.3mf',
+      plate_id: 1,
+      filaments: PHYSICAL,
+      mixed_filaments: [...MIXES, GRADIENT],
+      ...extra,
+    });
+    const sublayer = (value: string) =>
+      mockApi.getSlicerPresetValues.mockResolvedValue({
+        resolved: true,
+        values: { enable_mixed_color_sublayer: value },
+        reason: 'ok',
+      });
+
+    it('warns that gradients print as stripes, and turns sublayers on', async () => {
+      const user = userEvent.setup();
+      sublayer('0');
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue(requirements());
+      renderModal();
+      await ready();
+
+      const note = await screen.findByText(/alternating 50\/50 layers/);
+      expect(note.closest('[role="alert"]')).not.toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Turn it on' }));
+      await waitFor(() => expect(screen.queryByText(/alternating 50\/50 layers/)).toBeNull());
+
+      await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+      await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+      expect(mockApi.sliceLibraryFile.mock.calls[0][1].process_overrides).toMatchObject({
+        enable_mixed_color_sublayer: '1',
+      });
+    });
+
+    it('says nothing when sublayers are on, or no gradient is used', async () => {
+      sublayer('1');
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue(requirements());
+      const { unmount } = renderModal();
+      await ready();
+      await screen.findByTestId('mix-row-9');
+      expect(screen.queryByText(/alternating 50\/50 layers/)).toBeNull();
+      unmount();
+
+      sublayer('0');
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue(
+        requirements({ mixed_filaments: [...MIXES, { ...GRADIENT, used_in_plate: false }] }),
+      );
+      renderModal();
+      await ready();
+      await screen.findByTestId('mix-row-9');
+      expect(screen.queryByText(/alternating 50\/50 layers/)).toBeNull();
+    });
+
+    it('warns about variable layer height with sublayers on', async () => {
+      sublayer('1');
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue(requirements({ variable_layer_height: true }));
+      renderModal();
+      await ready();
+
+      expect(await screen.findByText(/variable layer height may affect print quality/)).toBeDefined();
+    });
+  });
+
+  it('cannot slice a mixed project with OrcaSlicer', async () => {
+    mockApi.getSettings.mockResolvedValue({ preferred_slicer: 'orcaslicer' });
+    renderModal();
+    await ready();
+
+    expect(await screen.findByText(/OrcaSlicer can't slice mixed-color filaments/)).toBeDefined();
+    expect((screen.getByRole('button', { name: /^Slice$/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Tune' })).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MixedFilamentList } from './MixedFilamentList';
 import type { MixEdit } from './MixEditor';
 import { studioMixColor } from '../utils/mixedFilaments';
+import { effectiveSublayer } from '../utils/mixedSublayer';
 import {
   api,
   type PresetRef,
@@ -828,6 +829,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     () => processFilamentSlots(effectiveProcessValues(presetValues, designOverrides, designKeys, processOverrides)),
     [presetValues, designOverrides, designKeys, processOverrides],
   );
+
+  // Gradient mixes print as alternating 50/50 layers unless the slice turns
+  // mixed-color sublayers on (#3919); the user is told, never blocked.
+  const sublayerOn = effectiveSublayer(processOverrides, designOverrides, presetValues);
+  const gradientUsed = mixes.some((m) => m.gradient && m.used_in_plate !== false);
+  // The OrcaSlicer CLI has no mixed filaments; the backend refuses the slice too.
+  const { data: appSettings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
+  const orcaMixed = appSettings?.preferred_slicer === 'orcaslicer' && mixes.length > 0;
 
   // Nozzle side per filament (#3814). A dual-nozzle printer can carry two
   // nozzle sizes, and the slicer prints every filament from the left one
@@ -1900,8 +1909,34 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                   mixes={shownMixes}
                   filaments={fileSlots.map((slot) => ({ slot_id: slot.slot_id, color: rowColour(slot.slot_id) }))}
                   edits={mixEdits}
-                  onEdit={editMix}
+                  onEdit={orcaMixed ? undefined : editMix}
                 />
+                {orcaMixed && (
+                  <p className="text-xs text-amber-400" role="alert">
+                    {t('slice.mixed.orcaUnsupported')}
+                  </p>
+                )}
+                {!orcaMixed && gradientUsed && !sublayerOn && (
+                  <p className="flex flex-wrap items-center gap-x-2 text-xs text-amber-400" role="alert">
+                    {t('slice.mixed.sublayerOff')}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // A manual override like any other: the settings panel shows it as changed.
+                        setProcessOverrides((current) => ({ ...current, enable_mixed_color_sublayer: true }));
+                        setSerializedProcessOverrides((current) => ({ ...current, enable_mixed_color_sublayer: '1' }));
+                      }}
+                      className="text-bambu-green hover:underline"
+                    >
+                      {t('slice.mixed.turnOn')}
+                    </button>
+                  </p>
+                )}
+                {!orcaMixed && mixes.length > 0 && sublayerOn && filamentReqsQuery.data?.variable_layer_height && (
+                  <p className="text-xs text-amber-400" role="alert">
+                    {t('slice.mixed.variableLayerHeight')}
+                  </p>
+                )}
                 </>
               )}
                 </div>
@@ -2031,7 +2066,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
               const platePayload = sliceAllPlates ? 0 : selectedPlate;
               enqueueMutation.mutate(platePayload);
             }}
-            disabled={!isReady || isEnqueuing}
+            disabled={!isReady || isEnqueuing || orcaMixed}
             className="px-3 py-1.5 text-sm rounded-md bg-bambu-green hover:bg-bambu-green/90 text-bambu-dark font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {isEnqueuing ? (

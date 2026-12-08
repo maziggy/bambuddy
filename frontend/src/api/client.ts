@@ -7038,6 +7038,8 @@ export const api = {
       }>;
       /** The plate's mixed filaments, never part of `filaments` (#3901). */
       mixed_filaments?: MixedFilament[];
+      /** The project has a variable layer height profile (#3919). */
+      variable_layer_height?: boolean;
     }>(`/archives/${archiveId}/filament-requirements${qs.toString() ? `?${qs}` : ''}`);
   },
   uploadArchivesBulk: async (files: File[], printerId?: number): Promise<BulkUploadResult> => {
@@ -9168,6 +9170,8 @@ export const api = {
       }>;
       /** The plate's mixed filaments, never part of `filaments` (#3901). */
       mixed_filaments?: MixedFilament[];
+      /** The project has a variable layer height profile (#3919). */
+      variable_layer_height?: boolean;
     }>(`/library/files/${fileId}/filament-requirements${qs.toString() ? `?${qs}` : ''}`);
   },
 

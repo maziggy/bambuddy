@@ -29,6 +29,8 @@ export interface MixedFilament {
   components: number[];
   ratios: number[];
   gradient: { start: number; end: number } | null;
+  /** False when the plate prints nothing with this mix (#3919). */
+  used_in_plate?: boolean;
 }
 
 export interface PlateMetadata {

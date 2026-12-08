@@ -281,6 +281,29 @@ class TestApiKeys:
         unscoped = await self._key(db_session, None, can_manage_library=False)
         _refused(await _queue(async_client, unscoped, payload))
 
+    async def test_an_ownerless_key_with_delete_own_does_not_own_an_ownerless_file(
+        self, async_client, users, file_factory, db_session, monkeypatch
+    ):
+        """A key without an owner owns nothing, so delete_own covers no file, not even one nobody owns.
+
+        Its scope flag grants delete_own and delete_all together, so the key is narrowed to
+        delete_own here; otherwise its missing owner and the file's would compare equal.
+        """
+        from backend.app.core import auth
+
+        effective = auth.apikey_effective_permissions
+
+        def without_delete_all(api_key, owner=None):
+            return [p for p in effective(api_key, owner) if p != "library:delete_all"]
+
+        monkeypatch.setattr(auth, "apikey_effective_permissions", without_delete_all)
+        ownerless = await file_factory(created_by_id=None)
+        key = await self._key(db_session, None)
+
+        _refused(
+            await _queue(async_client, key, {"library_file_id": ownerless.id, "cleanup_library_after_dispatch": True})
+        )
+
 
 class TestAuthOff:
     async def test_with_auth_off_anyone_may_set_it(self, async_client, file_factory, db_session):

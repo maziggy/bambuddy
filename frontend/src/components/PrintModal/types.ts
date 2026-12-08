@@ -46,7 +46,9 @@ export interface PrintModalProps {
   /** Project ID to associate the resulting archive with (only when triggered from project view) */
   projectId?: number;
   /** Delete the LibraryFile after dispatch — used by the Printers-page Direct-Print flow
-   *  so transient uploads don't linger in File Manager. Only applies to library-file prints. */
+   *  so transient uploads don't linger in File Manager. Only applies to library-file prints. The
+   *  queue refuses it without library:delete_own / library:delete_all (#3880), so callers pass it
+   *  only when the user holds one of them. */
   cleanupLibraryAfterDispatch?: boolean;
   /**
    * Several sliced files to print at once, in the order given.

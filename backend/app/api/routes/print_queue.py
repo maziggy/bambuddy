@@ -818,15 +818,14 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
                     response.filament_used_grams = plate_meta.filament_used_grams
                 if plate_meta.bed_type:
                     response.bed_type = plate_meta.bed_type
-    # A job with alternatives has no file of its own until a printer picks one
-    # (#3823), so nothing above gave it a time. Each alternative carries the
-    # time of its own plate; the job shows the longest, the worst case, until
-    # then. Once one is picked its file is the job's, and the time read from it
-    # above takes over.
-    if not item.archive and not item.library_file and response.variants:
+    # A job with alternatives runs whichever version a printer takes (#3823).
+    # Until one does, it shows the longest version's time, the worst case:
+    # the scheduler writes each version it checks against a printer onto the
+    # row, so the file read above may be one that never runs. Once a printer
+    # has taken one, as on the queue page, its file's time above stands.
+    if response.variants and item.printer_id is None:
         estimates = [v.print_time_seconds for v in response.variants if v.print_time_seconds]
-        if estimates:
-            response.print_time_seconds = max(estimates)
+        response.print_time_seconds = max(estimates) if estimates else None
     if item.printer:
         response.printer_name = item.printer.name
     return response

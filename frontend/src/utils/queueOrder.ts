@@ -23,21 +23,21 @@ interface OrderableQueueItem {
   print_time_seconds?: number | null;
   position: number;
   id?: number;
-  archive_id?: number | null;
-  library_file_id?: number | null;
   variants?: Array<{ print_time_seconds?: number | null }>;
 }
 
 /**
  * The duration Shortest-Job-First orders an item by. For a job with
- * alternatives that no printer has picked yet, the scheduler stores the
+ * alternatives that no printer has taken yet, the scheduler keeps the
  * shortest version's time on the row, while the queue shows the longest as
  * the job's time (#3823): order by the shortest here too, as the scheduler
- * does. Null when unknown.
+ * does. Such a job may carry a version's file while it waits (the scheduler
+ * writes each version it checks onto the row), so it counts as taken only
+ * once it has a printer, as on the queue page. Null when unknown.
  */
 export function schedulingPrintTime(item: OrderableQueueItem): number | null {
   const variants = item.variants ?? [];
-  if (variants.length > 1 && item.archive_id == null && item.library_file_id == null) {
+  if (variants.length > 0 && item.printer_id == null) {
     const known = variants.map((v) => v.print_time_seconds).filter((s): s is number => !!s);
     return known.length > 0 ? Math.min(...known) : null;
   }

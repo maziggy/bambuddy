@@ -3,7 +3,9 @@
 A job queued with alternatives has no file of its own until a printer picks one
 of its versions, so the queue had no time to show for it. Each alternative
 stores the time of its own plate; the response now carries it per alternative
-and shows the longest as the job's time until one is picked.
+and shows the longest as the job's time until a printer takes one. A file on
+the row does not mean that: the scheduler writes each version it checks onto
+the row, and a job that does not start keeps it.
 """
 
 import pytest
@@ -81,9 +83,11 @@ class TestAlternativesPrintTime:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_the_picked_file_s_time_takes_over(
+    async def test_a_checked_version_s_file_without_a_printer_still_shows_the_longest(
         self, async_client, db_session, timed_file_factory, printer_factory
     ):
+        """The scheduler writes each version it checks against a printer onto
+        the row, and a job that does not start keeps that file: no pick."""
         from backend.app.models.print_queue import PrintQueueItem
 
         await printer_factory(model="H2D")
@@ -92,9 +96,33 @@ class TestAlternativesPrintTime:
         x1c = await timed_file_factory("X1C", 10800)
         item_id = (await _queue_variants(async_client, h2d.id, x1c.id)).json()["id"]
 
-        # What the resolver writes when the X1C version wins.
+        # What a pass leaves when the X1C version was checked last and no
+        # printer took the job.
         item = (await db_session.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))).scalar_one()
         item.library_file_id = x1c.id
+        item.target_model = "X1C"
+        await db_session.commit()
+
+        assert (await _queued(async_client, item_id))["print_time_seconds"] == 32700
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_the_taken_file_s_time_takes_over(
+        self, async_client, db_session, timed_file_factory, printer_factory
+    ):
+        from backend.app.models.print_queue import PrintQueueItem
+
+        await printer_factory(model="H2D")
+        x1c_printer = await printer_factory(model="X1C")
+        h2d = await timed_file_factory("H2D", 32700)
+        x1c = await timed_file_factory("X1C", 10800)
+        item_id = (await _queue_variants(async_client, h2d.id, x1c.id)).json()["id"]
+
+        # What the scheduler writes when an X1C takes the X1C version.
+        item = (await db_session.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))).scalar_one()
+        item.library_file_id = x1c.id
+        item.target_model = "X1C"
+        item.printer_id = x1c_printer.id
         await db_session.commit()
 
         assert (await _queued(async_client, item_id))["print_time_seconds"] == 10800

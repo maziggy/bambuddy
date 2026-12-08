@@ -1,5 +1,6 @@
 import asyncio
 import io
+import functools
 import json
 import logging
 import re as _re
@@ -77,7 +78,12 @@ from backend.app.services.printer_media import VIDEO_SUFFIXES, match_ipcam_chunk
 from backend.app.utils.archive_paths import archive_photos_dir, find_archive_photo
 from backend.app.utils.http import build_content_disposition, download_error_response, safe_download_filename
 from backend.app.utils.local_time import day_zone, local_date_end, local_date_start, to_naive_utc
-from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
+from backend.app.utils.mixed_filaments import (
+    extract_mixed_filaments_from_3mf,
+    has_layer_height_profile,
+    mark_used_through_mixes,
+    plate_mixed_filaments,
+)
 from backend.app.utils.threemf_tools import (
     default_plate_gcode_name,
     expand_to_project_slots,
@@ -5147,6 +5153,15 @@ async def get_archive_plates(
     # The bed the file was prepared for, for the preview grid (#3813).
     build_volume: dict[str, float] | None = None
 
+    # An unsliced project says which mixes a plate prints only through its
+    # objects (#3919), which needs the whole file; read it once, on demand.
+    @functools.cache
+    def _plate_model_bytes() -> bytes | None:
+        try:
+            return Path(file_path).read_bytes()
+        except OSError:
+            return None
+
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
@@ -5403,7 +5418,7 @@ async def get_archive_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
-                        "mixed_filaments": extract_mixed_filaments_from_3mf(zf, plate_id=idx),
+                        "mixed_filaments": plate_mixed_filaments(zf, _plate_model_bytes(), idx),
                         "bed_type": meta.get("bed_type"),
                     }
                 )
@@ -5553,10 +5568,12 @@ async def get_filament_requirements(
     # Mixed slots are listed apart: they are printed from the filaments
     # above and never mapped to a tray (#3901).
     mixed_filaments: list[dict] = []
+    variable_layer_height = False
 
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             mixed_filaments = extract_mixed_filaments_from_3mf(zf, plate_id=plate_id)
+            variable_layer_height = has_layer_height_profile(zf)
 
             # Parse slice_info.config for filament requirements
             if "Metadata/slice_info.config" in zf.namelist():
@@ -5673,9 +5690,8 @@ async def get_filament_requirements(
                         )
                         if preview is not None:
                             used_slot_ids = {f["slot_id"] for f in preview}
-                fallback_all_used = not used_slot_ids
-                for f in project_filaments:
-                    f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids
+                # A plate that prints a mix uses its physical components too (#3919).
+                mixed_filaments = mark_used_through_mixes(zf, project_filaments, used_slot_ids, mixed_filaments)
                 filaments = project_filaments
 
             # Sort by slot ID
@@ -5701,6 +5717,7 @@ async def get_filament_requirements(
         "plate_id": plate_id,
         "filaments": filaments,
         "mixed_filaments": mixed_filaments,
+        "variable_layer_height": variable_layer_height,
     }
 
 

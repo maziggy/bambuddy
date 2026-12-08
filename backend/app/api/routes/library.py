@@ -5,6 +5,7 @@ import base64
 import binascii
 import contextlib
 import hashlib
+import functools
 import json
 import logging
 import os
@@ -144,7 +145,12 @@ from backend.app.utils.filename import (
     validate_print_filename,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
-from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
+from backend.app.utils.mixed_filaments import (
+    extract_mixed_filaments_from_3mf,
+    has_layer_height_profile,
+    mark_used_through_mixes,
+    plate_mixed_filaments,
+)
 from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_rack_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.slicer_strings import first_slicer_string
@@ -3673,6 +3679,15 @@ async def get_library_file_plates(
     # system preset (#3878), for the Slice dialog's "From file".
     design_filament_setting_overrides: list[dict[str, str]] = []
 
+    # An unsliced project says which mixes a plate prints only through its
+    # objects (#3919), which needs the whole file; read it once, on demand.
+    @functools.cache
+    def _plate_model_bytes() -> bytes | None:
+        try:
+            return Path(file_path).read_bytes()
+        except OSError:
+            return None
+
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
@@ -3908,7 +3923,7 @@ async def get_library_file_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
-                        "mixed_filaments": extract_mixed_filaments_from_3mf(zf, plate_id=idx),
+                        "mixed_filaments": plate_mixed_filaments(zf, _plate_model_bytes(), idx),
                     }
                 )
 
@@ -4062,16 +4077,19 @@ async def get_library_file_filament_requirements(
             "plate_id": plate_id,
             "filaments": [],
             "mixed_filaments": [],
+            "variable_layer_height": False,
         }
 
     filaments = []
     # Mixed slots are listed apart: they are printed from the filaments
     # above and never mapped to a tray (#3901).
     mixed_filaments: list[dict] = []
+    variable_layer_height = False
 
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             mixed_filaments = extract_mixed_filaments_from_3mf(zf, plate_id=plate_id)
+            variable_layer_height = has_layer_height_profile(zf)
 
             # Parse slice_info.config for filament requirements
             if "Metadata/slice_info.config" in zf.namelist():
@@ -4203,9 +4221,8 @@ async def get_library_file_filament_requirements(
                 # didn't produce data: better to over-enable dropdowns
                 # than under-enable and have the user unable to pick a
                 # filament the plate actually uses.
-                fallback_all_used = not used_slot_ids
-                for f in project_filaments:
-                    f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids
+                # A plate that prints a mix uses its physical components too (#3919).
+                mixed_filaments = mark_used_through_mixes(zf, project_filaments, used_slot_ids, mixed_filaments)
                 filaments = project_filaments
 
             # Sort by slot ID
@@ -4231,6 +4248,7 @@ async def get_library_file_filament_requirements(
         "plate_id": plate_id,
         "filaments": filaments,
         "mixed_filaments": mixed_filaments,
+        "variable_layer_height": variable_layer_height,
     }
 
 

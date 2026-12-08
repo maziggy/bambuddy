@@ -25,7 +25,9 @@ from backend.app.core.database import Base
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
+from backend.app.models.settings import Settings
 from backend.app.services.print_scheduler import (
+    FilamentScopeHold,
     PrintScheduler,
     _candidate_model_label,
     _candidates_for,
@@ -289,7 +291,7 @@ async def _add_variant_item(ctx, specs):
         return item.id
 
 
-async def _run_check_queue(ctx, scheduler, finder, waiting_notification=None):
+async def _run_check_queue(ctx, scheduler, finder, waiting_notification=None, mapping_result=None):
     patches = [
         patch("backend.app.services.print_scheduler.async_session", ctx.session_maker),
         patch("backend.app.core.database.async_session", ctx.session_maker),
@@ -310,7 +312,7 @@ async def _run_check_queue(ctx, scheduler, finder, waiting_notification=None):
         # None is the mapping-resolved answer; a bare AsyncMock returns a truthy
         # sentinel, which the unmappable guard (#2771) reads as "this job can
         # never print" and fails the item on.
-        patch.object(scheduler, "_ensure_ams_mapping", AsyncMock(return_value=None)),
+        patch.object(scheduler, "_ensure_ams_mapping", AsyncMock(return_value=mapping_result)),
         patch.object(scheduler, "_block_on_filament_deficit", AsyncMock(return_value=False)),
         patch.object(scheduler, "_launch_uploads", MagicMock()),
     ]
@@ -430,6 +432,76 @@ async def test_a_job_given_back_by_its_printer_orders_by_its_shortest_time_again
 
     item = await _get_item(queue_db, item_id)
     assert item.printer_id is None
+    assert item.print_time_seconds == 900
+
+
+async def _taken_then_given_back(queue_db, scheduler, *extra_patches, mapping_result=None):
+    """The H2C (1200) is the only free printer, so the pass takes the H2C
+    version; the patches make the pass give the job back. The finder offers it
+    without checking filament, so nothing else folds a version onto the row."""
+    item_id = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": 1200},
+        ],
+    )
+    with ExitStack() as stack:
+        for p in extra_patches:
+            stack.enter_context(p)
+        await _run_check_queue(queue_db, scheduler, _finder_for({"H2C": 2}), mapping_result=mapping_result)
+    return await _get_item(queue_db, item_id)
+
+
+@pytest.mark.asyncio
+async def test_a_job_its_creator_s_filament_rules_give_back_orders_by_its_shortest_time(queue_db):
+    """The dispatch's own mapping finds the creator may not print it on the H2C
+    (#3522): the job goes back to the pool, where any version may run."""
+    scheduler = PrintScheduler()
+    item = await _taken_then_given_back(
+        queue_db,
+        scheduler,
+        mapping_result=FilamentScopeHold("Not allowed: PLA"),
+    )
+    assert item.printer_id is None
+    assert item.waiting_reason == "Not allowed: PLA"
+    assert item.target_model == "H2C", "the H2C version was taken"
+    assert item.print_time_seconds == 900
+
+
+@pytest.mark.asyncio
+async def test_a_job_given_back_to_wait_for_filament_orders_by_its_shortest_time(queue_db):
+    """Loaded filament first (#3587): the H2C lacks a filament once it is
+    assigned, so the job is given back and waits for it."""
+    async with queue_db.session_maker() as db:
+        db.add(Settings(key="queue_loaded_filament_first", value="true"))
+        await db.commit()
+    scheduler = PrintScheduler()
+    item = await _taken_then_given_back(
+        queue_db,
+        scheduler,
+        patch.object(scheduler, "_filament_wait_wanted", AsyncMock(return_value="PLA Red")),
+    )
+    assert item.printer_id is None
+    assert "PLA Red" in (item.waiting_reason or "")
+    assert item.target_model == "H2C", "the H2C version was taken"
+    assert item.print_time_seconds == 900
+
+
+@pytest.mark.asyncio
+async def test_a_job_held_for_unmatched_filament_orders_by_its_shortest_time(queue_db):
+    """A slot the H2C has no tray for (#2799): the model-based job is held and
+    released to the pool rather than pinned to the printer that cannot run it."""
+    scheduler = PrintScheduler()
+    unmatched = [{"slot_id": 1, "type": "PLA", "color": "#FF0000"}]
+    item = await _taken_then_given_back(
+        queue_db,
+        scheduler,
+        patch.object(scheduler, "_unmatched_requirements", AsyncMock(return_value=unmatched)),
+    )
+    assert item.printer_id is None
+    assert item.manual_start is True, "held by the unmatched-filament gate"
+    assert item.target_model == "H2C", "the H2C version was taken"
     assert item.print_time_seconds == 900
 
 

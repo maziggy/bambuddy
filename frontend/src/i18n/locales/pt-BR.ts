@@ -469,6 +469,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: 'As {{count}} entradas externas estão vazias',
+    rackSlotExternal: 'Alimentado pela entrada externa {{label}}, não pelo AMS',
     ext: 'Externo',
     extL: 'Ext-L',
     extR: 'Ext-R',

@@ -1,4 +1,4 @@
-"""Brother QL raster protocol over TCP 9100 (#3612), QL-800/810W/820NWB.
+"""Brother QL raster protocol over TCP 9100 (#3612), QL-600/800/810W/820NWB.
 
 Written against Brother's "Raster Command Reference QL-800/810W/820NWB" and
 checked byte for byte against brother_ql's output for the same image (reference
@@ -616,18 +616,21 @@ def _font(path: Path, size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont
 
 
 def _test_image(config: LabelPrinterConfig) -> Image.Image:
-    """A small landscape test label, rotated so its width is the tape's."""
+    """A small landscape test label, turned to the tape's width unless a die-cut
+    label is wider than it is long (62x29), which prints as drawn."""
     spec = tape_spec(config.tape)
     width, length = spec.printable_dots, spec.printable_length_dots or 400
-    image = Image.new("L", (length, width), 255)
+    across = spec.printable_length_dots is not None and length < width
+    canvas_w, canvas_h = (width, length) if across else (length, width)
+    image = Image.new("L", (canvas_w, canvas_h), 255)
     draw = ImageDraw.Draw(image)
-    size = max(12, min(40, width // 5))
+    size = max(12, min(40, canvas_h // 5))
     title, body = _font(_FONT_BOLD, size), _font(_FONT, max(10, size * 2 // 3))
-    draw.rectangle((2, 2, length - 3, width - 3), outline=0, width=3)
+    draw.rectangle((2, 2, canvas_w - 3, canvas_h - 3), outline=0, width=3)
     draw.text((16, 10), "Bambuddy test label", font=title, fill=0)
     draw.text((16, 14 + size), f"{config.model}, {spec.tape_mm} mm tape", font=body, fill=0)
     draw.text((16, 18 + size + size * 2 // 3), date.today().isoformat(), font=body, fill=0)
-    return image.transpose(Image.Transpose.ROTATE_90)
+    return image if across else image.transpose(Image.Transpose.ROTATE_90)
 
 
 class BrotherQLDriver:

@@ -47,7 +47,7 @@ describe('LabelPrinterSettings (#3612)', () => {
     expect(await screen.findByTestId('label-printer-model')).toHaveValue('QL-820NWB');
     expect(screen.getByTestId('label-printer-tape')).toHaveValue('50');
     const values = Array.from(screen.getByTestId('label-printer-tape').querySelectorAll('option')).map((o) => o.value);
-    expect(values).toEqual(['12', '29', '38', '50', '54', '62', '29x90']);
+    expect(values).toEqual(['12', '29', '38', '50', '54', '62', '29x90', '62x29']);
   });
 
   it('saves changed fields with the label_printer_ keys after a pause', async () => {

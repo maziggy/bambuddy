@@ -30,7 +30,7 @@ interface Anchor {
 }
 
 interface RecipeFile {
-  entries: Array<{ c: string[]; r: number[]; lab: [number, number, number]; hex: string }>;
+  entries: Array<{ c: string[]; r: number[]; lab: number[]; hex: string }>;
 }
 
 let index: Map<string, Anchor[]> | null = null;

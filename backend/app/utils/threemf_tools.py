@@ -726,12 +726,14 @@ def _rack_plan(zf: zipfile.ZipFile, plate_id: int | None) -> RackPlan | None:
 class SlicedHotend:
     """The rack hotend one filament was sliced for on an H3C or P3C (#3883).
 
-    ``position`` is the filament's ``group_id``: on a one-extruder rack it is
-    the 0-based rack position, and the slot feeding that position is the only
-    one the printer accepts the filament from (#3886, #3898). None when the file
-    names no group. ``nozzle_diameter`` (``"0.60"``) and ``volume_type``
-    (``"High Flow"``) are what that hotend was, ``""`` where not named; they
-    catch a hotend swapped after slicing.
+    ``position`` is the filament's ``group_id``, the 0-based rack position, when
+    the slice pins its filaments to hotends: then the printer takes the filament
+    only from that position's slot (#3898). None when the slice was made in
+    "Auto For Match" mode, which is sliced for any hotend of the right size and
+    flow, the printer taking the hotend from the mapping (#3895), and when the
+    file names no group or no mode. ``nozzle_diameter`` (``"0.60"``) and
+    ``volume_type`` (``"High Flow"``) are what the hotend has to be, ``""`` where
+    not named.
     """
 
     position: int | None
@@ -800,6 +802,7 @@ def _rack_nozzles(zf: zipfile.ZipFile, plate_id: int | None) -> dict[int, Sliced
     except Exception as exc:
         logger.warning("Failed to read rack nozzles: %s", exc)
         return None
+    pinned = _pins_filaments_to_hotends(_filament_map_mode(zf, plate_id, data))
 
     nozzles: dict[int, SlicedHotend] = {}
     conflicting: set[int] = set()
@@ -808,7 +811,7 @@ def _rack_nozzles(zf: zipfile.ZipFile, plate_id: int | None) -> dict[int, Sliced
             slot_id = int(elem.get("id") or "")
         except ValueError:
             continue
-        position = _group_position(elem.get("group_id"))
+        position = _group_position(elem.get("group_id")) if pinned else None
         diameter = (elem.get("nozzle_diameter") or "").strip()
         if position is None and not diameter:
             continue
@@ -822,6 +825,41 @@ def _rack_nozzles(zf: zipfile.ZipFile, plate_id: int | None) -> dict[int, Sliced
     for slot_id in conflicting:
         del nozzles[slot_id]
     return nozzles or None
+
+
+# The filament map mode in which Bambu Studio slices for "any hotend of the
+# right size and flow": the printer takes each filament's hotend from the
+# mapping at start (#3895). Every other mode places filaments on hotends.
+_UNPINNED_MAP_MODE = "auto for match"
+
+
+def _filament_map_mode(zf: zipfile.ZipFile, plate_id: int | None, project: dict) -> str:
+    """The ``filament_map_mode`` a plate was sliced in, lower case; ``""`` when the file names none.
+
+    A plate's own value in ``model_settings.config`` wins over the project's,
+    as in Bambu Studio. ``plate_id`` None reads plate 1.
+    """
+    try:
+        if MODEL_SETTINGS_PATH in zf.namelist():
+            wanted = str(plate_id or 1)
+            for plate in read_model_settings(zf).iter("plate"):
+                values = {m.get("key"): (m.get("value") or "") for m in plate.findall("metadata")}
+                if values.get("plater_id", "").strip() == wanted and values.get("filament_map_mode", "").strip():
+                    return values["filament_map_mode"].strip().lower()
+    except Exception as exc:  # an unreadable plate list falls back to the project's mode
+        logger.warning("Failed to read the plate filament map mode: %s", exc)
+    return str(project.get("filament_map_mode") or "").strip().lower()
+
+
+def _pins_filaments_to_hotends(map_mode: str) -> bool:
+    """Whether a slice in ``map_mode`` places each filament on one rack position (#3883).
+
+    Only a mode the file names and that is not "Auto For Match": the one
+    failure seen with another slot (#3898) was a slice in "Auto For Flush",
+    while an "Auto For Match" slice prints from any slot whose hotend fits
+    (#3895). A file naming no mode is not pinned, as before #3883.
+    """
+    return bool(map_mode) and map_mode != _UNPINNED_MAP_MODE
 
 
 def _group_position(value: str | None) -> int | None:

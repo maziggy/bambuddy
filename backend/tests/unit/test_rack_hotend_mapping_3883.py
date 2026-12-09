@@ -151,6 +151,19 @@ class TestOnlyTheSlicedPositionsSlot:
         assert _match([self.PETG_04], _h3c(trays, nozzle_rack=self.ALL_04)) == [SLOT_1]
 
 
+class TestAnAutoForMatchSlice:
+    """Sliced for any hotend of the right size and flow (#3895, P3C)."""
+
+    def test_it_goes_to_any_slot_whose_hotend_fits(self):
+        # pcamp96: sliced with the black spool in slot 1, printed from slot 7,
+        # another 0.4 Standard. Here the black is only in slot 7.
+        all_04 = [_hotend(16 + position, "0.4", "HS01") for position in range(9)]
+        req = {"slot_id": 1, "type": "PLA", "color": "#000000", "nozzle_diameter": "0.40", "volume_type": "Standard"}
+        trays = [_tray(0, "PLA", "FF0000FF"), _tray(6, "PLA", "000000FF")]
+
+        assert _match([req], _h3c(trays, nozzle_rack=all_04)) == [34]
+
+
 class TestNoFallback:
     def test_no_slot_on_the_sliced_hotend_leaves_the_slot_unresolved(self):
         # Only slot 1 (0.4) holds PETG: no other nozzle is taken instead.
@@ -255,8 +268,11 @@ class TestTheRackHelpers:
         assert volume_type_flow(None) is None
 
 
-def _3mf(project: dict, filaments: list[str], plate: int = 1) -> bytes:
-    """A sliced 3MF with ``project`` as its project settings and these ``<filament>`` elements."""
+def _3mf(project: dict, filaments: list[str], plate: int = 1, plate_map_mode: str | None = None) -> bytes:
+    """A sliced 3MF with ``project`` as its project settings and these ``<filament>`` elements.
+
+    ``plate_map_mode`` is the plate's own ``filament_map_mode`` in model_settings.config.
+    """
     slice_info = (
         '<?xml version="1.0" encoding="UTF-8"?><config><plate>'
         f'<metadata key="index" value="{plate}"/>' + "".join(filaments) + "</plate></config>"
@@ -265,11 +281,26 @@ def _3mf(project: dict, filaments: list[str], plate: int = 1) -> bytes:
     with zipfile.ZipFile(buffer, "w") as zf:
         zf.writestr("Metadata/project_settings.config", json.dumps(project))
         zf.writestr("Metadata/slice_info.config", slice_info)
+        if plate_map_mode is not None:
+            zf.writestr(
+                "Metadata/model_settings.config",
+                '<?xml version="1.0" encoding="UTF-8"?><config><plate>'
+                f'<metadata key="plater_id" value="{plate}"/>'
+                f'<metadata key="filament_map_mode" value="{plate_map_mode}"/></plate></config>',
+            )
     return buffer.getvalue()
 
 
-# As Bambu Studio writes an H3C slice: one extruder, nine nozzles on it.
-H3C_PROJECT = {"physical_extruder_map": ["0"], "extruder_max_nozzle_count": ["9"], "nozzle_diameter": ["0.4"]}
+# As Bambu Studio writes an H3C slice: one extruder, nine nozzles on it, the
+# filaments placed on hotends ("Nozzle Manual", as Bambuddy slices them).
+H3C_PROJECT = {
+    "physical_extruder_map": ["0"],
+    "extruder_max_nozzle_count": ["9"],
+    "nozzle_diameter": ["0.4"],
+    "filament_map_mode": "Nozzle Manual",
+}
+# Sliced for any hotend of the right size and flow (#3895).
+H3C_AUTO_FOR_MATCH = {**H3C_PROJECT, "filament_map_mode": "Auto For Match"}
 H3C_FILAMENTS = [
     '<filament id="1" tray_info_idx="Pb452a8e" type="PETG" color="#61C680" used_g="12.5" group_id="3" '
     'nozzle_diameter="0.60" volume_type="High Flow"/>',
@@ -333,6 +364,33 @@ class TestReadingTheFile:
         path.write_bytes(_3mf(H3C_PROJECT, ['<filament id="1" type="PETG" used_g="1" group_id="5"/>']))
 
         assert extract_rack_nozzles_from_3mf(path, plate_id=1) == {1: SlicedHotend(5)}
+
+    def test_an_auto_for_match_slice_names_no_position(self, tmp_path):
+        # pcamp96 on a P3C: the printer prints such a file from any slot whose
+        # hotend has the size and flow, so only those are required.
+        path = tmp_path / "match.3mf"
+        path.write_bytes(_3mf(H3C_AUTO_FOR_MATCH, H3C_FILAMENTS))
+
+        assert extract_rack_nozzles_from_3mf(path, plate_id=1) == {
+            1: SlicedHotend(None, "0.60", "High Flow"),
+            2: SlicedHotend(None, "0.20", "Standard"),
+        }
+        assert all("rack_position" not in r for r in extract_filament_requirements(path, plate_id=1))
+
+    @pytest.mark.parametrize(
+        ("project", "plate_mode", "position"),
+        [
+            (H3C_PROJECT, "Auto For Match", None),  # the plate's own mode wins
+            (H3C_AUTO_FOR_MATCH, "Auto For Flush", 3),
+            (H3C_AUTO_FOR_MATCH, "", None),  # an empty plate value falls back to the project
+            ({k: v for k, v in H3C_PROJECT.items() if k != "filament_map_mode"}, None, None),  # no mode at all
+        ],
+    )
+    def test_the_plates_map_mode_decides(self, tmp_path, project, plate_mode, position):
+        path = tmp_path / "plate.3mf"
+        path.write_bytes(_3mf(project, H3C_FILAMENTS[:1], plate_map_mode=plate_mode))
+
+        assert extract_rack_nozzles_from_3mf(path, plate_id=1)[1].position == position
 
     def test_an_unreadable_file_is_none(self, tmp_path):
         path = tmp_path / "broken.3mf"

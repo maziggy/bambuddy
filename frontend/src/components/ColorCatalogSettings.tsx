@@ -222,7 +222,8 @@ export function ColorCatalogSettings() {
                 setSyncProgress({ fetched: data.total_fetched, total: data.total_available });
               } else if (data.type === 'complete') {
                 if (data.added === 0) {
-                  showToast(t('settings.colorCatalog.syncUpToDate', { count: data.total_fetched }), 'success');
+                  // total_fetched is everything the pages held; a big selection only checks some of it.
+                  showToast(t('settings.colorCatalog.syncUpToDate', { count: data.added + data.skipped }), 'success');
                 } else {
                   showToast(t('settings.colorCatalog.syncComplete', { added: data.added, skipped: data.skipped }), 'success');
                 }

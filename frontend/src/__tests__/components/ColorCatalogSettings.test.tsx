@@ -295,6 +295,38 @@ describe('ColorCatalogSettings — sync manufacturer selection', () => {
     expect(screen.getByText('3 manufacturers selected')).toBeInTheDocument();
   });
 
+  it('select all on a filtered list leaves the hidden manufacturers unselected', async () => {
+    const fetchMock = await openSyncDialog();
+
+    // Start from nothing, so anything select all touches beyond "poly" would show.
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    fireEvent.change(screen.getByPlaceholderText('Search manufacturers...'), { target: { value: 'poly' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Select All' }));
+    fireEvent.change(screen.getByPlaceholderText('Search manufacturers...'), { target: { value: '' } });
+
+    expect(screen.getByRole('checkbox', { name: 'Polymaker' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Bambu Lab' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Sunlu' })).not.toBeChecked();
+    expect(screen.getByText('1 manufacturers selected')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Start sync/ }));
+    await waitFor(() => expect(syncCalls(fetchMock)).toHaveLength(1));
+    expect(JSON.parse(syncCalls(fetchMock)[0][1].body)).toEqual({ manufacturer_ids: [2] });
+  });
+
+  it('deselect all on a filtered list leaves the hidden manufacturers selected', async () => {
+    await openSyncDialog();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select All' }));
+    fireEvent.change(screen.getByPlaceholderText('Search manufacturers...'), { target: { value: 'sun' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect All' }));
+    fireEvent.change(screen.getByPlaceholderText('Search manufacturers...'), { target: { value: '' } });
+
+    expect(screen.getByRole('checkbox', { name: 'Sunlu' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Bambu Lab' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Polymaker' })).toBeChecked();
+  });
+
   it('keeps the manufacturers of the last sync for the next time', async () => {
     const fetchMock = await openSyncDialog();
 
@@ -362,5 +394,51 @@ describe('ColorCatalogSettings — sync manufacturer selection', () => {
 
     expect(await screen.findByText(/Failed to load the manufacturer list/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Start sync/ })).toBeDisabled();
+  });
+
+  it('still syncs every manufacturer when the manufacturer list cannot be loaded', async () => {
+    vi.mocked(api.getColorCatalog).mockResolvedValue([]);
+    vi.mocked(api.getColorSyncManufacturers).mockRejectedValue(new Error('502'));
+    const fetchMock = vi.fn().mockImplementation((url: string) =>
+      Promise.resolve(url === SYNC_URL ? new Response(COMPLETE) : Response.json({})),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<ColorCatalogSettings />);
+    await waitFor(() => expect(screen.queryByText(/loading/i)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /^Sync$/ }));
+    await screen.findByText(/Failed to load the manufacturer list/);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Sync all manufacturers/ }));
+    const start = screen.getByRole('button', { name: /Start sync/ });
+    expect(start).toBeEnabled();
+    fireEvent.click(start);
+
+    await waitFor(() => expect(syncCalls(fetchMock)).toHaveLength(1));
+    expect(syncCalls(fetchMock)[0][1].body).toBeUndefined();
+  });
+
+  it('ignores the keepalive comment lines of the sync stream', async () => {
+    vi.mocked(api.getColorCatalog).mockResolvedValue([]);
+    vi.mocked(api.getColorSyncManufacturers).mockResolvedValue(MANUFACTURERS);
+    const stream =
+      ': keepalive\n\n' +
+      ': keepalive\n\n' +
+      'data: {"type":"complete","added":0,"skipped":3,"total_fetched":90,"total_available":90}\n\n';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) =>
+        Promise.resolve(url === SYNC_URL ? new Response(stream) : Response.json({})),
+      ),
+    );
+
+    render(<ColorCatalogSettings />);
+    await waitFor(() => expect(screen.queryByText(/loading/i)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /^Sync$/ }));
+    await screen.findByText('Polymaker');
+    fireEvent.click(screen.getByRole('button', { name: /Start sync/ }));
+
+    // A big selection reads all 90 swatches but checks only the 3 of the selected manufacturers.
+    expect(await screen.findByText('Already up to date (3 colors checked)')).toBeInTheDocument();
   });
 });

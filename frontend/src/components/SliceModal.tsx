@@ -593,6 +593,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     return i < 0 ? '' : filamentColours[i] || fileSlots[i].color || '';
   };
   const projectColour = (slotId: number) => fileSlots.find((s) => s.slot_id === slotId)?.color ?? '';
+  // "Use the file's built-in settings" slices with the project's own
+  // filaments, not the spools picked here: a mix prints from those colors.
+  const mixRowColour = useEmbedded ? projectColour : rowColour;
   // Slicing every plate prints every plate's mixes; the requirements are the
   // picked plate's only, so the plates list supplies the rest.
   const mixes = useMemo(() => {
@@ -610,9 +613,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     const resendable =
       !mix.gradient ||
       (mix.gradient.start > 0 && mix.gradient.start < 1 && mix.gradient.end > 0 && mix.gradient.end < 1);
+    // Not in embedded mode: a recolor changes nothing there, so only the
+    // user's own ratio or range edits are sent.
     const recolored =
-      resendable && mix.components.some((id) => rowColour(id).toUpperCase() !== projectColour(id).toUpperCase());
-    const colour = edit || recolored ? (studioMixColor(mix, rowColour, edit?.ratios) ?? edit?.color ?? mix.color) : mix.color;
+      !useEmbedded &&
+      resendable &&
+      mix.components.some((id) => rowColour(id).toUpperCase() !== projectColour(id).toUpperCase());
+    const colour =
+      edit || recolored ? (studioMixColor(mix, mixRowColour, edit?.ratios) ?? edit?.color ?? mix.color) : mix.color;
     return { mix, edit, send: Boolean(edit) || recolored, colour };
   });
   const shownMixColours = new Map(mixState.map(({ mix, colour }) => [mix.slot_id, colour]));
@@ -850,7 +858,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
 
   // Gradient mixes print as alternating 50/50 layers unless the slice turns
   // mixed-color sublayers on (#3919); the user is told, never blocked.
-  const sublayerOn = effectiveSublayer(processOverrides, designOverrides, presetValues, designKeys);
+  // Embedded mode sends no process overrides: only the file's value counts there.
+  const sublayerOn = effectiveSublayer(useEmbedded ? {} : processOverrides, designOverrides, presetValues, designKeys);
   // An unticked project sublayer value is sent as the preset's, or the slicer
   // would keep the project's (#3919).
   const sublayerExplicit = sublayerOverride(processOverrides, designOverrides, presetValues, designKeys);
@@ -858,9 +867,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     ? { ...serializedProcessOverrides, [SUBLAYER_KEY]: sublayerExplicit }
     : serializedProcessOverrides;
   const gradientUsed = mixes.some((m) => m.gradient && m.used_in_plate !== false);
-  // The OrcaSlicer CLI has no mixed filaments; the backend refuses the slice too.
+  // The OrcaSlicer CLI has no mixed filaments; the backend refuses the whole
+  // project, so a plate without a mix is blocked too.
   const { data: appSettings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
-  const orcaMixed = appSettings?.preferred_slicer === 'orcaslicer' && mixes.length > 0;
+  const orcaMixed =
+    appSettings?.preferred_slicer === 'orcaslicer' &&
+    (mixes.length > 0 || Boolean(platesQuery.data?.has_mixed_filaments));
 
   // Nozzle side per filament (#3814). A dual-nozzle printer can carry two
   // nozzle sizes, and the slicer prints every filament from the left one
@@ -1970,17 +1982,20 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 {!orcaMixed && gradientUsed && !sublayerOn && (
                   <p className={`${MIX_NOTE} flex flex-wrap items-center gap-x-2`} role="alert">
                     {t('slice.mixed.sublayerOff')}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        // A manual override like any other: the settings panel shows it as changed.
-                        setProcessOverrides((current) => ({ ...current, enable_mixed_color_sublayer: true }));
-                        setSerializedProcessOverrides((current) => ({ ...current, enable_mixed_color_sublayer: '1' }));
-                      }}
-                      className="text-bambu-green hover:underline"
-                    >
-                      {t('slice.mixed.turnOn')}
-                    </button>
+                    {/* A process override, which embedded mode never sends. */}
+                    {!useEmbedded && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // A manual override like any other: the settings panel shows it as changed.
+                          setProcessOverrides((current) => ({ ...current, enable_mixed_color_sublayer: true }));
+                          setSerializedProcessOverrides((current) => ({ ...current, enable_mixed_color_sublayer: '1' }));
+                        }}
+                        className="text-bambu-green hover:underline"
+                      >
+                        {t('slice.mixed.turnOn')}
+                      </button>
+                    )}
                   </p>
                 )}
                 {!orcaMixed && mixes.length > 0 && sublayerOn && filamentReqsQuery.data?.variable_layer_height && (
@@ -1993,7 +2008,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 <MixedFilamentList
                   mixes={mixes}
                   shownColors={shownMixColours}
-                  filaments={fileSlots.map((slot) => ({ slot_id: slot.slot_id, color: rowColour(slot.slot_id) }))}
+                  filaments={fileSlots.map((slot) => ({ slot_id: slot.slot_id, color: mixRowColour(slot.slot_id) }))}
                   edits={mixEdits}
                   onEdit={orcaMixed ? undefined : editMix}
                 />

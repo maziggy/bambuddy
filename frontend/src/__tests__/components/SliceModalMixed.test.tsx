@@ -434,4 +434,94 @@ describe('SliceModal — mixed-color project (#3919)', () => {
     expect((screen.getByRole('button', { name: /^Slice$/ }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Tune' })).toBeNull();
   });
+
+  it('cannot slice any plate of a mixed project with OrcaSlicer', async () => {
+    // The backend refuses the whole project: plate 1 prints no mix, plate 2 does.
+    mockApi.getSettings.mockResolvedValue({ preferred_slicer: 'orcaslicer' });
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Yacht.3mf',
+      is_multi_plate: false,
+      plates: [],
+      has_mixed_filaments: true,
+    });
+    mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+      file_id: 100,
+      filename: 'Yacht.3mf',
+      plate_id: 1,
+      filaments: PHYSICAL,
+      mixed_filaments: [],
+    });
+    renderModal();
+    await ready();
+
+    expect(await screen.findByText(/OrcaSlicer can't slice mixed-color filaments/)).toBeDefined();
+    expect((screen.getByRole('button', { name: /^Slice$/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  describe("with the file's built-in settings", () => {
+    const GRADIENT = { ...mix(9, [2, 3], '#6F517D'), gradient: { start: 0.9, end: 0.1 } };
+
+    beforeEach(async () => {
+      await loadMixRecipes();
+      // The embedded printer matches the picked one, so the toggle is offered.
+      mockApi.getLibraryFilePlates.mockResolvedValue({
+        file_id: 100,
+        filename: 'Yacht.3mf',
+        is_multi_plate: false,
+        plates: [],
+        embedded_printer: 'H3C',
+        embedded_process: '0.12mm',
+      });
+    });
+
+    async function useFileSettings(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(await screen.findByLabelText(/Use the file's built-in settings/));
+    }
+
+    it('offers no sublayer button, which would set an override embedded mode never sends', async () => {
+      const user = userEvent.setup();
+      mockApi.getSlicerPresetValues.mockResolvedValue({
+        resolved: true,
+        values: { enable_mixed_color_sublayer: '0' },
+        reason: 'ok',
+      });
+      mockApi.getLibraryFileFilamentRequirements.mockResolvedValue({
+        file_id: 100,
+        filename: 'Yacht.3mf',
+        plate_id: 1,
+        filaments: PHYSICAL,
+        mixed_filaments: [...MIXES, GRADIENT],
+      });
+      renderModal();
+      await ready();
+      // Turned on before switching: the note comes back, since the file decides.
+      await user.click(await screen.findByRole('button', { name: 'Turn it on' }));
+      expect(screen.queryByText(/alternating 50\/50 layers/)).toBeNull();
+
+      await useFileSettings(user);
+
+      expect(await screen.findByText(/alternating 50\/50 layers/)).toBeDefined();
+      expect(screen.queryByRole('button', { name: 'Turn it on' })).toBeNull();
+    });
+
+    it("sends the user's own mix edits only, colored from the project's filaments", async () => {
+      const user = userEvent.setup();
+      renderModal();
+      await ready();
+
+      // A recolor: slot 3 is in mixes 6 and 7, but embedded mode ignores it.
+      fireEvent.change(screen.getAllByLabelText('Filament colour')[2], { target: { value: '#ec008c' } });
+      await user.click(within(await screen.findByTestId('mix-row-6')).getByRole('button', { name: 'Tune' }));
+      fireEvent.change(screen.getByRole('slider', { name: /Share of/ }), { target: { value: '40' } });
+      await useFileSettings(user);
+
+      await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+      await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+      const body = mockApi.sliceLibraryFile.mock.calls[0][1];
+      expect(body.use_embedded_settings).toBe(true);
+      // The same color as the edit gets with the project's own Magenta.
+      expect(body.mixed_edits).toEqual([{ slot_id: 6, ratios: [0.4, 0.6], color: '#7B4D77' }]);
+    });
+  });
 });

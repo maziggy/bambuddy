@@ -101,6 +101,8 @@ export interface ArchivePlatesResponse extends EmbeddedPresets {
   plates: PlateMetadata[];
   is_multi_plate: boolean;
   has_gcode?: boolean;
+  /** The project defines a mixed-color filament on some plate (#3919). */
+  has_mixed_filaments?: boolean;
 }
 
 export interface LibraryFilePlatesResponse extends EmbeddedPresets {
@@ -108,6 +110,8 @@ export interface LibraryFilePlatesResponse extends EmbeddedPresets {
   filename: string;
   plates: PlateMetadata[];
   is_multi_plate: boolean;
+  /** The project defines a mixed-color filament on some plate (#3919). */
+  has_mixed_filaments?: boolean;
 }
 
 export interface ViewerPlateSelectionState {

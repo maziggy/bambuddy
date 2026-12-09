@@ -2976,7 +2976,7 @@ export default {
     printDryingEnabled: 'Trocknen während des Drucks',
     printDryingEnabledDescription: 'Automatische Trocknung auch während eines laufenden Drucks auf unterstützter Hardware (H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L mit aktueller Firmware). Die Trocknungstemperatur wird zum Schutz der Spulen automatisch um 5°C unter dem Leerlaufwert begrenzt.',
     dryingPresets: 'Trocknungsvoreinstellungen',
-    dryingPresetsDescription: 'Temperatur und Dauer pro Filamenttyp. AMS 2 Pro verwendet niedrigere Temperaturen, AMS-HT unterstützt höhere.',
+    dryingPresetsDescription: 'Ersatzwerte für Temperatur und Dauer pro Filamenttyp, für Spulen ohne Bambu-Studio-Profil; für alle anderen gelten die Einstellungen von Bambu Studio. AMS 2 Pro verwendet niedrigere Temperaturen, AMS-HT und AMS 3H unterstützen höhere.',
     dryingFilament: 'Filament',
     humidityThresholds: 'Feuchtigkeitsschwellen',
     humidityThresholdsDescription: 'Feuchtigkeitsauslöser pro Filamenttyp für Auto-Trocknung und Alarme. Bei gemischter Bestückung gilt der niedrigste Wert.',

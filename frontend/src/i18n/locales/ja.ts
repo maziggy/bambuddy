@@ -2975,7 +2975,7 @@ export default {
     printDryingEnabled: '印刷中も乾燥を継続',
     printDryingEnabledDescription: '対応ハードウェア（H2D、H2C、H2S、P2S、H2D Pro、X2D、X1C、A2L、最新ファームウェア）で印刷中も自動乾燥を継続します。スプール保護のため、乾燥温度はアイドル時のプリセットより自動的に5°C低く制限されます。',
     dryingPresets: '乾燥プリセット',
-    dryingPresetsDescription: 'フィラメントタイプごとの温度と時間。AMS 2 Proは低温、AMS-HTは高温に対応。',
+    dryingPresetsDescription: 'Bambu Studio のプロファイルがないスプール用の、フィラメントタイプごとの代替の温度と時間。それ以外は Bambu Studio 自身の設定を使用します。AMS 2 Proは低温、AMS-HTとAMS 3Hは高温に対応。',
     dryingFilament: 'フィラメント',
     humidityThresholds: '湿度しきい値',
     humidityThresholdsDescription: 'フィラメントタイプごとの自動乾燥・アラームのトリガー湿度。同一AMSで混在の場合は最も低いしきい値を使用。',

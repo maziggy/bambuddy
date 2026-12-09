@@ -469,6 +469,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: '{{count}} 个外部输入均为空',
+    rackSlotExternal: '由外部输入 {{label}} 供料，而非通过 AMS',
     ext: '外置',
     extL: '外置左',
     extR: '外置右',

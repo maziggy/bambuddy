@@ -132,6 +132,23 @@ describe('PrintersPage - P3C AMS 3P', () => {
     expect(screen.getByTestId('rack-externals-empty')).toHaveTextContent('7');
   });
 
+  it("shows an empty slot's external input on the slot, marked Ext (#3927)", async () => {
+    // Slot 6 (tray 5) physically empty; input 250 feeds hotend 5, the one it feeds.
+    const ams = { ...ams3p, tray: ams3p.tray.map((t) => (t.id === 5 ? { ...t, exists: false } : t)) };
+    const inputs = emptyInputs.map((vt) => (vt.id === 250 ? { ...tray(0), id: 250, tray_type: 'TPU' } : vt));
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...p3cStatus, ams: [ams], vt_tray: inputs })));
+
+    render(<PrintersPage />);
+
+    const onSlot = await screen.findByTestId('rack-slot-external');
+    expect(onSlot).toHaveTextContent('TPU');
+    expect(onSlot.style.gridRow).toBe('1');
+    expect(onSlot.style.gridColumn).toBe('6 / span 2');
+    expect(screen.getByTestId('rack-slot-external-marker')).toHaveAttribute(
+      'title', 'Fed from its external input Ext-6, not through the AMS',
+    );
+  });
+
   it('shows the door badge: the P3C has a door sensor', async () => {
     render(<PrintersPage />);
 

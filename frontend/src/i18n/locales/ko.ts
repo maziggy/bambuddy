@@ -453,6 +453,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: '외부 입력 {{count}}개가 모두 비어 있습니다',
+    rackSlotExternal: 'AMS가 아닌 외부 입력 {{label}}에서 공급됩니다',
     ext: '외부',
     extL: '외부-L',
     extR: '외부-R',

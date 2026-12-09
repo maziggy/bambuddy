@@ -468,6 +468,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: '{{count}} 個の外部入力はすべて空です',
+    rackSlotExternal: 'AMS 経由ではなく、外部入力 {{label}} から供給されています',
     ext: '外部',
     extL: 'Ext-L',
     extR: 'Ext-R',

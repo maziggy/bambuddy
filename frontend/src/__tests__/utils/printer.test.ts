@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { getPrinterImage, isGcodeCompatible, filterCompatibleQueueItems } from '../../utils/printer';
+import { getPrinterImage, isGcodeCompatible, isSamePrinterModel, filterCompatibleQueueItems } from '../../utils/printer';
 import type { PrintQueueItem } from '../../api/client';
 
 describe('getPrinterImage', () => {
@@ -116,6 +116,26 @@ describe('getPrinterImage', () => {
 
 // Mirrors backend/tests/unit/test_scheduler_model_mismatch.py — the frontend
 // table must stay in sync with backend GCODE_COMPAT_FAMILIES (#2578).
+describe('isSamePrinterModel', () => {
+  it('treats an SSDP code and its model name as one model', () => {
+    expect(isSamePrinterModel('P3C', 'N11')).toBe(true);
+    expect(isSamePrinterModel('H3C', 'N10')).toBe(true);
+    expect(isSamePrinterModel('X2D', 'N6')).toBe(true);
+    expect(isSamePrinterModel('Bambu Lab X1 Carbon', 'X1C')).toBe(true);
+  });
+
+  it('keeps different models of one G-code family apart', () => {
+    // These may share G-code, but the dialog still says the model differs.
+    expect(isSamePrinterModel('X1C', 'P1S')).toBe(false);
+    expect(isSamePrinterModel('P3C', 'H3C')).toBe(false);
+  });
+
+  it('is false when either side is missing', () => {
+    expect(isSamePrinterModel(null, 'P3C')).toBe(false);
+    expect(isSamePrinterModel('P3C', undefined)).toBe(false);
+  });
+});
+
 describe('isGcodeCompatible', () => {
   it('accepts same model', () => {
     expect(isGcodeCompatible('X1C', 'X1C')).toBe(true);

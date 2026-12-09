@@ -3430,6 +3430,25 @@ describe('PrintModal — a printer that cannot run the file (#3843)', () => {
     expect(screen.queryByText(/cannot print on/)).not.toBeInTheDocument();
     await waitFor(() => expect(printButton()).toBeEnabled());
   });
+
+  it('does not warn about a printer saved under the SSDP code of the same model', async () => {
+    // A P3C is saved with model "N11"; its own P3C file must not read as another model.
+    server.use(
+      http.get('/api/v1/printers/', () =>
+        HttpResponse.json([{ id: 7, name: 'P3C', model: 'N11', ip_address: '192.168.1.107', enabled: true, is_active: true }]),
+      ),
+      http.get('/api/v1/archives/:id', () =>
+        HttpResponse.json({ id: 1, filename: 'ribbon.3mf', sliced_for_model: 'P3C' }),
+      ),
+    );
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Ribbon" initialSelectedPrinterIds={[7]} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(printButton()).toBeEnabled());
+    expect(screen.queryByText(/but printing on/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/cannot print on/)).not.toBeInTheDocument();
+  });
 });
 
 describe('PrintModal — "Force color match" on a specific printer is saved (#3445)', () => {

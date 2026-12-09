@@ -20,7 +20,7 @@ import { useFilamentPolicies } from '../../hooks/useFilamentPolicies';
 import { blockedFilamentNames, judgedFilaments } from '../../utils/filamentScope';
 import { getColorName } from '../../utils/colors';
 import { productLineOf, useFilamentNameByIdx } from './useFilamentLabels';
-import { isGcodeCompatible, isPrinterCurrentlyDispatchable } from '../../utils/printer';
+import { isGcodeCompatible, isPrinterCurrentlyDispatchable, isSamePrinterModel } from '../../utils/printer';
 import { getCurrencySymbol } from '../../utils/currency';
 import { getBedTypeInfo } from '../../utils/bedType';
 import { toDateTimeLocalValue, parseUTCDate } from '../../utils/date';
@@ -2883,7 +2883,9 @@ export function PrintModal({
                 but its G-code runs there (the X1/P1 family) */}
             {!isSeparateJobs && slicedForModel && assignmentMode === 'printer' && selectedPrinters.length === 1 && printersIncompatible.length === 0 && (() => {
               const selectedPrinter = printers?.find(p => p.id === selectedPrinters[0]);
-              if (selectedPrinter && selectedPrinter.model && slicedForModel !== selectedPrinter.model) {
+              // Compared by model, not by spelling: a printer saved under its SSDP code
+              // ("N11") is the same model a P3C file was sliced for.
+              if (selectedPrinter && selectedPrinter.model && !isSamePrinterModel(slicedForModel, selectedPrinter.model)) {
                 return (
                   <div className="p-3 mb-2 bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-300 dark:border-yellow-500/30 rounded-lg flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 text-yellow-600 dark:text-yellow-400 flex-shrink-0" />

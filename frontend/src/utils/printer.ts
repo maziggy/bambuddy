@@ -43,6 +43,24 @@ const GCODE_COMPAT_FAMILIES: ReadonlyArray<ReadonlySet<string>> = [
 // Bare names mapModelCode does not know (the backend's _GCODE_MODEL_ALIASES).
 const GCODE_MODEL_ALIASES: Readonly<Record<string, string>> = { X1CARBON: 'X1C', A1M: 'A1MINI' };
 
+/**
+ * One spelling per model, as the backend's is_gcode_compatible does (#3843):
+ * SSDP codes ("C12", "N11", which a saved printer's model can be) and long
+ * names ("Bambu Lab X1 Carbon") both map to the short name, upper-cased.
+ */
+export function normalizePrinterModel(model: string): string {
+  const short = mapModelCode(model.trim().replace(/^bambu\s*lab\s+/i, ''));
+  const key = short.toUpperCase().replace(/[\s-]/g, '');
+  return GCODE_MODEL_ALIASES[key] ?? key;
+}
+
+/** True when both name the same printer model, however each is spelled
+ *  ("P3C" and its SSDP code "N11"). Unknown/missing on either side: false. */
+export function isSamePrinterModel(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  return normalizePrinterModel(a) === normalizePrinterModel(b);
+}
+
 /** True when G-code sliced for one model may be dispatched to the other.
  *  Unknown/missing metadata on either side returns true (can't validate). */
 export function isGcodeCompatible(
@@ -50,17 +68,8 @@ export function isGcodeCompatible(
   targetModel: string | null | undefined,
 ): boolean {
   if (!slicedForModel || !targetModel) return true;
-  // Any spelling to one form, as the backend's is_gcode_compatible does (#3843):
-  // SSDP codes ("C12", which a saved printer's model can be) and long names
-  // ("Bambu Lab X1 Carbon") first, or the dialog refuses a printer the queue
-  // accepts.
-  const norm = (m: string) => {
-    const short = mapModelCode(m.trim().replace(/^bambu\s*lab\s+/i, ''));
-    const key = short.toUpperCase().replace(/[\s-]/g, '');
-    return GCODE_MODEL_ALIASES[key] ?? key;
-  };
-  const a = norm(slicedForModel);
-  const b = norm(targetModel);
+  const a = normalizePrinterModel(slicedForModel);
+  const b = normalizePrinterModel(targetModel);
   if (a === b) return true;
   return GCODE_COMPAT_FAMILIES.some((family) => family.has(a) && family.has(b));
 }

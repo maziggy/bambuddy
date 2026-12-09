@@ -96,6 +96,7 @@ describe('direct label printing in the labels dialog (#3612)', () => {
       '54 mm continuous (DK-22211)',
       '62 mm continuous (DK-22205)',
       '29 × 90 mm die-cut (DK-11201)',
+      '62 × 29 mm die-cut (DK-11209)',
     ]);
     expect(screen.getByTestId('label-roll-length')).toHaveValue(40);
     await waitFor(() =>

@@ -212,7 +212,7 @@ import { PrintModal } from '../components/PrintModal';
 import { PrinterInfoModal } from '../components/PrinterInfoModal';
 import { FeedDirectionModal } from '../components/FeedDirectionModal';
 import { plateCheckFailureText } from '../utils/plateCheck';
-import { ams3hDryerGridColumns, ams3hSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, isAms3pUnit, rackHasLoadedSlot, rackExternalLabel, amsHasLoadedTray, getAmsLabel, getEmptySlotKind, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, installedNozzleDiameters, inventoryFillOverAms, isAmsHtUnit, isBambuLabSpool, trayForSlot, resolveSlotNozzleDiameter, resolveSlotExtruder, formatSlotLabel, slotPresetDescribesTray, FTS_INLET_SIDE } from '../utils/amsHelpers';
+import { ams3hDryerGridColumns, rackSlotGridColumns, rackSlotGridPlacement, amsUnitSlotCount, isAms3hUnit, isAms3pUnit, rackHasLoadedSlot, rackExternalLabel, amsHasLoadedTray, getAmsLabel, getEmptySlotKind, getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, installedNozzleDiameters, inventoryFillOverAms, isAmsHtUnit, isBambuLabSpool, trayForSlot, resolveSlotNozzleDiameter, resolveSlotExtruder, formatSlotLabel, slotPresetDescribesTray, FTS_INLET_SIDE } from '../utils/amsHelpers';
 import { externalSlotLink, externalSlotName, useExternalSlots } from '../utils/externalSlot';
 import { ExternalSlotSettingsModal } from '../components/ExternalSlotSettingsModal';
 import { RACK_SLOT_COUNT, externalHotend, isRackAms, rackSlotCount, externalSlotIndex, isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../utils/trayIds';
@@ -5819,9 +5819,10 @@ function PrinterCard({
               const slotGridStyle = (columns: number): React.CSSProperties => ({
                 gridTemplateColumns: `repeat(${columns}, minmax(${slotMinWidth}, 1fr))`,
               });
-              const ams3hSlotGridStyle: React.CSSProperties = {
-                gridTemplateColumns: `repeat(10, minmax(calc(${slotMinWidth} / 2), 1fr))`,
-              };
+              // A rack AMS (AMS 3H, AMS 3P) staggers its slots on half-slot columns.
+              const rackSlotGridStyle = (columns: number): React.CSSProperties => ({
+                gridTemplateColumns: `repeat(${columns}, minmax(calc(${slotMinWidth} / 2), 1fr))`,
+              });
               // #1762 (comment 2): while a print is running/paused, overlay a small
               // "P1 / P2 / P3" pill on each slot referenced by the active print's
               // mapping. Catches the reporter's scenario — "any X1C" queue job
@@ -5875,8 +5876,13 @@ function PrinterCard({
                       const cardAms3h = isAms3hUnit(ams);
                       const cardLabel = getAmsLabel(ams.id, ams.ams_type);
                       const slotIndexes = Array.from({ length: amsUnitSlotCount(ams) }, (_, slotIdx) => slotIdx);
-                      // Slots in one row: four, or the AMS 3P's seven (#3737).
+                      // Slots in one row: four.
                       const cardColumns = Math.max(4, slotIndexes.length);
+                      // A rack AMS staggers its slots in two rows, as on the unit:
+                      // the AMS 3H nine (five slots wide), the AMS 3P seven (four
+                      // slots wide, so it fits a phone and an M card, #3899).
+                      const cardRack = cardAms3h || isAms3pUnit(ams);
+                      const rackColumns = rackSlotGridColumns(slotIndexes.length);
                       // The AMS 3H dryer box around its two back-row slots, with the
                       // dryer's own humidity and temperature.
                       const ams3hDrySlots = cardAms3h ? (ams.dryer_slots ?? []) : [];
@@ -5890,8 +5896,8 @@ function PrinterCard({
                         .filter((tray): tray is AMSTray => tray !== undefined);
 
                       return (
-                        // The AMS 3H card is ten half-slot columns wide: five slots, nine gaps.
-                        <div key={ams.id} style={cardAms3h ? getAmsCardStyle(5, 9) : getAmsCardStyle(cardColumns)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
+                        // A rack AMS card is its half-slot columns wide: the AMS 3H's ten are five slots and nine gaps.
+                        <div key={ams.id} style={cardRack ? getAmsCardStyle(rackColumns / 2, rackColumns - 1) : getAmsCardStyle(cardColumns)} className="min-w-0 p-2 bg-bambu-dark rounded-[10px] space-y-1">
                             {/* Header: Label + Stats (no icon) */}
                             <div className="flex w-full min-h-7 items-center justify-between gap-2 rounded-lg bg-bambu-dark-secondary px-2 py-1">
                               <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -5982,7 +5988,7 @@ function PrinterCard({
                                     </button>
                                   )}
                                   {/* Rack AMS Unload all (H3C #3531, P3C #3737): only while a slot's filament is in its hotend. */}
-                                  {(cardAms3h || isAms3pUnit(ams)) && rackHasLoadedSlot(ams) && hasPermission('printers:control') && (
+                                  {cardRack && rackHasLoadedSlot(ams) && hasPermission('printers:control') && (
                                     <button
                                       disabled={status.state === 'RUNNING' || unloadAllAmsMutation.isPending}
                                       onClick={() => setUnloadAllUnit(getAmsLabel(ams.id, ams.ams_type))}
@@ -6065,8 +6071,8 @@ function PrinterCard({
                                 )}
                               </div>
                             )}
-                            {/* Slots grid: 4 columns - always render 4 slots (nine on the AMS 3H) */}
-                            <div className="grid w-full gap-1" style={cardAms3h ? ams3hSlotGridStyle : slotGridStyle(cardColumns)}>
+                            {/* Slots grid: 4 columns - always render 4 slots (a rack AMS staggers its own) */}
+                            <div className="grid w-full gap-1" style={cardRack ? rackSlotGridStyle(rackColumns) : slotGridStyle(cardColumns)}>
                               {ams3hDryer && (
                                 <div
                                   aria-hidden="true"
@@ -6243,7 +6249,7 @@ function PrinterCard({
 
                                 // Wrapper with menu button, dropdown, and loading overlay (outside hover card)
                                 return (
-                                  <div key={slotIdx} className="relative group w-full" style={cardAms3h ? { ...filamentSlotStyle, ...ams3hSlotGridPlacement(slotIdx + 1) } : filamentSlotStyle}>
+                                  <div key={slotIdx} className="relative group w-full" style={cardRack ? { ...filamentSlotStyle, ...rackSlotGridPlacement(slotIdx + 1) } : filamentSlotStyle}>
                                     {/* Loading overlay during RFID re-read */}
                                     {isRefreshing && (
                                       <div className="absolute inset-0 bg-bambu-dark-tertiary/80 rounded flex items-center justify-center z-20">

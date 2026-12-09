@@ -150,6 +150,16 @@ def test_an_object_shared_by_two_plates_keeps_the_other_plates_instance():
     assert transforms == [transforms[0], transforms[1], transforms[0], transforms[0]]
 
 
+def test_a_plate_instance_with_no_build_item_is_not_copied():
+    # Plate 1 lists a second instance of the clip and an object with no item at
+    # all; neither has a build item behind it, so only the one clip is repeated.
+    source = make_project_3mf([{"id": 2, "name": "Clip.stl", "items": [(100, 100)]}], [[(2, 0), (2, 1), (9, 0)]])
+
+    result = repeat_plate(source, 1, 3)
+
+    assert [oid for oid, _ in _items(result)] == ["2", "2", "2"]
+
+
 def test_one_copy_is_the_file_itself():
     source = _two_plates()
     assert repeat_plate(source, 2, 1) is source

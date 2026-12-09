@@ -918,6 +918,38 @@ describe('SliceModal', () => {
     expect(screen.queryByRole('spinbutton', { name: /Copies of the plate/ })).toBeNull();
   });
 
+  it('drops the copies when slicing all plates (#3865)', async () => {
+    mockApi.getLibraryFilePlates.mockResolvedValue(makeMultiPlateLibraryResponse());
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Multi.3mf' },
+      onClose: vi.fn(),
+    });
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /Plate 1.*Cube/ }));
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+
+    const copies = screen.getByRole('spinbutton', { name: /Copies of the plate/ });
+    await user.clear(copies);
+    await user.type(copies, '3');
+    await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
+
+    // The backend refuses copies with plate=0, so the field is off and not sent.
+    expect(copies).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /Slice all 2 plates/i }));
+
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledTimes(1));
+    const [, body] = mockApi.sliceLibraryFile.mock.calls[0];
+    expect((body as { plate?: number }).plate).toBe(0);
+    expect(body).not.toHaveProperty('copies');
+  });
+
   it('lets the user override the default and pick a Standard preset', async () => {
     const onClose = vi.fn();
     mockApi.sliceLibraryFile.mockResolvedValue({

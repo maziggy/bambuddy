@@ -2683,11 +2683,18 @@ class PrintScheduler:
             # model-based branch already has its names from `_printers_for_model`.
             pinned_printer_ids = {i.printer_id for i in items if i.printer_id}
             pinned_printers: dict[int, tuple[str, str]] = {}
+            # Pinned printers in maintenance mode (#3922): they get no dispatch.
+            pinned_in_maintenance: set[int] = set()
             if pinned_printer_ids:
                 pinned_rows = await db.execute(
-                    select(Printer.id, Printer.name, Printer.model).where(Printer.id.in_(pinned_printer_ids))
+                    select(Printer.id, Printer.name, Printer.model, Printer.is_active).where(
+                        Printer.id.in_(pinned_printer_ids)
+                    )
                 )
-                pinned_printers = {pid: (name or "", model or "") for pid, name, model in pinned_rows.all()}
+                for pid, name, model, is_active in pinned_rows.all():
+                    pinned_printers[pid] = (name or "", model or "")
+                    if not is_active:
+                        pinned_in_maintenance.add(pid)
 
             def printer_label(printer_id: int) -> str:
                 """What to call this printer in a queue row."""
@@ -3031,6 +3038,15 @@ class PrintScheduler:
                             notify=False,
                         )
                         skip_reasons["printer_out_of_scope"] = skip_reasons.get("printer_out_of_scope", 0) + 1
+                        continue
+
+                    # Maintenance mode (#3922): no dispatch, and before the
+                    # smart-plug power-on below, which would switch the printer
+                    # on and connect it. Silent: maintenance also pauses the
+                    # printer's notifications. The job starts once it ends.
+                    if item.printer_id in pinned_in_maintenance:
+                        await hold_item(item, f"Maintenance: {printer_label(item.printer_id)}", notify=False)
+                        skip_reasons["maintenance"] = skip_reasons.get("maintenance", 0) + 1
                         continue
 
                     # Cross-model safety gate (#2578) for a job on one printer
@@ -10396,11 +10412,31 @@ class PrintScheduler:
             self._skip_preheat.discard(item.id)
             printer_manager.set_queue_preheat(printer.id, None)
 
+    @staticmethod
+    async def _printer_is_active(db: AsyncSession, printer_id: int) -> bool:
+        """Whether the printer is out of maintenance mode (#3922), without leaving a transaction open."""
+        is_active = await db.scalar(select(Printer.is_active).where(Printer.id == printer_id))
+        await db.commit()
+        return bool(is_active)
+
     async def _power_on_and_wait(self, plug: SmartPlug, printer_id: int, db: AsyncSession) -> bool:
         """Turn on smart plug and wait for printer to connect.
 
         Returns True if printer connected successfully within timeout.
+
+        Never for a printer in maintenance mode (#3922): its plug stays off and
+        it is not connected, also when maintenance starts during the boot wait.
         """
+        # Get printer from database for connection
+        result = await db.execute(select(Printer).where(Printer.id == printer_id))
+        printer = result.scalar_one_or_none()
+        if not printer:
+            logger.error("Printer %s not found in database", printer_id)
+            return False
+        if not printer.is_active:
+            logger.info("Printer %s is in maintenance mode, not powering it on", printer_id)
+            return False
+
         # Get the appropriate service for the plug type (Tasmota or Home Assistant)
         service = await smart_plug_manager.get_service_for_plug(plug, db)
 
@@ -10419,12 +10455,6 @@ class PrintScheduler:
             await publish_plug_state(plug.id, plug.name, plug.printer_id, on=True, ha_entity_id=plug.ha_entity_id)
             logger.info("Powered on smart plug '%s' for printer %s", plug.name, printer_id)
 
-        # Get printer from database for connection
-        result = await db.execute(select(Printer).where(Printer.id == printer_id))
-        printer = result.scalar_one_or_none()
-        if not printer:
-            logger.error("Printer %s not found in database", printer_id)
-            return False
         # End the pass's transaction before waiting up to minutes for the boot:
         # held open, it pins a pooled connection idle in transaction
         # (PostgreSQL) and a stale read snapshot (SQLite). Nothing below reads
@@ -10438,6 +10468,10 @@ class PrintScheduler:
         # Try to connect to the printer periodically
         elapsed = 30  # Already waited 30s
         while elapsed < self._power_on_wait_time:
+            if not await self._printer_is_active(db, printer_id):
+                logger.info("Printer %s entered maintenance mode while booting, not connecting", printer_id)
+                return False
+
             # Try to connect
             logger.info("Attempting to connect to printer %s...", printer_id)
             try:

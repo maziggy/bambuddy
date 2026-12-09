@@ -65,6 +65,8 @@ TAPES: dict[str, TapeSpec] = {
     "54": TapeSpec(54, 590, 0),
     "62": TapeSpec(62, 696, 12),
     "29x90": TapeSpec(29, 306, 6, MEDIA_TYPE_DIE_CUT, 90, 991, 0),
+    # DK-11209: 696 x 271 printable dots, left margin 12 pins (Raster Command Reference label
+    # table; brother_ql label "62x29").
     "62x29": TapeSpec(62, 696, 12, MEDIA_TYPE_DIE_CUT, 29, 271, 0),
 }
 

@@ -4,6 +4,7 @@ FilamentColors.xyz is replaced by an httpx mock transport, so the tests see
 exactly which requests the sync makes and what the catalog ends up holding.
 """
 
+import asyncio
 import json
 from unittest.mock import patch
 
@@ -16,13 +17,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.routes import inventory
 from backend.app.models.color_catalog import ColorCatalogEntry
 
+# The sleep as it was before a test replaces it, for tests that really have to wait.
+_real_sleep = asyncio.sleep
+
 SYNC = "/api/v1/inventory/colors/sync"
 MANUFACTURERS = "/api/v1/inventory/colors/sync/manufacturers"
 
 
-def _swatch(manufacturer: str, color: str, hex_color: str = "ff0000", material: str = "PLA") -> dict:
+def _swatch(
+    manufacturer: str, color: str, hex_color: str = "ff0000", material: str = "PLA", manufacturer_id: int = 1
+) -> dict:
     return {
-        "manufacturer": {"id": 1, "name": manufacturer},
+        "manufacturer": {"id": manufacturer_id, "name": manufacturer},
         "filament_type": {"name": material},
         "color_name": color,
         "hex_color": hex_color,
@@ -89,7 +95,10 @@ def stub():
     return FilamentColorsStub(
         {
             1: [_swatch("Maker 1", "Red"), _swatch("Maker 1", "Blue", "0000ff"), _swatch("Maker 1", "Green", "00ff00")],
-            2: [_swatch("Maker 2", "Black", "000000"), _swatch("Maker 2", "White", "ffffff")],
+            2: [
+                _swatch("Maker 2", "Black", "000000", manufacturer_id=2),
+                _swatch("Maker 2", "White", "ffffff", manufacturer_id=2),
+            ],
         }
     )
 
@@ -193,7 +202,7 @@ async def test_sync_with_several_manufacturers_reports_progress_against_the_whol
 @pytest.mark.asyncio
 @pytest.mark.integration
 async def test_sync_follows_the_pages_of_a_big_manufacturer(async_client: AsyncClient, db_session: AsyncSession):
-    big = FilamentColorsStub({7: [_swatch("Big", f"Color {i}") for i in range(250)]})
+    big = FilamentColorsStub({7: [_swatch("Big", f"Color {i}", manufacturer_id=7) for i in range(250)]})
 
     with patch.object(
         inventory, "_filamentcolors_client", new=lambda: httpx.AsyncClient(transport=httpx.MockTransport(big.handler))
@@ -209,6 +218,106 @@ async def test_sync_follows_the_pages_of_a_big_manufacturer(async_client: AsyncC
         "total_available": 250,
     }
     assert len(await _catalog(db_session)) == 250
+
+
+def _many_makers(count: int = 30, page_size: int = 40) -> FilamentColorsStub:
+    """``count`` manufacturers (ids 1..count) with three swatches each."""
+    return FilamentColorsStub(
+        {i: [_swatch(f"Maker {i}", f"Color {n}", manufacturer_id=i) for n in range(3)] for i in range(1, count + 1)},
+        page_size=page_size,
+    )
+
+
+def _use(stub: FilamentColorsStub):
+    return patch.object(
+        inventory, "_filamentcolors_client", new=lambda: httpx.AsyncClient(transport=httpx.MockTransport(stub.handler))
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_selection_of_up_to_twenty_is_fetched_manufacturer_by_manufacturer(async_client: AsyncClient):
+    makers = _many_makers()
+
+    with _use(makers):
+        response = await async_client.post(SYNC, json={"manufacturer_ids": list(range(1, 21))})
+
+    assert _events(response)[-1]["type"] == "complete"
+    assert sorted(int(p["manufacturer__id"]) for p in makers.swatch_requests()) == list(range(1, 21))
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_bigger_selection_runs_the_paged_sync_and_keeps_only_the_selected_manufacturers(
+    async_client: AsyncClient, db_session: AsyncSession
+):
+    # 30 manufacturers x 3 swatches = 90 swatches, served 40 per page: 3 requests for the
+    # whole catalog instead of one per selected manufacturer (21).
+    makers = _many_makers()
+    selection = list(range(1, 22))
+
+    with _use(makers):
+        response = await async_client.post(SYNC, json={"manufacturer_ids": selection})
+
+    requests = makers.swatch_requests()
+    assert [p["page"] for p in requests] == ["1", "2", "3"]
+    assert all("manufacturer__id" not in p for p in requests)
+    assert all(p["page_size"] == "100" for p in requests)
+
+    events = _events(response)
+    assert events[-1] == {
+        "type": "complete",
+        "added": 63,
+        "skipped": 0,
+        # Progress counts everything the pages held; added/skipped only what was selected.
+        "total_fetched": 90,
+        "total_available": 90,
+    }
+    assert [e["total_fetched"] for e in events if e["type"] == "progress"] == [40, 80, 90]
+    catalog = await _catalog(db_session)
+    assert len(catalog) == 63
+    assert {m for m, _ in catalog} == {f"Maker {i}" for i in selection}
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_bigger_selection_counts_repeated_ids_once(async_client: AsyncClient, db_session: AsyncSession):
+    # 21 ids but only 20 different ones: that is still the manufacturer-by-manufacturer sync.
+    makers = _many_makers()
+
+    with _use(makers):
+        await async_client.post(SYNC, json={"manufacturer_ids": [*range(1, 21), 1]})
+
+    assert all("manufacturer__id" in p for p in makers.swatch_requests())
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_a_bigger_selection_ignores_swatches_without_a_selected_manufacturer_id(
+    async_client: AsyncClient, db_session: AsyncSession
+):
+    makers = _many_makers(count=2)
+    makers.swatches[1].append({"manufacturer": None, "color_name": "Orphan", "hex_color": "123456"})
+    makers.swatches[1].append({"manufacturer": {"name": "No id"}, "color_name": "Nameless", "hex_color": "123456"})
+    # Ids that FilamentColors.xyz does not know are simply not found in the pages.
+    selection = [*range(1, 3), *range(100, 119)]
+
+    with _use(makers):
+        response = await async_client.post(SYNC, json={"manufacturer_ids": selection})
+
+    assert _events(response)[-1]["added"] == 6
+    assert {c for _, c in await _catalog(db_session)} == {"Color 0", "Color 1", "Color 2"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_the_selection_has_a_maximum_length(async_client: AsyncClient, filamentcolors):
+    too_many = list(range(inventory.FILAMENT_COLORS_MAX_SELECTION + 1))
+
+    response = await async_client.post(SYNC, json={"manufacturer_ids": too_many})
+
+    assert response.status_code == 422
+    assert filamentcolors.requests == []
 
 
 @pytest.mark.asyncio
@@ -341,6 +450,55 @@ async def test_the_wait_budget_is_shared_by_all_pages_of_a_sync(async_client: As
 
 @pytest.mark.asyncio
 @pytest.mark.integration
+async def test_sync_keeps_the_stream_alive_while_it_waits_out_a_throttled_answer(
+    async_client: AsyncClient, filamentcolors, monkeypatch
+):
+    async def slow_sleep(_seconds: float) -> None:
+        await _real_sleep(0.2)
+
+    monkeypatch.setattr(inventory.asyncio, "sleep", slow_sleep)
+    monkeypatch.setattr(inventory, "FILAMENT_COLORS_KEEPALIVE_INTERVAL", 0.02)
+    filamentcolors.throttle_next = 1
+    filamentcolors.retry_after = "30"
+
+    response = await async_client.post(SYNC)
+
+    lines = [line for line in response.text.split("\n") if line]
+    assert lines.count(": keepalive") >= 3
+    # The comment lines come while waiting, before any data, and do not disturb the events.
+    assert lines[0] == ": keepalive"
+    assert _events(response)[-1]["type"] == "complete"
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_sync_sends_no_keepalive_when_nothing_is_waiting(async_client: AsyncClient, filamentcolors):
+    response = await async_client.post(SYNC)
+
+    assert ": keepalive" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_the_keepalive_wrapper_stops_its_source_when_the_client_goes_away():
+    stopped = asyncio.Event()
+
+    async def source():
+        try:
+            yield "data: first\n\n"
+            await _real_sleep(3600)
+        finally:
+            stopped.set()
+
+    stream = inventory._with_keepalive(source(), 0.01)
+    assert await anext(stream) == "data: first\n\n"
+    assert await anext(stream) == ": keepalive\n\n"
+    await stream.aclose()
+
+    assert stopped.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
 async def test_sync_requires_the_update_permission(async_client: AsyncClient, auth_on, filamentcolors):
     response = await async_client.post(SYNC, json={"manufacturer_ids": [1]})
 
@@ -424,7 +582,9 @@ async def test_manufacturer_list_is_a_bad_gateway_when_it_stays_throttled(
     response = await async_client.get(MANUFACTURERS)
 
     assert response.status_code == 502
-    assert sleeps == [inventory.FILAMENT_COLORS_MAX_RETRY_WAIT]
+    # A plain JSON response cannot send keepalives, so its waits stay well below a proxy's 60 s read timeout.
+    assert sleeps == [inventory.FILAMENT_COLORS_LIST_MAX_RETRY_WAIT] * 2
+    assert sum(sleeps) <= inventory.FILAMENT_COLORS_LIST_TOTAL_RETRY_WAIT < 60
 
 
 @pytest.mark.asyncio

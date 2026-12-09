@@ -5036,6 +5036,27 @@ export interface MaintenanceLogEntry {
   performed_by_id: number | null;
   performed_by_username: string | null;  // null when authentication was off
   performed_at: string;
+  // When an entry logged after the fact was recorded (#3923); null when recorded as it was done.
+  recorded_at: string | null;
+}
+
+// A printer's maintenance counters at a past moment, estimated from its print log (#3923).
+export interface PrinterCountersAt {
+  at: string;
+  hours: number;
+  prints: number;
+  grams: number;
+  current_hours: number;
+  current_prints: number;
+  current_grams: number;
+}
+
+// Maintenance done before now: when, and the counters the user corrected (#3923).
+export interface MaintenanceEarlierReset {
+  performedAt: string;
+  hours?: number;
+  prints?: number;
+  grams?: number;
 }
 
 export interface MaintenanceLogPage {
@@ -8421,11 +8442,21 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
-  performMaintenance: (itemId: number, notes?: string) =>
+  // `earlier` logs work done before now (#3923): its time (ISO, with a zone)
+  // and any counter the user corrected; the rest are estimated by the server.
+  performMaintenance: (itemId: number, notes?: string, earlier?: MaintenanceEarlierReset) =>
     request<MaintenanceStatus>(`/maintenance/items/${itemId}/perform`, {
       method: 'POST',
-      body: JSON.stringify({ notes }),
+      body: JSON.stringify({
+        notes,
+        performed_at: earlier?.performedAt,
+        hours_at_maintenance: earlier?.hours,
+        prints_at_maintenance: earlier?.prints,
+        grams_at_maintenance: earlier?.grams,
+      }),
     }),
+  getPrinterCountersAt: (printerId: number, at: string) =>
+    request<PrinterCountersAt>(`/maintenance/printers/${printerId}/counters-at?at=${encodeURIComponent(at)}`),
   getMaintenanceLog: (printerId: number, options?: { limit?: number; offset?: number }) => {
     const params = new URLSearchParams();
     if (options?.limit !== undefined) params.set('limit', String(options.limit));

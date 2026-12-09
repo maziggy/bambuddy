@@ -211,10 +211,19 @@ class TestExport:
         response = await async_client.get(f"{BASE}/printers/{printer.id}/log/export")
 
         rows = _csv_rows(response)
-        assert rows[0] == ["Performed at (UTC)", "Printer", "Task", "Performed by", "Print hours", "Comment"]
+        assert rows[0] == [
+            "Performed at (UTC)",
+            "Printer",
+            "Task",
+            "Performed by",
+            "Print hours",
+            "Comment",
+            "Recorded at (UTC)",
+        ]
         assert len(rows) == 2
-        performed_at, name, task, by, hours, comment = rows[1]
+        performed_at, name, task, by, hours, comment, recorded_at = rows[1]
         assert performed_at.endswith("Z")
+        assert recorded_at == ""  # recorded as it was done
         assert (name, task, by, comment) == ("Drucker Übung", item["maintenance_type_name"], "", "Düse gewechselt")
         assert float(hours) == pytest.approx(0.0)
         assert "maintenance_log_Drucker" in response.headers["content-disposition"]

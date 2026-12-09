@@ -404,7 +404,15 @@ class ExportService:
             row.append(value)
         return row
 
-    MAINTENANCE_LOG_HEADERS = ["Performed at (UTC)", "Printer", "Task", "Performed by", "Print hours", "Comment"]
+    MAINTENANCE_LOG_HEADERS = [
+        "Performed at (UTC)",
+        "Printer",
+        "Task",
+        "Performed by",
+        "Print hours",
+        "Comment",
+        "Recorded at (UTC)",
+    ]
 
     @classmethod
     def export_maintenance_log(cls, entries: Sequence["MaintenanceLogEntry"], scope_label: str) -> tuple[bytes, str]:
@@ -423,6 +431,8 @@ class ExportService:
                 _spreadsheet_text(entry.performed_by_username),
                 round(entry.hours_at_maintenance or 0.0, 1),
                 _spreadsheet_text(entry.notes),
+                # Set only for an entry logged after the fact (#3923).
+                _utc_iso(entry.recorded_at) if entry.recorded_at else "",
             ]
             for entry in entries
         ]

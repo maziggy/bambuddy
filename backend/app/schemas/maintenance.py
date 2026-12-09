@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 
@@ -145,6 +145,15 @@ class PerformMaintenanceRequest(BaseModel):
 
     # The optional comment logged with the reset.
     notes: str | None = Field(default=None, max_length=MAINTENANCE_NOTES_MAX_LENGTH)
+    # When the work was actually done, for maintenance logged after the fact
+    # (#3923). Omitted means now. With a time zone; stored as UTC.
+    performed_at: AwareDatetime | None = None
+    # The printer's counters when the work was done. Omitted with a past
+    # performed_at, each is estimated from the print log; never above the
+    # printer's current value.
+    hours_at_maintenance: float | None = Field(default=None, ge=0)
+    prints_at_maintenance: int | None = Field(default=None, ge=0)
+    grams_at_maintenance: float | None = Field(default=None, ge=0)
 
     @field_validator("notes", mode="before")
     @classmethod
@@ -169,6 +178,8 @@ class MaintenanceLogEntryResponse(BaseModel):
     performed_by_id: int | None
     performed_by_username: str | None  # None when authentication was off
     performed_at: datetime
+    # When a backdated entry was recorded (#3923); None for one recorded as it was done.
+    recorded_at: datetime | None = None
 
     class Config:
         from_attributes = True
@@ -177,3 +188,15 @@ class MaintenanceLogEntryResponse(BaseModel):
 class MaintenanceLogPage(BaseModel):
     items: list[MaintenanceLogEntryResponse]
     total: int
+
+
+class PrinterCountersAtResponse(BaseModel):
+    """A printer's maintenance counters at a past moment, estimated from its print log (#3923)."""
+
+    at: datetime
+    hours: float
+    prints: int
+    grams: float
+    current_hours: float
+    current_prints: int
+    current_grams: float

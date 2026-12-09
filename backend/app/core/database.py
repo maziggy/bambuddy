@@ -6337,6 +6337,11 @@ async def _run_migrations(conn):
         conn, f"ALTER TABLE printer_maintenance ADD COLUMN last_performed_grams {float_type} NOT NULL DEFAULT '0'"
     )
 
+    # Migration: when a backdated maintenance log entry was recorded (#3923).
+    # Nullable, no backfill: every earlier entry was recorded as it was done.
+    _recorded_at_type = "DATETIME" if is_sqlite() else "TIMESTAMP"
+    await _safe_execute(conn, f"ALTER TABLE maintenance_log_entries ADD COLUMN recorded_at {_recorded_at_type}")
+
     # Migration: a pipeline's nozzle side per filament (#3814). Nullable TEXT
     # (JSON), no default: a pipeline without one lets Bambuddy pick, as before.
     await _safe_execute(conn, "ALTER TABLE slicer_pipelines ADD COLUMN filament_map_json TEXT")

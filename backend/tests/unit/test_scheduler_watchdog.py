@@ -1207,3 +1207,222 @@ class TestARefusedStart:
         client.force_reconnect_stale_session.assert_not_called()
         async with db_session() as db:
             assert (await db.get(PrintQueueItem, 1)).status == "pending"
+
+
+class TestARefusalDuringSetup:
+    """The printer took the job, began PREPARE and then refused the file (#3886).
+
+    Seen on an H3C with HMS 0502-4014, FAILED about 3 s after the send:
+    - right after another print, the first poll landed in PREPARE, the watchdog
+      took that as the start and returned, and the item stayed at 'printing';
+    - with the printer still FAILED from the previous job, PREPARE fell between
+      two polls, the watchdog never saw it leave FAILED, and after 270 s the
+      item went back to 'pending' to be sent again.
+    """
+
+    @staticmethod
+    def _st(state: str, faults=None, subtask_id: str = "NEW_SUBTASK"):
+        return SimpleNamespace(state=state, subtask_id=subtask_id, gcode_file="/new.3mf", hms_errors=faults or [])
+
+    @classmethod
+    def _refused(cls):
+        return cls._st("FAILED", faults=[_fault("05024014", description=_SLICE_INCOMPLETE)])
+
+    @staticmethod
+    async def _run(
+        db_session, statuses, *, seen=(), pre_state: str = "FINISH", print_error=None, stopped=(), stop_at=None
+    ):
+        """Run the watchdog over ``statuses`` (the last one repeats). ``seen`` is
+        what the MQTT client logged since the send."""
+        marks = set(stopped)
+        polls = itertools.count()
+
+        def get_status(_pid):
+            i = next(polls)
+            if stop_at is not None and i >= stop_at:
+                marks.add(42)  # the user pressed Stop in Bambuddy at this poll
+            return statuses[min(i, len(statuses) - 1)]
+
+        client = MagicMock(last_start_refusal=None, states_since_start=list(seen), last_print_error=print_error)
+        acked = AsyncMock()
+        with (
+            patch(
+                "backend.app.services.print_scheduler.printer_manager.get_status",
+                MagicMock(side_effect=get_status),
+            ),
+            patch("backend.app.services.print_scheduler.printer_manager.get_client", MagicMock(return_value=client)),
+            patch("backend.app.services.print_scheduler.async_session", db_session),
+            patch("backend.app.core.database.async_session", db_session),
+            patch("backend.app.services.print_scheduler.ws_manager.send_queue_item_acked", acked),
+            patch("backend.app.main._user_stopped_printers", marks),
+            patch(
+                "backend.app.services.notification_service.notification_service.on_queue_job_failed",
+                AsyncMock(),
+            ) as notify,
+        ):
+            await PrintScheduler._watchdog_print_start(
+                queue_item_id=1,
+                printer_id=42,
+                pre_state=pre_state,
+                pre_subtask_id="OLD_SUBTASK",
+                pre_gcode_file="/old.3mf",
+                timeout=0.3,
+                phase_b_timeout=0.3,
+                poll_interval=0.05,
+            )
+        async with db_session() as db:
+            item = await db.get(PrintQueueItem, 1)
+        return item, acked, notify
+
+    @pytest.mark.asyncio
+    async def test_a_poll_in_prepare_then_failed_fails_the_item(self, db_session):
+        item, acked, notify = await self._run(db_session, [self._st("PREPARE"), self._refused()])
+
+        assert item.status == "failed", "PREPARE is not a start: the printer can still refuse the file"
+        assert item.dispatch_attempts == 1
+        assert "0502-4014" in item.error_message
+        acked.assert_awaited_once()
+        notify.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_a_prepare_between_two_polls_still_counts(self, db_session):
+        """Printer FAILED before the send; no poll saw it leave FAILED."""
+        item, _, _ = await self._run(db_session, [self._refused()], seen=["PREPARE", "FAILED"], pre_state="FAILED")
+
+        assert item.status == "failed", "a refused file must not go back to pending to be sent again"
+        assert "0502-4014" in item.error_message
+
+    @pytest.mark.asyncio
+    async def test_a_failed_left_from_the_previous_job_is_still_not_a_refusal(self, db_session):
+        """Nothing since the send: the FAILED is the old job's (#3886 rule kept)."""
+        item, _, _ = await self._run(db_session, [self._refused()], seen=[], pre_state="FAILED")
+
+        assert item.status != "failed"
+
+    @pytest.mark.asyncio
+    async def test_a_long_setup_is_left_printing(self, db_session):
+        """Heating and calibration can outlast the window: acked, never reverted."""
+        item, acked, notify = await self._run(db_session, [self._st("PREPARE")])
+
+        assert item.status == "printing"
+        assert item.dispatch_attempts in (0, None)
+        acked.assert_awaited_once()
+        notify.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_prepare_then_running_is_a_start(self, db_session):
+        item, acked, notify = await self._run(db_session, [self._st("PREPARE"), self._st("RUNNING")])
+
+        assert item.status == "printing"
+        acked.assert_awaited_once()
+        notify.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_print_that_ran_and_failed_is_left_to_completion(self, db_session):
+        """RUNNING between polls, then FAILED: an ordinary failed print, not a refusal."""
+        item, _, notify = await self._run(db_session, [self._refused()], seen=["PREPARE", "RUNNING", "FAILED"])
+
+        assert item.status == "printing", "the completion handler closes a print that ran"
+        notify.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_refusal_reporting_the_cancel_code_still_fails(self, db_session):
+        """Seen on the H3C: a refusal right after a stop reports print_error
+        0300_400C ("The task was canceled"); the code does not tell them apart."""
+        item, _, _ = await self._run(db_session, [self._st("PREPARE"), self._refused()], print_error=0x0300400C)
+
+        assert item.status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_a_stop_pressed_after_the_refusal_does_not_hide_it(self, db_session):
+        """Bambuddy's HMS dialog offers Stop for 0502-4014; pressing it after the
+        printer refused must not turn the refusal into a cancel."""
+        # FAILED first, its fault one push later; Stop lands while waiting for it.
+        statuses = [self._st("PREPARE"), self._st("FAILED"), self._refused()]
+        item, _, _ = await self._run(db_session, statuses, stop_at=2)
+
+        assert item.status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_a_prepare_seen_only_in_the_log_counts_after_the_file_landed(self, db_session):
+        """Phase B, printer FAILED before the send; PREPARE fell between polls."""
+        statuses = [self._st("FAILED", subtask_id="NEW_SUBTASK"), self._refused()]
+        item, _, _ = await self._run(db_session, statuses, seen=["IDLE", "PREPARE", "FAILED"], pre_state="FAILED")
+
+        assert item.status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_a_stale_rejected_command_hms_does_not_fail_a_job_that_prepared(self, db_session):
+        """An H3C stopped during setup goes to IDLE; an old 0500-0500-0001-0007
+        must not fail a job the printer had taken."""
+        from backend.app.services.bambu_mqtt import HMS_MQTT_VERIFY_FAILED
+
+        stale = [SimpleNamespace(full_code=HMS_MQTT_VERIFY_FAILED, severity=1, description=None)]
+        item, _, notify = await self._run(db_session, [self._st("PREPARE"), self._st("IDLE", faults=stale)])
+
+        assert item.status == "printing"
+        notify.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_stop_from_bambuddy_during_setup_is_not_a_refusal(self, db_session):
+        """On printers whose stop during setup ends in FAILED (an H3C goes to IDLE)."""
+        item, _, notify = await self._run(db_session, [self._st("PREPARE"), self._st("FAILED")], stop_at=1)
+
+        assert item.status == "printing"
+        notify.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_stop_mark_left_from_an_earlier_job_does_not_hide_a_refusal(self, db_session):
+        """Seen on the H3C: a Stop during the last job's setup left the mark set."""
+        item, _, _ = await self._run(db_session, [self._st("PREPARE"), self._refused()], stopped={42})
+
+        assert item.status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_already_failed_then_a_poll_in_prepare(self, db_session):
+        """FAILED before the send, then seen preparing: the next FAILED is this job's."""
+        item, _, _ = await self._run(db_session, [self._st("PREPARE"), self._refused()], pre_state="FAILED")
+
+        assert item.status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_prepare_after_the_file_landed_is_watched_too(self, db_session):
+        """Phase B: subtask advanced at IDLE, then PREPARE, then the refusal."""
+        statuses = [self._st("IDLE"), self._st("PREPARE"), self._refused()]
+        item, _, _ = await self._run(db_session, statuses, pre_state="IDLE")
+
+        assert item.status == "failed"
+
+
+class TestStatesSinceStart:
+    """The MQTT client keeps every state since the last start it sent (#3886)."""
+
+    @staticmethod
+    def _client():
+        from backend.app.services.bambu_mqtt import BambuMQTTClient
+
+        return BambuMQTTClient(ip_address="192.0.2.1", serial_number="TEST3886", access_code="12345678")
+
+    def test_records_each_change_once(self):
+        client = self._client()
+        for state in ("FINISH", "PREPARE", "PREPARE", "FAILED", "FAILED"):
+            client._process_message({"print": {"gcode_state": state}})
+
+        assert client.states_since_start == ["FINISH", "PREPARE", "FAILED"]
+
+    def test_cleared_when_the_next_start_is_sent(self):
+        client = self._client()
+        client._process_message({"print": {"gcode_state": "FAILED"}})
+        client._client = MagicMock()
+        client.state.connected = True
+
+        client.start_print("next.3mf")
+
+        assert client.states_since_start == []
+
+    def test_bounded(self):
+        client = self._client()
+        for i in range(100):
+            client._process_message({"print": {"gcode_state": "PREPARE" if i % 2 else "FAILED"}})
+
+        assert len(client.states_since_start) == 32

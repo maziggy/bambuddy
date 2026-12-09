@@ -2931,7 +2931,7 @@ export default {
     printDryingEnabled: 'Séchage pendant l\'impression',
     printDryingEnabledDescription: 'Autorise le séchage automatique à continuer pendant une impression sur le matériel pris en charge (H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L avec firmware récent). La température de séchage est automatiquement limitée à 5°C sous le préréglage en attente pour protéger les bobines.',
     dryingPresets: 'Préréglages de séchage',
-    dryingPresetsDescription: 'Température et durée par type de filament. AMS 2 Pro utilise des températures plus basses, AMS-HT supporte des températures plus élevées.',
+    dryingPresetsDescription: 'Température et durée de repli par type de filament, pour les bobines sans profil Bambu Studio ; les autres utilisent les réglages de Bambu Studio. AMS 2 Pro utilise des températures plus basses, AMS-HT et AMS 3H supportent des températures plus élevées.',
     dryingFilament: 'Filament',
     humidityThresholds: 'Seuils d\'humidité',
     humidityThresholdsDescription: 'Déclencheur d\'humidité par type de filament pour le séchage auto et les alarmes. Charges mixtes dans un AMS utilisent le seuil le plus bas.',

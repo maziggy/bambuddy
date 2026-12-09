@@ -3028,7 +3028,7 @@ export default {
     printDryingEnabled: 'Fortsätt torka under utskrift',
     printDryingEnabledDescription: 'Tillåt auto-torkning att fortsätta köra under en utskrift på hårdvara som stödjer det (H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L med senaste firmware). Torkningstemperaturen begränsas automatiskt till 5°C under idle-förinställningen för att skydda rullar.',
     dryingPresets: 'Torkningsförinställningar',
-    dryingPresetsDescription: 'Temperatur och varaktighet per filamenttyp. AMS 2 Pro använder lägre temperaturer, AMS-HT stöder högre temperaturer.',
+    dryingPresetsDescription: 'Reservtemperatur och varaktighet per filamenttyp, för spolar utan Bambu Studio-profil; för övriga används Bambu Studios egna inställningar. AMS 2 Pro använder lägre temperaturer, AMS-HT och AMS 3H stöder högre temperaturer.',
     dryingFilament: 'Filament',
     humidityThresholds: 'Tröskelvärden för luftfuktighet',
     humidityThresholdsDescription: 'Luftfuktighetsutlösare per filament för auto-torkning och larm. Blandade laddningar i en AMS använder det lägsta tröskelvärdet.',

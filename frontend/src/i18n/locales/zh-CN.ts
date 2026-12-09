@@ -2976,7 +2976,7 @@ export default {
     printDryingEnabled: '打印时继续干燥',
     printDryingEnabledDescription: '允许自动干燥在支持的硬件（H2D、H2C、H2S、P2S、H2D Pro、X2D、X1C、A2L 最新固件）打印过程中继续运行。为保护料盘，干燥温度会自动比空闲时预设低 5°C。',
     dryingPresets: '干燥预设',
-    dryingPresetsDescription: '每种耗材类型的温度和时长。AMS 2 Pro使用较低温度，AMS-HT支持较高温度。',
+    dryingPresetsDescription: '按耗材类型设置的备用温度和时长，用于没有 Bambu Studio 配置的料卷；其余料卷使用 Bambu Studio 自身的设置。AMS 2 Pro使用较低温度，AMS-HT和AMS 3H支持较高温度。',
     dryingFilament: '耗材',
     humidityThresholds: '湿度阈值',
     humidityThresholdsDescription: '按耗材类型设置自动干燥和报警的湿度触发值。同一 AMS 混装时使用最低阈值。',

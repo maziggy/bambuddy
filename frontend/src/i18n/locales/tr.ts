@@ -2980,7 +2980,7 @@ export default {
     printDryingEnabled: 'Baskı sırasında kurutmaya devam et',
     printDryingEnabledDescription: 'Desteklenen donanımda (H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L güncel firmware ile) baskı sırasında otomatik kurutmanın çalışmaya devam etmesine izin verir. Makara koruması için kurutma sıcaklığı otomatik olarak boştaki ön ayarın 5°C altına sınırlandırılır.',
     dryingPresets: 'Kurutma Ön Ayarları',
-    dryingPresetsDescription: 'Filament türü başına sıcaklık ve süre. AMS 2 Pro daha düşük sıcaklıklar kullanır, AMS-HT daha yüksek sıcaklıkları destekler.',
+    dryingPresetsDescription: 'Bambu Studio profili olmayan makaralar için filament türü başına yedek sıcaklık ve süre; diğerleri için Bambu Studio\'nun kendi ayarları kullanılır. AMS 2 Pro daha düşük sıcaklıklar kullanır, AMS-HT ve AMS 3H daha yüksek sıcaklıkları destekler.',
     dryingFilament: 'Filament',
     humidityThresholds: 'Nem Eşikleri',
     humidityThresholdsDescription: 'Otomatik kurutma ve alarmlar için filament türüne göre nem tetikleyici. Tek AMS\'te karışık yükler en düşük eşiği kullanır.',

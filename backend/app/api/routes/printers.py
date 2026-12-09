@@ -3,6 +3,7 @@ import logging
 import re
 import secrets
 import zipfile
+from dataclasses import asdict
 from pathlib import Path
 
 import httpx
@@ -38,6 +39,8 @@ from backend.app.schemas.printer import (
     AMSTray,
     AMSUnit,
     DiagnosticRequest,
+    DryingPlanResponse,
+    DryingPlanTray,
     ExternalSlotSetting,
     ExternalSlotSettingBody,
     ExtruderSlotResponse,
@@ -77,6 +80,7 @@ from backend.app.services.bambu_ftp import (
     get_storage_info_async,
     list_files_result_async,
 )
+from backend.app.services.drying_plan import load_material_table, plan_drying
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.inventory_stock import inventory_stock
 from backend.app.services.panda_breath import panda_breath_service
@@ -2527,6 +2531,48 @@ async def stop_drying(
     print_scheduler.forget_auto_dry_cycle(printer_id, ams_id)
 
     return {"status": "drying_stopped", "ams_id": ams_id}
+
+
+@router.get("/{printer_id}/ams/{ams_id}/drying-plan", response_model=DryingPlanResponse)
+async def get_drying_plan(
+    printer_id: int,
+    ams_id: int,
+    printing: bool | None = None,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """What this AMS dryer should dry at, with each tray's setting and the spool that limits it (#3892).
+
+    The same plan auto-drying starts cycles from, so the popover and the
+    scheduler cannot disagree. ``printing`` picks the values for drying while
+    printing; left out, it follows whether the printer is printing now.
+    """
+    result = await db.execute(select(Printer).where(Printer.id == printer_id))
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(404, "Printer not found")
+    unit = drying_preflight.find_ams_unit(printer_manager.get_status(printer_id), ams_id)
+    if unit is None:
+        raise HTTPException(404, "AMS unit not found")
+    if printing is None:
+        printing = printer_manager.is_print_active(printer_id)
+    plan = plan_drying(unit, await load_material_table(db), printing=printing)
+    if plan is None:
+        raise HTTPException(400, "This AMS unit cannot dry")
+    return DryingPlanResponse(
+        printer_id=printer_id,
+        ams_id=plan.ams_id,
+        dryer=plan.dryer,
+        printing=plan.printing,
+        dryer_slots=list(plan.dryer_slots) if plan.dryer_slots is not None else None,
+        temp=plan.temp,
+        hours=plan.hours,
+        filament=plan.filament,
+        inlet_safe_temp=plan.inlet_safe_temp,
+        pull_out_slots=list(plan.pull_out_slots),
+        limiting_slots=list(plan.limiting_slots),
+        longest_slots=list(plan.longest_slots),
+        trays=[DryingPlanTray(**asdict(tray)) for tray in plan.trays],
+    )
 
 
 # ============================================

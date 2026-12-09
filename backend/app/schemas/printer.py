@@ -371,6 +371,46 @@ class AMSUnit(BaseModel):
     dryer_temp: float | None = None
 
 
+class DryingPlanTray(BaseModel):
+    """One tray of an AMS dryer in its drying plan (#3892); see services/drying_plan.TrayDrying."""
+
+    slot: int  # 0-based slot in the unit (an AMS 3H's 0-8)
+    material: str | None = None  # tray_type's first word, upper case; None for an empty slot
+    filament_id: str | None = None  # tray_info_idx
+    name: str | None = None  # Studio's preset name for filament_id, else the tray's own name
+    filament: str | None = None  # the material the start command would name
+    source: Literal["studio", "tag", "material"] | None = None  # None: no settings, adds nothing
+    temp: int | None = None  # °C this spool takes in this dryer (capped while printing)
+    hours: int | None = None
+    fully_dryable: bool | None = None  # Studio: this AMS type dries it completely; None when unknown
+    heat_distortion_temp: int | None = None  # Studio's, for this AMS type; None when unknown
+    opted_out: bool = False  # the material table's empty row for this material: never dried automatically
+    limiting: bool = False  # set the plan's temperature
+    longest: bool = False  # set the plan's time
+
+
+class DryingPlanResponse(BaseModel):
+    """What an AMS dryer should dry at, as auto-drying would (#3892)."""
+
+    printer_id: int
+    ams_id: int
+    dryer: str  # module_type of the dryer: "n3f", "n3s", "n10a", "n11a"
+    printing: bool  # whether the values are the ones for drying while printing
+    # The slots the dryer heats; None when it heats the whole unit, empty when
+    # an AMS 3H has not reported its drying zone yet.
+    dryer_slots: list[int] | None = None
+    temp: int | None = None  # None when no tray in the dryer has settings
+    hours: int | None = None
+    filament: str | None = None
+    # Studio's recommendation needs these slots' filament ends out of the inlet
+    # (heat distortion temp below temp); inlet_safe_temp needs none. Auto-drying uses it.
+    inlet_safe_temp: int | None = None
+    pull_out_slots: list[int] = []
+    limiting_slots: list[int] = []
+    longest_slots: list[int] = []
+    trays: list[DryingPlanTray] = []
+
+
 class NozzleInfoResponse(BaseModel):
     nozzle_type: str = ""  # "stainless_steel" or "hardened_steel"
     nozzle_diameter: str = ""  # e.g., "0.4"

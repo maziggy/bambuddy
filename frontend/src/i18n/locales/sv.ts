@@ -5746,6 +5746,7 @@ errors: {
       nameAria: 'Nytt pipeline-namn',
       toast: {
         applied: 'Tillämpade "{{name}}"',
+        missingPresets: 'Inte tillämpad: "{{name}}" använder profiler som inte längre finns ({{presets}}). Redigera pipelinen eller välj profilerna själv.',
         saved: 'Pipeline sparad',
         saveFailed: 'Kunde inte spara',
       },

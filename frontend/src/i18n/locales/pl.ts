@@ -5716,6 +5716,7 @@ export default {
       nameAria: 'Nazwa nowego potoku',
       toast: {
         applied: 'Zastosowano „{{name}}”',
+        missingPresets: 'Nie zastosowano: „{{name}}” używa profili, które już nie istnieją ({{presets}}). Edytuj potok lub wybierz profile samodzielnie.',
         saved: 'Zapisano potok',
         saveFailed: 'Zapis nie powiódł się',
       },

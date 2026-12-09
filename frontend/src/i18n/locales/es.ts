@@ -5681,6 +5681,7 @@ export default {
       nameAria: 'Nuevo nombre de pipeline',
       toast: {
         applied: '"{{name}}" aplicada',
+        missingPresets: 'No aplicado: "{{name}}" usa perfiles que ya no existen ({{presets}}). Edita el pipeline o elige los perfiles tú mismo.',
         saved: 'Pipeline guardada',
         saveFailed: 'Error al guardar',
       },

@@ -5679,6 +5679,7 @@ export default {
       nameAria: '新しいパイプライン名',
       toast: {
         applied: '「{{name}}」を適用しました',
+        missingPresets: '適用されませんでした：「{{name}}」は存在しなくなったプリセットを使用しています（{{presets}}）。パイプラインを編集するか、プリセットを手動で選択してください。',
         saved: 'パイプラインを保存しました',
         saveFailed: '保存に失敗しました',
       },

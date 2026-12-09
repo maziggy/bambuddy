@@ -5664,6 +5664,7 @@ export default {
       nameAria: '新流水线名称',
       toast: {
         applied: '已应用 "{{name}}"',
+        missingPresets: '未应用："{{name}}" 使用了已不存在的预设（{{presets}}）。请编辑该流水线，或自行选择预设。',
         saved: '流水线已保存',
         saveFailed: '保存失败',
       },

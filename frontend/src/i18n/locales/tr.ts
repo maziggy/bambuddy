@@ -5666,6 +5666,7 @@ export default {
       nameAria: 'Yeni pipeline adı',
       toast: {
         applied: '"{{name}}" uygulandı',
+        missingPresets: 'Uygulanmadı: "{{name}}" artık var olmayan profiller kullanıyor ({{presets}}). Pipeline\'ı düzenleyin veya profilleri kendiniz seçin.',
         saved: 'Pipeline kaydedildi',
         saveFailed: 'Kaydetme başarısız',
       },

@@ -5469,6 +5469,7 @@ export default {
       nameAria: '새 파이프라인 이름',
       toast: {
         applied: '"{{name}}" 적용됨',
+        missingPresets: '적용되지 않음: "{{name}}"이(가) 더 이상 존재하지 않는 프리셋을 사용합니다({{presets}}). 파이프라인을 편집하거나 프리셋을 직접 선택하세요.',
         saved: '파이프라인이 저장되었습니다',
         saveFailed: '저장 실패',
       },

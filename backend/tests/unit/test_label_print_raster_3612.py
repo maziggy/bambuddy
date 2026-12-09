@@ -210,12 +210,17 @@ def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name_lines):
 @pytest.mark.parametrize("name", ["Red", LONG_NAME])
 def test_spool_label_fits_the_29_mm_die_cut_label(name):
     """The DK-11209 label is 29 mm tall and is printed as drawn: the spool label
-    has its lines and the QR code inside it, the long name is cut on its last
-    line, and the dots sent are the label's 696 x 271, not turned."""
+    keeps all five lines inside it, the long name is cut on its line, and the
+    dots sent are the label's 696 x 271, not turned."""
     roll = RollLayout("62x29", 29)
     drawn = drawn_text(roll, spool(name))
     lines = text_lines(drawn)
-    assert lines[0] == "Brand" and lines[-1] == "#128"
+    assert lines[:3] == ["Brand", "PLA", "#FF0000"] and lines[-1] == "#128"
+    assert len(lines) == 5
+    if name == "Red":
+        assert lines[3] == "Red"
+    else:
+        assert lines[3].startswith("Matte Charcoal") and lines[3].endswith("…")
     assert_text_is_on_the_label(roll, drawn)
 
     dots = sent_dots(roll, spool(name))

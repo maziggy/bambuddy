@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import zipfile
+from collections.abc import Callable
 from xml.etree.ElementTree import Element as XmlElement
 
 import defusedxml.ElementTree as ET
@@ -237,18 +238,25 @@ def _is_sliced(zf: zipfile.ZipFile) -> bool:
     return any(name.startswith("Metadata/plate_") and name.endswith(".gcode") for name in zf.namelist())
 
 
-def plate_mixed_filaments(zf: zipfile.ZipFile, model_bytes: bytes | None, plate_id: int | None) -> list[dict]:
+def plate_mixed_filaments(
+    zf: zipfile.ZipFile, model_bytes: Callable[[], bytes | None], plate_id: int | None
+) -> list[dict]:
     """The mixes ``plate_id`` prints, for a sliced file or an unsliced project (#3919).
 
     A sliced file lists them per plate in ``slice_info.config``. An unsliced
     project only defines them; the plate's objects say which it uses
-    (``plate_used_slots`` on ``model_bytes``), and without that every mix counts.
+    (``plate_used_slots`` on the whole file), and without that every mix counts.
+    ``model_bytes`` reads the whole file, so it is called only for an unsliced
+    project that has mixes.
     """
     if _is_sliced(zf):
         return extract_mixed_filaments_from_3mf(zf, plate_id=plate_id)
+    if not mixed_slot_ids(zf):
+        return []
     from backend.app.services.slicer_3mf_convert import plate_used_slots
 
-    used = plate_used_slots(model_bytes, plate_id) if model_bytes is not None else None
+    data = model_bytes()
+    used = plate_used_slots(data, plate_id) if data is not None else None
     return project_mixed_filaments(zf, used)
 
 

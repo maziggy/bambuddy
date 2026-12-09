@@ -157,6 +157,7 @@ from backend.app.utils.mixed_filaments import (
     extract_mixed_filaments_from_3mf,
     has_layer_height_profile,
     mark_used_through_mixes,
+    mixed_slot_ids,
     plate_mixed_filaments,
 )
 from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_rack_model
@@ -3689,6 +3690,10 @@ async def get_library_file_plates(
 
     # An unsliced project says which mixes a plate prints only through its
     # objects (#3919), which needs the whole file; read it once, on demand.
+    # Whether the project defines any mix, on any plate: OrcaSlicer refuses
+    # the whole project then, not just the plates that print one (#3919).
+    has_mixed_filaments = False
+
     @functools.cache
     def _plate_model_bytes() -> bytes | None:
         try:
@@ -3700,6 +3705,7 @@ async def get_library_file_plates(
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
             build_volume = extract_build_volume_from_3mf(zf)
+            has_mixed_filaments = bool(mixed_slot_ids(zf))
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             if _PROJECT_SETTINGS_PATH in namelist:
                 try:
@@ -3931,7 +3937,7 @@ async def get_library_file_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
-                        "mixed_filaments": plate_mixed_filaments(zf, _plate_model_bytes(), idx),
+                        "mixed_filaments": plate_mixed_filaments(zf, _plate_model_bytes, idx),
                     }
                 )
 
@@ -3943,6 +3949,7 @@ async def get_library_file_plates(
         "filename": lib_file.filename,
         "plates": plates,
         "is_multi_plate": len(plates) > 1,
+        "has_mixed_filaments": has_mixed_filaments,
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         "design_overrides": design_overrides,

@@ -453,6 +453,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: '외부 입력 {{count}}개가 모두 비어 있습니다',
+    rackSlotExternal: 'AMS가 아닌 외부 입력 {{label}}에서 공급됩니다',
     ext: '외부',
     extL: '외부-L',
     extR: '외부-R',
@@ -5470,6 +5471,7 @@ export default {
       nameAria: '새 파이프라인 이름',
       toast: {
         applied: '"{{name}}" 적용됨',
+        missingPresets: '적용되지 않음: "{{name}}"이(가) 더 이상 존재하지 않는 프리셋을 사용합니다({{presets}}). 파이프라인을 편집하거나 프리셋을 직접 선택하세요.',
         saved: '파이프라인이 저장되었습니다',
         saveFailed: '저장 실패',
       },

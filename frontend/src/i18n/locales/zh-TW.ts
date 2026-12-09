@@ -469,6 +469,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: '{{count}} 個外部輸入皆為空',
+    rackSlotExternal: '由外部輸入 {{label}} 供料，而非透過 AMS',
     ext: '外接',
     extL: '外接左',
     extR: '外接右',
@@ -5665,6 +5666,7 @@ export default {
       nameAria: '新管線名稱',
       toast: {
         applied: '已套用「{{name}}」',
+        missingPresets: '未套用：「{{name}}」使用了已不存在的預設（{{presets}}）。請編輯該管線，或自行選擇預設。',
         saved: '管線已儲存',
         saveFailed: '儲存失敗',
       },

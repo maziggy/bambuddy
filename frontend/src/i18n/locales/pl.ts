@@ -471,6 +471,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: 'Wszystkie {{count}} wejścia zewnętrzne są puste',
+    rackSlotExternal: 'Zasilane z wejścia zewnętrznego {{label}}, nie przez AMS',
     ext: 'Zewn.',
     extL: 'Zewn.-L',
     extR: 'Zewn.-P',
@@ -5715,6 +5716,7 @@ export default {
       nameAria: 'Nazwa nowego potoku',
       toast: {
         applied: 'Zastosowano „{{name}}”',
+        missingPresets: 'Nie zastosowano: „{{name}}” używa profili, które już nie istnieją ({{presets}}). Edytuj potok lub wybierz profile samodzielnie.',
         saved: 'Zapisano potok',
         saveFailed: 'Zapis nie powiódł się',
       },

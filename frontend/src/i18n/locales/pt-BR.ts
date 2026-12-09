@@ -469,6 +469,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: 'As {{count}} entradas externas estão vazias',
+    rackSlotExternal: 'Alimentado pela entrada externa {{label}}, não pelo AMS',
     ext: 'Externo',
     extL: 'Ext-L',
     extR: 'Ext-R',
@@ -5665,6 +5666,7 @@ export default {
       nameAria: 'Novo nome de pipeline',
       toast: {
         applied: '"{{name}}" aplicada',
+        missingPresets: 'Não aplicado: "{{name}}" usa perfis que não existem mais ({{presets}}). Edite o pipeline ou escolha os perfis você mesmo.',
         saved: 'Pipeline salva',
         saveFailed: 'Falha ao salvar',
       },

@@ -469,6 +469,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: 'Усі {{count}} зовнішніх входів порожні',
+    rackSlotExternal: 'Подається через зовнішній вхід {{label}}, а не через AMS',
     ext: "Зовнішня",
     extL: "Ext-L",
     extR: "Ext-R",
@@ -5710,6 +5711,7 @@ export default {
       nameAria: "Нова назва конвеєра",
       toast: {
         applied: "Застосовано \"{{name}}\"",
+        missingPresets: 'Не застосовано: «{{name}}» використовує профілі, яких більше немає ({{presets}}). Відредагуйте конвеєр або виберіть профілі самостійно.',
         saved: "Конвеєр збережено",
         saveFailed: "Не вдалося зберегти",
       },

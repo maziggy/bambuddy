@@ -469,6 +469,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: 'Alla {{count}} externa ingångar är tomma',
+    rackSlotExternal: 'Matas från den externa ingången {{label}}, inte via AMS',
     ext: 'Extern',
     extL: 'Ext-V',
     extR: 'Ext-H',
@@ -5745,6 +5746,7 @@ errors: {
       nameAria: 'Nytt pipeline-namn',
       toast: {
         applied: 'Tillämpade "{{name}}"',
+        missingPresets: 'Inte tillämpad: "{{name}}" använder profiler som inte längre finns ({{presets}}). Redigera pipelinen eller välj profilerna själv.',
         saved: 'Pipeline sparad',
         saveFailed: 'Kunde inte spara',
       },

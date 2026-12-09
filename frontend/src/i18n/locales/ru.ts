@@ -458,6 +458,7 @@ export default {
       namedHeader: '{{external}} · {{names}}',
     },
     externalInputsEmpty: 'Все {{count}} внешних входов пусты',
+    rackSlotExternal: 'Подаётся через внешний вход {{label}}, а не через AMS',
     ext: "Внешняя",
     extL: "Внешняя, левое",
     extR: "Внешняя, правое",
@@ -5461,6 +5462,7 @@ export default {
       nameAria: "Название нового конвейера",
       toast: {
         applied: "Применён конвейер «{{name}}»",
+        missingPresets: 'Не применено: «{{name}}» использует профили, которых больше нет ({{presets}}). Отредактируйте конвейер или выберите профили сами.',
         saved: "Конвейер сохранён",
         saveFailed: "Не удалось сохранить",
       },

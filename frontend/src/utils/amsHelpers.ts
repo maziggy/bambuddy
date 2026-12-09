@@ -141,12 +141,19 @@ export function amsUnitSlotCount(unit: { id: number; ams_type?: number | null })
 }
 
 /**
- * An AMS 3H slot's place on a 10-column card grid, as on the unit and in Bambu
- * Studio: 2, 4, 6, 8 in the back row, the odd slots in front, each back slot
- * half a slot to the right of the front one before it.
+ * A rack AMS slot's place on its card grid of half-slot columns, as on the
+ * unit: the even slots in the back row, the odd slots in front, each back slot
+ * half a slot to the right of the front one before it. The AMS 3H's nine slots
+ * take ten columns, the AMS 3P's seven take eight, so it is as wide as a
+ * four-slot AMS (#3899). See {@link rackSlotGridColumns}.
  */
-export function ams3hSlotGridPlacement(slotNumber: number): { gridRow: number; gridColumn: string } {
+export function rackSlotGridPlacement(slotNumber: number): { gridRow: number; gridColumn: string } {
   return { gridRow: slotNumber % 2 === 0 ? 1 : 2, gridColumn: `${slotNumber} / span 2` };
+}
+
+/** How many half-slot columns a rack AMS card's grid has: one more than its slots. */
+export function rackSlotGridColumns(slotCount: number): number {
+  return slotCount + 1;
 }
 
 /**

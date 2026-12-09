@@ -7,6 +7,7 @@ import { useToast } from '../contexts/ToastContext';
 import { Card, CardHeader, CardContent } from './Card';
 import { ConfirmModal } from './ConfirmModal';
 import { FilamentSwatch } from './FilamentSwatch';
+import { ColorSyncModal } from './ColorSyncModal';
 import { FILAMENT_EFFECT_OPTIONS } from './filamentSwatchHelpers';
 
 export function ColorCatalogSettings() {
@@ -35,6 +36,7 @@ export function ColorCatalogSettings() {
 
   // Sync state
   const [syncing, setSyncing] = useState(false);
+  const [showSyncModal, setShowSyncModal] = useState(false);
   const [syncProgress, setSyncProgress] = useState<{ fetched: number; total: number } | null>(null);
 
   // Confirmation modals
@@ -179,7 +181,9 @@ export function ColorCatalogSettings() {
     }
   };
 
-  const handleSync = async () => {
+  // manufacturerIds null = every manufacturer (no request body, as before the selection existed).
+  const handleSync = async (manufacturerIds: number[] | null) => {
+    setShowSyncModal(false);
     setSyncing(true);
     setSyncProgress(null);
     try {
@@ -188,7 +192,12 @@ export function ColorCatalogSettings() {
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
-      const response = await fetch('/api/v1/inventory/colors/sync', { method: 'POST', headers });
+      let body: string | undefined;
+      if (manufacturerIds) {
+        headers['Content-Type'] = 'application/json';
+        body = JSON.stringify({ manufacturer_ids: manufacturerIds });
+      }
+      const response = await fetch('/api/v1/inventory/colors/sync', { method: 'POST', headers, body });
       if (!response.ok) throw new Error('Failed to start sync');
 
       const reader = response.body?.getReader();
@@ -351,7 +360,7 @@ export function ColorCatalogSettings() {
           </button>
           <input ref={fileInputRef} type="file" accept=".json" className="hidden" onChange={handleImport} />
           <button
-            onClick={handleSync}
+            onClick={() => setShowSyncModal(true)}
             disabled={syncing}
             className="px-3 py-1.5 text-sm bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-bambu-gray hover:text-white transition-colors flex items-center gap-1.5"
             title={t('settings.colorCatalog.syncTooltip')}
@@ -702,6 +711,9 @@ export function ColorCatalogSettings() {
           </div>
         )}
       </CardContent>
+
+      {/* Manufacturer selection for the FilamentColors.xyz sync */}
+      {showSyncModal && <ColorSyncModal onStart={handleSync} onClose={() => setShowSyncModal(false)} />}
 
       {/* Delete confirmation */}
       {deleteEntry && (

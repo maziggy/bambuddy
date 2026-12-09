@@ -1807,6 +1807,85 @@ describe('SliceModal', () => {
     });
   });
 
+  describe('#3930: a preset that no longer exists', () => {
+    const pipelineWith = (filamentId: string) => ({
+      pipelines: [
+        {
+          id: 9,
+          name: 'Edited Elsewhere',
+          description: null,
+          printer_preset: { source: 'local', id: '1' },
+          process_preset: { source: 'local', id: '2' },
+          filament_presets: [{ source: 'cloud', id: filamentId }],
+          bed_type: null,
+          target_kind: 'printer_class',
+          target_printer_id: null,
+          target_model_class: null,
+          fanout_strategy: 'max_parallel',
+          created_by: null,
+          created_at: '2026-12-08T00:00:00Z',
+          updated_at: '2026-12-08T00:00:00Z',
+        },
+      ],
+    });
+
+    async function applyPipeline() {
+      await waitFor(() => {
+        const select = screen.getByLabelText(/Apply pipeline/i) as HTMLSelectElement;
+        expect(select.disabled).toBe(false);
+      });
+      const user = userEvent.setup();
+      await user.selectOptions(screen.getByLabelText(/Apply pipeline/i), '9');
+      return user;
+    }
+
+    it('does not apply a pipeline whose filament was edited away, and says which', async () => {
+      const listing = pipelineWith('PFUSold-id');
+      listing.pipelines[0].printer_preset = { source: 'standard', id: 'Bambu Lab X1 Carbon 0.4 nozzle' };
+      mockApi.listSlicerPipelines.mockResolvedValue(listing);
+      renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' }, onClose: vi.fn() });
+      await waitFor(() => expect(presetSelects()[3].value).not.toBe(''));
+      const before = presetSelects().map((select) => select.value);
+
+      await applyPipeline();
+
+      await waitFor(() => expect(screen.getByText(/Edited Elsewhere.*no longer exist.*Filament profile 1/)).toBeDefined());
+      // Nothing of the pipeline was taken, not even its printer and process.
+      expect(presetSelects().map((select) => select.value)).toEqual(before);
+      expect(before[0]).not.toBe('standard:Bambu Lab X1 Carbon 0.4 nozzle');
+    });
+
+    it('applies a pipeline whose presets all exist', async () => {
+      mockApi.listSlicerPipelines.mockResolvedValue(pipelineWith('PFUcloud-filament'));
+      renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' }, onClose: vi.fn() });
+
+      await applyPipeline();
+
+      await waitFor(() => expect(presetSelects()[0].value).toBe('local:1'));
+      expect(screen.queryByText(/no longer exist/)).toBeNull();
+    });
+
+    it('leaves a chosen filament empty, not swapped, when a refresh no longer lists it', async () => {
+      mockApi.listSlicerPipelines.mockResolvedValue(pipelineWith('PFUcloud-filament'));
+      renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' }, onClose: vi.fn() });
+      const user = await applyPipeline();
+      await waitFor(() => expect(presetSelects()[0].value).toBe('local:1'));
+
+      // The cloud filament was edited in the meantime: it is listed under a new id.
+      const refreshed = structuredClone(fullThreeTier);
+      refreshed.cloud.filament = [{ id: 'PFUnew-id', name: 'My PLA Black', source: 'cloud' }];
+      mockApi.getSlicerPresets.mockResolvedValue(refreshed);
+      await user.click(screen.getByRole('button', { name: /^Refresh$/ }));
+
+      await waitFor(() => expect(mockApi.getSlicerPresets).toHaveBeenCalledWith({ refresh: true }));
+      // No other filament is slipped in for it, not even the copy with the
+      // same name: the slot is empty and Slice waits for a pick.
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Slice$/ })).toHaveProperty('disabled', true));
+      expect(presetSelects()[3].value).not.toBe('cloud:PFUnew-id');
+      expect(presetSelects()[3].value).not.toBe('local:3');
+    });
+  });
+
   it("shows a pipeline's plate the list doesn't offer instead of Auto (#3359)", async () => {
     mockApi.listSlicerPipelines.mockResolvedValue({
       pipelines: [

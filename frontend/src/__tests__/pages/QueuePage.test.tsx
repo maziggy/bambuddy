@@ -242,7 +242,8 @@ describe('QueuePage', () => {
 
       render(<QueuePage />);
 
-      const badge = await screen.findByText(/^Slot 1 printed in .*\(#000000\), the file asks for .*\(#A4AAAC\)$/);
+      // Named by the AMS slot it printed from (tray 1 = A2), not the file's filament number.
+      const badge = await screen.findByText(/^Slot A2 printed in .*\(#000000\), the file asks for .*\(#A4AAAC\)$/);
       expect(badge.closest('p')).toHaveAttribute(
         'title',
         expect.stringContaining('different colour than the one in the file'),
@@ -250,7 +251,7 @@ describe('QueuePage', () => {
 
       // The History tab draws finished jobs with the compact row.
       await userEvent.setup().click(await screen.findByRole('button', { name: /^History/ }));
-      expect(await screen.findByText(/^Slot 2 printed in .*\(#FF0000\), the file asks for .*\(#FFFFFF\)$/)).toBeInTheDocument();
+      expect(await screen.findByText(/^Slot A4 printed in .*\(#FF0000\), the file asks for .*\(#FFFFFF\)$/)).toBeInTheDocument();
     });
 
     it('shows no colour note for a job that printed in its colours', async () => {

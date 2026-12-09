@@ -1,6 +1,7 @@
 import { AlertCircle } from 'lucide-react';
 import type { ColorSubstitution } from '../api/client';
 import { getColorName } from '../utils/colors';
+import { globalTraySlotLabel } from '../utils/amsHelpers';
 
 /**
  * One line per slot sent with a spool of another colour than the file asks
@@ -29,7 +30,9 @@ export function ColorSubstitutionNotes({
           <AlertCircle className="w-3 h-3 mt-0.5 flex-shrink-0" />
           <span>
             {t('queue.colorSubstitution.rowBadge', {
-              slot: sub.slot_id,
+              // The AMS slot it printed from: slot_id is the file's filament
+              // number, which is not a slot on the printer.
+              slot: globalTraySlotLabel(sub.tray) ?? sub.slot_id,
               got: label(sub.got, sub.type),
               wanted: label(sub.wanted, sub.type),
             })}

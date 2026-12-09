@@ -13,7 +13,9 @@ import {
   externalTrayId,
   globalTrayId as studioGlobalTrayId,
   isAmsHtId,
+  isExternalTray,
   isRackAms,
+  locateTray,
   trayLayoutOf,
   unitAmsType,
 } from './trayIds';
@@ -179,6 +181,21 @@ export function formatAssignmentSlotLabel(a: { ams_id: number; tray_id: number; 
     return rackExternalLabel(externalTrayId(a.tray_id));
   }
   return formatSlotLabel(a.ams_id, a.tray_id, isHt, isExternal);
+}
+
+/**
+ * The AMS slot a global tray id names, as the rest of the UI labels it ("B3",
+ * "HT-A", "3P-7", "Ext"), or null when the id is no tray. Without the printer's
+ * layout, 28-36 read as the AMS 3H and 37-43 as the AMS 3P, as in locateTray.
+ */
+export function globalTraySlotLabel(trayId: number): string | null {
+  if (!Number.isInteger(trayId) || trayId < 0) return null;
+  if (trayId === 254 || trayId === 255) return 'Ext';
+  if (isExternalTray(trayId, true)) return rackExternalLabel(trayId);
+  const located = locateTray(null, trayId);
+  if (!located) return null;
+  const [amsId, slot] = located;
+  return formatSlotLabel(amsId, slot, isAmsHtId(amsId), false);
 }
 
 /** SpoolBuddy's unit name: "AMS A", "AMS HT A", "AMS 3H", "AMS 3P". */

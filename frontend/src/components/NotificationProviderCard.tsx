@@ -31,6 +31,10 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
   });
 
   const notifyPhotosUnsupported = provider.provider_type === 'notify' && isNotifyPhotoUnsupported(String(provider.config.device_id || ''));
+  // An HA action sends only its Data object, per event: no photo, no digest (#2778)
+  const haActionMode = provider.provider_type === 'homeassistant' && String(provider.config.mode || '').trim() === 'action';
+  const photosUnsupported = notifyPhotosUnsupported || haActionMode;
+  const digestOn = provider.daily_digest_enabled && !haActionMode;
 
   const linkedPrinter = printers?.find(p => p.id === provider.printer_id);
 
@@ -226,13 +230,13 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                 {t('notifications.quiet')}
               </span>
             )}
-            {provider.daily_digest_enabled && (
+            {digestOn && (
               <span className="px-2 py-0.5 bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs rounded flex items-center gap-1">
                 <Calendar className="w-3 h-3" />
                 {t('notifications.digest', { time: provider.daily_digest_time })}
               </span>
             )}
-            {(provider.attach_photo === false || notifyPhotosUnsupported) && (
+            {(provider.attach_photo === false || photosUnsupported) && (
               <span className="px-2 py-0.5 bg-bambu-dark-tertiary text-bambu-gray text-xs rounded flex items-center gap-1">
                 <CameraOff className="w-3 h-3" />
                 {t('notifications.noPhoto')}
@@ -762,12 +766,14 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                     <p className="text-sm text-white">{t('notifications.dailyDigest')}</p>
                   </div>
                   <Toggle
-                    checked={provider.daily_digest_enabled}
+                    checked={digestOn}
+                    disabled={haActionMode}
                     onChange={(checked) => updateMutation.mutate({ daily_digest_enabled: checked })}
                   />
                 </div>
+                {haActionMode && <p className="text-xs text-bambu-gray">{t('notifications.haActionNoDigest')}</p>}
 
-                {provider.daily_digest_enabled && (
+                {digestOn && (
                   <div className="pl-4 border-l-2 border-bambu-dark-tertiary space-y-2">
                     <p className="text-xs text-bambu-gray">{t('notifications.batchNotifications')}</p>
                     <div className="flex items-center gap-2">
@@ -787,16 +793,16 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                   <Camera className="w-4 h-4 text-bambu-gray" />
                   <div>
                     <p className="text-sm text-white">{t('notifications.attachPhotoLabel')}</p>
-                    <p className="text-xs text-bambu-gray">{t(notifyPhotosUnsupported ? 'notifications.notifyPhotoUnavailable' : 'notifications.attachPhotoDescription')}</p>
+                    <p className="text-xs text-bambu-gray">{t(haActionMode ? 'notifications.haActionNoPhoto' : notifyPhotosUnsupported ? 'notifications.notifyPhotoUnavailable' : 'notifications.attachPhotoDescription')}</p>
                   </div>
                 </div>
                 <Toggle
-                  checked={!notifyPhotosUnsupported && (provider.attach_photo ?? true)}
-                  disabled={notifyPhotosUnsupported}
+                  checked={!photosUnsupported && (provider.attach_photo ?? true)}
+                  disabled={photosUnsupported}
                   onChange={(checked) => updateMutation.mutate({ attach_photo: checked })}
                 />
               </div>
-              {!notifyPhotosUnsupported && (provider.attach_photo ?? true) && (() => {
+              {!photosUnsupported && (provider.attach_photo ?? true) && (() => {
                 // Per-event opt-out (#2877), edited in the provider dialog.
                 const skipped = enabledPhotoEvents(provider).filter(({ event }) =>
                   (provider.photo_skip_events ?? []).includes(event)

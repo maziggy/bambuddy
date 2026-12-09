@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.app.services.drying_plan import plan_drying
 from backend.app.services.print_scheduler import (
     AUTO_DRY_MAX_UNPRODUCTIVE_CYCLES,
     AUTO_DRY_REARM_COOLDOWN_SECONDS,
@@ -23,8 +24,21 @@ from backend.app.services.print_scheduler import (
 )
 
 
+def _params(trays, module_type, presets):
+    """(temp, hours, filament) auto-drying would send for these trays, or None (#3892's drying plan).
+
+    What PrintScheduler._get_conservative_drying_params returned before the
+    drying plan replaced it; these trays carry no filament id or tag, so the
+    material table answers, as it did then.
+    """
+    plan = plan_drying({"module_type": module_type, "tray": trays}, presets, printing=False)
+    if plan is None or plan.temp is None or plan.filament is None:
+        return None
+    return (plan.temp, plan.hours or 12, plan.filament)
+
+
 class TestConservativeDryingParams:
-    """Test _get_conservative_drying_params — picks safest temp/duration for mixed filaments."""
+    """The shared drying plan picks the safest temp/duration for mixed filaments (material table rows)."""
 
     @pytest.fixture
     def scheduler(self):
@@ -34,14 +48,14 @@ class TestConservativeDryingParams:
         """Single PLA tray uses PLA preset."""
         trays = [{"tray_type": "PLA"}]
         presets = PrintScheduler.DEFAULT_DRYING_PRESETS
-        result = scheduler._get_conservative_drying_params(trays, "n3f", presets)
+        result = _params(trays, "n3f", presets)
         assert result == (45, 12, "PLA")
 
     def test_mixed_filaments_lowest_temp(self, scheduler):
         """Mixed PLA + ABS: should use PLA's 45°C (lowest), ABS's 12h (longest for n3f)."""
         trays = [{"tray_type": "PLA"}, {"tray_type": "ABS"}]
         presets = PrintScheduler.DEFAULT_DRYING_PRESETS
-        result = scheduler._get_conservative_drying_params(trays, "n3f", presets)
+        result = _params(trays, "n3f", presets)
         temp, hours, _ = result
         assert temp == 45  # PLA is lowest
         assert hours == 12
@@ -50,27 +64,27 @@ class TestConservativeDryingParams:
         """Mixed ABS (8h) + PVA (18h) on n3s: should use longest duration."""
         trays = [{"tray_type": "ABS"}, {"tray_type": "PVA"}]
         presets = PrintScheduler.DEFAULT_DRYING_PRESETS
-        result = scheduler._get_conservative_drying_params(trays, "n3s", presets)
+        result = _params(trays, "n3s", presets)
         temp, hours, _ = result
         assert temp == 80  # ABS n3s=80, PVA n3s=85 → lowest=80
         assert hours == 18  # ABS n3s_hours=8, PVA n3s_hours=18 → longest=18
 
     def test_empty_trays_returns_none(self, scheduler):
         """No loaded trays returns None."""
-        result = scheduler._get_conservative_drying_params([], "n3f", PrintScheduler.DEFAULT_DRYING_PRESETS)
+        result = _params([], "n3f", PrintScheduler.DEFAULT_DRYING_PRESETS)
         assert result is None
 
     def test_unknown_filament_skipped(self, scheduler):
         """Unknown filament types are ignored."""
         trays = [{"tray_type": "EXOTIC_WOOD"}]
-        result = scheduler._get_conservative_drying_params(trays, "n3f", PrintScheduler.DEFAULT_DRYING_PRESETS)
+        result = _params(trays, "n3f", PrintScheduler.DEFAULT_DRYING_PRESETS)
         assert result is None
 
     def test_filament_type_normalization(self, scheduler):
         """'PLA Basic' should normalize to 'PLA'."""
         trays = [{"tray_type": "PLA Basic"}]
         presets = PrintScheduler.DEFAULT_DRYING_PRESETS
-        result = scheduler._get_conservative_drying_params(trays, "n3f", presets)
+        result = _params(trays, "n3f", presets)
         assert result is not None
         assert result[0] == 45  # PLA temp
 
@@ -78,7 +92,7 @@ class TestConservativeDryingParams:
         """Trays with empty tray_type are skipped."""
         trays = [{"tray_type": ""}, {"tray_type": "PETG"}]
         presets = PrintScheduler.DEFAULT_DRYING_PRESETS
-        result = scheduler._get_conservative_drying_params(trays, "n3f", presets)
+        result = _params(trays, "n3f", presets)
         assert result is not None
         assert result[2] == "PETG"
 
@@ -86,21 +100,21 @@ class TestConservativeDryingParams:
         """AMS-HT (n3s) should use n3s temp and n3s_hours."""
         trays = [{"tray_type": "TPU"}]
         presets = PrintScheduler.DEFAULT_DRYING_PRESETS
-        result = scheduler._get_conservative_drying_params(trays, "n3s", presets)
+        result = _params(trays, "n3s", presets)
         assert result == (75, 18, "TPU")  # n3s=75, n3s_hours=18
 
     def test_n3f_uses_n3f_keys(self, scheduler):
         """AMS 2 Pro (n3f) should use n3f temp and n3f_hours."""
         trays = [{"tray_type": "TPU"}]
         presets = PrintScheduler.DEFAULT_DRYING_PRESETS
-        result = scheduler._get_conservative_drying_params(trays, "n3f", presets)
+        result = _params(trays, "n3f", presets)
         assert result == (65, 12, "TPU")  # n3f=65, n3f_hours=12
 
     def test_custom_presets(self, scheduler):
         """Custom presets override defaults."""
         trays = [{"tray_type": "PLA"}]
         custom = {"PLA": {"n3f": 50, "n3s": 50, "n3f_hours": 6, "n3s_hours": 6}}
-        result = scheduler._get_conservative_drying_params(trays, "n3f", custom)
+        result = _params(trays, "n3f", custom)
         assert result == (50, 6, "PLA")
 
 
@@ -159,9 +173,7 @@ class TestCompositesResolveToTheirBaseMaterial:
         ],
     )
     def test_the_tray_reaches_its_base_materials_preset(self, scheduler, tray_type, expected_key):
-        result = scheduler._get_conservative_drying_params(
-            [{"tray_type": tray_type}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS
-        )
+        result = _params([{"tray_type": tray_type}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS)
         assert result is not None, f"{tray_type} is still skipped by auto-drying"
         assert result[2] == expected_key
         assert result[0] == PrintScheduler.DEFAULT_DRYING_PRESETS[expected_key]["n3s"]
@@ -171,9 +183,7 @@ class TestCompositesResolveToTheirBaseMaterial:
         PA's 85C on an AMS-HT. Landing on PLA's 45 would run a cycle that dries
         nothing, which is worse than the skip it replaces -- it looks like it
         worked."""
-        result = scheduler._get_conservative_drying_params(
-            [{"tray_type": "PA6-CF"}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS
-        )
+        result = _params([{"tray_type": "PA6-CF"}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS)
         assert result == (85, 12, "PA")
 
     @pytest.mark.parametrize("tray_type", ["PPS-CF", "PET-CF", "PEEK", "PP", "PE", "wildly unknown"])
@@ -186,9 +196,7 @@ class TestCompositesResolveToTheirBaseMaterial:
         popover, which falls back to PLA because a dropdown has to show
         something. A scheduler does not.
         """
-        result = scheduler._get_conservative_drying_params(
-            [{"tray_type": tray_type}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS
-        )
+        result = _params([{"tray_type": tray_type}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS)
         assert result is None
 
     def test_a_user_row_for_the_exact_type_wins_over_the_base(self, scheduler):
@@ -197,16 +205,14 @@ class TestCompositesResolveToTheirBaseMaterial:
             **PrintScheduler.DEFAULT_DRYING_PRESETS,
             "PA6-CF": {"n3f": 70, "n3s": 90, "n3f_hours": 10, "n3s_hours": 10},
         }
-        result = scheduler._get_conservative_drying_params([{"tray_type": "PA6-CF"}], "n3s", custom)
+        result = _params([{"tray_type": "PA6-CF"}], "n3s", custom)
         assert result == (90, 10, "PA6-CF")
 
     def test_a_mixed_load_still_takes_the_coolest_row(self, scheduler):
         """Resolving more types must not disturb the conservative choice: a
         PA6-CF spool sharing the unit with PLA still gets PLA's 45C, because
         85 would deform the PLA."""
-        result = scheduler._get_conservative_drying_params(
-            [{"tray_type": "PA6-CF"}, {"tray_type": "PLA"}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS
-        )
+        result = _params([{"tray_type": "PA6-CF"}, {"tray_type": "PLA"}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS)
         assert result[0] == 45
 
     def test_an_empty_preset_row_still_means_skip(self, scheduler):
@@ -215,9 +221,9 @@ class TestCompositesResolveToTheirBaseMaterial:
         preset: the temp/hours reads each fall back to 55C/12h, which would dry
         a PLA spool at 55 degrees because somebody left a row blank."""
         custom = {**PrintScheduler.DEFAULT_DRYING_PRESETS, "PLA": {}}
-        assert scheduler._get_conservative_drying_params([{"tray_type": "PLA"}], "n3s", custom) is None
+        assert _params([{"tray_type": "PLA"}], "n3s", custom) is None
         # And it does not quietly fall through to some other row either.
-        assert scheduler._get_conservative_drying_params([{"tray_type": "PLA-CF"}], "n3s", custom) is None
+        assert _params([{"tray_type": "PLA-CF"}], "n3s", custom) is None
 
     def test_a_zero_valued_row_is_a_row(self, scheduler):
         """The resolver tests key presence, not truthiness. It is shared with the
@@ -235,9 +241,7 @@ class TestCompositesResolveToTheirBaseMaterial:
         after testing the string, so this raised IndexError rather than reading
         as an empty tray."""
         assert PrintScheduler._normalize_filament_type("   ") == ""
-        result = scheduler._get_conservative_drying_params(
-            [{"tray_type": "   "}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS
-        )
+        result = _params([{"tray_type": "   "}], "n3s", PrintScheduler.DEFAULT_DRYING_PRESETS)
         assert result is None
 
 

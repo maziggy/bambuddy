@@ -1133,6 +1133,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
         if (!cur && slot.addedPreset) return slot.addedPreset;
         if (cur) {
           const p = findPreset(data, cur, 'filament');
+          // A preset the user or a pipeline chose that is no longer listed (a
+          // deleted Cloud preset, or an edited one under its old id) leaves
+          // the slot empty, which blocks slicing until one is picked. Picking
+          // another filament for it here sliced with other settings, without
+          // a word (#3930).
+          if (!p && explicitFilamentSlots.current.has(i)) return null;
           // Compatible with the printer is not on its own a reason to keep it:
           // a preset that states a different material than the plate asks for
           // is the wrong preset however well it fits the machine, and holding
@@ -1407,12 +1413,34 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     if (Number.isNaN(id)) return;
                     const picked = pipelinesQuery.data?.pipelines.find((p) => p.id === id);
                     if (!picked) return;
-                    // Apply slot state. The filament list is right-padded from
-                    // current state so a pipeline with fewer entries than the
-                    // current source's slot count keeps the existing tail.
                     // A pipeline saved with a stock Bambu Cloud preset gets
                     // the Standard copy the dialog lists instead (#3386).
                     const listed = (ref: PresetRef) => (presetsQuery.data ? listedRef(presetsQuery.data, ref) : ref);
+                    // A preset the pipeline names that no longer exists (a
+                    // deleted one, or a Cloud preset edited elsewhere: an edit
+                    // gives it a new id) is not swapped for another: the
+                    // pipeline is not applied, and the toast says which (#3930).
+                    const data = presetsQuery.data;
+                    if (data) {
+                      const missing = [
+                        !findPreset(data, listed(picked.printer_preset), 'printer') && t('slice.printer'),
+                        !findPreset(data, listed(picked.process_preset), 'process') && t('slice.process'),
+                        ...picked.filament_presets
+                          .slice(0, MAX_FILAMENTS)
+                          .map((ref, i) => !findPreset(data, listed(ref), 'filament') && `${t('slice.filament')} ${i + 1}`),
+                      ].filter((label): label is string => !!label);
+                      if (missing.length > 0) {
+                        showToast(
+                          t('slice.pipelines.toast.missingPresets', { name: picked.name, presets: missing.join(', ') }),
+                          'error',
+                        );
+                        e.target.value = '';
+                        return;
+                      }
+                    }
+                    // Apply slot state. The filament list is right-padded from
+                    // current state so a pipeline with fewer entries than the
+                    // current source's slot count keeps the existing tail.
                     explicitPrinter.current = true;
                     setPrinterPreset(listed(picked.printer_preset));
                     setProcessPreset(listed(picked.process_preset));

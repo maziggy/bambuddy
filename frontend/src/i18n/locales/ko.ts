@@ -2852,7 +2852,7 @@ export default {
     printDryingEnabled: '인쇄 중 건조 계속',
     printDryingEnabledDescription: '지원되는 하드웨어(H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L 최신 펌웨어)에서 인쇄 중에도 자동 건조를 계속 실행합니다. 스풀 보호를 위해 건조 온도가 유휴 프리셋보다 자동으로 5°C 낮게 제한됩니다.',
     dryingPresets: '건조 프리셋',
-    dryingPresetsDescription: '필라멘트 유형별 온도 및 시간. AMS 2 Pro는 낮은 온도, AMS-HT는 높은 온도를 지원합니다.',
+    dryingPresetsDescription: 'Bambu Studio 프로필이 없는 스풀에 쓰는 필라멘트 유형별 대체 온도 및 시간입니다. 나머지는 Bambu Studio 자체 설정을 사용합니다. AMS 2 Pro는 낮은 온도, AMS-HT와 AMS 3H는 높은 온도를 지원합니다.',
     dryingFilament: '필라멘트',
     humidityThresholds: '습도 임계값',
     humidityThresholdsDescription: '자동 건조 및 알람용 필라멘트 유형별 습도 임계값. 한 AMS에 혼합 적재 시 가장 낮은 값을 사용합니다.',

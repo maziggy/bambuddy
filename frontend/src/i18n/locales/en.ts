@@ -2997,7 +2997,7 @@ export default {
     printDryingEnabled: 'Continue drying while printing',
     printDryingEnabledDescription: 'Allow auto-drying to keep running during a print on supported hardware (H2D, H2C, H2S, P2S, H2D Pro, X2D, X1C, A2L on recent firmware). Drying temperature is automatically capped 5°C below the idle preset to protect spools.',
     dryingPresets: 'Drying Presets',
-    dryingPresetsDescription: 'Temperature and duration per filament type. AMS 2 Pro uses lower temps, AMS-HT supports higher temps.',
+    dryingPresetsDescription: 'Fallback temperature and duration per filament type, for spools without a Bambu Studio profile; Bambu Studio\'s own settings are used for the rest. AMS 2 Pro uses lower temps, AMS-HT and AMS 3H support higher temps.',
     dryingFilament: 'Filament',
     humidityThresholds: 'Humidity Thresholds',
     humidityThresholdsDescription: 'Per-filament humidity trigger for auto-drying and alarms. Mixed loads in one AMS use the lowest threshold.',

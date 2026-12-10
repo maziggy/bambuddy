@@ -164,6 +164,7 @@ from backend.app.utils.threemf_tools import (
     repair_3mf_model_settings,
     sanitize_project_settings_sentinels,
     select_plate_gcode_name,
+    slice_filament_is_used,
     supports_enabled_in_config,
 )
 
@@ -3824,7 +3825,7 @@ async def get_library_file_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -4107,7 +4108,7 @@ async def get_library_file_filament_requirements(
                                 except (ValueError, TypeError):
                                     used_grams = 0
 
-                                if used_grams > 0 and filament_id:
+                                if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                                     filaments.append(
                                         {
                                             "slot_id": int(filament_id),
@@ -4116,8 +4117,8 @@ async def get_library_file_filament_requirements(
                                             "used_grams": round(used_grams, 1),
                                             "used_meters": float(used_m) if used_m else 0,
                                             "tray_info_idx": tray_info_idx,
-                                            # Sliced output already pre-filtered by used_g>0,
-                                            # so every entry that survives is in fact used by
+                                            # Sliced output already pre-filtered to the used
+                                            # filaments, so every entry that survives is used by
                                             # this plate. Print-dispatch consumers ignore the
                                             # flag; SliceModal uses it to enable/disable rows.
                                             "used_in_plate": True,
@@ -4125,7 +4126,7 @@ async def get_library_file_filament_requirements(
                                     )
                             break
                 else:
-                    # Extract all filaments with used_g > 0 (for single-plate or overview)
+                    # Extract all used filaments (for single-plate or overview)
                     for filament_elem in root.findall(".//filament"):
                         filament_id = filament_elem.get("id")
                         filament_type = filament_elem.get("type", "")
@@ -4140,7 +4141,7 @@ async def get_library_file_filament_requirements(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             filaments.append(
                                 {
                                     "slot_id": int(filament_id),

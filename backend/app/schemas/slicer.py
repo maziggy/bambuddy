@@ -78,6 +78,36 @@ class PresetRef(BaseModel):
     )
 
 
+class MixedEdit(BaseModel):
+    """One mixed filament the user tuned in the Slice dialog (#3919).
+
+    Applies to that slice only: written into the copy of the 3MF sent to the
+    slicer, never into the library file or archive. A plain mix changes its
+    ``ratios`` (one share per component, as Bambu Studio's
+    ``filament_mixed_sublayer_ratios``), a gradient mix its ``gradient_range``
+    (the first component's share at the bottom and at the top). ``color`` is the
+    mix's new display color, written to ``filament_colour``.
+    """
+
+    slot_id: int = Field(ge=1)
+    ratios: list[float] | None = None
+    gradient_range: tuple[float, float] | None = None
+    color: str
+
+    @field_validator("color")
+    @classmethod
+    def _hex_color(cls, value: str) -> str:
+        if not _HEX_COLOUR.fullmatch(value):
+            raise ValueError("color must be #RRGGBB or #RRGGBBAA")
+        return value
+
+    @model_validator(mode="after")
+    def _one_change(self) -> "MixedEdit":
+        if (self.ratios is None) == (self.gradient_range is None):
+            raise ValueError("a mixed edit sets either ratios or gradient_range")
+        return self
+
+
 class SliceRequest(BaseModel):
     """Body for `POST /library/files/{file_id}/slice`.
 
@@ -279,6 +309,15 @@ class SliceRequest(BaseModel):
             "settings, which load no filament profiles."
         ),
     )
+    mixed_edits: list[MixedEdit] = Field(
+        default_factory=list,
+        description=(
+            "Mixed filaments tuned in the Slice dialog (#3919): each changes one mix's "
+            "ratios or gradient range, and its display color, in the copy of the 3MF "
+            "sent to the slicer. Never saved to the source file."
+        ),
+    )
+
     use_embedded_settings: bool = Field(
         default=False,
         description=(

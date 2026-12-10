@@ -5342,6 +5342,21 @@ export default {
     filament: '필라멘트 프로필',
     filamentSlot: '필라멘트 {{index}} ({{type}})',
     addFilament: '필라멘트 추가',
+    mixed: {
+      edit: '조정',
+      shareOf: '{{name}} 비율',
+      remainder: '{{name}}: {{percent}}% (나머지)',
+      gradientStart: '시작',
+      gradientEnd: '끝',
+      before: '이전',
+      after: '새 색상',
+      minShare: '각 필라멘트는 최소 1%를 유지합니다.',
+      reset: '초기화',
+      sublayerOff: '혼합 색상 서브레이어가 꺼져 있으면 그라데이션이 50/50 교대 레이어로 출력됩니다.',
+      turnOn: '켜기',
+      variableLayerHeight: '혼합 색상 서브레이어가 켜져 있습니다. 가변 레이어 높이와 함께 사용하면 출력 품질에 영향을 줄 수 있습니다.',
+      orcaUnsupported: 'OrcaSlicer는 혼합 색상 필라멘트를 슬라이스할 수 없습니다. 이 프로젝트를 슬라이스하려면 설정에서 슬라이서를 Bambu Studio로 바꾸세요.',
+    },
     removeFilament: '필라멘트 제거',
     addedFilamentUnused: '아직 사용되지 않음: 서포트나 영역에 지정하지 않으면 포함되지 않습니다',
     removeFilamentInUse: '공정 설정에서 사용 중입니다. 먼저 해당 설정을 변경하세요.',
@@ -5408,6 +5423,7 @@ export default {
     runningToast: '{{name}} 슬라이싱 중 — {{elapsed}}',
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: '{{name}} 슬라이싱 완료',
+    addToQueue: '인쇄 대기열에 추가',
     externalWriteFallbackToast: '내부 라이브러리에 저장했습니다: 외부 폴더에 쓸 수 없습니다',
     failedToast: '{{name}} 슬라이싱 실패: {{detail}}',
     tier: {
@@ -6300,6 +6316,7 @@ export default {
     assignedNotConfigured: 'Bambuddy에서 할당됨, 프린터에는 아직 설정되지 않음. 출력이 끝나 슬롯이 비면 프린터에 설정됩니다.'
   },
   printModal: {
+    removeAfterStart: '인쇄가 시작되면 라이브러리에서 제거 (아카이브에는 남습니다)',
     multiFile: {
       groupLabel: '선택한 파일의 처리 방식',
       alternatives: '대안',

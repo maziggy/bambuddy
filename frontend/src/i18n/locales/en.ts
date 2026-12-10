@@ -5590,6 +5590,21 @@ export default {
     filament: 'Filament profile',
     filamentSlot: 'Filament {{index}} ({{type}})',
     addFilament: 'Add filament',
+    mixed: {
+      edit: 'Tune',
+      shareOf: 'Share of {{name}}',
+      remainder: '{{name}}: {{percent}}% (the rest)',
+      gradientStart: 'Start',
+      gradientEnd: 'End',
+      before: 'Before',
+      after: 'New',
+      minShare: 'Each filament keeps at least 1%.',
+      reset: 'Reset',
+      sublayerOff: 'Gradient mixes print as alternating 50/50 layers with mixed-color sublayers off.',
+      turnOn: 'Turn it on',
+      variableLayerHeight: 'Mixed-color sublayer is enabled. Using it with variable layer height may affect print quality.',
+      orcaUnsupported: 'OrcaSlicer can\'t slice mixed-color filaments. Switch the slicer to Bambu Studio in Settings to slice this project.',
+    },
     removeFilament: 'Remove filament',
     addedFilamentUnused: "Not used yet: pick it for supports or a region, or it won't be included",
     removeFilamentInUse: 'Used by a process setting. Change that setting first.',
@@ -5658,6 +5673,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Plate {{plateIndex}} of {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: 'Sliced {{name}}',
+    addToQueue: 'Add to queue',
     externalWriteFallbackToast: 'Saved to the internal library: the external folder could not be written to',
     failedTitle: 'Slicing failed',
     failedToast: 'Slicing {{name}} failed: {{detail}}',
@@ -6578,6 +6594,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Remove from the library once it has started printing (the archive keeps it)',
     multiFile: {
       groupLabel: 'What the selected files become',
       alternatives: 'Alternatives',

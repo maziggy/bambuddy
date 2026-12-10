@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import ssl
+import sys
 import threading
 import time
 from collections import deque
@@ -2042,6 +2043,12 @@ class BambuMQTTClient:
         # leaving a permanently-wrong False behind (#2732).
         self._dev_mode_from_hms: bool = False
         self._connect_time: float = 0.0  # monotonic timestamp of last _on_connect
+        # paho retries a lost connection on its own and tells nobody when an
+        # attempt fails, so a printer that never came back left no trace
+        # (#3946). Counted per outage, logged at the first failure and then
+        # at most every CONNECT_FAIL_LOG_INTERVAL.
+        self._connect_failures: int = 0
+        self._connect_fail_logged_at: float = 0.0
 
         # Set when check_staleness() force-closes the socket to trigger reconnect.
         # Prevents _on_disconnect from redundantly broadcasting state (already done).
@@ -2317,8 +2324,43 @@ class BambuMQTTClient:
                 dropped,
             )
 
+    CONNECT_FAIL_LOG_INTERVAL = 300.0
+
+    def network_thread_alive(self) -> bool:
+        """Is paho's network thread still running for the current client?
+
+        That thread is what reconnects after a drop. Once it has ended, nothing
+        will reconnect this client again (#3946)."""
+        client = self._client
+        thread = getattr(client, "_thread", None) if client is not None else None
+        return thread is not None and thread.is_alive()
+
+    def _on_connect_fail(self, client, userdata):
+        """paho could not reopen the connection; it retries after its backoff.
+
+        paho calls this from inside its ``except OSError`` around the attempt,
+        so the error is still the one being handled here."""
+        error = sys.exc_info()[1]
+        self._connect_failures += 1
+        now = time.monotonic()
+        if self._connect_failures > 1 and now - self._connect_fail_logged_at < self.CONNECT_FAIL_LOG_INTERVAL:
+            return
+        self._connect_fail_logged_at = now
+        # INFO, not WARNING: a printer that is switched off fails every attempt.
+        logger.info(
+            "[%s] MQTT reconnect attempt failed (%d so far): %s",
+            self.serial_number,
+            self._connect_failures,
+            f"{type(error).__name__}: {error}" if error is not None else "no error reported",
+        )
+
     def _on_connect(self, client, userdata, flags, rc, properties=None):
         if rc == 0:
+            if self._connect_failures:
+                logger.info(
+                    "[%s] MQTT reconnected after %d failed attempt(s)", self.serial_number, self._connect_failures
+                )
+            self._connect_failures = 0
             # First, before anything here publishes on the new connection.
             self._drop_previous_connection_commands(client)
             self.state.connected = True
@@ -6974,6 +7016,7 @@ class BambuMQTTClient:
         self._client.on_disconnect = self._on_disconnect
         self._client.on_subscribe = self._on_subscribe
         self._client.on_message = self._on_message
+        self._client.on_connect_fail = self._on_connect_fail
 
         # TLS setup - Bambu uses self-signed certs
         ssl_context = ssl.create_default_context()

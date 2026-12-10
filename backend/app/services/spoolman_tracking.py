@@ -147,6 +147,17 @@ async def _get_printer_serial(printer_id: int) -> str:
         return serial_number or ""
 
 
+def _mapped_global_tray_id(slot_id: int, slot_to_tray: list | None) -> int | None:
+    """The tray the print's mapping names for a 1-based slot, or None when it
+    names none (no mapping, too short, or a negative entry). Never a guess by
+    position."""
+    if slot_to_tray and 0 < slot_id <= len(slot_to_tray):
+        mapped_tray = slot_to_tray[slot_id - 1]
+        if isinstance(mapped_tray, int) and mapped_tray >= 0:
+            return mapped_tray
+    return None
+
+
 def _resolve_global_tray_id(slot_id: int, slot_to_tray: list | None, ams_trays: dict | None = None) -> int:
     """Map a 1-based slot_id to a global_tray_id using optional custom mapping.
 
@@ -213,7 +224,14 @@ def _single_slot_tray_from_state(
     if slot_id <= 0:
         return None
 
-    changes = list(getattr(state, "tray_change_log", None) or [])
+    from backend.app.utils.threemf_tools import fed_slots
+
+    # With a 0.00 g support filament the slicer marks used (#3939) the log
+    # also holds that tray's loads, so it names no tray for this slot, and
+    # ``report_usage`` does not split it: the standing readings below decide,
+    # as in the built-in inventory.
+    single_fed = len(fed_slots(filament_usage)) == 1
+    changes = list(getattr(state, "tray_change_log", None) or []) if single_fed else []
     if len(changes) > 1:
         return None
     if len(changes) == 1:
@@ -1120,7 +1138,9 @@ def _multi_slot_tray_changes(
     mapping from print start, and when the log does not fit a backup switch;
     the last is logged, since those prints keep charging the mapped tray.
     """
-    used = [u.get("slot_id", 0) for u in filament_usage or [] if u.get("used_g", 0) > 0]
+    from backend.app.utils.threemf_tools import fed_slots
+
+    used = [u.get("slot_id", 0) for u in fed_slots(filament_usage)]
     if len(used) < 2 or not slot_to_tray:
         return {}
     from backend.app.services.printer_manager import printer_manager
@@ -1649,7 +1669,16 @@ async def _report_partial_usage(
     # the stop layer, and the last gets the rest of the partial grams (#3652).
     # A multi-material print splits only the slots an AMS backup switch moved,
     # each on its own change list (#3650).
-    tray_changes = _single_slot_tray_changes(printer_id, state, filament_usage, start_mapping)
+    # Only a print of one fed filament splits on the whole log: a 0.00 g
+    # support filament the slicer marks used puts its own tray's loads in it
+    # too (#3939).
+    from backend.app.utils.threemf_tools import fed_slots
+
+    tray_changes = (
+        _single_slot_tray_changes(printer_id, state, filament_usage, start_mapping)
+        if len(fed_slots(filament_usage)) == 1
+        else []
+    )
     slot_changes = _multi_slot_tray_changes(printer_id, filament_usage, start_mapping, "Partial usage")
     # Spools swapped by hand on a tray, shared out up to where the print stopped (#3325).
     swaps = _swap_splitter(printer_id, state, layer_usage, current_layer, completed=False)
@@ -1897,7 +1926,11 @@ async def report_usage(printer_id: int, archive_id: int):
         # single-tray path (which uses the stable ``slot_to_tray`` mapping);
         # only a slot an AMS backup switch moved is split there, on its own
         # change list (``_multi_slot_tray_changes``, #3650).
-        nonzero_slots = [u for u in filament_usage if u.get("used_g", 0) > 0]
+        # A 0.00 g filament the slicer marks used counts too: its tray's loads
+        # are in the log as well (#3939).
+        from backend.app.utils.threemf_tools import fed_slots
+
+        nonzero_slots = fed_slots(filament_usage)
         tray_changes: list[tuple[int, int]] = []
         _state = None
         if len(nonzero_slots) == 1:
@@ -2067,15 +2100,26 @@ async def report_usage(printer_id: int, archive_id: int):
                 )
                 # Track which physical slots the 3MF path already covered so
                 # Path 2 doesn't double-charge them.
+                slice_weighed = any((u.get("used_g") or 0) > 0 for u in filament_usage)
                 for u in filament_usage:
-                    if u.get("used_g", 0) <= 0 or u.get("slot_id", 0) in slot_changes:
+                    slot_id = u.get("slot_id", 0)
+                    if u.get("used_g", 0) <= 0:
                         # ``_report_spool_usage_for_slots`` skipped this slot
                         # before resolving a tray for it, so nothing was
                         # charged and Path 2 is free to cover the slot from
                         # remain% -- claiming it here would suppress a real
-                        # drop on the strength of a zero-gram estimate.
+                        # drop on the strength of a zero-gram estimate. Except
+                        # a slot the slicer marks used at 0.00 g beside weighed
+                        # ones, on a tray the mapping names: a support filament
+                        # used for a few millimetres (#3939). That is the
+                        # answer for its tray, and Path 2 charged the tray the
+                        # printer had cleared from 51% to 0% -- half a spool.
+                        mapped = _mapped_global_tray_id(slot_id, slot_to_tray)
+                        if u.get("slicer_used") and slice_weighed and mapped is not None:
+                            handled_global_tray_ids.add(mapped)
                         continue
-                    slot_id = u.get("slot_id", 0)
+                    if slot_id in slot_changes:
+                        continue
                     handled_global_tray_ids.add(_resolve_global_tray_id(slot_id, slot_to_tray, ams_trays))
 
         # --- Path 2: AMS remain%-delta for slots 3MF didn't cover -------

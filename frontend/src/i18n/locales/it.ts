@@ -5540,6 +5540,21 @@ export default {
     filament: 'Profilo filamento',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     addFilament: 'Aggiungi filamento',
+    mixed: {
+      edit: 'Regola',
+      shareOf: 'Quota di {{name}}',
+      remainder: '{{name}}: {{percent}}% (il resto)',
+      gradientStart: 'Inizio',
+      gradientEnd: 'Fine',
+      before: 'Prima',
+      after: 'Nuovo',
+      minShare: 'Ogni filamento mantiene almeno l\'1%.',
+      reset: 'Ripristina',
+      sublayerOff: 'Con i sottostrati a colore misto disattivati, i gradienti vengono stampati come strati alternati 50/50.',
+      turnOn: 'Attivali',
+      variableLayerHeight: 'I sottostrati a colore misto sono attivi. Usarli con l\'altezza layer variabile può influire sulla qualità di stampa.',
+      orcaUnsupported: 'OrcaSlicer non può fare lo slicing di filamenti a colore misto. Imposta Bambu Studio come slicer nelle Impostazioni per elaborare questo progetto.',
+    },
     removeFilament: 'Rimuovi filamento',
     addedFilamentUnused: 'Non ancora usato: sceglilo per i supporti o una zona, altrimenti non verrà incluso',
     removeFilamentInUse: "Usato da un'impostazione di processo. Cambia prima quell'impostazione.",
@@ -5608,6 +5623,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Piatto {{plateIndex}} di {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '{{name}} sezionato',
+    addToQueue: 'Aggiungi alla coda di stampa',
     externalWriteFallbackToast: 'Salvato nella libreria interna: impossibile scrivere nella cartella esterna',
     failedTitle: 'Slicing fallito',
     failedToast: 'Slicing di {{name}} fallito: {{detail}}',
@@ -6516,6 +6532,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: "Rimuovi dalla libreria una volta avviata la stampa (l'archivio lo conserva)",
     multiFile: {
       groupLabel: 'Cosa diventano i file selezionati',
       alternatives: 'Alternative',

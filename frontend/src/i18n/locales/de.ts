@@ -5553,6 +5553,21 @@ export default {
     filament: 'Filament-Profil',
     filamentSlot: 'Filament {{index}} – {{type}}',
     addFilament: 'Filament hinzufügen',
+    mixed: {
+      edit: 'Anpassen',
+      shareOf: 'Anteil von {{name}}',
+      remainder: '{{name}}: {{percent}} % (der Rest)',
+      gradientStart: 'Anfang',
+      gradientEnd: 'Ende',
+      before: 'Vorher',
+      after: 'Neu',
+      minShare: 'Jedes Filament behält mindestens 1 %.',
+      reset: 'Zurücksetzen',
+      sublayerOff: 'Mit ausgeschalteten Mischfarben-Teilschichten werden Verläufe als abwechselnde 50/50-Schichten gedruckt.',
+      turnOn: 'Einschalten',
+      variableLayerHeight: 'Mischfarben-Teilschichten sind aktiviert. Zusammen mit variabler Schichthöhe kann das die Druckqualität beeinträchtigen.',
+      orcaUnsupported: 'OrcaSlicer kann keine Mischfarben-Filamente slicen. Stelle den Slicer in den Einstellungen auf Bambu Studio um, um dieses Projekt zu slicen.',
+    },
     removeFilament: 'Filament entfernen',
     addedFilamentUnused: 'Noch nicht verwendet: für Stützen oder einen Bereich auswählen, sonst wird es nicht übernommen',
     removeFilamentInUse: 'Wird von einer Prozesseinstellung verwendet. Ändern Sie zuerst diese Einstellung.',
@@ -5621,6 +5636,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Platte {{plateIndex}} von {{plateCount}} • {{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     completedToast: '{{name}} wurde gesliced',
+    addToQueue: 'Zur Druckwarteschlange hinzufügen',
     externalWriteFallbackToast: 'In der internen Bibliothek gespeichert: In den externen Ordner konnte nicht geschrieben werden',
     failedTitle: 'Slicen fehlgeschlagen',
     failedToast: 'Slicen von {{name}} fehlgeschlagen: {{detail}}',
@@ -6530,6 +6546,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Nach dem Druckstart aus der Bibliothek entfernen (das Archiv behält es)',
     multiFile: {
       groupLabel: 'Was aus den gewählten Dateien wird',
       alternatives: 'Alternativen',

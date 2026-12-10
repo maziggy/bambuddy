@@ -2313,7 +2313,7 @@ function PrinterCard({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { hasPermission, canModify, authEnabled, isAdmin } = useAuth();
+  const { hasPermission, hasAnyPermission, canModify, authEnabled, isAdmin } = useAuth();
   const [showMenu, setShowMenu] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteArchives, setDeleteArchives] = useState(true);
@@ -3899,6 +3899,10 @@ function PrinterCard({
   // uploaded and then rejected by the queue, leaving it stranded. The Print
   // button below has always checked this pair.
   const canDrop = hasPermission('library:upload') && hasPermission('queue:create');
+  // Direct Print removes its upload from the library once it prints (#3880), which the queue
+  // only accepts from someone who may delete the file. The upload is theirs, so delete_own
+  // is enough; without either the job is queued as before and the file stays.
+  const canCleanupDirectPrint = hasAnyPermission('library:delete_own', 'library:delete_all');
 
   // Drives the wording alone. Shared with the PrintModal so the card's promise
   // and the modal's own "will start later" toast cannot disagree.
@@ -7525,7 +7529,7 @@ function PrinterCard({
           initialSelectedPrinterIds={[printer.id]}
           onClose={() => setPrintAfterUpload(null)}
           onSuccess={() => setPrintAfterUpload(null)}
-          cleanupLibraryAfterDispatch
+          cleanupLibraryAfterDispatch={canCleanupDirectPrint}
         />
       )}
 

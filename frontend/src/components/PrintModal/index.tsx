@@ -1,4 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { isSlicedLibraryFile } from '../../utils/libraryFiles';
 import { AlertCircle, AlertTriangle, Eraser, Layers, Loader2, Pencil, Printer, ThumbsUp, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -120,7 +121,7 @@ export function PrintModal({
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const { hasPermission, hasAnyPermission, user } = useAuth();
+  const { hasPermission, hasAnyPermission, canModify, user } = useAuth();
   const filamentPolicies = useFilamentPolicies();
   // Their jobs wait for someone to start them (#1620); the server enforces it,
   // this keeps the request and the dialog honest about it.
@@ -567,6 +568,24 @@ export function PrintModal({
     enabled: isLibraryFile && !!libraryFileId,
     refetchOnMount: 'always',
   });
+
+  // "Remove from the library once it has started printing" (#3880): opt-in, off by default, for a single sliced
+  // library file. Uses the queue's cleanup_library_after_dispatch (the archive keeps a copy). Hidden where it would
+  // do nothing or isn't the user's call: a user who may not delete this file (same check as the File Manager's
+  // Delete), external files (the scheduler never deletes those), multi-file / variant jobs, and the Direct-Print
+  // flow, which already sets cleanup itself when the user may delete the file.
+  const [removeAfterStart, setRemoveAfterStart] = useState(false);
+  const offerLibraryCleanup =
+    mode === 'create' &&
+    isLibraryFile &&
+    !isMultiFile &&
+    !cleanupLibraryAfterDispatch &&
+    !!libraryFileDetails &&
+    !libraryFileDetails.is_external &&
+    isSlicedLibraryFile(libraryFileDetails) &&
+    canModify('library', 'delete', libraryFileDetails.created_by_id);
+  // Unchanged when the box isn't ticked: the prop's own value (usually undefined, so the field is omitted).
+  const cleanupAfterDispatch = offerLibraryCleanup && removeAfterStart ? true : cleanupLibraryAfterDispatch;
 
   // "Clears plate automatically" is decided once it was seeded from the single
   // file / archive / queue item it applies to, or the user touched the pill.
@@ -1957,7 +1976,7 @@ export function PrintModal({
               clears_plate: clearsPlatePayload,
               project_id: projectId ?? undefined,
               cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
-              cleanup_library_after_dispatch: cleanupLibraryAfterDispatch,
+              cleanup_library_after_dispatch: cleanupAfterDispatch,
             };
             if (useStagger) {
               const groupIndex = Math.floor(printerIndex / scheduleOptions.staggerGroupSize);
@@ -2155,7 +2174,7 @@ export function PrintModal({
       cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
       estimated_cost: billingEnabled && selectedCostCenterId != null ? plateEstimatedCost : undefined,
       batch_id: autoBatchId ?? undefined,
-      cleanup_library_after_dispatch: cleanupLibraryAfterDispatch,
+      cleanup_library_after_dispatch: cleanupAfterDispatch,
       };
     };
 
@@ -3073,6 +3092,24 @@ export function PrintModal({
                   </span>
                 )}
               </div>
+            )}
+
+            {offerLibraryCleanup && (
+              <label className="flex items-start gap-2 text-sm text-bambu-gray cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 accent-bambu-green"
+                  checked={removeAfterStart}
+                  onChange={(e) => setRemoveAfterStart(e.target.checked)}
+                  data-testid="remove-after-start"
+                />
+                <span>
+                  {t(
+                    'printModal.removeAfterStart',
+                    'Remove from the library once it has started printing (the archive keeps it)',
+                  )}
+                </span>
+              </label>
             )}
 
             {/* Schedule options */}

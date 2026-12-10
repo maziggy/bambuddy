@@ -5590,6 +5590,21 @@ export default {
     filament: 'Profil filamentu',
     filamentSlot: 'Filament {{index}} ({{type}})',
     addFilament: 'Dodaj filament',
+    mixed: {
+      edit: 'Dostosuj',
+      shareOf: 'Udział {{name}}',
+      remainder: '{{name}}: {{percent}}% (reszta)',
+      gradientStart: 'Początek',
+      gradientEnd: 'Koniec',
+      before: 'Przed',
+      after: 'Nowy',
+      minShare: 'Każdy filament zachowuje co najmniej 1%.',
+      reset: 'Resetuj',
+      sublayerOff: 'Przy wyłączonych podwarstwach koloru mieszanego gradienty drukują się jako naprzemienne warstwy 50/50.',
+      turnOn: 'Włącz',
+      variableLayerHeight: 'Podwarstwy koloru mieszanego są włączone. Użycie ich ze zmienną wysokością warstwy może wpłynąć na jakość wydruku.',
+      orcaUnsupported: 'OrcaSlicer nie potrafi pociąć filamentów o kolorze mieszanym. Zmień slicer na Bambu Studio w Ustawieniach, aby pociąć ten projekt.',
+    },
     removeFilament: 'Usuń filament',
     addedFilamentUnused: 'Jeszcze nieużywany: wybierz go dla podpór lub obszaru, inaczej nie zostanie uwzględniony',
     removeFilamentInUse: 'Używany przez ustawienie procesu. Najpierw zmień to ustawienie.',
@@ -5658,6 +5673,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Płyta {{plateIndex}} z {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: 'Pokrojono {{name}}',
+    addToQueue: 'Dodaj do kolejki druku',
     externalWriteFallbackToast: 'Zapisano w wewnętrznej bibliotece: nie udało się zapisać do folderu zewnętrznego',
     failedTitle: 'Cięcie nie powiodło się',
     failedToast: 'Cięcie {{name}} nie powiodło się: {{detail}}',
@@ -6577,6 +6593,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Usuń z biblioteki po rozpoczęciu druku (archiwum zachowa kopię)',
     multiFile: {
       groupLabel: 'Czym stają się wybrane pliki',
       alternatives: 'Alternatywy',

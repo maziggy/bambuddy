@@ -5541,6 +5541,21 @@ export default {
     filament: 'Profil de filament',
     filamentSlot: 'Filament {{index}} – {{type}}',
     addFilament: 'Ajouter un filament',
+    mixed: {
+      edit: 'Ajuster',
+      shareOf: 'Part de {{name}}',
+      remainder: '{{name}} : {{percent}} % (le reste)',
+      gradientStart: 'Début',
+      gradientEnd: 'Fin',
+      before: 'Avant',
+      after: 'Nouveau',
+      minShare: 'Chaque filament garde au moins 1 %.',
+      reset: 'Réinitialiser',
+      sublayerOff: 'Sans les sous-couches de couleur mélangée, les dégradés s\'impriment en couches alternées 50/50.',
+      turnOn: 'Les activer',
+      variableLayerHeight: 'Les sous-couches de couleur mélangée sont activées. Avec une hauteur de couche variable, la qualité d\'impression peut en souffrir.',
+      orcaUnsupported: 'OrcaSlicer ne peut pas trancher les filaments de couleur mélangée. Choisissez Bambu Studio comme trancheur dans les Paramètres pour trancher ce projet.',
+    },
     removeFilament: 'Retirer le filament',
     addedFilamentUnused: 'Pas encore utilisé : choisissez-le pour les supports ou une zone, sinon il ne sera pas inclus',
     removeFilamentInUse: "Utilisé par un réglage de traitement. Modifiez d'abord ce réglage.",
@@ -5609,6 +5624,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Plateau {{plateIndex}} sur {{plateCount}} • {{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     completedToast: '{{name}} découpé',
+    addToQueue: 'Ajouter à la file',
     externalWriteFallbackToast: 'Enregistré dans la bibliothèque interne : impossible d\'écrire dans le dossier externe',
     failedTitle: 'Échec du découpage',
     failedToast: 'Échec du découpage de {{name}} : {{detail}}',
@@ -6517,6 +6533,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: "Retirer de la bibliothèque une fois l'impression lancée (l'archive le conserve)",
     multiFile: {
       groupLabel: 'Ce que deviennent les fichiers sélectionnés',
       alternatives: 'Alternatives',

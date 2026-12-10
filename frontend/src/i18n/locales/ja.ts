@@ -5553,6 +5553,21 @@ export default {
     filament: 'フィラメントプロファイル',
     filamentSlot: 'フィラメント {{index}}（{{type}}）',
     addFilament: 'フィラメントを追加',
+    mixed: {
+      edit: '調整',
+      shareOf: '{{name}}の割合',
+      remainder: '{{name}}: {{percent}}%（残り）',
+      gradientStart: '開始',
+      gradientEnd: '終了',
+      before: '変更前',
+      after: '変更後',
+      minShare: '各フィラメントは最低1%を保ちます。',
+      reset: 'リセット',
+      sublayerOff: '混色サブレイヤーがオフのため、グラデーションは50/50の交互レイヤーで印刷されます。',
+      turnOn: 'オンにする',
+      variableLayerHeight: '混色サブレイヤーが有効です。可変レイヤー高さと併用すると印刷品質に影響する場合があります。',
+      orcaUnsupported: 'OrcaSlicer は混色フィラメントをスライスできません。このプロジェクトをスライスするには、設定でスライサーを Bambu Studio に切り替えてください。',
+    },
     removeFilament: 'フィラメントを削除',
     addedFilamentUnused: 'まだ使われていません。サポートや領域に指定しないと含まれません',
     removeFilamentInUse: 'プロセス設定で使用中です。先にその設定を変更してください。',
@@ -5621,6 +5636,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: 'プレート {{plateIndex}} / {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '{{name}}をスライス済み',
+    addToQueue: '印刷キューに追加',
     externalWriteFallbackToast: '内部ライブラリに保存しました: 外部フォルダーに書き込めませんでした',
     failedTitle: 'スライスに失敗しました',
     failedToast: '{{name}}のスライスに失敗: {{detail}}',
@@ -6530,6 +6546,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: '印刷開始後にライブラリから削除（アーカイブには残ります）',
     multiFile: {
       groupLabel: '選択したファイルの扱い',
       alternatives: '候補',

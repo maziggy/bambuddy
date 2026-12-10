@@ -3,9 +3,10 @@
  * printed from, labelled as their rows are, with whole percentages, or the
  * first component's range for a gradient.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { MixedFilament } from '../../types/plates';
 import { getColorName } from '../../utils/colors';
+import { loadMixRecipes } from '../../utils/filamentMixer';
 import { blendHex, describeMix, mixSwatch } from '../../utils/mixedFilaments';
 
 const filaments = [
@@ -85,9 +86,14 @@ describe('describeMix', () => {
 });
 
 describe('mixSwatch', () => {
+  beforeAll(async () => {
+    await loadMixRecipes();
+  });
+
+  // Bambu Studio's mixing model (#3919), so these are pigment blends, not RGB averages.
   it('blends two colors by the first one\'s share', () => {
-    expect(blendHex('#FFFFFF', '#000000', 0.8)).toBe('#CCCCCC');
-    expect(blendHex('#0090DA', '#E24585', 1)).toBe('#0090DA');
+    expect(blendHex('#FFFFFF', '#000000', 0.8)).toBe('#A3A7AA');
+    expect(blendHex('#0090DA', '#E24585', 0.5)).toBe('#6F517D');
     expect(blendHex('not a color', '#000000', 0.5)).toBeNull();
   });
 
@@ -95,7 +101,7 @@ describe('mixSwatch', () => {
     const m = mix({ components: [1, 5], gradient: { start: 0.8, end: 0.2 } });
     const recipe = describeMix(m, filaments, labels, slotLabel);
 
-    expect(mixSwatch(m, recipe)).toBe('linear-gradient(to right, #CCCCCC, #333333)');
+    expect(mixSwatch(m, recipe)).toBe('linear-gradient(to right, #A3A7AA, #424446)');
   });
 
   it('a ratio mix is its own color', () => {

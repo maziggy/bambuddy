@@ -1104,8 +1104,8 @@ def _consumed_mapping_entries(mapping: list | None, required: list[dict] | None)
     """The ``mapping`` entries for the slots this plate actually prints.
 
     ``required`` comes from ``extract_filament_requirements``, which drops any
-    filament with ``used_g <= 0`` — so a slot_id present there is one the plate
-    consumes, and one absent from it is padding. That distinction is why this
+    filament with ``used_g <= 0`` the slicer does not mark used — so a slot_id
+    present there is one the plate consumes, and one absent from it is padding. That distinction is why this
     decision lives here and not in the MQTT command builder: a ``-1`` in the
     mapping means either "this plate does not print filament N" or "we never
     worked out which tray", and only the plate's own filament list separates

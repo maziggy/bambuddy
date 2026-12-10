@@ -710,6 +710,8 @@ EnvironmentFile=$INSTALL_PATH/.env
 Environment="DATA_DIR=$DATA_DIR"
 Environment="LOG_DIR=$LOG_DIR"
 Environment="TZ=$TIMEZONE"
+# Fewer glibc arenas keep a long-running process from growing (#3834)
+Environment="MALLOC_ARENA_MAX=2"
 
 # --loop asyncio required: uvloop can truncate VP FTP uploads (#1896)
 # --timeout-graceful-shutdown required: uvicorn otherwise waits forever for

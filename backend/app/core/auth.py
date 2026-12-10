@@ -2440,6 +2440,35 @@ def require_clear_plate_permission(actor: User | ApiKeyActor | None) -> None:
         )
 
 
+def require_library_cleanup_permission(actor: User | ApiKeyActor | None, created_by_ids: list[int | None]) -> None:
+    """Refuse a queue job that deletes library files its creator may not delete (#3880).
+
+    A job queued with ``cleanup_library_after_dispatch`` removes its library file once the
+    print starts, so queueing one takes what deleting the file takes, as on the library's
+    delete route: library:delete_all for any file, library:delete_own for files the actor
+    created. A file with no owner needs delete_all. ``created_by_ids`` holds the owner of
+    every file the job may remove. ``actor`` is the route's ``RequestActor``: None is auth
+    off, and an API key answers with what its scope flags and its owner allow.
+    """
+    if actor is None or not created_by_ids:
+        return
+    if actor.has_permission(Permission.LIBRARY_DELETE_ALL.value):
+        return
+    if (
+        actor.has_permission(Permission.LIBRARY_DELETE_OWN.value)
+        and actor.id is not None
+        and all(owner_id == actor.id for owner_id in created_by_ids)
+    ):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail=(
+            "Removing the file once it prints requires "
+            f"{Permission.LIBRARY_DELETE_ALL.value}, or {Permission.LIBRARY_DELETE_OWN.value} on your own file"
+        ),
+    )
+
+
 async def actor_still_exists(db: AsyncSession, actor: User | ApiKeyActor | None) -> bool:
     """Whether the user a request started as still exists.
 

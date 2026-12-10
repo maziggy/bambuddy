@@ -1922,7 +1922,11 @@ async def get_printer_file_plates(
     import defusedxml.ElementTree as ET
 
     from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
-    from backend.app.utils.threemf_tools import extract_build_volume_from_3mf, read_model_settings
+    from backend.app.utils.threemf_tools import (
+        extract_build_volume_from_3mf,
+        read_model_settings,
+        slice_filament_is_used,
+    )
 
     printer = await _load_printer_or_404(printer_id)
 
@@ -2062,7 +2066,7 @@ async def get_printer_file_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),

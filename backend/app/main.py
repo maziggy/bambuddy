@@ -1506,6 +1506,7 @@ async def forget_printer(printer_id: int) -> None:
         _nozzle_count_updated,
         _runtime_seen_connected,
         _timelapse_baselines_unread,
+        _connection_watchdog_port_closed_noted,
     ):
         marked.discard(printer_id)
 
@@ -12870,6 +12871,9 @@ CONNECTION_WATCHDOG_OFFLINE_GRACE = 300
 # Per-printer floor between rebuild attempts.
 CONNECTION_WATCHDOG_RETRY_INTERVAL = 300
 _connection_watchdog_last_attempt: dict[int, float] = {}
+# Printers already reported as not answering in the current outage, so that
+# line is written once per outage rather than every sweep (#3946).
+_connection_watchdog_port_closed_noted: set[int] = set()
 
 
 async def _recover_dead_printer_sessions() -> int:
@@ -12889,6 +12893,7 @@ async def _recover_dead_printer_sessions() -> int:
         try:
             if client.state.connected:
                 _connection_watchdog_last_attempt.pop(printer_id, None)
+                _connection_watchdog_port_closed_noted.discard(printer_id)
                 continue
 
             # Time since the last inbound message is the age of the last known
@@ -12907,28 +12912,45 @@ async def _recover_dead_printer_sessions() -> int:
             if last_attempt is not None and now - last_attempt < CONNECTION_WATCHDOG_RETRY_INTERVAL:
                 continue
 
-            if not await check_port(client.ip_address, PORT_MQTT):
+            # paho's network thread is what reconnects after a drop. Once it
+            # has ended nothing ever will, so the client is rebuilt even for a
+            # printer that is switched off: the new one keeps retrying and
+            # connects when the printer comes back (#3946).
+            thread_alive = client.network_thread_alive()
+            if thread_alive and not await check_port(client.ip_address, PORT_MQTT):
                 # Switched off, unplugged, or off the network. Paho's retry is
-                # the right handler; say so at debug level and move on.
-                logger.debug(
-                    "[#2732] Printer %s offline for %.0fs and its MQTT port is not answering "
-                    "— leaving the reconnect to paho",
-                    printer_id,
-                    offline_for,
-                )
+                # the right handler. Said once per outage, so a sweep that
+                # skipped a printer is visible in the log (#3946).
+                if printer_id not in _connection_watchdog_port_closed_noted:
+                    _connection_watchdog_port_closed_noted.add(printer_id)
+                    logger.info(
+                        "[#2732] Printer %s offline for %.0fs and its MQTT port is not answering "
+                        "— leaving the reconnect to paho",
+                        printer_id,
+                        offline_for,
+                    )
                 _connection_watchdog_last_attempt[printer_id] = now
                 continue
 
             _connection_watchdog_last_attempt[printer_id] = now
             recovered += 1
-            logger.warning(
-                "[#2732] Printer %s has been offline for %.0fs but answers on MQTT port %d — "
-                "rebuilding the client with a fresh session (last connect error: %s)",
-                printer_id,
-                offline_for,
-                PORT_MQTT,
-                client.last_connect_error or "none recorded",
-            )
+            _connection_watchdog_port_closed_noted.discard(printer_id)
+            if thread_alive:
+                logger.warning(
+                    "[#2732] Printer %s has been offline for %.0fs but answers on MQTT port %d — "
+                    "rebuilding the client with a fresh session (last connect error: %s)",
+                    printer_id,
+                    offline_for,
+                    PORT_MQTT,
+                    client.last_connect_error or "none recorded",
+                )
+            else:
+                logger.warning(
+                    "[#3946] Printer %s has been offline for %.0fs and its MQTT network thread has "
+                    "stopped, so nothing would reconnect it — rebuilding the client",
+                    printer_id,
+                    offline_for,
+                )
             # Async context, so this takes the hard-reset path: fresh client_id,
             # paho's QoS 1 queue dropped. That matters — a project_file left
             # unacked on the dead session would otherwise replay into the new
@@ -12948,7 +12970,13 @@ async def _connection_watchdog_loop():
         try:
             await _recover_dead_printer_sessions()
         except asyncio.CancelledError:
-            break
+            # Only a cancel of this task (shutdown) ends the loop. One raised
+            # by something awaited inside the sweep used to end it as well,
+            # silently, and with it every later recovery (#3946).
+            task = asyncio.current_task()
+            if task is None or task.cancelling():
+                break
+            logger.warning("Connection watchdog sweep was cancelled from inside; continuing")
         except Exception as e:
             logger.warning("Connection watchdog sweep failed: %s", e)
         await asyncio.sleep(CONNECTION_WATCHDOG_INTERVAL)
@@ -12967,6 +12995,7 @@ def stop_connection_watchdog():
         _connection_watchdog_task.cancel()
         _connection_watchdog_task = None
         _connection_watchdog_last_attempt.clear()
+        _connection_watchdog_port_closed_noted.clear()
         logging.getLogger(__name__).info("Printer connection watchdog stopped")
 
 

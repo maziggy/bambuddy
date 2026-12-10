@@ -23,11 +23,13 @@ from backend.app.main import (
     CONNECTION_WATCHDOG_OFFLINE_GRACE,
     CONNECTION_WATCHDOG_RETRY_INTERVAL,
     _connection_watchdog_last_attempt,
+    _connection_watchdog_loop,
+    _connection_watchdog_port_closed_noted,
     _recover_dead_printer_sessions,
 )
 
 
-def _client(*, connected: bool, last_message_age: float | None, ip: str = "192.168.1.100"):
+def _client(*, connected: bool, last_message_age: float | None, ip: str = "192.168.1.100", thread_alive: bool = True):
     """Stand-in for BambuMQTTClient with only the fields the watchdog reads."""
     return SimpleNamespace(
         state=SimpleNamespace(connected=connected),
@@ -35,6 +37,7 @@ def _client(*, connected: bool, last_message_age: float | None, ip: str = "192.1
         ip_address=ip,
         last_connect_error=None,
         force_reconnect_stale_session=MagicMock(),
+        network_thread_alive=MagicMock(return_value=thread_alive),
     )
 
 
@@ -49,8 +52,10 @@ async def _sweep(clients: dict, *, port_open: bool = True):
 @pytest.fixture(autouse=True)
 def _clear_cooldowns():
     _connection_watchdog_last_attempt.clear()
+    _connection_watchdog_port_closed_noted.clear()
     yield
     _connection_watchdog_last_attempt.clear()
+    _connection_watchdog_port_closed_noted.clear()
 
 
 class TestRebuildsDeadSessions:
@@ -159,3 +164,129 @@ class TestSweepIsFaultTolerant:
 
         assert await _sweep({1: bad, 2: good}) == 2
         good.force_reconnect_stale_session.assert_called_once()
+
+
+class TestStoppedNetworkThread:
+    """#3946: after some drops paho's network thread was gone, so nothing
+    reconnected, and the port check then kept the watchdog away for good."""
+
+    @pytest.mark.asyncio
+    async def test_rebuilt_even_when_the_port_does_not_answer(self):
+        client = _client(connected=False, last_message_age=9999.0, thread_alive=False)
+        assert await _sweep({1: client}, port_open=False) == 1
+        client.force_reconnect_stale_session.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_still_waits_out_the_grace_period(self):
+        client = _client(connected=False, last_message_age=CONNECTION_WATCHDOG_OFFLINE_GRACE - 30, thread_alive=False)
+        assert await _sweep({1: client}, port_open=False) == 0
+
+    @pytest.mark.asyncio
+    async def test_still_takes_the_retry_interval(self):
+        client = _client(connected=False, last_message_age=9999.0, thread_alive=False)
+        await _sweep({1: client}, port_open=False)
+        assert await _sweep({1: client}, port_open=False) == 0
+        client.force_reconnect_stale_session.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_running_thread_and_closed_port_is_still_left_to_paho(self):
+        client = _client(connected=False, last_message_age=9999.0, thread_alive=True)
+        assert await _sweep({1: client}, port_open=False) == 0
+        client.force_reconnect_stale_session.assert_not_called()
+
+
+class TestPortClosedIsLoggedOncePerOutage:
+    @pytest.mark.asyncio
+    async def test_logged_at_info_once(self, caplog):
+        client = _client(connected=False, last_message_age=9999.0)
+        with caplog.at_level("INFO", logger="backend.app.main"):
+            await _sweep({1: client}, port_open=False)
+            _connection_watchdog_last_attempt[1] -= CONNECTION_WATCHDOG_RETRY_INTERVAL + 1
+            await _sweep({1: client}, port_open=False)
+        lines = [r for r in caplog.records if "MQTT port is not answering" in r.getMessage()]
+        assert len(lines) == 1
+        assert lines[0].levelname == "INFO"
+
+    @pytest.mark.asyncio
+    async def test_logged_again_after_the_printer_was_back(self, caplog):
+        client = _client(connected=False, last_message_age=9999.0)
+        with caplog.at_level("INFO", logger="backend.app.main"):
+            await _sweep({1: client}, port_open=False)
+            client.state.connected = True
+            await _sweep({1: client}, port_open=False)
+            client.state.connected = False
+            _connection_watchdog_last_attempt.pop(1, None)
+            await _sweep({1: client}, port_open=False)
+        lines = [r for r in caplog.records if "MQTT port is not answering" in r.getMessage()]
+        assert len(lines) == 2
+
+
+class TestLoopSurvivesAStrayCancel:
+    @pytest.mark.asyncio
+    async def test_cancelled_error_from_inside_the_sweep_does_not_end_the_loop(self):
+        """A CancelledError raised by something the sweep awaits, not by a
+        cancel of the watchdog task, used to end the loop for good (#3946)."""
+        import asyncio
+
+        calls = 0
+
+        async def sweep():
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise asyncio.CancelledError
+            if calls >= 3:
+                gate.set()
+            return 0
+
+        gate = asyncio.Event()
+        real_sleep = asyncio.sleep
+
+        async def fast_sleep(_seconds):
+            await real_sleep(0)
+
+        with (
+            patch("backend.app.main._recover_dead_printer_sessions", sweep),
+            patch("backend.app.main.asyncio.sleep", fast_sleep),
+        ):
+            task = asyncio.create_task(_connection_watchdog_loop())
+            await asyncio.wait_for(gate.wait(), timeout=5)
+            assert not task.done()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert calls >= 3
+
+    @pytest.mark.asyncio
+    async def test_cancelling_the_task_still_stops_it(self):
+        import asyncio
+
+        class _StillRunning(BaseException):
+            """Raised by the next sleep, so a loop that swallowed the cancel
+            ends with this instead of spinning forever."""
+
+        started = asyncio.Event()
+        cancel_sent = False
+
+        async def sweep():
+            started.set()
+            await asyncio.Event().wait()
+
+        real_sleep = asyncio.sleep
+
+        async def fast_sleep(_seconds):
+            if cancel_sent:
+                raise _StillRunning
+            await real_sleep(0)
+
+        with (
+            patch("backend.app.main._recover_dead_printer_sessions", sweep),
+            patch("backend.app.main.asyncio.sleep", fast_sleep),
+        ):
+            task = asyncio.create_task(_connection_watchdog_loop())
+            await asyncio.wait_for(started.wait(), timeout=5)
+            cancel_sent = True
+            task.cancel()
+            done, _ = await asyncio.wait({task}, timeout=5)
+        assert task in done
+        assert task.cancelled() or task.exception() is None

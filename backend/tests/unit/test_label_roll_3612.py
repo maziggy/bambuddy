@@ -65,9 +65,10 @@ def test_every_tape_renders_at_exact_dots(tape):
     layout = RollLayout(tape, 80)  # type: ignore[arg-type]
     images = list(iter_pdf_images(render_labels(layout, [data(1), data(2)], monochrome=True), 300))
     assert len(images) == 2
-    # Landscape: width = length, height = printable dots (rendering may be a pixel off).
-    assert abs(images[0].height - TAPES[tape].printable_dots) <= 1
-    assert abs(images[0].width - round(layout.length_mm / 25.4 * 300)) <= 1
+    # Landscape: along the tape unless the label reads across it (rendering may be a pixel off).
+    along, across = images[0].size[::-1] if layout.across_tape else images[0].size
+    assert abs(across - TAPES[tape].printable_dots) <= 1
+    assert abs(along - round(layout.length_mm / 25.4 * 300)) <= 1
 
 
 @pytest.mark.parametrize("requested_length", [20, 40, 90, 200])
@@ -79,6 +80,14 @@ def test_die_cut_layout_uses_fixed_printable_length(requested_length):
     image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True), 300))
     assert abs(image.width - 991) <= 1
     assert abs(image.height - 306) <= 1
+
+
+def test_die_cut_62x29_reads_across_the_tape():
+    layout = RollLayout("62x29", 29)
+    assert layout.across_tape
+    image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True), 300))
+    assert abs(image.width - 696) <= 1
+    assert abs(image.height - 271) <= 1
 
 
 def test_no_sheet_capacity():

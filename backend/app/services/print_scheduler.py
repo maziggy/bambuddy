@@ -72,6 +72,17 @@ from backend.app.services.bambu_ftp import (
     with_ftp_retry,
 )
 from backend.app.services.bambu_mqtt import _RACK_NOZZLE_IDS, HMS_MQTT_VERIFY_FAILED, resolve_rack_plan_mapping
+from backend.app.services.drying_plan import (
+    DEFAULT_MATERIAL_TABLE,
+    MATERIAL_KEY_ALIASES,
+    dryer_humidity_percent,
+    dryer_trays,
+    dryer_type,
+    load_material_table,
+    normalize_material,
+    plan_drying,
+    resolve_material_key,
+)
 from backend.app.services.filament_deficit import FilamentDeficit, compute_deficit_for_queue_item
 from backend.app.services.finance_budget import (
     create_budget_reservation,
@@ -109,7 +120,6 @@ from backend.app.services.spool_assignment_notifications import (
     _slot_label_from_global_tray,
 )
 from backend.app.utils.ams_drying import is_countdown_parked
-from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.archive_paths import archive_photos_dir
 from backend.app.utils.color_utils import color6_key, forced_colors_match, perceptual_color_distance
 from backend.app.utils.filament_types import canonical_filament_type
@@ -367,6 +377,10 @@ def _never_heated(unit_state: dict[str, object]) -> int:
 # derived from the scheduler cadence — four missed passes — with this floor so
 # a fast-polling configuration does not void streaks on a single hiccup.
 AUTO_DRY_SUSTAINED_GAP_FLOOR_SECONDS = 120
+
+# The dryers auto-drying starts cycles on (drying_plan.dryer_type): AMS 2 Pro,
+# AMS HT and the H3C's AMS 3H (#3892).
+AUTO_DRYING_DRYERS = frozenset({"n3f", "n3s", "n10a"})
 
 # How long a finished scheduled drying row is kept before it is pruned.
 SCHEDULED_DRYING_RETENTION_DAYS = 7
@@ -1893,18 +1907,9 @@ async def load_plate_clear_policy(db: AsyncSession, printer_id: int) -> tuple[bo
 class PrintScheduler:
     """Background scheduler that processes the print queue."""
 
-    # Built-in drying presets per filament type (from BambuStudio filament profiles)
-    # Format: { n3f_temp, n3s_temp, n3f_hours, n3s_hours }
-    DEFAULT_DRYING_PRESETS: dict[str, dict[str, int]] = {
-        "PLA": {"n3f": 45, "n3s": 45, "n3f_hours": 12, "n3s_hours": 12},
-        "PETG": {"n3f": 65, "n3s": 65, "n3f_hours": 12, "n3s_hours": 12},
-        "TPU": {"n3f": 65, "n3s": 75, "n3f_hours": 12, "n3s_hours": 18},
-        "ABS": {"n3f": 65, "n3s": 80, "n3f_hours": 12, "n3s_hours": 8},
-        "ASA": {"n3f": 65, "n3s": 80, "n3f_hours": 12, "n3s_hours": 8},
-        "PA": {"n3f": 65, "n3s": 85, "n3f_hours": 12, "n3s_hours": 12},
-        "PC": {"n3f": 65, "n3s": 80, "n3f_hours": 12, "n3s_hours": 8},
-        "PVA": {"n3f": 65, "n3s": 85, "n3f_hours": 12, "n3s_hours": 18},
-    }
+    # The material table's built-in rows (the ``drying_presets`` setting until
+    # the user edits it). Lives with the shared drying plan now (#3892).
+    DEFAULT_DRYING_PRESETS: dict[str, dict[str, int]] = DEFAULT_MATERIAL_TABLE
 
     def __init__(self):
         self._running = False
@@ -2733,11 +2738,18 @@ class PrintScheduler:
             # model-based branch already has its names from `_printers_for_model`.
             pinned_printer_ids = {i.printer_id for i in items if i.printer_id}
             pinned_printers: dict[int, tuple[str, str]] = {}
+            # Pinned printers in maintenance mode (#3922): they get no dispatch.
+            pinned_in_maintenance: set[int] = set()
             if pinned_printer_ids:
                 pinned_rows = await db.execute(
-                    select(Printer.id, Printer.name, Printer.model).where(Printer.id.in_(pinned_printer_ids))
+                    select(Printer.id, Printer.name, Printer.model, Printer.is_active).where(
+                        Printer.id.in_(pinned_printer_ids)
+                    )
                 )
-                pinned_printers = {pid: (name or "", model or "") for pid, name, model in pinned_rows.all()}
+                for pid, name, model, is_active in pinned_rows.all():
+                    pinned_printers[pid] = (name or "", model or "")
+                    if not is_active:
+                        pinned_in_maintenance.add(pid)
 
             def printer_label(printer_id: int) -> str:
                 """What to call this printer in a queue row."""
@@ -3081,6 +3093,15 @@ class PrintScheduler:
                             notify=False,
                         )
                         skip_reasons["printer_out_of_scope"] = skip_reasons.get("printer_out_of_scope", 0) + 1
+                        continue
+
+                    # Maintenance mode (#3922): no dispatch, and before the
+                    # smart-plug power-on below, which would switch the printer
+                    # on and connect it. Silent: maintenance also pauses the
+                    # printer's notifications. The job starts once it ends.
+                    if item.printer_id in pinned_in_maintenance:
+                        await hold_item(item, f"Maintenance: {printer_label(item.printer_id)}", notify=False)
+                        skip_reasons["maintenance"] = skip_reasons.get("maintenance", 0) + 1
                         continue
 
                     # Cross-model safety gate (#2578) for a job on one printer
@@ -7657,16 +7678,7 @@ class PrintScheduler:
 
     async def _get_drying_presets(self, db: AsyncSession) -> dict[str, dict[str, int]]:
         """Get drying presets (user-configured or built-in defaults)."""
-        result = await db.execute(select(Settings).where(Settings.key == "drying_presets"))
-        setting = result.scalar_one_or_none()
-        if setting and setting.value:
-            try:
-                presets = json.loads(setting.value)
-                if isinstance(presets, dict) and presets:
-                    return presets
-            except json.JSONDecodeError:
-                pass
-        return self.DEFAULT_DRYING_PRESETS
+        return await load_material_table(db)
 
     async def _get_humidity_thresholds(self, db: AsyncSession) -> dict[str, int]:
         """Per-filament humidity thresholds (#1605).
@@ -7694,60 +7706,19 @@ class PrintScheduler:
                 continue
         return out
 
-    # Materials whose AMS spelling differs from the key the tables above use.
-    # Bambu labels nylon "PA" while its own composites spell the family out, so
-    # PA6, PA11, PA12 and PAHT would otherwise miss a table with a perfectly
-    # good PA row (#3067).
-    #
-    # Mirrors DRYING_MATERIAL_ALIASES in frontend/src/utils/dryingPresets.ts.
-    # The drying popover has resolved these correctly since #2774 and the
-    # scheduler never did, which is exactly why #3067's reporter could dry a
-    # PA6-CF spool by hand while auto-drying skipped it every pass.
-    #
-    # PPA is here too. Polyphthalamide is a distinct polymer rather than a grade
-    # of nylon, so it is the one entry that is a judgement rather than a
-    # spelling -- but it is an aromatic polyamide, it absorbs moisture the same
-    # way, and PA's row is the hottest the table has. Drying it there is closer
-    # to right than not drying it at all, which is what it got before.
-    FILAMENT_KEY_ALIASES: dict[str, str] = {
-        "NYLON": "PA",
-        "PA6": "PA",
-        "PA11": "PA",
-        "PA12": "PA",
-        "PAHT": "PA",
-        "PPA": "PA",
-    }
+    # Materials whose AMS spelling differs from the table keys (#3067). Shared
+    # with the drying plan, which needs the same resolution (#3892).
+    FILAMENT_KEY_ALIASES: dict[str, str] = MATERIAL_KEY_ALIASES
 
     @classmethod
     def _resolve_filament_key(cls, tray_type: str | None, table: Mapping[str, object]) -> str | None:
         """The key in *table* that answers for this tray's material, or None.
 
-        The printer reports the material in ``tray_type``, and it spells filled
-        and foamed variants out: PLA-CF, PETG-CF, ABS-GF, PLA-AERO, PA6-CF. The
-        tables here are keyed by base material, so matching the raw string alone
-        found a row for 8 of the 41 types a printer can report and skipped the
-        rest -- silently, because every caller reads "no row" as "nothing to do
-        for this tray". Auto-drying therefore ignored every composite spool on
-        the install (#3067).
-
-        Exact match first, so a table the user has extended with a row of its
-        own -- ``PA6-CF`` at a temperature they picked -- still wins over the
-        base material's. Then the suffix is dropped, then the alias map above
-        answers for the polyamide spellings.
-
-        Returns None rather than a default: what to do with an unrecognised
-        material differs per caller, and only the caller knows whether "no row"
-        means skip the tray or fall back to a catch-all. Nothing here invents a
-        temperature for a material the table does not list.
+        The drying plan's ``resolve_material_key``: exact match, then the suffix
+        dropped, then the polyamide aliases (#3067). The chamber targets and the
+        humidity thresholds resolve through it too, so all of them agree.
         """
-        raw = cls._normalize_filament_type(tray_type or "")
-        if not raw:
-            return None
-        for candidate in (raw, raw.split("-")[0]):
-            key = cls.FILAMENT_KEY_ALIASES.get(candidate, candidate)
-            if key in table:
-                return key
-        return None
+        return resolve_material_key(tray_type, table)
 
     @staticmethod
     def resolve_humidity_threshold(trays: list[dict], thresholds: dict[str, int], fallback: int) -> int:
@@ -7775,53 +7746,6 @@ class PrintScheduler:
         if not candidates:
             return default
         return min(candidates)
-
-    def _get_conservative_drying_params(
-        self, trays: list[dict], module_type: str, presets: dict[str, dict[str, int]]
-    ) -> tuple[int, int, str] | None:
-        """Get the most conservative drying params for mixed filament types in an AMS unit.
-
-        Returns (temp, duration_hours, filament_type) or None if no drying-eligible filaments.
-        """
-        temp_key = module_type if module_type in ("n3f", "n3s") else "n3f"
-        hours_key = f"{temp_key}_hours"
-
-        min_temp = None
-        max_hours = None
-        filament_type = ""
-
-        for tray in trays:
-            tray_type = tray.get("tray_type", "")
-            if not tray_type:
-                continue
-            # "PLA Basic" -> PLA, and "PA6-CF" -> PA rather than nothing at all,
-            # which is what stopped auto-drying on every composite spool (#3067).
-            base_type = self._resolve_filament_key(tray_type, presets)
-            if base_type is None:
-                continue
-            # The table is user-editable JSON with no per-row validation, so a
-            # row can be present and empty. That has always meant "skip this
-            # material", and it has to keep meaning it: the reads below fall
-            # back to 55C/12h per missing field, which is a temperature nobody
-            # chose and would deform a PLA spool.
-            preset = presets[base_type]
-            if not preset:
-                continue
-
-            temp = preset.get(temp_key, 55)
-            hours = preset.get(hours_key, 12)
-
-            # Conservative: lowest temp, longest duration
-            if min_temp is None or temp < min_temp:
-                min_temp = temp
-            if max_hours is None or hours > max_hours:
-                max_hours = hours
-            if not filament_type:
-                filament_type = base_type
-
-        if min_temp is None:
-            return None
-        return (min_temp, max_hours or 12, filament_type)
 
     async def _check_filament_low(self, db: AsyncSession) -> None:
         """Alert on AMS slots whose assigned spool has crossed its low-stock threshold (#2913).
@@ -8482,8 +8406,10 @@ class PrintScheduler:
         - ambient_drying_enabled: Dry any idle printer when humidity is high, regardless of queue
         - print_drying_enabled: Also evaluate printers that are currently printing,
           when model+firmware supports "Print While Drying" (gated by
-          supports_drying_while_printing). Drying temperature is capped at
-          max(40, preset_temp - 5) to protect spools mid-print.
+          supports_drying_while_printing). Each spool's temperature is then
+          capped for drying while printing: by Bambu Studio's printing,
+          softening and heat distortion temperatures where it has a profile,
+          else at max(40, preset_temp - 5) (drying_plan, #3892).
         """
         queue_drying_enabled = await self._get_bool_setting(db, "queue_drying_enabled")
         ambient_drying_enabled = await self._get_bool_setting(db, "ambient_drying_enabled")
@@ -8637,17 +8563,26 @@ class PrintScheduler:
             ams_list = state.raw_data.get("ams", [])
             logger.debug("Auto-drying: printer %d — checking %d AMS units", pid, len(ams_list))
             for ams_data in ams_list:
-                module_type = str(ams_data.get("module_type") or "")
                 ams_id = int(ams_data.get("id", 0))
-                # Only n3f/n3s support drying
-                if module_type not in ("n3f", "n3s"):
-                    logger.debug("Auto-drying: printer %d AMS %d skipped — module_type=%s", pid, ams_id, module_type)
+                # The AMS 2 Pro, the AMS HT and the H3C's AMS 3H dry. The AMS 3H
+                # was skipped here until #3892, its module_type being "n10a";
+                # the P3C's AMS 3P ("n11a") still is, as its dryer has not been
+                # seen working with Bambuddy.
+                dryer = dryer_type(ams_data)
+                if dryer not in AUTO_DRYING_DRYERS:
+                    logger.debug(
+                        "Auto-drying: printer %d AMS %d skipped — module_type=%s",
+                        pid,
+                        ams_id,
+                        ams_data.get("module_type"),
+                    )
                     continue
 
                 # Resolve per-filament humidity threshold for this AMS unit (#1605).
-                # Most-restrictive of all loaded tray types; falls back to the
-                # global threshold when no overrides are configured.
-                trays = ams_data.get("tray", []) or []
+                # Most-restrictive of the loaded trays the dryer heats (all of
+                # them, or an AMS 3H's two drying-zone slots, #3892); falls back
+                # to the global threshold when no overrides are configured.
+                trays = [tray for _, tray in dryer_trays(ams_data)]
                 humidity_threshold = self.resolve_humidity_threshold(
                     trays, per_type_thresholds, global_humidity_threshold
                 )
@@ -8657,8 +8592,10 @@ class PrintScheduler:
                 # Read humidity as a percentage. The 1-5 index is never
                 # substituted: it is inverted, and being unable to exceed any
                 # threshold it would read as "dry" forever (#3140). ``None``
-                # already means "skip this unit" everywhere below.
-                humidity_pct = ams_humidity_percent(ams_data)
+                # already means "skip this unit" everywhere below. On an AMS 3H
+                # it is the drying zone's reading: the unit's own is the ambient
+                # zone's, which drying cannot lower (#3892).
+                humidity_pct = dryer_humidity_percent(ams_data)
                 humidity = int(round(humidity_pct)) if humidity_pct is not None else None
                 unit_key = (pid, ams_id)
                 unit_state = self._auto_dry_units.get(unit_key)
@@ -8949,27 +8886,31 @@ class PrintScheduler:
                         )
                         continue
 
-                # Get conservative drying params for mixed filaments
-                params = self._get_conservative_drying_params(trays, module_type, presets)
-                if not params:
+                # The shared drying plan (#3892), the same the drying popover
+                # shows: each spool's Studio / tag / material setting, the lowest
+                # temperature and longest time across the trays the dryer heats.
+                # Mid-print it caps each spool at what it may take while printing
+                # (Bambu warns the drying temperature must not exceed the
+                # filament's softening temperature during Print While Drying).
+                plan = plan_drying(ams_data, presets, printing=mid_print)
+                if plan is None or plan.temp is None or plan.filament is None:
                     logger.debug(
                         "Auto-drying: printer %d AMS %d skipped — no drying-eligible filaments in trays", pid, ams_id
                     )
                     continue
 
-                temp, duration_hours, filament_type = params
-
-                # Mid-print drying: cap drying temperature to protect spools (Bambu warns
-                # "drying temperature must not exceed the filament's softening temperature"
-                # for Print While Drying). Floor at 40 degC — below that the dryer is
-                # ineffective and firmware will reject anyway.
-                if mid_print:
-                    temp = max(40, temp - 5)
+                # The inlet-safe temperature, not Studio's recommendation: above
+                # a loaded spool's heat distortion temperature Studio only
+                # starts once that filament end is pulled out of the inlet
+                # (AMSDryControl.cpp, update_filament_guide_info), and nobody is
+                # there to pull it out of an unattended cycle (#3892).
+                temp = plan.inlet_safe_temp if plan.inlet_safe_temp is not None else plan.temp
+                duration_hours, filament_type = plan.hours or 12, plan.filament
 
                 # Start drying
                 logger.info(
                     "Auto-drying: printer %d AMS %d — humidity %d%% > threshold %d%%, "
-                    "starting %s drying at %d°C for %dh%s",
+                    "starting %s drying at %d°C for %dh (limited by slot %s)%s",
                     pid,
                     ams_id,
                     humidity,
@@ -8977,6 +8918,7 @@ class PrintScheduler:
                     filament_type,
                     temp,
                     duration_hours,
+                    ", ".join(str(slot + 1) for slot in plan.limiting_slots),
                     " (mid-print)" if mid_print else "",
                 )
                 success = printer_manager.send_drying_command(
@@ -9493,8 +9435,7 @@ class PrintScheduler:
         is truthy and splits to nothing, so the old ``if tray_type`` guard let
         it through to an IndexError.
         """
-        words = (tray_type or "").split()
-        return words[0].upper() if words else ""
+        return normalize_material(tray_type)
 
     def _target_for_tray_type(self, tray_type: str | None, targets: dict[str, int]) -> int:
         """Per-filament chamber target for one tray's reported type, or 0 when
@@ -10464,11 +10405,31 @@ class PrintScheduler:
             self._skip_preheat.discard(item.id)
             printer_manager.set_queue_preheat(printer.id, None)
 
+    @staticmethod
+    async def _printer_is_active(db: AsyncSession, printer_id: int) -> bool:
+        """Whether the printer is out of maintenance mode (#3922), without leaving a transaction open."""
+        is_active = await db.scalar(select(Printer.is_active).where(Printer.id == printer_id))
+        await db.commit()
+        return bool(is_active)
+
     async def _power_on_and_wait(self, plug: SmartPlug, printer_id: int, db: AsyncSession) -> bool:
         """Turn on smart plug and wait for printer to connect.
 
         Returns True if printer connected successfully within timeout.
+
+        Never for a printer in maintenance mode (#3922): its plug stays off and
+        it is not connected, also when maintenance starts during the boot wait.
         """
+        # Get printer from database for connection
+        result = await db.execute(select(Printer).where(Printer.id == printer_id))
+        printer = result.scalar_one_or_none()
+        if not printer:
+            logger.error("Printer %s not found in database", printer_id)
+            return False
+        if not printer.is_active:
+            logger.info("Printer %s is in maintenance mode, not powering it on", printer_id)
+            return False
+
         # Get the appropriate service for the plug type (Tasmota or Home Assistant)
         service = await smart_plug_manager.get_service_for_plug(plug, db)
 
@@ -10487,12 +10448,6 @@ class PrintScheduler:
             await publish_plug_state(plug.id, plug.name, plug.printer_id, on=True, ha_entity_id=plug.ha_entity_id)
             logger.info("Powered on smart plug '%s' for printer %s", plug.name, printer_id)
 
-        # Get printer from database for connection
-        result = await db.execute(select(Printer).where(Printer.id == printer_id))
-        printer = result.scalar_one_or_none()
-        if not printer:
-            logger.error("Printer %s not found in database", printer_id)
-            return False
         # End the pass's transaction before waiting up to minutes for the boot:
         # held open, it pins a pooled connection idle in transaction
         # (PostgreSQL) and a stale read snapshot (SQLite). Nothing below reads
@@ -10506,6 +10461,10 @@ class PrintScheduler:
         # Try to connect to the printer periodically
         elapsed = 30  # Already waited 30s
         while elapsed < self._power_on_wait_time:
+            if not await self._printer_is_active(db, printer_id):
+                logger.info("Printer %s entered maintenance mode while booting, not connecting", printer_id)
+                return False
+
             # Try to connect
             logger.info("Attempting to connect to printer %s...", printer_id)
             try:

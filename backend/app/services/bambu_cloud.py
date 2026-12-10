@@ -260,6 +260,19 @@ class BambuCloudAuthError(BambuCloudError):
     pass
 
 
+class BambuCloudUpdateFailed(BambuCloudError):
+    """An edit whose new copy Bambu Cloud refused, after the old one was deleted (#3930).
+
+    ``restored_setting_id`` is the id of the old preset created again from what
+    was read before the delete, None when that failed too. Either way the old
+    id is gone.
+    """
+
+    def __init__(self, message: str, *, restored_setting_id: str | None):
+        super().__init__(message)
+        self.restored_setting_id = restored_setting_id
+
+
 def _cloud_json(response: httpx.Response):
     """The response's JSON body, or a BambuCloudError when it is not JSON (a
     Cloudflare challenge or an edge error page): an answer from Bambu Cloud
@@ -1014,23 +1027,59 @@ class BambuCloudService:
                 "base_id": current.get("base_id", ""),
                 "setting": updated_setting,
             }
-
-            response = await self._client.post(
-                f"{self.base_url}/v1/iot-service/api/slicer/setting", headers=self._get_headers(), json=payload
-            )
-
-            data = _cloud_json(response)
-
-            if await self._note_response(response):
-                raise BambuCloudAuthError("Bambu Cloud session expired")
-            if response.status_code == 200:
-                return data
-
-            error_msg = data.get("message") or data.get("error") or f"HTTP {response.status_code}"
-            raise BambuCloudError(f"Failed to update setting: {error_msg}")
+            try:
+                data = await self._post_setting(payload)
+            except BambuCloudError as e:
+                # The old preset is deleted and the new one refused: create the
+                # old one again from what was read above, so the edit fails
+                # without losing the preset (#3930). It gets a new id as well.
+                restored_id = await self._restore_setting(current, preset_type)
+                if restored_id:
+                    message = f"Failed to update setting: {e}. The previous version was restored."
+                else:
+                    message = f"Failed to update setting: {e}. The previous version could not be restored."
+                raise BambuCloudUpdateFailed(message, restored_setting_id=restored_id) from e
+            # The name the copy was saved under, for the callers that store it.
+            data.setdefault("name", updated_name)
+            return data
 
         except httpx.RequestError as e:
             raise BambuCloudError(f"Request failed: {e}")
+
+    async def _post_setting(self, payload: dict) -> dict:
+        """POST one preset; its response (with the new ``setting_id``) or a BambuCloudError."""
+        try:
+            response = await self._client.post(
+                f"{self.base_url}/v1/iot-service/api/slicer/setting", headers=self._get_headers(), json=payload
+            )
+        except httpx.RequestError as e:
+            raise BambuCloudError(f"Request failed: {e}") from e
+
+        data = _cloud_json(response)
+
+        if await self._note_response(response):
+            raise BambuCloudAuthError("Bambu Cloud session expired")
+        if response.status_code == 200:
+            return data
+
+        error_msg = data.get("message") or data.get("error") or f"HTTP {response.status_code}"
+        raise BambuCloudError(error_msg, status_code=response.status_code)
+
+    async def _restore_setting(self, current: dict, preset_type: str) -> str | None:
+        """Create a deleted preset again from its detail, as it was; its new id, or None."""
+        payload = {
+            "type": preset_type,
+            "name": current.get("name", "Untitled"),
+            "version": current.get("version", "2.0.0.0"),
+            "base_id": current.get("base_id", ""),
+            "setting": current.get("setting", {}),
+        }
+        try:
+            data = await self._post_setting(payload)
+        except BambuCloudError as e:
+            logger.error("Restoring cloud preset %r after a failed update failed: %s", payload["name"], e)
+            return None
+        return data.get("setting_id") or None
 
     async def delete_setting(self, setting_id: str) -> dict:
         """

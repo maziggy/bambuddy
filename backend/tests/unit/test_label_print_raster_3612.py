@@ -39,8 +39,15 @@ from backend.app.services.project_label_renderer import (
 
 PROJECT_FIELDS = frozenset(ALL_PROJECT_LABEL_FIELDS)
 # The narrowest tape, one that reads along the tape and the widest, which
-# reads across the tape at 40 mm and along it at 90 mm.
-ROLLS = [RollLayout("12", 60), RollLayout("29", 60), RollLayout("62", 40), RollLayout("62", 90)]
+# reads across the tape at 40 mm and along it at 90 mm, and the 62 x 29 mm
+# die-cut label (DK-11209), the shortest label that reads across the tape.
+ROLLS = [
+    RollLayout("12", 60),
+    RollLayout("29", 60),
+    RollLayout("62", 40),
+    RollLayout("62", 90),
+    RollLayout("62x29", 29),
+]
 LONG_NAME = "Matte Charcoal Black Limited Edition Extra Tough Carbon Fibre Blend"
 LONG_CJK_NAME = "拓竹哑光炭黑限量版超强韧碳纤维混合耗材第二批次"
 
@@ -198,6 +205,27 @@ def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name_lines):
     assert " ".join(lines[3:-1]) == LONG_NAME  # nothing is cut
     assert_text_is_on_the_label(roll, drawn)
     assert_edges_are_blank(roll, sent_dots(roll, spool(LONG_NAME)))
+
+
+@pytest.mark.parametrize("name", ["Red", LONG_NAME])
+def test_spool_label_fits_the_29_mm_die_cut_label(name):
+    """The DK-11209 label is 29 mm tall and is printed as drawn: the spool label
+    keeps all five lines inside it, the long name is cut on its line, and the
+    dots sent are the label's 696 x 271, not turned."""
+    roll = RollLayout("62x29", 29)
+    drawn = drawn_text(roll, spool(name))
+    lines = text_lines(drawn)
+    assert lines[:3] == ["Brand", "PLA", "#FF0000"] and lines[-1] == "#128"
+    assert len(lines) == 5
+    if name == "Red":
+        assert lines[3] == "Red"
+    else:
+        assert lines[3].startswith("Matte Charcoal") and lines[3].endswith("…")
+    assert_text_is_on_the_label(roll, drawn)
+
+    dots = sent_dots(roll, spool(name))
+    assert dots.size == (696, 271)
+    assert_edges_are_blank(roll, dots)
 
 
 def test_long_name_continues_on_29_mm_tape():

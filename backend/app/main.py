@@ -426,6 +426,12 @@ if app_settings.log_to_file:
     # log records that pre-existing pools still emit during their cleanup.
     logging.getLogger("sqlalchemy.pool").addFilter(CancelledPoolNoiseFilter())
 
+# Before the app allocates much: keep freed memory from staying resident in
+# transparent huge pages (#3834).
+from backend.app.utils.process_memory import disable_transparent_huge_pages  # noqa: E402
+
+disable_transparent_huge_pages()
+
 # Query-string tokens out of uvicorn's request and WebSocket lines, on every
 # handler (console included), whether or not file logging is on.
 from backend.app.core.logging_filters import (  # noqa: E402

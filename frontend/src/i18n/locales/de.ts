@@ -5618,6 +5618,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Platte {{plateIndex}} von {{plateCount}} • {{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     completedToast: '{{name}} wurde gesliced',
+    addToQueue: 'Zur Druckwarteschlange hinzufügen',
     externalWriteFallbackToast: 'In der internen Bibliothek gespeichert: In den externen Ordner konnte nicht geschrieben werden',
     failedTitle: 'Slicen fehlgeschlagen',
     failedToast: 'Slicen von {{name}} fehlgeschlagen: {{detail}}',
@@ -6527,6 +6528,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Nach dem Druckstart aus der Bibliothek entfernen (das Archiv behält es)',
     multiFile: {
       groupLabel: 'Was aus den gewählten Dateien wird',
       alternatives: 'Alternativen',

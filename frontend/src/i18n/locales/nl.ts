@@ -5653,6 +5653,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Plaat {{plateIndex}} van {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: '{{name}} gesliced',
+    addToQueue: 'Toevoegen aan afdrukwachtrij',
     externalWriteFallbackToast: 'Opgeslagen in de interne bibliotheek: er kon niet naar de externe map worden geschreven',
     failedTitle: 'Slicen mislukt',
     failedToast: 'Slicen van {{name}} mislukt: {{detail}}',
@@ -6572,6 +6573,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Uit de bibliotheek verwijderen zodra het printen is begonnen (het archief bewaart het)',
     multiFile: {
       groupLabel: 'Wat er van de geselecteerde bestanden wordt',
       alternatives: 'Alternatieven',

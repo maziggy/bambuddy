@@ -5685,6 +5685,7 @@ errors: {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Platta {{plateIndex}} av {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: 'Slicad {{name}}',
+    addToQueue: 'Lägg till i utskriftskö',
     externalWriteFallbackToast: 'Sparad i det interna biblioteket: den externa mappen kunde inte skrivas till',
     failedTitle: 'Slicing misslyckades',
     failedToast: 'Slicing {{name}} misslyckades: {{detail}}',
@@ -6603,6 +6604,7 @@ errors: {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Ta bort från biblioteket när utskriften har startat (arkivet behåller den)',
     multiFile: {
       groupLabel: 'Vad de valda filerna blir',
       alternatives: 'Alternativ',

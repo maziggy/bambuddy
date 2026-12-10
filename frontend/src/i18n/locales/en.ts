@@ -5655,6 +5655,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Plate {{plateIndex}} of {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: 'Sliced {{name}}',
+    addToQueue: 'Add to queue',
     externalWriteFallbackToast: 'Saved to the internal library: the external folder could not be written to',
     failedTitle: 'Slicing failed',
     failedToast: 'Slicing {{name}} failed: {{detail}}',
@@ -6575,6 +6576,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Remove from the library once it has started printing (the archive keeps it)',
     multiFile: {
       groupLabel: 'What the selected files become',
       alternatives: 'Alternatives',

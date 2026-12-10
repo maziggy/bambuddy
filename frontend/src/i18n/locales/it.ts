@@ -5605,6 +5605,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Piatto {{plateIndex}} di {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '{{name}} sezionato',
+    addToQueue: 'Aggiungi alla coda di stampa',
     externalWriteFallbackToast: 'Salvato nella libreria interna: impossibile scrivere nella cartella esterna',
     failedTitle: 'Slicing fallito',
     failedToast: 'Slicing di {{name}} fallito: {{detail}}',
@@ -6513,6 +6514,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: "Rimuovi dalla libreria una volta avviata la stampa (l'archivio lo conserva)",
     multiFile: {
       groupLabel: 'Cosa diventano i file selezionati',
       alternatives: 'Alternative',

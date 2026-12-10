@@ -132,21 +132,17 @@ def annotate_rack_groups(filaments: list[dict], file_path: Path, plate_id: int |
     differently and would otherwise drift.
 
     On an H3C or P3C, whose one extruder takes every hotend of the rack, each
-    filament also gets the hotend it was sliced for (#3883): ``rack_position``
-    (0-based, the file's ``group_id``) and that hotend's ``nozzle_diameter`` and
-    ``volume_type``. There a slot feeds one hotend and no other, so the matcher
-    must only pick the slot of that position, and only while its hotend is
-    still the size and flow the file was sliced for.
+    filament also gets the size and flow of the hotend it was sliced for
+    (#3883): ``nozzle_diameter`` and ``volume_type``. There a slot feeds one
+    hotend and no other, and the printer prints the filament from the hotend of
+    the slot it is mapped to (#3895), so the matcher must only pick a slot whose
+    hotend has that size and flow.
     """
     rack_nozzles, rack_plan = extract_rack_requirements_from_3mf(file_path, plate_id=plate_id)
     if rack_nozzles:
         for filament in filaments:
             hotend = rack_nozzles.get(filament.get("slot_id", 0))
-            if hotend is None:
-                continue
-            if hotend.position is not None:
-                filament["rack_position"] = hotend.position
-            if hotend.nozzle_diameter:
+            if hotend is not None:
                 filament["nozzle_diameter"] = hotend.nozzle_diameter
                 filament["volume_type"] = hotend.volume_type
 

@@ -583,7 +583,7 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
   } as unknown as Partial<PrinterStatus>);
   const sliced06 = {
     slot_id: 1, type: 'PETG', color: '#61C680', used_grams: 10, used_meters: 3,
-    tray_info_idx: 'Pb452a8e', rack_position: 3, nozzle_diameter: '0.60', volume_type: 'High Flow',
+    tray_info_idx: 'Pb452a8e', nozzle_diameter: '0.60', volume_type: 'High Flow',
   };
 
   beforeEach(() => {
@@ -611,7 +611,7 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
     renderMapping();
 
     const warning = await screen.findByTestId('wrong-hotend');
-    expect(warning).toHaveAttribute('title', 'No slot of hotend 4, 0.6 mm High Flow holds this filament');
+    expect(warning).toHaveAttribute('title', 'No slot on the 0.6 mm High Flow hotend holds this filament');
     expect(screen.getByText('(Wrong hotend)')).toBeInTheDocument();
     expect(screen.queryByText('(Type not found)')).not.toBeInTheDocument();
     expect(screen.getByTestId('wrong-hotend-notice')).toBeInTheDocument();
@@ -623,7 +623,7 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
     const warning = await screen.findByTestId('wrong-hotend');
     expect(warning).toHaveAttribute(
       'title',
-      'This slot feeds another hotend; the file was sliced for hotend 4, 0.6 mm High Flow',
+      'This slot feeds another hotend; the file was sliced for the 0.6 mm High Flow hotend',
     );
     expect(screen.queryByText('(Ready)')).not.toBeInTheDocument();
   });

@@ -6,12 +6,13 @@ matcher only filtered by extruder, so a file sliced for the 0.6 High Flow
 hotend at position 4 went to slot 1, a 0.4, once slot 4's colour no longer
 matched the file: same type, first tray. The printer failed the job.
 
-The file names the hotend each filament was sliced for as its ``group_id``,
-the 0-based rack position. The printer only accepts the filament from that
-position's slot: another slot is refused (HMS 0502-4014, #3886) or stalls at
-the purge chute (#3898), even when its hotend is the same size and flow. So the
-matcher keeps only that slot, while its hotend is still the size and flow the
-file names, with no fallback, and the job is held naming the hotend. A file
+The file names the size and flow of the hotend each filament was sliced for.
+The printer prints a filament from the hotend of the slot it is mapped to,
+whichever rack position the file placed it on (its ``group_id``): a P3C printed
+an "Auto For Match" file from another slot of the same size and flow, and an
+H3C printed an "Auto For Flush" file with every filament on another hotend than
+the file named (#3895). So the matcher keeps only slots whose hotend has that
+size and flow, with no fallback, and the job is held naming the hotend. A file
 that names no hotend and a hotend the printer has not reported are matched as
 before, and so is every printer without a rack.
 """
@@ -43,14 +44,12 @@ SLOT_3 = 30
 SLOT_4 = 31
 SLOT_9 = 36
 
-# The report's archive: Polymaker PETG, sliced for hotend 4 (position 3), the
-# 0.6 High Flow.
+# The report's archive: Polymaker PETG, sliced for the 0.6 High Flow (hotend 4).
 PETG_06_HF = {
     "slot_id": 1,
     "type": "PETG",
     "color": "#61C680",
     "tray_info_idx": "Pb452a8e",
-    "rack_position": 3,
     "nozzle_diameter": "0.60",
     "volume_type": "High Flow",
 }
@@ -112,56 +111,26 @@ class TestTheReportedCase:
         assert _match([PETG_06_HF], _h3c(trays), prefer_lowest=True) == [SLOT_4]
 
 
-class TestOnlyTheSlicedPositionsSlot:
-    """Every hotend the same size and flow: only the position decides (#3886, #3898)."""
+class TestAnySlotWhoseHotendFits:
+    """Every hotend the same size and flow: any slot will do (#3895)."""
 
     ALL_04 = [_hotend(16 + position, "0.4", "HS01") for position in range(9)]
-    PETG_04 = {"slot_id": 1, "type": "PETG", "color": "#61C680", "nozzle_diameter": "0.40", "volume_type": "Standard"}
+    PLA_04 = {"slot_id": 1, "type": "PLA", "color": "#000000", "nozzle_diameter": "0.40", "volume_type": "Standard"}
 
-    def test_the_slot_of_the_sliced_position_is_picked(self):
-        # #3886: the file's groups were the other way round from the colours'
-        # slots. Slot 1 holds the colour, but the filament was sliced for hotend 3.
-        trays = [_tray(0, "PETG", "61C680FF"), _tray(2, "PETG", "000000FF")]
-        req = {**self.PETG_04, "rack_position": 2}
-
-        assert _match([req], _h3c(trays, nozzle_rack=self.ALL_04)) == [SLOT_3]
-
-    def test_no_other_slot_is_taken_instead(self):
-        # #3898: sliced for hotend 1, the filament only in slot 9.
-        req = {**self.PETG_04, "rack_position": 0}
-
-        assert _match([req], _h3c([_tray(8, "PETG", "61C680FF")], nozzle_rack=self.ALL_04)) == [-1]
-
-    def test_two_filaments_each_get_their_own_position(self):
-        trays = [_tray(0, "PETG", "61C680FF"), _tray(8, "PETG", "61C680FF")]
-        reqs = [{**self.PETG_04, "rack_position": 8}, {**self.PETG_04, "slot_id": 2, "rack_position": 0}]
-
-        assert _match(reqs, _h3c(trays, nozzle_rack=self.ALL_04)) == [SLOT_9, SLOT_1]
-
-    def test_the_position_holds_while_the_hotend_is_not_reported(self):
-        req = {**self.PETG_04, "rack_position": 2}
-        trays = [_tray(0, "PETG", "61C680FF"), _tray(2, "PETG", "000000FF")]
-
-        assert _match([req], _h3c(trays, nozzle_rack=[])) == [SLOT_3]
-
-    def test_a_file_without_a_position_is_matched_by_size(self):
-        # An older slice with sizes but no groups: any 0.4 slot will do.
-        trays = [_tray(0, "PETG", "61C680FF"), _tray(2, "PETG", "000000FF")]
-
-        assert _match([self.PETG_04], _h3c(trays, nozzle_rack=self.ALL_04)) == [SLOT_1]
-
-
-class TestAnAutoForMatchSlice:
-    """Sliced for any hotend of the right size and flow (#3895, P3C)."""
-
-    def test_it_goes_to_any_slot_whose_hotend_fits(self):
-        # pcamp96: sliced with the black spool in slot 1, printed from slot 7,
-        # another 0.4 Standard. Here the black is only in slot 7.
-        all_04 = [_hotend(16 + position, "0.4", "HS01") for position in range(9)]
-        req = {"slot_id": 1, "type": "PLA", "color": "#000000", "nozzle_diameter": "0.40", "volume_type": "Standard"}
+    def test_the_colour_decides_among_them(self):
+        # pcamp96 on a P3C: sliced with the black spool in slot 1, printed from
+        # slot 7, another 0.4 Standard. Here the black is only in slot 7.
         trays = [_tray(0, "PLA", "FF0000FF"), _tray(6, "PLA", "000000FF")]
 
-        assert _match([req], _h3c(trays, nozzle_rack=all_04)) == [34]
+        assert _match([self.PLA_04], _h3c(trays, nozzle_rack=self.ALL_04)) == [34]
+
+    def test_the_hotend_the_file_placed_it_on_is_not_required(self):
+        # pegoto on an H3C: an Auto For Flush file with filaments 1 and 2 on
+        # hotends 7 and 6 printed each from the hotend of its mapped slot.
+        trays = [_tray(0, "PLA", "000000FF"), _tray(8, "PLA", "FFFFFFFF")]
+        reqs = [self.PLA_04, {**self.PLA_04, "slot_id": 2, "color": "#FFFFFF"}]
+
+        assert _match(reqs, _h3c(trays, nozzle_rack=self.ALL_04)) == [SLOT_1, SLOT_9]
 
 
 class TestNoFallback:
@@ -199,12 +168,12 @@ class TestTodaysBehaviourIsKept:
     def test_a_slot_whose_hotend_is_not_reported_is_not_filtered_by_size(self):
         # The printer has not listed hotend 4 yet, nor any other. Slot 1 holds
         # the requirement's exact colour, so it wins when nothing filters it.
-        by_size = {k: v for k, v in PETG_06_HF.items() if k != "rack_position"} | {"color": "#000000"}
+        by_size = {**PETG_06_HF, "color": "#000000"}
 
         assert _match([by_size], _h3c(REPORT_TRAYS, nozzle_rack=[])) == [SLOT_1]
 
     def test_a_file_that_names_no_hotend_is_not_filtered(self):
-        plain = {k: v for k, v in PETG_06_HF.items() if k not in ("rack_position", "nozzle_diameter", "volume_type")}
+        plain = {k: v for k, v in PETG_06_HF.items() if k not in ("nozzle_diameter", "volume_type")}
         plain["color"] = "#000000"  # slot 1's colour, on the 0.4
 
         assert _match([plain], _h3c(REPORT_TRAYS)) == [SLOT_1]
@@ -227,7 +196,6 @@ class TestTodaysBehaviourIsKept:
         loaded = PrintScheduler()._build_loaded_filaments(state)
 
         assert loaded[0]["rack_hotend"] is None
-        assert loaded[0]["rack_position"] is None
         assert PrintScheduler()._match_filaments_to_slots([dict(PETG_06_HF)], loaded) == [0]
 
 
@@ -268,11 +236,8 @@ class TestTheRackHelpers:
         assert volume_type_flow(None) is None
 
 
-def _3mf(project: dict, filaments: list[str], plate: int = 1, plate_map_mode: str | None = None) -> bytes:
-    """A sliced 3MF with ``project`` as its project settings and these ``<filament>`` elements.
-
-    ``plate_map_mode`` is the plate's own ``filament_map_mode`` in model_settings.config.
-    """
+def _3mf(project: dict, filaments: list[str], plate: int = 1) -> bytes:
+    """A sliced 3MF with ``project`` as its project settings and these ``<filament>`` elements."""
     slice_info = (
         '<?xml version="1.0" encoding="UTF-8"?><config><plate>'
         f'<metadata key="index" value="{plate}"/>' + "".join(filaments) + "</plate></config>"
@@ -281,26 +246,11 @@ def _3mf(project: dict, filaments: list[str], plate: int = 1, plate_map_mode: st
     with zipfile.ZipFile(buffer, "w") as zf:
         zf.writestr("Metadata/project_settings.config", json.dumps(project))
         zf.writestr("Metadata/slice_info.config", slice_info)
-        if plate_map_mode is not None:
-            zf.writestr(
-                "Metadata/model_settings.config",
-                '<?xml version="1.0" encoding="UTF-8"?><config><plate>'
-                f'<metadata key="plater_id" value="{plate}"/>'
-                f'<metadata key="filament_map_mode" value="{plate_map_mode}"/></plate></config>',
-            )
     return buffer.getvalue()
 
 
-# As Bambu Studio writes an H3C slice: one extruder, nine nozzles on it, the
-# filaments placed on hotends ("Nozzle Manual", as Bambuddy slices them).
-H3C_PROJECT = {
-    "physical_extruder_map": ["0"],
-    "extruder_max_nozzle_count": ["9"],
-    "nozzle_diameter": ["0.4"],
-    "filament_map_mode": "Nozzle Manual",
-}
-# Sliced for any hotend of the right size and flow (#3895).
-H3C_AUTO_FOR_MATCH = {**H3C_PROJECT, "filament_map_mode": "Auto For Match"}
+# As Bambu Studio writes an H3C slice: one extruder, nine nozzles on it.
+H3C_PROJECT = {"physical_extruder_map": ["0"], "extruder_max_nozzle_count": ["9"], "nozzle_diameter": ["0.4"]}
 H3C_FILAMENTS = [
     '<filament id="1" tray_info_idx="Pb452a8e" type="PETG" color="#61C680" used_g="12.5" group_id="3" '
     'nozzle_diameter="0.60" volume_type="High Flow"/>',
@@ -315,8 +265,8 @@ class TestReadingTheFile:
         path.write_bytes(_3mf(H3C_PROJECT, H3C_FILAMENTS))
 
         assert extract_rack_nozzles_from_3mf(path, plate_id=1) == {
-            1: SlicedHotend(3, "0.60", "High Flow"),
-            2: SlicedHotend(1, "0.20", "Standard"),
+            1: SlicedHotend("0.60", "High Flow"),
+            2: SlicedHotend("0.20", "Standard"),
         }
 
     def test_the_requirements_carry_it(self, tmp_path):
@@ -325,10 +275,13 @@ class TestReadingTheFile:
 
         reqs = extract_filament_requirements(path, plate_id=1)
 
-        assert [(r["slot_id"], r["rack_position"], r["nozzle_diameter"], r["volume_type"]) for r in reqs] == [
-            (1, 3, "0.60", "High Flow"),
-            (2, 1, "0.20", "Standard"),
+        assert [(r["slot_id"], r["nozzle_diameter"], r["volume_type"]) for r in reqs] == [
+            (1, "0.60", "High Flow"),
+            (2, "0.20", "Standard"),
         ]
+        # The rack position the file placed each filament on (group_id) is not
+        # kept: the printer takes the hotend from the mapping (#3895).
+        assert all("rack_position" not in r for r in reqs)
 
     @pytest.mark.parametrize(
         "project",
@@ -348,49 +301,19 @@ class TestReadingTheFile:
         path.write_bytes(_3mf(project, H3C_FILAMENTS))
 
         assert extract_rack_nozzles_from_3mf(path, plate_id=1) is None
-        assert all(
-            "nozzle_diameter" not in r and "rack_position" not in r
-            for r in extract_filament_requirements(path, plate_id=1)
-        )
+        assert all("nozzle_diameter" not in r for r in extract_filament_requirements(path, plate_id=1))
 
     def test_a_filament_naming_no_hotend_is_left_out(self, tmp_path):
         path = tmp_path / "h3c.3mf"
         path.write_bytes(_3mf(H3C_PROJECT, ['<filament id="1" type="PETG" used_g="1"/>', H3C_FILAMENTS[1]]))
 
-        assert extract_rack_nozzles_from_3mf(path, plate_id=1) == {2: SlicedHotend(1, "0.20", "Standard")}
+        assert extract_rack_nozzles_from_3mf(path, plate_id=1) == {2: SlicedHotend("0.20", "Standard")}
 
-    def test_a_group_without_a_size_still_names_the_position(self, tmp_path):
+    def test_a_group_without_a_size_is_left_out(self, tmp_path):
         path = tmp_path / "h3c.3mf"
         path.write_bytes(_3mf(H3C_PROJECT, ['<filament id="1" type="PETG" used_g="1" group_id="5"/>']))
 
-        assert extract_rack_nozzles_from_3mf(path, plate_id=1) == {1: SlicedHotend(5)}
-
-    def test_an_auto_for_match_slice_names_no_position(self, tmp_path):
-        # pcamp96 on a P3C: the printer prints such a file from any slot whose
-        # hotend has the size and flow, so only those are required.
-        path = tmp_path / "match.3mf"
-        path.write_bytes(_3mf(H3C_AUTO_FOR_MATCH, H3C_FILAMENTS))
-
-        assert extract_rack_nozzles_from_3mf(path, plate_id=1) == {
-            1: SlicedHotend(None, "0.60", "High Flow"),
-            2: SlicedHotend(None, "0.20", "Standard"),
-        }
-        assert all("rack_position" not in r for r in extract_filament_requirements(path, plate_id=1))
-
-    @pytest.mark.parametrize(
-        ("project", "plate_mode", "position"),
-        [
-            (H3C_PROJECT, "Auto For Match", None),  # the plate's own mode wins
-            (H3C_AUTO_FOR_MATCH, "Auto For Flush", 3),
-            (H3C_AUTO_FOR_MATCH, "", None),  # an empty plate value falls back to the project
-            ({k: v for k, v in H3C_PROJECT.items() if k != "filament_map_mode"}, None, None),  # no mode at all
-        ],
-    )
-    def test_the_plates_map_mode_decides(self, tmp_path, project, plate_mode, position):
-        path = tmp_path / "plate.3mf"
-        path.write_bytes(_3mf(project, H3C_FILAMENTS[:1], plate_map_mode=plate_mode))
-
-        assert extract_rack_nozzles_from_3mf(path, plate_id=1)[1].position == position
+        assert extract_rack_nozzles_from_3mf(path, plate_id=1) is None
 
     def test_an_unreadable_file_is_none(self, tmp_path):
         path = tmp_path / "broken.3mf"
@@ -429,7 +352,7 @@ def _scheduler(state):
 
 class TestTheHold:
     @pytest.mark.asyncio
-    async def test_no_slot_on_the_sliced_hotend_holds_naming_it(self):
+    async def test_no_slot_on_a_fitting_hotend_holds_naming_it(self):
         state = _h3c([_tray(0, "PETG", "61C680FF")])
         scheduler = _scheduler(state)
         scheduler._pass_holds = {}  # as during a queue pass
@@ -447,9 +370,9 @@ class TestTheHold:
         assert json.loads(item.ams_mapping) == [-1]
         assert blocked is True
         assert item.manual_start is True
-        assert item.waiting_reason == "H3C needs PETG #61C680 (hotend 4, 0.6mm High Flow)"
+        assert item.waiting_reason == "H3C needs PETG #61C680 (0.6mm High Flow hotend)"
         todo = scheduler._pass_holds[item.id][0].filaments[0]
-        assert (todo.hotend_number, todo.hotend_diameter, todo.hotend_volume_type) == (4, "0.6", "High Flow")
+        assert (todo.hotend_diameter, todo.hotend_volume_type) == ("0.6", "High Flow")
 
     @pytest.mark.asyncio
     async def test_an_explicit_mapping_still_wins(self):
@@ -468,12 +391,8 @@ class TestTheHold:
 
 class TestTheText:
     def test_a_requirement_names_its_hotend(self):
-        assert _describe_filament(PETG_06_HF, "nozzle_id") == "PETG #61C680 (hotend 4, 0.6mm High Flow)"
-        assert _describe_filament({**PETG_06_HF, "volume_type": ""}, "nozzle_id") == "PETG #61C680 (hotend 4, 0.6mm)"
-        no_size = {"type": "PETG", "color": "#61C680", "rack_position": 0}
-        assert _describe_filament(no_size, "nozzle_id") == "PETG #61C680 (hotend 1)"
-        no_position = {k: v for k, v in PETG_06_HF.items() if k != "rack_position"}
-        assert _describe_filament(no_position, "nozzle_id") == "PETG #61C680 (0.6mm High Flow hotend)"
+        assert _describe_filament(PETG_06_HF, "nozzle_id") == "PETG #61C680 (0.6mm High Flow hotend)"
+        assert _describe_filament({**PETG_06_HF, "volume_type": ""}, "nozzle_id") == "PETG #61C680 (0.6mm hotend)"
 
     def test_others_are_unchanged(self):
         assert _describe_filament({"type": "PLA", "color": "#FFFFFF", "nozzle_id": 1}, "nozzle_id") == (
@@ -483,9 +402,9 @@ class TestTheText:
     def test_the_todo_entry_carries_the_hotend(self):
         todo = todo_filament_from_requirement(PETG_06_HF)
 
-        assert (todo.hotend_number, todo.hotend_diameter, todo.hotend_volume_type) == (4, "0.6", "High Flow")
+        assert (todo.hotend_diameter, todo.hotend_volume_type) == ("0.6", "High Flow")
         plain = todo_filament_from_requirement({"type": "PLA", "color": "#FFFFFF"})
-        assert (plain.hotend_number, plain.hotend_diameter, plain.hotend_volume_type) == (None, "", "")
+        assert (plain.hotend_diameter, plain.hotend_volume_type) == ("", "")
 
 
 class TestAStoredMappingIsCheckedAgainstTheRack:
@@ -502,19 +421,18 @@ class TestAStoredMappingIsCheckedAgainstTheRack:
             pm.get_status.return_value = state
             conflict = await scheduler._stored_mapping_conflict(AsyncMock(), 1, _item(), [SLOT_4])
 
-        assert conflict == "slot 1 was sliced for hotend 4, 0.6mm High Flow but tray 31 feeds hotend 4, 0.4mm HS"
+        assert conflict == "slot 1 was sliced for a 0.6mm High Flow hotend but tray 31 feeds a 0.4mm HS hotend"
 
     @pytest.mark.asyncio
-    async def test_a_tray_of_another_position_is_a_conflict(self):
-        # Mapped to slot 1, whose hotend is not the one the file was sliced for.
-        state = _h3c(REPORT_TRAYS, nozzle_rack=[])
+    async def test_another_slot_of_the_same_size_and_flow_is_no_conflict(self):
+        # pegoto (#3895): mapped to another slot whose hotend fits, printed fine.
+        rack = [*H3C_RACK, _hotend(24, "0.6", "HH01")]
+        state = _h3c([*REPORT_TRAYS, _tray(8, "PETG", "61C680FF")], nozzle_rack=rack)
         scheduler = _scheduler(state)
 
         with patch("backend.app.services.print_scheduler.printer_manager") as pm:
             pm.get_status.return_value = state
-            conflict = await scheduler._stored_mapping_conflict(AsyncMock(), 1, _item(), [SLOT_1])
-
-        assert conflict == "slot 1 was sliced for hotend 4, 0.6mm High Flow but tray 28 feeds hotend 1"
+            assert await scheduler._stored_mapping_conflict(AsyncMock(), 1, _item(), [SLOT_9]) is None
 
     @pytest.mark.asyncio
     async def test_the_job_is_matched_again_and_held(self):
@@ -536,7 +454,7 @@ class TestAStoredMappingIsCheckedAgainstTheRack:
             assert item.ams_mapping is None
             assert await scheduler._block_on_unmatched_filament(AsyncMock(), item) is True
 
-        assert item.waiting_reason == "H3C needs PETG #61C680 (hotend 4, 0.6mm High Flow)"
+        assert item.waiting_reason == "H3C needs PETG #61C680 (0.6mm High Flow hotend)"
 
     @pytest.mark.asyncio
     async def test_a_tray_on_the_right_hotend_fits(self):
@@ -546,7 +464,7 @@ class TestAStoredMappingIsCheckedAgainstTheRack:
         with patch("backend.app.services.print_scheduler.printer_manager") as pm:
             pm.get_status.return_value = state
             assert await scheduler._stored_mapping_conflict(AsyncMock(), 1, _item(), [SLOT_4]) is None
-            # An unreported hotend is no evidence against the right position.
+            # An unreported hotend is no evidence against it.
             state.nozzle_rack = []
             assert await scheduler._stored_mapping_conflict(AsyncMock(), 1, _item(), [SLOT_4]) is None
 
@@ -583,7 +501,7 @@ class TestTheModelPathAsksTheMatcher:
             pm.get_status.return_value = state
             unmatched = await scheduler._unmatched_on(AsyncMock(), _item(printer_id=None), 1)
 
-        assert unmatched == ["PETG #61C680 (hotend 4, 0.6mm High Flow)"]
+        assert unmatched == ["PETG #61C680 (0.6mm High Flow hotend)"]
 
 
 def test_one_read_gives_the_nozzles_and_the_plan(tmp_path):
@@ -594,6 +512,6 @@ def test_one_read_gives_the_nozzles_and_the_plan(tmp_path):
 
     nozzles, plan = extract_rack_requirements_from_3mf(path, plate_id=1)
 
-    assert nozzles == {1: SlicedHotend(3, "0.60", "High Flow"), 2: SlicedHotend(1, "0.20", "Standard")}
+    assert nozzles == {1: SlicedHotend("0.60", "High Flow"), 2: SlicedHotend("0.20", "Standard")}
     assert plan is None  # a one-extruder rack has no H2C group plan
     assert extract_rack_requirements_from_3mf(tmp_path / "missing.3mf") == (None, None)

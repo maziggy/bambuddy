@@ -19,7 +19,6 @@ import { EXTERNAL_AMS_ID, externalSlotIndex, trayLayoutOf } from '../utils/trayI
 import {
   feedsSlicedHotend,
   namesSlicedHotend,
-  rackHotendForSlot,
   rackHotendNozzle,
   type RackHotendNozzle,
 } from '../utils/rackHotend';
@@ -110,7 +109,6 @@ export function buildLoadedFilaments(
           effectType: identity?.effect_type ?? undefined,
           spoolSubtype: identity?.subtype ?? undefined,
           extruderId: amsExtruderMap?.[String(amsUnit.id)],
-          rackPosition: rackExternals ? rackHotendForSlot(printerStatus, amsUnit.id, tray.id)?.position : undefined,
           rackHotend: rackExternals ? rackHotendNozzle(printerStatus, amsUnit.id, tray.id) : undefined,
           remain: tray.remain ?? -1,
         });
@@ -145,9 +143,6 @@ export function buildLoadedFilaments(
         effectType: identity?.effect_type ?? undefined,
         spoolSubtype: identity?.subtype ?? undefined,
         extruderId: hasDualNozzle ? (255 - trayId) : undefined,
-        rackPosition: rackExternals
-          ? rackHotendForSlot(printerStatus, EXTERNAL_AMS_ID, externalSlotIndex(trayId))?.position
-          : undefined,
         rackHotend: rackExternals ? rackHotendNozzle(printerStatus, EXTERNAL_AMS_ID, externalSlotIndex(trayId)) : undefined,
         remain: extTray.remain ?? -1,
       });
@@ -220,8 +215,6 @@ export interface LoadedFilament {
   spoolName?: string;
   /** Extruder ID for dual-nozzle printers (0=right, 1=left) */
   extruderId?: number;
-  /** The 0-based rack position this slot feeds on an H3C / P3C (#3883); undefined elsewhere */
-  rackPosition?: number;
   /** The rack hotend this slot feeds on an H3C / P3C (#3883); undefined elsewhere and while not reported */
   rackHotend?: RackHotendNozzle;
   /** Remaining filament percentage (0-100), -1 = unknown */
@@ -252,10 +245,9 @@ export interface FilamentRequirement {
   tray_info_idx?: string;
   /** Target nozzle for dual-nozzle printers (0=right, 1=left) */
   nozzle_id?: number;
-  /** The rack hotend an H3C / P3C file was sliced for (#3883): its 0-based
-   *  position (the file's group_id), its size ("0.60") and the slicer's flow
-   *  name ("High Flow"). Absent on every other model. */
-  rack_position?: number;
+  /** The rack hotend an H3C / P3C file was sliced for (#3883): its size
+   *  ("0.60") and the slicer's flow name ("High Flow"). Absent on every other
+   *  model. */
   nozzle_diameter?: string;
   volume_type?: string;
   /** Filament group this slot prints in, on a nozzle-rack machine (#1784).
@@ -410,8 +402,8 @@ export function buildFilamentComparison(
     return available;
   };
 
-  // On an H3C / P3C (#3883): the filament is loaded, only not in the slot of
-  // the hotend the file was sliced for.
+  // On an H3C / P3C (#3883): the filament is loaded, only not in a slot whose
+  // hotend has the size and flow the file was sliced for.
   const onOtherHotends = (req: FilamentRequirement): boolean =>
     namesSlicedHotend(req)
     && unusedOnNozzle(req).some((f) => !feedsSlicedHotend(req, f) && filamentTypesCompatible(f.type, req.type));
@@ -420,9 +412,9 @@ export function buildFilamentComparison(
   const availableFor = (req: FilamentRequirement): LoadedFilament[] => {
     let available = unusedOnNozzle(req);
     // Rack hotend filtering (#3883): on an H3C every slot is extruder 0, but
-    // each feeds its own hotend of the rack. Only the slot of the position the
-    // file was sliced for is picked, while its hotend is still that size and
-    // flow, with no fallback, as in the scheduler's `_match_filaments_to_slots`.
+    // each feeds its own hotend of the rack. Only a slot whose hotend has the
+    // size and flow the file was sliced for is picked, with no fallback, as in
+    // the scheduler's `_match_filaments_to_slots`.
     if (namesSlicedHotend(req)) {
       available = available.filter((f) => feedsSlicedHotend(req, f));
     }

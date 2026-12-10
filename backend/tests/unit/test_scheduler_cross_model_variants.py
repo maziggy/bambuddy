@@ -915,6 +915,26 @@ async def test_a_taken_version_without_a_time_leaves_none_on_the_job(queue_db):
 
 
 @pytest.mark.asyncio
+async def test_a_taken_version_with_a_time_of_0_leaves_none_on_the_job(queue_db):
+    """A time of 0 is unknown, not a 0-second print: the job keeps no time
+    rather than storing the 0, so the ETA falls back to the archive's."""
+    item_id = await _add_variant_item(
+        queue_db,
+        [
+            {"model": "H2S", "print_time_seconds": 900},
+            {"model": "H2C", "print_time_seconds": 0},
+        ],
+    )
+
+    await _run_check_queue(queue_db, PrintScheduler(), _finder_for({"H2C": 2}))
+
+    item = await _get_item(queue_db, item_id)
+    assert item.printer_id == 2
+    assert item.target_model == "H2C"
+    assert item.print_time_seconds is None
+
+
+@pytest.mark.asyncio
 async def test_the_starvation_guard_compares_by_the_time_the_job_was_ordered_by(queue_db):
     """The job with alternatives goes first on its 900 version but the H2C,
     the only free printer, takes its 1200 one. The 1000 job ahead of it in the

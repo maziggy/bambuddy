@@ -217,3 +217,80 @@ class TestAlternativesPrintTime:
         versions[x1c.id].print_time_seconds = 0
         await db_session.commit()
         assert (await _queued(async_client, item_id))["print_time_seconds"] is None
+
+
+class TestOrderTotals:
+    """An order adds up the time its queue rows show (#3823): a job with
+    alternatives no printer has taken counts its longest version, not the
+    shortest one stored on the row."""
+
+    async def _order_of_three(self, async_client, timed_file_factory, printer_factory):
+        await printer_factory(model="H2D")
+        await printer_factory(model="X1C")
+        x1c = await timed_file_factory("X1C", 2 * 3600)
+        h2d = await timed_file_factory("H2D", 5 * 3600)
+        r = await async_client.post(
+            "/api/v1/queue/",
+            json={"variants": [{"library_file_id": x1c.id}, {"library_file_id": h2d.id}], "quantity": 3},
+        )
+        assert r.status_code == 200
+        batch_id = r.json()["batch_id"]
+        assert batch_id is not None
+        return batch_id, x1c, h2d
+
+    async def _order(self, async_client, batch_id):
+        r = await async_client.get(f"/api/v1/queue/batches/{batch_id}")
+        assert r.status_code == 200
+        return r.json()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_an_order_of_waiting_jobs_adds_up_their_longest_versions(
+        self, async_client, timed_file_factory, printer_factory
+    ):
+        batch_id, _, _ = await self._order_of_three(async_client, timed_file_factory, printer_factory)
+
+        order = await self._order(async_client, batch_id)
+        rows = [i for i in (await async_client.get("/api/v1/queue/")).json() if i["batch_id"] == batch_id]
+        assert [i["print_time_seconds"] for i in rows] == [5 * 3600] * 3
+        # The same as the rows: 15 h, not the 6 h of the stored shortest.
+        assert order["print_time_seconds"] == sum(i["print_time_seconds"] for i in rows) == 15 * 3600
+        assert sum(p["print_time_seconds"] for p in order["plates"]) == 15 * 3600
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_taken_job_counts_the_version_it_runs(
+        self, async_client, db_session, timed_file_factory, printer_factory
+    ):
+        from backend.app.models.print_queue import PrintQueueItem
+
+        batch_id, x1c, _ = await self._order_of_three(async_client, timed_file_factory, printer_factory)
+        x1c_printer = (await async_client.get("/api/v1/printers/")).json()
+        x1c_printer_id = next(p["id"] for p in x1c_printer if p["model"] == "X1C")
+
+        # What the scheduler writes when an X1C takes the X1C version of one job.
+        item = (
+            (await db_session.execute(select(PrintQueueItem).where(PrintQueueItem.batch_id == batch_id)))
+            .scalars()
+            .first()
+        )
+        item.library_file_id = x1c.id
+        item.target_model = "X1C"
+        item.printer_id = x1c_printer_id
+        item.print_time_seconds = 2 * 3600
+        await db_session.commit()
+
+        assert (await self._order(async_client, batch_id))["print_time_seconds"] == (2 + 5 + 5) * 3600
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_version_in_the_trash_does_not_count_toward_the_order(
+        self, async_client, db_session, timed_file_factory, printer_factory
+    ):
+        from datetime import datetime
+
+        batch_id, _, h2d = await self._order_of_three(async_client, timed_file_factory, printer_factory)
+        h2d.deleted_at = datetime(2026, 1, 1)
+        await db_session.commit()
+
+        assert (await self._order(async_client, batch_id))["print_time_seconds"] == 3 * 2 * 3600

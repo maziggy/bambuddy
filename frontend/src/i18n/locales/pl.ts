@@ -5653,6 +5653,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Płyta {{plateIndex}} z {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: 'Pokrojono {{name}}',
+    addToQueue: 'Dodaj do kolejki druku',
     externalWriteFallbackToast: 'Zapisano w wewnętrznej bibliotece: nie udało się zapisać do folderu zewnętrznego',
     failedTitle: 'Cięcie nie powiodło się',
     failedToast: 'Cięcie {{name}} nie powiodło się: {{detail}}',
@@ -6572,6 +6573,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Usuń z biblioteki po rozpoczęciu druku (archiwum zachowa kopię)',
     multiFile: {
       groupLabel: 'Czym stają się wybrane pliki',
       alternatives: 'Alternatywy',

@@ -5648,6 +5648,7 @@ export default {
     runningWithProgress: "{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     runningWithProgressMultiPlate: "Пластина {{plateIndex}} з {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     completedToast: "Нарізання {{name}} завершено",
+    addToQueue: "Додати до черги друку",
     externalWriteFallbackToast: "Збережено у внутрішній бібліотеці: не вдалося записати в зовнішню теку",
     failedTitle: "Помилка нарізання",
     failedToast: "Помилка нарізання {{name}}: {{detail}}",
@@ -6565,6 +6566,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Видалити з бібліотеки після початку друку (в архіві залишиться копія)',
     multiFile: {
       groupLabel: 'Чим стають вибрані файли',
       alternatives: 'Варіанти',

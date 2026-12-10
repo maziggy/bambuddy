@@ -5400,6 +5400,7 @@ export default {
     runningWithProgress: "{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     runningWithProgressMultiPlate: "Пластина {{plateIndex}} из {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     completedToast: "Нарезка {{name}} завершена",
+    addToQueue: "Добавить в очередь печати",
     externalWriteFallbackToast: "Сохранено во внутренней библиотеке: не удалось записать во внешнюю папку",
     failedTitle: "Ошибка нарезки",
     failedToast: "Не удалось нарезать {{name}}: {{detail}}",
@@ -6284,6 +6285,7 @@ export default {
     remainingUnit: "осталось",
   },
   printModal: {
+    removeAfterStart: 'Удалить из библиотеки после начала печати (в архиве останется копия)',
     multiFile: {
       groupLabel: 'Во что превращаются выбранные файлы',
       alternatives: 'Варианты',

@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from fastapi import HTTPException
-from sqlalchemy import and_, case, delete, exists, false, func, or_, select, true, update
+from sqlalchemy import delete, false, func, or_, select, true, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -93,6 +93,7 @@ from backend.app.services.finance_budget import (
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
 from backend.app.services.inventory_stock import StockEntry, inventory_stock, stock_in
 from backend.app.services.mqtt_relay import mqtt_relay
+from backend.app.services.queue_print_time import job_print_time_sql
 from backend.app.services.notification_service import notification_service
 from backend.app.services.plate_changer import is_count_pending, is_count_unknown
 from backend.app.services.print_cost_estimate import estimate_queue_source_cost
@@ -635,20 +636,7 @@ def _sjf_print_time(item) -> int | None:
 
 def _sjf_print_time_sql():
     """``_sjf_print_time`` as a column expression, for ORDER BY."""
-    shortest = (
-        select(func.min(PrintQueueVariant.print_time_seconds))
-        .join(LibraryFile, LibraryFile.id == PrintQueueVariant.library_file_id)
-        .where(PrintQueueVariant.queue_item_id == PrintQueueItem.id)
-        .where(PrintQueueVariant.print_time_seconds > 0)
-        .where(LibraryFile.deleted_at.is_(None))
-        .correlate(PrintQueueItem)
-        .scalar_subquery()
-    )
-    has_variants = exists().where(PrintQueueVariant.queue_item_id == PrintQueueItem.id).correlate(PrintQueueItem)
-    return case(
-        (and_(PrintQueueItem.printer_id.is_(None), has_variants), shortest),
-        else_=PrintQueueItem.print_time_seconds,
-    )
+    return job_print_time_sql(func.min)
 
 
 def _sliced_for_model(archive, library_file) -> str | None:

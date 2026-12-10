@@ -2346,7 +2346,8 @@ class BambuMQTTClient:
         if self._connect_failures > 1 and now - self._connect_fail_logged_at < self.CONNECT_FAIL_LOG_INTERVAL:
             return
         self._connect_fail_logged_at = now
-        logger.warning(
+        # INFO, not WARNING: a printer that is switched off fails every attempt.
+        logger.info(
             "[%s] MQTT reconnect attempt failed (%d so far): %s",
             self.serial_number,
             self._connect_failures,

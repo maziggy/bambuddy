@@ -164,6 +164,7 @@ from backend.app.utils.threemf_tools import (
     repair_3mf_model_settings,
     sanitize_project_settings_sentinels,
     select_plate_gcode_name,
+    slice_filament_is_used,
     supports_enabled_in_config,
 )
 
@@ -3824,7 +3825,7 @@ async def get_library_file_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -4107,7 +4108,7 @@ async def get_library_file_filament_requirements(
                                 except (ValueError, TypeError):
                                     used_grams = 0
 
-                                if used_grams > 0 and filament_id:
+                                if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                                     filaments.append(
                                         {
                                             "slot_id": int(filament_id),
@@ -4116,8 +4117,8 @@ async def get_library_file_filament_requirements(
                                             "used_grams": round(used_grams, 1),
                                             "used_meters": float(used_m) if used_m else 0,
                                             "tray_info_idx": tray_info_idx,
-                                            # Sliced output already pre-filtered by used_g>0,
-                                            # so every entry that survives is in fact used by
+                                            # Sliced output already pre-filtered to the used
+                                            # filaments, so every entry that survives is used by
                                             # this plate. Print-dispatch consumers ignore the
                                             # flag; SliceModal uses it to enable/disable rows.
                                             "used_in_plate": True,
@@ -4125,7 +4126,7 @@ async def get_library_file_filament_requirements(
                                     )
                             break
                 else:
-                    # Extract all filaments with used_g > 0 (for single-plate or overview)
+                    # Extract all used filaments (for single-plate or overview)
                     for filament_elem in root.findall(".//filament"):
                         filament_id = filament_elem.get("id")
                         filament_type = filament_elem.get("type", "")
@@ -4140,7 +4141,7 @@ async def get_library_file_filament_requirements(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             filaments.append(
                                 {
                                     "slot_id": int(filament_id),
@@ -4508,6 +4509,16 @@ _CLI_ERROR_LINE_RE = re.compile(r"\[error\]\s*(?:run\s+\d+:\s*)?(.+?)\s*$", re.M
 # surfaces this, the real reason lives in the stdout `[error]` line that we
 # mine via _CLI_ERROR_LINE_RE.
 _INPUT_PRESET_INVALID_PLACEHOLDER = "The input preset file is invalid and can not be parsed."
+
+
+def _is_arrange_failure(error_text: str) -> bool:
+    """Did the slicer fail in its arrange pass (#3945)?
+
+    Bambu Studio exits 235 with "An error occurred when auto-arranging
+    object(s)." and logs ``arrange failed: ...`` when it finds no bed position
+    for an object.
+    """
+    return "auto-arranging object" in error_text or "arrange failed" in error_text
 
 
 def _slicer_rejection_message(error_text: str) -> str | None:
@@ -5191,6 +5202,29 @@ async def _run_slicer_with_fallback(
             )
             return await service.slice_with_profiles(**kwargs)
 
+    # The arrange Bambuddy adds for a class crossing can fail on its own: the
+    # X2D's second extruder stops 20.5 mm short of the left edge, so a 240 mm
+    # object from an A1 has no room in the area both extruders reach and the
+    # CLI gives up with "An error occurred when auto-arranging object(s)",
+    # while the object's own position slices and prints (#3945). That slice
+    # is retried as laid out. An arrange the user asked for is theirs, so its
+    # failure is reported.
+    arrange_forced = cross_class_arrange and not request.auto_arrange
+
+    async def _keep_layout_if_arrange_fails(slice_call, **kwargs):
+        try:
+            return await slice_call(**kwargs)
+        except SlicerApiServerError as exc:
+            if not (arrange_forced and kwargs.get("arrange") and _is_arrange_failure(str(exc))):
+                raise
+            logger.warning(
+                "Automatic arrange for the %s -> %s re-slice failed (%s); slicing the original layout",
+                source_model,
+                target_model,
+                exc,
+            )
+            return await slice_call(**{**kwargs, "arrange": False})
+
     # Arrange slice-all loop (#1493): when the user asks for ``plate=0``
     # (all plates) AND arrange is on, ``--slice 0 --arrange 1``
     # consolidates every plate's objects onto a single target bed (BS's
@@ -5265,7 +5299,8 @@ async def _run_slicer_with_fallback(
                     # and which config drives the slice has no bearing on
                     # that. Same call, minus --load-settings.
                     if embedded_mode:
-                        per_plate = await service.slice_without_profiles(
+                        per_plate = await _keep_layout_if_arrange_fails(
+                            service.slice_without_profiles,
                             model_bytes=primary_bytes,
                             model_filename=model_filename,
                             plate=plate_num,
@@ -5276,7 +5311,8 @@ async def _run_slicer_with_fallback(
                             on_progress=plate_cb,
                         )
                     else:
-                        per_plate = await _slice_with_profiles(
+                        per_plate = await _keep_layout_if_arrange_fails(
+                            _slice_with_profiles,
                             model_bytes=primary_bytes,
                             model_filename=model_filename,
                             printer_profile_json=presets["printer"],
@@ -5320,7 +5356,8 @@ async def _run_slicer_with_fallback(
                 # crash-fallback uses. The resolved presets go unused here.
                 # Arrange / orient still apply: they are CLI actions on the
                 # geometry, not settings the embedded config could carry.
-                result = await service.slice_without_profiles(
+                result = await _keep_layout_if_arrange_fails(
+                    service.slice_without_profiles,
                     model_bytes=primary_bytes,
                     model_filename=model_filename,
                     plate=request.plate,
@@ -5332,7 +5369,8 @@ async def _run_slicer_with_fallback(
                 )
                 used_embedded_settings = True
             else:
-                result = await _slice_with_profiles(
+                result = await _keep_layout_if_arrange_fails(
+                    _slice_with_profiles,
                     model_bytes=primary_bytes,
                     model_filename=model_filename,
                     printer_profile_json=presets["printer"],

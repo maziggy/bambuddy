@@ -88,6 +88,7 @@ from backend.app.utils.threemf_tools import (
     names_carry_gcode,
     read_model_settings,
     select_plate_gcode_name,
+    slice_filament_is_used,
 )
 from backend.app.utils.timelapse_baseline import baseline_names_now
 
@@ -5314,7 +5315,7 @@ async def get_archive_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -5592,7 +5593,7 @@ async def get_filament_requirements(
                                 except (ValueError, TypeError):
                                     used_grams = 0
 
-                                if used_grams > 0 and filament_id:
+                                if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                                     filaments.append(
                                         {
                                             "slot_id": int(filament_id),
@@ -5606,7 +5607,7 @@ async def get_filament_requirements(
                                     )
                             break
                 else:
-                    # No plate_id specified - extract all filaments with used_g > 0
+                    # No plate_id specified - extract all used filaments
                     # This is the legacy behavior for single-plate files
                     for filament_elem in root.findall(".//filament"):
                         filament_id = filament_elem.get("id")
@@ -5623,7 +5624,7 @@ async def get_filament_requirements(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             filaments.append(
                                 {
                                     "slot_id": int(filament_id),

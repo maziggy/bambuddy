@@ -30,7 +30,7 @@ _RETIRE_SLOW_SECONDS = 5.0
 
 # The callbacks Bambuddy's three MQTT services set between them. Anything else
 # paho offers is already None because nobody here assigns it.
-_CALLBACKS = ("on_connect", "on_disconnect", "on_subscribe", "on_message")
+_CALLBACKS = ("on_connect", "on_disconnect", "on_subscribe", "on_message", "on_connect_fail")
 
 
 def discard_queued_publishes(client) -> int | None:

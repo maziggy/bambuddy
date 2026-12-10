@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Layer display', layers: 'Layers', smooth: 'Smooth', auto: 'Auto' },
     live: 'Live 3D print',
     replay: 'Replay print in 3D',
     unavailable: '3D preview unavailable for this plate.',
-    large: 'Preview limit: 24 MiB or one million moves.',
+    large: 'Preview limit: {{mib}} MiB or {{moves, number}} moves.',
+    limits: '3D preview limits',
+    limitHint: 'Applies the next time you open a 3D preview on this device. Higher limits can use more memory.',
+    limitOption_standard: 'Standard · {{mib}} MiB / {{moves, number}} moves',
+    limitOption_extended: 'Extended · {{mib}} MiB / {{moves, number}} moves',
+    limitOption_high: 'High · {{mib}} MiB / {{moves, number}} moves',
     webgl: 'WebGL is unavailable.',
     finished: 'Print finished',
     ended: 'This print is no longer active.',

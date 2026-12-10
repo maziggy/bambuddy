@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: '層紋顯示', layers: '顯示層紋', smooth: '平滑', auto: '自動' },
+    limits: '3D 預覽限制',
+    limitHint: '在此裝置上再次開啟 3D 預覽時生效。提高限制可能需要更多記憶體。',
+    limitOption_standard: '標準 · {{mib}} MiB / {{moves, number}} 次移動',
+    limitOption_extended: '擴充 · {{mib}} MiB / {{moves, number}} 次移動',
+    limitOption_high: '高 · {{mib}} MiB / {{moves, number}} 次移動',
     live: '即時 3D 列印',
     replay: '以 3D 方式重播列印',
     unavailable: '此列印板無法使用 3D 預覽。',
-    large: '預覽上限為 24 MiB 或一百萬次移動。',
+    large: '預覽上限為 {{mib}} MiB 或 {{moves, number}} 次移動。',
     webgl: '無法使用 WebGL。',
     finished: '列印完成',
     ended: '此列印工作已停止執行。',

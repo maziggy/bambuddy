@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Wyświetlanie warstw', layers: 'Warstwy', smooth: 'Gładko', auto: 'Automatycznie' },
+    limits: 'Limity podglądu 3D',
+    limitHint: 'Zmiana zadziała przy następnym otwarciu podglądu 3D na tym urządzeniu. Wyższe limity mogą wymagać więcej pamięci.',
+    limitOption_standard: 'Standardowy · {{mib}} MiB / {{moves, number}} ruchów',
+    limitOption_extended: 'Rozszerzony · {{mib}} MiB / {{moves, number}} ruchów',
+    limitOption_high: 'Wysoki · {{mib}} MiB / {{moves, number}} ruchów',
     live: 'Druk 3D na żywo',
     replay: 'Odtwórz druk w 3D',
     unavailable: 'Podgląd 3D tej płyty jest niedostępny.',
-    large: 'Limit podglądu: 24 MiB lub milion ruchów.',
+    large: 'Limit podglądu: {{mib}} MiB lub {{moves, number}} ruchów.',
     webgl: 'WebGL jest niedostępny.',
     finished: 'Druk zakończony',
     ended: 'Ten wydruk nie jest już aktywny.',

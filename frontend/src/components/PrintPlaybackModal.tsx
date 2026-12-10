@@ -5,14 +5,19 @@ import { usePrintPlaybackText } from '../i18n/usePrintPlaybackText';
 import { getAuthToken } from '../api/client';
 import { usePreviewFullscreen } from '../hooks/usePreviewFullscreen';
 import { liveLayerBounds, type PrintPlayback } from '../lib/printPlayback';
-import type { PlaybackResult } from '../lib/printPlayback.worker';
+import type { PlaybackRequest, PlaybackResult } from '../lib/printPlayback.worker';
+import { getPrintPlaybackLimit } from '../lib/printPlaybackLimits';
 import { isLiveTelemetryFresh, type LivePrintPlayback } from '../lib/printPlaybackTimeline';
+import type { LayerDetail } from '../lib/vendor/toolpathRenderer.js';
 import { GcodeToolpathViewer } from './GcodeToolpathViewer';
 import type { PlaybackControls } from '../hooks/usePrintPlaybackScene';
 import { PreviewModalShell } from './PreviewModalShell';
 import { FloatingPrintWindow } from './FloatingPrintWindow';
 
 export type { LivePrintPlayback } from '../lib/printPlaybackTimeline';
+
+const LAYER_DETAIL_OPTIONS = ['layers', 'smooth', 'auto'] as const satisfies readonly LayerDetail[];
+const LAYER_DETAIL_KEY = 'print-playback-layer-detail';
 
 type Props = {
   url: string | null;
@@ -28,20 +33,25 @@ export default function PrintPlaybackModal({ url, awaitingSource, title, live, p
   const fullscreen = usePreviewFullscreen();
   const slider = useRef<HTMLInputElement>(null);
   const controller: PlaybackControls['controller'] = useRef(null);
+  const [limit] = useState(getPrintPlaybackLimit);
   const [path, setPath] = useState<PrintPlayback>();
   const [error, setError] = useState<string>();
   const [playing, setPlaying] = useState(!live);
   const [speed, setSpeed] = useState(20);
   const [minimized, setMinimized] = useState(false);
-  const playback = useRef({ live, playing, speed, minimized });
+  const [layerDetail, setLayerDetail] = useState<LayerDetail>(() => {
+    const saved = localStorage.getItem(LAYER_DETAIL_KEY);
+    return LAYER_DETAIL_OPTIONS.find((option) => option === saved) ?? 'auto';
+  });
+  const playback = useRef({ live, playing, speed, minimized, layerDetail });
   const onCompleted = useCallback(() => setPlaying(false), []);
   const onWebglError = useCallback(() => setError('webgl'), []);
   const playbackControls = useMemo(() => ({ current: playback, controller, slider, onCompleted }), [onCompleted]);
 
   useEffect(() => {
-    playback.current = { live, playing, speed, minimized };
+    playback.current = { live, playing, speed, minimized, layerDetail };
     controller.current?.wake();
-  }, [live, playing, speed, minimized]);
+  }, [live, playing, speed, minimized, layerDetail]);
 
   useEffect(() => {
     if (!url) return;
@@ -55,15 +65,15 @@ export default function PrintPlaybackModal({ url, awaitingSource, title, live, p
       worker.terminate();
       setError('worker');
     };
-    worker.postMessage({ url, token: getAuthToken() });
+    worker.postMessage({ url, token: getAuthToken(), limit } satisfies PlaybackRequest);
     return () => worker.terminate();
-  }, [url]);
+  }, [url, limit]);
 
   const waitingForLayer = live && path && !live.layer && live.state !== 'ended' && live.state !== 'finished';
   const unmatchedLayers = live && path && (path.layers.length < 2 || live.layer > 0 && !liveLayerBounds(path, live.layer, live.total));
   const unavailable = !url && !awaitingSource;
   const errorText = error === 'file-limit' || error === 'move-limit'
-    ? playbackText.large
+    ? playbackText.large(limit)
     : error === 'webgl'
       ? playbackText.webgl
       : playbackText.unavailable;
@@ -152,6 +162,21 @@ export default function PrintPlaybackModal({ url, awaitingSource, title, live, p
               </select>
             </>
           )}
+          <div role="group" aria-label={playbackText.layerDetail.label}
+            className="ml-auto inline-flex rounded border border-bambu-dark-tertiary p-0.5">
+            {LAYER_DETAIL_OPTIONS.map((option) => (
+              <button key={option} type="button" aria-pressed={layerDetail === option}
+                onClick={() => {
+                  setLayerDetail(option);
+                  localStorage.setItem(LAYER_DETAIL_KEY, option);
+                }}
+                className={`rounded px-2 py-1 focus-visible:outline focus-visible:outline-bambu-green ${layerDetail === option
+                  ? 'bg-bambu-green/15 text-bambu-green'
+                  : 'text-bambu-gray-light hover:bg-bambu-dark-tertiary hover:text-white'}`}>
+                {playbackText.layerDetail[option]}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </>

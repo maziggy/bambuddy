@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Laagweergave', layers: 'Lagen', smooth: 'Glad', auto: 'Automatisch' },
+    limits: 'Limieten voor 3D-weergave',
+    limitHint: 'Geldt de volgende keer dat je op dit apparaat een 3D-weergave opent. Hogere limieten kunnen meer geheugen vragen.',
+    limitOption_standard: 'Standaard · {{mib}} MiB / {{moves, number}} bewegingen',
+    limitOption_extended: 'Uitgebreid · {{mib}} MiB / {{moves, number}} bewegingen',
+    limitOption_high: 'Hoog · {{mib}} MiB / {{moves, number}} bewegingen',
     live: 'Live 3D-print',
     replay: 'Print in 3D afspelen',
     unavailable: '3D-voorbeeld voor deze plaat is niet beschikbaar.',
-    large: 'Limiet: 24 MiB of één miljoen bewegingen.',
+    large: 'Limiet: {{mib}} MiB of {{moves, number}} bewegingen.',
     webgl: 'WebGL is niet beschikbaar.',
     finished: 'Print voltooid',
     ended: 'Deze print is niet meer actief.',

@@ -4,7 +4,7 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import { moveAtTime, type PrintPlayback } from '../lib/printPlayback';
 import { createPrintPlaybackTimeline, type LivePrintPlayback } from '../lib/printPlaybackTimeline';
 import { motionProgress } from '../lib/printMotionTiming';
-import type { ToolpathHandle } from '../lib/vendor/toolpathRenderer.js';
+import { makeToolpath, type LayerDetail } from '../lib/vendor/toolpathRenderer.js';
 
 const CACHE_SEGMENTS = 16384;
 const MAX_CACHE_PIXELS = 4 * 1024 * 1024;
@@ -17,7 +17,7 @@ export interface ToolpathScene {
 }
 
 export interface PlaybackControls {
-  current: RefObject<{ live?: LivePrintPlayback; playing: boolean; speed: number; minimized: boolean }>;
+  current: RefObject<{ live?: LivePrintPlayback; playing: boolean; speed: number; minimized: boolean; layerDetail: LayerDetail }>;
   slider: RefObject<HTMLInputElement | null>;
   controller: RefObject<{ wake: () => void; resize: () => void; seek: (fraction: number) => void; resetView: () => void } | null>;
   onCompleted: () => void;
@@ -27,7 +27,6 @@ export function usePrintPlaybackScene(
   sceneRef: RefObject<ToolpathScene | null>,
   path: PrintPlayback | undefined,
   playback: PlaybackControls | undefined,
-  build: (data: PrintPlayback['model']) => ToolpathHandle,
 ) {
   useEffect(() => {
     const viewport = sceneRef.current;
@@ -37,7 +36,7 @@ export function usePrintPlaybackScene(
     const group = new THREE.Group();
     group.rotation.x = -Math.PI / 2;
     scene.add(group);
-    const model = build(path.model);
+    const model = makeToolpath(THREE, path.model, { smoothDistantLayers: true });
     const printed = model.mesh as THREE.Mesh<THREE.InstancedBufferGeometry>;
     group.add(printed);
     const bounds = new THREE.Box3(
@@ -90,6 +89,8 @@ export function usePrintPlaybackScene(
     let dirty = true;
     let viewAdjusted = false;
     let cachedSegments = 0;
+    let cachedDetailedLayer = -1;
+    let drawnLayerDetail: LayerDetail = 'auto';
     const cachedView = new THREE.Matrix4();
     const cachedProjection = new THREE.Matrix4();
     const bufferSize = new THREE.Vector2();
@@ -131,9 +132,10 @@ export function usePrintPlaybackScene(
     compositeScene.add(composite);
     let cache: THREE.WebGLRenderTarget | undefined;
 
-    function render(extrusions: number) {
+    function render(extrusions: number, detailedLayer: number) {
       const { x: width, y: height } = renderer.getDrawingBufferSize(bufferSize);
       const prefix = Math.floor(extrusions / CACHE_SEGMENTS) * CACHE_SEGMENTS;
+      model.setDetailedLayer(detailedLayer);
       if (!prefix || width * height > MAX_CACHE_PIXELS) {
         model.setSegmentRange(0, extrusions);
         renderer.render(scene, camera);
@@ -153,7 +155,9 @@ export function usePrintPlaybackScene(
       } else if (resized) {
         cache.setSize(width, height);
       }
-      if (resized || prefix !== cachedSegments || !cachedView.equals(camera.matrixWorld) ||
+      // Only a prefix that reaches the top layer can contain its detailed shading.
+      const prefixDetailedLayer = segIndex[(prefix - 1) * 4 + 1] === detailedLayer ? detailedLayer : -1;
+      if (resized || prefix !== cachedSegments || prefixDetailedLayer !== cachedDetailedLayer || !cachedView.equals(camera.matrixWorld) ||
         !cachedProjection.equals(camera.projectionMatrix)) {
         // Keep the depth so the printed prefix still occludes the nozzle
         // and newly deposited segments from every camera angle.
@@ -164,6 +168,7 @@ export function usePrintPlaybackScene(
         renderer.setRenderTarget(null);
         group.add(printed);
         cachedSegments = prefix;
+        cachedDetailedLayer = prefixDetailedLayer;
         cachedView.copy(camera.matrixWorld);
         cachedProjection.copy(camera.projectionMatrix);
       }
@@ -210,17 +215,24 @@ export function usePrintPlaybackScene(
 
     function tick(now: number) {
       frame = 0;
-      const { live: telemetry, playing, speed } = current.current;
+      const { live: telemetry, playing, speed, layerDetail } = current.current;
       if (!dirty && previous && now - previous < 30) {
         wake();
         return;
       }
-      const elapsed = previous ? Math.min((now - previous) / 1000, 0.25) : 0;
+      const elapsed = previous ? (now - previous) / 1000 : 0;
       previous = now;
       const { position, layer, animate, completed } = telemetry
         ? timeline.live(telemetry, elapsed, Date.now())
-        : timeline.replay({ playing, speed }, elapsed);
+        : timeline.replay({ playing, speed }, Math.min(elapsed, 0.25));
       if (completed) onCompleted();
+
+      if (layerDetail !== drawnLayerDetail) {
+        model.setLayerDetail(layerDetail);
+        drawnLayerDetail = layerDetail;
+        cachedSegments = 0;
+        dirty = true;
+      }
 
       if (dirty || position !== drawnPosition) {
         const move = moveAtTime(seconds, position);
@@ -252,7 +264,8 @@ export function usePrintPlaybackScene(
           beadMaterial.color.setHex(hwa[firstVertex + 3]);
         }
         if (slider.current) slider.current.value = String(position / timeline.end);
-        render(extrusions);
+        const detailedLayer = layerDetail === 'auto' && extrusions > 0 ? segIndex[(extrusions - 1) * 4 + 1] : -1;
+        render(extrusions, detailedLayer);
         dirty = false;
         drawnPosition = position;
       }
@@ -300,5 +313,5 @@ export function usePrintPlaybackScene(
         part.material.dispose();
       }
     };
-  }, [path, playback, sceneRef, build]);
+  }, [path, playback, sceneRef]);
 }

@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: '层纹显示', layers: '显示层纹', smooth: '平滑', auto: '自动' },
+    limits: '3D 预览限制',
+    limitHint: '在此设备上再次打开 3D 预览时生效。提高限制可能会占用更多内存。',
+    limitOption_standard: '标准 · {{mib}} MiB / {{moves, number}} 次移动',
+    limitOption_extended: '扩展 · {{mib}} MiB / {{moves, number}} 次移动',
+    limitOption_high: '高 · {{mib}} MiB / {{moves, number}} 次移动',
     live: '实时 3D 打印',
     replay: '以 3D 方式回放打印',
     unavailable: '此打印板不支持 3D 预览。',
-    large: '预览上限为 24 MiB 或一百万次移动。',
+    large: '预览上限为 {{mib}} MiB 或 {{moves, number}} 次移动。',
     webgl: 'WebGL 不可用。',
     finished: '打印完成',
     ended: '此打印任务已停止运行。',

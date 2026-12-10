@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Отображение слоёв', layers: 'Слои', smooth: 'Без слоёв', auto: 'Авто' },
     live: 'Печать в 3D',
     replay: 'Воспроизвести печать в 3D',
     unavailable: '3D-просмотр этой пластины недоступен.',
-    large: 'Предел просмотра: 24 МиБ или миллион перемещений.',
+    large: 'Предел просмотра: {{mib}} МиБ или {{moves, number}} перемещений.',
+    limits: 'Лимиты 3D-просмотра',
+    limitHint: 'Применяется при следующем открытии 3D-просмотра на этом устройстве. Повышенные лимиты могут потребовать больше памяти.',
+    limitOption_standard: 'Стандартный · {{mib}} МиБ / {{moves, number}} перемещений',
+    limitOption_extended: 'Расширенный · {{mib}} МиБ / {{moves, number}} перемещений',
+    limitOption_high: 'Высокий · {{mib}} МиБ / {{moves, number}} перемещений',
     webgl: 'WebGL недоступен.',
     finished: 'Печать завершена',
     ended: 'Эта печать больше не выполняется.',

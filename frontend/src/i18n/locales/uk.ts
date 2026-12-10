@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Відображення шарів', layers: 'Шари', smooth: 'Без шарів', auto: 'Авто' },
+    limits: 'Ліміти 3D-перегляду',
+    limitHint: 'Застосовується під час наступного відкриття 3D-перегляду на цьому пристрої. Вищі ліміти можуть потребувати більше пам’яті.',
+    limitOption_standard: 'Стандартний · {{mib}} МіБ / {{moves, number}} переміщень',
+    limitOption_extended: 'Розширений · {{mib}} МіБ / {{moves, number}} переміщень',
+    limitOption_high: 'Високий · {{mib}} МіБ / {{moves, number}} переміщень',
     live: '3D-друк наживо',
     replay: 'Відтворити друк у 3D',
     unavailable: '3D-перегляд цієї пластини недоступний.',
-    large: 'Обмеження перегляду: 24 МіБ або мільйон переміщень.',
+    large: 'Обмеження перегляду: {{mib}} МіБ або {{moves, number}} переміщень.',
     webgl: 'WebGL недоступний.',
     finished: 'Друк завершено',
     ended: 'Цей друк більше не виконується.',

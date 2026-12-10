@@ -45,7 +45,6 @@ export function createPrintPlaybackTimeline(path: TimedToolpath) {
   let previousLayerRate: number | undefined;
   let confirmedPercent = -1;
   let progressStart = 0;
-  let progressEnd = end;
 
   function live(telemetry: LivePrintPlayback, elapsed: number, now: number): PlaybackFrame {
     let animate = false;
@@ -73,7 +72,6 @@ export function createPrintPlaybackTimeline(path: TimedToolpath) {
     }
 
     const [start, finish] = range;
-    const firstLayerReading = layer === 0;
     const enteredLayer = telemetry.layer > layer;
     if (enteredLayer) {
       if (telemetry.layer === layer + 1 && observedLayerStart && observedStandardSeconds >= 1) {
@@ -88,15 +86,11 @@ export function createPrintPlaybackTimeline(path: TimedToolpath) {
       position = start;
       layer = telemetry.layer;
       progressStart = start;
-      progressEnd = finish;
     }
 
     const percent = telemetry.progress;
     if (previous !== telemetry && percent != null && Number.isInteger(percent) &&
         percent >= Math.max(0, confirmedPercent) && percent <= 100) {
-      // An advancing percentage without a matching checkpoint must not lock
-      // playback in a previous interval. Keep the confirmed layer as the bound.
-      if (percent > confirmedPercent) progressEnd = finish;
       const checkpoint = checkpoints.get(percent);
       if (checkpoint) {
         const lower = Math.max(start, checkpoint[0]);
@@ -104,14 +98,17 @@ export function createPrintPlaybackTimeline(path: TimedToolpath) {
         if (lower < upper) {
           confirmedPercent = percent;
           progressStart = lower;
-          progressEnd = upper;
-          if (firstLayerReading) position = lower;
+          if (enteredLayer) position = lower;
         }
       }
     }
 
-    // Keep the head just before the next unconfirmed layer or percentage.
-    const limit = progressEnd - Math.min(0.05, (progressEnd - progressStart) * 0.02);
+    // A matched percentage can confirm progress, but status reports can lag
+    // behind the G-code. Only the next unconfirmed layer bounds the estimate.
+    const limit = finish - Math.min(0.05, (finish - start) * 0.02);
+    if (telemetry.state === 'running') {
+      position = Math.max(position, progressStart);
+    }
     if (telemetry.state === 'running' && position < limit) {
       const remainingSeconds = (telemetry.remainingMinutes ?? 0) * 60;
       const configuredSpeed = SPEED_MULTIPLIERS[telemetry.speedLevel ?? 0];
@@ -121,10 +118,7 @@ export function createPrintPlaybackTimeline(path: TimedToolpath) {
       const calibratedRate = previousLayerRate == null ? configuredSpeed : previousLayerRate * (configuredSpeed ?? 1);
       const calibrationWeight = previousLayerRate == null ? 1 / 3 : 2 / 3;
       const rate = calibratedRate == null ? etaRate : etaRate + (calibratedRate - etaRate) * calibrationWeight;
-      if (!enteredLayer) {
-        const catchUp = position < progressStart ? (progressStart - position) * (1 - Math.exp(-elapsed / 0.6)) : 0;
-        position = Math.min(limit, position + elapsed * rate + catchUp);
-      }
+      if (!enteredLayer) position = Math.min(limit, position + elapsed * rate);
       animate = position < limit;
     }
     return { position, layer, animate, completed: false };

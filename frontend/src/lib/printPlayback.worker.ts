@@ -1,9 +1,16 @@
-import { MAX_GCODE_BYTES, preparePrintPlayback, type PrintPlayback } from './printPlayback';
+import { preparePrintPlayback, type PrintPlayback } from './printPlayback';
+import { MIB, PRINT_PLAYBACK_LIMITS } from './printPlaybackLimits';
 
 export type PlaybackResult = { path: PrintPlayback } | { error: string };
+export type PlaybackRequest = {
+  url: string;
+  token: string | null;
+  limit: (typeof PRINT_PLAYBACK_LIMITS)[number];
+};
 
-self.onmessage = ({ data }: MessageEvent<{ url: string; token: string | null }>) => {
-  const { url, token } = data;
+self.onmessage = ({ data }: MessageEvent<PlaybackRequest>) => {
+  const { url, token, limit } = data;
+  const maxBytes = limit.mib * MIB;
   async function load() {
     const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : undefined });
     if (!response.ok || !response.body) throw new Error(`http-${response.status}`);
@@ -15,13 +22,13 @@ self.onmessage = ({ data }: MessageEvent<{ url: string; token: string | null }>)
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_GCODE_BYTES) {
+      if (size > maxBytes) {
         await reader.cancel();
         throw new Error('file-limit');
       }
       gcode += decoder.decode(value, { stream: true });
     }
-    const path = preparePrintPlayback(gcode + decoder.decode());
+    const path = preparePrintPlayback(gcode + decoder.decode(), limit.moves);
     const { moves, seconds, motion, dwells, extrusionEnd, layers, model } = path;
     (self as unknown as Worker).postMessage(
       { path } satisfies PlaybackResult,

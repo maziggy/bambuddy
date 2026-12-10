@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Lagervisning', layers: 'Lager', smooth: 'Slät', auto: 'Automatiskt' },
+    limits: 'Gränser för 3D-förhandsvisning',
+    limitHint: 'Gäller nästa gång du öppnar en 3D-förhandsvisning på den här enheten. Högre gränser kan kräva mer minne.',
+    limitOption_standard: 'Standard · {{mib}} MiB / {{moves, number}} rörelser',
+    limitOption_extended: 'Utökad · {{mib}} MiB / {{moves, number}} rörelser',
+    limitOption_high: 'Hög · {{mib}} MiB / {{moves, number}} rörelser',
     live: '3D-utskrift i realtid',
     replay: 'Spela upp utskriften i 3D',
     unavailable: '3D-förhandsvisning saknas för den här plattan.',
-    large: 'Gräns: 24 MiB eller en miljon rörelser.',
+    large: 'Gräns: {{mib}} MiB eller {{moves, number}} rörelser.',
     webgl: 'WebGL är inte tillgängligt.',
     finished: 'Utskrift klar',
     ended: 'Den här utskriften är inte längre aktiv.',

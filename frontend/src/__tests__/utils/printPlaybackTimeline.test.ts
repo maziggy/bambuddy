@@ -59,7 +59,7 @@ describe('print playback timeline', () => {
     expect(timeline.live(reading(1, 6_000), 4, 10_000)).toMatchObject({ position: 40, animate: false });
   });
 
-  it('opens at the checkpoint inside the reported layer and stops before the next unconfirmed percentage', () => {
+  it('continues past the next percentage checkpoint while the layer stays confirmed', () => {
     const timeline = createPrintPlaybackTimeline(markedPath);
     const current = { ...reading(2, 1_000), progress: 40 };
     expect(timeline.live(current, 0, 1_000)).toMatchObject({ position: 20, layer: 2, animate: true });
@@ -68,11 +68,19 @@ describe('print playback timeline', () => {
     const earlier = { ...reading(2, 1_000), progress: 30 };
     const second = createPrintPlaybackTimeline(markedPath);
     second.live(earlier, 0, 1_000);
-    expect(second.live(earlier, 15, 16_000)).toMatchObject({ position: 19.95, layer: 2, animate: false });
-    expect(second.live({ ...earlier, receivedAt: 16_000, progress: 101 }, 1, 17_000).position).toBe(19.95);
+    expect(second.live(earlier, 15, 16_000)).toMatchObject({ position: 25, layer: 2, animate: true });
+    expect(second.live({ ...earlier, receivedAt: 16_000, progress: 101 }, 1, 17_000).position).toBe(26);
+    expect(second.live(earlier, 15, 16_000)).toMatchObject({ position: 26, layer: 2, animate: false });
   });
 
-  it('eases forward after a confirmed checkpoint and ignores a regressing progress report', () => {
+  it('starts a new reported layer at the checkpoint already reached in that layer', () => {
+    const timeline = createPrintPlaybackTimeline(markedPath);
+    timeline.live({ ...reading(1, 1_000), progress: 20 }, 0, 1_000);
+    expect(timeline.live({ ...reading(2, 4_000), progress: 40 }, 0, 4_000))
+      .toMatchObject({ position: 20, layer: 2, animate: true });
+  });
+
+  it('catches up to a confirmed checkpoint when printing resumes and ignores regressions', () => {
     const timeline = createPrintPlaybackTimeline(markedPath);
     timeline.live({ ...reading(2, 1_000), progress: 30 }, 0, 1_000);
     const paused = { ...reading(2, 2_000, 'paused'), progress: 40 };
@@ -80,8 +88,7 @@ describe('print playback timeline', () => {
 
     const running = { ...reading(2, 3_000), progress: 40 };
     const resumed = timeline.live(running, 0.1, 3_100);
-    expect(resumed.position).toBeGreaterThan(10);
-    expect(resumed.position).toBeLessThan(20);
+    expect(resumed.position).toBeCloseTo(20.1);
     expect(timeline.live({ ...running, receivedAt: 2_000 }, 10, 3_100).position).toBe(resumed.position);
     expect(timeline.live({ ...reading(2, 4_000), progress: 30 }, 2, 6_000).position).toBeGreaterThan(20);
   });

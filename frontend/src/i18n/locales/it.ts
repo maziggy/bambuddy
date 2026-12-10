@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Visualizzazione dei layer', layers: 'Layer', smooth: 'Liscio', auto: 'Automatico' },
+    limits: 'Limiti dell’anteprima 3D',
+    limitHint: 'Si applica alla prossima apertura di un’anteprima 3D su questo dispositivo. Limiti più elevati possono richiedere più memoria.',
+    limitOption_standard: 'Standard · {{mib}} MiB / {{moves, number}} movimenti',
+    limitOption_extended: 'Esteso · {{mib}} MiB / {{moves, number}} movimenti',
+    limitOption_high: 'Alto · {{mib}} MiB / {{moves, number}} movimenti',
     live: 'Stampa 3D in diretta',
     replay: 'Riproduci la stampa in 3D',
     unavailable: 'Anteprima 3D non disponibile per questo piatto.',
-    large: 'Limite: 24 MiB o un milione di movimenti.',
+    large: 'Limite: {{mib}} MiB o {{moves, number}} movimenti.',
     webgl: 'WebGL non è disponibile.',
     finished: 'Stampa completata',
     ended: 'Questa stampa non è più attiva.',

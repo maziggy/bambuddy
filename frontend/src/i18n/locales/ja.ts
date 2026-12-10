@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'レイヤー表示', layers: 'レイヤー', smooth: '滑らか', auto: '自動' },
+    limits: '3Dプレビューの上限',
+    limitHint: 'この端末で次回3Dプレビューを開いたときに適用されます。上限を上げるとメモリ使用量が増えることがあります。',
+    limitOption_standard: '標準 · {{mib}} MiB / {{moves, number}} 回の移動',
+    limitOption_extended: '拡張 · {{mib}} MiB / {{moves, number}} 回の移動',
+    limitOption_high: '高 · {{mib}} MiB / {{moves, number}} 回の移動',
     live: 'ライブ3Dプリント',
     replay: 'プリントを3Dで再生',
     unavailable: 'このプレートの3Dプレビューは利用できません。',
-    large: 'プレビューの上限は24 MiBまたは100万移動です。',
+    large: 'プレビューの上限は{{mib}} MiBまたは{{moves, number}}回の移動です。',
     webgl: 'WebGLを利用できません。',
     finished: 'プリント完了',
     ended: 'このプリントは終了しました。',

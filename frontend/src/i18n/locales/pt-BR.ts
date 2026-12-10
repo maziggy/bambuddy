@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Exibição de camadas', layers: 'Camadas', smooth: 'Suave', auto: 'Automático' },
+    limits: 'Limites da visualização 3D',
+    limitHint: 'Aplica-se na próxima vez que você abrir uma visualização 3D neste dispositivo. Limites maiores podem exigir mais memória.',
+    limitOption_standard: 'Padrão · {{mib}} MiB / {{moves, number}} movimentos',
+    limitOption_extended: 'Ampliado · {{mib}} MiB / {{moves, number}} movimentos',
+    limitOption_high: 'Alto · {{mib}} MiB / {{moves, number}} movimentos',
     live: 'Impressão 3D ao vivo',
     replay: 'Reproduzir impressão em 3D',
     unavailable: 'Visualização 3D indisponível para esta placa.',
-    large: 'Limite: 24 MiB ou um milhão de movimentos.',
+    large: 'Limite: {{mib}} MiB ou {{moves, number}} movimentos.',
     webgl: 'WebGL está indisponível.',
     finished: 'Impressão concluída',
     ended: 'Esta impressão não está mais ativa.',

@@ -68,6 +68,13 @@ describe('live print windows', () => {
     expect(gcode).not.toHaveBeenCalled();
   });
 
+  it('reads the active print status again when no push arrives', async () => {
+    showPrinters();
+    fireEvent.click(screen.getByText('Open one'));
+    expect(await screen.findByText('/archives/10/gcode?plate=2')).toBeInTheDocument();
+    await waitFor(() => expect(status).toHaveBeenCalledTimes(2), { timeout: 3500 });
+  });
+
   it('waits for own-print access before requesting archive data', async () => {
     permission.mockImplementation((name: string) => ['camera:view_own', 'archives:read_own'].includes(name));
     showPrinters();

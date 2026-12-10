@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Schichtdarstellung', layers: 'Schichten', smooth: 'Glatt', auto: 'Automatisch' },
+    limits: 'Grenzen der 3D-Vorschau',
+    limitHint: 'Gilt beim nächsten Öffnen einer 3D-Vorschau auf diesem Gerät. Höhere Grenzen können mehr Speicher benötigen.',
+    limitOption_standard: 'Standard · {{mib}} MiB / {{moves, number}} Bewegungen',
+    limitOption_extended: 'Erweitert · {{mib}} MiB / {{moves, number}} Bewegungen',
+    limitOption_high: 'Hoch · {{mib}} MiB / {{moves, number}} Bewegungen',
     live: 'Live-3D-Druck',
     replay: 'Druck in 3D wiedergeben',
     unavailable: 'Für diese Platte ist keine 3D-Vorschau verfügbar.',
-    large: 'Vorschaulimit: 24 MiB oder eine Million Bewegungen.',
+    large: 'Vorschaulimit: {{mib}} MiB oder {{moves, number}} Bewegungen.',
     webgl: 'WebGL ist nicht verfügbar.',
     finished: 'Druck abgeschlossen',
     ended: 'Dieser Druck läuft nicht mehr.',

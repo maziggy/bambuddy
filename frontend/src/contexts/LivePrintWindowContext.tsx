@@ -57,7 +57,10 @@ function LivePrintWindow({ job, close, focus, front }: {
     queryKey: ['printerStatus', job.printerId],
     queryFn: () => api.getPrinterStatus(job.printerId),
     enabled: job.archiveId != null,
-    refetchInterval: 30000,
+    // WebSocket cache writes reset this interval. Read the current printer
+    // state sooner during a live print if those pushes stop arriving.
+    refetchInterval: ({ state: { data } }) => data?.state === 'RUNNING' &&
+      data.connected && data.current_archive_id === job.archiveId ? 2000 : 30000,
   });
   const sameJob = job.archiveId != null && status?.connected === true && status.current_archive_id === job.archiveId &&
     (status.current_plate_id == null || job.plate == null || status.current_plate_id === job.plate);

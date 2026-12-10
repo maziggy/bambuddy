@@ -92,6 +92,17 @@ describe('SettingsPage', () => {
   });
 
   describe('rendering', () => {
+    it('sets the 3D preview limit for this device from General settings', async () => {
+      render(<SettingsPage />);
+
+      const select = await screen.findByRole('combobox', { name: '3D preview limits' });
+      expect(select).toHaveValue('standard');
+      expect(within(select).getByRole('option', { name: /96 MiB.*3,000,000/ })).toHaveValue('high');
+      await userEvent.selectOptions(select, 'extended');
+      expect(select).toHaveValue('extended');
+      expect(localStorage.setItem).toHaveBeenCalledWith('print-playback-limit', 'extended');
+    });
+
     it('opens notification settings from the OctoEverywhere readiness link', async () => {
       window.history.replaceState({}, '', '/settings?tab=failure-detection');
       server.use(

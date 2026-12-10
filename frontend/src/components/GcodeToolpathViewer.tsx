@@ -349,7 +349,7 @@ export function GcodeToolpathViewer({
     };
   }, [playbackMode, playbackControls, onWebglError]);
 
-  usePrintPlaybackScene(viewportRef, playbackPath, playbackControls, makeViewerToolpath);
+  usePrintPlaybackScene(viewportRef, playbackPath, playbackControls);
 
   // --- The bed: replaced on its own when the bed is known or changes --------
   // The toolpath shader lights itself (libvgcode carries its own light

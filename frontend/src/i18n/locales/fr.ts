@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Affichage des couches', layers: 'Couches', smooth: 'Lisse', auto: 'Automatique' },
+    limits: 'Limites de l’aperçu 3D',
+    limitHint: 'S’applique à la prochaine ouverture d’un aperçu 3D sur cet appareil. Des limites plus élevées peuvent nécessiter davantage de mémoire.',
+    limitOption_standard: 'Standard · {{mib}} Mio / {{moves, number}} mouvements',
+    limitOption_extended: 'Étendu · {{mib}} Mio / {{moves, number}} mouvements',
+    limitOption_high: 'Élevé · {{mib}} Mio / {{moves, number}} mouvements',
     live: 'Impression 3D en direct',
     replay: 'Rejouer l’impression en 3D',
     unavailable: 'Aperçu 3D indisponible pour ce plateau.',
-    large: 'Limite : 24 Mio ou un million de mouvements.',
+    large: 'Limite : {{mib}} Mio ou {{moves, number}} mouvements.',
     webgl: 'WebGL est indisponible.',
     finished: 'Impression terminée',
     ended: 'Cette impression n’est plus en cours.',

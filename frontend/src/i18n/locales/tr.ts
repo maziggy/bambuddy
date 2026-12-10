@@ -1,9 +1,15 @@
 export default {
   printPlayback: {
+    layerDetail: { label: 'Katman görünümü', layers: 'Katmanlar', smooth: 'Pürüzsüz', auto: 'Otomatik' },
+    limits: '3B önizleme sınırları',
+    limitHint: 'Bu cihazda bir sonraki 3B önizleme açıldığında uygulanır. Daha yüksek sınırlar daha fazla bellek gerektirebilir.',
+    limitOption_standard: 'Standart · {{mib}} MiB / {{moves, number}} hareket',
+    limitOption_extended: 'Genişletilmiş · {{mib}} MiB / {{moves, number}} hareket',
+    limitOption_high: 'Yüksek · {{mib}} MiB / {{moves, number}} hareket',
     live: 'Canlı 3B baskı',
     replay: 'Baskıyı 3B olarak oynat',
     unavailable: 'Bu plaka için 3B önizleme kullanılamıyor.',
-    large: 'Önizleme sınırı: 24 MiB veya bir milyon hareket.',
+    large: 'Önizleme sınırı: {{mib}} MiB veya {{moves, number}} hareket.',
     webgl: 'WebGL kullanılamıyor.',
     finished: 'Baskı tamamlandı',
     ended: 'Bu baskı artık etkin değil.',

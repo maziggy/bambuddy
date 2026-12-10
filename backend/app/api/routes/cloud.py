@@ -49,6 +49,7 @@ from backend.app.services.bambu_cloud import (
     BambuCloudAuthError,
     BambuCloudError,
     BambuCloudService,
+    BambuCloudUpdateFailed,
     invalidate_validation_cache,
 )
 
@@ -67,6 +68,7 @@ from backend.app.services.bambu_cloud_credentials import (
     is_cloud_token_invalid,
     mark_cloud_token_invalid,
 )
+from backend.app.services.cloud_preset_refs import retarget_cloud_preset, retarget_spoolman_spools
 from backend.app.utils.filament_ids import filament_id_to_setting_id
 from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
@@ -1089,6 +1091,32 @@ async def get_firmware_updates(
         await cloud.close()
 
 
+async def _follow_cloud_preset(db: AsyncSession, old_id: str, new_id: str, new_name: str | None = None) -> None:
+    """Move stored references to the edited preset's new id (#3930).
+
+    The cloud edit is done by now, so a database error here must not report
+    it as failed: it is logged, and the references keep the old id.
+    """
+    try:
+        await retarget_cloud_preset(db, old_id, new_id, new_name)
+    except Exception:
+        await db.rollback()
+        logger.exception("Cloud preset %s is now %s, but its stored references could not be moved", old_id, new_id)
+    try:
+        await retarget_spoolman_spools(db, old_id, new_id, new_name)
+    except Exception:
+        # Spoolman is down or refused: those spools keep the old id until
+        # their preset is picked again.
+        logger.exception("Cloud preset %s is now %s, but Spoolman spools could not be moved", old_id, new_id)
+
+
+def _drop_cached_cloud_presets() -> None:
+    """Drop the Slice dialog's cached cloud preset lists (#3930); imported here, the module imports this one."""
+    from backend.app.api.routes.slicer_presets import invalidate_cloud_presets
+
+    invalidate_cloud_presets()
+
+
 @router.post("/settings")
 async def create_setting(
     request: SlicerSettingCreate,
@@ -1115,6 +1143,7 @@ async def create_setting(
             setting=request.setting,
             version=request.version,
         )
+        _drop_cached_cloud_presets()
         return data
     except BambuCloudAuthError:
         # The sign-in is kept: /cloud/status shows it as expired from the stored
@@ -1149,7 +1178,19 @@ async def update_setting(
             name=request.name,
             setting=request.setting,
         )
+        # The edit is a new copy under a new id (#3930): the cached lists and
+        # the pipelines and AMS slot mappings that named the old id follow it.
+        _drop_cached_cloud_presets()
+        await _follow_cloud_preset(db, setting_id, data.get("setting_id") or "", data.get("name"))
         return data
+    except BambuCloudUpdateFailed as e:
+        # The old preset was deleted and the new copy refused. Restored from the
+        # old one when that worked, under yet another id, which the references
+        # then follow.
+        _drop_cached_cloud_presets()
+        if e.restored_setting_id:
+            await _follow_cloud_preset(db, setting_id, e.restored_setting_id)
+        raise HTTPException(status_code=502, detail=str(e))
     except BambuCloudAuthError:
         # The sign-in is kept: /cloud/status shows it as expired from the stored
         # token and its invalid flag, and the region carries to the next sign-in.
@@ -1178,6 +1219,7 @@ async def delete_setting(
 
     try:
         result = await cloud.delete_setting(setting_id)
+        _drop_cached_cloud_presets()
         return SlicerSettingDeleteResponse(
             success=result.get("success", True),
             message=result.get("message", "Setting deleted"),

@@ -245,6 +245,110 @@ class TestMergePlate3mfs:
             assert zf.read("Metadata/plate_2.gcode") == b"G2"
 
 
+def _plate_settings_block(plate_num: int, gcode: str, maps: str, objects: tuple[int, ...] = ()) -> str:
+    instances = "".join(
+        f'    <model_instance>\n      <metadata key="object_id" value="{object_id}"/>\n    </model_instance>\n'
+        for object_id in objects
+    )
+    return (
+        "  <plate>\n"
+        f'    <metadata key="plater_id" value="{plate_num}"/>\n'
+        f'    <metadata key="plater_name" value="Plate {plate_num}"/>\n'
+        f'    <metadata key="filament_maps" value="{maps}"/>\n'
+        f'    <metadata key="gcode_file" value="{gcode}"/>\n' + instances + "  </plate>\n"
+    )
+
+
+def _sliced_plate_3mf(plate_num: int, plates: int = 2, object_line: str = "") -> bytes:
+    """One plate of a project sliced on its own, as the Bambu Studio CLI writes it (#3898).
+
+    Only its own plate is filled in (gcode file, map, the objects it numbers
+    itself); the project's other plates stay empty.
+    """
+    blocks = "".join(
+        _plate_settings_block(n, f"Metadata/plate_{n}.gcode", "2 1", (100 + plate_num,))
+        if n == plate_num
+        else _plate_settings_block(n, "", "1 1", (2,) if n == 1 else ())
+        for n in range(1, plates + 1)
+    )
+    model_settings = f'<?xml version="1.0" encoding="UTF-8"?>\n<config>\n{object_line}{blocks}</config>\n'
+    sequence = {
+        f"plate_{n}": ({"nozzle_sequence": [8], "sequence": [plate_num]} if n == plate_num else {"sequence": []})
+        for n in range(1, plates + 1)
+    }
+    return _make_3mf(
+        {
+            "3D/3dmodel.model": b"<model/>",
+            "Metadata/model_settings.config": model_settings.encode(),
+            "Metadata/filament_sequence.json": json.dumps(sequence).encode(),
+            "Metadata/_rels/model_settings.config.rels": (
+                '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships>\n'
+                f' <Relationship Target="/Metadata/plate_{plate_num}.gcode" Id="rel-1"/>\n</Relationships>'
+            ).encode(),
+            "Metadata/slice_info.config": (
+                '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <header>\n'
+                '    <header_item key="X-BBL-Client-Version" value="02.09.02.62"/>\n  </header>\n'
+                f'  <plate>\n    <metadata key="index" value="{plate_num}"/>\n  </plate>\n</config>\n'
+            ).encode(),
+            f"Metadata/plate_{plate_num}.gcode": f"G{plate_num}".encode(),
+        }
+    )
+
+
+def _plates_by_id(model_settings: bytes) -> dict[str, dict[str, object]]:
+    import defusedxml.ElementTree as ET
+
+    plates = {}
+    for plate in ET.fromstring(model_settings).iter("plate"):
+        values = {m.get("key"): m.get("value") for m in plate.findall("metadata")}
+        values["objects"] = [
+            m.get("value") for inst in plate.findall("model_instance") for m in inst.findall("metadata")
+        ]
+        plates[values["plater_id"]] = values
+    return plates
+
+
+class TestMergeKeepsEachPlatesMetadata:
+    """Each plate's metadata comes from its own slice, not plate 1's (#3898)."""
+
+    def _merged(self, **kwargs) -> zipfile.ZipFile:
+        merged = merge_plate_3mfs([(1, _sliced_plate_3mf(1, **kwargs)), (2, _sliced_plate_3mf(2, **kwargs))])
+        return zipfile.ZipFile(BytesIO(merged))
+
+    def test_every_plate_names_its_gcode_and_map(self):
+        plates = _plates_by_id(self._merged().read("Metadata/model_settings.config"))
+        assert plates["1"]["gcode_file"] == "Metadata/plate_1.gcode"
+        assert plates["2"]["gcode_file"] == "Metadata/plate_2.gcode"
+        assert plates["2"]["filament_maps"] == "2 1"
+
+    def test_the_objects_on_a_plate_stay_the_bases(self):
+        plates = _plates_by_id(self._merged().read("Metadata/model_settings.config"))
+        assert plates["1"]["objects"] == ["101"]
+        # Plate 2's own output numbers its objects itself; those ids do not
+        # exist in the base, so the base's (none) stay.
+        assert plates["2"]["objects"] == []
+
+    def test_every_plate_has_its_filament_sequence(self):
+        sequence = json.loads(self._merged().read("Metadata/filament_sequence.json"))
+        assert sequence["plate_1"] == {"nozzle_sequence": [8], "sequence": [1]}
+        assert sequence["plate_2"] == {"nozzle_sequence": [8], "sequence": [2]}
+
+    def test_the_rels_list_every_plates_gcode(self):
+        rels = self._merged().read("Metadata/_rels/model_settings.config.rels").decode()
+        assert 'Target="/Metadata/plate_1.gcode" Id="rel-1"' in rels
+        assert 'Target="/Metadata/plate_2.gcode" Id="rel-2"' in rels
+
+    def test_slice_info_keeps_the_slicers_version(self):
+        info = self._merged().read("Metadata/slice_info.config").decode()
+        assert 'value="02.09.02.62"' in info
+        assert "02.06.00.51" not in info
+
+    def test_unescaped_quotes_from_the_slicer_are_repaired(self):
+        broken = '  <object id="2">\n    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n  </object>\n'
+        plates = _plates_by_id(self._merged(object_line=broken).read("Metadata/model_settings.config"))
+        assert plates["2"]["gcode_file"] == "Metadata/plate_2.gcode"
+
+
 def p1_project(zip_bytes: bytes) -> bytes:
     """Helper for the merge test — pulls plate-1's project_settings.config out
     of a fixture so the test's assertion shows the actual reference value

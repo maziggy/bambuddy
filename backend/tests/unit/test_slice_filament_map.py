@@ -387,7 +387,7 @@ class TestSliceRouteWiring:
         ):
             for extra in extra_patches:
                 stack.enter_context(extra)
-            await _run_slicer_with_fallback(
+            self.outcome = await _run_slicer_with_fallback(
                 SimpleNamespace(get=AsyncMock(return_value=None)),
                 model_bytes=model_bytes,
                 model_filename=model_filename,
@@ -397,6 +397,46 @@ class TestSliceRouteWiring:
                 target_printer_id=target_printer_id,
             )
         return service, lookup
+
+    async def test_the_sliced_3mf_is_stored_with_valid_model_settings(self):
+        """The CLI writes unescaped quotes into model_settings.config (#3898)."""
+        import defusedxml.ElementTree as ET
+
+        from backend.app.services.slicer_api import SliceResult
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr(
+                "Metadata/model_settings.config",
+                '<config>\n  <object id="2">\n'
+                '    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n'
+                "  </object>\n</config>\n",
+            )
+        sliced = SliceResult(content=buffer.getvalue(), print_time_seconds=1, filament_used_g=1.0, filament_used_mm=1.0)
+        await self._run(self._request(), slice_effect=[sliced])
+        result, _ = self.outcome
+        with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+            root = ET.fromstring(archive.read("Metadata/model_settings.config"))
+        assert [m.get("value") for m in root.iter("metadata")] == ['"Bambu Lab H3C 0.4 nozzle"']
+
+    async def test_a_3mf_sliced_before_is_handed_to_the_slicer_repaired(self):
+        """The CLI refuses to load its own unescaped model_settings.config (#3898)."""
+        import defusedxml.ElementTree as ET
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("3D/3dmodel.model", "<model/>")
+            archive.writestr(
+                "Metadata/model_settings.config",
+                '<config>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n  </plate>\n'
+                '  <object id="2">\n'
+                '    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n'
+                "  </object>\n</config>\n",
+            )
+        service, _ = await self._run(self._request(), model_bytes=buffer.getvalue(), model_filename="old.3mf")
+        sent = service.slice_with_profiles.await_args.kwargs["model_bytes"]
+        with zipfile.ZipFile(io.BytesIO(sent)) as archive:
+            ET.fromstring(archive.read("Metadata/model_settings.config"))
 
     async def test_the_planned_map_is_sent(self):
         service, _ = await self._run(self._request())
@@ -568,7 +608,18 @@ class TestSliceRouteWiring:
         assert second.kwargs["model_bytes"] == source
 
 
-def _project_3mf(mode: str = "Auto For Flush", maps: str = "1 1") -> bytes:
+def _slice_info_xml(maps: str, plates: int) -> str:
+    """``slice_info.config`` as a sliced 3MF carries it: a map per plate, and no mode."""
+    plate = f'<metadata key="filament_maps" value="{maps}"/><metadata key="limit_filament_maps" value="0"/>'
+    return "<config>" + f"<plate>{plate}</plate>" * plates + "</config>"
+
+
+def _project_3mf(
+    mode: str = "Auto For Flush",
+    maps: str = "1 1",
+    slice_info_maps: str | None = None,
+    slice_info_plates: int = 1,
+) -> bytes:
     """A 3MF whose plate carries its own filament map, as Bambu Studio 2.x saves one."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
@@ -581,12 +632,19 @@ def _project_3mf(mode: str = "Auto For Flush", maps: str = "1 1") -> bytes:
             f'<metadata key="filament_maps" value="{maps}"/>'
             "</plate></config>",
         )
+        if slice_info_maps is not None:
+            archive.writestr("Metadata/slice_info.config", _slice_info_xml(slice_info_maps, slice_info_plates))
     return buffer.getvalue()
 
 
 def _plate_settings(data: bytes) -> str:
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         return archive.read("Metadata/model_settings.config").decode()
+
+
+def _slice_info(data: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        return archive.read("Metadata/slice_info.config").decode()
 
 
 class TestPlateFilamentMap:
@@ -611,3 +669,30 @@ class TestPlateFilamentMap:
 
         assert with_plate_filament_map(_sliced_3mf(), [1, 2]) == _sliced_3mf()
         assert with_plate_filament_map(b"not a zip", [1, 2]) == b"not a zip"
+
+    def test_the_slice_info_plate_map_is_set_too(self):
+        # OrcaSlicer reads a plate's map from slice_info.config, not from
+        # model_settings.config (#3826): with only the latter set, an H2D
+        # slice put every filament on the left nozzle.
+        from backend.app.services.slicer_3mf_convert import with_plate_filament_map
+
+        info = _slice_info(with_plate_filament_map(_project_3mf(slice_info_maps="2"), [1, 2]))
+        assert '<metadata key="filament_maps" value="1 2"/>' in info
+        assert '<metadata key="limit_filament_maps" value="0"/>' in info
+        assert "filament_map_mode" not in info
+
+    def test_every_slice_info_plate_gets_the_map(self):
+        from backend.app.services.slicer_3mf_convert import with_plate_filament_map
+
+        info = _slice_info(with_plate_filament_map(_project_3mf(slice_info_maps="1", slice_info_plates=2), [2, 1]))
+        assert info.count('<metadata key="filament_maps" value="2 1"/>') == 2
+
+    def test_slice_info_alone_still_gets_the_map(self):
+        from backend.app.services.slicer_3mf_convert import with_plate_filament_map
+
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("3D/3dmodel.model", "<model/>")
+            archive.writestr("Metadata/slice_info.config", _slice_info_xml("1", 1))
+        info = _slice_info(with_plate_filament_map(buffer.getvalue(), [1, 2]))
+        assert '<metadata key="filament_maps" value="1 2"/>' in info

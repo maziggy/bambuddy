@@ -17,7 +17,9 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, type SliceJobProgress, type SliceJobState, type SliceJobStatus } from '../api/client';
 import { useToast } from './ToastContext';
+import { useAuth } from './AuthContext';
 import { AlertModal } from '../components/AlertModal';
+import { PrintModal } from '../components/PrintModal';
 
 interface TrackedJob {
   id: number;
@@ -35,6 +37,16 @@ const POLL_INTERVAL_MS = 1500;
 const TICK_INTERVAL_MS = 1000;
 
 const toastIdFor = (jobId: number) => `slice-job-${jobId}`;
+
+// The "Sliced X" toast carries an "Add to queue" action (#3880), so it stays up long enough to be clicked.
+const COMPLETED_TOAST_MS = 10_000;
+
+/** What the "Add to queue" action opens: the file the slice produced, in the normal print dialog. */
+interface PrintTarget {
+  libraryFileId?: number;
+  archiveId?: number;
+  name: string;
+}
 
 /** Decode percent-encoded characters in a filename so the toast doesn't
  * show `stormtrooper-helmet%20h2d.3mf` for files that came from a source
@@ -65,7 +77,14 @@ function formatElapsed(seconds: number): string {
 export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const { showToast, showPersistentToast, dismissToast } = useToast();
+  const { hasPermission } = useAuth();
+  // Read through a ref so completeJob (a dependency of the poll loop) doesn't change identity, and restart the
+  // poller, whenever the auth context hands out a new hasPermission.
+  const hasPermissionRef = useRef(hasPermission);
+  hasPermissionRef.current = hasPermission;
   const queryClient = useQueryClient();
+  // The sliced file the user chose to queue from the toast; opens the print dialog.
+  const [printTarget, setPrintTarget] = useState<PrintTarget | null>(null);
   const [activeJobs, setActiveJobs] = useState<TrackedJob[]>([]);
   // A failed slice surfaces as an acknowledge-only modal, not a toast: the
   // slicer's reason (e.g. "objects over the bed boundary") is actionable and
@@ -192,10 +211,32 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
         // firing on essentially every slice (3MF inputs trigger the
         // embedded-settings fallback as a normal path) and just added
         // noise — see the trailing yellow toast complaint, removed.
-        showToast(
-          t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) }),
-          'success',
-        );
+        // "Add to queue" opens the normal print dialog for the file the slice produced (a library file, or an
+        // archive when an archive was re-sliced). Slice-all produces one file too. Only offered to users who can
+        // queue prints.
+        // Queueing an archive also takes the reprint permission (the Archives page's Reprint); a re-sliced archive
+        // belongs to whoever sliced it, so either reprint permission covers it.
+        const result = state.result;
+        const can = hasPermissionRef.current;
+        const target: PrintTarget | null =
+          !result || !can('queue:create')
+            ? null
+            : state.kind === 'archive'
+              ? 'archive_id' in result && result.archive_id && (can('archives:reprint_own') || can('archives:reprint_all'))
+                ? { archiveId: result.archive_id, name: result.name }
+                : null
+              : 'library_file_id' in result && result.library_file_id
+                ? { libraryFileId: result.library_file_id, name: result.name }
+                : null;
+        const message = t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) });
+        if (target) {
+          showToast(message, 'success', {
+            action: { label: t('slice.addToQueue', 'Add to queue'), onClick: () => setPrintTarget(target) },
+            durationMs: COMPLETED_TOAST_MS,
+          });
+        } else {
+          showToast(message, 'success');
+        }
         // The result normally lands next to its source, including on an
         // external mount. When the mount can't take it the file is still
         // kept — in managed storage — but the user has to be told, or they
@@ -291,6 +332,17 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
   return (
     <SliceJobTrackerContext.Provider value={{ trackJob }}>
       {children}
+      {printTarget && (
+        <PrintModal
+          key={printTarget.libraryFileId ?? `a${printTarget.archiveId}`}
+          mode="create"
+          libraryFileId={printTarget.libraryFileId}
+          archiveId={printTarget.archiveId}
+          archiveName={prettifyFilename(printTarget.name)}
+          onClose={() => setPrintTarget(null)}
+          onSuccess={() => setPrintTarget(null)}
+        />
+      )}
       {sliceError && (
         <AlertModal
           title={t('slice.failedTitle')}

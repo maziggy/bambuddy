@@ -712,6 +712,142 @@ describe('AddNotificationModal — Home Assistant custom data (#1441)', () => {
   });
 });
 
+describe('AddNotificationModal — Home Assistant action mode (#2778)', () => {
+  const haProvider = (config: Record<string, string> = { service: 'light.turn_off' }) =>
+    buildProvider({ provider_type: 'homeassistant', config, attach_photo: true });
+
+  const captureSave = () => {
+    const box: { body: Record<string, unknown> | null } = { body: null };
+    server.use(
+      http.patch('*/api/v1/notifications/1', async ({ request }) => {
+        box.body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 1 });
+      }),
+    );
+    return box;
+  };
+
+  const modeSelect = () => document.getElementById('notification-config-mode') as HTMLSelectElement;
+  const photoToggle = () =>
+    screen.getAllByRole('switch').find((toggle) => toggle.parentElement?.textContent?.includes('Attach Photo'))!;
+
+  it('defaults to Notification and keeps the photo toggle usable', async () => {
+    render(<AddNotificationModal provider={haProvider()} onClose={() => undefined} />);
+
+    await screen.findByDisplayValue('My ntfy');
+    expect(modeSelect().value).toBe('notification');
+    expect(screen.getByPlaceholderText(/"priority": "high"/)).toBeInTheDocument();
+    expect(photoToggle()).not.toBeDisabled();
+  });
+
+  it('saves mode action with the Data object and no photo', async () => {
+    const saved = captureSave();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={haProvider()} onClose={onClose} />);
+
+    await screen.findByDisplayValue('My ntfy');
+    await user.selectOptions(modeSelect(), 'action');
+    expect(screen.getByText(/an action sends only the data object/i)).toBeInTheDocument();
+    expect(photoToggle()).toBeDisabled();
+    const textarea = screen.getByPlaceholderText(/"entity_id": "light.printer_room"/);
+    await user.type(textarea, '{{"entity_id": "light.lab"}');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved.body).toMatchObject({
+      attach_photo: false,
+      config: { mode: 'action', service: 'light.turn_off', data: '{"entity_id": "light.lab"}' },
+    });
+  });
+
+  const digestToggle = () =>
+    screen.getAllByRole('switch').find((toggle) => toggle.parentElement?.textContent?.includes('Daily Digest'))!;
+
+  it('turns the daily digest off for an action and saves it off', async () => {
+    const saved = captureSave();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <AddNotificationModal
+        provider={{ ...haProvider({ mode: 'action', service: 'light.turn_off' }), daily_digest_enabled: true, daily_digest_time: '07:00' }}
+        onClose={onClose}
+      />,
+    );
+
+    await screen.findByDisplayValue('My ntfy');
+    expect(digestToggle()).toBeDisabled();
+    expect(digestToggle()).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/an action runs on each event/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(saved.body).toMatchObject({ daily_digest_enabled: false, daily_digest_time: null, attach_photo: false });
+  });
+
+  it('keeps the digest for a notification', async () => {
+    render(
+      <AddNotificationModal
+        provider={{ ...haProvider({ service: 'notify.mobile_app_x' }), daily_digest_enabled: true, daily_digest_time: '07:00' }}
+        onClose={() => undefined}
+      />,
+    );
+
+    await screen.findByDisplayValue('My ntfy');
+    expect(digestToggle()).not.toBeDisabled();
+    expect(digestToggle()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('disables photo and digest in the provider card for an action', async () => {
+    const user = userEvent.setup();
+    render(
+      <NotificationProviderCard
+        provider={{ ...haProvider({ mode: 'action', service: 'light.turn_off' }), daily_digest_enabled: true, daily_digest_time: '07:00' }}
+        onEdit={() => undefined}
+      />,
+    );
+
+    expect(screen.getByText(/no photo/i)).toBeInTheDocument();
+    expect(screen.queryByText(/digest/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /event settings/i }));
+    expect(photoToggle()).toBeDisabled();
+    expect(photoToggle()).toHaveAttribute('aria-checked', 'false');
+    expect(digestToggle()).toBeDisabled();
+    expect(digestToggle()).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText(/an action runs on each event/i)).toBeInTheDocument();
+  });
+
+  it('keeps photo and digest in the provider card for a notification', async () => {
+    const user = userEvent.setup();
+    render(
+      <NotificationProviderCard
+        provider={{ ...haProvider({ service: 'notify.mobile_app_x' }), daily_digest_enabled: true, daily_digest_time: '07:00' }}
+        onEdit={() => undefined}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /event settings/i }));
+    expect(photoToggle()).not.toBeDisabled();
+    expect(photoToggle()).toHaveAttribute('aria-checked', 'true');
+    expect(digestToggle()).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('refuses action mode without a service', async () => {
+    const saved = captureSave();
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<AddNotificationModal provider={haProvider({ mode: 'action' })} onClose={onClose} />);
+
+    await screen.findByDisplayValue('My ntfy');
+    expect(modeSelect().value).toBe('action');
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    expect(await screen.findByText(/action mode needs a service/i)).toBeInTheDocument();
+    expect(saved.body).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe('AddNotificationModal — Bark provider (#1495)', () => {
   it('offers Bark in the provider select and renders its config fields', async () => {
     render(

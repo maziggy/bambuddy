@@ -1,6 +1,6 @@
 import type { KProfileWriteResult } from '../utils/kprofileWrite';
 import type { BambuCatalogColor } from '../utils/colors';
-import type { ArchivePlatesResponse, LibraryFilePlatesResponse } from '../types/plates';
+import type { ArchivePlatesResponse, LibraryFilePlatesResponse, MixedFilament } from '../types/plates';
 import { batched, byField, byId } from './batch';
 
 const API_BASE = '/api/v1';
@@ -1856,9 +1856,9 @@ export interface AppSettings {
 
 // Direct label printing (#3612). Mirror of backend label_printers.
 export type LabelPrinterType = '' | 'brother_ql';
-export const LABEL_PRINTER_MODELS = ['QL-800', 'QL-810W', 'QL-820NWB'] as const;
+export const LABEL_PRINTER_MODELS = ['QL-600', 'QL-800', 'QL-810W', 'QL-820NWB'] as const;
 export type LabelPrinterModel = (typeof LABEL_PRINTER_MODELS)[number];
-export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62', '29x90'] as const;
+export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62', '29x90', '62x29'] as const;
 export type LabelPrinterTape = (typeof LABEL_PRINTER_TAPES)[number];
 
 // Brother DK continuous tape part numbers, shared by settings and label dialogs.
@@ -1874,6 +1874,7 @@ export const LABEL_PRINTER_TAPE_PARTS: Readonly<Partial<Record<string, string>>>
 // Nominal fixed media dimensions; the backend determines the printable area.
 export const LABEL_PRINTER_DIE_CUT: Readonly<Partial<Record<string, { width: number; length: number; part: string }>>> = {
   '29x90': { width: 29, length: 90, part: 'DK-11201' },
+  '62x29': { width: 62, length: 29, part: 'DK-11209' },
 };
 
 export type AppSettingsUpdate = Partial<Omit<AppSettings, 'octoeverywhere_api_key_configured'>>;
@@ -2254,6 +2255,9 @@ export interface SlicerPresetValues {
 }
 
 export interface SliceRequest {
+  // Bambu Studio mixed filaments (#3919): per-mix shares or gradient range and
+  // the mix's new color, written into the copy sent to the slicer only.
+  mixed_edits?: Array<{ slot_id: number; ratios?: number[]; gradient_range?: [number, number]; color: string }>;
   printer_preset_id?: number;
   process_preset_id?: number;
   filament_preset_id?: number;
@@ -2292,6 +2296,20 @@ export interface SliceRequest {
   // onto the resolved process JSON after the designer's carried tweaks, so an
   // explicit choice here wins. Omitted when the panel is untouched.
   process_overrides?: Record<string, string | string[]>;
+  // Filament settings per slot (#3878), same plate order as
+  // `filament_presets`: one sparse `{setting: value}` map each of the values
+  // the user typed, which win over the preset and over the file's values
+  // carried by `design_filament_setting_keys`. The backend takes nozzle_temperature,
+  // nozzle_temperature_initial_layer, filament_flow_ratio,
+  // filament_retraction_length and filament_max_volumetric_speed, drops
+  // anything else or out of range with a warning (as for process_overrides),
+  // and writes them into that slot's filament profile after the preset. Omitted when nothing is set.
+  filament_setting_overrides?: Record<string, string>[];
+  // Per slot, the filament settings to carry from the source 3MF's own
+  // filament in that slot (#3878): keys only, like `design_overrides`; the
+  // backend reads the values from the file and honours only the keys the file
+  // changed for that slot. Omitted when none is ticked.
+  design_filament_setting_keys?: string[][];
   // Design settings carried from the source 3MF (#2622) — a list of keys the
   // file flags as changed from the system preset, not values.
   design_overrides?: string[];
@@ -5185,7 +5203,7 @@ export type Permission =
   | 'inventory:read' | 'inventory:create' | 'inventory:update' | 'inventory:delete' | 'inventory:view_assignments'
   | 'inventory:forecast_read' | 'inventory:forecast_write'
   | 'smart_plugs:read' | 'smart_plugs:create' | 'smart_plugs:update' | 'smart_plugs:delete' | 'smart_plugs:control'
-  | 'camera:view'
+  | 'camera:view' | 'camera:view_own'
   | 'maintenance:read' | 'maintenance:create' | 'maintenance:update' | 'maintenance:delete'
   | 'kprofiles:read' | 'kprofiles:create' | 'kprofiles:update' | 'kprofiles:delete'
   | 'notifications:read' | 'notifications:create' | 'notifications:update' | 'notifications:delete' | 'notifications:user_email'
@@ -5647,6 +5665,20 @@ const slotPresetsBatch = batched(
 const amsLabelsBatch = batched(
   (id) => request<Record<number, string>>(`/printers/${id}/ams-labels`),
   async (ids) => byId(await request<Record<string, Record<number, string>>>(`/bulk/ams-labels?${idsParam(ids)}`)),
+);
+
+/** Name and link of one external spool input (#3874); either may be null. */
+export interface ExternalSlotSetting {
+  name: string | null;
+  link: string | null;
+}
+
+/** A printer's external slot settings keyed by global tray id (254/255, 247-253 on a rack printer). */
+export type ExternalSlotSettings = Record<number, ExternalSlotSetting>;
+
+const externalSlotsBatch = batched(
+  (id) => request<ExternalSlotSettings>(`/printers/${id}/external-slots`),
+  async (ids) => byId(await request<Record<string, ExternalSlotSettings>>(`/bulk/external-slots?${idsParam(ids)}`)),
 );
 
 type PrinterCardPlugs = { plug: SmartPlug | null; scripts: SmartPlug[] };
@@ -6305,6 +6337,7 @@ export const api = {
           used_grams: number;
           used_meters: number;
         }>;
+        mixed_filaments?: MixedFilament[];
       }>;
       is_multi_plate: boolean;
       // The bed the file was prepared for (#3813); null when it does not say.
@@ -7004,6 +7037,10 @@ export const api = {
         /** Slicer filament preset id, e.g. GFG03; '' when the 3MF names none. */
         tray_info_idx?: string;
       }>;
+      /** The plate's mixed filaments, never part of `filaments` (#3901). */
+      mixed_filaments?: MixedFilament[];
+      /** The project has a variable layer height profile (#3919). */
+      variable_layer_height?: boolean;
     }>(`/archives/${archiveId}/filament-requirements${qs.toString() ? `?${qs}` : ''}`);
   },
   uploadArchivesBulk: async (files: File[], printerId?: number): Promise<BulkUploadResult> => {
@@ -7547,6 +7584,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(data),
     }),
+  updateBatch: (id: number, data: PrintBatchUpdate) =>
+    request<PrintBatch>(`/queue/batches/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
   dispatchBatch: (id: number, data: PrintBatchDispatchRequest = {}) =>
     request<PrintBatch>(`/queue/batches/${id}/dispatch`, {
       method: 'POST',
@@ -7679,6 +7721,14 @@ export const api = {
   deleteAmsLabel: (printerId: number, amsId: number, amsSerial = '') =>
     request<{ success: boolean }>(`/printers/${printerId}/ams-labels/${amsId}?ams_serial=${encodeURIComponent(amsSerial)}`, {
       method: 'DELETE',
+    }),
+
+  // External spool inputs: display name + link (#3874)
+  getExternalSlots: (printerId: number) => externalSlotsBatch(printerId),
+  saveExternalSlot: (printerId: number, trayId: number, setting: ExternalSlotSetting) =>
+    request<ExternalSlotSetting>(`/printers/${printerId}/external-slots/${trayId}`, {
+      method: 'PUT',
+      body: JSON.stringify(setting),
     }),
 
   configureAmsSlot: (
@@ -8507,6 +8557,10 @@ export const api = {
     ),
   getCameraStatus: (printerId: number) =>
     request<{ active: boolean; stalled: boolean }>(`/printers/${printerId}/camera/status`),
+  // Whether the camera may be opened now: with camera:view_own only, while the
+  // printer runs a queue job of the caller's (#3854).
+  getCameraAccess: (printerId: number) =>
+    request<{ allowed: boolean }>(`/printers/${printerId}/camera/access`),
   diagnoseCamera: (printerId: number) =>
     request<CameraDiagnoseResult>(`/printers/${printerId}/camera/diagnose`, { method: 'POST' }),
   diagnosePrinter: (printerId: number) =>
@@ -9115,6 +9169,10 @@ export const api = {
         /** Slicer filament preset id, e.g. GFG03; '' when the 3MF names none. */
         tray_info_idx?: string;
       }>;
+      /** The plate's mixed filaments, never part of `filaments` (#3901). */
+      mixed_filaments?: MixedFilament[];
+      /** The project has a variable layer height profile (#3919). */
+      variable_layer_height?: boolean;
     }>(`/library/files/${fileId}/filament-requirements${qs.toString() ? `?${qs}` : ''}`);
   },
 

@@ -30,6 +30,40 @@ logger = logging.getLogger(__name__)
 DEFAULT_FILAMENT_DIAMETER = 1.75  # mm
 DEFAULT_FILAMENT_DENSITY = 1.24  # g/cm³ (PLA)
 
+# Flags newer Bambu Studio writes on each plate filament in slice_info. Any one
+# "true" means the G-code switches to that filament, however little it prints.
+_SLICER_USED_FLAGS = ("directly_used", "used_for_object", "used_for_support")
+
+
+def slice_filament_is_used(filament_elem: XmlElement, used_grams: float) -> bool:
+    """Does the printed plate feed this slice_info ``<filament>``?
+
+    Weighed above 0 g, or marked used by the slicer: a support filament can
+    print so little that ``used_g`` rounds to 0.00 while the G-code still
+    switches to it, and an AMS mapping without it fails on the printer with
+    "Failed to get AMS mapping table" (#3939). A 0 g filament the slicer does
+    not mark is one the plate does not use.
+    """
+    if used_grams > 0:
+        return True
+    return any((filament_elem.get(flag) or "").strip().lower() == "true" for flag in _SLICER_USED_FLAGS)
+
+
+def fed_slots(filament_usage: list[dict] | None) -> list[dict]:
+    """The ``filament_usage`` entries the print feeds, in order.
+
+    Those the slicer weighs above 0 g, and those it lists at 0.00 g while
+    marking them used (``slicer_used``, #3939): a support filament the G-code
+    switches to for a few millimetres is a filament of the print, so a plate
+    with one weighed filament and such a support filament is not a
+    single-filament print. Empty when nothing is weighed: a slice with no
+    weights at all says nothing about which filaments it feeds.
+    """
+    usage = [u for u in filament_usage or [] if isinstance(u, dict)]
+    if not any((u.get("used_g") or 0) > 0 for u in usage):
+        return []
+    return [u for u in usage if (u.get("used_g") or 0) > 0 or u.get("slicer_used")]
+
 
 def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, float]]:
     """Parse G-code to extract per-layer, per-filament cumulative extrusion in mm.
@@ -1127,6 +1161,7 @@ def _parse_plate_metadata_uncached(file_path: Path, plate_id: int | None) -> Pla
                             "used_g": used_amount,
                             "type": f.get("type", ""),
                             "color": f.get("color", ""),
+                            "slicer_used": slice_filament_is_used(f, used_amount),
                         }
                     )
             except (ValueError, TypeError):
@@ -1174,6 +1209,7 @@ def _parse_plate_metadata_uncached(file_path: Path, plate_id: int | None) -> Pla
                             "used_g": used_amount,
                             "type": f.get("type", ""),
                             "color": f.get("color", ""),
+                            "slicer_used": slice_filament_is_used(f, used_amount),
                         }
                     )
             except (ValueError, TypeError):
@@ -1937,6 +1973,9 @@ def extract_project_filaments_from_3mf(zf: zipfile.ZipFile) -> list[dict]:
     The SliceModal needs this on **unsliced** project files: slice_info.config
     is empty until Bambu Studio has actually sliced the project, but the user
     can still pick filament profiles for a slice we're about to perform.
+
+    Mixed slots are left out (#3919): Bambu Studio keeps the physical slots at
+    1..N and the mixes after them, so the list stays positional.
     """
     if "Metadata/project_settings.config" not in zf.namelist():
         return []
@@ -1951,8 +1990,13 @@ def extract_project_filaments_from_3mf(zf: zipfile.ZipFile) -> list[dict]:
     slot_count = max(
         len(types_arr) if isinstance(types_arr, list) else 0, len(colors_arr) if isinstance(colors_arr, list) else 0
     )
+    mixed = proj.get("filament_is_mixed")
+    mixed = mixed if isinstance(mixed, list) else []
     out: list[dict] = []
     for i in range(slot_count):
+        # A mixed slot (#3919) is printed from physical slots; nothing is loaded for it.
+        if i < len(mixed) and str(mixed[i]) == "1":
+            continue
         out.append(
             {
                 "slot_id": i + 1,
@@ -2178,10 +2222,10 @@ def extract_plate_extruder_set_from_3mf(zf: zipfile.ZipFile, plate_id: int) -> s
     render only one filament dropdown for what's clearly a multi-colour
     print (#1150 follow-up).
     """
-    if "Metadata/model_settings.config" not in zf.namelist():
+    if MODEL_SETTINGS_PATH not in zf.namelist():
         return set()
     try:
-        root = ET.fromstring(zf.read("Metadata/model_settings.config").decode())
+        root = read_model_settings(zf)
     except (ET.ParseError, OSError):
         return set()
 
@@ -2366,6 +2410,85 @@ def _is_sentinel(value: object, sentinel: str) -> bool:
     if isinstance(value, (str, int)):
         return str(value) == sentinel
     return False
+
+
+MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
+
+# One ``<metadata key=".." value=".."/>`` line of a model_settings.config, its
+# value taken greedily up to the line's closing ``"/>``. Bambu Studio writes
+# each on a line of its own.
+_METADATA_VALUE_LINE = re.compile(rb'^(\s*<metadata key="[^"]*" value=")(.*)("\s*/>\s*)$')
+
+
+def repair_model_settings_xml(data: bytes) -> bytes:
+    """A ``model_settings.config`` with the quotes inside its values escaped (#3898).
+
+    Bambu Studio's command-line slicer, given settings files, copies the
+    process settings onto every object and writes a list value with its own
+    quotes unescaped: ``value=""Bambu Lab H3C 0.4 nozzle""`` (upstream
+    BambuStudio#9699). The XML then does not parse: Bambu Studio and its
+    slicer refuse the file, and Bambuddy's own readers lose the plate and
+    object names. Each such value gets its inner ``"`` written as ``&quot;``,
+    which is what the value means.
+
+    Returns ``data`` unchanged when it parses already, or when the repair
+    would not make it parse.
+    """
+    try:
+        ET.fromstring(data)
+        return data
+    except ET.ParseError:
+        pass
+    lines = data.split(b"\n")
+    repaired_lines = 0
+    for index, line in enumerate(lines):
+        match = _METADATA_VALUE_LINE.match(line)
+        if match and b'"' in match.group(2):
+            lines[index] = match.group(1) + match.group(2).replace(b'"', b"&quot;") + match.group(3)
+            repaired_lines += 1
+    if not repaired_lines:
+        return data
+    repaired = b"\n".join(lines)
+    try:
+        ET.fromstring(repaired)
+    except ET.ParseError:
+        return data
+    logger.info("model_settings.config: escaped the quotes in %d value(s) the slicer wrote unescaped", repaired_lines)
+    return repaired
+
+
+def read_model_settings(zf: zipfile.ZipFile) -> XmlElement:
+    """A 3MF's ``model_settings.config``, parsed through :func:`repair_model_settings_xml`.
+
+    Raises ``KeyError`` when the archive has none, and ``ParseError`` when it
+    does not parse even after the repair.
+    """
+    return ET.fromstring(repair_model_settings_xml(zf.read(MODEL_SETTINGS_PATH)))
+
+
+def repair_3mf_model_settings(zip_bytes: bytes) -> bytes:
+    """``zip_bytes`` with its ``model_settings.config`` repaired (:func:`repair_model_settings_xml`).
+
+    Every other entry is kept byte for byte. Returns the input unchanged when
+    nothing needs repairing, and for anything that is not a readable zip.
+    """
+    from io import BytesIO
+
+    try:
+        with zipfile.ZipFile(BytesIO(zip_bytes), "r") as zin:
+            if MODEL_SETTINGS_PATH not in zin.namelist():
+                return zip_bytes
+            original = zin.read(MODEL_SETTINGS_PATH)
+            repaired = repair_model_settings_xml(original)
+            if repaired is original:
+                return zip_bytes
+            dst = BytesIO()
+            with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as zout:
+                for item in zin.infolist():
+                    zout.writestr(item, repaired if item.filename == MODEL_SETTINGS_PATH else zin.read(item.filename))
+            return dst.getvalue()
+    except (zipfile.BadZipFile, OSError):
+        return zip_bytes
 
 
 def sanitize_project_settings_sentinels(zip_bytes: bytes) -> bytes:

@@ -231,7 +231,8 @@ describe('EmbeddedCameraProvider', () => {
 
       release();
       await waitFor(() => expect(localStorage.getItem('openEmbeddedCameras')).toBeNull());
-      expect(overlayCount()).toBe(0);
+      // The storage is cleared at once, the overlay on the next render (#3893).
+      await waitFor(() => expect(overlayCount()).toBe(0));
     });
   });
 
@@ -308,6 +309,42 @@ describe('EmbeddedCameraProvider', () => {
       await new Promise(resolve => setTimeout(resolve, 100));
 
       await expect(requestCameraPopIn(1, 'Workshop X1C', null, { answerMs: 50 })).resolves.toBe(false);
+    });
+  });
+
+  describe('with camera:view_own instead of camera:view (#3854)', () => {
+    beforeEach(() => {
+      server.use(
+        http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+        http.get('*/api/v1/auth/me', () =>
+          HttpResponse.json({
+            id: 3,
+            username: 'friend',
+            role: 'user',
+            is_active: true,
+            is_admin: false,
+            groups: [],
+            permissions: ['camera:view_own', 'printers:read'],
+            created_at: '2026-01-01T00:00:00Z',
+          }),
+        ),
+      );
+      setAuthToken('test-token', 'session');
+    });
+
+    it('shows the overlay opened from their own print, and no launcher', async () => {
+      // The server decides per print; the launcher lists every printer, so it stays camera:view.
+      localStorage.setItem('openEmbeddedCameras', JSON.stringify([{ id: 2, name: 'Office P1S' }]));
+
+      render(
+        <>
+          <SomeOtherPage />
+          <CameraLauncher placement="side" />
+        </>,
+      );
+
+      await waitFor(() => expect(overlayCount()).toBe(1));
+      expect(screen.queryByRole('button', { name: 'Cameras' })).toBeNull();
     });
   });
 });

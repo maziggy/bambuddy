@@ -9,7 +9,7 @@ export type DryingPreset = { n3f: number; n3s: number; n3f_hours: number; n3s_ho
 // labels nylon "PA" while its own composites spell the family out, so PA6 and
 // PAHT would otherwise miss a table that has a perfectly good PA row.
 //
-// Kept in step with FILAMENT_KEY_ALIASES in backend/app/services/print_scheduler.py,
+// Kept in step with MATERIAL_KEY_ALIASES in backend/app/services/drying_plan.py,
 // which the auto-drying scheduler reads. The two disagreeing is what #3067 was:
 // this popover dried a PA6-CF spool on request while the scheduler passed over
 // the same AMS on every sweep.

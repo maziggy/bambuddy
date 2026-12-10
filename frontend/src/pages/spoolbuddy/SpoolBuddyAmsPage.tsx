@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { externalSlotName, useExternalSlots } from '../../utils/externalSlot';
 import { useTranslation } from 'react-i18next';
 import { Layers, Settings2, Package, Unlink, Link2, X } from 'lucide-react';
 import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
@@ -64,6 +65,9 @@ export function SpoolBuddyAmsPage() {
     enabled: selectedPrinterId !== null,
     staleTime: 60 * 1000,
   });
+
+  // User-given names of the external inputs (#3874)
+  const { data: externalSlots } = useExternalSlots(selectedPrinterId);
 
   const { data: slotPresets } = useQuery({
     queryKey: ['slotPresets', selectedPrinterId],
@@ -414,15 +418,15 @@ export function SpoolBuddyAmsPage() {
       savedPresetId: slotPresetDescribesTray(extSlotPreset?.preset_id, extTray.tray_info_idx, extSlotPreset?.tray_info_idx)
         ? extSlotPreset?.preset_id
         : undefined,
-      location: trayLayout.rack
+      location: externalSlotName(externalSlots, extTrayId) ?? (trayLayout.rack
         ? rackExternalLabel(extTrayId)
         : isDualNozzle
           ? (extTrayId === 254 ? t('printers.extL', 'Ext-L') : t('printers.extR', 'Ext-R'))
-          : t('printers.external', 'External'),
+          : t('printers.external', 'External')),
     };
 
     setSlotActionPicker(slotData);
-  }, [slotPresets, isDualNozzle, trayLayout.rack, t]);
+  }, [slotPresets, isDualNozzle, trayLayout.rack, externalSlots, t]);
 
   const openConfigureFromPicker = useCallback(() => {
     if (!slotActionPicker) return;
@@ -549,11 +553,11 @@ export function SpoolBuddyAmsPage() {
       const extResolvedInvFill = inventoryFillOverAms(extInvFill, extTray);
       items.push({
         key: `ext-${extTrayId}`,
-        label: trayLayout.rack
+        label: externalSlotName(externalSlots, extTrayId) ?? (trayLayout.rack
           ? rackExternalLabel(extTrayId)
           : isDualNozzle
             ? (extTrayId === 254 ? t('printers.extL', 'Ext-L') : t('printers.extR', 'Ext-R'))
-            : t('printers.ext', 'Ext'),
+            : t('printers.ext', 'Ext')),
         tray: extTray,
         isEmpty: isTrayEmpty(extTray),
         isActive: isExtActive,
@@ -564,7 +568,7 @@ export function SpoolBuddyAmsPage() {
     }
 
     return items;
-  }, [htAms, vtTrays, isDualNozzle, effectiveTrayNow, status?.active_extruder, t, getActiveSlotForAms, getNozzleSide, handleAmsSlotClick, handleExtSlotClick, fillOverrides, getSpoolmanFillForSlot, trayLayout.rack]);
+  }, [htAms, vtTrays, isDualNozzle, effectiveTrayNow, status?.active_extruder, t, getActiveSlotForAms, getNozzleSide, handleAmsSlotClick, handleExtSlotClick, fillOverrides, getSpoolmanFillForSlot, trayLayout.rack, externalSlots]);
 
   return (
     <div className="h-full flex flex-col p-4">

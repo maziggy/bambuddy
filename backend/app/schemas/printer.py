@@ -1,3 +1,6 @@
+import ipaddress
+import re
+import unicodedata
 from datetime import datetime
 from typing import Literal
 from urllib.parse import urlparse
@@ -368,6 +371,46 @@ class AMSUnit(BaseModel):
     dryer_temp: float | None = None
 
 
+class DryingPlanTray(BaseModel):
+    """One tray of an AMS dryer in its drying plan (#3892); see services/drying_plan.TrayDrying."""
+
+    slot: int  # 0-based slot in the unit (an AMS 3H's 0-8)
+    material: str | None = None  # tray_type's first word, upper case; None for an empty slot
+    filament_id: str | None = None  # tray_info_idx
+    name: str | None = None  # Studio's preset name for filament_id, else the tray's own name
+    filament: str | None = None  # the material the start command would name
+    source: Literal["studio", "tag", "material"] | None = None  # None: no settings, adds nothing
+    temp: int | None = None  # °C this spool takes in this dryer (capped while printing)
+    hours: int | None = None
+    fully_dryable: bool | None = None  # Studio: this AMS type dries it completely; None when unknown
+    heat_distortion_temp: int | None = None  # Studio's, for this AMS type; None when unknown
+    opted_out: bool = False  # the material table's empty row for this material: never dried automatically
+    limiting: bool = False  # set the plan's temperature
+    longest: bool = False  # set the plan's time
+
+
+class DryingPlanResponse(BaseModel):
+    """What an AMS dryer should dry at, as auto-drying would (#3892)."""
+
+    printer_id: int
+    ams_id: int
+    dryer: str  # module_type of the dryer: "n3f", "n3s", "n10a", "n11a"
+    printing: bool  # whether the values are the ones for drying while printing
+    # The slots the dryer heats; None when it heats the whole unit, empty when
+    # an AMS 3H has not reported its drying zone yet.
+    dryer_slots: list[int] | None = None
+    temp: int | None = None  # None when no tray in the dryer has settings
+    hours: int | None = None
+    filament: str | None = None
+    # Studio's recommendation needs these slots' filament ends out of the inlet
+    # (heat distortion temp below temp); inlet_safe_temp needs none. Auto-drying uses it.
+    inlet_safe_temp: int | None = None
+    pull_out_slots: list[int] = []
+    limiting_slots: list[int] = []
+    longest_slots: list[int] = []
+    trays: list[DryingPlanTray] = []
+
+
 class NozzleInfoResponse(BaseModel):
     nozzle_type: str = ""  # "stainless_steel" or "hardened_steel"
     nozzle_diameter: str = ""  # e.g., "0.4"
@@ -394,6 +437,109 @@ class NozzleRackSlot(BaseModel):
 class AmsLabelBody(BaseModel):
     label: str = Field(..., min_length=1, max_length=100)
     ams_serial: str = Field(default="", max_length=50)
+
+
+# Global tray ids of the external spool inputs: 254/255 on every printer, plus
+# 247-253 on a rack printer (H3C, P3C), one per hotend.
+EXTERNAL_TRAY_IDS = range(247, 256)
+
+
+# Characters refused in a link's host name: the URL Standard's forbidden host
+# code points, and "%" (a browser decodes it, so the host opened would not be
+# the one stored).
+_FORBIDDEN_HOST_CHARS = frozenset(" #%/:<>?@[\\]^|")
+# A host a browser reads as an IPv4 address: its last label is a number,
+# decimal or 0x hex (the URL Standard's "ends in a number" rule).
+_ENDS_IN_A_NUMBER = re.compile(r"(?:\d+|0[xX][0-9a-fA-F]*)", re.ASCII)
+_IPV4_PART = re.compile(r"(?:0|[1-9]\d{0,2})", re.ASCII)
+_PORT = re.compile(r"\d{0,5}", re.ASCII)
+
+
+def _validate_external_slot_link(value: str | None) -> str | None:
+    """An external slot link: empty means none, anything else an absolute http(s) URL.
+
+    Only http and https: the link is opened from the slot's popover, and any
+    other scheme (javascript:, data:, file:) would run or read something there.
+    Written as the browser must read it, so the page opened is the one stored:
+    ``scheme://``, no whitespace, control, invisible or backslash characters,
+    a host without characters a browser rewrites, an IPv4 address only as four
+    decimal parts, an IPv6 address without a zone, a port from 1 to 65535.
+    The frontend applies the same rules (utils/externalSlot.ts).
+    """
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if any(
+        ch.isspace() or ch == "\\" or ord(ch) < 32 or 127 <= ord(ch) < 160 or unicodedata.category(ch) == "Cf"
+        for ch in stripped
+    ):
+        raise ValueError("Link must not contain spaces, backslashes, control or invisible characters")
+    scheme, sep, rest = stripped.partition("://")
+    if not sep or scheme.lower() not in ("http", "https"):
+        raise ValueError("Link must start with http:// or https://")
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    host_port = authority.rpartition("@")[2]
+    if host_port.startswith("["):
+        literal, bracket, after = host_port[1:].partition("]")
+        if not bracket or "%" in literal:
+            raise ValueError("Link must name a valid host")
+        try:
+            ipaddress.IPv6Address(literal)
+        except ValueError as exc:
+            raise ValueError("Link must name a valid host") from exc
+        host, port = literal, after.removeprefix(":") if after.startswith(":") else None
+        if after and not after.startswith(":"):
+            raise ValueError("Link must name a valid host")
+    else:
+        host, colon, port_text = host_port.partition(":")
+        port = port_text if colon else None
+        if not host or any(c in _FORBIDDEN_HOST_CHARS for c in host):
+            raise ValueError("Link must name a valid host")
+        labels = host.split(".")
+        last = labels[-1] if labels[-1] or len(labels) == 1 else labels[-2]
+        if _ENDS_IN_A_NUMBER.fullmatch(last):
+            if len(labels) != 4 or not all(_IPV4_PART.fullmatch(part) and int(part) <= 255 for part in labels):
+                raise ValueError("Link must name a valid IPv4 address (four numbers from 0 to 255)")
+    if port is not None and port != "":
+        if not _PORT.fullmatch(port) or not 1 <= int(port) <= 65535:
+            raise ValueError("Link must have a port from 1 to 65535")
+    try:
+        urlparse(stripped).port  # noqa: B018 -- the same URL as Python reads it
+    except ValueError as exc:
+        raise ValueError("Link is not a valid URL") from exc
+    return stripped
+
+
+class ExternalSlotSettingBody(IgnoresNullForRequiredColumns):
+    """``PUT /printers/{id}/external-slots/{tray_id}``: name and link of one external input (#3874).
+
+    Both empty (or null) clears the slot back to its default label.
+    """
+
+    __orm_table__ = "external_slot_settings"
+
+    name: str | None = Field(default=None, max_length=50)
+    link: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        stripped = value.strip() if value else ""
+        return stripped or None
+
+    @field_validator("link")
+    @classmethod
+    def _check_link(cls, value: str | None) -> str | None:
+        return _validate_external_slot_link(value)
+
+
+class ExternalSlotSetting(BaseModel):
+    """One external input's name and link; either may be None."""
+
+    name: str | None = None
+    link: str | None = None
 
 
 class HmsActionBody(BaseModel):

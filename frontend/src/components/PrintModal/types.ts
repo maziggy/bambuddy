@@ -1,4 +1,5 @@
 import type { PrintQueueItem, Printer, CalibrationMode } from '../../api/client';
+import type { MixedFilament } from '../../types/plates';
 import type { VariantCandidate } from './VariantCandidates';
 import type { SeparateJobsProgress, SeparateJobsResume } from './separateJobs';
 
@@ -45,7 +46,9 @@ export interface PrintModalProps {
   /** Project ID to associate the resulting archive with (only when triggered from project view) */
   projectId?: number;
   /** Delete the LibraryFile after dispatch — used by the Printers-page Direct-Print flow
-   *  so transient uploads don't linger in File Manager. Only applies to library-file prints. */
+   *  so transient uploads don't linger in File Manager. Only applies to library-file prints. The
+   *  queue refuses it without library:delete_own / library:delete_all (#3880), so callers pass it
+   *  only when the user holds one of them. */
   cleanupLibraryAfterDispatch?: boolean;
   /**
    * Several sliced files to print at once, in the order given.
@@ -180,6 +183,7 @@ export interface PlateInfo {
   print_time_seconds: number | null;
   filament_used_grams: number | null;
   bed_type?: string | null;  // Build plate type for this plate, e.g. "Textured PEI Plate" (#1281)
+  mixed_filaments?: MixedFilament[];  // The mixes this plate prints (#3901)
 }
 
 /**
@@ -272,6 +276,8 @@ export interface FilamentReqsData {
      *  to make. */
     group?: RackGroupInfo;
   }>;
+  /** Mixed filaments the plate prints from the ones above (#3901); never mapped. */
+  mixed_filaments?: MixedFilament[];
 }
 
 /** A filament group's hotend requirements, from the 3MF (#1784). */

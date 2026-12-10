@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useExternalSlots } from '../../utils/externalSlot';
 import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palette } from 'lucide-react';
 import { api } from '../../api/client';
 import type { SlotSpoolIdentity } from '../../api/client';
 import { useFilamentMapping } from '../../hooks/useFilamentMapping';
 import { effectivePreferLowest, filamentTypesCompatible, forcedColorsMatch, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
+import { MixedFilamentList } from '../MixedFilamentList';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
 import { useFilamentLabels } from './useFilamentLabels';
@@ -144,6 +146,8 @@ export function FilamentMapping({
     });
     return map.size > 0 ? map : undefined;
   }, [inventoryRemain]);
+  // User-given names of the printer's external inputs, for the slot labels (#3874)
+  const { data: externalSlots } = useExternalSlots(printerId);
   const gatedPreferLowest = effectivePreferLowest(
     settings?.prefer_lowest_filament,
     printerStatus?.ams_filament_backup,
@@ -158,6 +162,7 @@ export function FilamentMapping({
       inventoryByTrayId,
       slotSpools,
       filamentPolicies,
+      externalSlots,
     );
 
   // Filaments this file needs that the user's group may not print with
@@ -642,6 +647,12 @@ export function FilamentMapping({
             </div>
             );
           })}
+          {/* Mixes are printed from the rows above, never from a slot (#3901). */}
+          <MixedFilamentList
+            mixes={filamentReqs?.mixed_filaments}
+            filaments={filamentReqs?.filaments ?? []}
+            labels={filamentLabels.map((l) => l.colorLabel)}
+          />
           <div className="text-xs text-bambu-gray">
             {t('printModal.totalCost')}{' '}
             <span className="text-white">

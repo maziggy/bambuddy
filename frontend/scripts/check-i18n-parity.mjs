@@ -123,7 +123,7 @@ function isAlwaysAllowedIdentical(value) {
   if (/^v?\d+(\.\d+)+/.test(value)) return true;        // version-like
   if (/^#[0-9a-fA-F]{3,8}$/.test(value)) return true;   // hex color
   if (/^\{\{[^}]+\}\}$/.test(value)) return true;       // pure placeholder
-  if (/^\{\{[^}]+\}\}([\s/\-–·,]+\{\{[^}]+\}\})+$/.test(value)) return true;  // placeholders joined by punctuation only ({{a}} / {{b}})
+  if (/^\{\{[^}]+\}\}([\s/\-–·,:：]+\{\{[^}]+\}\})+$/.test(value)) return true;  // placeholders joined by punctuation only ({{a}} / {{b}}, {{a}}: {{b}})
   if (/^[0-9a-fA-F]{6}$/.test(value)) return true;      // bare hex color
   if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value)) return true;  // email
   if (/^https?:\/\//.test(value)) return true;          // URL
@@ -145,6 +145,7 @@ function isAlwaysAllowedIdentical(value) {
 // German loanwords / cognates from English are extensive. Most short technical
 // UI labels are identical in DE. List below curates the legitimate ones.
 const DE_COGNATES = [
+  'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the DE term too
   'Tag: {{tag}}', 'Original:', 'URL *', 'Name (A-Z)', 'Name (Z-A)',  // #3638: same in this language
   'Hostname', 'Backend', 'K-Profile', 'Kernel',  // #3631: same word in this language
   'A4 (210 × 297 mm)',  // #3296 page size name in the custom label sheet form — ISO name and metric size, written the same
@@ -186,6 +187,7 @@ const DE_COGNATES = [
   'Score',  // #1546 AI detection modal — established DE loanword (Duden)
   'Version 2',  // stream overlay artwork picker (#3177) — same word in German
   'Filament (g)',  // maintenance interval types (#3086)
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 // French cognates — many UI labels overlap with English exactly.
@@ -247,6 +249,7 @@ const FR_COGNATES = [
 
 // Italian cognates.
 const IT_COGNATES = [
+  'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the IT term too
   'WiFi: {{signal}} dBm - {{strength}}', 'Tag: {{tag}}', '{{speed}}x (output: {{duration}})', 'Output:', 'URL *', '{{count}} tag',  // #3638: same in this language
   'Database', 'Backend', 'Kernel',  // #3631: same word in this language
   'Account',  // #3602 account menu — the Italian word for a user account
@@ -282,6 +285,7 @@ const IT_COGNATES = [
   'Off',  // cam-wall status overlay mode — common loanword in Italian UI
   '{{filament}} @ {{temp}}°C',  // drying badge: filament code + universal °C
   'Skirt / brim',  // Italian slicer UIs keep the English terms
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 // Japanese: very few cognates because of script difference. Almost
@@ -301,6 +305,7 @@ const JA_COGNATES = [
 
 // Portuguese (BR) cognates.
 const PT_BR_COGNATES = [
+  'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the PT-BR term too
   'Original:', 'URL *', '{{count}} tag', '{{count}} tags',  // #3638: same in this language
   'total: {{cost}}', 'Backend', 'Kernel',  // #3631: same word in this language
   'A4 (210 × 297 mm)',  // #3296 page size name in the custom label sheet form — ISO name and metric size, written the same
@@ -333,6 +338,7 @@ const PT_BR_COGNATES = [
   'e.g., Home Assistant, OctoPrint', 'ntfy, Pushover, Discord, etc.',
   'Proxy', 'total: {{minutes}} min',
   '{{filament}} @ {{temp}}°C',  // drying badge: filament code + universal °C
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 // Chinese (Simplified): very few cognates beyond brand names.
@@ -491,6 +497,7 @@ const UK_COGNATES = [
 // are used untranslated by Dutch slicer users. Each entry below was
 // checked individually against the Dutch translation in #2891.
 const NL_COGNATES = [
+  'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the NL term too
   '{{day}} {{hour}}: {{count}} print', '{{day}} {{hour}}: {{count}} prints', 'AMS {{amsId}} T{{trayId}} · Printer #{{printerId}}', 'Tag: {{tag}}', 'Printer {{id}}', 'URL *', '{{count}} tag', '{{count}} tags', 'Cache', '~{{weight}}g filament', '{{date}}: {{count}} print', '{{date}}: {{count}} prints',  // #3638: same in this language
   'Database', 'Backend', 'In AMS', 'Kernel',  // #3631: same word in this language
   'Bed {{now}} / {{target}} °C',  // #3839 preheat on the printer card — "bed" is the Dutch word too
@@ -532,6 +539,7 @@ const NL_COGNATES = [
   'Type:', 'Updates', 'Uptime', 'Urgent',
   'Warm', '{{weight}}g', 'Workflow',
   'Filament (g)', '1 print', '{{count}} prints', 'prints',  // maintenance interval types (#3086)
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 // Polish cognates — brand names, acronyms, format strings and the technical
@@ -569,6 +577,7 @@ const PL_COGNATES = [
   'Skirt / brim', 'Folder', 'SKU', 'Trend', 'ROP', 'SS', '{{count}} alert', 'CSV',
   'A4 (210 × 297 mm)', 'Letter',  // paper formats, as Polish names them
   'Filament (g)',  // maintenance interval types (#3086)
+  'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
 const IDENTICAL_TO_EN_ALLOWED = {

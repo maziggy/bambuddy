@@ -195,7 +195,10 @@ function PrinterFileViewerModal({ printerId, filePath, filename, onClose }: Prin
                           <p className="text-xs text-bambu-gray truncate">
                             {plate.objects.length > 0
                               ? plate.objects.slice(0, 2).join(', ') + (plate.objects.length > 2 ? '…' : '')
-                              : t('modelViewer.filamentCount', { count: plate.filaments.length })}
+                              : t('modelViewer.filamentCount', { count: plate.filaments.length }) +
+                                (plate.mixed_filaments?.length
+                                  ? ` + ${t('mixedFilament.count', { count: plate.mixed_filaments.length })}`
+                                  : '')}
                           </p>
                         </div>
                         {selectedPlateId === plate.index && (
@@ -216,6 +219,9 @@ function PrinterFileViewerModal({ printerId, filePath, filename, onClose }: Prin
                       {selectedPlate.filaments.length > 0 && (
                         <span>{t('modelViewer.filamentCount', { count: selectedPlate.filaments.length })}</span>
                       )}
+                      {selectedPlate.mixed_filaments?.length ? (
+                        <span>{t('mixedFilament.count', { count: selectedPlate.mixed_filaments.length })}</span>
+                      ) : null}
                     </div>
                   )}
                 </div>

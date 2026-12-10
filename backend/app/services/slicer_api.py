@@ -15,9 +15,12 @@ import logging
 import time
 import zipfile
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import httpx
+
+if TYPE_CHECKING:
+    from backend.app.services.slicer_3mf_remap import FilamentRemap
 
 logger = logging.getLogger(__name__)
 
@@ -722,6 +725,36 @@ class SlicerApiService:
         _log_slice_request(model_filename, model_bytes, plate=plate, profiles=len(filament_profile_jsons) + 2)
         response = await self._post_slice(files=files, data=data, request_id=request_id, on_progress=on_progress)
         return _handle_slice_response(response, export_3mf=export_3mf, model_size_bytes=len(model_bytes))
+
+    async def remap_filaments(
+        self,
+        *,
+        model_bytes: bytes,
+        model_filename: str,
+        printer_profile_json: str,
+        process_profile_json: str,
+        filament_profile_jsons: list[str],
+        remap: "FilamentRemap",
+    ) -> bytes:
+        """POST /slice asking the sidecar to renumber the project's filament
+        slots without slicing (#3919), and return the 3MF it exports.
+
+        ``filament_profile_jsons`` are the new physical slots; the mixes get
+        none. A sidecar too old for ``filamentRemap`` / ``noSlice`` ignores both
+        and slices instead, so callers check the result with
+        ``is_remap_result``.
+        """
+        files: list[tuple[str, tuple[str, bytes, str]]] = [
+            ("file", (model_filename, model_bytes, _guess_model_content_type(model_filename))),
+            ("printerProfile", ("printer.json", printer_profile_json.encode("utf-8"), "application/json")),
+            ("presetProfile", ("preset.json", process_profile_json.encode("utf-8"), "application/json")),
+        ]
+        for idx, fjson in enumerate(filament_profile_jsons):
+            files.append(("filamentProfile", (f"filament_{idx + 1}.json", fjson.encode("utf-8"), "application/json")))
+        data = {"exportType": "3mf", "noSlice": "true", "filamentRemap": remap.as_sidecar_json()}
+        _log_slice_request(model_filename, model_bytes, plate=None, profiles=len(filament_profile_jsons) + 2)
+        response = await self._post_slice(files=files, data=data, request_id=None, on_progress=None)
+        return _handle_slice_response(response, export_3mf=True, model_size_bytes=len(model_bytes)).content
 
     async def slice_without_profiles(
         self,

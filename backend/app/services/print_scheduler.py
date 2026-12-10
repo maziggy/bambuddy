@@ -73,6 +73,17 @@ from backend.app.services.bambu_ftp import (
     with_ftp_retry,
 )
 from backend.app.services.bambu_mqtt import _RACK_NOZZLE_IDS, HMS_MQTT_VERIFY_FAILED, resolve_rack_plan_mapping
+from backend.app.services.drying_plan import (
+    DEFAULT_MATERIAL_TABLE,
+    MATERIAL_KEY_ALIASES,
+    dryer_humidity_percent,
+    dryer_trays,
+    dryer_type,
+    load_material_table,
+    normalize_material,
+    plan_drying,
+    resolve_material_key,
+)
 from backend.app.services.filament_deficit import FilamentDeficit, _live_trays, compute_deficit_for_queue_item
 from backend.app.services.finance_budget import (
     create_budget_reservation,
@@ -111,13 +122,17 @@ from backend.app.services.spool_assignment_notifications import (
     _slot_label_from_global_tray,
 )
 from backend.app.utils.ams_drying import is_countdown_parked
-from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.archive_paths import archive_photos_dir
 from backend.app.utils.color_utils import color6_key, forced_colors_match, perceptual_color_distance
 from backend.app.utils.filament_types import canonical_filament_type
 from backend.app.utils.filename import InvalidFilenameError, derive_remote_filename, validate_print_filename
 from backend.app.utils.library_paths import move_library_photos
 from backend.app.utils.local_time import utcnow_naive
+from backend.app.utils.mixed_filaments import (
+    extract_mixed_filaments_from_3mf,
+    pad_mapping_for_mixed_slots,
+    project_slot_count,
+)
 from backend.app.utils.printer_models import (
     gcode_mismatch_message,
     is_dual_nozzle_model,
@@ -367,6 +382,10 @@ def _never_heated(unit_state: dict[str, object]) -> int:
 # derived from the scheduler cadence — four missed passes — with this floor so
 # a fast-polling configuration does not void streaks on a single hiccup.
 AUTO_DRY_SUSTAINED_GAP_FLOOR_SECONDS = 120
+
+# The dryers auto-drying starts cycles on (drying_plan.dryer_type): AMS 2 Pro,
+# AMS HT and the H3C's AMS 3H (#3892).
+AUTO_DRYING_DRYERS = frozenset({"n3f", "n3s", "n10a"})
 
 # How long a finished scheduled drying row is kept before it is pruned.
 SCHEDULED_DRYING_RETENTION_DAYS = 7
@@ -1079,8 +1098,8 @@ def _consumed_mapping_entries(mapping: list | None, required: list[dict] | None)
     """The ``mapping`` entries for the slots this plate actually prints.
 
     ``required`` comes from ``extract_filament_requirements``, which drops any
-    filament with ``used_g <= 0`` — so a slot_id present there is one the plate
-    consumes, and one absent from it is padding. That distinction is why this
+    filament with ``used_g <= 0`` the slicer does not mark used — so a slot_id
+    present there is one the plate consumes, and one absent from it is padding. That distinction is why this
     decision lives here and not in the MQTT command builder: a ``-1`` in the
     mapping means either "this plate does not print filament N" or "we never
     worked out which tray", and only the plate's own filament list separates
@@ -1104,6 +1123,48 @@ def _consumed_mapping_entries(mapping: list | None, required: list[dict] | None)
             return None
         entries.append(mapping[slot_id - 1])
     return entries or None
+
+
+def _mixed_project_slot_count(file_path: Path | None) -> int | None:
+    """The project's slot count when the file has mixed filament slots, else None (#3901).
+
+    Read from the file being sent before G-code injection swaps it for a copy:
+    that copy is deleted right after the upload, long before the print command
+    is built. Never raises; a file it cannot read counts as having no mixes,
+    and the print goes out as it would have before.
+    """
+    if file_path is None:
+        return None
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            return project_slot_count(zf) if extract_mixed_filaments_from_3mf(zf) else None
+    except Exception as e:
+        logger.warning("Could not read mixed filament slots from %s: %s", file_path, e)
+        return None
+
+
+def _pad_ams_mapping_for_mixed_slots(ams_mapping: list | None, slot_count: int | None, item_id: int) -> list | None:
+    """Give a file with mixed filament slots one mapping entry per project slot (#3901).
+
+    Bambu Studio sends -1 for every mixed slot after the physical ones (31
+    entries for a P3C print with 5 physical slots and 26 mixes, captured
+    2026-12-07); the MQTT builder already turns each -1 into ``{255, 255}`` in
+    ``ams_mapping2``, as Studio does. Only the command being sent is padded, not
+    the queue item. ``slot_count`` is None for a file without mixes, which is
+    passed through as the very same list, and a mapping that is already long
+    enough (a capture from Studio) is never shortened.
+    """
+    if not isinstance(ams_mapping, list) or slot_count is None:
+        return ams_mapping
+    padded = pad_mapping_for_mixed_slots(ams_mapping, slot_count)
+    if len(padded) != len(ams_mapping):
+        logger.info(
+            "Queue item %s: padded AMS mapping from %d to %d entries for mixed filament slots (#3901)",
+            item_id,
+            len(ams_mapping),
+            len(padded),
+        )
+    return padded
 
 
 def _plate_uses_only_external(mapping: list | None, required: list[dict] | None, rack: bool = False) -> bool:
@@ -1264,6 +1325,65 @@ def _mqtt_commands_rejected(status) -> bool:
         if getattr(err, "full_code", "") == HMS_MQTT_VERIFY_FAILED:
             return True
     return False
+
+
+def _format_fault_code(full_code: str) -> str:
+    """A fault code the way the printer screen and Bambu's wiki write it.
+
+    "05024014" (a ``print_error``) reads "0502-4014"; a 16-digit ``hms[]`` code
+    reads "0300-0200-0001-8012".
+    """
+    return "-".join(full_code[i : i + 4] for i in range(0, len(full_code), 4))
+
+
+def _fault_codes(status) -> frozenset[str]:
+    """The fault codes a printer status holds."""
+    return frozenset(
+        err.full_code for err in getattr(status, "hms_errors", None) or [] if getattr(err, "full_code", "")
+    )
+
+
+def _start_failure_faults(status, pre_codes: frozenset[str] = frozenset()) -> list:
+    """The faults a start-failure message quotes, at most three.
+
+    Faults that appeared since the send are preferred over ones the printer
+    already held (``pre_codes``), which can be left from an earlier job.
+    Among those, faults that stopped the task (level 1) are preferred. The
+    command verification fault has its own path (#2732) and is never quoted.
+    """
+    faults = [
+        err
+        for err in getattr(status, "hms_errors", None) or []
+        if getattr(err, "full_code", "") and getattr(err, "full_code", "") != HMS_MQTT_VERIFY_FAILED
+    ]
+    faults = [err for err in faults if err.full_code not in pre_codes] or faults
+    stopping = [err for err in faults if getattr(err, "severity", 0) == 1]
+    return (stopping or faults)[:3]
+
+
+def _start_failure_message(status, pre_codes: frozenset[str] = frozenset()) -> str:
+    """The queue item's error when the printer answered the start with FAILED.
+
+    Quotes the faults the printer reported, so the user sees the printer's own
+    reason (#3886: "The slice file is incomplete ...") rather than a guess.
+    """
+    quoted = _start_failure_faults(status, pre_codes)
+    if not quoted:
+        return (
+            "The printer refused to start the print and reported no error code. "
+            "Check the printer's screen, then start the job again."
+        )
+    parts = []
+    for err in quoted:
+        text = f"HMS {_format_fault_code(err.full_code)}"
+        description = getattr(err, "description", None)
+        if description:
+            text += f": {description}"
+        parts.append(text)
+    return (
+        f"The printer refused to start the print ({'; '.join(parts)}). "
+        "Sending the same file again would be refused the same way."
+    )
 
 
 def _drying_ams_ids(status) -> list[int]:
@@ -1769,18 +1889,9 @@ async def load_plate_clear_policy(db: AsyncSession, printer_id: int) -> tuple[bo
 class PrintScheduler:
     """Background scheduler that processes the print queue."""
 
-    # Built-in drying presets per filament type (from BambuStudio filament profiles)
-    # Format: { n3f_temp, n3s_temp, n3f_hours, n3s_hours }
-    DEFAULT_DRYING_PRESETS: dict[str, dict[str, int]] = {
-        "PLA": {"n3f": 45, "n3s": 45, "n3f_hours": 12, "n3s_hours": 12},
-        "PETG": {"n3f": 65, "n3s": 65, "n3f_hours": 12, "n3s_hours": 12},
-        "TPU": {"n3f": 65, "n3s": 75, "n3f_hours": 12, "n3s_hours": 18},
-        "ABS": {"n3f": 65, "n3s": 80, "n3f_hours": 12, "n3s_hours": 8},
-        "ASA": {"n3f": 65, "n3s": 80, "n3f_hours": 12, "n3s_hours": 8},
-        "PA": {"n3f": 65, "n3s": 85, "n3f_hours": 12, "n3s_hours": 12},
-        "PC": {"n3f": 65, "n3s": 80, "n3f_hours": 12, "n3s_hours": 8},
-        "PVA": {"n3f": 65, "n3s": 85, "n3f_hours": 12, "n3s_hours": 18},
-    }
+    # The material table's built-in rows (the ``drying_presets`` setting until
+    # the user edits it). Lives with the shared drying plan now (#3892).
+    DEFAULT_DRYING_PRESETS: dict[str, dict[str, int]] = DEFAULT_MATERIAL_TABLE
 
     def __init__(self):
         self._running = False
@@ -1888,6 +1999,9 @@ class PrintScheduler:
         # The same, for the MQTT relay's filament/low event: its own record, so
         # one channel having been told never silences the other.
         self._relayed_filament_low: set[tuple[int, int, int, int]] = set()
+        # Both records are stored (#3877): a restart used to send every alert
+        # that was still true again. Loaded once, before the first check.
+        self._filament_low_loaded = False
         # Earliest monotonic time the next low-filament check may run (#2913).
         self._filament_low_next_check: float = 0.0
         # SKU key -> (condition, events told) for a SKU that is alerting (#2955): the
@@ -2608,11 +2722,18 @@ class PrintScheduler:
             # model-based branch already has its names from `_printers_for_model`.
             pinned_printer_ids = {i.printer_id for i in items if i.printer_id}
             pinned_printers: dict[int, tuple[str, str]] = {}
+            # Pinned printers in maintenance mode (#3922): they get no dispatch.
+            pinned_in_maintenance: set[int] = set()
             if pinned_printer_ids:
                 pinned_rows = await db.execute(
-                    select(Printer.id, Printer.name, Printer.model).where(Printer.id.in_(pinned_printer_ids))
+                    select(Printer.id, Printer.name, Printer.model, Printer.is_active).where(
+                        Printer.id.in_(pinned_printer_ids)
+                    )
                 )
-                pinned_printers = {pid: (name or "", model or "") for pid, name, model in pinned_rows.all()}
+                for pid, name, model, is_active in pinned_rows.all():
+                    pinned_printers[pid] = (name or "", model or "")
+                    if not is_active:
+                        pinned_in_maintenance.add(pid)
 
             def printer_label(printer_id: int) -> str:
                 """What to call this printer in a queue row."""
@@ -2956,6 +3077,15 @@ class PrintScheduler:
                             notify=False,
                         )
                         skip_reasons["printer_out_of_scope"] = skip_reasons.get("printer_out_of_scope", 0) + 1
+                        continue
+
+                    # Maintenance mode (#3922): no dispatch, and before the
+                    # smart-plug power-on below, which would switch the printer
+                    # on and connect it. Silent: maintenance also pauses the
+                    # printer's notifications. The job starts once it ends.
+                    if item.printer_id in pinned_in_maintenance:
+                        await hold_item(item, f"Maintenance: {printer_label(item.printer_id)}", notify=False)
+                        skip_reasons["maintenance"] = skip_reasons.get("maintenance", 0) + 1
                         continue
 
                     # Cross-model safety gate (#2578) for a job on one printer
@@ -7108,13 +7238,22 @@ class PrintScheduler:
         # built by slot_id below, so the order only decides who goes first.
         # Among forced slots, those naming a variant first, as
         # `_get_missing_force_color_slots` counts them.
-        for req in sorted(
-            required,
-            key=lambda r: (
-                not r.get("force_color_match"),
-                bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
-            ),
-        ):
+        # Two passes (#3917): every slot first takes its good match (the variant
+        # in the right colour, the exact colour, a similar one); a slot without
+        # one is queued again at the end and then takes the nearest colour of
+        # its type. A fallback picked in the first pass took the first tray of
+        # the type, which could be the one a later slot matched exactly.
+        queue: list[tuple[dict, bool]] = [
+            (r, False)
+            for r in sorted(
+                required,
+                key=lambda r: (
+                    not r.get("force_color_match"),
+                    bool(r.get("force_color_match")) and not r.get("tray_info_idx"),
+                ),
+            )
+        ]
+        for req, fallback_pass in queue:  # grows while it runs: the second pass
             req_type = (req.get("type") or "").upper()
             req_color = req.get("color", "")
             req_tray_info_idx = req.get("tray_info_idx", "")
@@ -7129,6 +7268,9 @@ class PrintScheduler:
             similar_match = None
             similar_distance = float("inf")
             type_only_match = None
+            # The fallbacks take the nearest colour, not the first tray (#3917).
+            idx_other_distance = float("inf")
+            type_only_distance = float("inf")
 
             # Get available trays (not already used)
             available = [f for f in loaded if f["global_tray_id"] not in used_tray_ids]
@@ -7246,8 +7388,12 @@ class PrintScheduler:
                             if distance is not None and distance < similar_distance:
                                 similar_match = f
                                 similar_distance = distance
-                        elif not idx_other_color:
-                            idx_other_color = f
+                        else:
+                            distance = self._color_distance(f_color, req_color)
+                            distance = float("inf") if distance is None else distance
+                            if idx_other_color is None or distance < idx_other_distance:
+                                idx_other_color = f
+                                idx_other_distance = distance
 
             # If no idx match of the right colour yet, do standard type/color matching on all available trays
             if not forced and not idx_match and not exact_match and not similar_match:
@@ -7271,10 +7417,18 @@ class PrintScheduler:
                         if distance is not None and distance < similar_distance:
                             similar_match = f
                             similar_distance = distance
-                    elif not type_only_match:
-                        type_only_match = f
+                    else:
+                        distance = self._color_distance(f_color, req_color)
+                        distance = float("inf") if distance is None else distance
+                        if type_only_match is None or distance < type_only_distance:
+                            type_only_match = f
+                            type_only_distance = distance
 
-            match = idx_match or exact_match or similar_match or idx_other_color or type_only_match
+            good = idx_match or exact_match or similar_match
+            if good is None and not fallback_pass and (idx_other_color or type_only_match):
+                queue.append((req, True))
+                continue
+            match = good or idx_other_color or type_only_match
             if match:
                 used_tray_ids.add(match["global_tray_id"])
                 comparisons.append({"slot_id": req.get("slot_id", 0), "global_tray_id": match["global_tray_id"]})
@@ -7557,16 +7711,7 @@ class PrintScheduler:
 
     async def _get_drying_presets(self, db: AsyncSession) -> dict[str, dict[str, int]]:
         """Get drying presets (user-configured or built-in defaults)."""
-        result = await db.execute(select(Settings).where(Settings.key == "drying_presets"))
-        setting = result.scalar_one_or_none()
-        if setting and setting.value:
-            try:
-                presets = json.loads(setting.value)
-                if isinstance(presets, dict) and presets:
-                    return presets
-            except json.JSONDecodeError:
-                pass
-        return self.DEFAULT_DRYING_PRESETS
+        return await load_material_table(db)
 
     async def _get_humidity_thresholds(self, db: AsyncSession) -> dict[str, int]:
         """Per-filament humidity thresholds (#1605).
@@ -7594,60 +7739,19 @@ class PrintScheduler:
                 continue
         return out
 
-    # Materials whose AMS spelling differs from the key the tables above use.
-    # Bambu labels nylon "PA" while its own composites spell the family out, so
-    # PA6, PA11, PA12 and PAHT would otherwise miss a table with a perfectly
-    # good PA row (#3067).
-    #
-    # Mirrors DRYING_MATERIAL_ALIASES in frontend/src/utils/dryingPresets.ts.
-    # The drying popover has resolved these correctly since #2774 and the
-    # scheduler never did, which is exactly why #3067's reporter could dry a
-    # PA6-CF spool by hand while auto-drying skipped it every pass.
-    #
-    # PPA is here too. Polyphthalamide is a distinct polymer rather than a grade
-    # of nylon, so it is the one entry that is a judgement rather than a
-    # spelling -- but it is an aromatic polyamide, it absorbs moisture the same
-    # way, and PA's row is the hottest the table has. Drying it there is closer
-    # to right than not drying it at all, which is what it got before.
-    FILAMENT_KEY_ALIASES: dict[str, str] = {
-        "NYLON": "PA",
-        "PA6": "PA",
-        "PA11": "PA",
-        "PA12": "PA",
-        "PAHT": "PA",
-        "PPA": "PA",
-    }
+    # Materials whose AMS spelling differs from the table keys (#3067). Shared
+    # with the drying plan, which needs the same resolution (#3892).
+    FILAMENT_KEY_ALIASES: dict[str, str] = MATERIAL_KEY_ALIASES
 
     @classmethod
     def _resolve_filament_key(cls, tray_type: str | None, table: Mapping[str, object]) -> str | None:
         """The key in *table* that answers for this tray's material, or None.
 
-        The printer reports the material in ``tray_type``, and it spells filled
-        and foamed variants out: PLA-CF, PETG-CF, ABS-GF, PLA-AERO, PA6-CF. The
-        tables here are keyed by base material, so matching the raw string alone
-        found a row for 8 of the 41 types a printer can report and skipped the
-        rest -- silently, because every caller reads "no row" as "nothing to do
-        for this tray". Auto-drying therefore ignored every composite spool on
-        the install (#3067).
-
-        Exact match first, so a table the user has extended with a row of its
-        own -- ``PA6-CF`` at a temperature they picked -- still wins over the
-        base material's. Then the suffix is dropped, then the alias map above
-        answers for the polyamide spellings.
-
-        Returns None rather than a default: what to do with an unrecognised
-        material differs per caller, and only the caller knows whether "no row"
-        means skip the tray or fall back to a catch-all. Nothing here invents a
-        temperature for a material the table does not list.
+        The drying plan's ``resolve_material_key``: exact match, then the suffix
+        dropped, then the polyamide aliases (#3067). The chamber targets and the
+        humidity thresholds resolve through it too, so all of them agree.
         """
-        raw = cls._normalize_filament_type(tray_type or "")
-        if not raw:
-            return None
-        for candidate in (raw, raw.split("-")[0]):
-            key = cls.FILAMENT_KEY_ALIASES.get(candidate, candidate)
-            if key in table:
-                return key
-        return None
+        return resolve_material_key(tray_type, table)
 
     @staticmethod
     def resolve_humidity_threshold(trays: list[dict], thresholds: dict[str, int], fallback: int) -> int:
@@ -7676,53 +7780,6 @@ class PrintScheduler:
             return default
         return min(candidates)
 
-    def _get_conservative_drying_params(
-        self, trays: list[dict], module_type: str, presets: dict[str, dict[str, int]]
-    ) -> tuple[int, int, str] | None:
-        """Get the most conservative drying params for mixed filament types in an AMS unit.
-
-        Returns (temp, duration_hours, filament_type) or None if no drying-eligible filaments.
-        """
-        temp_key = module_type if module_type in ("n3f", "n3s") else "n3f"
-        hours_key = f"{temp_key}_hours"
-
-        min_temp = None
-        max_hours = None
-        filament_type = ""
-
-        for tray in trays:
-            tray_type = tray.get("tray_type", "")
-            if not tray_type:
-                continue
-            # "PLA Basic" -> PLA, and "PA6-CF" -> PA rather than nothing at all,
-            # which is what stopped auto-drying on every composite spool (#3067).
-            base_type = self._resolve_filament_key(tray_type, presets)
-            if base_type is None:
-                continue
-            # The table is user-editable JSON with no per-row validation, so a
-            # row can be present and empty. That has always meant "skip this
-            # material", and it has to keep meaning it: the reads below fall
-            # back to 55C/12h per missing field, which is a temperature nobody
-            # chose and would deform a PLA spool.
-            preset = presets[base_type]
-            if not preset:
-                continue
-
-            temp = preset.get(temp_key, 55)
-            hours = preset.get(hours_key, 12)
-
-            # Conservative: lowest temp, longest duration
-            if min_temp is None or temp < min_temp:
-                min_temp = temp
-            if max_hours is None or hours > max_hours:
-                max_hours = hours
-            if not filament_type:
-                filament_type = base_type
-
-        if min_temp is None:
-            return None
-        return (min_temp, max_hours or 12, filament_type)
-
     async def _check_filament_low(self, db: AsyncSession) -> None:
         """Alert on AMS slots whose assigned spool has crossed its low-stock threshold (#2913).
 
@@ -7742,8 +7799,6 @@ class PrintScheduler:
         cannot resolve to a spool has no remaining weight it can stand behind,
         and guessing one is how the remain percentage would have got in.
         """
-        from backend.app.models.spool import Spool
-
         # Time-gated rather than run on every pass. run() sleeps
         # _fast_check_interval -- 3 seconds -- on any productive pass, and the
         # early-return path counts as productive while an upload is in flight
@@ -7759,6 +7814,52 @@ class PrintScheduler:
         if now < self._filament_low_next_check:
             return
         self._filament_low_next_check = now + _FILAMENT_LOW_MIN_INTERVAL
+
+        await self._load_filament_low_notified()
+        before = (set(self._notified_filament_low), set(self._relayed_filament_low))
+        try:
+            await self._check_filament_low_slots(db)
+        finally:
+            if (self._notified_filament_low, self._relayed_filament_low) != before:
+                await self._save_filament_low_notified()
+
+    async def _load_filament_low_notified(self) -> None:
+        """Restore the low-filament alerts sent before the restart (#3877).
+
+        A failed read only costs that protection once: it is logged and not
+        retried, so the check is not held up by it.
+        """
+        if self._filament_low_loaded:
+            return
+        self._filament_low_loaded = True
+        from backend.app.services.filament_low_notified import NOTIFY, RELAY, load_filament_low_notified
+
+        try:
+            loaded = await load_filament_low_notified()
+        except Exception as e:
+            logger.warning("Could not load the low-filament alerts already sent: %s", e)
+            return
+        self._notified_filament_low |= loaded[NOTIFY]
+        self._relayed_filament_low |= loaded[RELAY]
+
+    async def _save_filament_low_notified(self) -> None:
+        """Store the low-filament alerts sent so far (#3877).
+
+        A failed write only costs that protection for the next restart, so it is
+        logged and the check goes on.
+        """
+        from backend.app.services.filament_low_notified import NOTIFY, RELAY, save_filament_low_notified
+
+        try:
+            await save_filament_low_notified(
+                lambda: {NOTIFY: self._notified_filament_low, RELAY: self._relayed_filament_low}
+            )
+        except Exception as e:
+            logger.warning("Could not store the low-filament alerts already sent: %s", e)
+
+    async def _check_filament_low_slots(self, db: AsyncSession) -> None:
+        """The body of ``_check_filament_low``, after its time gate."""
+        from backend.app.models.spool import Spool
 
         try:
             # on_filament_low defaults to off on every provider, so on most
@@ -8353,8 +8454,10 @@ class PrintScheduler:
         - ambient_drying_enabled: Dry any idle printer when humidity is high, regardless of queue
         - print_drying_enabled: Also evaluate printers that are currently printing,
           when model+firmware supports "Print While Drying" (gated by
-          supports_drying_while_printing). Drying temperature is capped at
-          max(40, preset_temp - 5) to protect spools mid-print.
+          supports_drying_while_printing). Each spool's temperature is then
+          capped for drying while printing: by Bambu Studio's printing,
+          softening and heat distortion temperatures where it has a profile,
+          else at max(40, preset_temp - 5) (drying_plan, #3892).
         """
         queue_drying_enabled = await self._get_bool_setting(db, "queue_drying_enabled")
         ambient_drying_enabled = await self._get_bool_setting(db, "ambient_drying_enabled")
@@ -8508,17 +8611,26 @@ class PrintScheduler:
             ams_list = state.raw_data.get("ams", [])
             logger.debug("Auto-drying: printer %d — checking %d AMS units", pid, len(ams_list))
             for ams_data in ams_list:
-                module_type = str(ams_data.get("module_type") or "")
                 ams_id = int(ams_data.get("id", 0))
-                # Only n3f/n3s support drying
-                if module_type not in ("n3f", "n3s"):
-                    logger.debug("Auto-drying: printer %d AMS %d skipped — module_type=%s", pid, ams_id, module_type)
+                # The AMS 2 Pro, the AMS HT and the H3C's AMS 3H dry. The AMS 3H
+                # was skipped here until #3892, its module_type being "n10a";
+                # the P3C's AMS 3P ("n11a") still is, as its dryer has not been
+                # seen working with Bambuddy.
+                dryer = dryer_type(ams_data)
+                if dryer not in AUTO_DRYING_DRYERS:
+                    logger.debug(
+                        "Auto-drying: printer %d AMS %d skipped — module_type=%s",
+                        pid,
+                        ams_id,
+                        ams_data.get("module_type"),
+                    )
                     continue
 
                 # Resolve per-filament humidity threshold for this AMS unit (#1605).
-                # Most-restrictive of all loaded tray types; falls back to the
-                # global threshold when no overrides are configured.
-                trays = ams_data.get("tray", []) or []
+                # Most-restrictive of the loaded trays the dryer heats (all of
+                # them, or an AMS 3H's two drying-zone slots, #3892); falls back
+                # to the global threshold when no overrides are configured.
+                trays = [tray for _, tray in dryer_trays(ams_data)]
                 humidity_threshold = self.resolve_humidity_threshold(
                     trays, per_type_thresholds, global_humidity_threshold
                 )
@@ -8528,8 +8640,10 @@ class PrintScheduler:
                 # Read humidity as a percentage. The 1-5 index is never
                 # substituted: it is inverted, and being unable to exceed any
                 # threshold it would read as "dry" forever (#3140). ``None``
-                # already means "skip this unit" everywhere below.
-                humidity_pct = ams_humidity_percent(ams_data)
+                # already means "skip this unit" everywhere below. On an AMS 3H
+                # it is the drying zone's reading: the unit's own is the ambient
+                # zone's, which drying cannot lower (#3892).
+                humidity_pct = dryer_humidity_percent(ams_data)
                 humidity = int(round(humidity_pct)) if humidity_pct is not None else None
                 unit_key = (pid, ams_id)
                 unit_state = self._auto_dry_units.get(unit_key)
@@ -8820,27 +8934,31 @@ class PrintScheduler:
                         )
                         continue
 
-                # Get conservative drying params for mixed filaments
-                params = self._get_conservative_drying_params(trays, module_type, presets)
-                if not params:
+                # The shared drying plan (#3892), the same the drying popover
+                # shows: each spool's Studio / tag / material setting, the lowest
+                # temperature and longest time across the trays the dryer heats.
+                # Mid-print it caps each spool at what it may take while printing
+                # (Bambu warns the drying temperature must not exceed the
+                # filament's softening temperature during Print While Drying).
+                plan = plan_drying(ams_data, presets, printing=mid_print)
+                if plan is None or plan.temp is None or plan.filament is None:
                     logger.debug(
                         "Auto-drying: printer %d AMS %d skipped — no drying-eligible filaments in trays", pid, ams_id
                     )
                     continue
 
-                temp, duration_hours, filament_type = params
-
-                # Mid-print drying: cap drying temperature to protect spools (Bambu warns
-                # "drying temperature must not exceed the filament's softening temperature"
-                # for Print While Drying). Floor at 40 degC — below that the dryer is
-                # ineffective and firmware will reject anyway.
-                if mid_print:
-                    temp = max(40, temp - 5)
+                # The inlet-safe temperature, not Studio's recommendation: above
+                # a loaded spool's heat distortion temperature Studio only
+                # starts once that filament end is pulled out of the inlet
+                # (AMSDryControl.cpp, update_filament_guide_info), and nobody is
+                # there to pull it out of an unattended cycle (#3892).
+                temp = plan.inlet_safe_temp if plan.inlet_safe_temp is not None else plan.temp
+                duration_hours, filament_type = plan.hours or 12, plan.filament
 
                 # Start drying
                 logger.info(
                     "Auto-drying: printer %d AMS %d — humidity %d%% > threshold %d%%, "
-                    "starting %s drying at %d°C for %dh%s",
+                    "starting %s drying at %d°C for %dh (limited by slot %s)%s",
                     pid,
                     ams_id,
                     humidity,
@@ -8848,6 +8966,7 @@ class PrintScheduler:
                     filament_type,
                     temp,
                     duration_hours,
+                    ", ".join(str(slot + 1) for slot in plan.limiting_slots),
                     " (mid-print)" if mid_print else "",
                 )
                 success = printer_manager.send_drying_command(
@@ -9364,8 +9483,7 @@ class PrintScheduler:
         is truthy and splits to nothing, so the old ``if tray_type`` guard let
         it through to an IndexError.
         """
-        words = (tray_type or "").split()
-        return words[0].upper() if words else ""
+        return normalize_material(tray_type)
 
     def _target_for_tray_type(self, tray_type: str | None, targets: dict[str, int]) -> int:
         """Per-filament chamber target for one tray's reported type, or 0 when
@@ -10335,11 +10453,31 @@ class PrintScheduler:
             self._skip_preheat.discard(item.id)
             printer_manager.set_queue_preheat(printer.id, None)
 
+    @staticmethod
+    async def _printer_is_active(db: AsyncSession, printer_id: int) -> bool:
+        """Whether the printer is out of maintenance mode (#3922), without leaving a transaction open."""
+        is_active = await db.scalar(select(Printer.is_active).where(Printer.id == printer_id))
+        await db.commit()
+        return bool(is_active)
+
     async def _power_on_and_wait(self, plug: SmartPlug, printer_id: int, db: AsyncSession) -> bool:
         """Turn on smart plug and wait for printer to connect.
 
         Returns True if printer connected successfully within timeout.
+
+        Never for a printer in maintenance mode (#3922): its plug stays off and
+        it is not connected, also when maintenance starts during the boot wait.
         """
+        # Get printer from database for connection
+        result = await db.execute(select(Printer).where(Printer.id == printer_id))
+        printer = result.scalar_one_or_none()
+        if not printer:
+            logger.error("Printer %s not found in database", printer_id)
+            return False
+        if not printer.is_active:
+            logger.info("Printer %s is in maintenance mode, not powering it on", printer_id)
+            return False
+
         # Get the appropriate service for the plug type (Tasmota or Home Assistant)
         service = await smart_plug_manager.get_service_for_plug(plug, db)
 
@@ -10358,12 +10496,6 @@ class PrintScheduler:
             await publish_plug_state(plug.id, plug.name, plug.printer_id, on=True, ha_entity_id=plug.ha_entity_id)
             logger.info("Powered on smart plug '%s' for printer %s", plug.name, printer_id)
 
-        # Get printer from database for connection
-        result = await db.execute(select(Printer).where(Printer.id == printer_id))
-        printer = result.scalar_one_or_none()
-        if not printer:
-            logger.error("Printer %s not found in database", printer_id)
-            return False
         # End the pass's transaction before waiting up to minutes for the boot:
         # held open, it pins a pooled connection idle in transaction
         # (PostgreSQL) and a stale read snapshot (SQLite). Nothing below reads
@@ -10377,6 +10509,10 @@ class PrintScheduler:
         # Try to connect to the printer periodically
         elapsed = 30  # Already waited 30s
         while elapsed < self._power_on_wait_time:
+            if not await self._printer_is_active(db, printer_id):
+                logger.info("Printer %s entered maintenance mode while booting, not connecting", printer_id)
+                return False
+
             # Try to connect
             logger.info("Attempting to connect to printer %s...", printer_id)
             try:
@@ -12129,6 +12265,11 @@ class PrintScheduler:
         # than each site below repeating `item.plate_id or 1`.
         effective_plate_id = _effective_plate_id(item.plate_id, file_path)
 
+        # Mixed filament slots (#3901), read now: G-code injection below may swap
+        # `file_path` for a copy that is deleted after the upload. Injection only
+        # changes G-code, so the mixes are the same in both.
+        mixed_slot_count = _mixed_project_slot_count(file_path)
+
         # G-code injection for auto-print systems (#422)
         injected_path = None
         # #2547: tracked separately from `injected_path`, which is also set when
@@ -12565,6 +12706,9 @@ class PrintScheduler:
         pre_state = getattr(pre_status, "state", None) if pre_status else None
         pre_subtask_id = getattr(pre_status, "subtask_id", None) if pre_status else None
         pre_gcode_file = getattr(pre_status, "gcode_file", None) if pre_status else None
+        # The faults held before the send: the watchdog prefers new ones when it
+        # quotes why the printer refused the job (#3886).
+        pre_fault_codes = _fault_codes(pre_status)
 
         # #1721: respect the user's explicit timelapse choice. The #1397
         # force-on at dispatch was removed because it caused per-layer nozzle
@@ -12768,6 +12912,10 @@ class PrintScheduler:
         except Exception:
             logger.exception("Queue item %s: K-profile check before dispatch failed", item.id)
 
+        # A file with mixed filament slots gets an entry per project slot, -1 for
+        # each mix, as Bambu Studio sends it (#3901). No-op for every other file.
+        ams_mapping = _pad_ams_mapping_for_mixed_slots(ams_mapping, mixed_slot_count, item.id)
+
         # Start the print with AMS mapping, plate_id and print options.
         # nozzle_mapping rides through verbatim — JSON string captured from
         # Bambu Studio's project_file on VP intake (#1780); the MQTT layer
@@ -12849,6 +12997,7 @@ class PrintScheduler:
                         pre_subtask_id,
                         pre_gcode_file,
                         created_by_id=toast_uid,
+                        pre_fault_codes=pre_fault_codes,
                     ),
                     name=f"watchdog-print-start-{item.id}",
                 )
@@ -12969,6 +13118,7 @@ class PrintScheduler:
         phase_b_timeout: float = 180.0,
         poll_interval: float = 3.0,
         created_by_id: int | None = None,
+        pre_fault_codes: frozenset[str] = frozenset(),
     ) -> None:
         """Revert a queue item if the printer never acknowledges the start command.
 
@@ -13003,8 +13153,24 @@ class PrintScheduler:
         burns an upload slot the rest of the farm is queued behind — that path
         is for a printer that might still come good, which this one cannot
         (#2732). It fails the item on the spot with the actual reason instead.
+
+        Both phases also watch for the printer answering the start with
+        ``FAILED``. A printer that refuses the file itself (HMS 0502-4014, "the
+        slice file is incomplete") can go PREPARE -> FAILED between two polls,
+        so the active state is never seen; the item then waited out the full
+        window and went back to pending to be sent again (#3886). It is failed
+        at once with the printer's own fault text. A FAILED left over from an
+        earlier print does not count: when the printer was already FAILED
+        before the send, it must show another state first.
         """
         last_status = None
+        # The printer answered this send with FAILED (#3886). Latched like
+        # command_rejected; the status it was seen in carries the fault text.
+        start_failed_status = None
+        # Whether the printer has been out of FAILED since the send: a FAILED
+        # from the previous print sits there until the printer takes the new
+        # file, and must not be read as this one failing.
+        left_failed = pre_state != "FAILED"
         landed_on_subtask = False
         # Latched, not level-tested: state.hms_errors is rebuilt from scratch on
         # every push carrying an `hms` key, so the fault can come and go between
@@ -13057,6 +13223,11 @@ class PrintScheduler:
             if _mqtt_commands_rejected(status):
                 command_rejected = True
                 break
+            if status.state != "FAILED":
+                left_failed = True
+            elif left_failed:
+                start_failed_status = status
+                break
             refusal = getattr(printer_manager.get_client(printer_id), "last_start_refusal", None)
             if isinstance(refusal, tuple):
                 start_refusal = refusal
@@ -13097,6 +13268,39 @@ class PrintScheduler:
                 if _mqtt_commands_rejected(status):
                     command_rejected = True
                     break
+                if status.state != "FAILED":
+                    left_failed = True
+                elif left_failed:
+                    start_failed_status = status
+                    break
+
+        if start_failed_status is not None and not [
+            err for err in _start_failure_faults(start_failed_status) if err.full_code not in pre_fault_codes
+        ]:
+            # The fault can arrive in a later push than the FAILED state. Give it
+            # a few polls, so the job's error names the printer's reason.
+            for _ in range(3):
+                await asyncio.sleep(poll_interval)
+                status = printer_manager.get_status(printer_id)
+                if status is None:
+                    continue
+                if status.state in _ACTIVE_PRINT_STATES:
+                    # It started after all: a running print wins, as in the
+                    # polling phases above.
+                    scheduler._release_dispatch_hold(printer_id)
+                    scheduler._sent_unstarted_print.pop(queue_item_id, None)
+                    try:
+                        await ws_manager.send_queue_item_acked(
+                            user_id=created_by_id,
+                            queue_item_id=queue_item_id,
+                            printer_id=printer_id,
+                        )
+                    except Exception:
+                        pass
+                    return
+                if status.state == "FAILED" and _fault_codes(status) - pre_fault_codes:
+                    start_failed_status = status
+                    break
 
         # No active-state transition. Revert the item so the scheduler can retry.
         # Drop the in-memory hold so the retry isn't blocked by it.
@@ -13113,10 +13317,13 @@ class PrintScheduler:
                 ", ".join(str(i) for i in drying_ams_ids),
             )
 
-        # Four outcomes from the revert attempt, each routed differently:
+        # The outcomes of the revert attempt, each routed differently:
         #   "reverted":          row flipped from printing -> pending, run recovery
         #   "gave_up":           same, but the retry budget is spent — row failed
         #                        rather than pending, so it stops going round again
+        #   "command_rejected":  HMS 0500-0500-0001-0007, failed at once (#2732)
+        #   "start_failed":      the printer answered with FAILED, failed at once
+        #                        with its fault text (#3886)
         #   "already_moved_on":  item.status != 'printing' (completed/cancelled by
         #                        on_print_complete or user). Skip recovery entirely
         #                        — the print clearly landed somewhere even if the
@@ -13164,6 +13371,20 @@ class PrintScheduler:
                 item.completed_at = datetime.now(timezone.utc)
                 await db.commit()
                 return "command_rejected"
+            if start_failed_status is not None:
+                # No retry budget either: the printer looked at this file and
+                # refused it, and it will refuse the same upload again (#3886).
+                item.status = "failed"
+                item.error_message = _start_failure_message(start_failed_status, pre_fault_codes)
+                item.completed_at = datetime.now(timezone.utc)
+                await release_budget_reservation(
+                    db,
+                    source_type="print_queue",
+                    source_id=item.id,
+                    status="released",
+                )
+                await db.commit()
+                return "start_failed"
             if item.dispatch_attempts >= DISPATCH_MAX_ATTEMPTS:
                 item.status = "failed"
                 if drying_ams_ids:
@@ -13214,7 +13435,7 @@ class PrintScheduler:
             )
             revert_outcome = "revert_failed"
 
-        if revert_outcome in ("command_rejected", "gave_up"):
+        if revert_outcome in ("command_rejected", "start_failed", "gave_up"):
             # The item is failed: its print user and expected print must not
             # pass the printer's next print off as Bambuddy's.
             scheduler._forget_unstarted_print(queue_item_id, unless_printing=True)
@@ -13254,6 +13475,28 @@ class PrintScheduler:
             # Same reasoning as the landed_on_subtask path below: the file is on
             # the printer and a forced reconnect would only add 0500_4003 to a
             # problem that has nothing to do with the MQTT session (#1150).
+            return
+        if revert_outcome == "start_failed":
+            logger.error(
+                "Queue item %s: printer %d answered the print command with FAILED (%s) — "
+                "failing the item without retrying, the same file would be refused again (#3886)",
+                queue_item_id,
+                printer_id,
+                ", ".join(
+                    _format_fault_code(err.full_code)
+                    for err in getattr(start_failed_status, "hms_errors", None) or []
+                    if getattr(err, "full_code", "")
+                )
+                or "no fault code",
+            )
+            await scheduler._notify_dispatch_gave_up(
+                queue_item_id,
+                printer_id,
+                created_by_id,
+                reason="Printer refused to start the print",
+            )
+            # The file landed and the printer has already answered: a forced
+            # reconnect would only add 0500_4003 (#1150).
             return
         if revert_outcome == "gave_up":
             logger.error(

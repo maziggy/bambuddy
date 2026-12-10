@@ -141,12 +141,19 @@ export function amsUnitSlotCount(unit: { id: number; ams_type?: number | null })
 }
 
 /**
- * An AMS 3H slot's place on a 10-column card grid, as on the unit and in Bambu
- * Studio: 2, 4, 6, 8 in the back row, the odd slots in front, each back slot
- * half a slot to the right of the front one before it.
+ * A rack AMS slot's place on its card grid of half-slot columns, as on the
+ * unit: the even slots in the back row, the odd slots in front, each back slot
+ * half a slot to the right of the front one before it. The AMS 3H's nine slots
+ * take ten columns, the AMS 3P's seven take eight, so it is as wide as a
+ * four-slot AMS (#3899). See {@link rackSlotGridColumns}.
  */
-export function ams3hSlotGridPlacement(slotNumber: number): { gridRow: number; gridColumn: string } {
+export function rackSlotGridPlacement(slotNumber: number): { gridRow: number; gridColumn: string } {
   return { gridRow: slotNumber % 2 === 0 ? 1 : 2, gridColumn: `${slotNumber} / span 2` };
+}
+
+/** How many half-slot columns a rack AMS card's grid has: one more than its slots. */
+export function rackSlotGridColumns(slotCount: number): number {
+  return slotCount + 1;
 }
 
 /**
@@ -413,9 +420,9 @@ export function forcedColorsMatch(color1: string | undefined, color2: string | u
  * that order survives as the tie-break and Prefer Lowest still decides between
  * two equally close spools, which is the case it was actually for.
  *
- * This exists so the four matchers that pick a spool (`autoMatchFilament`,
- * `computeAmsMapping`, `computeMappingWithOverrides`, `computeMatchDetails`)
- * share one ranking rule instead of four copies of "first one within
+ * This exists so the matchers that pick a spool (`buildFilamentComparison`,
+ * which `computeAmsMapping` uses, and the multi-printer `autoPickTrays`)
+ * share one ranking rule instead of copies of "first one within
  * tolerance", which made the winner depend on AMS slot order.
  */
 export function findNearestSimilar<T>(
@@ -438,6 +445,31 @@ export function findNearestSimilar<T>(
     }
   }
 
+  return best;
+}
+
+/**
+ * The candidate whose colour is nearest to `requiredColor`, however far (#3917).
+ *
+ * The fallback when no candidate is close enough for `findNearestSimilar`:
+ * taking the first one of the type handed a magenta slot the black tray a
+ * later slot matched exactly. Ties, and candidates without a usable colour,
+ * keep the caller's order (slot order or the prefer-lowest sort).
+ */
+export function findNearestColor<T>(
+  candidates: T[],
+  requiredColor: string | undefined,
+  getColor: (candidate: T) => string | undefined,
+): T | undefined {
+  let best: T | undefined;
+  let bestDistance = Infinity;
+  for (const candidate of candidates) {
+    const distance = colorDistance(getColor(candidate), requiredColor) ?? Infinity;
+    if (best === undefined || distance < bestDistance) {
+      best = candidate;
+      bestDistance = distance;
+    }
+  }
   return best;
 }
 
@@ -671,53 +703,6 @@ export function effectivePreferLowest(
 ): boolean {
   if (!setting) return false;
   return amsFilamentBackup !== false;
-}
-
-/**
- * Auto-match a filament requirement to a loaded filament, respecting nozzle constraints.
- * Used by both single-printer (FilamentMapping) and multi-printer (InlineMappingEditor) paths.
- */
-export function autoMatchFilament(
-  req: { type?: string; color?: string; nozzle_id?: number | null },
-  loadedFilaments: { globalTrayId: number; amsId?: number; trayId?: number; type?: string; color?: string; extruderId?: number; remain?: number; blocked?: boolean }[],
-  usedTrayIds: Set<number>,
-  preferLowest?: boolean,
-  inventoryByTrayId?: Map<number, number>,
-): typeof loadedFilaments[number] | undefined {
-  // A tray the user's groups block is never auto-picked (#3522).
-  let nozzleFilaments = filterFilamentsByNozzle(loadedFilaments.filter((f) => !f.blocked), req.nozzle_id);
-
-  if (preferLowest) {
-    nozzleFilaments = [...nozzleFilaments].sort((a, b) =>
-      compareSortKeys(
-        preferLowestSortKey(a, inventoryByTrayId),
-        preferLowestSortKey(b, inventoryByTrayId),
-      ),
-    );
-  }
-
-  const exactMatch = nozzleFilaments.find(
-    (f) =>
-      !usedTrayIds.has(f.globalTrayId) &&
-      filamentTypesCompatible(f.type, req.type) &&
-      normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color)
-  );
-  const similarMatch = exactMatch
-    ? undefined
-    : findNearestSimilar(
-        nozzleFilaments.filter(
-          (f) => !usedTrayIds.has(f.globalTrayId) && filamentTypesCompatible(f.type, req.type),
-        ),
-        req.color,
-        (f) => f.color,
-      );
-  const typeOnlyMatch =
-    exactMatch || similarMatch
-      ? undefined
-      : nozzleFilaments.find(
-          (f) => !usedTrayIds.has(f.globalTrayId) && filamentTypesCompatible(f.type, req.type)
-        );
-  return exactMatch ?? similarMatch ?? typeOnlyMatch;
 }
 
 /**

@@ -23,8 +23,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core import database
 from backend.app.core.auth import (
+    RequireAnyPermissionIfAuthEnabled,
     RequireCameraStreamTokenIfAuthEnabled,
-    RequirePermissionIfAuthEnabled,
+    RequireCameraStreamTokenOrOwnPrintIfAuthEnabled,
+    RequireCameraViewAccessIfAuthEnabled,
+    RequireCameraViewOrOwnPrintIfAuthEnabled,
     RequirePrinterPermissionIfAuthEnabled,
     StreamOpener,
     create_camera_stream_token,
@@ -58,6 +61,7 @@ from backend.app.services.camera_fanout import (
     shutdown_broadcaster,
 )
 from backend.app.services.camera_light import camera_light
+from backend.app.services.camera_own_view import print_changes
 from backend.app.services.camera_profiles import get_camera_profile
 from backend.app.utils.ffmpeg_output import (
     FFMPEG_RTSP_LOGLEVEL,
@@ -1044,7 +1048,10 @@ async def generate_rtsp_mjpeg_stream(
 
 @router.post("/camera/stream-token")
 async def create_stream_token(
-    user: User | None = RequirePermissionIfAuthEnabled(Permission.CAMERA_VIEW),
+    # camera:view_own too (#3854): the stream and snapshot then check the print.
+    # It goes first: with any-of, a key short of a scope is told which one by
+    # the last permission tried, and camera:view's names can_read_status.
+    user: User | None = RequireAnyPermissionIfAuthEnabled(Permission.CAMERA_VIEW_OWN, Permission.CAMERA_VIEW),
     api_key: APIKey | None = Depends(current_api_key_if_present),
 ):
     """Create a reusable token for camera stream/snapshot access.
@@ -1087,6 +1094,11 @@ async def _while_allowed(frames, opener: StreamOpener, printer_id: int):
     failed = False
     async with contextlib.aclosing(frames) as chunks:
         async for chunk in chunks:
+            # Opened on camera:view_own for one print (#3854): it ends as soon
+            # as a print starts or ends on the printer, not at the re-check.
+            if opener.own_run_id is not None and print_changes(printer_id) != opener.own_print_changes:
+                logger.info("Camera stream for printer %s ended: the print it was opened for is over", printer_id)
+                return
             if time.monotonic() >= next_check:
                 started = time.monotonic()
                 allowed = await _opener_allowed(opener, printer_id)
@@ -1222,7 +1234,7 @@ async def camera_stream(
     printer_id: int,
     request: Request,
     fps: int = 10,
-    opener: StreamOpener = RequireCameraStreamTokenIfAuthEnabled,
+    opener: StreamOpener = RequireCameraStreamTokenOrOwnPrintIfAuthEnabled,
     viewer: ViewerId = None,
 ):
     """Stream live video from printer camera as MJPEG.
@@ -1462,7 +1474,7 @@ async def camera_stream(
 @router.post("/{printer_id}/camera/stop")
 async def stop_camera_stream(
     printer_id: int,
-    _: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.CAMERA_VIEW),
+    _: None = RequireCameraViewOrOwnPrintIfAuthEnabled,
     viewer: ViewerId = None,
 ):
     """Stop active camera streams for a printer.
@@ -1579,7 +1591,7 @@ async def _stop_printer_streams(printer_id: int) -> int:
 @router.get("/{printer_id}/camera/snapshot")
 async def camera_snapshot(
     printer_id: int,
-    _: None = RequireCameraStreamTokenIfAuthEnabled,
+    _: None = RequireCameraStreamTokenOrOwnPrintIfAuthEnabled,
 ):
     """Capture a single frame from the printer camera.
 
@@ -1754,10 +1766,24 @@ async def diagnose_camera_route(
     return result.to_dict()
 
 
+@router.get("/{printer_id}/camera/access")
+async def camera_access(
+    printer_id: int,
+    allowed: bool = RequireCameraViewAccessIfAuthEnabled,
+):
+    """Whether the caller may open this printer's camera now (#3854).
+
+    Always with camera:view. With camera:view_own only while the print open on
+    the printer came from a queue job of theirs; the printer card asks this to
+    enable its camera button.
+    """
+    return {"allowed": allowed}
+
+
 @router.get("/{printer_id}/camera/status")
 async def camera_status(
     printer_id: int,
-    _: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.CAMERA_VIEW),
+    _: None = RequireCameraViewOrOwnPrintIfAuthEnabled,
 ):
     """Get the status of an active camera stream.
 

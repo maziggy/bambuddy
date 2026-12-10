@@ -416,6 +416,19 @@ def is_dual_nozzle_model(model: str | None) -> bool:
     return normalized in DUAL_NOZZLE_MODELS
 
 
+# Printers Bambu Studio offers nozzle offset calibration for (its printer
+# files' support_nozzle_offset_calibration): the two-nozzle printers and the
+# H3C / P3C, whose hotends come from a rack. Sent as 0 ("never") to an H3C, a
+# multi-hotend job was refused with 0502-4014 (#3886). Must match
+# NOZZLE_OFFSET_CALI_MODELS in frontend utils/printerModel.ts (a test checks).
+NOZZLE_OFFSET_CALI_MODELS = DUAL_NOZZLE_MODELS | frozenset(["H3C", "N10", "P3C", "N11"])
+
+
+def supports_nozzle_offset_cali(model: str | None) -> bool:
+    """Whether a print command to ``model`` carries the nozzle offset calibration choice."""
+    return _model_key(model) in NOZZLE_OFFSET_CALI_MODELS
+
+
 # Chamber heater runs only in the airduct's heating mode (in cooling mode the
 # H3C acks M141 and stays off; the H2 series heats in either).
 CHAMBER_HEATER_NEEDS_HEATING_MODE_MODELS = frozenset(["H3C", "N10"])
@@ -433,6 +446,13 @@ _RACK_AMS_BY_MODEL = {
     "N11": AmsType.ZMULTI_B,
 }
 
+# Models that take a slot's remaining weight in grams (set_filament_weight):
+# those whose Bambu Studio printer profile declares support_filament_remain_edit
+# (N10.json, the H3C, and N11.json, the P3C).
+FILAMENT_REMAIN_EDIT_MODELS = frozenset(["H3C", "N10", "P3C", "N11"])
+# ...and also for a Bambu Lab RFID spool (support_filament_remain_edit_rfid).
+FILAMENT_REMAIN_EDIT_RFID_MODELS = frozenset(["H3C", "N10", "P3C", "N11"])
+
 
 def progress_includes_start_sequence(model: str | None) -> bool:
     """True when the printer's progress percent counts its start sequence (H3C)."""
@@ -442,6 +462,16 @@ def progress_includes_start_sequence(model: str | None) -> bool:
 def model_rack_ams(model: str | None) -> AmsType | None:
     """The rack AMS a model comes with (H3C: AMS 3H, P3C: AMS 3P), else None."""
     return _RACK_AMS_BY_MODEL.get(_model_key(model))
+
+
+def supports_filament_remain_edit(model: str | None) -> bool:
+    """True for a model that takes a slot's remaining weight via set_filament_weight (H3C, P3C)."""
+    return _model_key(model) in FILAMENT_REMAIN_EDIT_MODELS
+
+
+def supports_filament_remain_edit_rfid(model: str | None) -> bool:
+    """True for a model that also takes a Bambu Lab RFID spool's remaining weight (H3C, P3C)."""
+    return _model_key(model) in FILAMENT_REMAIN_EDIT_RFID_MODELS
 
 
 def usage_progress(

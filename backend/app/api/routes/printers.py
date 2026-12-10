@@ -3,6 +3,7 @@ import logging
 import re
 import secrets
 import zipfile
+from dataclasses import asdict
 from pathlib import Path
 
 import httpx
@@ -28,14 +29,20 @@ from backend.app.core.printer_scope import PrinterScope, location_grantees
 from backend.app.core.tasks import spawn_background_task
 from backend.app.core.websocket import ws_manager
 from backend.app.models.ams_label import AmsLabel
+from backend.app.models.external_slot import ExternalSlotSetting as ExternalSlotSettingRow
 from backend.app.models.printer import Printer
 from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.models.user import User
 from backend.app.schemas.printer import (
+    EXTERNAL_TRAY_IDS,
     AmsLabelBody,
     AMSTray,
     AMSUnit,
     DiagnosticRequest,
+    DryingPlanResponse,
+    DryingPlanTray,
+    ExternalSlotSetting,
+    ExternalSlotSettingBody,
     ExtruderSlotResponse,
     FilaSwitchResponse,
     HmsActionBody,
@@ -73,6 +80,7 @@ from backend.app.services.bambu_ftp import (
     get_storage_info_async,
     list_files_result_async,
 )
+from backend.app.services.drying_plan import load_material_table, plan_drying
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.inventory_stock import inventory_stock
 from backend.app.services.panda_breath import panda_breath_service
@@ -1913,7 +1921,12 @@ async def get_printer_file_plates(
 
     import defusedxml.ElementTree as ET
 
-    from backend.app.utils.threemf_tools import extract_build_volume_from_3mf
+    from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
+    from backend.app.utils.threemf_tools import (
+        extract_build_volume_from_3mf,
+        read_model_settings,
+        slice_filament_is_used,
+    )
 
     printer = await _load_printer_or_404(printer_id)
 
@@ -1992,8 +2005,7 @@ async def get_printer_file_plates(
             plate_names = {}
             if "Metadata/model_settings.config" in namelist:
                 try:
-                    model_content = zf.read("Metadata/model_settings.config").decode()
-                    model_root = ET.fromstring(model_content)
+                    model_root = read_model_settings(zf)
                     for plate_elem in model_root.findall(".//plate"):
                         plater_id = None
                         plater_name = None
@@ -2054,7 +2066,7 @@ async def get_printer_file_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -2132,6 +2144,7 @@ async def get_printer_file_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
+                        "mixed_filaments": extract_mixed_filaments_from_3mf(zf, plate_id=idx),
                     }
                 )
 
@@ -2522,6 +2535,48 @@ async def stop_drying(
     print_scheduler.forget_auto_dry_cycle(printer_id, ams_id)
 
     return {"status": "drying_stopped", "ams_id": ams_id}
+
+
+@router.get("/{printer_id}/ams/{ams_id}/drying-plan", response_model=DryingPlanResponse)
+async def get_drying_plan(
+    printer_id: int,
+    ams_id: int,
+    printing: bool | None = None,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """What this AMS dryer should dry at, with each tray's setting and the spool that limits it (#3892).
+
+    The same plan auto-drying starts cycles from, so the popover and the
+    scheduler cannot disagree. ``printing`` picks the values for drying while
+    printing; left out, it follows whether the printer is printing now.
+    """
+    result = await db.execute(select(Printer).where(Printer.id == printer_id))
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(404, "Printer not found")
+    unit = drying_preflight.find_ams_unit(printer_manager.get_status(printer_id), ams_id)
+    if unit is None:
+        raise HTTPException(404, "AMS unit not found")
+    if printing is None:
+        printing = printer_manager.is_print_active(printer_id)
+    plan = plan_drying(unit, await load_material_table(db), printing=printing)
+    if plan is None:
+        raise HTTPException(400, "This AMS unit cannot dry")
+    return DryingPlanResponse(
+        printer_id=printer_id,
+        ams_id=plan.ams_id,
+        dryer=plan.dryer,
+        printing=plan.printing,
+        dryer_slots=list(plan.dryer_slots) if plan.dryer_slots is not None else None,
+        temp=plan.temp,
+        hours=plan.hours,
+        filament=plan.filament,
+        inlet_safe_temp=plan.inlet_safe_temp,
+        pull_out_slots=list(plan.pull_out_slots),
+        limiting_slots=list(plan.limiting_slots),
+        longest_slots=list(plan.longest_slots),
+        trays=[DryingPlanTray(**asdict(tray)) for tray in plan.trays],
+    )
 
 
 # ============================================
@@ -3786,6 +3841,66 @@ async def delete_ams_label(
     await db.commit()
 
     return {"success": True}
+
+
+@router.get("/{printer_id}/external-slots", response_model=dict[int, ExternalSlotSetting])
+async def get_external_slots(
+    printer_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Names and links of *printer_id*'s external spool inputs, keyed by global tray id (#3874).
+
+    Only inputs that have one are listed; the others keep their default label.
+    """
+    return await _external_slots(db, printer_id)
+
+
+async def _external_slots(db: AsyncSession, printer_id: int) -> dict[int, ExternalSlotSetting]:
+    """*printer_id*'s external slot settings; see ``get_external_slots``."""
+    result = await db.execute(select(ExternalSlotSettingRow).where(ExternalSlotSettingRow.printer_id == printer_id))
+    return {
+        row.tray_id: ExternalSlotSetting(name=row.name, link=row.link)
+        for row in result.scalars().all()
+        if row.name or row.link
+    }
+
+
+@router.put("/{printer_id}/external-slots/{tray_id}", response_model=ExternalSlotSetting)
+async def save_external_slot(
+    printer_id: int,
+    tray_id: int,
+    body: ExternalSlotSettingBody,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Set the display name and link of one external spool input (#3874).
+
+    *tray_id* is the input's global tray id (254/255, or 247-255 on a rack
+    printer). An empty name and link clear it back to the default label.
+    """
+    if tray_id not in EXTERNAL_TRAY_IDS:
+        raise HTTPException(422, f"Not an external slot: {tray_id}")
+    result = await db.execute(select(Printer.id).where(Printer.id == printer_id))
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(404, "Printer not found")
+
+    result = await db.execute(
+        select(ExternalSlotSettingRow).where(
+            ExternalSlotSettingRow.printer_id == printer_id, ExternalSlotSettingRow.tray_id == tray_id
+        )
+    )
+    existing = result.scalar_one_or_none()
+    if not body.name and not body.link:
+        if existing:
+            await db.delete(existing)
+    elif existing:
+        existing.name = body.name
+        existing.link = body.link
+    else:
+        db.add(ExternalSlotSettingRow(printer_id=printer_id, tray_id=tray_id, name=body.name, link=body.link))
+    await db.commit()
+    return ExternalSlotSetting(name=body.name, link=body.link)
 
 
 # =============================================================================

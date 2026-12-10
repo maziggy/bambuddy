@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.logging_filters import redact_refused_headers
@@ -193,6 +193,50 @@ def _opaque_http_failure(response: httpx.Response, *, label: str) -> str:
 
 _sample_notification_image: bytes | None = None
 _sample_notification_image_loaded = False
+
+
+_HA_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+
+
+def _is_ha_action(provider: Any) -> bool:
+    """True for a Home Assistant provider set to run an action (#2778).
+
+    An action is a service call per event: it has no text to collect into a
+    daily digest, and no place for a photo.
+    """
+    if provider.provider_type != "homeassistant":
+        return False
+    config = provider.config
+    if isinstance(config, str):
+        try:
+            config = json.loads(config)
+        except json.JSONDecodeError:
+            return False
+    return isinstance(config, dict) and str(config.get("mode") or "").strip() == "action"
+
+
+def _fill_ha_data(value: Any, variables: dict) -> Any:
+    """Fill {placeholders} in the string values of a Home Assistant Data object (#2778).
+
+    Only strings are touched, inside nested dicts and lists too, so the object
+    stays valid whatever a printer or file name contains. A placeholder the
+    event has no variable for is left as written.
+    """
+    if isinstance(value, str):
+
+        def _sub(match: re.Match) -> str:
+            key = match.group(1)
+            if key not in variables:
+                return match.group(0)
+            filled = variables[key]
+            return "" if filled is None else str(filled)
+
+        return _HA_PLACEHOLDER.sub(_sub, value)
+    if isinstance(value, dict):
+        return {k: _fill_ha_data(v, variables) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_fill_ha_data(v, variables) for v in value]
+    return value
 
 
 def _load_sample_notification_image() -> bytes | None:
@@ -1313,13 +1357,23 @@ class NotificationService:
         message: str,
         db: AsyncSession | None = None,
         image_url: str | None = None,
+        variables: dict | None = None,
     ) -> tuple[bool, str]:
         """Send notification via Home Assistant.
 
         Uses the globally configured HA URL/token from settings.
         Defaults to persistent_notification/create, but supports
         custom services via config["service"] (e.g. notify.mobile_app_myphone).
+
+        With config["mode"] == "action" (#2778) the Data object is the whole
+        request body, so non-notify services (light.turn_off, script.turn_on,
+        ...) pass HA's schema check. *variables* fill {placeholders} in the
+        Data field's string values in both modes.
         """
+        action_mode = str(config.get("mode") or "").strip() == "action"
+        if action_mode and not (config.get("service") or "").strip():
+            return False, "Action mode needs a Home Assistant service, e.g. light.turn_off or script.turn_on."
+
         # Get HA connection settings from global config
         ha_url = ""
         ha_token = ""
@@ -1377,7 +1431,7 @@ class NotificationService:
             "Authorization": f"Bearer {ha_token}",
             "Content-Type": "application/json",
         }
-        payload = {
+        payload: dict[str, Any] = {
             "title": title,
             "message": message,
         }
@@ -1399,8 +1453,14 @@ class NotificationService:
             if not isinstance(parsed_data, dict):
                 return False, 'The Data field must be a JSON object, e.g. {"priority": "high", "ttl": 0}'
             data_payload = parsed_data
+            if variables:
+                data_payload = _fill_ha_data(data_payload, variables)
 
-        if image_url and service:
+        if action_mode:
+            # The configured object goes out as it is: no title, message or
+            # image, which a non-notify service's schema would reject.
+            payload = data_payload
+        elif image_url and service:
             # HA's notify.* services fetch data.image themselves. Gated on a
             # custom service being set: the default persistent_notification
             # .create has a strict schema and 400s on fields it doesn't
@@ -1409,14 +1469,14 @@ class NotificationService:
             # key still wins.
             data_payload.setdefault("image", image_url)
 
-        if data_payload:
+        if data_payload and not action_mode:
             payload["data"] = data_payload
 
         client = await self._get_client()
         response = await client.post(url, json=payload, headers=headers)
 
         if response.status_code in (200, 201):
-            return True, "Notification sent via Home Assistant"
+            return True, "Action sent to Home Assistant" if action_mode else "Notification sent via Home Assistant"
         elif response.status_code == 401:
             return False, "Home Assistant authentication failed - check your token"
         else:
@@ -1627,12 +1687,16 @@ class NotificationService:
                     image_url=photo_url,
                 )
             elif provider.provider_type == "homeassistant":
+                # An action sends only its Data object (#2778), so building a
+                # photo for it would write a snapshot nobody fetches.
                 photo_url = (
                     await self._get_or_build_photo_url(db, image_data, event_type, photo_cache)
-                    if attach_photo
+                    if attach_photo and not _is_ha_action(provider)
                     else None
                 )
-                return await self._send_homeassistant(config, title, message, db=db, image_url=photo_url)
+                return await self._send_homeassistant(
+                    config, title, message, db=db, image_url=photo_url, variables=variables
+                )
             elif provider.provider_type == "bark":
                 # Outcome confirmation (#1898): Bark opens one URL on tap —
                 # deep-link into the confirmation dialog, like Pushover.
@@ -1805,8 +1869,9 @@ class NotificationService:
                     presentation=presentation,
                 )
 
-                # Also queue for digest if enabled (digest is a summary, not a queue)
-                if provider.daily_digest_enabled and provider.daily_digest_time:
+                # Also queue for digest if enabled (digest is a summary, not a queue).
+                # Never for an HA action (#2778): the digest would run it again.
+                if provider.daily_digest_enabled and provider.daily_digest_time and not _is_ha_action(provider):
                     await self._queue_for_digest(
                         provider=provider,
                         event_type=event_type,
@@ -3355,6 +3420,16 @@ class NotificationService:
             provider = result.scalar_one_or_none()
 
             if not provider or not provider.enabled:
+                return
+
+            if _is_ha_action(provider):
+                # An action has no digest (#2778): sending one would run the
+                # service again, with nothing to fill its placeholders. Drop
+                # what was queued before the provider became an action.
+                await db.execute(
+                    delete(NotificationDigestQueue).where(NotificationDigestQueue.provider_id == provider_id)
+                )
+                await db.commit()
                 return
 
             # Get all queued notifications for this provider

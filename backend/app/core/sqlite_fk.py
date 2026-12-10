@@ -105,6 +105,10 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         # A printer given a deleted one's id would never be told about the
         # faults that printer was notified about (#3486).
         ("hms_notified_faults", "printer_id"),
+        # ... and never be told its slots ran low, for the same reason (#3877).
+        ("filament_low_notified", "printer_id"),
+        # A deleted printer's external slot names and links (#3874).
+        ("external_slot_settings", "printer_id"),
         # A profile default's K profile would select a calibration slot on
         # the next printer given the id (#1326).
         ("filament_profile_default_k_profile", "printer_id"),

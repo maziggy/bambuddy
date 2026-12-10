@@ -5668,6 +5668,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Plaat {{plateIndex}} van {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: '{{name}} gesliced',
+    addToQueue: 'Toevoegen aan afdrukwachtrij',
     externalWriteFallbackToast: 'Opgeslagen in de interne bibliotheek: er kon niet naar de externe map worden geschreven',
     failedTitle: 'Slicen mislukt',
     failedToast: 'Slicen van {{name}} mislukt: {{detail}}',
@@ -6587,6 +6588,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Uit de bibliotheek verwijderen zodra het printen is begonnen (het archief bewaart het)',
     multiFile: {
       groupLabel: 'Wat er van de geselecteerde bestanden wordt',
       alternatives: 'Alternatieven',
@@ -8115,6 +8117,15 @@ export default {
     fieldRequired: '{{field}} is verplicht',
     haDataInvalid: 'Het veld Data moet een geldig JSON-object zijn, bijv. {"priority": "high", "ttl": 0}',
     haServiceHelp: 'Optioneel — standaard een blijvende melding in de interface van Home Assistant. Stel een notify-service in (bijv. notify.mobile_app_myphone) om pushmeldingen op je telefoon te krijgen; daarbij wordt ook automatisch een camera-momentopname bijgevoegd als die er is en de Externe URL is ingesteld onder Instellingen → Netwerk.',
+    haMode: "Modus",
+    haModeNotification: "Melding",
+    haModeAction: "Actie",
+    haModeHelp: "Melding stuurt de titel en het bericht. Actie roept de service aan met alleen het Data-object, voor services zoals light.turn_off of script.turn_on; Home Assistant regelt dan timing en voorwaarden.",
+    haDataHelp: "Plaatshouders zoals {printer} of {filename} in tekstwaarden worden bij elke gebeurtenis ingevuld. Een test stuurt ze ongewijzigd.",
+    haActionNeedsService: "De actiemodus heeft een service nodig, bijv. light.turn_off of script.turn_on.",
+    haActionNoPhoto: "Een actie stuurt alleen het Data-object, dus er wordt geen foto bijgevoegd.",
+    haActionNoDigest: "Een actie draait bij elke gebeurtenis en heeft dus geen dagelijkse samenvatting.",
+    webhookFormatHelp: "Generic JSON bevat ook de naam van de gebeurtenis en al haar variabelen (printer, filename, ...), zodat tools als Home Assistant of Node-RED erop kunnen reageren.",
     // Config field labels
     phoneNumber: 'Telefoonnummer',
     apiKey: 'API-sleutel',

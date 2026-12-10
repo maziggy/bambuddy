@@ -5665,6 +5665,7 @@ export default {
     runningWithProgress: "{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     runningWithProgressMultiPlate: "Пластина {{plateIndex}} з {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     completedToast: "Нарізання {{name}} завершено",
+    addToQueue: "Додати до черги друку",
     externalWriteFallbackToast: "Збережено у внутрішній бібліотеці: не вдалося записати в зовнішню теку",
     failedTitle: "Помилка нарізання",
     failedToast: "Помилка нарізання {{name}}: {{detail}}",
@@ -6582,6 +6583,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Видалити з бібліотеки після початку друку (в архіві залишиться копія)',
     multiFile: {
       groupLabel: 'Чим стають вибрані файли',
       alternatives: 'Варіанти',
@@ -8105,6 +8107,15 @@ export default {
     fieldRequired: "{{field}} — обов’язкове поле.",
     haDataInvalid: "Поле «Дані» має містити дійсний об’єкт JSON, наприклад {\"priority\": \"high\", \"ttl\": 0}",
     haServiceHelp: "Необов'язково — за замовчуванням постійне сповіщення в інтерфейсі Home Assistant. Вкажіть службу notify (наприклад, notify.mobile_app_myphone), щоб отримувати push-сповіщення на телефон; до них також автоматично додається знімок з камери, якщо він є і в Налаштування → Мережа задано зовнішній URL.",
+    haMode: "Режим",
+    haModeNotification: "Сповіщення",
+    haModeAction: "Дія",
+    haModeHelp: "Сповіщення надсилає заголовок і текст. Дія викликає службу лише з об'єктом Data, для служб на кшталт light.turn_off або script.turn_on; час і умови задаються в Home Assistant.",
+    haDataHelp: "Заповнювачі на кшталт {printer} або {filename} у текстових значеннях підставляються під час кожної події. Тест надсилає їх як є.",
+    haActionNeedsService: "Для режиму дії потрібна служба, наприклад light.turn_off або script.turn_on.",
+    haActionNoPhoto: "Дія надсилає лише об'єкт Data, тому фото не додається.",
+    haActionNoDigest: "Дія виконується під час кожної події, тому щоденного підсумку в неї немає.",
+    webhookFormatHelp: "Generic JSON також містить назву події та всі її змінні (printer, filename, ...), щоб Home Assistant або Node-RED могли на неї реагувати.",
     // Config field labels
     phoneNumber: "Номер телефону",
     apiKey: "Ключ API",

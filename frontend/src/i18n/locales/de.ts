@@ -5633,6 +5633,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Platte {{plateIndex}} von {{plateCount}} • {{name}} – {{stage}} ({{percent}} %) – {{elapsed}}',
     completedToast: '{{name}} wurde gesliced',
+    addToQueue: 'Zur Druckwarteschlange hinzufügen',
     externalWriteFallbackToast: 'In der internen Bibliothek gespeichert: In den externen Ordner konnte nicht geschrieben werden',
     failedTitle: 'Slicen fehlgeschlagen',
     failedToast: 'Slicen von {{name}} fehlgeschlagen: {{detail}}',
@@ -6542,6 +6543,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Nach dem Druckstart aus der Bibliothek entfernen (das Archiv behält es)',
     multiFile: {
       groupLabel: 'Was aus den gewählten Dateien wird',
       alternatives: 'Alternativen',
@@ -8064,6 +8066,15 @@ export default {
     fieldRequired: '{{field}} ist erforderlich',
     haDataInvalid: 'Das Datenfeld muss ein gültiges JSON-Objekt sein, z. B. {"priority": "high", "ttl": 0}',
     haServiceHelp: 'Optional — standardmäßig eine dauerhafte Benachrichtigung in der Home-Assistant-Oberfläche. Legen Sie einen Notify-Dienst fest (z. B. notify.mobile_app_myphone), um Push-Benachrichtigungen auf dem Handy zu erhalten; dann wird automatisch ein Kamera-Schnappschuss angehängt, sofern einer vorhanden ist und unter Einstellungen → Netzwerk eine Externe URL eingetragen ist.',
+    haMode: "Modus",
+    haModeNotification: "Benachrichtigung",
+    haModeAction: "Aktion",
+    haModeHelp: "Benachrichtigung sendet Titel und Nachricht. Aktion ruft den Dienst nur mit dem Data-Objekt auf, für Dienste wie light.turn_off oder script.turn_on; Zeitpunkt und Bedingungen regelt dann Home Assistant.",
+    haDataHelp: "Platzhalter wie {printer} oder {filename} in Textwerten werden bei jedem Ereignis ausgefüllt. Ein Test sendet sie unverändert.",
+    haActionNeedsService: "Der Aktionsmodus braucht einen Dienst, z. B. light.turn_off oder script.turn_on.",
+    haActionNoPhoto: "Eine Aktion sendet nur das Data-Objekt, daher wird kein Foto angehängt.",
+    haActionNoDigest: "Eine Aktion läuft bei jedem Ereignis, daher gibt es keine tägliche Zusammenfassung.",
+    webhookFormatHelp: "Generic JSON enthält auch den Ereignisnamen und alle seine Variablen (printer, filename, ...), damit Tools wie Home Assistant oder Node-RED darauf reagieren können.",
     // Config field labels
     phoneNumber: 'Telefonnummer',
     apiKey: 'API-Schlüssel',

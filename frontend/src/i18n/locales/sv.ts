@@ -5700,6 +5700,7 @@ errors: {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Platta {{plateIndex}} av {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: 'Slicad {{name}}',
+    addToQueue: 'Lägg till i utskriftskö',
     externalWriteFallbackToast: 'Sparad i det interna biblioteket: den externa mappen kunde inte skrivas till',
     failedTitle: 'Slicing misslyckades',
     failedToast: 'Slicing {{name}} misslyckades: {{detail}}',
@@ -6618,6 +6619,7 @@ errors: {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Ta bort från biblioteket när utskriften har startat (arkivet behåller den)',
     multiFile: {
       groupLabel: 'Vad de valda filerna blir',
       alternatives: 'Alternativ',
@@ -8146,6 +8148,15 @@ errors: {
     fieldRequired: '{{field}} krävs',
     haDataInvalid: 'Data-fältet måste vara ett giltigt JSON-objekt, t.ex. {"priority": "high", "ttl": 0}',
     haServiceHelp: 'Valfritt — som standard en beständig notis i Home Assistants gränssnitt. Ange en notify-tjänst (t.ex. notify.mobile_app_myphone) för att få push-notiser i telefonen; då bifogas också automatiskt en kamerabild när en finns och Extern URL är inställd under Inställningar → Nätverk.',
+    haMode: "Läge",
+    haModeNotification: "Notis",
+    haModeAction: "Åtgärd",
+    haModeHelp: "Notis skickar titel och meddelande. Åtgärd anropar tjänsten med bara Data-objektet, för tjänster som light.turn_off eller script.turn_on; Home Assistant sköter sedan tidpunkt och villkor.",
+    haDataHelp: "Platshållare som {printer} eller {filename} i textvärden fylls i för varje händelse. Ett test skickar dem som de är.",
+    haActionNeedsService: "Åtgärdsläget kräver en tjänst, t.ex. light.turn_off eller script.turn_on.",
+    haActionNoPhoto: "En åtgärd skickar bara Data-objektet, så inget foto bifogas.",
+    haActionNoDigest: "En åtgärd körs vid varje händelse och har därför ingen daglig sammanfattning.",
+    webhookFormatHelp: "Generic JSON innehåller också händelsens namn och alla dess variabler (printer, filename, ...), så att verktyg som Home Assistant eller Node-RED kan agera på den.",
     // Config field labels
     phoneNumber: 'Telefonnummer',
     apiKey: 'API-nyckel',

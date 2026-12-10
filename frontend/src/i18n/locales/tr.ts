@@ -5622,6 +5622,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} (%{{percent}}) — {{elapsed}}',
     runningWithProgressMultiPlate: '{{plateCount}}/{{plateIndex}} plaka • {{name}} — {{stage}} (%{{percent}}) — {{elapsed}}',
     completedToast: '{{name}} dilimlendi',
+    addToQueue: 'Baskı kuyruğuna ekle',
     externalWriteFallbackToast: 'Dahili kitaplığa kaydedildi: harici klasöre yazılamadı',
     failedTitle: 'Dilimleme başarısız',
     failedToast: '{{name}} dilimleme başarısız: {{detail}}',
@@ -6518,6 +6519,7 @@ export default {
 
   // Baskı modali
   printModal: {
+    removeAfterStart: 'Baskı başladığında kütüphaneden kaldır (arşivde bir kopyası kalır)',
     multiFile: {
       groupLabel: 'Seçilen dosyalar neye dönüşür',
       alternatives: 'Alternatifler',
@@ -8013,6 +8015,15 @@ export default {
     fieldRequired: '{{field}} gerekli',
     haDataInvalid: 'Data alanı geçerli bir JSON nesnesi olmalıdır, örn. {"priority": "high", "ttl": 0}',
     haServiceHelp: 'İsteğe bağlı — varsayılan olarak Home Assistant arayüzünde kalıcı bir bildirim. Telefonunuza anlık bildirim almak için bir notify servisi (ör. notify.mobile_app_myphone) belirleyin; görüntü mevcutsa ve Ayarlar → Ağ bölümünde Harici URL ayarlıysa kamera görüntüsü de otomatik olarak eklenir.',
+    haMode: "Mod",
+    haModeNotification: "Bildirim",
+    haModeAction: "Eylem",
+    haModeHelp: "Bildirim, başlığı ve mesajı gönderir. Eylem, hizmeti yalnızca Data nesnesiyle çağırır; light.turn_off veya script.turn_on gibi hizmetler içindir. Zamanlama ve koşulları Home Assistant yönetir.",
+    haDataHelp: "Metin değerlerindeki {printer} veya {filename} gibi yer tutucular her olayda doldurulur. Test bunları olduğu gibi gönderir.",
+    haActionNeedsService: "Eylem modu bir hizmet gerektirir, ör. light.turn_off veya script.turn_on.",
+    haActionNoPhoto: "Eylem yalnızca Data nesnesini gönderir, bu yüzden fotoğraf eklenmez.",
+    haActionNoDigest: "Eylem her olayda çalışır, bu yüzden günlük özeti yoktur.",
+    webhookFormatHelp: "Generic JSON ayrıca olay adını ve tüm değişkenlerini (printer, filename, ...) taşır; böylece Home Assistant veya Node-RED gibi araçlar buna göre işlem yapabilir.",
     phoneNumber: 'Telefon Numarası',
     apiKey: 'API Anahtarı',
     serverUrl: 'Sunucu URL',

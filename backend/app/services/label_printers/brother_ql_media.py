@@ -1,4 +1,4 @@
-"""Continuous and die-cut media of the Brother QL-800 family (#3612). Pure data, so the
+"""Continuous and die-cut media of the supported Brother QL printers (#3612). Pure data, so the
 label renderer can size a roll label without importing the driver.
 
 Values are from Brother's "Raster Command Reference QL-800/810W/820NWB" and
@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-TapeId = Literal["12", "29", "38", "50", "54", "62", "29x90"]
+TapeId = Literal["12", "29", "38", "50", "54", "62", "29x90", "62x29"]
 
 HEAD_PINS = 720
 BYTES_PER_LINE = HEAD_PINS // 8  # 90
@@ -24,8 +24,9 @@ MEDIA_TYPE_DIE_CUT = 0x0B
 # Feed margin ("ESC i d") in dots for continuous tape: 3 mm before and after.
 FEED_MARGIN_DOTS = 35
 
-# The QL-800 family: same 720-pin head and raster protocol, 300 dpi.
-MODELS: tuple[str, ...] = ("QL-800", "QL-810W", "QL-820NWB")
+# Same 720-pin head and raster protocol, 300 dpi. The QL-600 and QL-800 are USB only
+# and need a bridge that serves the printer on TCP 9100.
+MODELS: tuple[str, ...] = ("QL-600", "QL-800", "QL-810W", "QL-820NWB")
 # The QL-800 takes no TIFF (PackBits) compression (brother_ql models table).
 MODELS_WITHOUT_COMPRESSION = frozenset({"QL-800"})
 
@@ -64,6 +65,9 @@ TAPES: dict[str, TapeSpec] = {
     "54": TapeSpec(54, 590, 0),
     "62": TapeSpec(62, 696, 12),
     "29x90": TapeSpec(29, 306, 6, MEDIA_TYPE_DIE_CUT, 90, 991, 0),
+    # DK-11209: 696 x 271 printable dots, left margin 12 pins (Raster Command Reference label
+    # table; brother_ql label "62x29").
+    "62x29": TapeSpec(62, 696, 12, MEDIA_TYPE_DIE_CUT, 29, 271, 0),
 }
 
 

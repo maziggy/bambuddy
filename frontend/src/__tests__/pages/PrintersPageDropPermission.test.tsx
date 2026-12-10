@@ -27,7 +27,7 @@ const mockUseAuth = {
   logout: vi.fn(),
   refreshAuth: vi.fn(),
   hasPermission: vi.fn((permission: string) => permissions.granted.includes(permission)),
-  hasAnyPermission: vi.fn(() => true),
+  hasAnyPermission: vi.fn((...wanted: string[]) => wanted.some((p) => permissions.granted.includes(p))),
   canModify: vi.fn(() => true),
 };
 
@@ -179,5 +179,68 @@ describe('PrintersPage — dropping a 3MF on a printer card', () => {
 
     expect(await screen.findByText(/has no sliced G-code/)).toBeInTheDocument();
     expect(deleted).toEqual(['9']);
+  });
+});
+
+describe('PrintersPage — Direct Print removes its upload only for users who may delete it (#3880)', () => {
+  // The queue refuses cleanup_library_after_dispatch without library:delete_own or
+  // library:delete_all. Sending it regardless had the upload succeed, the queue answer
+  // 403, and the file stay in the library.
+  const queued: Record<string, unknown>[] = [];
+
+  beforeEach(() => {
+    uploads.length = 0;
+    queued.length = 0;
+  });
+
+  const dropAndPrint = async () => {
+    renderPage();
+    server.use(
+      http.post('/api/v1/queue/', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        queued.push(body);
+        const mayDelete = permissions.granted.some((p) => p.startsWith('library:delete'));
+        if (body.cleanup_library_after_dispatch && !mayDelete) {
+          return HttpResponse.json({ detail: 'Removing the file once it prints requires library:delete_all' }, { status: 403 });
+        }
+        return HttpResponse.json({ id: 1, status: 'pending' });
+      }),
+    );
+    fireEvent.drop(await card(), { dataTransfer: { files: [gcode()] } });
+    expect(await screen.findByText('Print Job')).toBeInTheDocument();
+    await waitFor(() => {
+      const submit = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+      expect(submit).not.toBeNull();
+      expect(submit!.disabled).toBe(false);
+    });
+    fireEvent.click(document.querySelector('button[type="submit"]') as HTMLButtonElement);
+    await waitFor(() => expect(queued).toHaveLength(1));
+    return queued[0];
+  };
+
+  it('removes the file once it prints when the user holds library:delete_own', async () => {
+    permissions.granted = ['library:upload', 'queue:create', 'library:delete_own'];
+
+    const body = await dropAndPrint();
+
+    expect(body.cleanup_library_after_dispatch).toBe(true);
+  });
+
+  it('removes the file once it prints when the user holds library:delete_all', async () => {
+    permissions.granted = ['library:upload', 'queue:create', 'library:delete_all'];
+
+    const body = await dropAndPrint();
+
+    expect(body.cleanup_library_after_dispatch).toBe(true);
+  });
+
+  it('queues without it when the user may not delete library files', async () => {
+    permissions.granted = ['library:upload', 'queue:create'];
+
+    const body = await dropAndPrint();
+
+    expect(body.cleanup_library_after_dispatch).toBeFalsy();
+    await waitFor(() => expect(screen.queryByText('Print Job')).toBeNull());
+    expect(screen.queryByText(/requires library:delete_all/)).toBeNull();
   });
 });

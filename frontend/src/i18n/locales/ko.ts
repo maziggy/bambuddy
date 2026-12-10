@@ -5420,6 +5420,7 @@ export default {
     runningToast: '{{name}} 슬라이싱 중 — {{elapsed}}',
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: '{{name}} 슬라이싱 완료',
+    addToQueue: '인쇄 대기열에 추가',
     externalWriteFallbackToast: '내부 라이브러리에 저장했습니다: 외부 폴더에 쓸 수 없습니다',
     failedToast: '{{name}} 슬라이싱 실패: {{detail}}',
     tier: {
@@ -6312,6 +6313,7 @@ export default {
     assignedNotConfigured: 'Bambuddy에서 할당됨, 프린터에는 아직 설정되지 않음. 출력이 끝나 슬롯이 비면 프린터에 설정됩니다.'
   },
   printModal: {
+    removeAfterStart: '인쇄가 시작되면 라이브러리에서 제거 (아카이브에는 남습니다)',
     multiFile: {
       groupLabel: '선택한 파일의 처리 방식',
       alternatives: '대안',
@@ -7777,6 +7779,15 @@ export default {
     fieldRequired: '{{field}}이(가) 필요합니다',
     haDataInvalid: 'Data 필드는 유효한 JSON 객체여야 합니다(예: {"priority": "high", "ttl": 0})',
     haServiceHelp: '선택 사항 — 기본값은 Home Assistant UI의 지속 알림입니다. notify 서비스(예: notify.mobile_app_myphone)를 지정하면 휴대폰으로 푸시 알림을 받으며, 스냅샷이 있고 설정 → 네트워크에 외부 URL이 설정되어 있으면 카메라 스냅샷도 자동으로 첨부됩니다.',
+    haMode: "모드",
+    haModeNotification: "알림",
+    haModeAction: "액션",
+    haModeHelp: "알림은 제목과 메시지를 보냅니다. 액션은 Data 객체만으로 서비스를 호출하며 light.turn_off나 script.turn_on 같은 서비스에 사용합니다. 타이밍과 조건은 Home Assistant에서 처리합니다.",
+    haDataHelp: "텍스트 값의 {printer}, {filename} 같은 자리표시자는 이벤트마다 채워집니다. 테스트는 그대로 보냅니다.",
+    haActionNeedsService: "액션 모드에는 서비스가 필요합니다(예: light.turn_off, script.turn_on).",
+    haActionNoPhoto: "액션은 Data 객체만 보내므로 사진이 첨부되지 않습니다.",
+    haActionNoDigest: "액션은 이벤트마다 실행되므로 일일 요약이 없습니다.",
+    webhookFormatHelp: "Generic JSON에는 이벤트 이름과 모든 변수(printer, filename 등)도 포함되어 Home Assistant나 Node-RED 같은 도구가 이를 처리할 수 있습니다.",
     phoneNumber: '전화번호',
     apiKey: 'API 키',
     serverUrl: '서버 URL',

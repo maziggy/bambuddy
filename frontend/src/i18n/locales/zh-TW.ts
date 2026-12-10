@@ -5620,6 +5620,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: '盤面 {{plateIndex}} / {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '已切片 {{name}}',
+    addToQueue: '新增到列印佇列',
     externalWriteFallbackToast: '已儲存到內部庫：無法寫入外部資料夾',
     failedTitle: '切片失敗',
     failedToast: '切片 {{name}} 失敗：{{detail}}',
@@ -6528,6 +6529,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: '開始列印後從資料庫移除（歸檔中會保留副本）',
     multiFile: {
       groupLabel: '所選檔案的處理方式',
       alternatives: '備選',
@@ -8050,6 +8052,15 @@ export default {
     fieldRequired: '{{field}}為必填項',
     haDataInvalid: 'Data 欄位必須是有效的 JSON 物件，例如 {"priority": "high", "ttl": 0}',
     haServiceHelp: '選填 — 預設在 Home Assistant 介面中顯示持續通知。設定 notify 服務（例如 notify.mobile_app_myphone）即可在手機上接收推播通知；若有快照且已在 設定 → 網路 中設定外部URL，還會自動附加攝影機快照。',
+    haMode: "模式",
+    haModeNotification: "通知",
+    haModeAction: "動作",
+    haModeHelp: "通知會傳送標題和訊息。動作僅以 Data 物件呼叫服務，適用於 light.turn_off 或 script.turn_on 等服務；時機和條件由 Home Assistant 處理。",
+    haDataHelp: "文字值中的 {printer}、{filename} 等預留位置會在每個事件中填入。測試會原樣傳送。",
+    haActionNeedsService: "動作模式需要服務，例如 light.turn_off 或 script.turn_on。",
+    haActionNoPhoto: "動作只傳送 Data 物件，因此不會附加照片。",
+    haActionNoDigest: "動作在每個事件時執行，因此沒有每日摘要。",
+    webhookFormatHelp: "Generic JSON 也包含事件名稱及其所有變數（printer、filename 等），方便 Home Assistant 或 Node-RED 等工具據此執行動作。",
     // Config field labels
     phoneNumber: '電話號碼',
     apiKey: 'API 金鑰',

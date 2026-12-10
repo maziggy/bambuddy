@@ -5633,6 +5633,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: 'プレート {{plateIndex}} / {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '{{name}}をスライス済み',
+    addToQueue: '印刷キューに追加',
     externalWriteFallbackToast: '内部ライブラリに保存しました: 外部フォルダーに書き込めませんでした',
     failedTitle: 'スライスに失敗しました',
     failedToast: '{{name}}のスライスに失敗: {{detail}}',
@@ -6542,6 +6543,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: '印刷開始後にライブラリから削除（アーカイブには残ります）',
     multiFile: {
       groupLabel: '選択したファイルの扱い',
       alternatives: '候補',
@@ -8065,6 +8067,15 @@ export default {
     fieldRequired: '{{field}}は必須です',
     haDataInvalid: 'Dataフィールドは有効なJSONオブジェクトである必要があります（例: {"priority": "high", "ttl": 0}）',
     haServiceHelp: '任意 — 既定では Home Assistant の UI に永続通知として表示されます。notify サービス(例: notify.mobile_app_myphone)を指定するとスマートフォンにプッシュ通知が届き、スナップショットがあり 設定 → ネットワーク で外部URLが設定されていれば、カメラのスナップショットも自動で添付されます。',
+    haMode: "モード",
+    haModeNotification: "通知",
+    haModeAction: "アクション",
+    haModeHelp: "通知はタイトルとメッセージを送信します。アクションは Data オブジェクトだけでサービスを呼び出します（light.turn_off や script.turn_on など）。タイミングや条件は Home Assistant 側で設定します。",
+    haDataHelp: "テキスト値内の {printer} や {filename} などのプレースホルダーはイベントごとに埋め込まれます。テストではそのまま送信されます。",
+    haActionNeedsService: "アクションモードにはサービスが必要です（例: light.turn_off、script.turn_on）。",
+    haActionNoPhoto: "アクションは Data オブジェクトのみを送信するため、写真は添付されません。",
+    haActionNoDigest: "アクションはイベントごとに実行されるため、日次ダイジェストはありません。",
+    webhookFormatHelp: "Generic JSON にはイベント名とすべての変数（printer、filename など）も含まれるため、Home Assistant や Node-RED などで処理できます。",
     // Config field labels
     phoneNumber: '電話番号',
     apiKey: 'APIキー',

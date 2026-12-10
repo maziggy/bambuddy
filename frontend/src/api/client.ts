@@ -1856,9 +1856,9 @@ export interface AppSettings {
 
 // Direct label printing (#3612). Mirror of backend label_printers.
 export type LabelPrinterType = '' | 'brother_ql';
-export const LABEL_PRINTER_MODELS = ['QL-800', 'QL-810W', 'QL-820NWB'] as const;
+export const LABEL_PRINTER_MODELS = ['QL-600', 'QL-800', 'QL-810W', 'QL-820NWB'] as const;
 export type LabelPrinterModel = (typeof LABEL_PRINTER_MODELS)[number];
-export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62', '29x90'] as const;
+export const LABEL_PRINTER_TAPES = ['12', '29', '38', '50', '54', '62', '29x90', '62x29'] as const;
 export type LabelPrinterTape = (typeof LABEL_PRINTER_TAPES)[number];
 
 // Brother DK continuous tape part numbers, shared by settings and label dialogs.
@@ -1874,6 +1874,7 @@ export const LABEL_PRINTER_TAPE_PARTS: Readonly<Partial<Record<string, string>>>
 // Nominal fixed media dimensions; the backend determines the printable area.
 export const LABEL_PRINTER_DIE_CUT: Readonly<Partial<Record<string, { width: number; length: number; part: string }>>> = {
   '29x90': { width: 29, length: 90, part: 'DK-11201' },
+  '62x29': { width: 62, length: 29, part: 'DK-11209' },
 };
 
 export type AppSettingsUpdate = Partial<Omit<AppSettings, 'octoeverywhere_api_key_configured'>>;

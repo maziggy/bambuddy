@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ams3hDryerGridColumns,
   rackHasLoadedSlot,
-  ams3hSlotGridPlacement,
+  rackSlotGridPlacement,
   amsHasLoadedTray,
   amsUnitSlotCount,
   formatAssignmentSlotLabel,
@@ -104,13 +104,13 @@ describe('slot labels outside the printer card', () => {
 
 describe('AMS 3H card layout', () => {
   it('puts 2, 4, 6, 8 in the back row and 1-9 odd in front, staggered, as on the unit', () => {
-    const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [n, ams3hSlotGridPlacement(n)]);
+    const rows = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [n, rackSlotGridPlacement(n)]);
     expect(rows.filter(([, p]) => (p as { gridRow: number }).gridRow === 1).map(([n]) => n)).toEqual([2, 4, 6, 8]);
     expect(rows.filter(([, p]) => (p as { gridRow: number }).gridRow === 2).map(([n]) => n)).toEqual([1, 3, 5, 7, 9]);
     // Each back slot starts half a slot after the front slot before it.
-    expect(ams3hSlotGridPlacement(1).gridColumn).toBe('1 / span 2');
-    expect(ams3hSlotGridPlacement(2).gridColumn).toBe('2 / span 2');
-    expect(ams3hSlotGridPlacement(9).gridColumn).toBe('9 / span 2');
+    expect(rackSlotGridPlacement(1).gridColumn).toBe('1 / span 2');
+    expect(rackSlotGridPlacement(2).gridColumn).toBe('2 / span 2');
+    expect(rackSlotGridPlacement(9).gridColumn).toBe('9 / span 2');
   });
 
   it('boxes the dryer around slots 6 and 8 with its readings in the free column after slot 8', () => {

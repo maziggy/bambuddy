@@ -1,0 +1,200 @@
+2026-12-10 20:41:33,501 INFO [backend.app.api.routes.camera] [2a301023] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:41:35,511 INFO [backend.app.api.routes.camera] [c3f352af] Using RTSP protocol for H3C
+2026-12-10 20:41:35,511 INFO [backend.app.api.routes.camera] [c3f352af] Camera viewer attached to printer-2 (subscribers=1)
+2026-12-10 20:41:35,513 WARNING [backend.app.services.camera] [c3f352af] ffmpeg not found in PATH or common locations
+2026-12-10 20:41:35,514 ERROR [backend.app.api.routes.camera] [c3f352af] ffmpeg not found - camera streaming requires ffmpeg
+2026-12-10 20:41:35,517 INFO [backend.app.api.routes.camera] [c3f352af] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:41:37,778 INFO [backend.app.api.routes.camera] [472c2c3f] Shut down camera fan-out broadcaster printer-2
+2026-12-10 20:41:37,778 INFO [backend.app.api.routes.camera] [472c2c3f] Stopped 0 camera stream(s) for printer 2
+2026-12-10 20:41:37,778 INFO [uvicorn.access] [-] [IP]:61260 - "POST /api/v1/printers/2/camera/stop?viewer=vzwjxmm580u HTTP/1.1" 200
+2026-12-10 20:41:37,892 INFO [backend.app.api.routes.camera] [6fc25504] Using RTSP protocol for H3C
+2026-12-10 20:41:37,893 INFO [backend.app.api.routes.camera] [6fc25504] Camera viewer attached to printer-2 (subscribers=1)
+2026-12-10 20:41:37,894 WARNING [backend.app.services.camera] [6fc25504] ffmpeg not found in PATH or common locations
+2026-12-10 20:41:37,894 ERROR [backend.app.api.routes.camera] [6fc25504] ffmpeg not found - camera streaming requires ffmpeg
+2026-12-10 20:41:37,896 INFO [backend.app.api.routes.camera] [6fc25504] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:41:38,553 INFO [backend.app.api.routes.camera] [2e62d668] Shut down camera fan-out broadcaster printer-2
+2026-12-10 20:41:38,553 INFO [backend.app.api.routes.camera] [2e62d668] Stopped 0 camera stream(s) for printer 2
+2026-12-10 20:41:38,555 INFO [uvicorn.access] [-] [IP]:61260 - "POST /api/v1/printers/2/camera/stop?viewer=vzwjxmm580u HTTP/1.1" 200
+2026-12-10 20:41:38,653 INFO [backend.app.api.routes.camera] [50391792] Using RTSP protocol for H3C
+2026-12-10 20:41:38,653 INFO [backend.app.api.routes.camera] [50391792] Camera viewer attached to printer-2 (subscribers=1)
+2026-12-10 20:41:38,656 WARNING [backend.app.services.camera] [50391792] ffmpeg not found in PATH or common locations
+2026-12-10 20:41:38,657 ERROR [backend.app.api.routes.camera] [50391792] ffmpeg not found - camera streaming requires ffmpeg
+2026-12-10 20:41:38,658 INFO [backend.app.api.routes.camera] [50391792] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:41:39,097 INFO [backend.app.api.routes.camera] [384ec6ba] Shut down camera fan-out broadcaster printer-2
+2026-12-10 20:41:39,097 INFO [backend.app.api.routes.camera] [384ec6ba] Stopped 0 camera stream(s) for printer 2
+2026-12-10 20:41:39,097 INFO [uvicorn.access] [-] [IP]:61260 - "POST /api/v1/printers/2/camera/stop?viewer=vzwjxmm580u HTTP/1.1" 200
+2026-12-10 20:41:39,209 INFO [backend.app.api.routes.camera] [1ead374b] Using RTSP protocol for H3C
+2026-12-10 20:41:39,210 INFO [backend.app.api.routes.camera] [1ead374b] Camera viewer attached to printer-2 (subscribers=1)
+2026-12-10 20:41:39,212 WARNING [backend.app.services.camera] [1ead374b] ffmpeg not found in PATH or common locations
+2026-12-10 20:41:39,212 ERROR [backend.app.api.routes.camera] [1ead374b] ffmpeg not found - camera streaming requires ffmpeg
+2026-12-10 20:41:39,215 INFO [backend.app.api.routes.camera] [1ead374b] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:41:39,722 INFO [backend.app.api.routes.camera] [5f84f4b5] Shut down camera fan-out broadcaster printer-2
+2026-12-10 20:41:39,722 INFO [backend.app.api.routes.camera] [5f84f4b5] Stopped 0 camera stream(s) for printer 2
+2026-12-10 20:41:39,722 INFO [uvicorn.access] [-] [IP]:61260 - "POST /api/v1/printers/2/camera/stop?viewer=vzwjxmm580u HTTP/1.1" 200
+2026-12-10 20:41:39,828 INFO [backend.app.api.routes.camera] [867dca59] Using RTSP protocol for H3C
+2026-12-10 20:41:39,828 INFO [backend.app.api.routes.camera] [867dca59] Camera viewer attached to printer-2 (subscribers=1)
+2026-12-10 20:41:39,830 WARNING [backend.app.services.camera] [867dca59] ffmpeg not found in PATH or common locations
+2026-12-10 20:41:39,830 ERROR [backend.app.api.routes.camera] [867dca59] ffmpeg not found - camera streaming requires ffmpeg
+2026-12-10 20:41:39,832 INFO [backend.app.api.routes.camera] [867dca59] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:41:41,045 INFO [backend.app.api.routes.camera] [616ea608] Shut down camera fan-out broadcaster printer-2
+2026-12-10 20:41:41,045 INFO [backend.app.api.routes.camera] [616ea608] Stopped 0 camera stream(s) for printer 2
+2026-12-10 20:41:41,046 INFO [uvicorn.access] [-] [IP]:61260 - "POST /api/v1/printers/2/camera/stop?viewer=vzwjxmm580u HTTP/1.1" 200
+2026-12-10 20:41:44,766 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-10 20:41:47,856 INFO [uvicorn.access] [-] [IP]:61409 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-10 20:41:47,865 INFO [uvicorn.access] [-] [IP]:61702 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-10 20:41:48,202 INFO [uvicorn.access] [-] [IP]:55797 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-10 20:41:48,208 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=<anonymous>)
+2026-12-10 20:41:48,209 INFO [uvicorn.error] [-] [IP]:51849 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-10 20:41:48,209 INFO [uvicorn.error] [-] connection open
+2026-12-10 20:41:48,212 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-10 20:41:48,212 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-10 20:41:48,279 INFO [backend.app.api.routes.camera] [f4dfe240] Using RTSP protocol for H3C
+2026-12-10 20:41:48,279 INFO [backend.app.api.routes.camera] [f4dfe240] Camera viewer attached to printer-2 (subscribers=1)
+2026-12-10 20:41:48,281 WARNING [backend.app.services.camera] [f4dfe240] ffmpeg not found in PATH or common locations
+2026-12-10 20:41:48,281 ERROR [backend.app.api.routes.camera] [f4dfe240] ffmpeg not found - camera streaming requires ffmpeg
+2026-12-10 20:41:48,285 INFO [backend.app.api.routes.camera] [f4dfe240] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:41:53,766 INFO [backend.app.api.routes.camera] [5e922383] Stopped 0 camera stream(s) for printer 2
+2026-12-10 20:41:53,767 INFO [uvicorn.access] [-] [IP]:61409 - "POST /api/v1/printers/2/camera/stop?viewer=vgx5wij9w3h HTTP/1.1" 200
+2026-12-10 20:42:12,143 INFO [backend.app.api.routes.camera] [c979d33f] Using RTSP protocol for H3C
+2026-12-10 20:42:12,143 INFO [backend.app.api.routes.camera] [c979d33f] Camera viewer attached to printer-2 (subscribers=1)
+2026-12-10 20:42:12,145 WARNING [backend.app.services.camera] [c979d33f] ffmpeg not found in PATH or common locations
+2026-12-10 20:42:12,145 ERROR [backend.app.api.routes.camera] [c979d33f] ffmpeg not found - camera streaming requires ffmpeg
+2026-12-10 20:42:12,150 INFO [backend.app.api.routes.camera] [c979d33f] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:42:14,915 INFO [backend.app.api.routes.camera] [277e5770] Using RTSP protocol for H3C
+2026-12-10 20:42:14,915 INFO [backend.app.api.routes.camera] [277e5770] Camera viewer attached to printer-2 (subscribers=1)
+2026-12-10 20:42:14,917 WARNING [backend.app.services.camera] [277e5770] ffmpeg not found in PATH or common locations
+2026-12-10 20:42:14,917 ERROR [backend.app.api.routes.camera] [277e5770] ffmpeg not found - camera streaming requires ffmpeg
+2026-12-10 20:42:14,919 INFO [backend.app.api.routes.camera] [277e5770] Camera viewer detached from printer-2 (subscribers=0)
+2026-12-10 20:42:16,858 INFO [backend.app.api.routes.camera] [c9842d71] Shut down camera fan-out broadcaster printer-2
+2026-12-10 20:42:16,859 INFO [backend.app.api.routes.camera] [c9842d71] Stopped 0 camera stream(s) for printer 2
+2026-12-10 20:42:16,859 INFO [uvicorn.access] [-] [IP]:64511 - "POST /api/v1/printers/2/camera/stop?viewer=v3u2kzmui7u HTTP/1.1" 200
+2026-12-10 20:42:31,696 INFO [backend.app.api.routes.cloud] [f537be49] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 20:42:31,697 INFO [backend.app.api.routes.camera] [f32191e6] Stopped 0 camera stream(s) for printer 2
+2026-12-10 20:42:31,698 INFO [uvicorn.access] [-] [IP]:53290 - "POST /api/v1/printers/2/camera/stop?viewer=veqb97aqtk9 HTTP/1.1" 200
+2026-12-10 20:42:31,702 INFO [uvicorn.access] [-] [IP]:65182 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 20:45:15,533 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-10 20:50:03,446 INFO [backend.app.api.routes.cloud] [1b3128a3] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 20:50:03,466 INFO [uvicorn.access] [-] [IP]:62390 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 20:50:15,540 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-10 20:51:02,957 INFO [uvicorn.access] [-] [IP]:53673 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-10 20:51:02,958 INFO [uvicorn.access] [-] [IP]:63454 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-10 20:51:21,706 INFO [backend.app.api.routes.cloud] [262ce2b8] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 20:51:21,707 INFO [uvicorn.access] [-] [IP]:54920 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 20:52:28,320 INFO [backend.app.api.routes.cloud] [50e735f5] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 20:52:28,322 INFO [uvicorn.access] [-] [IP]:63267 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 20:53:41,207 INFO [uvicorn.access] [-] [IP]:56813 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-10 20:53:41,208 INFO [uvicorn.access] [-] [IP]:56683 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-10 20:55:10,510 INFO [uvicorn.access] [-] [IP]:56622 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-10 20:55:10,511 INFO [uvicorn.access] [-] [IP]:55469 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-10 20:55:15,546 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-10 20:56:26,927 INFO [uvicorn.access] [-] [IP]:52808 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-10 20:56:26,939 INFO [uvicorn.access] [-] [IP]:52808 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-10 20:56:26,945 INFO [uvicorn.access] [-] [IP]:54667 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-10 20:56:27,088 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=<anonymous>)
+2026-12-10 20:56:27,088 INFO [uvicorn.error] [-] [IP]:63751 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-10 20:56:27,088 INFO [uvicorn.error] [-] connection open
+2026-12-10 20:56:27,098 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-10 20:56:27,098 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-10 20:56:27,234 INFO [backend.app.api.routes.cloud] [f003da74] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 20:56:27,242 INFO [uvicorn.access] [-] [IP]:54351 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 20:56:29,232 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-10 20:57:23,975 INFO [backend.app.api.routes.cloud] [8cc61ac9] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 20:57:23,977 INFO [uvicorn.access] [-] [IP]:51009 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 20:57:24,150 INFO [backend.app.api.routes.cloud] [7f66f514] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 20:57:24,152 INFO [uvicorn.access] [-] [IP]:65100 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 21:00:15,559 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-10 21:02:31,417 INFO [backend.app.api.routes.cloud] [ac02c329] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 21:02:31,423 INFO [uvicorn.access] [-] [IP]:52849 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 21:02:31,480 INFO [backend.app.api.routes.cloud] [4d9c55d5] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 21:02:31,483 INFO [uvicorn.access] [-] [IP]:60677 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 21:05:15,578 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-10 21:10:15,596 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-10 21:15:15,618 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-10 21:20:15,636 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-10 21:24:39,510 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-10 21:24:39,693 INFO [uvicorn.access] [-] [IP]:51648 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-10 21:24:39,698 INFO [uvicorn.access] [-] [IP]:59149 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-10 21:24:39,874 INFO [uvicorn.access] [-] [IP]:63021 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-10 21:24:39,881 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=<anonymous>)
+2026-12-10 21:24:39,881 INFO [uvicorn.error] [-] [IP]:51293 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-10 21:24:39,881 INFO [uvicorn.error] [-] connection open
+2026-12-10 21:24:39,884 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-10 21:24:39,884 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-10 21:24:39,980 INFO [backend.app.api.routes.cloud] [60aea6f5] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 21:24:39,985 INFO [uvicorn.access] [-] [IP]:50849 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 21:24:40,121 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-10 21:24:40,187 INFO [uvicorn.access] [-] [IP]:50849 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-10 21:24:40,196 INFO [uvicorn.access] [-] [IP]:53883 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-10 21:24:40,389 INFO [uvicorn.access] [-] [IP]:53883 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-10 21:24:40,395 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=<anonymous>)
+2026-12-10 21:24:40,395 INFO [uvicorn.error] [-] [IP]:49159 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-10 21:24:40,395 INFO [uvicorn.error] [-] connection open
+2026-12-10 21:24:40,399 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-10 21:24:40,400 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-10 21:24:40,573 INFO [backend.app.api.routes.cloud] [47fc83ee] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 21:24:40,575 INFO [uvicorn.access] [-] [IP]:63021 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 21:24:40,644 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-10 21:24:40,715 INFO [uvicorn.access] [-] [IP]:53883 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-10 21:24:40,717 INFO [uvicorn.access] [-] [IP]:50849 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-10 21:24:40,888 INFO [uvicorn.access] [-] [IP]:50849 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-10 21:24:40,894 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=<anonymous>)
+2026-12-10 21:24:40,894 INFO [uvicorn.error] [-] [IP]:63237 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-10 21:24:40,894 INFO [uvicorn.error] [-] connection open
+2026-12-10 21:24:40,898 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-10 21:24:40,899 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-10 21:24:41,034 INFO [backend.app.api.routes.cloud] [6cc98948] get_filament_info called with 1 IDs: ['GFA20']
+2026-12-10 21:24:41,035 INFO [uvicorn.access] [-] [IP]:50849 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-10 21:25:00,635 INFO [backend.app.api.routes.support] [86681d0f] Log level changed to DEBUG
+2026-12-10 21:25:00,635 INFO [backend.app.api.routes.bug_report] [86681d0f] Bug report: enabled debug logging
+2026-12-10 21:25:00,636 DEBUG [backend.app.services.bambu_mqtt] [86681d0f] [[SERIAL]] Requesting status update (pushall)
+2026-12-10 21:25:00,637 INFO [uvicorn.access] [-] [IP]:53883 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 3894711, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 3894711 (binary: 0b1110110110110110110111)
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '2000', 'ams_exist_bits_raw': '2000', 'cali_id': 255, 'cali_stat': 0, 'cfs': [], 'cfs_m': [], 'csl': [], 'insert_flag': True, 'power_on_flag': False, 'stat': 0, 'tray_exist_bits': '1550000000', 'tray_hall_out_bits': '1550000000', 'tray_is_bbl_bits': '1550000000', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': '1550000000', 'tray_reading_bits': '0', 'tray_tar': '255', 'unbind_ams_stat': 0, 'version': 38539}
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 255
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 0 (main=0, sub=0)
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] device.extruder.state=1 (switch_state bits 12-14: 0)
+2026-12-10 21:25:00,642 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp direct: 23°C (heater OFF)
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ctc_info keys: ['temp']
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=23.0, heating=False, respect_local=False
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 23.0, target: 0.0, heating: False
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cam_present': [1, 4], 'cap_pic_enable': 'invalid', 'current_liveview': 4, 'enable_record_cams': [4], 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'support_liveview_cams': [4], 'support_record_cams': [4], 'timelapse': 'disable', 'tl_external_free_kb': 965452288, 'tl_external_total_kb': 976172288, 'tl_internal_free_kb': 958095, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -37dBm
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: []
+2026-12-10 21:25:00,643 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 
+2026-12-10 21:25:01,708 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 3894711, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-10 21:25:01,708 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-10 21:25:01,708 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 3894711 (binary: 0b1110110110110110110111)
+2026-12-10 21:25:01,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-10 21:25:01,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '2000', 'ams_exist_bits_raw': '2000', 'cali_id': 255, 'cali_stat': 0, 'cfs': [], 'cfs_m': [], 'csl': [], 'insert_flag': True, 'power_on_flag': False, 'stat': 0, 'tray_exist_bits': '1550000000', 'tray_hall_out_bits': '1550000000', 'tray_is_bbl_bits': '1550000000', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': '1550000000', 'tray_reading_bits': '0', 'tray_tar': '255', 'unbind_ams_stat': 0, 'version': 38541}
+2026-12-10 21:25:01,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-10 21:25:01,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-10 21:25:01,710 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-10 21:25:01,711 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: []
+2026-12-10 21:25:01,711 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 
+2026-12-10 21:25:02,782 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 3894711, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-10 21:25:02,782 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-10 21:25:02,782 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 3894711 (binary: 0b1110110110110110110111)
+2026-12-10 21:25:02,782 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-10 21:25:02,782 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '2000', 'ams_exist_bits_raw': '2000', 'cali_id': 255, 'cali_stat': 0, 'cfs': [], 'cfs_m': [], 'csl': [], 'insert_flag': True, 'power_on_flag': False, 'stat': 0, 'tray_exist_bits': '1550000000', 'tray_hall_out_bits': '1550000000', 'tray_is_bbl_bits': '1550000000', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': '1550000000', 'tray_reading_bits': '0', 'tray_tar': '255', 'unbind_ams_stat': 0, 'version': 38543}
+2026-12-10 21:25:02,783 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-10 21:25:02,783 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-10 21:25:02,783 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-10 21:25:02,783 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: []
+2026-12-10 21:25:02,783 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 
+2026-12-10 21:25:03,851 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 3894711, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-10 21:25:03,852 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-10 21:25:03,852 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 3894711 (binary: 0b1110110110110110110111)
+2026-12-10 21:25:03,852 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-10 21:25:03,852 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '2000', 'ams_exist_bits_raw': '2000', 'cali_id': 255, 'cali_stat': 0, 'cfs': [], 'cfs_m': [], 'csl': [], 'insert_flag': True, 'power_on_flag': False, 'stat': 0, 'tray_exist_bits': '1550000000', 'tray_hall_out_bits': '1550000000', 'tray_is_bbl_bits': '1550000000', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': '1550000000', 'tray_reading_bits': '0', 'tray_tar': '255', 'unbind_ams_stat': 0, 'version': 38544}
+2026-12-10 21:25:03,852 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-10 21:25:03,853 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-10 21:25:03,853 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-10 21:25:03,853 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: []
+2026-12-10 21:25:03,853 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 

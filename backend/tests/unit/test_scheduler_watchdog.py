@@ -1240,6 +1240,7 @@ class TestARefusalDuringSetup:
         stop_at=None,
         completion_triggered=True,
         sent=None,
+        **watchdog_kw,
     ):
         """Run the watchdog over ``statuses`` (the last one repeats). ``seen`` is
         what the MQTT client logged since the send; ``stopped`` printers had a
@@ -1294,6 +1295,7 @@ class TestARefusalDuringSetup:
                     timeout=0.3,
                     phase_b_timeout=0.3,
                     poll_interval=0.05,
+                    **watchdog_kw,
                 )
             finally:
                 if sent is None:
@@ -1532,6 +1534,32 @@ class TestSetupFailureOwnership:
 
         assert item.status == "failed"
         notify.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_the_completion_flag_is_the_one_from_before_the_send(self, db_session):
+        """A FAILED in answer sets the client's flag before the watchdog may
+        read it; the dispatch passes the value from just before the send."""
+        item, notify, _, unregister = await self._run(
+            db_session, [self._st("PREPARE"), self._refused()], completion_triggered=True, completion_pending=True
+        )
+
+        assert item.status == "printing", "the row is completion's to close"
+        notify.assert_not_awaited()
+        unregister.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_a_stop_during_setup_withdraws_the_expected_print_and_the_print_user(self, db_session):
+        from backend.app.services.print_scheduler import scheduler
+
+        item, notify, clear_user, unregister = await self._run(
+            db_session, [self._st("PREPARE"), self._st("FAILED")], stop_at=1
+        )
+
+        assert item.status == "printing", "the stop's own handling cancels it"
+        notify.assert_not_awaited()
+        clear_user.assert_called_once_with(42, 1)
+        unregister.assert_called_once_with(42, "/new.3mf", 7)
+        assert 1 not in scheduler._sent_unstarted_print
 
 
 class TestAStopDuringSetupAgainstCompletion:

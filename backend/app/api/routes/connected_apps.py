@@ -472,7 +472,7 @@ async def list_my_connected_apps(
     grant_rows = await db.execute(
         select(ConnectedAppGrant.app_id, ConnectedAppGrant.granted_at).where(ConnectedAppGrant.user_id == user.id)
     )
-    granted = {app_id: granted_at for app_id, granted_at in grant_rows.all()}
+    granted = dict(grant_rows.all())
     signed_in = {
         app_id: (last_sign_in, until)
         for app_id, last_sign_in, until in (

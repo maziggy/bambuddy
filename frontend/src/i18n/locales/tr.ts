@@ -5539,6 +5539,21 @@ export default {
     filament: 'Filament profili',
     filamentSlot: 'Filament {{index}} ({{type}})',
     addFilament: 'Filament ekle',
+    mixed: {
+      edit: 'Ayarla',
+      shareOf: '{{name}} oranı',
+      remainder: '{{name}}: %{{percent}} (kalan)',
+      gradientStart: 'Başlangıç',
+      gradientEnd: 'Bitiş',
+      before: 'Önce',
+      after: 'Yeni',
+      minShare: 'Her filament en az %1 korur.',
+      reset: 'Sıfırla',
+      sublayerOff: 'Karışık renk alt katmanları kapalıyken degradeler dönüşümlü 50/50 katmanlar olarak basılır.',
+      turnOn: 'Aç',
+      variableLayerHeight: 'Karışık renk alt katmanları açık. Değişken katman yüksekliğiyle birlikte kullanmak baskı kalitesini etkileyebilir.',
+      orcaUnsupported: 'OrcaSlicer karışık renkli filamentleri dilimleyemez. Bu projeyi dilimlemek için Ayarlar\'da dilimleyiciyi Bambu Studio olarak değiştirin.',
+    },
     removeFilament: 'Filamenti kaldır',
     addedFilamentUnused: 'Henüz kullanılmıyor: destekler veya bir bölge için seçin, yoksa dahil edilmez',
     removeFilamentInUse: 'Bir işlem ayarı tarafından kullanılıyor. Önce o ayarı değiştirin.',
@@ -5607,6 +5622,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} (%{{percent}}) — {{elapsed}}',
     runningWithProgressMultiPlate: '{{plateCount}}/{{plateIndex}} plaka • {{name}} — {{stage}} (%{{percent}}) — {{elapsed}}',
     completedToast: '{{name}} dilimlendi',
+    addToQueue: 'Baskı kuyruğuna ekle',
     externalWriteFallbackToast: 'Dahili kitaplığa kaydedildi: harici klasöre yazılamadı',
     failedTitle: 'Dilimleme başarısız',
     failedToast: '{{name}} dilimleme başarısız: {{detail}}',
@@ -6503,6 +6519,7 @@ export default {
 
   // Baskı modali
   printModal: {
+    removeAfterStart: 'Baskı başladığında kütüphaneden kaldır (arşivde bir kopyası kalır)',
     multiFile: {
       groupLabel: 'Seçilen dosyalar neye dönüşür',
       alternatives: 'Alternatifler',

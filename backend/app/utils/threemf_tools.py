@@ -30,6 +30,40 @@ logger = logging.getLogger(__name__)
 DEFAULT_FILAMENT_DIAMETER = 1.75  # mm
 DEFAULT_FILAMENT_DENSITY = 1.24  # g/cm³ (PLA)
 
+# Flags newer Bambu Studio writes on each plate filament in slice_info. Any one
+# "true" means the G-code switches to that filament, however little it prints.
+_SLICER_USED_FLAGS = ("directly_used", "used_for_object", "used_for_support")
+
+
+def slice_filament_is_used(filament_elem: XmlElement, used_grams: float) -> bool:
+    """Does the printed plate feed this slice_info ``<filament>``?
+
+    Weighed above 0 g, or marked used by the slicer: a support filament can
+    print so little that ``used_g`` rounds to 0.00 while the G-code still
+    switches to it, and an AMS mapping without it fails on the printer with
+    "Failed to get AMS mapping table" (#3939). A 0 g filament the slicer does
+    not mark is one the plate does not use.
+    """
+    if used_grams > 0:
+        return True
+    return any((filament_elem.get(flag) or "").strip().lower() == "true" for flag in _SLICER_USED_FLAGS)
+
+
+def fed_slots(filament_usage: list[dict] | None) -> list[dict]:
+    """The ``filament_usage`` entries the print feeds, in order.
+
+    Those the slicer weighs above 0 g, and those it lists at 0.00 g while
+    marking them used (``slicer_used``, #3939): a support filament the G-code
+    switches to for a few millimetres is a filament of the print, so a plate
+    with one weighed filament and such a support filament is not a
+    single-filament print. Empty when nothing is weighed: a slice with no
+    weights at all says nothing about which filaments it feeds.
+    """
+    usage = [u for u in filament_usage or [] if isinstance(u, dict)]
+    if not any((u.get("used_g") or 0) > 0 for u in usage):
+        return []
+    return [u for u in usage if (u.get("used_g") or 0) > 0 or u.get("slicer_used")]
+
 
 def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, float]]:
     """Parse G-code to extract per-layer, per-filament cumulative extrusion in mm.
@@ -1127,6 +1161,7 @@ def _parse_plate_metadata_uncached(file_path: Path, plate_id: int | None) -> Pla
                             "used_g": used_amount,
                             "type": f.get("type", ""),
                             "color": f.get("color", ""),
+                            "slicer_used": slice_filament_is_used(f, used_amount),
                         }
                     )
             except (ValueError, TypeError):
@@ -1174,6 +1209,7 @@ def _parse_plate_metadata_uncached(file_path: Path, plate_id: int | None) -> Pla
                             "used_g": used_amount,
                             "type": f.get("type", ""),
                             "color": f.get("color", ""),
+                            "slicer_used": slice_filament_is_used(f, used_amount),
                         }
                     )
             except (ValueError, TypeError):
@@ -1937,6 +1973,9 @@ def extract_project_filaments_from_3mf(zf: zipfile.ZipFile) -> list[dict]:
     The SliceModal needs this on **unsliced** project files: slice_info.config
     is empty until Bambu Studio has actually sliced the project, but the user
     can still pick filament profiles for a slice we're about to perform.
+
+    Mixed slots are left out (#3919): Bambu Studio keeps the physical slots at
+    1..N and the mixes after them, so the list stays positional.
     """
     if "Metadata/project_settings.config" not in zf.namelist():
         return []
@@ -1951,8 +1990,13 @@ def extract_project_filaments_from_3mf(zf: zipfile.ZipFile) -> list[dict]:
     slot_count = max(
         len(types_arr) if isinstance(types_arr, list) else 0, len(colors_arr) if isinstance(colors_arr, list) else 0
     )
+    mixed = proj.get("filament_is_mixed")
+    mixed = mixed if isinstance(mixed, list) else []
     out: list[dict] = []
     for i in range(slot_count):
+        # A mixed slot (#3919) is printed from physical slots; nothing is loaded for it.
+        if i < len(mixed) and str(mixed[i]) == "1":
+            continue
         out.append(
             {
                 "slot_id": i + 1,

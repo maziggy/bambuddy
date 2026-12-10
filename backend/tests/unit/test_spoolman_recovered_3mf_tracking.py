@@ -23,7 +23,7 @@ from backend.tests.unit.test_fallback_archive_recovery_2957 import DISPATCH_FILE
 
 pytestmark = pytest.mark.asyncio
 
-USED = [{"slot_id": 1, "used_g": 42.5, "type": "PLA", "color": "#00AE42"}]
+USED = [{"slot_id": 1, "used_g": 42.5, "type": "PLA", "color": "#00AE42", "slicer_used": True}]
 REMAIN_AT_START = {"0:0": {"remain": 80, "tray_uuid": "A" * 32}}
 
 

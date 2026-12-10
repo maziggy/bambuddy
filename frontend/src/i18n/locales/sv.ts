@@ -5617,6 +5617,21 @@ errors: {
     filament: 'Filamentprofil',
     filamentSlot: 'Filament {{index}} ({{type}})',
     addFilament: 'Lägg till filament',
+    mixed: {
+      edit: 'Justera',
+      shareOf: 'Andel {{name}}',
+      remainder: '{{name}}: {{percent}} % (resten)',
+      gradientStart: 'Början',
+      gradientEnd: 'Slut',
+      before: 'Före',
+      after: 'Ny',
+      minShare: 'Varje filament behåller minst 1 %.',
+      reset: 'Återställ',
+      sublayerOff: 'Med blandfärgsunderlager avstängda skrivs gradienter ut som omväxlande 50/50-lager.',
+      turnOn: 'Slå på',
+      variableLayerHeight: 'Blandfärgsunderlager är påslagna. Tillsammans med variabel lagerhöjd kan det påverka utskriftskvaliteten.',
+      orcaUnsupported: 'OrcaSlicer kan inte slica blandfärgsfilament. Byt slicer till Bambu Studio i Inställningar för att slica det här projektet.',
+    },
     removeFilament: 'Ta bort filament',
     addedFilamentUnused: 'Används inte än: välj det för stöd eller ett område, annars tas det inte med',
     removeFilamentInUse: 'Används av en processinställning. Ändra den inställningen först.',
@@ -5685,6 +5700,7 @@ errors: {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Platta {{plateIndex}} av {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: 'Slicad {{name}}',
+    addToQueue: 'Lägg till i utskriftskö',
     externalWriteFallbackToast: 'Sparad i det interna biblioteket: den externa mappen kunde inte skrivas till',
     failedTitle: 'Slicing misslyckades',
     failedToast: 'Slicing {{name}} misslyckades: {{detail}}',
@@ -6603,6 +6619,7 @@ errors: {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Ta bort från biblioteket när utskriften har startat (arkivet behåller den)',
     multiFile: {
       groupLabel: 'Vad de valda filerna blir',
       alternatives: 'Alternativ',

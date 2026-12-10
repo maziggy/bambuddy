@@ -5537,6 +5537,21 @@ export default {
     filament: 'Perfil de filamento',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     addFilament: 'Adicionar filamento',
+    mixed: {
+      edit: 'Ajustar',
+      shareOf: 'Proporção de {{name}}',
+      remainder: '{{name}}: {{percent}}% (o restante)',
+      gradientStart: 'Início',
+      gradientEnd: 'Fim',
+      before: 'Antes',
+      after: 'Novo',
+      minShare: 'Cada filamento mantém pelo menos 1%.',
+      reset: 'Redefinir',
+      sublayerOff: 'Com as subcamadas de cor mista desligadas, os degradês são impressos em camadas alternadas 50/50.',
+      turnOn: 'Ligar',
+      variableLayerHeight: 'As subcamadas de cor mista estão ligadas. Usá-las com altura de camada variável pode afetar a qualidade da impressão.',
+      orcaUnsupported: 'O OrcaSlicer não fatia filamentos de cor mista. Mude o fatiador para Bambu Studio em Configurações para fatiar este projeto.',
+    },
     removeFilament: 'Remover filamento',
     addedFilamentUnused: 'Ainda não usado: escolha-o para suportes ou uma região, ou ele não será incluído',
     removeFilamentInUse: 'Usado por uma configuração do processo. Altere essa configuração primeiro.',
@@ -5605,6 +5620,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: 'Bandeja {{plateIndex}} de {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '{{name}} fatiado',
+    addToQueue: 'Adicionar à fila de impressão',
     externalWriteFallbackToast: 'Salvo na biblioteca interna: não foi possível gravar na pasta externa',
     failedTitle: 'Falha ao fatiar',
     failedToast: 'Falha ao fatiar {{name}}: {{detail}}',
@@ -6513,6 +6529,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Remover da biblioteca quando a impressão começar (o histórico guarda sua própria cópia)',
     multiFile: {
       groupLabel: 'O que os arquivos selecionados se tornam',
       alternatives: 'Alternativas',

@@ -5552,6 +5552,21 @@ export default {
     filament: 'Perfil de filamento',
     filamentSlot: 'Filamento {{index}} ({{type}})',
     addFilament: 'Añadir filamento',
+    mixed: {
+      edit: 'Ajustar',
+      shareOf: 'Proporción de {{name}}',
+      remainder: '{{name}}: {{percent}} % (el resto)',
+      gradientStart: 'Inicio',
+      gradientEnd: 'Fin',
+      before: 'Antes',
+      after: 'Nuevo',
+      minShare: 'Cada filamento conserva al menos un 1 %.',
+      reset: 'Restablecer',
+      sublayerOff: 'Con las subcapas de color mezclado desactivadas, los degradados se imprimen como capas alternas 50/50.',
+      turnOn: 'Activarlas',
+      variableLayerHeight: 'Las subcapas de color mezclado están activadas. Usarlas con altura de capa variable puede afectar a la calidad de impresión.',
+      orcaUnsupported: 'OrcaSlicer no puede laminar filamentos de color mezclado. Cambia el laminador a Bambu Studio en Ajustes para laminar este proyecto.',
+    },
     removeFilament: 'Quitar filamento',
     addedFilamentUnused: 'Aún sin usar: elígelo para los soportes o una zona, o no se incluirá',
     removeFilamentInUse: 'Lo usa un ajuste del proceso. Cambia primero ese ajuste.',
@@ -5620,6 +5635,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Bandeja {{plateIndex}} de {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: '{{name}} laminado',
+    addToQueue: 'Añadir a la cola de impresión',
     externalWriteFallbackToast: 'Guardado en la biblioteca interna: no se pudo escribir en la carpeta externa',
     failedTitle: 'Error al laminar',
     failedToast: 'Error al laminar {{name}}: {{detail}}',
@@ -6534,6 +6550,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Quitar de la biblioteca cuando empiece a imprimirse (el archivo histórico lo conserva)',
     multiFile: {
       groupLabel: 'En qué se convierten los archivos seleccionados',
       alternatives: 'Alternativas',

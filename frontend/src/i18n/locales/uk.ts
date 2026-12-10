@@ -5582,6 +5582,21 @@ export default {
     filament: "Профіль філаменту",
     filamentSlot: "Філамент {{index}} ({{type}})",
     addFilament: 'Додати філамент',
+    mixed: {
+      edit: 'Налаштувати',
+      shareOf: 'Частка {{name}}',
+      remainder: '{{name}}: {{percent}}% (решта)',
+      gradientStart: 'Початок',
+      gradientEnd: 'Кінець',
+      before: 'Було',
+      after: 'Стало',
+      minShare: 'Кожен філамент зберігає щонайменше 1%.',
+      reset: 'Скинути',
+      sublayerOff: 'Без підшарів змішаного кольору градієнти друкуються шарами 50/50, що чергуються.',
+      turnOn: 'Увімкнути',
+      variableLayerHeight: 'Підшари змішаного кольору ввімкнено. Разом зі змінною висотою шару це може погіршити якість друку.',
+      orcaUnsupported: 'OrcaSlicer не вміє нарізати філаменти змішаного кольору. Виберіть слайсер Bambu Studio в налаштуваннях, щоб нарізати цей проєкт.',
+    },
     removeFilament: 'Видалити філамент',
     addedFilamentUnused: 'Поки не використовується: виберіть його для підтримок або області, інакше його не буде включено',
     removeFilamentInUse: 'Використовується налаштуванням процесу. Спершу змініть це налаштування.',
@@ -5650,6 +5665,7 @@ export default {
     runningWithProgress: "{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     runningWithProgressMultiPlate: "Пластина {{plateIndex}} з {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}",
     completedToast: "Нарізання {{name}} завершено",
+    addToQueue: "Додати до черги друку",
     externalWriteFallbackToast: "Збережено у внутрішній бібліотеці: не вдалося записати в зовнішню теку",
     failedTitle: "Помилка нарізання",
     failedToast: "Помилка нарізання {{name}}: {{detail}}",
@@ -6567,6 +6583,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Видалити з бібліотеки після початку друку (в архіві залишиться копія)',
     multiFile: {
       groupLabel: 'Чим стають вибрані файли',
       alternatives: 'Варіанти',

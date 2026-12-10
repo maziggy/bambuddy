@@ -5537,6 +5537,21 @@ export default {
     filament: '耗材設定檔',
     filamentSlot: '耗材 {{index}}（{{type}}）',
     addFilament: '新增耗材',
+    mixed: {
+      edit: '調整',
+      shareOf: '{{name}} 佔比',
+      remainder: '{{name}}：{{percent}}%（其餘）',
+      gradientStart: '起點',
+      gradientEnd: '終點',
+      before: '調整前',
+      after: '調整後',
+      minShare: '每種耗材至少保留 1%。',
+      reset: '重設',
+      sublayerOff: '混色子層關閉時，漸層會以 50/50 交替層列印。',
+      turnOn: '開啟',
+      variableLayerHeight: '已開啟混色子層。與可變層高一起使用可能會影響列印品質。',
+      orcaUnsupported: 'OrcaSlicer 無法切片混色線材。請在設定中將切片軟體切換為 Bambu Studio 後再切片此專案。',
+    },
     removeFilament: '移除耗材',
     addedFilamentUnused: '尚未使用：請將其用於支撐或某個區域，否則不會被納入',
     removeFilamentInUse: '已被某項工藝設定使用。請先變更該設定。',
@@ -5605,6 +5620,7 @@ export default {
     runningWithProgress: '{{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     runningWithProgressMultiPlate: '盤面 {{plateIndex}} / {{plateCount}} • {{name}} – {{stage}} ({{percent}}%) – {{elapsed}}',
     completedToast: '已切片 {{name}}',
+    addToQueue: '新增到列印佇列',
     externalWriteFallbackToast: '已儲存到內部庫：無法寫入外部資料夾',
     failedTitle: '切片失敗',
     failedToast: '切片 {{name}} 失敗：{{detail}}',
@@ -6513,6 +6529,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: '開始列印後從資料庫移除（歸檔中會保留副本）',
     multiFile: {
       groupLabel: '所選檔案的處理方式',
       alternatives: '備選',

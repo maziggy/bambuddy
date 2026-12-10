@@ -5585,6 +5585,21 @@ export default {
     filament: 'Filamentprofiel',
     filamentSlot: 'Filament {{index}} ({{type}})',
     addFilament: 'Filament toevoegen',
+    mixed: {
+      edit: 'Afstemmen',
+      shareOf: 'Aandeel van {{name}}',
+      remainder: '{{name}}: {{percent}}% (de rest)',
+      gradientStart: 'Begin',
+      gradientEnd: 'Einde',
+      before: 'Voor',
+      after: 'Nieuw',
+      minShare: 'Elk filament houdt minstens 1%.',
+      reset: 'Herstellen',
+      sublayerOff: 'Met gemengde-kleur-sublagen uit worden verlopen als afwisselende 50/50-lagen geprint.',
+      turnOn: 'Inschakelen',
+      variableLayerHeight: 'Gemengde-kleur-sublagen staan aan. Samen met variabele laaghoogte kan dat de printkwaliteit beïnvloeden.',
+      orcaUnsupported: 'OrcaSlicer kan geen gemengde-kleur-filamenten slicen. Kies Bambu Studio als slicer in Instellingen om dit project te slicen.',
+    },
     removeFilament: 'Filament verwijderen',
     addedFilamentUnused: 'Nog niet gebruikt: kies het voor ondersteuning of een gebied, anders wordt het niet meegenomen',
     removeFilamentInUse: 'Gebruikt door een procesinstelling. Wijzig eerst die instelling.',
@@ -5653,6 +5668,7 @@ export default {
     runningWithProgress: '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     runningWithProgressMultiPlate: 'Plaat {{plateIndex}} van {{plateCount}} • {{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
     completedToast: '{{name}} gesliced',
+    addToQueue: 'Toevoegen aan afdrukwachtrij',
     externalWriteFallbackToast: 'Opgeslagen in de interne bibliotheek: er kon niet naar de externe map worden geschreven',
     failedTitle: 'Slicen mislukt',
     failedToast: 'Slicen van {{name}} mislukt: {{detail}}',
@@ -6572,6 +6588,7 @@ export default {
 
   // Print modal
   printModal: {
+    removeAfterStart: 'Uit de bibliotheek verwijderen zodra het printen is begonnen (het archief bewaart het)',
     multiFile: {
       groupLabel: 'Wat er van de geselecteerde bestanden wordt',
       alternatives: 'Alternatieven',

@@ -792,10 +792,13 @@ async def create_slicer_download_token(resource_type: str, resource_id: int) -> 
         )
         db.add(
             AuthEphemeralToken(
-                token=token,
-                token_type=TokenType.SLICER_DOWNLOAD,
-                nonce=resource_key,
-                expires_at=expires_at,
+                **{
+                    "token": token,
+                    "token_type": TokenType.SLICER_DOWNLOAD,
+                    "nonce": resource_key,
+                    "expires_at": expires_at,
+                    **app_bound(expires_at),
+                }
             )
         )
         await db.commit()
@@ -926,6 +929,50 @@ def minting_session_limits() -> tuple[datetime, datetime] | None:
     )
 
 
+def app_session() -> tuple[int | None, str, datetime] | None:
+    """The connected app whose login token signed in this request (#3293): the
+    app's id, the user, and when that token expires (naive UTC). None for any
+    other request: a user's own login, an API key, auth off, no request."""
+    cached = _authenticated_user.get()
+    if cached is None:
+        return None
+    try:
+        claims = jwt.decode(cached[0], SECRET_KEY, algorithms=[ALGORITHM])
+    except JWTError:
+        return None
+    if not claims.get("azp") or claims.get("exp") is None:
+        return None
+    return (
+        claims.get("app_id"),
+        cached[1].username,
+        datetime.fromtimestamp(int(claims["exp"]), tz=timezone.utc).replace(tzinfo=None),
+    )
+
+
+def app_bound(expires_at: datetime) -> dict:
+    """Columns for a token a connected app mints with its login token: it
+    expires no later than that login token, and it records the app and the
+    user, so revoking the app's access deletes it with the login token.
+    Nothing for any other request."""
+    session = app_session()
+    if session is None:
+        return {}
+    app_id, username, until = session
+    cap = until if expires_at.tzinfo is None else until.replace(tzinfo=timezone.utc)
+    return {"expires_at": min(expires_at, cap), "provider_id": app_id, "username": username}
+
+
+def refuse_app_session(what: str) -> None:
+    """Refuse a credential that would outlive a connected app's login token
+    (an API key, a long-lived token): only a user signed in to Bambuddy
+    itself creates one."""
+    if app_session() is not None:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            f"{what} can't be created with a connected app's sign-in. Sign in to Bambuddy to create one.",
+        )
+
+
 def session_dated(username: str | None) -> dict:
     """created_at for a token a signed-in user mints for themself (see
     _minting_session_start); nothing when the request's session is someone
@@ -983,13 +1030,16 @@ async def create_camera_stream_token(
         )
         db.add(
             AuthEphemeralToken(
-                token=token,
-                token_type="camera_stream",
-                username=username or "",
-                api_key_id=api_key_id,
-                nonce=api_key_prefix if api_key_id is not None else None,
-                expires_at=expires_at,
-                **session_dated(username),
+                **{
+                    "token": token,
+                    "token_type": "camera_stream",
+                    "username": username or "",
+                    "api_key_id": api_key_id,
+                    "nonce": api_key_prefix if api_key_id is not None else None,
+                    "expires_at": expires_at,
+                    **session_dated(username),
+                    **app_bound(expires_at),
+                }
             )
         )
         await db.commit()
@@ -1030,13 +1080,16 @@ async def create_websocket_token(
         )
         db.add(
             AuthEphemeralToken(
-                token=token,
-                token_type="websocket",
-                username=username or "",
-                api_key_id=api_key_id,
-                nonce=api_key_prefix if api_key_id is not None else None,
-                expires_at=expires_at,
-                **session_dated(username),
+                **{
+                    "token": token,
+                    "token_type": "websocket",
+                    "username": username or "",
+                    "api_key_id": api_key_id,
+                    "nonce": api_key_prefix if api_key_id is not None else None,
+                    "expires_at": expires_at,
+                    **session_dated(username),
+                    **app_bound(expires_at),
+                }
             )
         )
         await db.commit()
@@ -1461,11 +1514,14 @@ async def create_media_token(username: str | None) -> str:
         )
         db.add(
             AuthEphemeralToken(
-                token=token,
-                token_type="media",
-                username=username or "",
-                expires_at=expires_at,
-                **session_dated(username),
+                **{
+                    "token": token,
+                    "token_type": "media",
+                    "username": username or "",
+                    "expires_at": expires_at,
+                    **session_dated(username),
+                    **app_bound(expires_at),
+                }
             )
         )
         await db.commit()

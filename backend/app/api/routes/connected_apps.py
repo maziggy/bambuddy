@@ -136,6 +136,10 @@ async def _get_app_or_404(db: AsyncSession, app_id: int) -> ConnectedApp:
     return app
 
 
+# Tokens a connected app can mint with its login token (auth.app_bound).
+APP_MINTED_TOKEN_TYPES = (TokenType.WEBSOCKET, TokenType.CAMERA_STREAM, TokenType.MEDIA, TokenType.SLICER_DOWNLOAD)
+
+
 def _of_user(username: str | None) -> list:
     """Rows of one user only (usernames are unique without case), or of everyone."""
     if username is None:
@@ -152,6 +156,14 @@ async def _revoke_app_tokens(db: AsyncSession, app_id: int, username: str | None
     caller commits.
     """
     now = datetime.now(timezone.utc).replace(tzinfo=None)
+    # The short-lived tokens the app minted with them (auth.app_bound) go with them.
+    await db.execute(
+        delete(AuthEphemeralToken).where(
+            AuthEphemeralToken.token_type.in_(APP_MINTED_TOKEN_TYPES),
+            AuthEphemeralToken.provider_id == app_id,
+            *_of_user(username),
+        )
+    )
     issued = (
         await db.execute(
             delete(AuthEphemeralToken)
@@ -579,8 +591,10 @@ async def _mint_login_token(
         data={
             "sub": username,
             "auth_time": int(auth_time.replace(tzinfo=timezone.utc).timestamp()),
-            # Which app holds it, for whoever reads the token
+            # Which app holds it, for whoever reads the token, and its id for
+            # the tokens it mints with it (auth.app_bound)
             "azp": app.client_id,
+            "app_id": app.id,
         },
         expires_delta=expires_at - now,
     )
@@ -606,23 +620,31 @@ async def exchange_code(
     """Swap a code for the user's identity and permissions, and for an app
     that acts as the user, a login token.
 
-    Every failure after the rate-limit check counts against both the client and
-    the caller's IP. The response says only ``invalid_client`` (who is asking
-    is wrong) or ``invalid_grant`` (the code is), never which check failed.
+    Every failure after the rate-limit checks counts against the caller's IP,
+    and for a server app also against the app, which guards its secret from
+    guesses spread over many addresses. A mobile or desktop app has no secret
+    and a public client ID: a count per app would let anyone lock every user
+    of it out, so it has only the count per IP. The response says only
+    ``invalid_client`` (who is asking is wrong) or ``invalid_grant`` (the code
+    is), never which check failed.
     """
     from backend.app.api.routes.auth import _get_client_ip
     from backend.app.api.routes.mfa import check_rate_limit, clear_failed_attempts, record_failed_attempt
 
     client_ip = _get_client_ip(request)
     await check_rate_limit(
-        db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT, max_attempts=MAX_FAILED_TOKEN_EXCHANGES
-    )
-    await check_rate_limit(
         db, client_ip, event_type=EventType.CONNECT_TOKEN_IP, max_attempts=MAX_FAILED_TOKEN_EXCHANGES
     )
+    app = (await db.execute(select(ConnectedApp).where(ConnectedApp.client_id == data.client_id))).scalar_one_or_none()
+    count_client = app is None or not app.is_native
+    if count_client:
+        await check_rate_limit(
+            db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT, max_attempts=MAX_FAILED_TOKEN_EXCHANGES
+        )
 
     async def fail(status_code: int, error: str, reason: str) -> HTTPException:
-        await record_failed_attempt(db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT)
+        if count_client:
+            await record_failed_attempt(db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT)
         await record_failed_attempt(db, client_ip, event_type=EventType.CONNECT_TOKEN_IP)
         logger.warning("Connected app token exchange refused for client %s: %s", data.client_id, reason)
         return _token_error(status_code, error)
@@ -630,8 +652,6 @@ async def exchange_code(
     if not await is_auth_enabled(db):
         raise _token_error(400, AUTH_DISABLED)
 
-    result = await db.execute(select(ConnectedApp).where(ConnectedApp.client_id == data.client_id))
-    app = result.scalar_one_or_none()
     if app is not None and app.is_native:
         # No secret to check, and one that is sent means the caller is confused
         # about what it is talking to.
@@ -695,7 +715,8 @@ async def exchange_code(
             raise await fail(400, "invalid_grant", "the consenting session has ended")
 
     app.last_used_at = now.replace(tzinfo=None)
-    await clear_failed_attempts(db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT)
+    if count_client:
+        await clear_failed_attempts(db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT)
     await db.commit()
 
     logger.info("Connected app %s: user %s signed in%s", app.id, user.id, " with a login token" if login else "")

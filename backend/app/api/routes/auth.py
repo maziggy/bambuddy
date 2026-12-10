@@ -34,6 +34,7 @@ from backend.app.core.auth import (
     get_user_by_email,
     get_user_by_username,
     is_jti_revoked,
+    refuse_app_session,
     require_auth_if_enabled,
     resolve_apikey_owner,
     resolve_session_max_minutes,
@@ -1848,6 +1849,10 @@ async def create_long_lived_camera_token(
         MAX_TOKEN_LIFETIME_DAYS,
         create_token,
     )
+
+    # A connected app's login token ends with the sign-in that approved it;
+    # a token minted from it must not outlive that (#3293).
+    refuse_app_session("Long-lived tokens")
 
     # Auth-disabled path: tokens are user-owned, but if auth is off there is
     # no user to own them. Refuse rather than silently picking a random user.

@@ -32,16 +32,18 @@ def _attempt_lines(caplog):
 class TestFailedAttemptsAreLogged:
     def test_first_failure_is_logged_with_its_error(self, caplog):
         printer = _printer()
-        with caplog.at_level("WARNING", logger="backend.app.services.bambu_mqtt"):
+        with caplog.at_level("INFO", logger="backend.app.services.bambu_mqtt"):
             _fail(printer, ConnectionRefusedError(61, "Connection refused"))
         lines = _attempt_lines(caplog)
         assert len(lines) == 1
         assert "ConnectionRefusedError" in lines[0].getMessage()
         assert "(1 so far)" in lines[0].getMessage()
+        # A printer that is switched off fails every attempt; not a warning.
+        assert lines[0].levelname == "INFO"
 
     def test_later_failures_are_summarised_not_repeated(self, caplog):
         printer = _printer()
-        with caplog.at_level("WARNING", logger="backend.app.services.bambu_mqtt"):
+        with caplog.at_level("INFO", logger="backend.app.services.bambu_mqtt"):
             for _ in range(5):
                 _fail(printer, TimeoutError("timed out"))
         assert len(_attempt_lines(caplog)) == 1
@@ -49,7 +51,7 @@ class TestFailedAttemptsAreLogged:
 
     def test_logged_again_after_the_interval(self, caplog):
         printer = _printer()
-        with caplog.at_level("WARNING", logger="backend.app.services.bambu_mqtt"):
+        with caplog.at_level("INFO", logger="backend.app.services.bambu_mqtt"):
             _fail(printer, TimeoutError("timed out"))
             _fail(printer, TimeoutError("timed out"))
             printer._connect_fail_logged_at -= BambuMQTTClient.CONNECT_FAIL_LOG_INTERVAL + 1
@@ -65,7 +67,7 @@ class TestFailedAttemptsAreLogged:
         printer._on_connect(mqtt.Client(mqtt.CallbackAPIVersion.VERSION2), None, {}, 0)
         assert printer._connect_failures == 0
         caplog.clear()
-        with caplog.at_level("WARNING", logger="backend.app.services.bambu_mqtt"):
+        with caplog.at_level("INFO", logger="backend.app.services.bambu_mqtt"):
             _fail(printer, TimeoutError("timed out"))
         lines = _attempt_lines(caplog)
         assert len(lines) == 1
@@ -83,7 +85,7 @@ class TestRealPahoReportsTheFailure:
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
         client.on_connect_fail = printer._on_connect_fail
         client.reconnect_delay_set(min_delay=1, max_delay=1)
-        with caplog.at_level("WARNING", logger="backend.app.services.bambu_mqtt"):
+        with caplog.at_level("INFO", logger="backend.app.services.bambu_mqtt"):
             client.connect_async("127.0.0.1", port)
             client.loop_start()
             try:

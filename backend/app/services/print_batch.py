@@ -29,8 +29,8 @@ from backend.app.models.print_batch import PrintBatch, PrintBatchPlate
 from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.services.queue_item_printer import drop_printer_resolved
-from backend.app.services.queue_print_time import job_print_time_sql
 from backend.app.services.queue_position import next_queue_position
+from backend.app.services.queue_print_time import job_print_time_sql
 
 logger = logging.getLogger(__name__)
 

@@ -501,6 +501,7 @@ def plate_used_slots(
         return None
     # Local import keeps the bytes->ZipFile boundary in this module and
     # avoids dragging zipfile into every caller.
+    from backend.app.utils.mixed_filaments import project_mixed_filaments, with_mix_components
     from backend.app.utils.threemf_tools import (
         extract_plate_extruder_set_from_3mf,
         extract_support_filament_slots_from_3mf,
@@ -513,6 +514,9 @@ def plate_used_slots(
             # attached to object geometry so the geometry pass alone
             # misses PVA-in-support-slot setups (#1881).
             used = extract_plate_extruder_set_from_3mf(zf, plate_id)
+            # A plate printing a mixed filament prints with its components'
+            # spools, which no object names (#3919).
+            used = with_mix_components(used, project_mixed_filaments(zf))
             if support_slots is None:
                 support_slots = extract_support_filament_slots_from_3mf(zf)
     except (zipfile.BadZipFile, OSError) as exc:

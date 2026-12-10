@@ -709,7 +709,7 @@ class TestWatchdogCommandRejected:
     async def test_skips_the_forced_reconnect(self, db_session):
         """The MQTT session is fine — reconnecting would only add 0500_4003 (#1150)."""
         get_client, _ = await self._run(db_session, self._rejected_status(subtask_id="OLD_SUBTASK"))
-        get_client.assert_not_called()
+        get_client.return_value.force_reconnect_stale_session.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_notifies_with_the_rejection_reason(self, db_session):
@@ -1230,20 +1230,44 @@ class TestARefusalDuringSetup:
 
     @staticmethod
     async def _run(
-        db_session, statuses, *, seen=(), pre_state: str = "FINISH", print_error=None, stopped=(), stop_at=None
+        db_session,
+        statuses,
+        *,
+        seen=(),
+        pre_state: str = "FINISH",
+        print_error=None,
+        stopped=(),
+        stop_at=None,
+        completion_triggered=True,
+        sent=None,
     ):
         """Run the watchdog over ``statuses`` (the last one repeats). ``seen`` is
-        what the MQTT client logged since the send."""
-        marks = set(stopped)
+        what the MQTT client logged since the send; ``stopped`` printers had a
+        stop sent before it, ``stop_at`` is the poll at which the user presses
+        Stop in Bambuddy. ``completion_triggered`` is the client's flag as the
+        watchdog starts (False after a restart); ``sent`` the scheduler's
+        record of the send (_sent_unstarted_print)."""
+        import time
+
+        from backend.app.services.print_scheduler import scheduler
+
+        stop_times = {pid: time.monotonic() - 60 for pid in stopped}
         polls = itertools.count()
 
         def get_status(_pid):
             i = next(polls)
-            if stop_at is not None and i >= stop_at:
-                marks.add(42)  # the user pressed Stop in Bambuddy at this poll
+            if stop_at is not None and i >= stop_at and 42 not in stop_times:
+                stop_times[42] = time.monotonic()
             return statuses[min(i, len(statuses) - 1)]
 
-        client = MagicMock(last_start_refusal=None, states_since_start=list(seen), last_print_error=print_error)
+        client = MagicMock(
+            last_start_refusal=None,
+            states_since_start=list(seen),
+            last_print_error=print_error,
+            _completion_triggered=completion_triggered,
+        )
+        if sent is not None:
+            scheduler._sent_unstarted_print[1] = sent
         acked = AsyncMock()
         with (
             patch(
@@ -1254,22 +1278,26 @@ class TestARefusalDuringSetup:
             patch("backend.app.services.print_scheduler.async_session", db_session),
             patch("backend.app.core.database.async_session", db_session),
             patch("backend.app.services.print_scheduler.ws_manager.send_queue_item_acked", acked),
-            patch("backend.app.main._user_stopped_printers", marks),
+            patch("backend.app.main._user_stop_sent_at", stop_times),
             patch(
                 "backend.app.services.notification_service.notification_service.on_queue_job_failed",
                 AsyncMock(),
             ) as notify,
         ):
-            await PrintScheduler._watchdog_print_start(
-                queue_item_id=1,
-                printer_id=42,
-                pre_state=pre_state,
-                pre_subtask_id="OLD_SUBTASK",
-                pre_gcode_file="/old.3mf",
-                timeout=0.3,
-                phase_b_timeout=0.3,
-                poll_interval=0.05,
-            )
+            try:
+                await PrintScheduler._watchdog_print_start(
+                    queue_item_id=1,
+                    printer_id=42,
+                    pre_state=pre_state,
+                    pre_subtask_id="OLD_SUBTASK",
+                    pre_gcode_file="/old.3mf",
+                    timeout=0.3,
+                    phase_b_timeout=0.3,
+                    poll_interval=0.05,
+                )
+            finally:
+                if sent is None:
+                    scheduler._sent_unstarted_print.pop(1, None)
         async with db_session() as db:
             item = await db.get(PrintQueueItem, 1)
         return item, acked, notify
@@ -1392,6 +1420,157 @@ class TestARefusalDuringSetup:
         item, _, _ = await self._run(db_session, statuses, pre_state="IDLE")
 
         assert item.status == "failed"
+
+
+class TestSetupFailureOwnership:
+    """Review of #3886: who withdraws and who closes a PREPARE -> FAILED.
+
+    The send registers a print user and an expected print for the job
+    (_sent_unstarted_print). A refusal must withdraw both, or the next print
+    on the printer is credited to the failed job. A PREPARE -> FAILED has one
+    owner: print completion (#1111) when its flag says it will fire, as after
+    a restart, otherwise the watchdog.
+    """
+
+    _st = staticmethod(TestARefusalDuringSetup._st)
+    _refused = TestARefusalDuringSetup._refused
+
+    async def _run(self, db_session, statuses, **kw):
+        clear_user = MagicMock()
+        unregister = MagicMock()
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager.clear_current_print_user_for_item", clear_user),
+            patch("backend.app.main.unregister_expected_print", unregister),
+        ):
+            item, acked, notify = await TestARefusalDuringSetup._run(
+                db_session, statuses, sent=(42, "/new.3mf", 7), **kw
+            )
+        return item, notify, clear_user, unregister
+
+    @pytest.fixture(autouse=True)
+    def _forget_the_send(self):
+        from backend.app.services.print_scheduler import scheduler
+
+        yield
+        scheduler._sent_unstarted_print.pop(1, None)
+
+    @pytest.mark.asyncio
+    async def test_a_refusal_after_prepare_withdraws_the_print_user_and_the_expected_print(self, db_session):
+        from backend.app.services.print_scheduler import scheduler
+
+        item, _, clear_user, unregister = await self._run(db_session, [self._st("PREPARE"), self._refused()])
+
+        assert item.status == "failed"
+        clear_user.assert_called_once_with(42, 1)
+        unregister.assert_called_once_with(42, "/new.3mf", 7)
+        assert 1 not in scheduler._sent_unstarted_print
+
+    @pytest.mark.asyncio
+    async def test_a_print_that_runs_keeps_both(self, db_session):
+        from backend.app.services.print_scheduler import scheduler
+
+        item, _, clear_user, unregister = await self._run(db_session, [self._st("PREPARE"), self._st("RUNNING")])
+
+        assert item.status == "printing"
+        clear_user.assert_not_called()
+        unregister.assert_not_called()
+        assert 1 not in scheduler._sent_unstarted_print, "nothing is left to withdraw once it runs"
+
+    @pytest.mark.asyncio
+    async def test_a_job_still_preparing_when_the_window_closes_keeps_both(self, db_session):
+        from backend.app.services.print_scheduler import scheduler
+
+        item, _, clear_user, unregister = await self._run(db_session, [self._st("PREPARE")])
+
+        assert item.status == "printing"
+        clear_user.assert_not_called()
+        unregister.assert_not_called()
+        assert 1 not in scheduler._sent_unstarted_print
+
+    @pytest.mark.asyncio
+    async def test_after_a_restart_completion_closes_a_setup_failure(self, db_session):
+        """_completion_triggered is False: completion fires on PREPARE -> FAILED
+        and closes the row with auto-off and the queue notification. The
+        watchdog leaves the row and the print user to it."""
+        item, notify, clear_user, unregister = await self._run(
+            db_session, [self._st("PREPARE"), self._refused()], completion_triggered=False
+        )
+
+        assert item.status == "printing", "the row is completion's to close"
+        notify.assert_not_awaited()
+        clear_user.assert_not_called()
+        unregister.assert_called_once_with(42, "/new.3mf", 7)
+
+    @pytest.mark.asyncio
+    async def test_after_a_restart_a_prepare_between_two_polls_is_completion_s_too(self, db_session):
+        item, notify, _, unregister = await self._run(
+            db_session, [self._refused()], seen=["PREPARE", "FAILED"], pre_state="FAILED", completion_triggered=False
+        )
+
+        assert item.status == "printing"
+        notify.assert_not_awaited()
+        unregister.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_after_a_finished_print_the_watchdog_closes_it(self, db_session):
+        """_completion_triggered is True: completion does not fire, so the
+        watchdog fails the row as before."""
+        item, notify, clear_user, _ = await self._run(
+            db_session, [self._st("PREPARE"), self._refused()], completion_triggered=True
+        )
+
+        assert item.status == "failed"
+        notify.assert_awaited_once()
+        clear_user.assert_called_once_with(42, 1)
+
+    @pytest.mark.asyncio
+    async def test_after_a_restart_a_failed_not_from_setup_is_still_the_watchdog_s(self, db_session):
+        """Completion fires only for a FAILED straight after PREPARE/SLICING."""
+        item, notify, _, _ = await self._run(
+            db_session, [self._refused()], seen=["IDLE", "FAILED"], pre_state="FINISH", completion_triggered=False
+        )
+
+        assert item.status == "failed"
+        notify.assert_awaited_once()
+
+
+class TestAStopDuringSetupAgainstCompletion:
+    """Review of #3886: completion discards the stop mark before it sets the
+    row to cancelled. The watchdog reads when the stop was sent instead."""
+
+    @pytest.mark.asyncio
+    async def test_a_stop_whose_mark_completion_already_discarded_is_still_not_a_refusal(self, db_session):
+        st = TestARefusalDuringSetup._st
+        # The mark set is empty throughout, as after completion discarded it.
+        with patch("backend.app.main._user_stopped_printers", set()):
+            item, _, notify = await TestARefusalDuringSetup._run(db_session, [st("PREPARE"), st("FAILED")], stop_at=1)
+
+        assert item.status == "printing", "the stop's own handling cancels it"
+        notify.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_a_stop_sent_before_this_print_does_not_hide_its_refusal(self, db_session):
+        item, _, _ = await TestARefusalDuringSetup._run(
+            db_session,
+            [TestARefusalDuringSetup._st("PREPARE"), TestARefusalDuringSetup._refused()],
+            stopped={42},
+        )
+
+        assert item.status == "failed"
+
+    def test_marking_a_stop_records_when_it_was_sent(self):
+        import time
+
+        from backend.app import main
+
+        before = time.monotonic()
+        with patch.object(main, "_user_stop_sent_at", {}), patch.object(main, "_user_stopped_printers", set()):
+            main.mark_printer_stopped_by_user(42)
+            stopped_at = main.user_stop_sent_at(42)
+            # Completion discards the mark, not the time.
+            main._user_stopped_printers.discard(42)
+            assert main.user_stop_sent_at(42) == stopped_at
+        assert stopped_at is not None and stopped_at >= before
 
 
 class TestStatesSinceStart:

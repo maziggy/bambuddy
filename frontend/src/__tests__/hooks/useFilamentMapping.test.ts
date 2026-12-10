@@ -1800,40 +1800,35 @@ describe('computeAmsMapping - H3C rack hotends (#3883)', () => {
   ];
   const sliced06 = {
     slot_id: 1, type: 'PETG', color: '#61C680', used_grams: 12, tray_info_idx: 'Pb452a8e',
-    rack_position: 3, nozzle_diameter: '0.60', volume_type: 'High Flow',
+    nozzle_diameter: '0.60', volume_type: 'High Flow',
   };
 
-  it('reads the position and hotend each slot feeds', () => {
+  it('reads the hotend each slot feeds', () => {
     const loaded = buildLoadedFilaments(h3c(REPORT));
-    expect(loaded.map((f) => [f.globalTrayId, f.rackPosition, f.rackHotend])).toEqual([
-      [28, 0, { diameter: 0.4, flow: 'HS' }],
-      [31, 3, { diameter: 0.6, flow: 'HH' }],
+    expect(loaded.map((f) => [f.globalTrayId, f.rackHotend])).toEqual([
+      [28, { diameter: 0.4, flow: 'HS' }],
+      [31, { diameter: 0.6, flow: 'HH' }],
     ]);
   });
 
-  // #3886, #3898: every hotend the same, only the position decides.
+  // #3895: every hotend the same, any slot will do and the colour decides.
   const ALL_04 = Array.from({ length: 9 }, (_, i) => rackSlot(16 + i, '0.4', 'HS01'));
-  const petg04 = (position: number) => ({
+  const petg04 = {
     slot_id: 1, type: 'PETG', color: '#61C680', used_grams: 12, tray_info_idx: 'Pb452a8e',
-    rack_position: position, nozzle_diameter: '0.40', volume_type: 'Standard',
+    nozzle_diameter: '0.40', volume_type: 'Standard',
+  };
+
+  it('takes any slot whose hotend fits, by colour', () => {
+    const trays = [{ id: 2, tray_type: 'PETG', tray_color: '000000FF' }, { id: 8, tray_type: 'PETG', tray_color: '61C680FF' }];
+    const comparison = buildFilamentComparison({ filaments: [petg04] }, buildLoadedFilaments(h3c(trays, ALL_04)), {});
+    expect(buildAmsMapping(comparison)).toEqual([36]);
+    expect(comparison[0].wrongHotend).toBe(false);
   });
 
-  it('picks the slot of the sliced position over a colour match on another', () => {
+  it('does not flag a manual pick of another slot of the same size and flow', () => {
     const trays = [{ id: 0, tray_type: 'PETG', tray_color: '61C680FF' }, { id: 2, tray_type: 'PETG', tray_color: '000000FF' }];
-    expect(computeAmsMapping({ filaments: [petg04(2)] }, h3c(trays, ALL_04))).toEqual([30]);
-  });
-
-  it('takes no other slot when the sliced position holds nothing', () => {
-    const trays = [{ id: 8, tray_type: 'PETG', tray_color: '61C680FF' }];
-    const comparison = buildFilamentComparison({ filaments: [petg04(0)] }, buildLoadedFilaments(h3c(trays, ALL_04)), {});
-    expect(buildAmsMapping(comparison)).toEqual([-1]);
-    expect(comparison[0].wrongHotend).toBe(true);
-  });
-
-  it('flags a manual pick of another position with the same hotend', () => {
-    const trays = [{ id: 0, tray_type: 'PETG', tray_color: '61C680FF' }, { id: 2, tray_type: 'PETG', tray_color: '000000FF' }];
-    const manual = buildFilamentComparison({ filaments: [petg04(2)] }, buildLoadedFilaments(h3c(trays, ALL_04)), { 1: 28 });
-    expect(manual[0]).toMatchObject({ isManual: true, wrongHotend: true });
+    const manual = buildFilamentComparison({ filaments: [petg04] }, buildLoadedFilaments(h3c(trays, ALL_04)), { 1: 30 });
+    expect(manual[0]).toMatchObject({ isManual: true, wrongHotend: false });
   });
 
   it('picks the slot on the sliced hotend without a colour match', () => {
@@ -1884,13 +1879,9 @@ describe('computeAmsMapping - H3C rack hotends (#3883)', () => {
     expect(buildFilamentComparison({ filaments: [sliced06] }, pla, {})[0].wrongHotend).toBe(false);
   });
 
-  it('keeps to the position while the hotends are not reported', () => {
-    expect(computeAmsMapping({ filaments: [sliced06] }, h3c(REPORT, []))).toEqual([31]);
-  });
-
-  it('matches by size alone for a file that names no position', () => {
+  it('matches by size, and not while the hotends are not reported', () => {
     // Slot 1 (0.4) holds the requirement's exact colour: only the size keeps it out.
-    const bySize = { ...sliced06, color: '#000000', rack_position: undefined };
+    const bySize = { ...sliced06, color: '#000000' };
     expect(computeAmsMapping({ filaments: [bySize] }, h3c(REPORT))).toEqual([31]);
     expect(computeAmsMapping({ filaments: [bySize] }, h3c(REPORT, []))).toEqual([28]);
   });

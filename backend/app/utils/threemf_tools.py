@@ -726,35 +726,33 @@ def _rack_plan(zf: zipfile.ZipFile, plate_id: int | None) -> RackPlan | None:
 class SlicedHotend:
     """The rack hotend one filament was sliced for on an H3C or P3C (#3883).
 
-    ``position`` is the filament's ``group_id``, the 0-based rack position, when
-    the slice pins its filaments to hotends: then the printer takes the filament
-    only from that position's slot (#3898). None when the slice was made in
-    "Auto For Match" mode, which is sliced for any hotend of the right size and
-    flow, the printer taking the hotend from the mapping (#3895), and when the
-    file names no group or no mode. ``nozzle_diameter`` (``"0.60"``) and
-    ``volume_type`` (``"High Flow"``) are what the hotend has to be, ``""`` where
-    not named.
+    ``nozzle_diameter`` (``"0.60"``) and ``volume_type`` (``"High Flow"``, ``""``
+    when not named) are what the hotend has to be. Which rack position the file
+    placed the filament on (its ``group_id``) is not kept: the printer prints a
+    filament from the hotend of the slot it is mapped to, in every filament map
+    mode (#3895).
     """
 
-    position: int | None
-    nozzle_diameter: str = ""
+    nozzle_diameter: str
+    volume_type: str = ""
     volume_type: str = ""
 
 
 def extract_rack_nozzles_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, SlicedHotend] | None:
     """The hotend each filament was sliced for on a one-extruder rack printer (#3883).
 
-    ``{slot_id: SlicedHotend}``, from the ``group_id``, ``nozzle_diameter`` and
+    ``{slot_id: SlicedHotend}``, from the ``nozzle_diameter`` and
     ``volume_type`` the slicer writes on each ``<filament>`` of
     ``slice_info.config``. On an H3C or P3C a slot feeds one hotend of the rack
-    and no other, so the filament has to come from the slot of that hotend.
+    and no other, so the filament has to come from a slot whose hotend has that
+    size and flow.
 
     Only for a slice whose single extruder takes several nozzles
     (``physical_extruder_map`` of one entry, ``extruder_max_nozzle_count`` above
     one). Every other file gives None: a dual-nozzle file picks its nozzle with
     ``nozzle_id``, and an H2C's rack is resolved per group by
-    :func:`extract_rack_plan_from_3mf`. A filament naming neither a group nor a
-    diameter, or one two plates in scope disagree about, is left out. Never
+    :func:`extract_rack_plan_from_3mf`. A filament naming no diameter, or one
+    two plates in scope disagree about, is left out. Never
     raises.
     """
     return extract_rack_requirements_from_3mf(file_path, plate_id)[0]
@@ -802,7 +800,6 @@ def _rack_nozzles(zf: zipfile.ZipFile, plate_id: int | None) -> dict[int, Sliced
     except Exception as exc:
         logger.warning("Failed to read rack nozzles: %s", exc)
         return None
-    pinned = _pins_filaments_to_hotends(_filament_map_mode(zf, plate_id, data))
 
     nozzles: dict[int, SlicedHotend] = {}
     conflicting: set[int] = set()
@@ -811,64 +808,15 @@ def _rack_nozzles(zf: zipfile.ZipFile, plate_id: int | None) -> dict[int, Sliced
             slot_id = int(elem.get("id") or "")
         except ValueError:
             continue
-        position = _group_position(elem.get("group_id")) if pinned else None
         diameter = (elem.get("nozzle_diameter") or "").strip()
-        if position is None and not diameter:
+        if not diameter:
             continue
-        nozzle = SlicedHotend(
-            position=position,
-            nozzle_diameter=diameter,
-            volume_type=(elem.get("volume_type") or "").strip() if diameter else "",
-        )
+        nozzle = SlicedHotend(nozzle_diameter=diameter, volume_type=(elem.get("volume_type") or "").strip())
         if nozzles.setdefault(slot_id, nozzle) != nozzle:
             conflicting.add(slot_id)
     for slot_id in conflicting:
         del nozzles[slot_id]
     return nozzles or None
-
-
-# The filament map mode in which Bambu Studio slices for "any hotend of the
-# right size and flow": the printer takes each filament's hotend from the
-# mapping at start (#3895). Every other mode places filaments on hotends.
-_UNPINNED_MAP_MODE = "auto for match"
-
-
-def _filament_map_mode(zf: zipfile.ZipFile, plate_id: int | None, project: dict) -> str:
-    """The ``filament_map_mode`` a plate was sliced in, lower case; ``""`` when the file names none.
-
-    A plate's own value in ``model_settings.config`` wins over the project's,
-    as in Bambu Studio. ``plate_id`` None reads plate 1.
-    """
-    try:
-        if MODEL_SETTINGS_PATH in zf.namelist():
-            wanted = str(plate_id or 1)
-            for plate in read_model_settings(zf).iter("plate"):
-                values = {m.get("key"): (m.get("value") or "") for m in plate.findall("metadata")}
-                if values.get("plater_id", "").strip() == wanted and values.get("filament_map_mode", "").strip():
-                    return values["filament_map_mode"].strip().lower()
-    except Exception as exc:  # an unreadable plate list falls back to the project's mode
-        logger.warning("Failed to read the plate filament map mode: %s", exc)
-    return str(project.get("filament_map_mode") or "").strip().lower()
-
-
-def _pins_filaments_to_hotends(map_mode: str) -> bool:
-    """Whether a slice in ``map_mode`` places each filament on one rack position (#3883).
-
-    Only a mode the file names and that is not "Auto For Match": the one
-    failure seen with another slot (#3898) was a slice in "Auto For Flush",
-    while an "Auto For Match" slice prints from any slot whose hotend fits
-    (#3895). A file naming no mode is not pinned, as before #3883.
-    """
-    return bool(map_mode) and map_mode != _UNPINNED_MAP_MODE
-
-
-def _group_position(value: str | None) -> int | None:
-    """A ``group_id`` as a rack position, or None when missing or not a number."""
-    try:
-        position = int((value or "").strip())
-    except ValueError:
-        return None
-    return position if position >= 0 else None
 
 
 def _plates_in_scope(si_root: XmlElement, plate_id: int | None) -> list[XmlElement]:

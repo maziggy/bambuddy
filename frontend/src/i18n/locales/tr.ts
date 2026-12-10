@@ -9992,9 +9992,6 @@ export default {
     // The rack hotend an H3C / P3C file was sliced for (#3883).
     hotend: "hotend: {{diameter}} mm {{flow}}",
     hotendAnyFlow: "hotend: {{diameter}} mm",
-    hotendNumbered: "{{number}}. hotend, {{diameter}} mm {{flow}}",
-    hotendNumberedAnyFlow: "{{number}}. hotend, {{diameter}} mm",
-    hotendNumberOnly: "{{number}}. hotend",
     short: {
       plain: "Yeterli {{filament}} yok",
       in: "{{slots}} içinde yeterli {{filament}} yok",

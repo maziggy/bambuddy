@@ -6595,8 +6595,8 @@ export default {
     requiredTypeNotInPrinter: 'Tipo de filamento necessário não encontrado na impressora.',
     // A slot feeding another rack hotend than the file was sliced for (#3883).
     statusWrongHotend: "Hotend errado",
-    slotOnOtherHotend: "Este slot alimenta outro hotend; o arquivo foi fatiado para: {{hotend}}",
-    noSlotOnHotend: "Nenhum slot de {{hotend}} tem este filamento",
+    slotOnOtherHotend: "Este slot alimenta outro hotend; o arquivo foi fatiado para o {{hotend}}",
+    noSlotOnHotend: "Nenhum slot do {{hotend}} tem este filamento",
     wrongHotendNotice: "Nesta impressora cada slot alimenta o próprio hotend. Carregue o filamento em um slot cujo hotend seja aquele para o qual o arquivo foi fatiado, ou o trabalho vai esperar por ele.",
     filamentBlockedSlot: 'Seu grupo não pode usar {{filament}}',
     filamentBlockedFile: 'Este arquivo usa um filamento com o qual seu grupo não pode imprimir: {{filaments}}',
@@ -10050,9 +10050,6 @@ export default {
     // The rack hotend an H3C / P3C file was sliced for (#3883).
     hotend: "hotend de {{diameter}} mm {{flow}}",
     hotendAnyFlow: "hotend de {{diameter}} mm",
-    hotendNumbered: "hotend nº {{number}}, {{diameter}} mm {{flow}}",
-    hotendNumberedAnyFlow: "hotend nº {{number}}, {{diameter}} mm",
-    hotendNumberOnly: "hotend nº {{number}}",
     short: {
       plain: "{{filament}} insuficiente",
       in: "{{filament}} insuficiente em {{slots}}",

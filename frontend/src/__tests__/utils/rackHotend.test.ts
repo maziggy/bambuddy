@@ -155,23 +155,21 @@ describe('the mounted hotend (#3883)', () => {
 describe('feedsSlicedHotend (#3883)', () => {
   const hs04 = { diameter: 0.4, flow: 'HS' as const };
 
-  it('takes only the sliced position, whatever the hotend', () => {
-    const req = { rack_position: 2, nozzle_diameter: '0.40', volume_type: 'Standard' };
-    expect(feedsSlicedHotend(req, { rackPosition: 2, rackHotend: hs04 })).toBe(true);
-    expect(feedsSlicedHotend(req, { rackPosition: 0, rackHotend: hs04 })).toBe(false);
+  it('takes any hotend of the size and flow (#3895)', () => {
+    const req = { nozzle_diameter: '0.40', volume_type: 'Standard' };
+    expect(feedsSlicedHotend(req, { rackHotend: hs04 })).toBe(true);
   });
 
-  it('still checks the size at the sliced position', () => {
-    const req = { rack_position: 3, nozzle_diameter: '0.60', volume_type: 'High Flow' };
-    expect(feedsSlicedHotend(req, { rackPosition: 3, rackHotend: hs04 })).toBe(false);
+  it('refuses another size', () => {
+    const req = { nozzle_diameter: '0.60', volume_type: 'High Flow' };
+    expect(feedsSlicedHotend(req, { rackHotend: hs04 })).toBe(false);
   });
 
   it('does not filter on what either side leaves unknown', () => {
-    expect(feedsSlicedHotend({ rack_position: 2 }, { rackPosition: undefined })).toBe(true);
-    expect(feedsSlicedHotend({ rack_position: 2 }, { rackPosition: 2 })).toBe(true);
-    expect(feedsSlicedHotend({}, { rackPosition: 0, rackHotend: hs04 })).toBe(true);
+    expect(feedsSlicedHotend({ nozzle_diameter: '0.60' }, {})).toBe(true);
+    expect(feedsSlicedHotend({}, { rackHotend: hs04 })).toBe(true);
     expect(namesSlicedHotend({})).toBe(false);
-    expect(namesSlicedHotend({ rack_position: 0 })).toBe(true);
+    expect(namesSlicedHotend({ nozzle_diameter: '0.40' })).toBe(true);
   });
 });
 
@@ -184,15 +182,9 @@ describe('formatRackHotend (#3883)', () => {
     );
   });
 
-  it('names the hotend by number first, with its size and flow as detail', () => {
-    expect(formatRackHotend(t, { number: 4, diameter: '0.60', volumeType: 'High Flow' })).toBe(
-      'queueTodo.hotendNumbered:{"number":4,"diameter":"0.6","flow":"printers.nozzleHighFlow:{}"}',
-    );
-    expect(formatRackHotend(t, { number: 2, diameter: '0.4' })).toBe(
-      'queueTodo.hotendNumberedAnyFlow:{"number":2,"diameter":"0.4"}',
-    );
-    expect(formatRackHotend(t, { number: 9 })).toBe('queueTodo.hotendNumberOnly:{"number":9}');
+  it('is empty without a size', () => {
     expect(formatRackHotend(t, {})).toBe('');
+    expect(formatRackHotend(t, { volumeType: 'High Flow' })).toBe('');
   });
 
   it('keeps an unknown flow name and leaves out a missing one', () => {

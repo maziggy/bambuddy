@@ -6609,8 +6609,8 @@ export default {
     requiredTypeNotInPrinter: 'Benötigter Filamenttyp im Drucker nicht gefunden.',
     // A slot feeding another rack hotend than the file was sliced for (#3883).
     statusWrongHotend: "Falsches Hotend",
-    slotOnOtherHotend: "Dieser Slot speist ein anderes Hotend; die Datei wurde gesliced für: {{hotend}}",
-    noSlotOnHotend: "Kein Slot von {{hotend}} enthält dieses Filament",
+    slotOnOtherHotend: "Dieser Slot speist ein anderes Hotend; die Datei wurde für das {{hotend}} gesliced",
+    noSlotOnHotend: "Kein Slot am {{hotend}} enthält dieses Filament",
     wrongHotendNotice: "An diesem Drucker speist jeder Slot sein eigenes Hotend. Lade das Filament in einen Slot, dessen Hotend das ist, für das die Datei gesliced wurde, sonst wartet der Auftrag darauf.",
     filamentBlockedSlot: 'Ihre Gruppe darf {{filament}} nicht verwenden',
     filamentBlockedFile: 'Diese Datei verwendet ein Filament, mit dem Ihre Gruppe nicht drucken darf: {{filaments}}',
@@ -10065,9 +10065,6 @@ export default {
     // The rack hotend an H3C / P3C file was sliced for (#3883).
     hotend: "{{diameter}}-mm-Hotend {{flow}}",
     hotendAnyFlow: "{{diameter}}-mm-Hotend",
-    hotendNumbered: "Hotend {{number}}, {{diameter}} mm {{flow}}",
-    hotendNumberedAnyFlow: "Hotend {{number}}, {{diameter}} mm",
-    hotendNumberOnly: "Hotend {{number}}",
     short: {
       plain: "Nicht genug {{filament}}",
       in: "Nicht genug {{filament}} in {{slots}}",

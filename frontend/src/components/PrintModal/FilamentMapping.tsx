@@ -173,7 +173,6 @@ export function FilamentMapping({
   const wrongHotendText = (item: (typeof filamentComparison)[number]) =>
     t(item.isManual ? 'printModal.slotOnOtherHotend' : 'printModal.noSlotOnHotend', {
       hotend: formatRackHotend(t, {
-        number: item.rack_position != null ? item.rack_position + 1 : null,
         diameter: item.nozzle_diameter,
         volumeType: item.volume_type,
       }),

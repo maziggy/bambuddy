@@ -10048,9 +10048,6 @@ export default {
     // The rack hotend an H3C / P3C file was sliced for (#3883).
     hotend: "{{diameter}} mm {{flow}} 熱端",
     hotendAnyFlow: "{{diameter}} mm 熱端",
-    hotendNumbered: "熱端 {{number}}（{{diameter}} mm {{flow}}）",
-    hotendNumberedAnyFlow: "熱端 {{number}}（{{diameter}} mm）",
-    hotendNumberOnly: "熱端 {{number}}",
     short: {
       plain: "{{filament}}不足",
       in: "{{slots}} 中的{{filament}}不足",

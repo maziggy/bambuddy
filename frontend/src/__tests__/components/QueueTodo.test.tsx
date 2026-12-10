@@ -124,9 +124,7 @@ describe('QueueTodoList', () => {
           kind: 'load_filament',
           jobs: [{ id: 31, name: 'Bracket', can_start: false }],
           filaments: [
-            { ...petg, hotend_number: 4, hotend_diameter: '0.6', hotend_volume_type: 'High Flow' },
-            { ...petg, hotend_number: 2, hotend_diameter: '0.4', hotend_volume_type: '' },
-            { ...petg, hotend_number: 9 },
+            { ...petg, hotend_diameter: '0.6', hotend_volume_type: 'High Flow' },
             { ...petg, hotend_diameter: '0.4', hotend_volume_type: '' },
             petg,
           ],
@@ -137,9 +135,7 @@ describe('QueueTodoList', () => {
     };
     render(<QueueTodoList todo={h3c} />);
     expect(screen.getAllByTestId('todo-hotend').map((n) => n.textContent)).toEqual([
-      '(hotend 4, 0.6 mm High Flow)',
-      '(hotend 2, 0.4 mm)',
-      '(hotend 9)',
+      '(0.6 mm High Flow hotend)',
       '(0.4 mm hotend)',
     ]);
   });

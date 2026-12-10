@@ -10147,9 +10147,6 @@ errors: {
     // The rack hotend an H3C / P3C file was sliced for (#3883).
     hotend: "hotend på {{diameter}} mm {{flow}}",
     hotendAnyFlow: "hotend på {{diameter}} mm",
-    hotendNumbered: "hotend nr {{number}}, {{diameter}} mm {{flow}}",
-    hotendNumberedAnyFlow: "hotend nr {{number}}, {{diameter}} mm",
-    hotendNumberOnly: "hotend nr {{number}}",
     short: {
       plain: "För lite {{filament}}",
       in: "För lite {{filament}} i {{slots}}",

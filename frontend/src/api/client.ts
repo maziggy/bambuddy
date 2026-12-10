@@ -3138,9 +3138,8 @@ export interface QueueTodoFilament {
   no_stock: boolean;
   // The nozzle a dual-nozzle file wants it on: 0 right, 1 left; null when it names none.
   nozzle?: number | null;
-  // The rack hotend an H3C / P3C file was sliced for (#3883): its number from 1, and its size and
-  // flow ("0.6", "High Flow"); null and empty when it names none.
-  hotend_number?: number | null;
+  // The rack hotend an H3C / P3C file was sliced for (#3883): its size and flow ("0.6", "High Flow");
+  // empty when it names none.
   hotend_diameter?: string;
   hotend_volume_type?: string;
   // Loaded, but its spool holds less than the job needs (#3137): not a filament to load.

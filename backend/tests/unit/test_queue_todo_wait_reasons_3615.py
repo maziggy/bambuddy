@@ -281,7 +281,6 @@ class TestShortSpoolInTheList:
                 "color_name": "",
                 "no_stock": False,
                 "nozzle": None,
-                "hotend_number": None,
                 "hotend_diameter": "",
                 "hotend_volume_type": "",
                 "short": True,

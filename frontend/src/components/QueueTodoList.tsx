@@ -250,10 +250,9 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
                     ({t(f.nozzle === 1 ? 'printModal.leftNozzleTooltip' : 'printModal.rightNozzleTooltip')})
                   </span>
                 )}
-                {(f.hotend_number != null || f.hotend_diameter) && (
+                {f.hotend_diameter && (
                   <span data-testid="todo-hotend">
                     ({formatRackHotend(t, {
-                      number: f.hotend_number,
                       diameter: f.hotend_diameter,
                       volumeType: f.hotend_volume_type,
                     })})

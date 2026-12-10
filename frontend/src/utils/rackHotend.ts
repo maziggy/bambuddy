@@ -134,8 +134,6 @@ export function rackHotendFits(
 
 /** What a filament requirement says of the rack hotend it was sliced for (#3883). */
 export interface SlicedHotend {
-  /** 0-based rack position: the file's `group_id` on an H3C / P3C. */
-  rack_position?: number;
   /** "0.60" */
   nozzle_diameter?: string;
   /** "High Flow" */
@@ -144,55 +142,43 @@ export interface SlicedHotend {
 
 /** What a loaded tray says of the rack hotend it feeds (#3883). */
 export interface RackTray {
-  rackPosition?: number;
   rackHotend?: RackHotendNozzle;
 }
 
 /** Whether a requirement names a rack hotend at all, so the matcher filters on it. */
 export function namesSlicedHotend(req: SlicedHotend): boolean {
-  return req.rack_position != null || Boolean(req.nozzle_diameter);
+  return Boolean(req.nozzle_diameter);
 }
 
 /**
- * Whether a tray feeds the rack hotend a requirement was sliced for (#3883).
+ * Whether a tray feeds a rack hotend of the size and flow a requirement was
+ * sliced for (#3883).
  *
- * On an H3C / P3C the printer only takes the filament from the slot of the
- * position the file names, even when another hotend is the same size and flow
- * (#3886, #3898). The size and flow then catch a hotend swapped since slicing.
- * Unknown on either side is not filtered. Mirrors `_tray_feeds_sliced_hotend`
- * in the backend's print scheduler.
+ * On an H3C / P3C the printer prints a filament from the hotend of the slot it
+ * is mapped to, whichever rack position the file placed it on (#3895), so any
+ * slot whose hotend fits will do. Unknown on either side is not filtered.
+ * Mirrors `_tray_feeds_sliced_hotend` in the backend's print scheduler.
  */
 export function feedsSlicedHotend(req: SlicedHotend, tray: RackTray): boolean {
-  if (req.rack_position != null && tray.rackPosition != null && tray.rackPosition !== req.rack_position) {
-    return false;
-  }
   return rackHotendFits(tray.rackHotend, req.nozzle_diameter, req.volume_type);
 }
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /**
- * "hotend 4, 0.6 mm High Flow": the rack hotend an H3C / P3C file was sliced
- * for (#3883), by number (from 1) with its size and flow as detail, in the
- * user's language. Without a number, "0.6 mm High Flow hotend". A flow name
- * that is not a known one is shown as the slicer wrote it. Empty when neither
- * is known.
+ * "0.6 mm High Flow hotend": the rack hotend an H3C / P3C file was sliced for
+ * (#3883), in the user's language. A flow name that is not a known one is
+ * shown as the slicer wrote it. Empty when the size is not known.
  */
 export function formatRackHotend(
   t: Translate,
-  hotend: { number?: number | null; diameter?: string | null; volumeType?: string | null },
+  hotend: { diameter?: string | null; volumeType?: string | null },
 ): string {
-  const { number, diameter, volumeType } = hotend;
+  const { diameter, volumeType } = hotend;
   const flow = volumeTypeFlow(volumeType);
   const flowName = flow ? t(FLOW_NAME_KEYS[flow]) : (volumeType ?? '').trim();
   const size = Number.parseFloat(diameter ?? '');
   const shown = size > 0 ? String(size) : '';
-  if (number != null) {
-    if (!shown) return t('queueTodo.hotendNumberOnly', { number });
-    return flowName
-      ? t('queueTodo.hotendNumbered', { number, diameter: shown, flow: flowName })
-      : t('queueTodo.hotendNumberedAnyFlow', { number, diameter: shown });
-  }
   if (!shown) return '';
   return flowName
     ? t('queueTodo.hotend', { diameter: shown, flow: flowName })

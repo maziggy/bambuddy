@@ -6596,8 +6596,8 @@ export default {
     requiredTypeNotInPrinter: 'Type de filament requis introuvable dans l’imprimante.',
     // A slot feeding another rack hotend than the file was sliced for (#3883).
     statusWrongHotend: "Mauvais hotend",
-    slotOnOtherHotend: "Cet emplacement alimente un autre hotend ; le fichier a été tranché pour : {{hotend}}",
-    noSlotOnHotend: "Aucun emplacement de {{hotend}} ne contient ce filament",
+    slotOnOtherHotend: "Cet emplacement alimente un autre hotend ; le fichier a été tranché pour le {{hotend}}",
+    noSlotOnHotend: "Aucun emplacement du {{hotend}} ne contient ce filament",
     wrongHotendNotice: "Sur cette imprimante, chaque emplacement alimente son propre hotend. Chargez le filament dans un emplacement dont le hotend est celui pour lequel le fichier a été tranché, sinon la tâche l'attendra.",
     filamentBlockedSlot: 'Votre groupe ne peut pas utiliser {{filament}}',
     filamentBlockedFile: 'Ce fichier utilise un filament avec lequel votre groupe ne peut pas imprimer : {{filaments}}',
@@ -10051,9 +10051,6 @@ export default {
     // The rack hotend an H3C / P3C file was sliced for (#3883).
     hotend: "hotend {{diameter}} mm {{flow}}",
     hotendAnyFlow: "hotend {{diameter}} mm",
-    hotendNumbered: "hotend n° {{number}}, {{diameter}} mm {{flow}}",
-    hotendNumberedAnyFlow: "hotend n° {{number}}, {{diameter}} mm",
-    hotendNumberOnly: "hotend n° {{number}}",
     short: {
       plain: "Pas assez de {{filament}}",
       in: "Pas assez de {{filament}} dans {{slots}}",

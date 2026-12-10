@@ -10106,9 +10106,6 @@ export default {
     // The rack hotend an H3C / P3C file was sliced for (#3883).
     hotend: "хотенд {{diameter}} мм {{flow}}",
     hotendAnyFlow: "хотенд {{diameter}} мм",
-    hotendNumbered: "хотенд {{number}}, {{diameter}} мм {{flow}}",
-    hotendNumberedAnyFlow: "хотенд {{number}}, {{diameter}} мм",
-    hotendNumberOnly: "хотенд {{number}}",
     short: {
       plain: "Недостатньо філаменту {{filament}}",
       in: "Недостатньо філаменту {{filament}} у {{slots}}",

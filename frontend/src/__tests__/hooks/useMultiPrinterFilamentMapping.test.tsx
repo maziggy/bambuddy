@@ -269,7 +269,7 @@ describe('useMultiPrinterFilamentMapping — H3C rack hotends (#3883)', () => {
   } as unknown as PrinterStatus;
   const reqs = {
     filaments: [{
-      slot_id: 1, type: 'PETG', color: '#61C680', rack_position: 3, nozzle_diameter: '0.60', volume_type: 'High Flow',
+      slot_id: 1, type: 'PETG', color: '#61C680', nozzle_diameter: '0.60', volume_type: 'High Flow',
     }],
   } as never;
 
@@ -287,12 +287,12 @@ describe('useMultiPrinterFilamentMapping — H3C rack hotends (#3883)', () => {
     expect(result.current.printerResults[0].matchStatus).toBe('partial');
   });
 
-  it('keeps to the sliced position while the hotends are not reported (#3886)', () => {
+  it('does not filter while the hotends are not reported', () => {
     statusByPrinter[12] = { ...h3c, nozzle_rack: [] } as PrinterStatus;
     const { result } = renderHook(() =>
       useMultiPrinterFilamentMapping([12], [{ id: 12, name: 'H3C' }] as never, reqs, {}, {}, vi.fn(), false),
     );
 
-    expect(result.current.getFinalMapping(12)).toEqual([31]);
+    expect(result.current.getFinalMapping(12)).toEqual([28]);
   });
 });

@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import zipfile
+from collections.abc import Callable
 from xml.etree.ElementTree import Element as XmlElement
 
 import defusedxml.ElementTree as ET
@@ -90,6 +91,66 @@ def _ints(text: str | None) -> list[int] | None:
         return None
 
 
+def _recipe(project: dict, slot_id: int, components: list[int]) -> tuple[list[float], dict | None]:
+    ratios = _floats(_per_slot(project, "filament_mixed_sublayer_ratios", slot_id))
+    gradient = None
+    if _per_slot(project, "filament_mixed_gradient", slot_id) == "1":
+        span = _floats(_per_slot(project, "filament_mixed_gradient_range", slot_id))
+        if span is not None and len(span) == 2:
+            gradient = {"start": span[0], "end": span[1]}
+    return (ratios if ratios is not None and len(ratios) == len(components) else []), gradient
+
+
+def mixed_slot_ids(zf: zipfile.ZipFile) -> set[int]:
+    """Project slots that are mixes (``filament_is_mixed == "1"``); empty without project settings."""
+    flags = _read_project_settings(zf).get("filament_is_mixed")
+    if not isinstance(flags, list):
+        return set()
+    return {i + 1 for i, flag in enumerate(flags) if str(flag) == "1"}
+
+
+def project_mixed_filaments(zf: zipfile.ZipFile, used_slots: set[int] | None = None) -> list[dict]:
+    """The mixes a project defines, from ``project_settings.config`` (#3919).
+
+    For a project Bambu Studio has not sliced, which has no ``<mixed_filament>``
+    entries. Same entry shape as :func:`extract_mixed_filaments_from_3mf`. The
+    project does not say which plate prints which mix: pass the plate's
+    ``used_slots`` (``plate_used_slots``) to keep only those; None keeps every
+    mix. Only for unsliced files: a sliced plate lists exactly the mixes it
+    prints, and one that lists none prints none.
+    """
+    project = _read_project_settings(zf)
+    out: list[dict] = []
+    for slot_id in sorted(mixed_slot_ids(zf)):
+        if used_slots is not None and slot_id not in used_slots:
+            continue
+        components = _ints(_per_slot(project, "filament_mixed_components", slot_id))
+        if not components:
+            continue
+        ratios, gradient = _recipe(project, slot_id, components)
+        out.append(
+            {
+                "slot_id": slot_id,
+                "type": _per_slot(project, "filament_type", slot_id),
+                "color": _per_slot(project, "filament_colour", slot_id),
+                "components": components,
+                "ratios": ratios,
+                "gradient": gradient,
+            }
+        )
+    return out
+
+
+def with_mix_components(used: set[int], mixes: list[dict]) -> set[int]:
+    """``used`` plus the physical components of every mix in it: a plate that prints a
+    mix of Cyan and Magenta uses both spools even when no object is assigned to them."""
+    out = set(used)
+    for mix in mixes:
+        if mix["slot_id"] in used:
+            out.update(mix["components"])
+    return out
+
+
 def extract_mixed_filaments_from_3mf(zf: zipfile.ZipFile, plate_id: int | None = None) -> list[dict]:
     """The mixed slots a plate prints, sorted by slot.
 
@@ -102,6 +163,9 @@ def extract_mixed_filaments_from_3mf(zf: zipfile.ZipFile, plate_id: int | None =
     ``plate_id`` no plate carries gives ``[]``: unlike the physical-slot readers,
     this does not fall back to every plate, because a mix listed for the wrong
     plate would claim a color that plate never prints.
+
+    An unsliced project has no ``<mixed_filament>``: see
+    :func:`project_mixed_filaments`.
 
     Never raises; a malformed entry is skipped and an unreadable file gives ``[]``.
     """
@@ -125,19 +189,13 @@ def extract_mixed_filaments_from_3mf(zf: zipfile.ZipFile, plate_id: int | None =
             if slot_id in by_slot or not components:
                 continue
 
-            ratios = _floats(_per_slot(project, "filament_mixed_sublayer_ratios", slot_id))
-            gradient = None
-            if _per_slot(project, "filament_mixed_gradient", slot_id) == "1":
-                span = _floats(_per_slot(project, "filament_mixed_gradient_range", slot_id))
-                if span is not None and len(span) == 2:
-                    gradient = {"start": span[0], "end": span[1]}
-
+            ratios, gradient = _recipe(project, slot_id, components)
             by_slot[slot_id] = {
                 "slot_id": slot_id,
                 "type": entry.get("type") or "",
                 "color": entry.get("color") or "",
                 "components": components,
-                "ratios": ratios if ratios is not None and len(ratios) == len(components) else [],
+                "ratios": ratios,
                 "gradient": gradient,
             }
     return [by_slot[slot] for slot in sorted(by_slot)]
@@ -174,3 +232,55 @@ def pad_mapping_for_mixed_slots(mapping: list, slot_count: int) -> list:
     if len(mapping) >= slot_count:
         return mapping
     return [*mapping, *([-1] * (slot_count - len(mapping)))]
+
+
+def _is_sliced(zf: zipfile.ZipFile) -> bool:
+    return any(name.startswith("Metadata/plate_") and name.endswith(".gcode") for name in zf.namelist())
+
+
+def plate_mixed_filaments(
+    zf: zipfile.ZipFile, model_bytes: Callable[[], bytes | None], plate_id: int | None
+) -> list[dict]:
+    """The mixes ``plate_id`` prints, for a sliced file or an unsliced project (#3919).
+
+    A sliced file lists them per plate in ``slice_info.config``. An unsliced
+    project only defines them; the plate's objects say which it uses
+    (``plate_used_slots`` on the whole file), and without that every mix counts.
+    ``model_bytes`` reads the whole file, so it is called only for an unsliced
+    project that has mixes.
+    """
+    if _is_sliced(zf):
+        return extract_mixed_filaments_from_3mf(zf, plate_id=plate_id)
+    if not mixed_slot_ids(zf):
+        return []
+    from backend.app.services.slicer_3mf_convert import plate_used_slots
+
+    data = model_bytes()
+    used = plate_used_slots(data, plate_id) if data is not None else None
+    return project_mixed_filaments(zf, used)
+
+
+def mark_used_through_mixes(
+    zf: zipfile.ZipFile, filaments: list[dict], used_slot_ids: set[int], mixed_filaments: list[dict]
+) -> list[dict]:
+    """Flag ``used_in_plate`` on an unsliced project's physical rows and return its plate's mixes.
+
+    ``used_slot_ids`` are the slots the plate prints with (mixes included); empty
+    means unknown, and every row counts as used. ``mixed_filaments`` already read
+    from the file win; otherwise the project's own mixes, limited to the used ones.
+    A physical slot is used when the plate prints it directly or through a used mix.
+    """
+    mixes = mixed_filaments or project_mixed_filaments(zf, used_slot_ids or None)
+    used = with_mix_components(used_slot_ids, mixes)
+    for filament in filaments:
+        filament["used_in_plate"] = not used_slot_ids or filament["slot_id"] in used
+    return mixes
+
+
+def has_layer_height_profile(zf: zipfile.ZipFile) -> bool:
+    """Whether the project has a variable layer height profile (Bambu Studio writes
+    ``Metadata/layer_heights_profile.txt`` only when one is set)."""
+    try:
+        return bool(zf.read("Metadata/layer_heights_profile.txt").strip())
+    except Exception:
+        return False

@@ -1973,6 +1973,9 @@ def extract_project_filaments_from_3mf(zf: zipfile.ZipFile) -> list[dict]:
     The SliceModal needs this on **unsliced** project files: slice_info.config
     is empty until Bambu Studio has actually sliced the project, but the user
     can still pick filament profiles for a slice we're about to perform.
+
+    Mixed slots are left out (#3919): Bambu Studio keeps the physical slots at
+    1..N and the mixes after them, so the list stays positional.
     """
     if "Metadata/project_settings.config" not in zf.namelist():
         return []
@@ -1987,8 +1990,13 @@ def extract_project_filaments_from_3mf(zf: zipfile.ZipFile) -> list[dict]:
     slot_count = max(
         len(types_arr) if isinstance(types_arr, list) else 0, len(colors_arr) if isinstance(colors_arr, list) else 0
     )
+    mixed = proj.get("filament_is_mixed")
+    mixed = mixed if isinstance(mixed, list) else []
     out: list[dict] = []
     for i in range(slot_count):
+        # A mixed slot (#3919) is printed from physical slots; nothing is loaded for it.
+        if i < len(mixed) and str(mixed[i]) == "1":
+            continue
         out.append(
             {
                 "slot_id": i + 1,

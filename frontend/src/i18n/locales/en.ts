@@ -9852,6 +9852,7 @@ export default {
     nativeCallbackHint: 'A mobile or desktop app uses its own scheme, such as bambuddy://oauth. Web addresses and schemes the browser opens itself (javascript:, data:, file: and the like) are refused.',
     actsAsUser: 'May act as the user',
     actsAsUserHint: 'The app also gets a Bambuddy session for whoever signs in, and can do everything they can until that session ends. Turning this on asks everyone for permission again; turning it off ends the sessions it was given.',
+    actsAsUserAdmin: 'An app acting as an admin can do admin tasks too, such as adding users, and what it creates or changes stays after its access ends.',
     actsAsUserAlways: 'Always',
     builtinBadge: 'Built in',
     secret: {

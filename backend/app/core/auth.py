@@ -1124,6 +1124,21 @@ async def verify_websocket_token_principal(token: str) -> tuple[str, int | None]
         return row.username or "", row.api_key_id
 
 
+async def websocket_token_app(token: str) -> int | None:
+    """The connected app that minted a WebSocket connect token with its login
+    token (app_bound), else None. Stamped on the socket so revoking the app's
+    access closes it (connected_apps._close_app_sockets)."""
+    async with async_session() as db:
+        return (
+            await db.execute(
+                select(AuthEphemeralToken.provider_id).where(
+                    AuthEphemeralToken.token == token,
+                    AuthEphemeralToken.token_type == "websocket",
+                )
+            )
+        ).scalar_one_or_none()
+
+
 _NO_PRINTERS = PrinterScope(frozenset())
 
 

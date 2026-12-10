@@ -299,6 +299,7 @@ export function ConnectedAppsSection() {
         {native ? t('connectedApps.nativeCallbackHint') : t('connectedApps.callbackHint')}
       </p>
       {!native && actsAsUser && <p className="text-xs text-bambu-gray">{t('connectedApps.actsAsUserHint')}</p>}
+      {(native || actsAsUser) && <p className="text-xs text-bambu-gray">{t('connectedApps.actsAsUserAdmin')}</p>}
 
       {isLoading ? null : apps.length === 0 ? (
         <p className="text-sm text-bambu-gray">{t('connectedApps.empty')}</p>

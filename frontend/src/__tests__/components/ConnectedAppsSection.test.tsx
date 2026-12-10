@@ -101,8 +101,10 @@ describe('ConnectedAppsSection', () => {
 
     await userEvent.type(screen.getByLabelText('App name'), 'Assistant');
     await userEvent.type(screen.getByLabelText('Callback URL'), 'https://mcp.example/callback');
+    expect(screen.queryByText(/acting as an admin/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('checkbox', { name: 'May act as the user' }));
     expect(screen.getByText(/asks everyone for permission again/)).toBeInTheDocument();
+    expect(screen.getByText(/acting as an admin can do admin tasks too/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add app' }));
 
     expect(create).toHaveBeenCalledWith({
@@ -128,6 +130,7 @@ describe('ConnectedAppsSection', () => {
     // Native apps always act as the user: there is nothing to choose.
     expect(screen.queryByRole('checkbox', { name: 'May act as the user' })).not.toBeInTheDocument();
     expect(screen.getByText(/uses its own scheme/)).toBeInTheDocument();
+    expect(screen.getByText(/acting as an admin can do admin tasks too/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('App name'), 'My phone app');
     await userEvent.type(screen.getByLabelText('Callback URL'), 'myapp://oauth');
     await userEvent.click(screen.getByRole('button', { name: 'Add app' }));

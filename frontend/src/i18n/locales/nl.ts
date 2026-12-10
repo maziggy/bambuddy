@@ -9849,6 +9849,7 @@ export default {
     nativeCallbackHint: 'Een mobiele of desktop-app gebruikt een eigen schema, zoals bambuddy://oauth. Webadressen en schema\'s die de browser zelf opent (javascript:, data:, file: en dergelijke) worden geweigerd.',
     actsAsUser: 'Mag namens de gebruiker handelen',
     actsAsUserHint: 'De app krijgt ook een Bambuddy-sessie voor wie inlogt en kan alles wat die persoon kan, tot die sessie afloopt. Aanzetten vraagt iedereen opnieuw om toestemming; uitzetten beëindigt de sessies die de app heeft gekregen.',
+    actsAsUserAdmin: 'Een app die als beheerder handelt, kan ook beheertaken doen, zoals gebruikers toevoegen, en wat hij aanmaakt of wijzigt blijft bestaan als zijn toegang eindigt.',
     actsAsUserAlways: 'Altijd',
     builtinBadge: 'Ingebouwd',
     secret: {

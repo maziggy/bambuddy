@@ -9781,6 +9781,7 @@ export default {
     nativeCallbackHint: '行動或桌面應用程式使用自己的協定，例如 bambuddy://oauth。網址以及瀏覽器自行開啟的協定（javascript:、data:、file: 等）會被拒絕。',
     actsAsUser: '可以使用者身分操作',
     actsAsUserHint: '應用程式還會取得登入者的 Bambuddy 工作階段，在該工作階段結束前可以做該使用者能做的一切。開啟後會重新徵求所有人的許可；關閉後會結束已交給應用程式的工作階段。',
+    actsAsUserAdmin: '以管理員身分操作的應用程式也可以執行管理工作，例如新增使用者；它建立或變更的內容在其存取結束後仍會保留。',
     actsAsUserAlways: '一律',
     builtinBadge: '內建',
     secret: {

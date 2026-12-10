@@ -9781,6 +9781,7 @@ export default {
     nativeCallbackHint: '移动或桌面应用使用自己的协议，例如 bambuddy://oauth。网址以及浏览器自行打开的协议（javascript:、data:、file: 等）会被拒绝。',
     actsAsUser: '可以以用户身份操作',
     actsAsUserHint: '应用还会获得登录者的 Bambuddy 会话，在该会话结束前可以做该用户能做的一切。开启后会重新征求所有人的许可；关闭后会结束已交给应用的会话。',
+    actsAsUserAdmin: '以管理员身份操作的应用也可以执行管理任务，例如添加用户；它创建或更改的内容在其访问结束后仍会保留。',
     actsAsUserAlways: '始终',
     builtinBadge: '内置',
     secret: {

@@ -9783,6 +9783,7 @@ export default {
     nativeCallbackHint: 'Un\'app mobile o desktop usa un proprio schema, ad esempio bambuddy://oauth. Gli indirizzi web e gli schemi che il browser apre da sé (javascript:, data:, file: e simili) vengono rifiutati.',
     actsAsUser: 'Può agire come l\'utente',
     actsAsUserHint: 'L\'app riceve anche una sessione Bambuddy per chi accede e può fare tutto ciò che quella persona può fare, finché la sessione non termina. Attivandolo si chiede di nuovo il permesso a tutti; disattivandolo terminano le sessioni ricevute.',
+    actsAsUserAdmin: 'Un\'app che agisce come amministratore può svolgere anche compiti di amministrazione, come aggiungere utenti, e ciò che crea o modifica resta anche dopo la fine del suo accesso.',
     actsAsUserAlways: 'Sempre',
     builtinBadge: 'Integrata',
     secret: {

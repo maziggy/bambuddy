@@ -9806,6 +9806,7 @@ export default {
     nativeCallbackHint: 'Una app móvil o de escritorio usa su propio esquema, como bambuddy://oauth. Se rechazan las direcciones web y los esquemas que abre el propio navegador (javascript:, data:, file: y similares).',
     actsAsUser: 'Puede actuar como el usuario',
     actsAsUserHint: 'La app también recibe una sesión de Bambuddy de quien inicia sesión y puede hacer todo lo que esa persona puede hasta que la sesión termine. Al activarlo se vuelve a pedir permiso a todos; al desactivarlo terminan las sesiones que recibió.',
+    actsAsUserAdmin: 'Una app que actúa como administrador también puede hacer tareas de administración, como añadir usuarios, y lo que crea o cambia se queda cuando termina su acceso.',
     actsAsUserAlways: 'Siempre',
     builtinBadge: 'Integrada',
     secret: {

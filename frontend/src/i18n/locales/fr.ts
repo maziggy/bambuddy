@@ -9784,6 +9784,7 @@ export default {
     nativeCallbackHint: 'Une application mobile ou de bureau utilise son propre schéma, par exemple bambuddy://oauth. Les adresses web et les schémas que le navigateur ouvre lui-même (javascript:, data:, file: et similaires) sont refusés.',
     actsAsUser: 'Peut agir en tant qu\'utilisateur',
     actsAsUserHint: 'L\'application reçoit aussi une session Bambuddy pour la personne qui se connecte et peut faire tout ce qu\'elle peut faire jusqu\'à la fin de cette session. L\'activer redemande l\'autorisation à tout le monde ; le désactiver met fin aux sessions qu\'elle a reçues.',
+    actsAsUserAdmin: 'Une application qui agit en tant qu\'administrateur peut aussi faire des tâches d\'administration, comme ajouter des utilisateurs, et ce qu\'elle crée ou modifie reste après la fin de son accès.',
     actsAsUserAlways: 'Toujours',
     builtinBadge: 'Intégrée',
     secret: {

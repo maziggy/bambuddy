@@ -9797,6 +9797,7 @@ export default {
     nativeCallbackHint: 'モバイルやデスクトップのアプリは bambuddy://oauth のような独自のスキームを使います。Web アドレスや、ブラウザー自身が開くスキーム（javascript:、data:、file: など）は使えません。',
     actsAsUser: 'ユーザーとして操作できる',
     actsAsUserHint: 'サインインした人の Bambuddy セッションもアプリに渡され、そのセッションが終わるまで、その人ができることはすべてアプリにもできます。オンにすると全員にもう一度許可を求めます。オフにすると、アプリに渡したセッションは終了します。',
+    actsAsUserAdmin: '管理者として動作するアプリは、ユーザーの追加などの管理作業も行えます。アプリが作成・変更したものは、アクセスが終わった後も残ります。',
     actsAsUserAlways: '常に',
     builtinBadge: '組み込み',
     secret: {

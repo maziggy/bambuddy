@@ -9880,6 +9880,7 @@ errors: {
     nativeCallbackHint: 'En mobil- eller datorapp använder ett eget schema, till exempel bambuddy://oauth. Webbadresser och scheman som webbläsaren öppnar själv (javascript:, data:, file: och liknande) avvisas.',
     actsAsUser: 'Får agera som användaren',
     actsAsUserHint: 'Appen får också en Bambuddy-session för den som loggar in och kan göra allt den personen kan tills sessionen tar slut. Att slå på det frågar alla om lov igen; att slå av det avslutar de sessioner appen har fått.',
+    actsAsUserAdmin: 'En app som agerar som administratör kan också utföra administratörsuppgifter, till exempel lägga till användare, och det den skapar eller ändrar finns kvar när dess åtkomst upphör.',
     actsAsUserAlways: 'Alltid',
     builtinBadge: 'Inbyggd',
     secret: {

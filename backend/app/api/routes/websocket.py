@@ -27,6 +27,7 @@ from backend.app.core.auth import (
     principal_printer_scope,
     usable_api_key_prefix,
     verify_websocket_token_principal,
+    websocket_token_app,
 )
 from backend.app.core.database import async_session
 from backend.app.core.printer_scope import ALL_PRINTERS, PrinterScope
@@ -204,6 +205,15 @@ async def websocket_endpoint(websocket: WebSocket, token: str | None = Query(def
     # ``broadcast_to_principal()`` helper can filter on it without
     # touching every call site.
     websocket.state.bambuddy_principal = principal
+    # The connected app that opened it, if any (#3293): revoking the app's
+    # access closes it. Its token is deleted before that close, so one
+    # revoked while this connects fails the token re-check below.
+    try:
+        websocket.state.bambuddy_app_id = await websocket_token_app(token) if auth_required and token else None
+    except Exception:  # SEC-AUTH-EXC: unknown app → refuse connect (fail-closed)
+        logger.error("WebSocket app lookup failed; refusing connection", exc_info=True)
+        await websocket.close(code=_WS_CLOSE_UNAUTHORIZED)
+        return
     await ws_manager.connect(websocket)
     # And the token still there: whatever ends a session (password change or
     # reset, 2FA removal, deactivation) drops it before closing the user's

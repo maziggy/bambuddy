@@ -62,6 +62,7 @@ from backend.app.core.auth import (
     get_user_by_username,
     is_auth_enabled,
     minting_session_limits,
+    refuse_app_session,
     resolve_session_max_minutes,
     security,
     session_dated,
@@ -70,6 +71,7 @@ from backend.app.core.auth import (
 )
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
+from backend.app.core.websocket import ws_manager
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, EventType, TokenType
 from backend.app.models.connected_app import CLIENT_TYPE_NATIVE, ConnectedApp, ConnectedAppGrant
 from backend.app.models.user import User
@@ -199,6 +201,13 @@ async def _revoke_app_tokens(db: AsyncSession, app_id: int, username: str | None
     return len(live)
 
 
+async def _close_app_sockets(app_id: int, user_id: int | None = None) -> None:
+    """Close the WebSockets the app opened, after the commit that revoked its
+    tokens: a socket is checked only when it connects, and one connecting in
+    between finds its token gone."""
+    await ws_manager.close_app(app_id, user_id)
+
+
 async def _forget_consent(db: AsyncSession, app_id: int) -> None:
     """Drop the app's grants and pending codes: everyone is asked again. The caller commits."""
     await db.execute(delete(ConnectedAppGrant).where(ConnectedAppGrant.app_id == app_id))
@@ -285,17 +294,22 @@ async def update_connected_app(
             app.redirect_uri = validate_redirect_uri_for(app.client_type, data.redirect_uri)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+    revoked = False
     if data.enabled is not None:
         if app.enabled and not data.enabled:
             await _revoke_app_tokens(db, app.id)
+            revoked = True
         app.enabled = data.enabled
     if data.can_act_as_user is not None and data.can_act_as_user != app.can_act_as_user:
         if data.can_act_as_user:
             await _forget_consent(db, app.id)
         else:
             await _revoke_app_tokens(db, app.id)
+            revoked = True
         app.can_act_as_user = data.can_act_as_user
     await db.commit()
+    if revoked:
+        await _close_app_sockets(app_id)
     await db.refresh(app)
     return app
 
@@ -333,6 +347,7 @@ async def delete_connected_app(
     await _revoke_app_tokens(db, app.id)
     await db.delete(app)
     await db.commit()
+    await _close_app_sockets(app_id)
     logger.info("Connected app %s deleted", app_id)
     return {"message": "Connected app deleted"}
 
@@ -376,6 +391,9 @@ async def require_signed_in_user(
 
 
 async def _app_for_authorize(db: AsyncSession, client_id: str, redirect_uri: str) -> ConnectedApp:
+    # A connected app's login token may not sign its user in to an app (#3293):
+    # that app's token would outlive this one's revocation.
+    refuse_app_session("Sign-ins to connected apps")
     result = await db.execute(select(ConnectedApp).where(ConnectedApp.client_id == client_id))
     app = result.scalar_one_or_none()
     # One message for every case: the page must not redirect anywhere unless
@@ -561,6 +579,7 @@ async def revoke_my_connected_app(
         await db.rollback()
         raise HTTPException(404, "This app has no access to your account")
     await db.commit()
+    await _close_app_sockets(app_id, user_id)
     logger.info("Connected app %s: user %s revoked its access (%d login tokens)", app_id, user_id, revoked)
     return Response(status_code=204)
 

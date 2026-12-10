@@ -234,9 +234,9 @@ class TestTokenNeverOutlivesItsSession:
         app = await _register_native(async_client, admin_token)
         short = create_access_token(data={"sub": "shopworker"}, expires_delta=timedelta(minutes=10))
         first = (await _sign_in(async_client, short, app))["access_token"]
-        second = (await _sign_in(async_client, first, app))["access_token"]
-        assert _claims(second)["exp"] <= _claims(short)["exp"]
-        assert _claims(second)["auth_time"] == _claims(short)["auth_time"]
+        # An app's login token signs no one in to an app at all (#3293 review).
+        _, challenge = _pkce()
+        assert (await _authorize(async_client, first, app, challenge)).status_code == 403
 
     async def test_a_code_whose_session_has_ended_is_refused(self, async_client, admin_token, operator, db_session):
         app = await _register_native(async_client, admin_token)

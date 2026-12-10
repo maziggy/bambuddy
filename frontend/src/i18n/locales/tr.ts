@@ -9737,6 +9737,7 @@ export default {
     nativeCallbackHint: 'Mobil veya masaüstü uygulaması bambuddy://oauth gibi kendi şemasını kullanır. Web adresleri ve tarayıcının kendisinin açtığı şemalar (javascript:, data:, file: ve benzerleri) reddedilir.',
     actsAsUser: 'Kullanıcı olarak işlem yapabilir',
     actsAsUserHint: 'Uygulama, oturum açan kişi için bir Bambuddy oturumu da alır ve oturum bitene kadar o kişinin yapabildiği her şeyi yapabilir. Açmak herkesten yeniden izin ister; kapatmak uygulamaya verilen oturumları sonlandırır.',
+    actsAsUserAdmin: 'Yönetici olarak hareket eden bir uygulama, kullanıcı eklemek gibi yönetici işlerini de yapabilir; oluşturduğu veya değiştirdiği şeyler erişimi bittiğinde de kalır.',
     actsAsUserAlways: 'Her zaman',
     builtinBadge: 'Yerleşik',
     secret: {

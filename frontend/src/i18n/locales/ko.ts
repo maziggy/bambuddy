@@ -9240,6 +9240,7 @@ export default {
     nativeCallbackHint: '모바일 또는 데스크톱 앱은 bambuddy://oauth 같은 자체 스킴을 사용합니다. 웹 주소와 브라우저가 직접 여는 스킴(javascript:, data:, file: 등)은 거부됩니다.',
     actsAsUser: '사용자로서 작업 가능',
     actsAsUserHint: '앱은 로그인한 사람의 Bambuddy 세션도 받으며, 그 세션이 끝날 때까지 그 사람이 할 수 있는 모든 작업을 할 수 있습니다. 켜면 모든 사람에게 다시 허락을 구하고, 끄면 앱이 받은 세션이 종료됩니다.',
+    actsAsUserAdmin: '관리자로 동작하는 앱은 사용자 추가 같은 관리 작업도 할 수 있으며, 앱이 만들거나 바꾼 것은 접근 권한이 끝난 뒤에도 남습니다.',
     actsAsUserAlways: '항상',
     builtinBadge: '기본 제공',
     secret: {

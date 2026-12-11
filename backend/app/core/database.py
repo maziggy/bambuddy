@@ -5806,14 +5806,6 @@ async def _run_migrations(conn):
         conn, "ALTER TABLE notification_providers ADD COLUMN on_ams_drying_complete BOOLEAN DEFAULT FALSE"
     )
 
-    async with conn.begin_nested():
-        await conn.execute(
-            text(
-                "UPDATE notification_providers SET on_ams_drying_complete = :off WHERE on_ams_drying_complete IS NULL"
-            ),
-            {"off": False},
-        )
-
     # Migration: auto-drying-suspended notification opt-in (#2770). Defaults ON:
     # it fires at most once per AMS unit, and only to say Bambuddy has STOPPED
     # doing something it was doing before — silence there reads as "still

@@ -164,29 +164,22 @@ async def test_existing_provider_migration_is_off_and_idempotent(
 
 @pytest.mark.parametrize("record_fails", [False, True])
 async def test_main_cycle_end_callback_dispatches_independently(record_fails, monkeypatch):
-    import ast
-    from pathlib import Path
     from types import SimpleNamespace
 
     from backend.app import main
 
-    # Run the actual nested callback without starting the MQTT clients/schedulers.
-    tree = ast.parse(Path(main.__file__).read_text())
-    callback = next(
-        node for node in ast.walk(tree) if isinstance(node, ast.AsyncFunctionDef) and node.name == "on_drying_cycle_end"
-    )
-    namespace = dict(vars(main))
-    exec(compile(ast.Module(body=[callback], type_ignores=[]), str(main.__file__), "exec"), namespace)
     session = AsyncMock()
     session.__aenter__.return_value = AsyncMock()
-    namespace["async_session"] = MagicMock(return_value=session)
-    namespace["printer_manager"] = SimpleNamespace(get_printer=lambda _: SimpleNamespace(name="Workshop"))
+    monkeypatch.setattr(main, "async_session", MagicMock(return_value=session))
+    monkeypatch.setattr(
+        main, "printer_manager", SimpleNamespace(get_printer=lambda _: SimpleNamespace(name="Workshop"))
+    )
     notify = AsyncMock()
-    namespace["notification_service"] = SimpleNamespace(on_ams_drying_complete=notify)
+    monkeypatch.setattr(main, "notification_service", SimpleNamespace(on_ams_drying_complete=notify))
     record = AsyncMock(side_effect=RuntimeError("inventory unavailable") if record_fails else None)
     monkeypatch.setattr("backend.app.services.spool_drying.record_drying_cycle", record)
 
-    await namespace["on_drying_cycle_end"](1, FULL)
+    await main.handle_drying_cycle_end(1, FULL)
 
-    record.assert_awaited_once()
+    record.assert_awaited_once_with(session.__aenter__.return_value, 1, FULL)
     notify.assert_awaited_once_with(1, "Workshop", FULL, session.__aenter__.return_value)

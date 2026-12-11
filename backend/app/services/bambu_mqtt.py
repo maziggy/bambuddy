@@ -4681,6 +4681,8 @@ class BambuMQTTClient:
             self._previous_dry_times[ams_id] = current
             cut_off = self._dry_end_was_cut_off(ams_id, previous, current)
             if current > 0:
+                if seen_before and previous == 0:
+                    self._drying_stops_sent.discard(ams_id)
                 cycle = self._dry_cycles.get(ams_id)
                 if cycle is None or previous == 0:
                     cycle = {
@@ -4733,7 +4735,11 @@ class BambuMQTTClient:
                 if self.on_drying_cycle_end:
                     self.on_drying_cycle_end(
                         self._drying_cycle_end(
-                            ams_id, previous, cycle, self._drying_cycle_slots(ams_id, ams_unit, cycle), interrupted=cut_off or stopped,
+                            ams_id,
+                            previous,
+                            cycle,
+                            self._drying_cycle_slots(ams_id, ams_unit, cycle),
+                            interrupted=cut_off or stopped,
                         )
                     )
 
@@ -4806,7 +4812,12 @@ class BambuMQTTClient:
 
     @staticmethod
     def _drying_cycle_end(
-        ams_id: int, remaining: int, cycle: dict[str, object], slots: tuple[int, ...] | None = None, *, interrupted: bool = False
+        ams_id: int,
+        remaining: int,
+        cycle: dict[str, object],
+        slots: tuple[int, ...] | None = None,
+        *,
+        interrupted: bool = False,
     ) -> DryingCycleEnd:
         """Build the cycle-end report from the record kept while it ran."""
         target = cycle.get("target")

@@ -1,0 +1,200 @@
+2026-12-12 01:15:49,432 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:15:51,186 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54665 bytes
+2026-12-12 01:16:33,051 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-12 01:16:44,331 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:16:44,332 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:16:45,829 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55639 bytes
+2026-12-12 01:17:33,173 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:17:33,174 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:17:35,266 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54272 bytes
+2026-12-12 01:18:23,504 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:18:23,504 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:18:26,556 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54337 bytes
+2026-12-12 01:19:17,893 INFO [backend.app.main] [-] [Printer 1] Broadcasting AMS change via WebSocket
+2026-12-12 01:19:17,922 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:19:17,923 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:19:17,939 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:19:19,527 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 51154 bytes
+2026-12-12 01:19:19,528 INFO [backend.app.services.camera] [-] Reusing in-flight camera capture for [IP]: 51154 bytes (no second connection opened)
+2026-12-12 01:19:19,529 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 51154 bytes
+2026-12-12 01:19:20,537 INFO [backend.app.services.notification_service] [-] Sent notification via pushover notifications
+2026-12-12 01:20:02,620 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:20:02,620 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:20:04,547 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 56254 bytes
+2026-12-12 01:20:33,034 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:20:33,034 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:20:34,856 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 53925 bytes
+2026-12-12 01:20:59,675 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:20:59,675 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:21:01,311 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55892 bytes
+2026-12-12 01:21:33,102 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-12 01:21:46,370 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:21:46,370 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:21:47,930 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55702 bytes
+2026-12-12 01:22:38,711 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:22:38,712 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:22:40,440 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 56691 bytes
+2026-12-12 01:23:27,446 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:23:27,447 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:23:30,873 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 56567 bytes
+2026-12-12 01:23:53,028 INFO [backend.app.main] [-] [Printer 1] Broadcasting AMS change via WebSocket
+2026-12-12 01:24:21,505 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:24:21,505 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:24:22,720 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55730 bytes
+2026-12-12 01:25:14,136 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:25:14,137 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:25:16,148 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 51200 bytes
+2026-12-12 01:26:00,768 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:26:00,769 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:26:02,084 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 45785 bytes
+2026-12-12 01:26:26,532 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:26:26,532 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:26:29,317 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 52800 bytes
+2026-12-12 01:26:33,136 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-12 01:26:52,850 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:26:52,851 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:26:54,114 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54827 bytes
+2026-12-12 01:27:41,488 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:27:41,488 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:27:43,611 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55772 bytes
+2026-12-12 01:28:36,266 INFO [backend.app.main] [-] [Printer 1] Broadcasting AMS change via WebSocket
+2026-12-12 01:28:36,293 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:28:36,294 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:28:37,510 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55778 bytes
+2026-12-12 01:29:24,162 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:29:24,163 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:29:25,681 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55380 bytes
+2026-12-12 01:30:12,938 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:30:12,939 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:30:14,702 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55235 bytes
+2026-12-12 01:31:07,923 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:31:07,923 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:31:09,271 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 52822 bytes
+2026-12-12 01:31:33,181 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-12 01:31:54,634 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:31:54,634 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:31:56,055 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 52889 bytes
+2026-12-12 01:32:27,071 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:32:27,072 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:32:29,025 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55181 bytes
+2026-12-12 01:32:55,257 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:32:55,258 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:32:56,574 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55786 bytes
+2026-12-12 01:33:34,159 INFO [backend.app.main] [-] [Printer 1] Broadcasting AMS change via WebSocket
+2026-12-12 01:33:40,213 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:33:40,213 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:33:41,756 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54617 bytes
+2026-12-12 01:34:28,232 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:34:28,233 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:34:30,257 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55791 bytes
+2026-12-12 01:35:20,970 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:35:20,970 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:35:22,614 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 55311 bytes
+2026-12-12 01:35:52,801 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False)
+2026-12-12 01:35:52,803 INFO [backend.app.main] [-] [#1752] Printer 1 connected→disconnected edge; scheduling offline notification in 60s
+2026-12-12 01:35:56,886 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Dropped 6 command(s) queued on the previous MQTT connection
+2026-12-12 01:35:56,889 INFO [backend.app.main] [-] [#1752] Printer 1 reconnected before debounce; cancelling pending offline notification
+2026-12-12 01:35:56,894 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/2, seq_id=11)
+2026-12-12 01:35:58,428 INFO [backend.app.main] [-] [Printer 1] Broadcasting AMS change via WebSocket
+2026-12-12 01:35:58,473 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=10, 0 profiles, matched=True
+2026-12-12 01:35:58,474 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-12 01:35:58,475 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=11, 0 profiles, matched=True
+2026-12-12 01:35:58,476 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 1
+2026-12-12 01:35:58,476 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-12 01:35:58,477 INFO [backend.app.main] [-] [Printer 1] Primed K-profile table for nozzle 0.4: 0 profiles
+2026-12-12 01:36:13,704 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:36:13,705 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:36:15,864 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54975 bytes
+2026-12-12 01:36:24,824 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-12 01:36:33,217 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-12 01:36:37,713 INFO [uvicorn.access] [-] [IP]:46788 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-12 01:36:37,860 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-12 01:36:37,865 INFO [uvicorn.error] [-] [IP]:61455 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-12 01:36:37,866 INFO [uvicorn.error] [-] connection open
+2026-12-12 01:36:37,887 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-12 01:36:37,888 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-12 01:37:04,101 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:37:04,102 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:37:06,244 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 50029 bytes
+2026-12-12 01:37:50,914 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:37:50,914 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:37:52,808 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 46541 bytes
+2026-12-12 01:37:59,007 INFO [backend.app.main] [-] [Printer 1] Broadcasting AMS change via WebSocket
+2026-12-12 01:38:23,354 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:38:23,354 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:38:25,516 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 53015 bytes
+2026-12-12 01:38:49,066 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:38:49,066 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:38:50,880 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54700 bytes
+2026-12-12 01:39:09,636 INFO [uvicorn.access] [-] [IP]:56960 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-12 01:39:10,737 INFO [uvicorn.access] [-] [IP]:16745 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-12 01:39:11,004 INFO [uvicorn.access] [-] [IP]:42796 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-12 01:39:11,251 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-12 01:39:11,259 INFO [uvicorn.error] [-] [IP]:32135 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-12 01:39:11,260 INFO [uvicorn.error] [-] connection open
+2026-12-12 01:39:11,294 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-12 01:39:11,295 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-12 01:39:11,642 INFO [backend.app.api.routes.camera] [0175b1dd] Using chamber image protocol for P1S
+2026-12-12 01:39:11,643 INFO [backend.app.api.routes.camera] [0175b1dd] Camera viewer attached to printer-1 (subscribers=1)
+2026-12-12 01:39:11,644 INFO [backend.app.api.routes.camera] [0175b1dd] Starting chamber image stream for [IP] (stream_id=1-fanout-293c49ff, model=P1S)
+2026-12-12 01:39:11,906 INFO [backend.app.api.routes.printers] [aad66e59] Cover: resolved plate 1 before download (subtask=Funny_Banana_Folding_Fan_plate_1)
+2026-12-12 01:39:12,382 INFO [backend.app.api.routes.cloud] [b102f090] get_filament_info called with 3 IDs: ['GFL99', 'GFA00', 'GFA18']
+2026-12-12 01:39:12,511 INFO [backend.app.services.camera] [0175b1dd] Chamber image: connected to [IP]:6000
+2026-12-12 01:39:13,497 INFO [uvicorn.access] [-] [IP]:61344 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-12 01:39:19,436 INFO [backend.app.api.routes.camera] [0175b1dd] Camera viewer detached from printer-1 (subscribers=0)
+2026-12-12 01:39:19,444 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-12 01:39:20,491 INFO [uvicorn.access] [-] [IP]:62315 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-12 01:39:21,338 INFO [uvicorn.access] [-] [IP]:59696 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-12 01:39:22,025 INFO [uvicorn.access] [-] [IP]:29441 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-12 01:39:22,452 INFO [backend.app.api.routes.camera] [3efc5024] Using chamber image protocol for P1S
+2026-12-12 01:39:22,457 INFO [backend.app.api.routes.camera] [3efc5024] Camera viewer attached to printer-1 (subscribers=1)
+2026-12-12 01:39:23,132 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-12 01:39:23,234 INFO [uvicorn.error] [-] [IP]:40394 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-12 01:39:23,236 INFO [uvicorn.error] [-] connection open
+2026-12-12 01:39:23,270 INFO [backend.app.api.routes.cloud] [8f07ecfe] get_filament_info called with 3 IDs: ['GFL99', 'GFA00', 'GFA18']
+2026-12-12 01:39:23,320 INFO [uvicorn.access] [-] [IP]:64938 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-12 01:39:23,353 INFO [backend.app.api.routes.printers] [c8909976] Cover: resolved plate 1 before download (subtask=Funny_Banana_Folding_Fan_plate_1)
+2026-12-12 01:39:23,636 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-12 01:39:23,638 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-12 01:39:32,061 INFO [backend.app.main] [-] [SNAPSHOT] Using buffered frame for printer 1: 55197 bytes
+2026-12-12 01:39:42,297 INFO [backend.app.api.routes.camera] [3efc5024] Camera viewer detached from printer-1 (subscribers=0)
+2026-12-12 01:39:42,325 INFO [backend.app.api.routes.camera] [0175b1dd] Chamber image stream cancelled (stream_id=1-fanout-293c49ff)
+2026-12-12 01:39:42,385 INFO [backend.app.api.routes.camera] [0175b1dd] Chamber image stream stopped for [IP] (stream_id=1-fanout-293c49ff)
+2026-12-12 01:39:42,386 INFO [backend.app.api.routes.camera] [d3ed2c6c] Shut down camera fan-out broadcaster printer-1
+2026-12-12 01:39:42,386 INFO [backend.app.api.routes.camera] [d3ed2c6c] Stopped 0 camera stream(s) for printer 1
+2026-12-12 01:39:42,387 INFO [uvicorn.access] [-] [IP]:65026 - "POST /api/v1/printers/1/camera/stop?viewer=v83bfnxkvks HTTP/1.1" 200
+2026-12-12 01:40:27,738 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:40:27,738 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-12 01:40:27,746 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-12 01:40:29,152 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54628 bytes
+2026-12-12 01:40:29,153 INFO [backend.app.services.camera] [-] Reusing in-flight camera capture for [IP]: 54628 bytes (no second connection opened)
+2026-12-12 01:40:29,154 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 54628 bytes
+2026-12-12 01:40:29,724 INFO [backend.app.services.notification_service] [-] Sent notification via pushover notifications
+2026-12-12 01:40:52,295 INFO [backend.app.api.routes.support] [9419c5a1] Log level changed to DEBUG
+2026-12-12 01:40:52,296 INFO [backend.app.api.routes.bug_report] [9419c5a1] Bug report: enabled debug logging
+2026-12-12 01:40:52,297 DEBUG [backend.app.services.bambu_mqtt] [9419c5a1] [[SERIAL]] Requesting status update (pushall)
+2026-12-12 01:40:52,307 INFO [uvicorn.access] [-] [IP]:28028 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-12 01:40:53,346 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: Funny_Banana_Folding_Fan_plate_1.gcode.3mf, subtask_name: Funny_Banana_Folding_Fan_plate_1
+2026-12-12 01:40:53,347 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '1', 'tray_exist_bits': 'f', 'tray_is_bbl_bits': 'f', 'tray_tar': '1', 'tray_now': '1', 'tray_pre': '1', 'tray_read_done_bits': 'f', 'tray_reading_bits': '0', 'version': 10, 'insert_flag': True, 'power_on_flag': False}
+2026-12-12 01:40:53,347 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 1
+2026-12-12 01:40:53,348 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2026-12-12 01:40:53,349 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 info=0x1001 -> extruder 0
+2026-12-12 01:40:53,349 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-12 01:40:53,351 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 768 (main=3, sub=0)
+2026-12-12 01:40:53,351 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-12 01:40:53,352 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-12-12 01:40:53,352 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-12-12 01:40:53,353 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=5.0, heating=False, respect_local=False
+2026-12-12 01:40:53,354 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 5.0, target: 0.0, heating: False
+2026-12-12 01:40:53,354 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-12 01:40:53,354 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'ipcam_dev': '1', 'ipcam_record': 'enable', 'timelapse': 'disable', 'resolution': '', 'tutk_server': 'disable', 'mode_bits': 3}
+2026-12-12 01:40:53,355 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -30dBm
+2026-12-12 01:40:53,355 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'on'}]
+2026-12-12 01:40:53,355 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: Funny_Banana_Folding_Fan_plate_1.gcode.3mf, subtask: Funny_Banana_Folding_Fan_plate_1
+2026-12-12 01:40:55,312 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-12 01:40:55,312 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -28dBm
+2026-12-12 01:40:57,349 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-12 01:40:59,388 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-12 01:40:59,388 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -30dBm
+2026-12-12 01:41:05,543 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-12 01:41:05,543 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -29dBm

@@ -2,7 +2,7 @@
  * MixedFilamentList (#3901): a plate's mixed filaments, under its physical
  * ones, as a swatch and a recipe. Mixes are never slots, so nothing here picks.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { render } from '../utils';
 import { MixedFilamentList } from '../../components/MixedFilamentList';
@@ -101,8 +101,30 @@ describe('MixedFilamentList', () => {
     expect(row).toHaveTextContent('Magenta');
     expect(row).toHaveTextContent('90% → 10%');
     const swatch = screen.getByTestId('mix-swatch');
-    expect(swatch.style.background).toContain('linear-gradient');
+    expect(swatch.style.backgroundImage).toContain('linear-gradient');
     // Painted from the border edge, so the far end can't repeat under the border.
+    expect(swatch.style.backgroundOrigin).toBe('border-box');
+  });
+
+  it('a gradient swatch keeps its edges when its colors change', () => {
+    // The gradient must start under the swatch's border: on the padding box it
+    // repeats there and rims the swatch with the opposite end's color. The Slice
+    // dialog recolors swatches after they render, which reset an inline origin.
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { rerender } = render(<MixedFilamentList mixes={[gradientMix]} filaments={filaments} labels={labels} />);
+    rerender(
+      <MixedFilamentList
+        mixes={[gradientMix]}
+        filaments={filaments.map((f) => (f.slot_id === 3 ? { ...f, color: '#EC008C' } : f))}
+        labels={labels}
+      />,
+    );
+    // A browser resets background-origin whenever React rewrites the background
+    // shorthand, which React reports as a conflicting-style warning.
+    expect(errors.mock.calls.flat().join(' ')).not.toMatch(/conflicting property/);
+    errors.mockRestore();
+    const swatch = screen.getByTestId('mix-swatch');
+    expect(swatch.style.backgroundImage).toContain('linear-gradient');
     expect(swatch.style.backgroundOrigin).toBe('border-box');
   });
 });

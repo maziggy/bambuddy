@@ -35,7 +35,9 @@ export function plannedQueueFilaments(
   if (selectedPlate) {
     const bySlot = new Map((overrides ?? []).map((override) => [override.slot_id, override]));
     return selectedPlate.filaments
-      .filter((filament) => filament.used_in_plate !== false && filament.used_grams > 0)
+      // A plate lists the filaments it uses, a support filament the slicer
+      // weighs at 0.00 g among them (#3939).
+      .filter((filament) => filament.used_in_plate !== false)
       .map((filament) => {
         const override = bySlot.get(filament.slot_id);
         const color = override?.color ?? filament.color;

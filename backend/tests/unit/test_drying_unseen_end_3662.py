@@ -163,3 +163,28 @@ def test_a_forced_reconnect_counts_as_out_of_sight(client):
     _report(client, 0)
 
     assert client._completed == []
+
+
+def test_a_stop_sent_near_the_end_is_still_an_interrupted_cycle(client):
+    _report(client, 3)
+    client._drying_stops_sent.add(128)
+    _report(client, 0)
+
+    assert client._completed == [128]  # Smart-plug callback behavior stays unchanged.
+    assert len(client._ended) == 1
+    assert client._ended[0].interrupted is True
+
+
+def test_late_stop_does_not_interrupt_next_printer_started_cycle(client):
+    from backend.app.services.spool_drying import ran_to_term
+
+    _report(client, 1)
+    _report(client, 0)
+    client._client = MagicMock()
+    assert client.send_drying_command(128, temp=0, duration=0, mode=0)
+    _report(client, 60)
+    _report(client, 1)
+    _report(client, 0)
+
+    assert [ran_to_term(cycle) for cycle in client._ended] == [True, True]
+    assert client._completed == [128, 128]

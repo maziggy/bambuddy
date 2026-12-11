@@ -75,6 +75,7 @@ from backend.app.services.bambu_mqtt import _RACK_NOZZLE_IDS, HMS_MQTT_VERIFY_FA
 from backend.app.services.drying_plan import (
     DEFAULT_MATERIAL_TABLE,
     MATERIAL_KEY_ALIASES,
+    blank_slot_trays,
     dryer_humidity_percent,
     dryer_trays,
     dryer_type,
@@ -106,6 +107,7 @@ from backend.app.services.printer_manager import (
     supports_drying_while_printing,
 )
 from backend.app.services.queue_item_printer import drop_printer_resolved
+from backend.app.services.queue_print_time import job_print_time_sql
 from backend.app.services.queue_todo import (
     FilamentHold,
     ShortTray,
@@ -602,6 +604,42 @@ class _ModelCandidate:
     extruder_nozzles: dict[int, float] | None = None
 
 
+def _variant_can_print(variant) -> bool:
+    """Whether a version's file is there to print: not deleted, not in the trash.
+
+    The same test ``_candidates_for`` drops the others with; the queue API
+    reports it per version, so the page leaves them out of a job's time too.
+    """
+    return variant.library_file is not None and variant.library_file.deleted_at is None
+
+
+def _sjf_print_time(item) -> int | None:
+    """The time Shortest Job First orders a pending job by.
+
+    A job with alternatives (#671) that no printer has taken could run any of
+    its versions that can print, so it orders by the shortest of them; a time
+    of 0 or less is unknown, and a job with none known sorts last. The row's
+    own time is only the job's once a printer has taken a version. Worked out
+    from the versions rather than stored, so a deleted version or a row
+    written before this rule cannot leave a stale time behind.
+    ``_sjf_print_time_sql`` is the same in the queue query; the queue page's
+    ``schedulingPrintTime`` too.
+    """
+    if item.printer_id is None and item.variants:
+        known = [
+            v.print_time_seconds
+            for v in item.variants
+            if _variant_can_print(v) and v.print_time_seconds is not None and v.print_time_seconds > 0
+        ]
+        return min(known) if known else None
+    return item.print_time_seconds
+
+
+def _sjf_print_time_sql():
+    """``_sjf_print_time`` as a column expression, for ORDER BY."""
+    return job_print_time_sql(func.min)
+
+
 def _sliced_for_model(archive, library_file) -> str | None:
     """Model a 3MF declares it was sliced for, from whichever source holds it."""
     if archive is not None:
@@ -762,7 +800,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
     # on with ``deleted_at`` set, which no foreign key can express), and SQLite
     # ships with ``PRAGMA foreign_keys`` off, so the ON DELETE CASCADE never
     # fires there and a hard delete leaves the variant row pointing at nothing.
-    usable = [v for v in item.variants if v.library_file is not None and v.library_file.deleted_at is None]
+    usable = [v for v in item.variants if _variant_can_print(v)]
 
     ordered = sorted(usable, key=lambda v: (v.attempt_count or 0, v.position, v.id))
     return [
@@ -1067,8 +1105,8 @@ def _consumed_mapping_entries(mapping: list | None, required: list[dict] | None)
     """The ``mapping`` entries for the slots this plate actually prints.
 
     ``required`` comes from ``extract_filament_requirements``, which drops any
-    filament with ``used_g <= 0`` — so a slot_id present there is one the plate
-    consumes, and one absent from it is padding. That distinction is why this
+    filament with ``used_g <= 0`` the slicer does not mark used — so a slot_id
+    present there is one the plate consumes, and one absent from it is padding. That distinction is why this
     decision lives here and not in the MQTT command builder: a ``-1`` in the
     mapping means either "this plate does not print filament N" or "we never
     worked out which tray", and only the plate's own filament list separates
@@ -2545,7 +2583,8 @@ class PrintScheduler:
                     )
                     .order_by(
                         PrintQueueItem.been_jumped.desc(),
-                        PrintQueueItem.print_time_seconds.asc().nullslast(),
+                        # A waiting job with alternatives by its shortest version.
+                        _sjf_print_time_sql().asc().nullslast(),
                         PrintQueueItem.position,
                         PrintQueueItem.id,
                     )
@@ -3379,7 +3418,7 @@ class PrintScheduler:
                     claim_printer(item.printer_id)
 
                     # SJF starvation guard: mark items that were jumped
-                    if sjf_enabled and item.print_time_seconds is not None:
+                    if sjf_enabled and (item_time := _sjf_print_time(item)) is not None:
                         pinned_model = pinned_printers.get(item.printer_id, ("", ""))[1]
                         for other in items:
                             if (
@@ -3389,10 +3428,7 @@ class PrintScheduler:
                                 and _could_take_printer(other, item.printer_id, pinned_model)
                                 and not other.been_jumped
                                 and other.position < item.position
-                                and (
-                                    other.print_time_seconds is None
-                                    or other.print_time_seconds > item.print_time_seconds
-                                )
+                                and ((other_time := _sjf_print_time(other)) is None or other_time > item_time)
                             ):
                                 other.been_jumped = True
                         await db.commit()
@@ -3405,6 +3441,10 @@ class PrintScheduler:
                     # user's priority order so the pick is reproducible when more
                     # than one printer is free in the same pass.
                     candidates = _candidates_for(item)
+                    # What the queue ordered it by, for the starvation guard
+                    # below: assigning a printer turns the key into the taken
+                    # version's time.
+                    ordered_by = _sjf_print_time(item)
                     item_scope = await _creator_scope(item.created_by_id)
                     printer_id = None
                     chosen: _ModelCandidate | None = None
@@ -3711,6 +3751,7 @@ class PrintScheduler:
                         # Assign printer and start - clear waiting reason
                         item.printer_id = printer_id
                         item.waiting_reason = None
+                        self._take_variant_time(item, chosen)
                         logger.info("Model-based assignment: queue item %s assigned to printer %s", item.id, printer_id)
 
                         printer = await self._get_printer(db, printer_id)
@@ -3839,7 +3880,7 @@ class PrintScheduler:
                         claim_printer(printer_id)
 
                         # SJF starvation guard: mark items that were jumped
-                        if sjf_enabled and item.print_time_seconds is not None:
+                        if sjf_enabled and (item_time := ordered_by) is not None:
                             for other in items:
                                 if (
                                     other.id != item.id
@@ -3848,10 +3889,7 @@ class PrintScheduler:
                                     and _could_take_printer(other, printer_id, item.target_model)
                                     and not other.been_jumped
                                     and other.position < item.position
-                                    and (
-                                        other.print_time_seconds is None
-                                        or other.print_time_seconds > item.print_time_seconds
-                                    )
+                                    and ((other_time := _sjf_print_time(other)) is None or other_time > item_time)
                                 ):
                                     other.been_jumped = True
                             await db.commit()
@@ -5623,6 +5661,14 @@ class PrintScheduler:
         Safe to run and re-run: the item's file columns are only ever *read* when it
         has no variants, so an item that gets resolved and then skipped (library-row
         conflict, previous-print gate) is simply resolved again on the next pass.
+
+        It also runs for every candidate *checked* against a printer (filament
+        checks read the file off the row), and a job that does not start keeps
+        the file of the version checked last: a file on a job with versions is
+        no pick until it has a printer. The row's estimate is left alone, as a
+        checked version is not what runs; Shortest Job First orders a waiting
+        job by its versions (``_sjf_print_time``), and ``_take_variant_time``
+        writes the time of the version a printer takes.
         """
         variant = candidate.variant
         if variant is None:
@@ -5646,11 +5692,22 @@ class PrintScheduler:
         item.required_filament_types = variant.required_filament_types
         # The chosen printer's slice decides whether its plate clears itself (#3576).
         item.clears_plate = variant.clears_plate
-        if variant.print_time_seconds is not None:
-            # The row carried the shortest candidate's estimate so SJF could order
-            # it before a printer was known; now that one is chosen, record what is
-            # actually going to run so history and the ETA agree with reality.
-            item.print_time_seconds = variant.print_time_seconds
+
+    @staticmethod
+    def _take_variant_time(item: PrintQueueItem, candidate: _ModelCandidate | None) -> None:
+        """Record the estimate of the version a printer has just taken (#671).
+
+        Until then Shortest Job First orders the job by its shortest version
+        (``_sjf_print_time``); now that one is taken, record what is actually
+        going to run so history and the ETA agree with reality. A version
+        without an estimate leaves none, rather than another version's: the
+        ETA then falls back to the archive's, as for any job without one. A
+        job its printer gives back orders by its shortest version again
+        whatever the row holds.
+        """
+        if candidate is not None and candidate.variant is not None:
+            seconds = candidate.variant.print_time_seconds
+            item.print_time_seconds = seconds if seconds is not None and seconds > 0 else None
 
     async def _creator_filament_scope(self, db: AsyncSession, user_id: int | None) -> FilamentScope:
         """The filament scope of a job's creator (#3522), resolved once per creator per pass.
@@ -8510,11 +8567,17 @@ class PrintScheduler:
                     )
                     continue
 
+                # Spools assigned to slots the printer reports blank (put in
+                # without feeding the filament), and spools whose filament is
+                # fed through a rack hotend's bypass inlet, are in the dryer too:
+                # the threshold and the plan count them, as the popover does (#3892).
+                assigned = await blank_slot_trays(db, pid, ams_data, state.raw_data.get("vt_tray"))
+
                 # Resolve per-filament humidity threshold for this AMS unit (#1605).
-                # Most-restrictive of the loaded trays the dryer heats (all of
-                # them, or an AMS 3H's two drying-zone slots, #3892); falls back
-                # to the global threshold when no overrides are configured.
-                trays = [tray for _, tray in dryer_trays(ams_data)]
+                # Most-restrictive of the trays the dryer heats (all of them, or
+                # an AMS 3H's two drying-zone slots, #3892); falls back to the
+                # global threshold when no overrides are configured.
+                trays = [tray for _, tray in dryer_trays(ams_data, assigned)]
                 humidity_threshold = self.resolve_humidity_threshold(
                     trays, per_type_thresholds, global_humidity_threshold
                 )
@@ -8824,7 +8887,7 @@ class PrintScheduler:
                 # Mid-print it caps each spool at what it may take while printing
                 # (Bambu warns the drying temperature must not exceed the
                 # filament's softening temperature during Print While Drying).
-                plan = plan_drying(ams_data, presets, printing=mid_print)
+                plan = plan_drying(ams_data, presets, printing=mid_print, assigned=assigned)
                 if plan is None or plan.temp is None or plan.filament is None:
                     logger.debug(
                         "Auto-drying: printer %d AMS %d skipped — no drying-eligible filaments in trays", pid, ams_id

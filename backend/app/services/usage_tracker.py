@@ -21,7 +21,13 @@ from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.services import spool_swaps
-from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, TrayLayout, decode_wire_slot, external_slot_index
+from backend.app.utils.tray_ids import (
+    EXTERNAL_AMS_ID,
+    TrayLayout,
+    ams_ht_from_flat_mapping,
+    decode_wire_slot,
+    external_slot_index,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -458,7 +464,8 @@ async def get_persisted_ams_mapping(db: AsyncSession, printer_id: int) -> list[i
     from backend.app.models.active_print_session import ActivePrintSession
 
     row = await db.get(ActivePrintSession, printer_id)
-    return list(row.ams_mapping) if row is not None and row.ams_mapping else None
+    # A row written before #3947 can hold an AMS-HT tray as ams_id * 4.
+    return ams_ht_from_flat_mapping(list(row.ams_mapping)) if row is not None and row.ams_mapping else None
 
 
 async def restore_session(db: AsyncSession, printer_id: int, register_active: bool = True) -> list[list[int]] | None:
@@ -489,7 +496,7 @@ async def restore_session(db: AsyncSession, printer_id: int, register_active: bo
         tray_remain_start=_tray_map_from_json(row.tray_remain_start),
         tray_now_at_start=row.tray_now_at_start,
         spool_assignments=_tray_map_from_json(row.spool_assignments),
-        ams_mapping=list(row.ams_mapping) if row.ams_mapping else None,
+        ams_mapping=ams_ht_from_flat_mapping(list(row.ams_mapping)) if row.ams_mapping else None,
         plate_id=row.plate_id,
     )
     if register_active:
@@ -1514,7 +1521,7 @@ async def _track_from_3mf(
     from backend.app.models.archive import PrintArchive
     from backend.app.models.print_queue import PrintQueueItem
     from backend.app.services.printer_manager import printer_tray_layout
-    from backend.app.utils.threemf_tools import extract_filament_usage_from_3mf
+    from backend.app.utils.threemf_tools import extract_filament_usage_from_3mf, fed_slots
 
     file_path: Path | None = threemf_path
     archive: PrintArchive | None = None
@@ -1674,12 +1681,23 @@ async def _track_from_3mf(
     # spool runs out, #957), the slicer's mapping captured at print start
     # is stale and needs to be replaced with per-layer split attribution.
     nonzero_slots = [u for u in filament_usage if u.get("used_g", 0) > 0]
+    # A 0.00 g filament the slicer marks used is a filament of the print too:
+    # with one, the log also holds its tray's loads, and splitting the weighed
+    # slot over the whole log charged the support spool part of it (#3939).
+    fed = fed_slots(filament_usage)
     tray_now_override: int | None = None
     tray_changes: list[tuple[int, int]] = []  # [(global_tray_id, layer_num), ...]
     # Per-slot change lists of a multi-filament print with a backup switch (#3650).
     slot_changes: dict[int, list[tuple[int, int]]] = {}
-    state = printer_manager.get_status(printer_id) if len(nonzero_slots) == 1 else None
-    if state is not None:
+    single_filament = len(fed) == 1
+    # The no-mapping fallback below reads the live state too, on the weighed
+    # slots alone: without a mapping a 0 g support slot names no tray.
+    state = (
+        printer_manager.get_status(printer_id)
+        if single_filament or (not slot_to_tray and len(nonzero_slots) == 1)
+        else None
+    )
+    if single_filament and state is not None:
         tray_changes = getattr(state, "tray_change_log", []) or []
         if mapping_source in ("print_cmd", "queue"):
             # The mapped tray ran out before the print began: the log opens
@@ -1692,12 +1710,12 @@ async def _track_from_3mf(
 
             tray_changes = single_slot_backup_start(
                 list(tray_changes),
-                nonzero_slots[0].get("slot_id", 0),
+                fed[0].get("slot_id", 0),
                 slot_to_tray,
                 tray_filaments_from_raw(getattr(state, "raw_data", None), tray_layout),
-                slot_filaments_from_usage(nonzero_slots),
+                slot_filaments_from_usage(fed),
             )
-    elif len(nonzero_slots) > 1:
+    elif len(fed) > 1:
         # Multi-material print: every filament change moves tray_now, so the
         # log can't be split per slot as a whole. An AMS backup switch is the
         # one entry that loads a tray outside the mapping; slot_tray_changes
@@ -1722,9 +1740,9 @@ async def _track_from_3mf(
                 slot_changes, reason = slot_tray_changes(
                     _multi_log,
                     slot_to_tray,
-                    [u.get("slot_id", 0) for u in nonzero_slots],
+                    [u.get("slot_id", 0) for u in fed],
                     tray_filaments_from_raw(getattr(_multi_state, "raw_data", None), tray_layout),
-                    slot_filaments_from_usage(nonzero_slots),
+                    slot_filaments_from_usage(fed),
                 )
                 if slot_changes:
                     logger.info("[UsageTracker] 3MF: backup switch per slot: %s (will split weight)", slot_changes)
@@ -1735,7 +1753,7 @@ async def _track_from_3mf(
                     "[UsageTracker] 3MF: %d tray changes observed but %d filament slots used — "
                     "cannot tell a backup switch apart (%s), attributing by mapping alone (printer %d, archive %s)",
                     len(_multi_log),
-                    len(nonzero_slots),
+                    len(fed),
                     reason,
                     printer_id,
                     archive_id,
@@ -1872,10 +1890,12 @@ async def _track_from_3mf(
         completed=status == "completed",
     ).shares
 
-    for usage in filament_usage:
+    # Weighed rows first: with the plate unknown every plate's rows are listed,
+    # and a slot at 0 g on one plate must not claim the slot another weighs.
+    for usage in sorted(filament_usage, key=lambda u: (u.get("used_g") or 0) <= 0):
         slot_id = usage.get("slot_id", 0)
         used_g = usage.get("used_g", 0)
-        if used_g <= 0:
+        if used_g < 0:
             continue
         if slot_id in charged_slots:
             continue
@@ -1889,7 +1909,7 @@ async def _track_from_3mf(
         # A single-filament print splits on the whole log; a multi-filament one
         # only the slots a backup switch moved, on their own lists (#3650).
         split_changes = tray_changes if len(tray_changes) > 1 else slot_changes.get(slot_id, [])
-        if len(split_changes) > 1:
+        if used_g > 0 and len(split_changes) > 1:
             # Compute total weight for this slot (same logic as normal path)
             if layer_grams and slot_id in layer_grams:
                 total_weight = layer_grams[slot_id]
@@ -2132,6 +2152,27 @@ async def _track_from_3mf(
             # it is not charged to that tray's spool as well.
             continue
 
+        if used_g <= 0:
+            # The slicer lists the slot but weighs it at 0.00 g: a support
+            # filament used for a few millimetres (#3939). Nothing to charge,
+            # and that is the answer for its tray too. Left open, the remain%
+            # fallback charged the tray from its AMS reading at the end, which
+            # after the firmware cleared the tray was 0% -- half a spool. Only a
+            # tray the mapping names is settled; a guess by position, or the
+            # single-filament tray_now override, belongs to another slot. And
+            # only a slot the slicer marks used, beside a weighed one: a slice
+            # that weighs nothing at all gives no estimate, and its trays stay
+            # the fallback's.
+            if usage.get("slicer_used") and nonzero_slots and not tray_is_guessed and tray_now_override is None:
+                handled_trays.add(key)
+            logger.info(
+                "[UsageTracker] 3MF: slot_id=%d weighs 0 g in the slice, nothing charged to AMS%d-T%d",
+                slot_id,
+                ams_id,
+                tray_id,
+            )
+            continue
+
         spool_id = await _resolve_spool_id_for_tray(
             printer_id=printer_id,
             ams_id=ams_id,
@@ -2166,7 +2207,7 @@ async def _track_from_3mf(
 
         if slot_grams <= 0:
             if not tray_is_guessed:
-                # The slicer weighs this slot (a 0 g one was skipped above) and
+                # The slicer weighs this slot (a 0 g one is settled above) and
                 # its tray is known, but the print stopped before using any of
                 # it. That is the answer for this tray: left open, the remain%
                 # fallback charged it from the AMS reading at the stop, which

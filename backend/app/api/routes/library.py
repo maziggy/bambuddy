@@ -4,6 +4,7 @@ import asyncio
 import base64
 import binascii
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -130,11 +131,19 @@ from backend.app.services.slice_output_check import (
     unresolved_filament_message,
     unresolved_filament_slots,
 )
+from backend.app.services.slicer_3mf_mixed import MixedEditError, apply_mixed_edits, has_mixed_slots
 from backend.app.services.slicer_3mf_pad import (
     AddedFilament,
     pad_project_filaments,
     project_filament_count,
     slot_count_for_slice,
+)
+from backend.app.services.slicer_3mf_remap import (
+    FilamentRemap,
+    build_remap,
+    is_remap_result,
+    physical_slot_count,
+    repair_after_remap,
 )
 from backend.app.services.stl_thumbnail import MIN_USABLE_STL_BYTES, generate_stl_thumbnail
 from backend.app.utils.filename import (
@@ -144,7 +153,13 @@ from backend.app.utils.filename import (
     validate_print_filename,
 )
 from backend.app.utils.library_paths import library_photos_dir, remove_library_photos_dir
-from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
+from backend.app.utils.mixed_filaments import (
+    extract_mixed_filaments_from_3mf,
+    has_layer_height_profile,
+    mark_used_through_mixes,
+    mixed_slot_ids,
+    plate_mixed_filaments,
+)
 from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_rack_model
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.slicer_strings import first_slicer_string
@@ -164,6 +179,7 @@ from backend.app.utils.threemf_tools import (
     repair_3mf_model_settings,
     sanitize_project_settings_sentinels,
     select_plate_gcode_name,
+    slice_filament_is_used,
     supports_enabled_in_config,
 )
 
@@ -3673,10 +3689,24 @@ async def get_library_file_plates(
     # system preset (#3878), for the Slice dialog's "From file".
     design_filament_setting_overrides: list[dict[str, str]] = []
 
+    # An unsliced project says which mixes a plate prints only through its
+    # objects (#3919), which needs the whole file; read it once, on demand.
+    # Whether the project defines any mix, on any plate: OrcaSlicer refuses
+    # the whole project then, not just the plates that print one (#3919).
+    has_mixed_filaments = False
+
+    @functools.cache
+    def _plate_model_bytes() -> bytes | None:
+        try:
+            return Path(file_path).read_bytes()
+        except OSError:
+            return None
+
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
             build_volume = extract_build_volume_from_3mf(zf)
+            has_mixed_filaments = bool(mixed_slot_ids(zf))
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             if _PROJECT_SETTINGS_PATH in namelist:
                 try:
@@ -3824,7 +3854,7 @@ async def get_library_file_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -3908,7 +3938,7 @@ async def get_library_file_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
-                        "mixed_filaments": extract_mixed_filaments_from_3mf(zf, plate_id=idx),
+                        "mixed_filaments": plate_mixed_filaments(zf, _plate_model_bytes, idx),
                     }
                 )
 
@@ -3920,6 +3950,7 @@ async def get_library_file_plates(
         "filename": lib_file.filename,
         "plates": plates,
         "is_multi_plate": len(plates) > 1,
+        "has_mixed_filaments": has_mixed_filaments,
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         "design_overrides": design_overrides,
@@ -4062,16 +4093,19 @@ async def get_library_file_filament_requirements(
             "plate_id": plate_id,
             "filaments": [],
             "mixed_filaments": [],
+            "variable_layer_height": False,
         }
 
     filaments = []
     # Mixed slots are listed apart: they are printed from the filaments
     # above and never mapped to a tray (#3901).
     mixed_filaments: list[dict] = []
+    variable_layer_height = False
 
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             mixed_filaments = extract_mixed_filaments_from_3mf(zf, plate_id=plate_id)
+            variable_layer_height = has_layer_height_profile(zf)
 
             # Parse slice_info.config for filament requirements
             if "Metadata/slice_info.config" in zf.namelist():
@@ -4107,7 +4141,7 @@ async def get_library_file_filament_requirements(
                                 except (ValueError, TypeError):
                                     used_grams = 0
 
-                                if used_grams > 0 and filament_id:
+                                if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                                     filaments.append(
                                         {
                                             "slot_id": int(filament_id),
@@ -4116,8 +4150,8 @@ async def get_library_file_filament_requirements(
                                             "used_grams": round(used_grams, 1),
                                             "used_meters": float(used_m) if used_m else 0,
                                             "tray_info_idx": tray_info_idx,
-                                            # Sliced output already pre-filtered by used_g>0,
-                                            # so every entry that survives is in fact used by
+                                            # Sliced output already pre-filtered to the used
+                                            # filaments, so every entry that survives is used by
                                             # this plate. Print-dispatch consumers ignore the
                                             # flag; SliceModal uses it to enable/disable rows.
                                             "used_in_plate": True,
@@ -4125,7 +4159,7 @@ async def get_library_file_filament_requirements(
                                     )
                             break
                 else:
-                    # Extract all filaments with used_g > 0 (for single-plate or overview)
+                    # Extract all used filaments (for single-plate or overview)
                     for filament_elem in root.findall(".//filament"):
                         filament_id = filament_elem.get("id")
                         filament_type = filament_elem.get("type", "")
@@ -4140,7 +4174,7 @@ async def get_library_file_filament_requirements(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             filaments.append(
                                 {
                                     "slot_id": int(filament_id),
@@ -4203,9 +4237,8 @@ async def get_library_file_filament_requirements(
                 # didn't produce data: better to over-enable dropdowns
                 # than under-enable and have the user unable to pick a
                 # filament the plate actually uses.
-                fallback_all_used = not used_slot_ids
-                for f in project_filaments:
-                    f["used_in_plate"] = fallback_all_used or f["slot_id"] in used_slot_ids
+                # A plate that prints a mix uses its physical components too (#3919).
+                mixed_filaments = mark_used_through_mixes(zf, project_filaments, used_slot_ids, mixed_filaments)
                 filaments = project_filaments
 
             # Sort by slot ID
@@ -4231,6 +4264,7 @@ async def get_library_file_filament_requirements(
         "plate_id": plate_id,
         "filaments": filaments,
         "mixed_filaments": mixed_filaments,
+        "variable_layer_height": variable_layer_height,
     }
 
 
@@ -4510,6 +4544,16 @@ _CLI_ERROR_LINE_RE = re.compile(r"\[error\]\s*(?:run\s+\d+:\s*)?(.+?)\s*$", re.M
 _INPUT_PRESET_INVALID_PLACEHOLDER = "The input preset file is invalid and can not be parsed."
 
 
+def _is_arrange_failure(error_text: str) -> bool:
+    """Did the slicer fail in its arrange pass (#3945)?
+
+    Bambu Studio exits 235 with "An error occurred when auto-arranging
+    object(s)." and logs ``arrange failed: ...`` when it finds no bed position
+    for an object.
+    """
+    return "auto-arranging object" in error_text or "arrange failed" in error_text
+
+
 def _slicer_rejection_message(error_text: str) -> str | None:
     """Extract the slicer's own rejection reason from a sidecar error string,
     or ``None`` when the failure is not a slicer content rejection.
@@ -4583,6 +4627,47 @@ async def _filament_setting_changes(
         else:
             changes.append([])
     return changes
+
+
+async def _remap_mixed_project(
+    service,
+    model_bytes: bytes,
+    *,
+    model_filename: str,
+    presets: dict,
+    filament_jsons: list[str],
+    remap: FilamentRemap,
+) -> bytes:
+    """*model_bytes* with filaments added after its physical slots (#3919).
+
+    The sidecar runs the slicer's remap without slicing; the two settings that
+    remap resets are put back here. A sidecar that predates the remap slices
+    instead, which is refused rather than sliced with the filaments misnumbered.
+    """
+    from backend.app.services.slicer_api import SlicerApiServerError, SlicerInputError
+
+    try:
+        remapped = await service.remap_filaments(
+            model_bytes=model_bytes,
+            model_filename=model_filename,
+            printer_profile_json=presets["printer"],
+            process_profile_json=presets["process"],
+            filament_profile_jsons=filament_jsons,
+            remap=remap,
+        )
+    except (SlicerInputError, SlicerApiServerError) as exc:
+        raise HTTPException(
+            status_code=502, detail=f"Couldn't add the filament to this mixed-color project: {exc}"
+        ) from exc
+    if not is_remap_result(remapped, len(remap.colours)):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Adding a filament to a mixed-color project needs an updated Bambu Studio sidecar. "
+                "Update the sidecar, or slice with the project's own filaments."
+            ),
+        )
+    return repair_after_remap(model_bytes, remapped, remap)
 
 
 async def _run_slicer_with_fallback(
@@ -4722,6 +4807,24 @@ async def _run_slicer_with_fallback(
         # unescaped model_settings.config, which the CLI refuses to load.
         primary_bytes = repair_3mf_model_settings(primary_bytes)
 
+        # #3919: OrcaSlicer has no mixed-color filaments; slicing a Bambu
+        # Studio mixed project there would print every mix as one of its slots.
+        if preferred == "orcaslicer" and has_mixed_slots(primary_bytes):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "OrcaSlicer can't slice mixed-color filaments. Switch the slicer to Bambu Studio "
+                    "in Settings to slice this project."
+                ),
+            )
+        # #3919: mixes tuned in the Slice dialog, for this slice only. Applied
+        # before the embedded/profile split so every path (and the fallback)
+        # slices the edited copy.
+        try:
+            primary_bytes = apply_mixed_edits(primary_bytes, request.mixed_edits)
+        except MixedEditError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
         # #2622: the process settings the file's designer moved off the stock
         # preset. Read once — the support patch below needs to know which of
         # them the user was shown, and the carry after it needs their values.
@@ -4803,8 +4906,13 @@ async def _run_slicer_with_fallback(
     # the file without the padded slots below: a config naming filaments that
     # nothing loads would only give the CLI another way to fail.
     unpadded_bytes = primary_bytes
+    # #3919: a mixed-color project's added filaments go in after its physical
+    # slots, through the slicer's own remap below, not appended after the mixes.
+    mixed_remap: FilamentRemap | None = None
     if is_3mf and not embedded_mode:
-        file_slots = project_filament_count(primary_bytes)
+        mixed_project = has_mixed_slots(primary_bytes)
+        # The dialog sends presets for the physical slots only (#3919).
+        file_slots = physical_slot_count(primary_bytes) if mixed_project else project_filament_count(primary_bytes)
         # #3826: a slice has a slot if the file has it, the dialog added it, or
         # the process settings print with it. Read after every process layer
         # above, so a support slot picked in the dialog counts. Gap slots stay
@@ -4850,7 +4958,10 @@ async def _run_slicer_with_fallback(
                 profile["filament_colour"] = [colour]
                 filament_jsons[i] = json.dumps(profile)
                 added.append(AddedFilament(profile=profile, colour=colour))
-            primary_bytes = pad_project_filaments(primary_bytes, added)
+            if mixed_project:
+                mixed_remap = build_remap(primary_bytes, [a.colour for a in added])
+            else:
+                primary_bytes = pad_project_filaments(primary_bytes, added)
 
     # #3497: the slicer CLI leaves different_settings_to_system empty, so the
     # keys set above are not marked as changed in the output 3MF and Bambu
@@ -5051,6 +5162,7 @@ async def _run_slicer_with_fallback(
             manual_plate_map = True
             plate_map = own if len(own) == len(filament_jsons) else None
     size_moved = False
+    spool_moved = False
     if not embedded_mode and (not manual_plate_map or plate_map is not None):
         from backend.app.services.filament_map import HOME_EXTRUDER, auto_filament_map
         from backend.app.services.nozzle_fit import fit_for_printers, fitted_nozzles_for
@@ -5094,7 +5206,39 @@ async def _run_slicer_with_fallback(
                 )
                 filament_map = fitted_map
                 size_moved = True
-        if plate_map is not None and not size_moved:
+            # A plate of one filament whose side the sizes left open goes to
+            # the side that has that filament loaded (#3814): planned from
+            # nothing, it printed from the left nozzle, and a designer's own
+            # map could name a side without it.
+            printing = [i for i in range(len(filament_jsons)) if used_slots is None or (i + 1) in used_slots]
+            if not size_moved and len(printing) == 1 and printing[0] not in locked:
+                from backend.app.services.filament_map import auto_loaded_side
+                from backend.app.services.nozzle_fit import side_open
+
+                sides = list(filament_map) if filament_map else [HOME_EXTRUDER] * len(filament_jsons)
+                loaded = await auto_loaded_side(
+                    db,
+                    target_model=profile_model,
+                    printer_json=presets["printer"],
+                    filament_jsons=filament_jsons,
+                    allows=_allows,
+                    used_slots=used_slots,
+                )
+                if (
+                    loaded is not None
+                    and len(sides) == len(filament_jsons)
+                    and sides[printing[0]] != loaded
+                    and side_open(presets["printer"], printers, loaded, profile_model)
+                ):
+                    sides[printing[0]] = loaded
+                    logger.info(
+                        "Filament map %s -> %s: the filament is loaded on that side only",
+                        filament_map,
+                        sides,
+                    )
+                    filament_map = sides
+                    spool_moved = True
+        if plate_map is not None and not (size_moved or spool_moved):
             # Nothing to change: the plate keeps its own map, untouched.
             filament_map = None
     # Retried without a map only when Bambuddy planned it from the spools
@@ -5176,6 +5320,29 @@ async def _run_slicer_with_fallback(
             )
             return await service.slice_with_profiles(**kwargs)
 
+    # The arrange Bambuddy adds for a class crossing can fail on its own: the
+    # X2D's second extruder stops 20.5 mm short of the left edge, so a 240 mm
+    # object from an A1 has no room in the area both extruders reach and the
+    # CLI gives up with "An error occurred when auto-arranging object(s)",
+    # while the object's own position slices and prints (#3945). That slice
+    # is retried as laid out. An arrange the user asked for is theirs, so its
+    # failure is reported.
+    arrange_forced = cross_class_arrange and not request.auto_arrange
+
+    async def _keep_layout_if_arrange_fails(slice_call, **kwargs):
+        try:
+            return await slice_call(**kwargs)
+        except SlicerApiServerError as exc:
+            if not (arrange_forced and kwargs.get("arrange") and _is_arrange_failure(str(exc))):
+                raise
+            logger.warning(
+                "Automatic arrange for the %s -> %s re-slice failed (%s); slicing the original layout",
+                source_model,
+                target_model,
+                exc,
+            )
+            return await slice_call(**{**kwargs, "arrange": False})
+
     # Arrange slice-all loop (#1493): when the user asks for ``plate=0``
     # (all plates) AND arrange is on, ``--slice 0 --arrange 1``
     # consolidates every plate's objects onto a single target bed (BS's
@@ -5195,6 +5362,17 @@ async def _run_slicer_with_fallback(
     use_arrange_slice_all = arrange_flag and request.plate == 0 and request.export_3mf
 
     try:
+        # Inside the outer try, so a sidecar that is down or stalls during the
+        # remap is reported like any slice, and the client is closed (#3919).
+        if mixed_remap is not None:
+            primary_bytes = await _remap_mixed_project(
+                service,
+                primary_bytes,
+                model_filename=model_filename,
+                presets=presets,
+                filament_jsons=filament_jsons,
+                remap=mixed_remap,
+            )
         try:
             if use_arrange_slice_all:
                 from backend.app.services.slicer_3mf_convert import (
@@ -5250,7 +5428,8 @@ async def _run_slicer_with_fallback(
                     # and which config drives the slice has no bearing on
                     # that. Same call, minus --load-settings.
                     if embedded_mode:
-                        per_plate = await service.slice_without_profiles(
+                        per_plate = await _keep_layout_if_arrange_fails(
+                            service.slice_without_profiles,
                             model_bytes=primary_bytes,
                             model_filename=model_filename,
                             plate=plate_num,
@@ -5261,7 +5440,8 @@ async def _run_slicer_with_fallback(
                             on_progress=plate_cb,
                         )
                     else:
-                        per_plate = await _slice_with_profiles(
+                        per_plate = await _keep_layout_if_arrange_fails(
+                            _slice_with_profiles,
                             model_bytes=primary_bytes,
                             model_filename=model_filename,
                             printer_profile_json=presets["printer"],
@@ -5305,7 +5485,8 @@ async def _run_slicer_with_fallback(
                 # crash-fallback uses. The resolved presets go unused here.
                 # Arrange / orient still apply: they are CLI actions on the
                 # geometry, not settings the embedded config could carry.
-                result = await service.slice_without_profiles(
+                result = await _keep_layout_if_arrange_fails(
+                    service.slice_without_profiles,
                     model_bytes=primary_bytes,
                     model_filename=model_filename,
                     plate=request.plate,
@@ -5317,7 +5498,8 @@ async def _run_slicer_with_fallback(
                 )
                 used_embedded_settings = True
             else:
-                result = await _slice_with_profiles(
+                result = await _keep_layout_if_arrange_fails(
+                    _slice_with_profiles,
                     model_bytes=primary_bytes,
                     model_filename=model_filename,
                     printer_profile_json=presets["printer"],

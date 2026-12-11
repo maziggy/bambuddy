@@ -1358,6 +1358,228 @@ class TestCrossClassSliceAllLoop:
 
         assert b'name="arrange"' in captured["body"], "cross-class arrange must survive an explicit auto_arrange=false"
 
+    # --- #3945: a forced arrange that cannot place the object ----------------
+
+    _ARRANGE_FAILURE = {
+        "message": "Slicing failed with error from slicer: An error occurred when auto-arranging object(s).",
+        "details": (
+            "Slicer process failed (exit code 235)\nstdout: [error]   [BambuStudio.cpp:6801 run] arrange failed: "
+            "ap.name Object_1 ap.bed_idx -1, plate index 1\nrun found error, return -21, exit..."
+        ),
+    }
+
+    async def _cross_class_slice(
+        self,
+        async_client,
+        db_session,
+        slice_test_setup,
+        printer_factory,
+        archive_factory,
+        monkeypatch,
+        *,
+        failure,
+        plate_count=1,
+        **request_fields,
+    ):
+        """Re-slice an X1C source for the H2D (a class crossing) against a
+        sidecar that answers ``failure`` to every arrange request. Returns the
+        final job and one ``(plate, arrange, has_profiles)`` per request."""
+        tmp_path = slice_test_setup["tmp_path"]
+        monkeypatch.setattr(app_settings, "archive_dir", tmp_path / "archive")
+
+        src_dir = tmp_path / "archives" / "src_3945"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        src_3mf = src_dir / "board.3mf"
+        src_3mf.write_bytes(self._make_multi_plate_x1c_source(plate_count=plate_count))
+        printer = await printer_factory()
+        source = await archive_factory(
+            printer.id,
+            filename="board.3mf",
+            file_path=str(src_3mf.relative_to(tmp_path)),
+            sliced_for_model="X1C",
+            with_run=False,
+        )
+        h2d = LocalPreset(
+            name="# Bambu Lab H2D 0.4 nozzle",
+            preset_type="printer",
+            source="orcaslicer",
+            setting=json.dumps({"name": "Bambu Lab H2D 0.4 nozzle", "printer_model": "Bambu Lab H2D"}),
+        )
+        db_session.add(h2d)
+        await db_session.commit()
+        await db_session.refresh(h2d)
+
+        calls: list[tuple[int | None, bool, bool]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            body = bytes(request.content)
+            plate = None
+            marker = b'name="plate"\r\n\r\n'
+            idx = body.find(marker)
+            if idx != -1:
+                start = idx + len(marker)
+                plate = int(body[start : body.find(b"\r\n", start)].decode("utf-8"))
+            arrange = b'name="arrange"' in body
+            calls.append((plate, arrange, b'name="printerProfile"' in body))
+            if arrange:
+                return httpx.Response(status_code=500, json=failure)
+            return httpx.Response(
+                status_code=200,
+                content=self._make_single_plate_sliced_output(plate or 1),
+                headers={"x-print-time-seconds": "300", "x-filament-used-g": "2.0", "x-filament-used-mm": "800.0"},
+            )
+
+        _install_mock_sidecar(handler)
+
+        resp = await async_client.post(
+            f"/api/v1/archives/{source.id}/slice",
+            json={
+                "printer_preset": {"source": "local", "id": str(h2d.id)},
+                "process_preset": {"source": "local", "id": str(slice_test_setup["process_id"])},
+                "filament_presets": [{"source": "local", "id": str(slice_test_setup["filament_id"])}],
+                **request_fields,
+            },
+        )
+        assert resp.status_code == 202, resp.text
+        final = await _wait_for_job(async_client, resp.json()["job_id"], timeout=15.0)
+        return final, calls
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_forced_arrange_that_fails_slices_the_original_layout(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """The reporter's case (#3945): the arrange Bambuddy adds for a class
+        crossing cannot place the object, so the same slice runs again without
+        it, with the profiles still loaded."""
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            plate=1,
+            auto_arrange=False,
+        )
+        assert final["status"] == "completed", final
+        assert calls == [(1, True, True), (1, False, True)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_forced_arrange_that_fails_keeps_the_layout_as_designed(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """ "Slice as designed" takes the same retry, still without the profiles."""
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            plate=1,
+            auto_arrange=False,
+            use_embedded_settings=True,
+        )
+        assert final["status"] == "completed", final
+        assert calls == [(1, True, False), (1, False, False)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_forced_arrange_that_fails_on_one_plate_of_slice_all(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """Slicing all plates arranges each plate on its own, and each one
+        that cannot be arranged is sliced as laid out."""
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            plate_count=2,
+            plate=0,
+            auto_arrange=False,
+        )
+        assert final["status"] == "completed", final
+        assert calls == [(1, True, True), (1, False, True), (2, True, True), (2, False, True)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_forced_arrange_that_fails_as_designed_on_slice_all(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            plate_count=2,
+            plate=0,
+            auto_arrange=False,
+            use_embedded_settings=True,
+        )
+        assert final["status"] == "completed", final
+        assert calls == [(1, True, False), (1, False, False), (2, True, False), (2, False, False)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_arrange_the_user_asked_for_still_reports_its_failure(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """Ticking Auto Arrange makes the arrange the user's, so a failure is
+        theirs to see rather than quietly sliced without it."""
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            plate=1,
+            auto_arrange=True,
+        )
+        assert final["status"] == "failed", final
+        assert "auto-arranging" in (final["error_detail"] or "")
+        assert calls == [(1, True, True)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_forced_arrange_other_failure_is_not_retried_without_arrange(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """Only the arrange pass's own failure drops the arrange. Any other
+        refusal of the arranged slice is reported as before."""
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure={
+                "message": "Slicing failed with error from slicer: Some objects are located over the boundary of "
+                "the heated bed.",
+                "details": "Slicer process failed (exit code 204)",
+            },
+            plate=1,
+            auto_arrange=False,
+        )
+        assert final["status"] == "failed", final
+        assert "boundary of the heated bed" in (final["error_detail"] or "")
+        assert all(arrange for _, arrange, _ in calls), calls
+
 
 class TestSliceArchiveResliceModel:
     """Re-slicing an archive for a different printer must stamp the new
@@ -1949,6 +2171,31 @@ class TestSlicerRejectionMessage:
             "stdout: [2026-06-29 12:00:00.000000] [error] Configuration parse failed: missing key 'printer_settings_id'"
         )
         assert _slicer_rejection_message(text) == "Configuration parse failed: missing key 'printer_settings_id'"
+
+
+class TestIsArrangeFailure:
+    """Either half of Bambu Studio's arrange failure is enough on its own: the
+    headline the sidecar reports, or the CLI's log line (#3945)."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Slicer CLI failed (500): Slicing failed with error from slicer: An error occurred when "
+            "auto-arranging object(s).",
+            "Slicer process failed (exit code 235)\nstdout: [error] arrange failed: ap.name Object_1 ap.bed_idx -1",
+        ],
+    )
+    def test_arrange_failure(self, text):
+        from backend.app.api.routes.library import _is_arrange_failure
+
+        assert _is_arrange_failure(text)
+
+    def test_other_failure(self):
+        from backend.app.api.routes.library import _is_arrange_failure
+
+        assert not _is_arrange_failure(
+            "Slicing failed with error from slicer: Some objects are located over the boundary of the heated bed."
+        )
 
 
 class TestSliceSlicerRejection:

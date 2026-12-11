@@ -442,7 +442,7 @@ class PrinterManager:
         self._on_print_progress: Callable[[int, int], None] | None = None
         self._on_bed_temp_update: Callable[[int, float], None] | None = None
         self._on_drying_complete: Callable[[int, int], None] | None = None
-        self._on_drying_cycle_end: Callable[[int, DryingCycleEnd], None] | None = None
+        self._on_drying_cycle_end: Callable[[int, DryingCycleEnd], Awaitable[None]] | None = None
         self._on_assignment_verified: Callable[[int, int, int, bool, dict], None] | None = None
         self._on_tray_change: Callable[[int, int, int], None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -813,7 +813,7 @@ class PrinterManager:
         """
         self._on_drying_complete = callback
 
-    def set_drying_cycle_end_callback(self, callback: Callable[[int, DryingCycleEnd], None]):
+    def set_drying_cycle_end_callback(self, callback: Callable[[int, DryingCycleEnd], Awaitable[None]]):
         """Set callback for the end of an AMS drying cycle (#2863).
 
         Receives ``(printer_id, DryingCycleEnd)`` on the same edge as the
@@ -1651,6 +1651,10 @@ def ams_units_to_dicts(
         target = (drying_targets or {}).get(ams_id_int)
         dry_target_temp: int | None = None
         dry_filament: str | None = None
+        # The cycle's length as sent, for the popover's progress bar (#3892).
+        # Unknown, like the temperature, for a cycle started at the printer
+        # or before Bambuddy restarted.
+        dry_duration_hours: int | None = None
         if target:
             temp_val = target.get("temp")
             fil_val = target.get("filament") or ""
@@ -1661,6 +1665,10 @@ def ams_units_to_dicts(
                     dry_target_temp = None
             if fil_val:
                 dry_filament = str(fil_val)
+            try:
+                dry_duration_hours = int(target["duration_hours"]) if target.get("duration_hours") else None
+            except (TypeError, ValueError):
+                dry_duration_hours = None
         if not dry_filament:
             dry_filament = uniform_tray_filament_hint([tray.get("tray_type") or "" for tray in trays])
 
@@ -1693,6 +1701,7 @@ def ams_units_to_dicts(
                 # Active-cycle filament name + target temperature
                 "dry_target_temp": dry_target_temp,
                 "dry_filament": dry_filament,
+                "dry_duration_hours": dry_duration_hours,
                 # Module type: "ams", "n3f", "n3s", "n10a" (from get_version)
                 "module_type": str(ams_data.get("module_type") or ""),
                 "ams_type": int(unit_kind),

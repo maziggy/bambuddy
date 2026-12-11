@@ -80,7 +80,7 @@ from backend.app.services.bambu_ftp import (
     get_storage_info_async,
     list_files_result_async,
 )
-from backend.app.services.drying_plan import load_material_table, plan_drying
+from backend.app.services.drying_plan import blank_slot_trays, load_material_table, plan_drying
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.inventory_stock import inventory_stock
 from backend.app.services.panda_breath import panda_breath_service
@@ -1922,7 +1922,11 @@ async def get_printer_file_plates(
     import defusedxml.ElementTree as ET
 
     from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
-    from backend.app.utils.threemf_tools import extract_build_volume_from_3mf, read_model_settings
+    from backend.app.utils.threemf_tools import (
+        extract_build_volume_from_3mf,
+        read_model_settings,
+        slice_filament_is_used,
+    )
 
     printer = await _load_printer_or_404(printer_id)
 
@@ -2062,7 +2066,7 @@ async def get_printer_file_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -2550,12 +2554,20 @@ async def get_drying_plan(
     result = await db.execute(select(Printer).where(Printer.id == printer_id))
     if result.scalar_one_or_none() is None:
         raise HTTPException(404, "Printer not found")
-    unit = drying_preflight.find_ams_unit(printer_manager.get_status(printer_id), ams_id)
-    if unit is None:
+    state = printer_manager.get_status(printer_id)
+    unit = drying_preflight.find_ams_unit(state, ams_id)
+    # No status at all (never connected) has no unit either.
+    if state is None or unit is None:
         raise HTTPException(404, "AMS unit not found")
     if printing is None:
         printing = printer_manager.is_print_active(printer_id)
-    plan = plan_drying(unit, await load_material_table(db), printing=printing)
+    plan = plan_drying(
+        unit,
+        await load_material_table(db),
+        printing=printing,
+        # The external inputs: a rack AMS slot's spool may be fed through its bypass inlet.
+        assigned=await blank_slot_trays(db, printer_id, unit, state.raw_data.get("vt_tray")),
+    )
     if plan is None:
         raise HTTPException(400, "This AMS unit cannot dry")
     return DryingPlanResponse(

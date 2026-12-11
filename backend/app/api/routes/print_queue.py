@@ -27,6 +27,7 @@ from backend.app.core.auth import (
     RequirePrinterPermissionIfAuthEnabled,
     may_start_queue_item,
     require_clear_plate_permission,
+    require_library_cleanup_permission,
     require_ownership_permission,
 )
 from backend.app.core.config import settings
@@ -103,6 +104,7 @@ from backend.app.utils.threemf_tools import (
     extract_plate_metadata_from_3mf,
     extract_print_time_from_3mf,
     is_unsliced_3mf,
+    slice_filament_is_used,
 )
 
 logger = logging.getLogger(__name__)
@@ -177,6 +179,8 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             required_filament_types=_json_list(v.required_filament_types),
             filament_overrides=_json_list(v.filament_overrides),
             plate_id=v.plate_id,
+            print_time_seconds=v.print_time_seconds,
+            file_available=v.library_file is not None and v.library_file.deleted_at is None,
         )
         for v in item.variants
     ]
@@ -222,11 +226,11 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
                                 used_grams = float(used_g)
                             except (ValueError, TypeError):
                                 used_grams = 0
-                            if used_grams > 0 and filament_type:
+                            if slice_filament_is_used(filament_elem, used_grams) and filament_type:
                                 types.add(filament_type)
                         break
             else:
-                # No plate_id specified - extract all filaments with used_g > 0
+                # No plate_id specified - extract all used filaments
                 for filament_elem in root.findall(".//filament"):
                     filament_type = filament_elem.get("type", "")
                     used_g = filament_elem.get("used_g", "0")
@@ -234,7 +238,7 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
                         used_grams = float(used_g)
                     except (ValueError, TypeError):
                         used_grams = 0
-                    if used_grams > 0 and filament_type:
+                    if slice_filament_is_used(filament_elem, used_grams) and filament_type:
                         types.add(filament_type)
 
     except Exception as e:
@@ -817,6 +821,19 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
                     response.filament_used_grams = plate_meta.filament_used_grams
                 if plate_meta.bed_type:
                     response.bed_type = plate_meta.bed_type
+    # A job with alternatives runs whichever version a printer takes (#3823).
+    # Until one does, it shows the longest time of the versions that can
+    # print (a time of 0 or less is unknown), the worst case: the scheduler
+    # writes each version it checks against a printer onto the row, so the
+    # file read above may be one that never runs. Once a printer has taken
+    # one, as on the queue page, its file's time above stands.
+    if response.variants and item.printer_id is None:
+        estimates = [
+            v.print_time_seconds
+            for v in response.variants
+            if v.file_available and v.print_time_seconds is not None and v.print_time_seconds > 0
+        ]
+        response.print_time_seconds = max(estimates) if estimates else None
     if item.printer:
         response.printer_name = item.printer.name
     return response
@@ -1672,6 +1689,20 @@ async def add_to_queue(
     if switches_clears_plate_on:
         require_clear_plate_permission(actor)
 
+    # Removing the library file once it prints (#3880) deletes it, so it takes the library's
+    # delete permission for every file the job may consume: the job's own file, or each
+    # alternative, since the one that prints becomes the job's file. External files are
+    # never removed by the scheduler, and a job with an archive prints from the archive and
+    # leaves the library file alone, so neither counts.
+    if data.cleanup_library_after_dispatch:
+        if variant_specs:
+            consumed = [spec_file for _spec, spec_file, _model in variant_specs]
+        else:
+            consumed = [] if archive is not None else [library_file]
+        require_library_cleanup_permission(
+            actor, [f.created_by_id for f in consumed if f is not None and not f.is_external]
+        )
+
     # Cross-model safety gate (#2578): a G-code 3MF sliced for one model must
     # not be queued for dispatch to an incompatible model, whether the job
     # waits for any printer of a model or names one printer (#3843): the
@@ -1996,9 +2027,10 @@ async def add_to_queue(
             # An explicit job-level value applies to every alternative (#3576).
             for values in variant_values:
                 values["clears_plate"] = data.clears_plate
-        # SJF orders pending items before any printer is known, so the row carries
-        # the shortest candidate's estimate. Resolution replaces it with the one
-        # that actually runs.
+        # The row starts with the shortest candidate's estimate. Shortest Job
+        # First does not read it while no printer has taken a candidate (it
+        # works the shortest out from the candidates, see _sjf_print_time in
+        # the scheduler); the candidate a printer takes writes its own.
         estimates = [v["print_time_seconds"] for v in variant_values if v["print_time_seconds"]]
         for item in items:
             # Each copy in a quantity>1 batch gets its own candidate rows —

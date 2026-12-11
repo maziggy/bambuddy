@@ -41,9 +41,9 @@ class TestAutoDryingTheAms3h(_DryingTestBase):
         scheduler._is_printer_idle = MagicMock(return_value=True)
         return scheduler
 
-    async def _pass(self, scheduler, mock_pm, unit, thresholds=None):
+    async def _pass(self, scheduler, mock_pm, unit, thresholds=None, vt_tray=None):
         state = MagicMock()
-        state.raw_data = {"ams": [unit]}
+        state.raw_data = {"ams": [unit], "vt_tray": vt_tray or []}
         state.firmware_version = "01.01.00.00"
         state.state = "IDLE"
         mock_pm.get_status.return_value = state
@@ -93,6 +93,23 @@ class TestAutoDryingTheAms3h(_DryingTestBase):
         # TPU 75A: Studio recommends 75 °C in the AMS 3H; unattended, its filament end
         # stays in the inlet, so auto-drying holds it to its 70 °C heat distortion temp.
         mock_pm.send_drying_command.assert_called_once_with(1, 32, 70, 18, mode=1, filament="TPU")
+
+    @pytest.mark.asyncio
+    @patch("backend.app.services.print_scheduler.printer_manager")
+    async def test_a_bypass_fed_spool_counts_as_the_slots(self, mock_pm, scheduler):
+        """TPU fed through hotend 6's bypass inlet: slot 6 reports empty, input 250 has the TPU (#3892)."""
+        thresholds = '{"TPU": 20, "default": 60}'
+        no_spool = {"tray_type": "", "state": 9, "exists": False}
+        tpu_on_250 = {"id": "250", "tray_type": "TPU", "tray_info_idx": "GFU00"}
+
+        await self._pass(scheduler, mock_pm, _ams3h({5: no_spool, 7: PETG}, dryer_humidity="40"), thresholds)
+        mock_pm.send_drying_command.assert_not_called()
+
+        await self._pass(
+            scheduler, mock_pm, _ams3h({5: no_spool, 7: PETG}, dryer_humidity="40"), thresholds, [tpu_on_250]
+        )
+        # PETG's 65 °C, TPU's 18 h; TPU's 70 °C heat distortion temp does not bind below it.
+        mock_pm.send_drying_command.assert_called_once_with(1, 32, 65, 18, mode=1, filament="PETG")
 
     @pytest.mark.asyncio
     @patch("backend.app.services.print_scheduler.printer_manager")

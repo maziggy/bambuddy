@@ -32,6 +32,7 @@ from backend.app.utils.tray_ids import (
     RACK_UNIT_IDS,
     AmsType,
     TrayLayout,
+    ams_ht_from_flat_mapping,
     ams_type_from_info,
     decode_wire_slot,
     external_tray_id,
@@ -393,8 +394,10 @@ def resolve_external_spools_in_mapping(
     charged to the wrong spool. A rack AMS slot (``{ams_id: 32, slot_id: k}``)
     becomes its global tray 28+k, and on a rack printer each external input
     247-255 keeps its own id. Every other entry is left exactly as captured.
-    Without a usable ``ams_mapping2`` the input is returned unchanged.
+    Without a usable ``ams_mapping2`` the input is returned unchanged, except
+    for an AMS-HT tray given as ``ams_id * 4`` (#3947).
     """
+    ams_mapping = ams_ht_from_flat_mapping(ams_mapping)
     if not isinstance(ams_mapping, list) or not isinstance(ams_mapping2, list):
         return ams_mapping
     if len(ams_mapping2) != len(ams_mapping):
@@ -1002,6 +1005,8 @@ class DryingCycleEnd:
     ``remaining_minutes`` the last one before the drop to 0. ``start_seen`` says
     whether the countdown was watched from its first minute; when it was not
     (Bambuddy started mid-cycle) the peak is only a lower bound on the length.
+    ``interrupted`` carries the existing power-loss or sent-stop decision, so
+    consumers do not mistake a nearly exhausted countdown for a completed cycle.
     ``target_temp`` / ``target_hours`` are known only for cycles Bambuddy itself
     started, because the printer never echoes them.
 
@@ -1018,6 +1023,7 @@ class DryingCycleEnd:
     target_temp: int | None = None
     target_hours: int | None = None
     slots: tuple[int, ...] | None = None
+    interrupted: bool = False  # Detected power loss (#3662) or a stop sent by Bambuddy.
 
 
 @dataclass
@@ -2051,10 +2057,9 @@ class BambuMQTTClient:
         self._connect_time: float = 0.0  # monotonic timestamp of last _on_connect
         # paho retries a lost connection on its own and tells nobody when an
         # attempt fails, so a printer that never came back left no trace
-        # (#3946). Counted per outage, logged at the first failure and then
-        # at most every CONNECT_FAIL_LOG_INTERVAL.
+        # (#3946). Counted per outage; the first failure is logged, the count
+        # is logged when the connection comes back.
         self._connect_failures: int = 0
-        self._connect_fail_logged_at: float = 0.0
 
         # Set when check_staleness() force-closes the socket to trigger reconnect.
         # Prevents _on_disconnect from redundantly broadcasting state (already done).
@@ -2330,8 +2335,6 @@ class BambuMQTTClient:
                 dropped,
             )
 
-    CONNECT_FAIL_LOG_INTERVAL = 300.0
-
     def network_thread_alive(self) -> bool:
         """Is paho's network thread still running for the current client?
 
@@ -2348,15 +2351,13 @@ class BambuMQTTClient:
         so the error is still the one being handled here."""
         error = sys.exc_info()[1]
         self._connect_failures += 1
-        now = time.monotonic()
-        if self._connect_failures > 1 and now - self._connect_fail_logged_at < self.CONNECT_FAIL_LOG_INTERVAL:
+        # Once per outage, at INFO: a printer that is switched off fails every
+        # attempt until it is switched on again.
+        if self._connect_failures > 1:
             return
-        self._connect_fail_logged_at = now
-        # INFO, not WARNING: a printer that is switched off fails every attempt.
         logger.info(
-            "[%s] MQTT reconnect attempt failed (%d so far): %s",
+            "[%s] MQTT reconnect attempt failed, retrying until the printer answers: %s",
             self.serial_number,
-            self._connect_failures,
             f"{type(error).__name__}: {error}" if error is not None else "no error reported",
         )
 
@@ -4689,6 +4690,8 @@ class BambuMQTTClient:
             self._previous_dry_times[ams_id] = current
             cut_off = self._dry_end_was_cut_off(ams_id, previous, current)
             if current > 0:
+                if seen_before and previous == 0:
+                    self._drying_stops_sent.discard(ams_id)
                 cycle = self._dry_cycles.get(ams_id)
                 if cycle is None or previous == 0:
                     cycle = {
@@ -4718,6 +4721,7 @@ class BambuMQTTClient:
                 and now_mono - self._dry_time_changed_at[ams_id] > DRY_COUNTDOWN_STALL_SECONDS
             )
             if previous > 0 and current == 0:
+                stopped = ams_id in self._drying_stops_sent
                 if cut_off:
                     # Not a finished cycle: nothing may act on it as one, as
                     # the drying auto-off did by switching the plug off again
@@ -4740,7 +4744,11 @@ class BambuMQTTClient:
                 if self.on_drying_cycle_end:
                     self.on_drying_cycle_end(
                         self._drying_cycle_end(
-                            ams_id, previous, cycle, self._drying_cycle_slots(ams_id, ams_unit, cycle)
+                            ams_id,
+                            previous,
+                            cycle,
+                            self._drying_cycle_slots(ams_id, ams_unit, cycle),
+                            interrupted=cut_off or stopped,
                         )
                     )
 
@@ -4813,7 +4821,12 @@ class BambuMQTTClient:
 
     @staticmethod
     def _drying_cycle_end(
-        ams_id: int, remaining: int, cycle: dict[str, object], slots: tuple[int, ...] | None = None
+        ams_id: int,
+        remaining: int,
+        cycle: dict[str, object],
+        slots: tuple[int, ...] | None = None,
+        *,
+        interrupted: bool = False,
     ) -> DryingCycleEnd:
         """Build the cycle-end report from the record kept while it ran."""
         target = cycle.get("target")
@@ -4833,6 +4846,7 @@ class BambuMQTTClient:
             target_temp=target_temp,
             target_hours=target_hours,
             slots=slots,
+            interrupted=interrupted,
         )
 
     def _note_drying_out_of_sight(self, *, power_cut: bool = False, disconnected: bool = False) -> None:

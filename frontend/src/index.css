@@ -413,6 +413,20 @@ body {
   animation: slide-in 0.2s ease-out;
 }
 
+/* The drying popover's armed Stop: a line that runs out with the confirm window (#3892). */
+@keyframes drying-stop-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.animate-drying-stop-countdown {
+  animation: drying-stop-countdown 4s linear forwards;
+}
+
 /* Theme-aware icon inversion - only invert in dark mode */
 .icon-theme {
   opacity: 0.5;

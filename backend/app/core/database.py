@@ -5801,6 +5801,11 @@ async def _run_migrations(conn):
     # is the one that actually applies on both.
     await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_ha_sensor_alert BOOLEAN DEFAULT FALSE")
 
+    # Migration: AMS drying completion opt-in (#3714), on SQLite and PostgreSQL.
+    await _safe_execute(
+        conn, "ALTER TABLE notification_providers ADD COLUMN on_ams_drying_complete BOOLEAN DEFAULT FALSE"
+    )
+
     # Migration: auto-drying-suspended notification opt-in (#2770). Defaults ON:
     # it fires at most once per AMS unit, and only to say Bambuddy has STOPPED
     # doing something it was doing before — silence there reads as "still
@@ -6112,6 +6117,10 @@ async def _run_migrations(conn):
     await _safe_execute(conn, f"ALTER TABLE printers ADD COLUMN wear_cost_per_hour {float_type}")
     await _safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN wear_cost {float_type}")
     await _safe_execute(conn, f"ALTER TABLE print_archives ADD COLUMN wear_cost {float_type}")
+
+    # Migration: a second wear rate for the abrasive share of a run (#3911).
+    # Nullable: without one the normal rate covers abrasive filament too.
+    await _safe_execute(conn, f"ALTER TABLE printers ADD COLUMN abrasive_wear_cost_per_hour {float_type}")
 
     # Migration: a printer's place in the pick order of "Any model" jobs (#2915).
     # Nullable: no printer has one until the order setting is "priority" and one is set.

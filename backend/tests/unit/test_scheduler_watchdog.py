@@ -1565,7 +1565,6 @@ class TestSetupFailureOwnership:
         unregister.assert_called_once_with(42, "/new.3mf", 7)
         assert 1 not in scheduler._sent_unstarted_print
 
-
     @pytest.mark.asyncio
     async def test_after_a_restart_a_stop_during_setup_leaves_the_print_user_to_completion(self, db_session):
         """Completion closes the stopped job's PREPARE -> FAILED (as a cancel,

@@ -1127,3 +1127,33 @@ describe('FilamentHoverCard RFID tag actions (#3658)', () => {
     expect(screen.queryByText(/link to existing/i)).not.toBeInTheDocument();
   });
 });
+
+// A spool assigned to an empty slot (#3892) is drawn with its whole RRGGBBAA,
+// as the filled slot's card does: a clear spool (alpha 00) must not turn black.
+describe('EmptySlotHoverCard assigned swatch (#1545)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+
+  async function swatchFor(colorHex: string) {
+    const result = render(
+      <EmptySlotHoverCard assigned={{ label: 'PETG Clear', colorHex }}>
+        <div>trigger</div>
+      </EmptySlotHoverCard>
+    );
+    fireEvent.mouseEnter(result.container.firstElementChild as HTMLElement);
+    vi.advanceTimersByTime(100);
+    const label = await screen.findByText('PETG Clear');
+    return label.querySelector('span') as HTMLElement;
+  }
+
+  it('keeps a clear spool see-through', async () => {
+    const swatch = await swatchFor('FFFFFF00');
+    expect(swatch.style.backgroundColor).toBe('rgba(255, 255, 255, 0)');
+  });
+
+  it('draws an opaque spool in its colour', async () => {
+    const swatch = await swatchFor('FF0000FF');
+    expect(swatch.style.backgroundColor).toBe('rgb(255, 0, 0)');
+  });
+});

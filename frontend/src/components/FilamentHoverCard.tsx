@@ -715,8 +715,10 @@ interface EmptySlotHoverCardProps {
   kind?: 'physical' | 'reset';
   /** A spool assigned in Bambuddy to a slot the printer reports loaded but
    *  blank -- typically one swapped in mid-print, which the printer will not
-   *  take a configuration for until the print is over (#3434). */
-  assigned?: { label: string; colorHex?: string | null; onUnassign?: () => void };
+   *  take a configuration for until the print is over (#3434). `notLoaded`: a
+   *  dryer slot the printer reports empty, the spool put in without feeding
+   *  its filament, which drying still counts (#3892). */
+  assigned?: { label: string; colorHex?: string | null; notLoaded?: boolean; onUnassign?: () => void };
 }
 
 export function EmptySlotHoverCard({ children, className = '', configureSlot, onAssignSpool, actions, kind, assigned }: EmptySlotHoverCardProps) {
@@ -780,11 +782,13 @@ export function EmptySlotHoverCard({ children, className = '', configureSlot, on
                 <div className="flex items-center gap-1.5 text-white whitespace-nowrap">
                   <span
                     className="w-2.5 h-2.5 rounded-full border border-amber-500 border-dashed flex-shrink-0"
-                    style={{ backgroundColor: assigned.colorHex ? `#${assigned.colorHex.slice(0, 6)}` : 'transparent' }}
+                    // The whole RRGGBBAA, as the filled slot's card draws it: a
+                    // clear spool keeps its alpha instead of turning black (#1545).
+                    style={{ backgroundColor: assigned.colorHex ? `#${assigned.colorHex.replace('#', '')}` : 'transparent' }}
                   />
                   {assigned.label}
                 </div>
-                <div className="text-amber-400 max-w-[14rem]">{t('ams.assignedNotConfigured')}</div>
+                <div className="text-amber-400 max-w-[14rem]">{t(assigned.notLoaded ? 'printers.drying.notLoadedTitle' : 'ams.assignedNotConfigured')}</div>
               </div>
             ) : (
               <div className="px-3 py-1.5 text-xs text-bambu-gray whitespace-nowrap">

@@ -4670,6 +4670,51 @@ async def _remap_mixed_project(
     return repair_after_remap(model_bytes, remapped, remap)
 
 
+async def _fit_prime_tower(
+    service, model_bytes: bytes, presets: dict, source_model: str | None, target_model: str | None
+) -> bytes:
+    """*model_bytes* with its prime tower on the target printer's plate (#3925).
+
+    Only for a project sliced for another plate: one sliced for its own printer
+    (or a plate the same size) is left as it is. The plate and the process's
+    tower width come from the sidecar's resolver, since a standard preset is
+    only an ``inherits`` stub here. The wider of the file's and the process's
+    widths is used: the CLI keeps a width the project changed. Left unchanged
+    when anything goes wrong: this only helps a slice, it never stops one.
+    """
+    from backend.app.services.slicer_3mf_tower import (
+        fit_prime_tower,
+        profile_tower_width,
+        same_plate,
+        tower_settings,
+        tower_width,
+    )
+
+    if source_model and source_model == target_model:
+        return model_bytes
+    settings = tower_settings(model_bytes)
+    if settings is None:
+        return model_bytes
+    try:
+        printer = await service.resolve_profile(presets["printer"], "machine")
+        plate = (printer.values or {}).get("printable_area")
+        if not isinstance(plate, list):
+            logger.warning("Prime tower not checked against the target plate: no plate (%s)", printer.reason)
+            return model_bytes
+        plate = [str(c) for c in plate]
+        if same_plate(settings.plate, plate):
+            return model_bytes
+        process = await service.resolve_profile(presets["process"], "process")
+        areas = (printer.values or {}).get("extruder_printable_area")
+        width = tower_width(settings.width, profile_tower_width(process.values))
+        return await asyncio.to_thread(
+            fit_prime_tower, model_bytes, plate, width, [str(a) for a in areas] if isinstance(areas, list) else None
+        )
+    except Exception as exc:  # noqa: BLE001 - best effort: never stops a slice it would not have stopped
+        logger.warning("Prime tower not checked against the target plate: %s", exc)
+        return model_bytes
+
+
 async def _run_slicer_with_fallback(
     db: AsyncSession,
     *,
@@ -5373,6 +5418,11 @@ async def _run_slicer_with_fallback(
                 filament_jsons=filament_jsons,
                 remap=mixed_remap,
             )
+        # #3925: a tower placed for a bigger plate stays off a smaller one, since
+        # the CLI doesn't count a target-printer process as a machine switch.
+        # The embedded path slices for the file's own printer.
+        if is_3mf and not embedded_mode:
+            primary_bytes = await _fit_prime_tower(service, primary_bytes, presets, source_model, target_model)
         try:
             if use_arrange_slice_all:
                 from backend.app.services.slicer_3mf_convert import (

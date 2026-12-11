@@ -2356,6 +2356,9 @@ export interface SliceRequest {
   // Design settings carried from the source 3MF (#2622) — a list of keys the
   // file flags as changed from the system preset, not values.
   design_overrides?: string[];
+  // Additional printer-space angles per original 3MF build item (STL index 0).
+  // Omitted until the user rotates something; global auto_orient is exclusive.
+  object_rotations?: Array<{ instance_index: number; x: number; y: number; z: number }>;
   // Layout passes the slicer runs before slicing (#2548), both off by
   // default because they move or rotate the objects the user laid out.
   // Unlike the fields above these are CLI actions rather than profile

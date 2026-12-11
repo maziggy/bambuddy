@@ -99,6 +99,114 @@ class TestInjectPlateThumbnails:
         # common already-embedded case.
         assert result is fixture
 
+    def test_rotation_can_replace_an_outdated_source_thumbnail(self):
+        from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing
+
+        fixture = _build_sliced_3mf(plate_ids=[1], with_thumbnails={1})
+        result = inject_plate_thumbnails_if_missing(fixture, replace_existing=True)
+        with zipfile.ZipFile(io.BytesIO(result)) as zf:
+            assert len(zf.namelist()) == len(set(zf.namelist()))
+            assert zf.read("Metadata/plate_1.png") != _PIXEL_PNG
+            assert zf.read("Metadata/plate_1_small.png") != _PIXEL_PNG
+
+    def test_multi_plate_rotation_keeps_geometry_specific_to_each_plate(self, monkeypatch):
+        from backend.app.services import plate_thumbnail
+
+        model = (
+            '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"><resources>'
+            + "".join(
+                f'<object id="{object_id}" type="model"><mesh><vertices>'
+                '<vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>'
+                '</vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
+                for object_id in (1, 2)
+            )
+            + '</resources><build><item objectid="1"/><item objectid="2"/></build></model>'
+        )
+        model_settings = (
+            "<config>"
+            '<plate><metadata key="plater_id" value="1"/><model_instance>'
+            '<metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/>'
+            "</model_instance></plate>"
+            '<plate><metadata key="plater_id" value="2"/><model_instance>'
+            '<metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/>'
+            "</model_instance></plate>"
+            "</config>"
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("3D/3dmodel.model", model)
+            zf.writestr("Metadata/model_settings.config", model_settings)
+            for plate_id in (1, 2, 3):
+                zf.writestr(f"Metadata/plate_{plate_id}.gcode", f"plate {plate_id}".encode())
+                zf.writestr(f"Metadata/plate_{plate_id}.png", _PIXEL_PNG + bytes([plate_id]))
+                zf.writestr(f"Metadata/plate_{plate_id}_small.png", _PIXEL_PNG + bytes([plate_id]))
+
+        calls: list[set[int] | None] = []
+
+        def render(_blob, *, instance_indexes=None):
+            calls.append(instance_indexes)
+            plate_id = next(iter(instance_indexes or {0})) + 1
+            return f"large-{plate_id}".encode(), f"small-{plate_id}".encode()
+
+        monkeypatch.setattr(plate_thumbnail, "_render_model_thumbnails", render)
+        result = plate_thumbnail.inject_plate_thumbnails_if_missing(buf.getvalue(), replace_existing=True)
+
+        assert calls == [{0}, {1}]
+        with zipfile.ZipFile(io.BytesIO(result)) as zf:
+            assert len(zf.namelist()) == len(set(zf.namelist()))
+            assert zf.read("Metadata/plate_1.png") == b"large-1"
+            assert zf.read("Metadata/plate_1_small.png") == b"small-1"
+            assert zf.read("Metadata/plate_2.png") == b"large-2"
+            assert zf.read("Metadata/plate_2_small.png") == b"small-2"
+            assert zf.read("Metadata/plate_3.png") == _PIXEL_PNG + b"\x03"
+            assert zf.read("Metadata/plate_3.gcode") == b"plate 3"
+
+    def test_single_plate_output_from_multi_plate_project_filters_its_instances(self, monkeypatch):
+        from backend.app.services import plate_thumbnail
+
+        objects = "".join(
+            f'<object id="{object_id}" type="model"><mesh><vertices>'
+            '<vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>'
+            '</vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object>'
+            for object_id in (1, 2)
+        )
+        model = (
+            '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+            f'<resources>{objects}</resources><build><item objectid="1"/><item objectid="2"/></build></model>'
+        )
+        model_settings = (
+            "<config>"
+            '<plate><metadata key="plater_id" value="1"/><model_instance>'
+            '<metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/>'
+            "</model_instance></plate>"
+            '<plate><metadata key="plater_id" value="2"/><model_instance>'
+            '<metadata key="object_id" value="2"/><metadata key="instance_id" value="0"/>'
+            "</model_instance></plate>"
+            "</config>"
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("3D/3dmodel.model", model)
+            zf.writestr("Metadata/model_settings.config", model_settings)
+            zf.writestr("Metadata/plate_1.gcode", b"plate 1")
+            zf.writestr("Metadata/plate_1.png", _PIXEL_PNG)
+            zf.writestr("Metadata/plate_1_small.png", _PIXEL_PNG)
+
+        calls: list[set[int] | None] = []
+
+        def render(_blob, *, instance_indexes=None):
+            calls.append(instance_indexes)
+            return b"selected-large", b"selected-small"
+
+        monkeypatch.setattr(plate_thumbnail, "_render_model_thumbnails", render)
+        result = plate_thumbnail.inject_plate_thumbnails_if_missing(buf.getvalue(), replace_existing=True)
+
+        assert calls == [{0}]
+        with zipfile.ZipFile(io.BytesIO(result)) as zf:
+            assert zf.read("3D/3dmodel.model").count(b"<item") == 2
+            assert zf.read("Metadata/plate_1.png") == b"selected-large"
+            assert zf.read("Metadata/plate_1_small.png") == b"selected-small"
+
     def test_injects_both_sizes_when_thumbnail_missing(self):
         """BS/Orca sidecar path: plate_1.gcode present, plate_1.png absent."""
         from backend.app.services.plate_thumbnail import inject_plate_thumbnails_if_missing

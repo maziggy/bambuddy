@@ -23,12 +23,14 @@ import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { PlatePickerModal } from './PlatePickerModal';
+import { SliceObjectOrientation } from './SliceObjectOrientation';
 import { SliceSpoolPicker } from './SliceSpoolPicker';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
 import SliceFilamentSettings from './SliceFilamentSettings';
 import type { DesignOverride, PlateFilament } from '../types/plates';
 import type { SettingValue } from '../types/slicerSettings';
 import { effectiveProcessValues, processFilamentSlots } from '../utils/processFilamentSlots';
+import { hasRotation, type ObjectRotationMap } from '../utils/objectRotation';
 import {
   designFilamentSettingKeysPayload,
   filamentSettingOverridesPayload,
@@ -424,6 +426,16 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // them — these act on the geometry, whichever config drives the slice.
   const [autoOrient, setAutoOrient] = useState(false);
   const [autoArrange, setAutoArrange] = useState(defaultAutoArrange);
+  // Per-source-instance rotations, keyed by the raw 3MF build-item index.
+  // Kept across plate visits so Slice all includes every edit; the viewer
+  // itself selects and filters the objects visible on the current plate.
+  const [rotationEdits, setRotationEdits] = useState<ObjectRotationMap>({});
+  useEffect(() => setRotationEdits({}), [source.kind, source.id]);
+  const hasObjectRotations = Object.values(rotationEdits).some(hasRotation);
+  const changeRotationEdits = (next: ObjectRotationMap) => {
+    setRotationEdits(next);
+    if (Object.values(next).some(hasRotation)) setAutoOrient(false);
+  };
 
   // #2622: process settings the designer changed away from the stock preset,
   // carried onto the picked process profile so a cross-printer re-slice keeps
@@ -1235,6 +1247,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     ) {
       throw new Error(t('slice.allPresetsRequired'));
     }
+    const objectRotations = Object.entries(rotationEdits)
+      .filter(([, rotation]) => hasRotation(rotation))
+      .map(([index, rotation]) => ({
+        instance_index: Number(index),
+        x: rotation.x,
+        y: rotation.y,
+        z: rotation.z,
+      }));
     return {
       printer_preset: printerPreset,
       process_preset: processPreset,
@@ -1280,6 +1300,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       // Sent only when on. The backend defaults both to false, so omitting
       // them keeps the request identical to what older clients send.
       ...(autoOrient ? { auto_orient: true } : {}),
+      ...(objectRotations.length > 0 ? { object_rotations: objectRotations } : {}),
       ...(autoArrange ? { auto_arrange: true } : {}),
       ...(sendNozzleFlows ? { nozzle_volume_type: nozzleFlows } : {}),
       // Sent only when a side was picked; all Auto is the same as none.
@@ -1400,6 +1421,15 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                   status === 'ok' (returns null in that case), but the Refresh
                   button stays visible regardless so users can pick up cloud /
                   bundled changes even when sign-in is healthy. */}
+              <SliceObjectOrientation
+                key={`${source.kind}-${source.id}`}
+                source={source}
+                selectedPlateId={selectedPlate}
+                sliceAllPlates={sliceAllPlates}
+                rotations={rotationEdits}
+                disabled={isEnqueuing}
+                onRotationsChange={changeRotationEdits}
+              />
               {/* Two columns once there is room for them. The left keeps the
                   "what am I slicing with" decisions together; the right gives
                   the process-settings panel a column of its own, which is the
@@ -1746,13 +1776,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     type="checkbox"
                     checked={autoOrient}
                     onChange={(e) => setAutoOrient(e.target.checked)}
-                    disabled={isEnqueuing}
+                    disabled={isEnqueuing || hasObjectRotations}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>
                     {t('slice.autoOrient')}
                     <span className="block text-xs text-bambu-gray/70">
-                      {t('slice.autoOrientHint')}
+                      {hasObjectRotations ? t('slice.orientation.autoOrientConflict') : t('slice.autoOrientHint')}
                     </span>
                   </span>
                 </label>

@@ -225,3 +225,83 @@ async def auto_filament_map(
     if mapping:
         logger.info("Dual-nozzle %s: filament_map=%s from the loaded spools", target_model, mapping)
     return mapping
+
+
+def loaded_side(
+    printer_json: str,
+    filament_jsons: list[str],
+    loaded_spools: list[dict],
+    used_slots: set[int] | None = None,
+) -> int | None:
+    """The slicer extruder whose nozzle has the plate's one filament loaded, or ``None``.
+
+    For a plate that prints one filament (#3814). ``plan_filament_map`` only
+    spreads several colours, so a single filament kept the slicer's default,
+    extruder 1, the left nozzle: on an H2D whose AMS feeds the right nozzle
+    the job then waited for filament on the left. When the nozzle sizes do
+    not decide the side, the side that has the filament loaded does.
+
+    Matched on material and colour, as ``plan_filament_map`` does, over every
+    printer the slice may print on: the answer is a side only when all of
+    them that have the filament loaded have it on that same side. Loaded on
+    both sides, on neither, or a filament this cannot read gives ``None``,
+    and the map stays as it was.
+    """
+    printer = _profile(printer_json)
+    if not printer:
+        return None
+    nozzles = printer.get("nozzle_diameter")
+    if isinstance(nozzles, list) and len(nozzles) < 2:
+        return None
+    physical = printer.get("physical_extruder_map") or list(DEFAULT_PHYSICAL_EXTRUDER_MAP)
+    if not isinstance(physical, list) or len(physical) != 2:
+        return None
+    try:
+        # Keyed loosely: a spool on an extruder the printer does not report has None.
+        side_of_mqtt: dict[object, int] = {int(mqtt_id): index for index, mqtt_id in enumerate(physical, start=1)}
+    except (TypeError, ValueError):
+        return None
+
+    printing = [i for i in range(len(filament_jsons)) if used_slots is None or (i + 1) in used_slots]
+    if len(printing) != 1:
+        return None
+    profile = _profile(filament_jsons[printing[0]])
+    wanted = (_material(profile), _rgb(profile.get("filament_colour")))
+    if None in wanted:
+        return None
+
+    sides = {
+        side_of_mqtt.get(spool.get("extruder_id"))
+        for spool in loaded_spools
+        if isinstance(spool, dict) and (_spool_material(spool), _rgb(spool.get("color"))) == wanted
+    }
+    if len(sides) != 1 or None in sides:
+        return None
+    return sides.pop()
+
+
+async def auto_loaded_side(
+    db,
+    *,
+    target_model: str | None,
+    printer_json: str,
+    filament_jsons: list[str],
+    allows: Callable[[int], bool],
+    used_slots: set[int] | None = None,
+) -> int | None:
+    """``loaded_side`` from what the printers the slice may print on have loaded.
+
+    Never raises: any failure is logged and answered with ``None``.
+    """
+    from backend.app.utils.printer_models import is_dual_nozzle_model, is_nozzle_rack_model
+
+    if target_model is None or not is_dual_nozzle_model(target_model) or is_nozzle_rack_model(target_model):
+        return None
+    try:
+        from backend.app.services.loaded_filaments import loaded_filaments
+
+        loaded = await loaded_filaments(db, target_model, allows=allows)
+        return loaded_side(printer_json, filament_jsons, list(loaded or []), used_slots)
+    except Exception as exc:
+        logger.warning("Loaded side of the filament not read, slicing with the map as it is: %s", exc)
+        return None

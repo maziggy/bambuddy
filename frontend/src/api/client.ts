@@ -559,6 +559,7 @@ export interface Printer {
   plate_detection_enabled: boolean;  // Check plate before print
   plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection
   wear_cost_per_hour: number | null;  // Wear cost per printing hour (#694)
+  abrasive_wear_cost_per_hour: number | null;  // Wear cost per printing hour for abrasive filament, null = the normal rate (#3911)
   dispatch_priority: number | null;  // Place in the pick order of any-model jobs, lowest first (#2915)
   require_plate_clear: boolean | null;  // Own "Require plate-clear confirmation", null follows the app setting (#2860)
   wled_config: WLEDConfig | null;
@@ -629,12 +630,53 @@ export interface AMSUnit {
   dry_sf_reason: number[]; // Cannot-dry reasons (1=InsufficientPower, 8=NeedPluginPower)
   dry_target_temp: number | null; // Active-cycle target °C (Bambu does not echo)
   dry_filament: string | null;    // Active-cycle filament name we sent
+  dry_duration_hours?: number | null; // Active-cycle length we sent; null when unknown (started at the printer, or before a restart)
   module_type: string;    // "ams", "ams_f1", "n3f", "n3s", "n10a" (H3C AMS 3H)
   ams_type?: number | null;  // Bambu Studio's AMS type (utils/trayIds AmsType), 6 = AMS 3H
   // The AMS 3H dryer: its two slots (tray ids 0-8) and that zone's humidity (%) and temperature.
   dryer_slots?: number[];
   dryer_humidity?: number | null;
   dryer_temp?: number | null;
+}
+
+// What an AMS dryer should dry at (#3892), from GET .../ams/{ams_id}/drying-plan.
+// The same plan auto-drying uses; the popover only shows it.
+export interface DryingPlanTray {
+  slot: number;  // 0-based slot in the unit
+  material: string | null;  // null for an empty slot
+  filament_id: string | null;
+  name: string | null;  // Bambu Studio's preset name, else the tray's own
+  filament: string | null;
+  source: 'studio' | 'tag' | 'material' | null;  // null: no settings, not counted
+  temp: number | null;
+  hours: number | null;
+  fully_dryable: boolean | null;  // null when unknown
+  heat_distortion_temp: number | null;
+  opted_out: boolean;
+  limiting: boolean;  // set the plan's temperature
+  longest: boolean;  // set the plan's time
+  // The printer reports the slot empty; the inventory spool assigned to it
+  // (put in without feeding the filament) was planned instead.
+  assigned_not_loaded: boolean;
+  // A rack AMS slot the printer reports empty whose filament is fed to the
+  // same hotend through its bypass inlet: planned from that external input.
+  bypass: boolean;
+}
+
+export interface DryingPlan {
+  printer_id: number;
+  ams_id: number;
+  dryer: string;  // "n3f", "n3s", "n10a", "n11a"
+  printing: boolean;
+  dryer_slots: number[] | null;  // null: the dryer heats the whole unit
+  temp: number | null;
+  hours: number | null;
+  filament: string | null;
+  inlet_safe_temp: number | null;
+  pull_out_slots: number[];
+  limiting_slots: number[];
+  longest_slots: number[];
+  trays: DryingPlanTray[];
 }
 
 export interface ScheduledDrying {
@@ -959,6 +1001,7 @@ export interface PrinterCreate {
   plate_detection_enabled?: boolean;
   plate_detection_roi?: PlateDetectionROI;
   wear_cost_per_hour?: number | null;
+  abrasive_wear_cost_per_hour?: number | null;
   dispatch_priority?: number | null;
   require_plate_clear?: boolean | null;
   wled_config?: WLEDConfig | null;
@@ -3214,6 +3257,11 @@ export interface PrintQueueItem {
     filament_overrides?: PrintQueueItem['filament_overrides'];
     // The plate this alternative prints (#3846)
     plate_id?: number | null;
+    // This alternative's own time, of its chosen plate (#3823)
+    print_time_seconds?: number | null;
+    // Its file is there to print (not deleted, not in the trash); one that is
+    // not counts for neither the job's time nor its order (#3823)
+    file_available?: boolean;
   }>;
   // Either archive_id OR library_file_id must be set (archive created at print start)
   archive_id: number | null;
@@ -6203,6 +6251,8 @@ export const api = {
       `/printers/${printerId}/drying/start?ams_id=${amsId}&temp=${temp}&duration=${duration}&filament=${encodeURIComponent(filament)}&rotate_tray=${rotateTray}`,
       { method: 'POST' }
     ),
+  getDryingPlan: (printerId: number, amsId: number) =>
+    request<DryingPlan>(`/printers/${printerId}/ams/${amsId}/drying-plan`),
   stopDrying: (printerId: number, amsId: number) =>
     request<{ status: string; ams_id: number }>(
       `/printers/${printerId}/drying/stop?ams_id=${amsId}`,

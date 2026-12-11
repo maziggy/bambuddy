@@ -1686,7 +1686,9 @@ async def _report_recovered_charge_failed(run, error: Exception) -> None:
         )
 
 
-async def _run_wear_cost(db, printer_id: int, run, archive, completed_at, data: dict) -> float | None:
+async def _run_wear_cost(
+    db, printer_id: int, run, archive, completed_at, data: dict, plate_id: int | None = None
+) -> float | None:
     """The printer wear of the run that just ended at ``completed_at``, for
     its charge (#3581): from the same duration and rate as its print log
     entry. The charge is written before the entry is."""
@@ -1699,8 +1701,24 @@ async def _run_wear_cost(db, printer_id: int, run, archive, completed_at, data: 
         completed_at,
         reconciled=bool(data.get("_reconciled")) and not data.get("_reconciled_completed_at"),
     )
-    rate = await db.scalar(select(Printer.wear_cost_per_hour).where(Printer.id == printer_id))
-    return wear_cost_for_run(duration, rate)
+    rates = (
+        await db.execute(
+            select(Printer.wear_cost_per_hour, Printer.abrasive_wear_cost_per_hour).where(Printer.id == printer_id)
+        )
+    ).first()
+    rate, abrasive_rate = rates if rates is not None else (None, None)
+    share = _abrasive_share_of(archive, plate_id) if abrasive_rate else 0.0
+    return wear_cost_for_run(duration, rate, abrasive_rate, share)
+
+
+def _abrasive_share_of(archive, plate_id: int | None) -> float:
+    """The share of the archive plate's grams that are abrasive (#3911), as both wear costs of a run read it."""
+    from backend.app.services.abrasive_wear import abrasive_share
+
+    path = (
+        app_settings.base_dir / archive.file_path if archive.file_path else None
+    )  # SEC-PATH-OK: archive.file_path is DB-stored, internally generated
+    return abrasive_share(path, plate_id if plate_id is not None else archive.plate_id, archive.filament_type)
 
 
 def _printing_here(printer_id: int, archive_id: int) -> bool:
@@ -10663,6 +10681,9 @@ async def _close_out_print(printer_id: int, data: dict):
     # update archive.cost with this run's measured cost; billing partial runs
     # against that already-partial value would discount the charge twice.
     billing_planned_grams: float | None = None
+    # The plate the run is charged for, read before the start's record of it
+    # is drained below; its abrasive share prices the wear (#3911).
+    billing_wear_plate_id: int | None = None
     billing_base_cost: float | None = None
     if archive_id:
         try:
@@ -10674,12 +10695,13 @@ async def _close_out_print(printer_id: int, data: dict):
                     billing_path = (
                         app_settings.base_dir / billing_archive.file_path if billing_archive.file_path else None
                     )  # SEC-PATH-OK: archive.file_path is DB-stored, internally generated
-                    billing_planned_grams, billing_base_cost = _plate_scoped_run_estimate(
-                        billing_archive,
-                        billing_path,
+                    billing_wear_plate_id = (
                         billing_plate_id
                         if billing_plate_id is not None
-                        else _get_start_plate_id(printer_id, archive_id),
+                        else _get_start_plate_id(printer_id, archive_id)
+                    )
+                    billing_planned_grams, billing_base_cost = _plate_scoped_run_estimate(
+                        billing_archive, billing_path, billing_wear_plate_id
                     )
         except Exception as e:
             logger.warning("[FINANCE] Failed to capture planned usage for archive %s: %s", archive_id, e)
@@ -11107,7 +11129,7 @@ async def _close_out_print(printer_id: int, data: dict):
                     charge["partial_filament"] = policy.partial_filament
                 if policy.wear and archive is not None:
                     charge["wear_cost"] = await _run_wear_cost(
-                        db, printer_id, charged_run, archive, run_completed_at, data
+                        db, printer_id, charged_run, archive, run_completed_at, data, billing_wear_plate_id
                     )
                 # A print that ended while the printer was offline: the plug
                 # is read now, at the reconnect, so its energy would include
@@ -11244,7 +11266,14 @@ async def _close_out_print(printer_id: int, data: dict):
 
             from backend.app.models.printer import Printer as _Printer
 
-            _wear_rate = await db.scalar(select(_Printer.wear_cost_per_hour).where(_Printer.id == printer_id))
+            _wear_rates = (
+                await db.execute(
+                    select(_Printer.wear_cost_per_hour, _Printer.abrasive_wear_cost_per_hour).where(
+                        _Printer.id == printer_id
+                    )
+                )
+            ).first()
+            _wear_rate, _abrasive_wear_rate = _wear_rates if _wear_rates is not None else (None, None)
             run_entry = await write_log_entry(
                 db,
                 archive_id=archive.id,
@@ -11266,6 +11295,8 @@ async def _close_out_print(printer_id: int, data: dict):
                 filament_used_grams=_run_grams,
                 cost=_run_cost,
                 wear_cost_per_hour=_wear_rate,
+                abrasive_wear_cost_per_hour=_abrasive_wear_rate,
+                abrasive_share=_abrasive_share_of(archive, _run_plate_id) if _abrasive_wear_rate else 0.0,
                 failure_reason=archive.failure_reason,
                 thumbnail_path=archive.thumbnail_path,
                 created_by_id=archive.created_by_id,

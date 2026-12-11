@@ -12815,9 +12815,7 @@ class PrintScheduler:
         # Read for the start watchdog just before the send, as nothing the
         # printer reports in answer can have changed them yet (#3886).
         sent_at = time.monotonic()
-        completion_pending = (
-            getattr(printer_manager.get_client(printer.id), "_completion_triggered", None) is False
-        )
+        completion_pending = getattr(printer_manager.get_client(printer.id), "_completion_triggered", None) is False
         started = printer_manager.start_print(
             item.printer_id,
             remote_filename,

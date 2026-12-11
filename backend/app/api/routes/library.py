@@ -5207,6 +5207,7 @@ async def _run_slicer_with_fallback(
             manual_plate_map = True
             plate_map = own if len(own) == len(filament_jsons) else None
     size_moved = False
+    spool_moved = False
     if not embedded_mode and (not manual_plate_map or plate_map is not None):
         from backend.app.services.filament_map import HOME_EXTRUDER, auto_filament_map
         from backend.app.services.nozzle_fit import fit_for_printers, fitted_nozzles_for
@@ -5250,7 +5251,39 @@ async def _run_slicer_with_fallback(
                 )
                 filament_map = fitted_map
                 size_moved = True
-        if plate_map is not None and not size_moved:
+            # A plate of one filament whose side the sizes left open goes to
+            # the side that has that filament loaded (#3814): planned from
+            # nothing, it printed from the left nozzle, and a designer's own
+            # map could name a side without it.
+            printing = [i for i in range(len(filament_jsons)) if used_slots is None or (i + 1) in used_slots]
+            if not size_moved and len(printing) == 1 and printing[0] not in locked:
+                from backend.app.services.filament_map import auto_loaded_side
+                from backend.app.services.nozzle_fit import side_open
+
+                sides = list(filament_map) if filament_map else [HOME_EXTRUDER] * len(filament_jsons)
+                loaded = await auto_loaded_side(
+                    db,
+                    target_model=profile_model,
+                    printer_json=presets["printer"],
+                    filament_jsons=filament_jsons,
+                    allows=_allows,
+                    used_slots=used_slots,
+                )
+                if (
+                    loaded is not None
+                    and len(sides) == len(filament_jsons)
+                    and sides[printing[0]] != loaded
+                    and side_open(presets["printer"], printers, loaded, profile_model)
+                ):
+                    sides[printing[0]] = loaded
+                    logger.info(
+                        "Filament map %s -> %s: the filament is loaded on that side only",
+                        filament_map,
+                        sides,
+                    )
+                    filament_map = sides
+                    spool_moved = True
+        if plate_map is not None and not (size_moved or spool_moved):
             # Nothing to change: the plate keeps its own map, untouched.
             filament_map = None
     # Retried without a map only when Bambuddy planned it from the spools

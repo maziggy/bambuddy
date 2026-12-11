@@ -99,6 +99,7 @@ import { CompactHistoryRow } from '../components/CompactHistoryRow';
 import { ColorSubstitutionNotes } from '../components/ColorSubstitutionNotes';
 import { QueueTimelineView } from '../components/QueueTimelineView';
 import { compareQueueOrder } from '../utils/queueOrder';
+import { alternativeTimes, comparePrintTime } from '../utils/queuePrintTime';
 import { BatchOrdersView } from '../components/BatchOrdersView';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentMapping';
@@ -865,6 +866,8 @@ function SortableQueueItem({
       ? formatETA((item.print_time_seconds + preheatWaitSeconds) / 60, timeFormat, t, preheat ? preheatNow : etaNow)
       : null;
   const preheatNote = preheatNoteText(item.preheat_note, t);
+  // A job with alternatives, before a printer picks one (#3823).
+  const itemAlternativeTimes = alternativeTimes(item);
 
   const isMobileSelectable = isPending && onToggleSelect;
   const thumbnailUrl = queueItemThumbnailUrl(item);
@@ -1037,9 +1040,23 @@ function SortableQueueItem({
               </span>
             </span>
             {item.print_time_seconds && (
-              <span className="flex items-center gap-1 sm:gap-1.5">
+              <span
+                className="flex items-center gap-1 sm:gap-1.5"
+                data-testid="queue-item-print-time"
+                // A job with alternatives lists each model's time (#3823).
+                title={itemAlternativeTimes
+                  ? [
+                      t('queue.time.perModel'),
+                      ...itemAlternativeTimes.times.map(
+                        (a) => `${a.model}: ${a.seconds != null ? formatDuration(a.seconds) : '—'}`,
+                      ),
+                    ].join('\n')
+                  : undefined}
+              >
                 <Timer className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                {formatDuration(item.print_time_seconds)}
+                {itemAlternativeTimes?.differs
+                  ? t('queue.time.upTo', { duration: formatDuration(item.print_time_seconds) })
+                  : formatDuration(item.print_time_seconds)}
               </span>
             )}
             {queueItemEta && (
@@ -2002,9 +2019,9 @@ export function QueuePage() {
   // Reset happens only on a deliberate re-sort / filter change (below), NOT on
   // the periodic queue poll, so an expanded view doesn't snap back mid-scroll.
   const [historyVisibleCount, setHistoryVisibleCount] = useState(HISTORY_PAGE_SIZE);
-  const [pendingSortBy, setPendingSortBy] = useState<'position' | 'name' | 'printer' | 'time'>(() => {
+  const [pendingSortBy, setPendingSortBy] = useState<'position' | 'name' | 'printer' | 'time' | 'printTime'>(() => {
     const saved = localStorage.getItem('queue.pendingSortBy');
-    return (saved as 'position' | 'name' | 'printer' | 'time') || 'position';
+    return (saved as 'position' | 'name' | 'printer' | 'time' | 'printTime') || 'position';
   });
   const [pendingSortAsc, setPendingSortAsc] = useState(() => {
     const saved = localStorage.getItem('queue.pendingSortAsc');
@@ -2414,6 +2431,9 @@ export function QueuePage() {
         cmp = aName.localeCompare(bName);
       } else if (pendingSortBy === 'printer') {
         cmp = (a.printer_name || '').localeCompare(b.printer_name || '');
+      } else if (pendingSortBy === 'printTime') {
+        // How long each job prints (#3823); jobs without a time last either way.
+        return comparePrintTime(a, b, pendingSortAsc);
       } else if (pendingSortBy === 'time') {
         // Sort by scheduled start time (when print will begin)
         cmp = getScheduledTime(a) - getScheduledTime(b);
@@ -3312,12 +3332,13 @@ export function QueuePage() {
                   <select
                     className="px-2 sm:px-3 py-1.5 text-xs sm:text-sm bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                     value={pendingSortBy}
-                    onChange={(e) => setPendingSortBy(e.target.value as 'position' | 'name' | 'printer' | 'time')}
+                    onChange={(e) => setPendingSortBy(e.target.value as 'position' | 'name' | 'printer' | 'time' | 'printTime')}
                   >
                     <option value="position">{t('queue.sort.byPosition')}</option>
                     <option value="name">{t('queue.sort.byName')}</option>
                     <option value="printer">{t('queue.sort.byPrinter')}</option>
                     <option value="time">{t('queue.sort.bySchedule')}</option>
+                    <option value="printTime">{t('queue.sort.byPrintTime')}</option>
                   </select>
                   <Button
                     variant="ghost"

@@ -1238,6 +1238,7 @@ class TestARefusalDuringSetup:
         print_error=None,
         stopped=(),
         stop_at=None,
+        stop_sent_at=None,
         completion_triggered=True,
         sent=None,
         **watchdog_kw,
@@ -1245,7 +1246,8 @@ class TestARefusalDuringSetup:
         """Run the watchdog over ``statuses`` (the last one repeats). ``seen`` is
         what the MQTT client logged since the send; ``stopped`` printers had a
         stop sent before it, ``stop_at`` is the poll at which the user presses
-        Stop in Bambuddy. ``completion_triggered`` is the client's flag as the
+        Stop in Bambuddy, ``stop_sent_at`` when a stop was sent (time.monotonic()).
+        ``completion_triggered`` is the client's flag as the
         watchdog starts (False after a restart); ``sent`` the scheduler's
         record of the send (_sent_unstarted_print)."""
         import time
@@ -1253,6 +1255,8 @@ class TestARefusalDuringSetup:
         from backend.app.services.print_scheduler import scheduler
 
         stop_times = {pid: time.monotonic() - 60 for pid in stopped}
+        if stop_sent_at is not None:
+            stop_times[42] = stop_sent_at
         polls = itertools.count()
 
         def get_status(_pid):
@@ -1562,6 +1566,24 @@ class TestSetupFailureOwnership:
         assert 1 not in scheduler._sent_unstarted_print
 
 
+    @pytest.mark.asyncio
+    async def test_after_a_restart_a_stop_during_setup_leaves_the_print_user_to_completion(self, db_session):
+        """Completion closes the stopped job's PREPARE -> FAILED (as a cancel,
+        from the stop mark) and reads the print user for the print log, so the
+        watchdog withdraws only the expected print."""
+        from backend.app.services.print_scheduler import scheduler
+
+        item, notify, clear_user, unregister = await self._run(
+            db_session, [self._st("PREPARE"), self._st("FAILED")], stop_at=1, completion_triggered=False
+        )
+
+        assert item.status == "printing", "the stop's own handling cancels it"
+        notify.assert_not_awaited()
+        clear_user.assert_not_called()
+        unregister.assert_called_once_with(42, "/new.3mf", 7)
+        assert 1 not in scheduler._sent_unstarted_print
+
+
 class TestAStopDuringSetupAgainstCompletion:
     """Review of #3886: completion discards the stop mark before it sets the
     row to cancelled. The watchdog reads when the stop was sent instead."""
@@ -1585,6 +1607,24 @@ class TestAStopDuringSetupAgainstCompletion:
         )
 
         assert item.status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_a_stop_sent_between_the_send_and_the_watchdog_start_is_this_job_s(self, db_session):
+        """The watchdog task starts a moment after the print command. A stop
+        sent in that moment is still a stop of this job, not a refusal: the
+        watchdog compares with the send time it is given, not its own start."""
+        import time
+
+        sent_at = time.monotonic() - 10
+        item, _, notify = await TestARefusalDuringSetup._run(
+            db_session,
+            [TestARefusalDuringSetup._st("PREPARE"), TestARefusalDuringSetup._st("FAILED")],
+            stop_sent_at=sent_at + 5,
+            sent_at=sent_at,
+        )
+
+        assert item.status == "printing", "the stop's own handling cancels it"
+        notify.assert_not_awaited()
 
     def test_marking_a_stop_records_when_it_was_sent(self):
         import time

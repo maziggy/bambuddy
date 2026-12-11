@@ -12753,7 +12753,7 @@ class PrintScheduler:
         # printer reports in answer can have changed them yet (#3886).
         sent_at = time.monotonic()
         completion_pending = (
-            getattr(printer_manager.get_client(item.printer_id), "_completion_triggered", None) is False
+            getattr(printer_manager.get_client(printer.id), "_completion_triggered", None) is False
         )
         started = printer_manager.start_print(
             item.printer_id,
@@ -13263,12 +13263,12 @@ class PrintScheduler:
         if start_failed_status is not None and stopped_by_user:
             # Stopped from Bambuddy during setup, not refused: left to the
             # stop's own handling, as before this watchdog watched PREPARE.
-            # The job will not start, so its expected print goes; its print
-            # user too, unless completion closes it and reads it for the log.
+            # The job will not start, so its expected print and print user go.
+            # A stop that completion closes (completion pending, FAILED straight
+            # from setup) never gets here: the branch above leaves it, and the
+            # print user it reads for the log, to completion.
             scheduler._release_dispatch_hold(printer_id)
-            scheduler._forget_unstarted_print(
-                queue_item_id, unless_printing=True, keep_print_user=completion_pending and failed_from_setup
-            )
+            scheduler._forget_unstarted_print(queue_item_id, unless_printing=True)
             logger.info(
                 "Queue item %s: printer %d was stopped by the user during setup, not a refusal",
                 queue_item_id,

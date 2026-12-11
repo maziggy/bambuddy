@@ -7961,6 +7961,8 @@ export default {
     maintenance: 'メンテナンス',
     amsHumidity: 'AMS湿度',
     amsTemp: 'AMS温度',
+    amsDryingComplete: 'AMS乾燥完了',
+    amsDryingCompleteDescription: 'AMSの乾燥サイクルが完了したときに通知します。停止または中断されたサイクルは除きます',
     amsDryingSuspended: '乾燥を停止',
     amsHtHumidity: 'AMS-HT湿度',
     amsHtTemp: 'AMS-HT温度',

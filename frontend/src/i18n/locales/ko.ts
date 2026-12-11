@@ -7681,6 +7681,8 @@ export default {
     maintenance: '유지 관리',
     amsHumidity: 'AMS 습도',
     amsTemp: 'AMS 온도',
+    amsDryingComplete: 'AMS 건조 완료',
+    amsDryingCompleteDescription: 'AMS 건조 주기가 완료되면 알림을 보냅니다. 정지되거나 중단된 주기는 제외됩니다',
     amsDryingSuspended: '건조 중단됨',
     amsHtHumidity: 'AMS-HT 습도',
     amsHtTemp: 'AMS-HT 온도',

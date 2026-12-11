@@ -138,7 +138,7 @@ from backend.app.services.bambu_ftp import (
     normalize_3mf_name,
     with_ftp_retry,
 )
-from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.bambu_mqtt import DryingCycleEnd, PrinterState
 from backend.app.services.camera_light import camera_light
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
 from backend.app.services.github_backup import github_backup_service
@@ -13232,6 +13232,32 @@ async def initialize_wled_printers(db: AsyncSession) -> None:
             wled_manager.handle_offline(printer_id)
 
 
+async def handle_drying_cycle_end(printer_id: int, cycle: DryingCycleEnd) -> None:
+    """Record drying on its spools and notify when the cycle ran to term."""
+    from backend.app.services.spool_drying import record_drying_cycle
+
+    try:
+        async with async_session() as db:
+            await record_drying_cycle(db, printer_id, cycle)
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Failed to record drying for printer %d (AMS %d): %s",
+            printer_id,
+            cycle.ams_id,
+            e,
+        )
+
+    try:
+        async with async_session() as db:
+            printer_info = printer_manager.get_printer(printer_id)
+            printer_name = printer_info.name if printer_info else f"Printer {printer_id}"
+            await notification_service.on_ams_drying_complete(printer_id, printer_name, cycle, db)
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Failed to notify drying completion for printer %d (AMS %d): %s", printer_id, cycle.ams_id, e
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
@@ -13505,22 +13531,7 @@ async def lifespan(app: FastAPI):
 
     printer_manager.set_drying_complete_callback(on_drying_complete)
 
-    async def on_drying_cycle_end(printer_id: int, cycle):
-        """Mark the spools in an AMS that just finished drying as dried (#2863)."""
-        from backend.app.services.spool_drying import record_drying_cycle
-
-        try:
-            async with async_session() as db:
-                await record_drying_cycle(db, printer_id, cycle)
-        except Exception as e:
-            logging.getLogger(__name__).warning(
-                "Failed to record drying for printer %d (AMS %d): %s",
-                printer_id,
-                cycle.ams_id,
-                e,
-            )
-
-    printer_manager.set_drying_cycle_end_callback(on_drying_cycle_end)
+    printer_manager.set_drying_cycle_end_callback(handle_drying_cycle_end)
 
     async def on_assignment_verified(printer_id: int, ams_id: int, tray_id: int, verified: bool, detail: dict):
         """Surface the read-back result of a spool assignment to the UI (#2582).

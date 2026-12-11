@@ -60,6 +60,11 @@ class DryingRecord:
     hours: float | None
 
 
+def ran_to_term(cycle: DryingCycleEnd) -> bool:
+    """Shared completion rule for spool records and notifications (#3714)."""
+    return not cycle.interrupted and cycle.remaining_minutes <= RAN_TO_TERM_MINUTES
+
+
 def drying_record(cycle: DryingCycleEnd) -> DryingRecord | None:
     """What a finished cycle says about its spools, or None when it does not count.
 
@@ -72,8 +77,7 @@ def drying_record(cycle: DryingCycleEnd) -> DryingRecord | None:
     requested = (cycle.target_hours or 0) * 60
     length = max(cycle.peak_minutes, requested)
     elapsed = max(0, length - cycle.remaining_minutes)
-    ran_to_term = cycle.remaining_minutes <= RAN_TO_TERM_MINUTES
-    if not ran_to_term and (length <= 0 or elapsed / length < DRIED_MIN_FRACTION):
+    if not ran_to_term(cycle) and (length <= 0 or elapsed / length < DRIED_MIN_FRACTION):
         return None
     length_known = cycle.start_seen or requested > 0
     hours = round(elapsed / 60, 1) if length_known and elapsed > 0 else None

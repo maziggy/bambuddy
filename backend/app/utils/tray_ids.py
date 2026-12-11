@@ -27,6 +27,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import IntEnum
+from typing import overload
 
 
 class AmsType(IntEnum):
@@ -145,6 +146,29 @@ def rack_slot_in_hotend(
 def is_ams_ht_id(ams_id: object) -> bool:
     """Whether ``ams_id`` is an AMS-HT unit (128-135, one tray each)."""
     return isinstance(ams_id, int) and not isinstance(ams_id, bool) and ams_id in AMS_HT_IDS
+
+
+@overload
+def ams_ht_from_flat_mapping(mapping: list[int]) -> list[int]: ...
+@overload
+def ams_ht_from_flat_mapping(mapping: object) -> object: ...
+def ams_ht_from_flat_mapping(mapping: object) -> object:
+    """A flat ``ams_mapping`` with each AMS-HT tray given as its unit id.
+
+    The printer's reply to a print started on its screen names the AMS-HT as
+    ``ams_id * 4``, 512 for unit 128 (#3947). Bambuddy's global id for that
+    tray is the unit id, so 512 read as a tray of a unit 512 that has no
+    spool, and the AMS-HT's usage was left to its remain% reading. No other
+    tray id is 512 or above. Anything that is not a list is returned as is.
+    """
+    if not isinstance(mapping, list):
+        return mapping
+    return [
+        value // 4
+        if isinstance(value, int) and not isinstance(value, bool) and value % 4 == 0 and is_ams_ht_id(value // 4)
+        else value
+        for value in mapping
+    ]
 
 
 def unit_ams_type(ams_id: int, info: object = None) -> AmsType:

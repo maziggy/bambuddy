@@ -227,6 +227,13 @@ class QueueVariantSummary(BaseModel):
     filament_overrides: list[dict] | None = None
     # The plate this candidate prints, so the card can name it (#3846).
     plate_id: int | None = None
+    # This candidate's own estimate, of its chosen plate (#3823); the queue shows
+    # the longest of them as the job's time until a printer takes one.
+    print_time_seconds: int | None = None
+    # Its file is there to print: not deleted and not in the trash. The
+    # scheduler never dispatches one that is not, so its time counts for
+    # neither the job's time nor its Shortest Job First order (#3823).
+    file_available: bool = True
 
 
 class ColorSubstitution(BaseModel):

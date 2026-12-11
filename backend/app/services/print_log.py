@@ -52,17 +52,34 @@ async def _count_on_printer(db: AsyncSession, printer_id: int | None, prints: in
     )
 
 
-def wear_cost_for_run(duration_seconds: int | None, wear_cost_per_hour: float | None) -> float | None:
+def _positive_rate(rate: float | None) -> float | None:
+    return float(rate) if isinstance(rate, int | float) and not isinstance(rate, bool) and rate > 0 else None
+
+
+def wear_cost_for_run(
+    duration_seconds: int | None,
+    wear_cost_per_hour: float | None,
+    abrasive_wear_cost_per_hour: float | None = None,
+    abrasive_share: float = 0.0,
+) -> float | None:
     """Printer wear for one run: its duration at the printer's hourly rate (#694).
 
-    None when the printer has no rate or the run has no measured duration (a
-    reconciled run stores 0 because its real end time is unknown).
+    With an abrasive rate (#3911), the run's ``abrasive_share`` (0 to 1, of its
+    grams) is charged at that rate and the rest at the normal one; without
+    one, the normal rate covers all of it.
+
+    None when the printer has no rate that applies or the run has no measured
+    duration (a reconciled run stores 0 because its real end time is unknown).
     """
-    if not isinstance(wear_cost_per_hour, int | float) or not isinstance(duration_seconds, int):
+    if not isinstance(duration_seconds, int) or duration_seconds <= 0:
         return None
-    if wear_cost_per_hour <= 0 or duration_seconds <= 0:
+    normal = _positive_rate(wear_cost_per_hour)
+    abrasive = _positive_rate(abrasive_wear_cost_per_hour) or normal
+    share = min(max(float(abrasive_share or 0.0), 0.0), 1.0)
+    hourly = (normal or 0.0) * (1 - share) + (abrasive or 0.0) * share
+    if hourly <= 0:
         return None
-    return round(duration_seconds / 3600 * wear_cost_per_hour, 3)
+    return round(duration_seconds / 3600 * hourly, 3)
 
 
 def run_duration_seconds(
@@ -97,6 +114,8 @@ async def write_log_entry(
     energy_kwh: float | None = None,
     energy_cost: float | None = None,
     wear_cost_per_hour: float | None = None,
+    abrasive_wear_cost_per_hour: float | None = None,
+    abrasive_share: float = 0.0,
     failure_reason: str | None = None,
     thumbnail_path: str | None = None,
     created_by_id: int | None = None,
@@ -177,7 +196,7 @@ async def write_log_entry(
         "cost": cost,
         "energy_kwh": energy_kwh,
         "energy_cost": energy_cost,
-        "wear_cost": wear_cost_for_run(duration, wear_cost_per_hour),
+        "wear_cost": wear_cost_for_run(duration, wear_cost_per_hour, abrasive_wear_cost_per_hour, abrasive_share),
         "duration_unmeasured": True if duration_unmeasured else None,
         "failure_reason": failure_reason,
         "thumbnail_path": thumbnail_path,

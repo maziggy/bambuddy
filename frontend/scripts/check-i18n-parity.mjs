@@ -145,6 +145,7 @@ function isAlwaysAllowedIdentical(value) {
 // German loanwords / cognates from English are extensive. Most short technical
 // UI labels are identical in DE. List below curates the legitimate ones.
 const DE_COGNATES = [
+  'Slot {{slot}}',  // #3892 drying popover: "Slot" is the DE term
   'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the DE term too
   'Tag: {{tag}}', 'Original:', 'URL *', 'Name (A-Z)', 'Name (Z-A)',  // #3638: same in this language
   'Hostname', 'Backend', 'K-Profile', 'Kernel',  // #3631: same word in this language
@@ -249,6 +250,7 @@ const FR_COGNATES = [
 
 // Italian cognates.
 const IT_COGNATES = [
+  'Slot {{slot}}', '{{spool}} (slot {{slot}})',  // #3892 drying popover: "slot" is the IT term in this app
   'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the IT term too
   'WiFi: {{signal}} dBm - {{strength}}', 'Tag: {{tag}}', '{{speed}}x (output: {{duration}})', 'Output:', 'URL *', '{{count}} tag',  // #3638: same in this language
   'Database', 'Backend', 'Kernel',  // #3631: same word in this language
@@ -305,6 +307,7 @@ const JA_COGNATES = [
 
 // Portuguese (BR) cognates.
 const PT_BR_COGNATES = [
+  'Slot {{slot}}', '{{spool}} (slot {{slot}})',  // #3892 drying popover: "slot" is the pt-BR term in this app
   'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the PT-BR term too
   'Original:', 'URL *', '{{count}} tag', '{{count}} tags',  // #3638: same in this language
   'total: {{cost}}', 'Backend', 'Kernel',  // #3631: same word in this language
@@ -419,6 +422,7 @@ const ES_COGNATES = [
 // Swedish cognates — technical UI labels that Swedish speakers use verbatim
 // from English (loanwords + acronyms + format strings). Curated, not a shortcut.
 const SV_COGNATES = [
+  '{{count}}d',  // #3892 drying popover: d for dag
   'Plan: {{plan}}',  // 3D Filament Profiles account plan (#2981) — same word
   'Original:', 'URL *', 'Full', 'Cache',  // #3638: same in this language
   'Max', 'Backend',  // #3631: same word in this language
@@ -497,6 +501,7 @@ const UK_COGNATES = [
 // are used untranslated by Dutch slicer users. Each entry below was
 // checked individually against the Dutch translation in #2891.
 const NL_COGNATES = [
+  'Later', '{{count}}d',  // #3892 drying popover: "later" is Dutch; d for dag
   'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the NL term too
   '{{day}} {{hour}}: {{count}} print', '{{day}} {{hour}}: {{count}} prints', 'AMS {{amsId}} T{{trayId}} · Printer #{{printerId}}', 'Tag: {{tag}}', 'Printer {{id}}', 'URL *', '{{count}} tag', '{{count}} tags', 'Cache', '~{{weight}}g filament', '{{date}}: {{count}} print', '{{date}}: {{count}} prints',  // #3638: same in this language
   'Database', 'Backend', 'In AMS', 'Kernel',  // #3631: same word in this language

@@ -330,6 +330,11 @@ export default {
       startNowGone: 'Der Auftrag heizt nicht mehr vor',
       timedOut: 'Kammer hat {{reached}} von {{target}} °C erreicht, Start trotzdem',
       timedOutBed: 'Druckbett hat {{reached}} von {{target}} °C erreicht, Start trotzdem',
+      stopTitle: 'Den Auftrag aus der Warteschlange abbrechen und die Heizungen ausschalten',
+      stopNoPermission: 'Du kannst diesen Auftrag nicht abbrechen',
+      stopConfirmTitle: 'Auftrag abbrechen?',
+      stopConfirmMessage: '"{{job}}" auf {{printer}} abbrechen? Das Vorheizen endet und die Heizungen werden ausgeschaltet.',
+      stopConfirmButton: 'Auftrag abbrechen',
     },
     status: {
       preheating: 'Vorheizen',

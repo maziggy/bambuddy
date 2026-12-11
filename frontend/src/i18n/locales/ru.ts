@@ -324,6 +324,11 @@ export default {
       startNowGone: 'Задание больше не нагревается',
       timedOut: 'Камера достигла {{reached}} из {{target}} °C, запуск всё равно',
       timedOutBed: 'Стол достиг {{reached}} из {{target}} °C, запуск всё равно',
+      stopTitle: 'Отменить задание из очереди и выключить нагреватели',
+      stopNoPermission: 'Вы не можете отменить это задание из очереди',
+      stopConfirmTitle: 'Отменить задание из очереди?',
+      stopConfirmMessage: 'Отменить «{{job}}» на {{printer}}? Предварительный нагрев остановится, нагреватели будут выключены.',
+      stopConfirmButton: 'Отменить задание',
     },
     status: {
       preheating: 'Предварительный нагрев',

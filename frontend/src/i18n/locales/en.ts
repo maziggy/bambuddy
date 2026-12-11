@@ -332,6 +332,11 @@ export default {
       startNowGone: 'The job is no longer preheating',
       timedOut: 'Chamber reached {{reached}} of {{target}} °C, starting anyway',
       timedOutBed: 'Bed reached {{reached}} of {{target}} °C, starting anyway',
+      stopTitle: 'Cancel the queued job and switch off the heaters',
+      stopNoPermission: 'You can\'t cancel this queued job',
+      stopConfirmTitle: 'Cancel queued job?',
+      stopConfirmMessage: 'Cancel "{{job}}" on {{printer}}? The preheat stops and the heaters are switched off.',
+      stopConfirmButton: 'Cancel job',
     },
     status: {
       preheating: 'Preheating',

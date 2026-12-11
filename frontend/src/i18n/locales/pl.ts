@@ -332,6 +332,11 @@ export default {
       startNowGone: 'Zadanie nie jest już podgrzewane',
       timedOut: 'Komora osiągnęła {{reached}} z {{target}} °C, start mimo to',
       timedOutBed: 'Stół osiągnął {{reached}} z {{target}} °C, start mimo to',
+      stopTitle: 'Anuluj zadanie z kolejki i wyłącz grzałki',
+      stopNoPermission: 'Nie możesz anulować tego zadania z kolejki',
+      stopConfirmTitle: 'Anulować zadanie z kolejki?',
+      stopConfirmMessage: 'Anulować "{{job}}" na {{printer}}? Podgrzewanie zostanie przerwane, a grzałki wyłączone.',
+      stopConfirmButton: 'Anuluj zadanie',
     },
     status: {
       preheating: 'Podgrzewanie',

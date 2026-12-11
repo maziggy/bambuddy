@@ -330,6 +330,11 @@ export default {
       startNowGone: 'Завдання більше не нагрівається',
       timedOut: 'Камера досягла {{reached}} з {{target}} °C, запуск попри це',
       timedOutBed: 'Стіл досяг {{reached}} з {{target}} °C, запуск попри це',
+      stopTitle: 'Скасувати завдання з черги й вимкнути нагрівачі',
+      stopNoPermission: 'Ви не можете скасувати це завдання з черги',
+      stopConfirmTitle: 'Скасувати завдання з черги?',
+      stopConfirmMessage: 'Скасувати «{{job}}» на {{printer}}? Попереднє нагрівання зупиниться, нагрівачі буде вимкнено.',
+      stopConfirmButton: 'Скасувати завдання',
     },
     status: {
       preheating: 'Попереднє нагрівання',

@@ -330,6 +330,11 @@ export default {
       startNowGone: 'De taak wordt niet meer voorverwarmd',
       timedOut: 'Kamer bereikte {{reached}} van {{target}} °C, toch starten',
       timedOutBed: 'Bed bereikte {{reached}} van {{target}} °C, toch starten',
+      stopTitle: 'De taak in de wachtrij annuleren en de verwarming uitschakelen',
+      stopNoPermission: 'Je kunt deze taak in de wachtrij niet annuleren',
+      stopConfirmTitle: 'Taak in de wachtrij annuleren?',
+      stopConfirmMessage: '"{{job}}" op {{printer}} annuleren? Het voorverwarmen stopt en de verwarming wordt uitgeschakeld.',
+      stopConfirmButton: 'Taak annuleren',
     },
     status: {
       preheating: 'Voorverwarmen',

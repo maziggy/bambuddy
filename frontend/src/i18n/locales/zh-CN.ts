@@ -330,6 +330,11 @@ export default {
       startNowGone: '该任务已不在预热中',
       timedOut: '腔室达到 {{reached}} / {{target}} °C，仍然开始',
       timedOutBed: '热床达到 {{reached}} / {{target}} °C，仍然开始',
+      stopTitle: '取消队列中的任务并关闭加热',
+      stopNoPermission: '你无法取消此队列任务',
+      stopConfirmTitle: '取消队列任务？',
+      stopConfirmMessage: '取消 {{printer}} 上的“{{job}}”？预热将停止，加热将关闭。',
+      stopConfirmButton: '取消任务',
     },
     status: {
       preheating: '预热中',

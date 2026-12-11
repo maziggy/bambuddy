@@ -329,6 +329,11 @@ export default {
       startNowGone: 'このジョブはもう予熱中ではありません',
       timedOut: 'チャンバーは {{target}} °C 中 {{reached}} °C に到達、このまま開始します',
       timedOutBed: 'ベッドは {{target}} °C 中 {{reached}} °C に到達、このまま開始します',
+      stopTitle: 'キューのジョブをキャンセルしてヒーターをオフにします',
+      stopNoPermission: 'このキューのジョブはキャンセルできません',
+      stopConfirmTitle: 'キューのジョブをキャンセルしますか？',
+      stopConfirmMessage: '{{printer}} の「{{job}}」をキャンセルしますか？予熱が止まり、ヒーターがオフになります。',
+      stopConfirmButton: 'ジョブをキャンセル',
     },
     status: {
       preheating: '予熱中',

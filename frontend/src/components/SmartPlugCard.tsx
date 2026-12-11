@@ -3,12 +3,19 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { Plug, Power, PowerOff, Loader2, Trash2, Settings2, Thermometer, Clock, Wifi, WifiOff, Edit2, Bell, Calendar, LayoutGrid, ExternalLink, Home, Radio, Eye, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
-import type { SmartPlug, SmartPlugUpdate } from '../api/client';
+import type { SmartPlug, SmartPlugTempSource, SmartPlugUpdate } from '../api/client';
 import { Card, CardContent } from './Card';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
+import { useAuth } from '../contexts/AuthContext';
 import { NumberInput } from './NumberInput';
+
+// What temperature-based auto-off can wait for (#3464), in display order.
+const TEMP_SOURCES: { value: SmartPlugTempSource; labelKey: string; descriptionKey: string }[] = [
+  { value: 'nozzle', labelKey: 'smartPlugs.tempSourceNozzle', descriptionKey: 'smartPlugs.tempSourceNozzleDescription' },
+  { value: 'bed', labelKey: 'smartPlugs.tempSourceBed', descriptionKey: 'smartPlugs.tempSourceBedDescription' },
+];
 
 interface SmartPlugCardProps {
   plug: SmartPlug;
@@ -19,6 +26,12 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const { hasPermission } = useAuth();
+  // The server refuses each of these without its permission; the card says so
+  // up front, as the printer card does, instead of offering them (#3855).
+  const canControl = hasPermission('smart_plugs:control');
+  const canUpdate = hasPermission('smart_plugs:update');
+  const canDelete = hasPermission('smart_plugs:delete');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showPowerOnConfirm, setShowPowerOnConfirm] = useState(false);
   const [showPowerOffConfirm, setShowPowerOffConfirm] = useState(false);
@@ -38,6 +51,8 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
   });
 
   const linkedPrinter = printers?.find(p => p.id === plug.printer_id);
+  // Anything unknown waits for the nozzle, as the backend does.
+  const tempSource = TEMP_SOURCES.find((s) => s.value === plug.off_temp_source) ?? TEMP_SOURCES[0];
 
   // Control mutation with optimistic updates
   const controlMutation = useMutation({
@@ -245,8 +260,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               <Button
                 size="sm"
                 variant={isOn ? 'primary' : 'secondary'}
-                disabled={!isReachable || isPending}
+                disabled={!isReachable || isPending || !canControl}
                 onClick={() => setShowPowerOnConfirm(true)}
+                title={canControl ? undefined : t('smartPlugs.permission.noControl')}
                 className="flex-1"
               >
                 {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />}
@@ -255,8 +271,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               <Button
                 size="sm"
                 variant={!isOn ? 'primary' : 'secondary'}
-                disabled={!isReachable || isPending}
+                disabled={!isReachable || isPending || !canControl}
                 onClick={() => setShowPowerOffConfirm(true)}
+                title={canControl ? undefined : t('smartPlugs.permission.noControl')}
                 className="flex-1"
               >
                 {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <PowerOff className="w-4 h-4" />}
@@ -298,6 +315,18 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
           {/* Expanded Settings */}
           {isExpanded && (
             <div className="pt-3 border-t border-bambu-dark-tertiary space-y-4">
+              {!canUpdate && (
+                <p className="text-xs text-bambu-gray" data-testid="smart-plug-no-update">
+                  {t('smartPlugs.permission.noUpdate')}
+                </p>
+              )}
+              {/* Every setting below saves at once; without smart_plugs:update
+                  the fieldset disables them all, inputs and buttons alike. */}
+              <fieldset
+                disabled={!canUpdate}
+                title={canUpdate ? undefined : t('smartPlugs.permission.noUpdate')}
+                className="space-y-4 min-w-0 disabled:opacity-50"
+              >
               {/* Show in Switchbar Toggle */}
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -458,18 +487,58 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                       />
                     </div>
                   ) : (
-                    <div>
-                      <label className="block text-xs text-bambu-gray mb-1">{t('smartPlugs.tempThreshold')}</label>
-                      <NumberInput
-                        min={30}
-                        max={100}
-                        value={plug.off_temp_threshold}
-                        onChange={(v) => updateMutation.mutate({ off_temp_threshold: v })}
-                        fallback={70}
-                        className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
-                      />
-                      <p className="text-xs text-bambu-gray mt-1">{t('smartPlugs.tempThresholdDescription')}</p>
-                    </div>
+                    <>
+                      {/* What has to cool before the plug turns off (#3464):
+                          the bed stays hot long after the nozzle. */}
+                      <div>
+                        <p className="text-xs text-bambu-gray mb-1">{t('smartPlugs.tempSource')}</p>
+                        <div className="flex gap-2">
+                          {TEMP_SOURCES.map(({ value, labelKey }) => (
+                            <button
+                              key={value}
+                              onClick={() => updateMutation.mutate({ off_temp_source: value })}
+                              className={`flex-1 px-3 py-1.5 rounded-lg text-sm transition-colors ${
+                                tempSource.value === value
+                                  ? 'bg-bambu-green text-white'
+                                  : 'bg-bambu-dark text-bambu-gray hover:text-white'
+                              }`}
+                            >
+                              {t(labelKey)}
+                            </button>
+                          ))}
+                        </div>
+                        <p className="text-xs text-bambu-gray mt-1">
+                          {t(tempSource.descriptionKey)}
+                        </p>
+                      </div>
+                      {tempSource.value === 'nozzle' && (
+                        <div>
+                          <label className="block text-xs text-bambu-gray mb-1">{t('smartPlugs.nozzleTempThreshold')}</label>
+                          <NumberInput
+                            min={30}
+                            max={100}
+                            value={plug.off_temp_threshold}
+                            onChange={(v) => updateMutation.mutate({ off_temp_threshold: v })}
+                            fallback={70}
+                            className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
+                          />
+                        </div>
+                      )}
+                      {tempSource.value === 'bed' && (
+                        <div>
+                          <label className="block text-xs text-bambu-gray mb-1">{t('smartPlugs.bedTempThreshold')}</label>
+                          <NumberInput
+                            min={20}
+                            max={100}
+                            value={plug.off_bed_temp_threshold}
+                            onChange={(v) => updateMutation.mutate({ off_bed_temp_threshold: v })}
+                            fallback={35}
+                            className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
+                          />
+                          <p className="text-xs text-bambu-gray mt-1">{t('smartPlugs.bedTempThresholdDescription')}</p>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -511,6 +580,7 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
               )}
                 </>
               )}
+              </fieldset>
 
               {/* Action Buttons */}
               <div className="flex gap-2 pt-2">
@@ -518,6 +588,8 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                   size="sm"
                   variant="secondary"
                   onClick={() => onEdit(plug)}
+                  disabled={!canUpdate}
+                  title={canUpdate ? undefined : t('smartPlugs.permission.noUpdate')}
                   className="flex-1"
                 >
                   <Edit2 className="w-4 h-4" />
@@ -527,6 +599,9 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
                   size="sm"
                   variant="secondary"
                   onClick={() => setShowDeleteConfirm(true)}
+                  disabled={!canDelete}
+                  title={canDelete ? t('smartPlugs.deleteSmartPlug') : t('smartPlugs.permission.noDelete')}
+                  aria-label={t('smartPlugs.deleteSmartPlug')}
                   className="text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
                 >
                   <Trash2 className="w-4 h-4" />

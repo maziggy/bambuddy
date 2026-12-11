@@ -198,3 +198,63 @@ class TestLoadedSpoolsAccess:
 
         response = await async_client.get(URL, headers=_auth(jwt))
         assert response.status_code == 403
+
+
+class TestFittedNozzles:
+    """The Slice dialog's nozzle flow default reads the fitted nozzles (#3136)."""
+
+    @staticmethod
+    def _with_nozzles(*nozzles: tuple[str, str]) -> SimpleNamespace:
+        status = _status({"ams": []})
+        status.nozzles = [SimpleNamespace(nozzle_type=t, nozzle_diameter=d) for t, d in nozzles]
+        return status
+
+    async def test_a_p2s_reports_its_high_flow_nozzle(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(model="P2S")
+        with _patched_status({printer.id: self._with_nozzles(("HH01", "0.8"), ("", ""))}):
+            response = await async_client.get(URL)
+        assert response.json()["printers"][0]["nozzles"] == [{"extruder_id": 0, "diameter": "0.8", "flow": "High Flow"}]
+
+    async def test_a_dual_nozzle_printer_reports_both_by_extruder_id(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(model="H2D", nozzle_count=2)
+        with _patched_status({printer.id: self._with_nozzles(("HS01", "0.4"), ("HH01", "0.6"))}):
+            response = await async_client.get(URL)
+        assert response.json()["printers"][0]["nozzles"] == [
+            {"extruder_id": 0, "diameter": "0.4", "flow": "Standard"},
+            {"extruder_id": 1, "diameter": "0.6", "flow": "High Flow"},
+        ]
+
+    async def test_a_nozzle_material_is_no_flow(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(model="X1C")
+        with _patched_status({printer.id: self._with_nozzles(("hardened_steel", "0.4"), ("", ""))}):
+            response = await async_client.get(URL)
+        assert response.json()["printers"][0]["nozzles"] == [{"extruder_id": 0, "diameter": "0.4", "flow": None}]
+
+    async def test_an_h2c_reports_its_rack(self, async_client: AsyncClient, printer_factory):
+        # The carriage prints with whichever rack nozzle a part needs, so the
+        # dialog reads its flow from the whole rack (#3814).
+        printer = await printer_factory(model="H2C", nozzle_count=2)
+        status = self._with_nozzles(("HH01", "0.4"), ("HH01", "0.4"))
+        status.nozzle_rack = [
+            {"id": 0, "type": "HH01", "diameter": "0.4", "serial_number": "SN0", "max_temp": 320},
+            {"id": 1, "type": "HH01", "diameter": "0.4", "serial_number": "N/A", "max_temp": 0},
+            {"id": 16, "type": "HS01", "diameter": "0.6", "serial_number": "SN16", "max_temp": 320},
+        ]
+        with _patched_status({printer.id: status}):
+            response = await async_client.get(URL)
+        assert response.json()["printers"][0]["rack"] == [
+            {"extruder_id": 0, "diameter": "0.4", "flow": "High Flow"},
+            {"extruder_id": 0, "diameter": "0.6", "flow": "Standard"},
+        ]
+
+    async def test_a_printer_without_a_rack_reports_none(self, async_client: AsyncClient, printer_factory):
+        # An H2D reports its two hotends in nozzle_info too, id 0 among them.
+        printer = await printer_factory(model="H2D", nozzle_count=2)
+        status = self._with_nozzles(("HS01", "0.4"), ("HH01", "0.6"))
+        status.nozzle_rack = [
+            {"id": 0, "type": "HS01", "diameter": "0.4", "serial_number": "SN0", "max_temp": 300},
+            {"id": 1, "type": "HH01", "diameter": "0.6", "serial_number": "SN1", "max_temp": 300},
+        ]
+        with _patched_status({printer.id: status}):
+            response = await async_client.get(URL)
+        assert response.json()["printers"][0]["rack"] == []

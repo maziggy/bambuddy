@@ -15,14 +15,18 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
-import type { PrinterStatus } from '../../api/client';
+import { act, renderHook } from '@testing-library/react';
+import type { FilamentPolicy, PrinterStatus } from '../../api/client';
 
 const statusByPrinter: Record<number, PrinterStatus> = {};
+// The printers' external input names (#3874), served for ['externalSlots', id].
+const externalSlotsByPrinter: Record<number, Record<number, { name: string | null; link: string | null }>> = {};
 
 vi.mock('@tanstack/react-query', () => ({
   useQueries: ({ queries }: { queries: { queryKey: unknown[] }[] }) => queries.map((q) => ({
-    data: statusByPrinter[q.queryKey[1] as number],
+    data: q.queryKey[0] === 'externalSlots'
+      ? externalSlotsByPrinter[q.queryKey[1] as number]
+      : statusByPrinter[q.queryKey[1] as number],
     isLoading: false,
   })),
 }));
@@ -154,5 +158,94 @@ describe('useMultiPrinterFilamentMapping — per-printer mapping (#2799)', () =>
     expect(p2s5.matchStatus).toBe('missing');
     expect(result.current.allPrintersReady).toBe(false);
     expect(result.current.getFinalMapping(10)?.[2]).toBe(-1);
+  });
+});
+
+// #3522: every selected printer is mapped for the signed-in user, so none of
+// them may be handed a tray holding a filament the user's groups block.
+describe('useMultiPrinterFilamentMapping — filament rules (#3522)', () => {
+  const blockMatte: FilamentPolicy[] = [
+    { group: 'friends', mode: 'block', rules: [{ match: 'filament_id', value: 'GFG03' }] },
+  ];
+  // Light blue twice: the blocked spool first, where the match would land.
+  const withBlockedFirst = {
+    ams: [{
+      id: 0,
+      tray: [
+        { id: 0, tray_type: 'PETG', tray_color: '76D9F4FF', tray_info_idx: 'GFG03' },
+        { id: 1, tray_type: 'PETG', tray_color: '76D9F4FF', tray_info_idx: 'GFG99' },
+        { id: 2, tray_type: 'PETG', tray_color: '2850E0FF', tray_info_idx: 'GFG99' },
+      ],
+    }],
+  } as unknown as PrinterStatus;
+
+  const renderFor = (policies: FilamentPolicy[] | null, setConfigs = vi.fn()) => {
+    statusByPrinter[11] = withBlockedFirst;
+    return renderHook(() =>
+      useMultiPrinterFilamentMapping(
+        [11], [{ id: 11, name: 'P2S-6' }] as never, FILAMENT_REQS, {}, {}, setConfigs, false, undefined, null, policies,
+      ),
+    );
+  };
+
+  afterEach(() => {
+    delete statusByPrinter[11];
+  });
+
+  it('flags the blocked tray and maps around it', () => {
+    const p2s6 = renderFor(blockMatte).result.current.printerResults[0];
+    expect(p2s6.loadedFilaments.map((f) => !!f.blocked)).toEqual([true, false, false]);
+    expect(p2s6.autoMapping).toEqual([1, -1, 2]);
+    expect(p2s6.finalMapping).toEqual([1, -1, 2]);
+    expect(p2s6.matchStatus).toBe('full');
+  });
+
+  it('auto-configures around the blocked tray', () => {
+    const setConfigs = vi.fn();
+    const { result } = renderFor(blockMatte, setConfigs);
+
+    act(() => result.current.autoConfigurePrinter(11));
+    const update = setConfigs.mock.calls[0][0] as (prev: object) => Record<number, { manualMappings: object }>;
+    expect(update({})[11].manualMappings).toEqual({ 1: 1, 3: 2 });
+  });
+
+  it('maps onto the first spool when the user is unrestricted', () => {
+    expect(renderFor(null).result.current.printerResults[0].finalMapping).toEqual([0, -1, 2]);
+  });
+});
+
+describe('useMultiPrinterFilamentMapping — external input names (#3874)', () => {
+  const withExternals = {
+    ams: [],
+    vt_tray: [
+      { id: 254, tray_type: 'PETG', tray_color: '76D9F4FF' },
+      { id: 255, tray_type: 'PETG', tray_color: '2850E0FF' },
+    ],
+  } as unknown as PrinterStatus;
+
+  afterEach(() => {
+    delete externalSlotsByPrinter[9];
+    statusByPrinter[9] = P2S_4;
+  });
+
+  it('labels each printer\'s external inputs by its own names, the default labels otherwise', () => {
+    statusByPrinter[9] = withExternals;
+    statusByPrinter[10] = withExternals;
+    externalSlotsByPrinter[9] = { 255: { name: 'ASR 5th Wheel', link: null } };
+    const { result } = renderHook(() =>
+      useMultiPrinterFilamentMapping([9, 10], printers, FILAMENT_REQS, {}, {}, vi.fn(), false, undefined, null),
+    );
+
+    const labels = (id: number) => result.current.printerResults.find((r) => r.printerId === id)?.loadedFilaments.map((f) => f.label);
+    expect(labels(9)).toEqual(['Ext-L', 'ASR 5th Wheel']);
+    expect(labels(10)).toEqual(['Ext-L', 'Ext-R']);
+    // The names are passed on for the dialog's other labels (the short-filament warning).
+    expect(result.current.printerResults[0].externalSlots).toEqual({ 255: { name: 'ASR 5th Wheel', link: null } });
+    // Display only: the mapping itself is the same as without names.
+    externalSlotsByPrinter[9] = {};
+    const { result: unnamed } = renderHook(() =>
+      useMultiPrinterFilamentMapping([9, 10], printers, FILAMENT_REQS, {}, {}, vi.fn(), false, undefined, null),
+    );
+    expect(result.current.getFinalMapping(9)).toEqual(unnamed.current.getFinalMapping(9));
   });
 });

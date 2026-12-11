@@ -1,7 +1,7 @@
 """Pydantic schemas for slice requests."""
 
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -9,6 +9,11 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # `filament_colour` but accepts and round-trips the 8-digit one, and the AMS
 # reports colours with an alpha byte, so both have to pass.
 _HEX_COLOUR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
+
+# The most filaments a slice takes, as the Slice dialog's "Add filament" allows
+# (#3826). Every requested slot's preset is resolved before the unused ones are
+# trimmed, so a longer list would only cost lookups.
+MAX_FILAMENT_SLOTS = 16
 
 # The ``curr_bed_type`` values the slicers know: ``s_keys_map_BedType`` in
 # BambuStudio's and OrcaSlicer's PrintConfig.cpp (Textured Cool Plate is Orca
@@ -73,6 +78,36 @@ class PresetRef(BaseModel):
     )
 
 
+class MixedEdit(BaseModel):
+    """One mixed filament the user tuned in the Slice dialog (#3919).
+
+    Applies to that slice only: written into the copy of the 3MF sent to the
+    slicer, never into the library file or archive. A plain mix changes its
+    ``ratios`` (one share per component, as Bambu Studio's
+    ``filament_mixed_sublayer_ratios``), a gradient mix its ``gradient_range``
+    (the first component's share at the bottom and at the top). ``color`` is the
+    mix's new display color, written to ``filament_colour``.
+    """
+
+    slot_id: int = Field(ge=1)
+    ratios: list[float] | None = None
+    gradient_range: tuple[float, float] | None = None
+    color: str
+
+    @field_validator("color")
+    @classmethod
+    def _hex_color(cls, value: str) -> str:
+        if not _HEX_COLOUR.fullmatch(value):
+            raise ValueError("color must be #RRGGBB or #RRGGBBAA")
+        return value
+
+    @model_validator(mode="after")
+    def _one_change(self) -> "MixedEdit":
+        if (self.ratios is None) == (self.gradient_range is None):
+            raise ValueError("a mixed edit sets either ratios or gradient_range")
+        return self
+
+
 class SliceRequest(BaseModel):
     """Body for `POST /library/files/{file_id}/slice`.
 
@@ -114,7 +149,7 @@ class SliceRequest(BaseModel):
     # filament slots. Always preferred over the legacy singular field; the
     # validator promotes a singular field into ``[singular]`` when the list
     # is empty so older clients keep working.
-    filament_presets: list[PresetRef] = Field(default_factory=list)
+    filament_presets: list[PresetRef] = Field(default_factory=list, max_length=MAX_FILAMENT_SLOTS)
 
     # Per-slot filament colour, plate-slot-ordered like ``filament_presets``.
     # Neither Bambu Studio nor OrcaSlicer store a colour on a *filament preset*
@@ -141,6 +176,47 @@ class SliceRequest(BaseModel):
             "same for that one slot. An omitted list (older clients) falls back to "
             "the preset's own ``default_filament_colour``, then to the colour the "
             "source file's plate was designed with."
+        ),
+    )
+
+    # Every Bambu dual-nozzle printer has two slicer extruders; a nozzle rack
+    # (H2C) switches hotends on those two. The sidecar takes any positive id
+    # and hands it to the CLI, so one past 2 is refused here. 0 is not sent
+    # to the slicer: it leaves that filament's side to Bambuddy (#3814).
+    filament_map: list[Annotated[int, Field(ge=0, le=2)]] | None = Field(
+        default=None,
+        description=(
+            "Dual-nozzle printers only. The 1-based slicer extruder each filament "
+            "prints from, in the same plate-slot order as ``filament_presets`` "
+            "(for example ``[1, 2]``): 1 (left) or 2 (right), or 0 to let Bambuddy "
+            "pick that filament's side. Sent to the slicer as ``--filament-map`` "
+            "in Manual mode, which is the only place the CLI reads it from. "
+            "``None``, or all 0, lets Bambuddy work one out from the spools loaded "
+            "on the target printer, and leaves the slicer's default grouping when it "
+            "cannot. Bambuddy then moves a filament whose side has a nozzle of "
+            "another size than the printer profile's to the side that has it, "
+            "read from the target printer, else the first connected printer of the "
+            "model. A side given as 1 or 2 is used as given."
+        ),
+    )
+
+    # Sliced with profiles, the CLI cuts every extruder for a Standard nozzle
+    # unless told otherwise, and a printer with a High Flow nozzle then warns
+    # that the file does not match it (#3136).
+    nozzle_volume_type: list[Literal["Standard", "High Flow"]] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2,
+        description=(
+            "The nozzle flow to slice for, one per slicer extruder in extruder "
+            'order: ``Standard`` or ``High Flow`` (for example ``["High Flow"]``, '
+            'or ``["High Flow", "Standard"]`` on a dual-nozzle printer). '
+            "``None`` takes it from the first connected printer of the profile's "
+            "model, by name, that reports its nozzles' flow at the profile's "
+            "nozzle size on the extruders the slice prints from (the target "
+            "printer when the caller names one), and "
+            "slices for Standard when none does. Not used when slicing with the "
+            "file's own settings, which keep the file's flow."
         ),
     )
 
@@ -187,6 +263,61 @@ class SliceRequest(BaseModel):
             "the slice. ``None``/empty leaves the picked preset untouched."
         ),
     )
+    design_filament_setting_keys: list[list[str] | None] | None = Field(
+        default=None,
+        max_length=MAX_FILAMENT_SLOTS,
+        description=(
+            "3MF only. The filament side of ``design_overrides`` (#3878): per "
+            "filament slot, in the same plate-slot order as ``filament_presets``, "
+            "the filament settings to carry from the source file's own filament "
+            'in that slot, for example ``[[], ["nozzle_temperature", '
+            '"filament_flow_ratio"]]``. Only keys are sent; the values are read '
+            "from the file, and only the settings ``filament_setting_overrides`` "
+            "takes that the file lists as changed for that slot "
+            "(``different_settings_to_system``) are applied, as the plates "
+            "endpoints offer them in ``design_filament_setting_overrides``. A key "
+            "the file did not change, and a slot the file does not have (one "
+            "added in the Slice dialog), carries nothing; one the file changed to "
+            "``nil`` or a value out of range is skipped with a warning. A dual-nozzle "
+            "file's value per nozzle variant goes to the same variant of the picked "
+            "profile where the profile names its variants (a local or cloud preset "
+            "that carries ``filament_extruder_variant``), else its first value to "
+            "all; a bundled preset is sent by name without its variants, so it gets "
+            "the first value. Applied after the preset; ``filament_setting_overrides`` "
+            "wins over it."
+        ),
+    )
+    filament_setting_overrides: list[dict[str, Any] | None] | None = Field(
+        default=None,
+        max_length=MAX_FILAMENT_SLOTS,
+        description=(
+            "The user's own filament settings for this slice (#3878), one sparse "
+            "``{setting: value}`` map per filament slot in the same plate-slot "
+            "order as ``filament_presets``. The settings are ``nozzle_temperature``, "
+            "``nozzle_temperature_initial_layer`` (whole °C, 165-360, the slicer's "
+            "own limits), ``filament_flow_ratio`` (more than 0, at most 2), "
+            "``filament_retraction_length`` (mm, 0-20, 0 switches retraction off) "
+            "and ``filament_max_volumetric_speed`` (mm³/s, more than 0, at most 200), "
+            'for example ``[{}, {"nozzle_temperature": 260, "filament_flow_ratio": 0.58}]``. '
+            "Written into that slot's filament profile after the preset and after "
+            "the values carried by ``design_filament_setting_keys``, so a value here "
+            "wins over both. As with ``process_overrides``, an unknown setting, a "
+            "value that is not a number in its range, and a map past the last "
+            "filament are dropped rather than failing the slice. A shorter list, an "
+            "empty map or ``null`` leaves those slots to their preset; ``None`` "
+            "leaves every slot to it. Not used when slicing with the file's own "
+            "settings, which load no filament profiles."
+        ),
+    )
+    mixed_edits: list[MixedEdit] = Field(
+        default_factory=list,
+        description=(
+            "Mixed filaments tuned in the Slice dialog (#3919): each changes one mix's "
+            "ratios or gradient range, and its display color, in the copy of the 3MF "
+            "sent to the slicer. Never saved to the source file."
+        ),
+    )
+
     use_embedded_settings: bool = Field(
         default=False,
         description=(
@@ -301,6 +432,14 @@ class SliceRequest(BaseModel):
                 raise ValueError(f"filament_colours[{i}] must be '#RRGGBB' or '#RRGGBBAA', got {colour!r}")
             normalised.append("#" + value[1:].upper())
         self.filament_colours = normalised
+
+        # The slicer pairs the map with the loaded filaments index by index,
+        # so a map of another length cannot mean what the caller intended.
+        if self.filament_map is not None and len(self.filament_map) != len(self.filament_presets):
+            raise ValueError(
+                f"filament_map has {len(self.filament_map)} entries but there are "
+                f"{len(self.filament_presets)} filament presets"
+            )
         return self
 
 

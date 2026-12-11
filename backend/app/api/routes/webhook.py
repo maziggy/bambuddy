@@ -31,6 +31,7 @@ from backend.app.services.printer_manager import printer_manager
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_position import next_queue_position
 from backend.app.utils.local_time import to_naive_utc
+from backend.app.utils.printer_models import gcode_mismatch_message
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +140,9 @@ async def webhook_add_to_queue(
     printer = result.scalar_one_or_none()
     if not printer:
         raise HTTPException(status_code=404, detail="Printer not found")
+    # Cross-model safety gate (#2578, #3843), as POST /queue/ applies it.
+    if mismatch := gcode_mismatch_message(archive.sliced_for_model, printer.model):
+        raise HTTPException(status_code=400, detail=mismatch)
 
     # Append to the end of the queue: positions are one sequence across all
     # pending items, not one per printer (#3200).
@@ -173,6 +177,8 @@ async def webhook_add_to_queue(
         created_by_id=api_key.user_id,
         # Waits for someone to start it unless the owner may print without review (#1620)
         manual_start=await is_auth_enabled(db) and queue_review_required_for(await resolve_apikey_owner(db, api_key)),
+        # Inherited from the archive, as POST /queue/ does (#3576)
+        clears_plate=bool(archive.clears_plate),
         # No print options in the request: the install's defaults.
         **await default_print_options(db),
         # The slicer's slots, as a reprint from the UI reuses them

@@ -7,9 +7,11 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { QueuePage } from '../../pages/QueuePage';
+import { formatRelativeTime } from '../../utils/date';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { setAuthToken } from '../../api/client';
+import i18n from '../../i18n';
 import { setColorCatalog, __resetColorCatalogForTests } from '../../utils/colors';
 
 // Mock queue data
@@ -372,7 +374,7 @@ describe('QueuePage', () => {
 
       render(<QueuePage />);
 
-      const colourName = await screen.findByText('Bone White');
+      const colourName = await screen.findByText('PLA · Bone White');
       const row = colourName.closest('.group');
 
       expect(row).not.toBeNull();
@@ -380,6 +382,37 @@ describe('QueuePage', () => {
         'title',
         '#C2BAA7',
       );
+    });
+
+    it('names the material in front of the colour of an unmapped slot (#3742)', async () => {
+      const item = {
+        ...mockQueueItems[0],
+        id: 89,
+        printer_id: null,
+        target_model: 'P2S',
+        archive_id: null,
+        library_file_id: 20,
+        archive_name: null,
+        library_file_name: 'Material type test',
+        plate_id: 1,
+        filament_overrides: [
+          { slot_id: 1, type: 'PLA', color: '#C2BAA7FF', color_name: 'Bone White', force_color_match: false },
+          { slot_id: 2, type: 'PETG', color: '#8E351BFF', color_name: 'Caramel', force_color_match: false },
+        ],
+      };
+
+      server.use(
+        http.get('/api/v1/queue/', () => HttpResponse.json([item])),
+        http.get('/api/v1/library/files/20/plates', () => HttpResponse.json({ detail: 'Not found' }, { status: 404 })),
+      );
+
+      render(<QueuePage />);
+
+      const row = (await screen.findByText('Material type test')).closest('.group') as HTMLElement;
+      // Two jobs in the same colour can need different spools; the material
+      // tells the user which one to load before the job starts.
+      expect(await within(row).findByText('PLA · Bone White')).toBeInTheDocument();
+      expect(within(row).getByText('PETG · Caramel')).toBeInTheDocument();
     });
 
     it('shows the resolved AMS slot and bound spool when a physical mapping is stored (#3132)', async () => {
@@ -501,7 +534,7 @@ describe('QueuePage', () => {
           within(row as HTMLElement).getByText('A2 · eSUN PLA Basic · Bone White'),
         ).toBeInTheDocument();
       });
-      expect(within(row as HTMLElement).queryByText('Caramel')).not.toBeInTheDocument();
+      expect(within(row as HTMLElement).queryByText(/Caramel/)).not.toBeInTheDocument();
     });
 
     it('resolves a mapped tray on a second regular AMS unit (#3132)', async () => {
@@ -674,6 +707,94 @@ describe('QueuePage', () => {
       });
     });
 
+    describe('a job with alternatives (#3846)', () => {
+      const plates = (fileId: number) =>
+        HttpResponse.json({
+          file_id: fileId,
+          filename: `file-${fileId}.3mf`,
+          is_multi_plate: true,
+          plates: [1, 2].map((index) => ({
+            index,
+            name: null,
+            objects: ['Part'],
+            has_thumbnail: false,
+            thumbnail_url: null,
+            print_time_seconds: 3600,
+            filament_used_grams: 20,
+            filaments: [{ slot_id: 1, type: 'PLA', color: '#FFFFFF', used_grams: 20, used_meters: 6.7 }],
+          })),
+        });
+      const red = { slot_id: 1, type: 'PLA', color: '#FF0000', color_name: 'Red' };
+      const item = (p2sOverride: typeof red) => ({
+        ...mockQueueItems[0],
+        id: 90,
+        printer_id: null,
+        printer_name: null,
+        target_model: 'P1S',
+        archive_id: null,
+        library_file_id: null,
+        archive_name: null,
+        library_file_name: null,
+        filament_overrides: null,
+        variants: [
+          { library_file_id: 31, filename: 'cube-p1s.3mf', target_model: 'P1S', position: 0, clears_plate: false, plate_id: 2, filament_overrides: [red] },
+          { library_file_id: 32, filename: 'cube-p2s.3mf', target_model: 'P2S', position: 1, clears_plate: false, plate_id: 2, filament_overrides: [p2sOverride] },
+        ],
+      });
+      const serve = (queued: Record<string, unknown>) =>
+        server.use(
+          http.get('/api/v1/queue/', () => HttpResponse.json([queued])),
+          http.get('/api/v1/library/files/31/plates', () => plates(31)),
+          http.get('/api/v1/library/files/32/plates', () => plates(32)),
+        );
+      const rowOf = async () => {
+        await screen.findByText(/cube-p1s\.3mf/);
+        return screen.getByText(/cube-p1s\.3mf/).closest('.group') as HTMLElement;
+      };
+
+      it('shows the colour of a job left with one version', async () => {
+        const queued = item(red);
+        serve({ ...queued, variants: queued.variants.slice(0, 1) });
+        render(<QueuePage />);
+        const row = await rowOf();
+
+        await waitFor(() => {
+          expect(within(row).getByText('PLA · Red')).toBeInTheDocument();
+        });
+      });
+
+      it('shows the chosen colour and plate once when every version agrees', async () => {
+        serve(item(red));
+        render(<QueuePage />);
+        const row = await rowOf();
+
+        await waitFor(() => {
+          expect(within(row).getByText('PLA · Red')).toBeInTheDocument();
+        });
+        expect(within(row).getByText(/cube-p1s\.3mf.*• Plate 2/)).toBeInTheDocument();
+        expect(within(row).queryByTestId('queue-variant-filaments')).toBeNull();
+      });
+
+      it('shows each model its own colour when the versions differ', async () => {
+        // Held after the P1S was offered it: the row keeps that version's file and plate.
+        const queued = { ...item({ slot_id: 1, type: 'PETG', color: '#0000FF', color_name: 'Blue' }), library_file_id: 31, plate_id: 1, library_file_name: 'cube-p1s.3mf' };
+        serve(queued);
+        render(<QueuePage />);
+        const row = await rowOf();
+
+        await waitFor(() => {
+          expect(within(row).getAllByTestId('queue-variant-filaments')).toHaveLength(2);
+        });
+        const [p1s, p2s] = within(row).getAllByTestId('queue-variant-filaments');
+        expect(p1s).toHaveTextContent('P1S · Plate 2:');
+        expect(p1s).toHaveTextContent('PLA · Red');
+        expect(p2s).toHaveTextContent('P2S · Plate 2:');
+        expect(p2s).toHaveTextContent('PETG · Blue');
+        // The plate is named per model, not in the title.
+        expect(within(row).queryByText(/• Plate/)).toBeNull();
+      });
+    });
+
     it('shows all used plate colours and only overrides the matching slot (#3132)', async () => {
       const item = {
         ...mockQueueItems[0],
@@ -736,7 +857,7 @@ describe('QueuePage', () => {
 
       render(<QueuePage />);
 
-      const overrideName = await screen.findByText('Bone White');
+      const overrideName = await screen.findByText('PLA · Bone White');
       const row = overrideName.closest('.group');
 
       expect(row).not.toBeNull();
@@ -814,7 +935,7 @@ describe('QueuePage', () => {
       it("names the plate colour within the preset's product line", async () => {
         const row = await show({ tray_info_idx: 'GFA01' });
 
-        expect(await within(row).findByText('Charcoal')).toBeInTheDocument();
+        expect(await within(row).findByText('PLA · Charcoal')).toBeInTheDocument();
       });
 
       it("names an override within the override's own preset", async () => {
@@ -822,7 +943,7 @@ describe('QueuePage', () => {
           { slot_id: 1, type: 'PLA', color: '#000000', tray_info_idx: 'GFA01', force_color_match: false },
         ]);
 
-        expect(await within(row).findByText('Charcoal')).toBeInTheDocument();
+        expect(await within(row).findByText('PLA · Charcoal')).toBeInTheDocument();
       });
 
       it('names an override within its preset when the file has no plate listing', async () => {
@@ -830,7 +951,7 @@ describe('QueuePage', () => {
           { slot_id: 1, type: 'PLA', color: '#000000', tray_info_idx: 'GFA01', force_color_match: false },
         ]);
 
-        expect(await within(row).findByText('Charcoal')).toBeInTheDocument();
+        expect(await within(row).findByText('PLA · Charcoal')).toBeInTheDocument();
       });
 
       it("does not lend the plate's preset to an override of another filament", async () => {
@@ -838,8 +959,8 @@ describe('QueuePage', () => {
           { slot_id: 1, type: 'PETG', color: '#000000', force_color_match: false },
         ]);
 
-        expect(await within(row).findByText('Black')).toBeInTheDocument();
-        expect(within(row).queryByText('Charcoal')).toBeNull();
+        expect(await within(row).findByText('PETG · Black')).toBeInTheDocument();
+        expect(within(row).queryByText(/Charcoal/)).toBeNull();
       });
     });
 
@@ -912,19 +1033,19 @@ describe('QueuePage', () => {
         const compact = within(row as HTMLElement).getByTestId('queue-filament-compact');
         expect(compact).toHaveAttribute(
           'title',
-          colours.map((_, index) => `Colour ${index + 1}`).join('\n'),
+          colours.map((_, index) => `PLA · Colour ${index + 1}`).join('\n'),
         );
         expect(within(compact).getAllByTestId('filament-swatch')).toHaveLength(8);
       });
       // Touch screens never show the tooltip; the same lines are the group's
       // accessible name.
-      expect(screen.getByRole('img', { name: /^Colour 1, Colour 2, .*Colour 8$/ })).toBe(
+      expect(screen.getByRole('img', { name: /^PLA · Colour 1, PLA · Colour 2, .*PLA · Colour 8$/ })).toBe(
         within(row as HTMLElement).getByTestId('queue-filament-compact'),
       );
 
       // Compact mode keeps the long labels out of the metadata row itself.
-      expect(within(row as HTMLElement).queryByText('Colour 1')).not.toBeInTheDocument();
-      expect(within(row as HTMLElement).queryByText('Colour 8')).not.toBeInTheDocument();
+      expect(within(row as HTMLElement).queryByText(/Colour 1/)).not.toBeInTheDocument();
+      expect(within(row as HTMLElement).queryByText(/Colour 8/)).not.toBeInTheDocument();
     });
 
     describe('stored mapping on the live printer (#3132)', () => {
@@ -1028,7 +1149,7 @@ describe('QueuePage', () => {
         await waitFor(() => {
           expect(within(row).getByText(/^External · PETG · /)).toBeInTheDocument();
         });
-        expect(within(row).queryByText('Caramel')).not.toBeInTheDocument();
+        expect(within(row).queryByText(/Caramel/)).not.toBeInTheDocument();
       });
 
       it('says the mapped slot is empty, keeping the intended colour', async () => {
@@ -1123,7 +1244,7 @@ describe('QueuePage', () => {
         const row = await mappedRow();
 
         await waitFor(() => expect(statusServed).toBe(true));
-        expect(await within(row).findByText('Caramel')).toBeInTheDocument();
+        expect(await within(row).findByText('PLA · Caramel')).toBeInTheDocument();
         expect(within(row).queryByText(/Empty/)).not.toBeInTheDocument();
       });
 
@@ -1152,7 +1273,7 @@ describe('QueuePage', () => {
         const row = await mappedRow();
 
         await waitFor(() => expect(statusServed).toBe(true));
-        expect(await within(row).findByText('Caramel')).toBeInTheDocument();
+        expect(await within(row).findByText('PLA · Caramel')).toBeInTheDocument();
         expect(within(row).queryByText(/Empty/)).not.toBeInTheDocument();
       });
 
@@ -1160,7 +1281,7 @@ describe('QueuePage', () => {
         useMappedPrinter([2], { connected: false, ams: amsWithEmptyA3, vt_tray: [] });
         const row = await mappedRow();
 
-        expect(await within(row).findByText('Caramel')).toBeInTheDocument();
+        expect(await within(row).findByText('PLA · Caramel')).toBeInTheDocument();
         expect(within(row).queryByText(/Empty/)).not.toBeInTheDocument();
       });
 
@@ -1207,7 +1328,7 @@ describe('QueuePage', () => {
         const row = await mappedRow();
 
         await waitFor(() => expect(statusServed).toBe(true));
-        expect(await within(row).findByText('Caramel')).toBeInTheDocument();
+        expect(await within(row).findByText('PLA · Caramel')).toBeInTheDocument();
         expect(within(row).queryByText(/Empty/)).not.toBeInTheDocument();
       });
     });
@@ -1275,6 +1396,25 @@ describe('QueuePage', () => {
 
       expect(etaRowNames).toHaveLength(1);
       expect(etaRowNames[0]).toContain('First up');
+    });
+
+    it('gives the ETA to the job behind one skipped for filament, but not behind one with priority', async () => {
+      const mk = (reason: string) => [
+        { ...mockQueueItems[0], id: 10, position: 1, archive_name: 'Skipped first', waiting_reason: reason },
+        { ...mockQueueItems[0], id: 11, position: 2, archive_name: 'Runs instead' },
+      ];
+      server.use(http.get('/api/v1/queue/', () => HttpResponse.json(mk('Waiting for filament: PLA · priority in 3 h'))));
+      const first = render(<QueuePage />);
+      await screen.findByText('Runs instead');
+      const names = screen.queryAllByTestId('queue-item-eta').map((el) => el.closest('.group')?.textContent);
+      expect(names).toHaveLength(1);
+      expect(names[0]).toContain('Runs instead');
+      first.unmount();
+
+      server.use(http.get('/api/v1/queue/', () => HttpResponse.json(mk('Waiting for filament: PLA · has priority'))));
+      render(<QueuePage />);
+      await screen.findByText('Runs instead');
+      expect(screen.queryAllByTestId('queue-item-eta')).toHaveLength(0);
     });
 
     it('shows an ETA for a staged item queued behind others on an idle printer', async () => {
@@ -1422,6 +1562,31 @@ describe('QueuePage', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('renders a translated waiting reason with its priority suffix (#3587)', async () => {
+      await i18n.changeLanguage('de');
+      server.use(
+        http.get('/api/v1/queue/', () =>
+          HttpResponse.json([
+            {
+              ...mockQueueItems[0],
+              archive_name: 'Skipped Print',
+              waiting_reason: 'Waiting for filament: PLA Earth Brown · priority in 5 h',
+            },
+          ]),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      try {
+        expect(
+          await screen.findByText('Warten auf Filament: PLA Earth Brown · Vorrang in 5 Std.'),
+        ).toBeInTheDocument();
+      } finally {
+        await i18n.changeLanguage('en');
+      }
+    });
+
     it('does not show an ETA for a waiting item', async () => {
       server.use(
         http.get('/api/v1/queue/', () => {
@@ -1470,6 +1635,27 @@ describe('QueuePage', () => {
       expect(
         within(row as HTMLElement).queryByTestId('queue-item-eta'),
       ).not.toBeInTheDocument();
+    });
+
+    it('shows a staged job its scheduled time too (#3819)', async () => {
+      // It waits for that time, then for Play; the row used to show neither.
+      const inTwoHours = new Date(Date.now() + 2 * 3600 * 1000).toISOString();
+      server.use(
+        http.get('/api/v1/queue/', () =>
+          HttpResponse.json([
+            { ...mockQueueItems[0], archive_name: 'Staged Scheduled', manual_start: true, scheduled_time: inTwoHours },
+            { ...mockQueueItems[0], id: 77, archive_name: 'Staged Only', manual_start: true, scheduled_time: null },
+          ]),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      const row = (await screen.findByText('Staged Scheduled')).closest('.group') as HTMLElement;
+      expect(within(row).getByText(formatRelativeTime(inTwoHours, 'system', i18n.t.bind(i18n)))).toBeInTheDocument();
+      // Without a time it waits for Play alone, as before.
+      const staged = screen.getByText('Staged Only').closest('.group') as HTMLElement;
+      expect(within(staged).queryByText('When a printer is free')).not.toBeInTheDocument();
     });
 
     it('tells an unscheduled item when it runs, without naming a dispatch mode', async () => {
@@ -1764,6 +1950,42 @@ describe('QueuePage', () => {
     });
   });
 
+  describe('clears-plate badge on alternatives (#3576)', () => {
+    const variant = (id: number, model: string, clears: boolean, position: number) => ({
+      library_file_id: id, filename: `${model}.gcode.3mf`, target_model: model, position, clears_plate: clears,
+    });
+    const alt = (clears: boolean[], itemClears = false) => ({
+      ...mockQueueItems[0],
+      printer_id: null,
+      clears_plate: itemClears,
+      variants: [variant(1, 'A1', clears[0], 0), variant(2, 'P1S', clears[1], 1)],
+    });
+
+    it('shows the plain badge when every alternative clears its plate', async () => {
+      server.use(...serveQueue([alt([true, true], true)] as MockItem[]));
+      render(<QueuePage />);
+      expect(await screen.findByText('Clears plate')).toBeInTheDocument();
+      expect(screen.queryByText('Clears plate (some printers)')).not.toBeInTheDocument();
+    });
+
+    it('shows the partial badge, listing the flagged models, when only some do', async () => {
+      server.use(...serveQueue([alt([true, false])] as MockItem[]));
+      render(<QueuePage />);
+      const badge = await screen.findByText('Clears plate (some printers)');
+      expect(badge.closest('span[title]')).toHaveAttribute(
+        'title',
+        'Only these alternatives clear their own plate: A1',
+      );
+    });
+
+    it('shows no badge when none do', async () => {
+      server.use(...serveQueue([alt([false, false])] as MockItem[]));
+      render(<QueuePage />);
+      await screen.findByText('Test Print 1');
+      expect(screen.queryByText(/^Clears plate/)).not.toBeInTheDocument();
+    });
+  });
+
   describe('staged items', () => {
     it('shows staged badge for manual_start items', async () => {
       server.use(
@@ -1878,6 +2100,32 @@ describe('QueuePage', () => {
     });
   });
 
+  describe('clears-plate badge (#3576)', () => {
+    it('shows the badge only on items that clear their own plate', async () => {
+      const items = mockQueueItems.map((item, i) =>
+        i === 0 ? { ...item, clears_plate: true } : { ...item, clears_plate: false }
+      );
+      server.use(http.get('/api/v1/queue/', () => HttpResponse.json(items)));
+
+      render(<QueuePage />);
+
+      await waitFor(() => expect(screen.getByText('Test Print 1')).toBeInTheDocument());
+      const badges = screen.getAllByText('Clears plate');
+      expect(badges).toHaveLength(1);
+      expect(badges[0].closest('span')).toHaveAttribute(
+        'title',
+        'Clears its own plate: no plate confirmation after a successful print, unless plate-clear confirmation is switched on for that printer'
+      );
+    });
+
+    it('renders nothing when no item clears its plate', async () => {
+      render(<QueuePage />);
+
+      await waitFor(() => expect(screen.getByText('Test Print 1')).toBeInTheDocument());
+      expect(screen.queryByText('Clears plate')).not.toBeInTheDocument();
+    });
+  });
+
   describe('outcome prompt badge (#1898)', () => {
     it('shows the badge only on items with confirm_outcome set', async () => {
       const items = mockQueueItems.map((item, i) =>
@@ -1977,6 +2225,72 @@ describe('QueuePage', () => {
 
       await waitFor(() => expect(secondCallSkippedCheck).toBe(true));
       expect(attempts).toBe(2);
+    });
+  });
+
+  describe('Print Anyway on a job waiting for a short spool (#3659)', () => {
+    // Loaded filament first (#3587): the job waits instead of being staged.
+    const waitingItem = {
+      ...mockQueueItems[0],
+      printer_id: null,
+      target_model: 'P1S',
+      manual_start: false,
+      waiting_reason: 'Waiting for filament: P1S right (needs more filament) · priority in 60 h',
+    };
+
+    it('asks per printer and retries with skip_filament_check', async () => {
+      const calls: boolean[] = [];
+      server.use(
+        http.get('/api/v1/queue/', () => HttpResponse.json([waitingItem])),
+        http.post('/api/v1/queue/:id/start', ({ request }) => {
+          const skip = new URL(request.url).searchParams.get('skip_filament_check') === 'true';
+          calls.push(skip);
+          if (!skip) {
+            return HttpResponse.json(
+              {
+                detail: {
+                  code: 'insufficient_filament',
+                  deficit: [
+                    {
+                      slot_id: 1,
+                      ams_id: 0,
+                      tray_id: 2,
+                      filament_type: 'PLA',
+                      required_grams: 505,
+                      remaining_grams: 196,
+                      printer_name: 'P1S right',
+                    },
+                  ],
+                },
+              },
+              { status: 409 },
+            );
+          }
+          return HttpResponse.json({ ...waitingItem, skip_filament_check: true });
+        }),
+      );
+
+      render(<QueuePage />);
+
+      await userEvent.click(await screen.findByTitle('Print Anyway'));
+      await screen.findByText(/P1S right: Slot 1: needs 505 g, 196 g remaining/i);
+      // The modal's button; the row's own is an icon with the same label.
+      await userEvent.click(screen.getByText('Print Anyway'));
+
+      await waitFor(() => expect(calls).toEqual([false, true]));
+    });
+
+    it('is not offered when the filament is not loaded at all', async () => {
+      server.use(
+        http.get('/api/v1/queue/', () =>
+          HttpResponse.json([{ ...waitingItem, waiting_reason: 'Waiting for filament: P1S right (needs PLA (Red))' }]),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      await screen.findByText(/needs PLA \(Red\)/);
+      expect(screen.queryByTitle('Print Anyway')).not.toBeInTheDocument();
     });
   });
 
@@ -2168,6 +2482,117 @@ describe('QueuePage', () => {
     });
   });
 
+  describe("a job's own label (#3847)", () => {
+    const labelled = (id: number, name: string, label: string | null) => ({
+      ...mockQueueItems[0],
+      id,
+      archive_name: name,
+      label,
+    });
+
+    it('shows the label on the card', async () => {
+      server.use(...serveQueue([labelled(1, 'Benchy', 'Order #7652')] as MockItem[]));
+      render(<QueuePage />);
+
+      const chip = await screen.findByTestId('queue-item-label');
+      expect(chip).toHaveTextContent('Order #7652');
+    });
+
+    it('filters the queue and asks the history for the same label', async () => {
+      const historyLabels: (string | null)[] = [];
+      server.use(
+        // Ahead of serveQueue's own history handler: the first match answers.
+        http.get('/api/v1/queue/history', ({ request }) => {
+          historyLabels.push(new URL(request.url).searchParams.get('label'));
+          return HttpResponse.json({ items: [], total: 0, locations: [] });
+        }),
+        ...serveQueue([labelled(1, 'Benchy', 'Order #7652'), labelled(2, 'Cube', 'Order #11')] as MockItem[]),
+      );
+      render(<QueuePage />);
+      await screen.findByText('Cube');
+
+      await userEvent.type(screen.getByLabelText('Filter by label'), '7652');
+
+      await waitFor(() => expect(screen.queryByText('Cube')).toBeNull());
+      expect(screen.getByText('Benchy')).toBeInTheDocument();
+      await waitFor(() => expect(historyLabels).toContain('7652'));
+    });
+
+    const fivePending = [1, 2, 3, 4, 5].map((n) => ({
+      ...labelled(n, `Pending ${n}`, n >= 4 ? 'Order #7652' : null),
+      archive_id: n,
+      position: n,
+      status: 'pending',
+    }));
+
+    it('reorders the filtered jobs among their own places, not ahead of the hidden ones', async () => {
+      let reorderBody: { items: { id: number; position: number }[] } | null = null;
+      server.use(
+        http.get('/api/v1/queue/', () => HttpResponse.json(fivePending)),
+        http.post('/api/v1/queue/reorder', async ({ request }) => {
+          reorderBody = (await request.json()) as typeof reorderBody;
+          return HttpResponse.json({ message: 'ok' });
+        }),
+      );
+      render(<QueuePage />);
+      await screen.findByText('Pending 1');
+
+      await userEvent.type(screen.getByLabelText('Filter by label'), '7652');
+      await waitFor(() => expect(screen.queryByText('Pending 1')).toBeNull());
+      await userEvent.click(screen.getAllByTitle('Move Down')[0]);
+
+      await waitFor(() => expect(reorderBody).not.toBeNull());
+      expect(reorderBody!.items).toEqual([
+        { id: 5, position: 4 },
+        { id: 4, position: 5 },
+      ]);
+    });
+
+    it('drops a selected job the filter hides from the selection', async () => {
+      server.use(http.get('/api/v1/queue/', () => HttpResponse.json(fivePending)));
+      render(<QueuePage />);
+      await screen.findByText('Pending 1');
+      await userEvent.click(screen.getByText('Select All'));
+
+      await userEvent.type(screen.getByLabelText('Filter by label'), '7652');
+      await waitFor(() => expect(screen.queryByText('Pending 1')).toBeNull());
+      await userEvent.click(await screen.findByTitle('Edit Selected'));
+
+      expect(screen.getByText(/^Edit 2 Item/)).toBeInTheDocument();
+    });
+
+    it('sets and removes the label in bulk', async () => {
+      const bodies: Record<string, unknown>[] = [];
+      server.use(
+        http.patch('/api/v1/queue/bulk', async ({ request }) => {
+          bodies.push((await request.json()) as Record<string, unknown>);
+          return HttpResponse.json({ updated_count: 1, skipped_count: 0, message: 'Updated 1 items' });
+        }),
+      );
+      render(<QueuePage />);
+      await waitFor(() => expect(screen.getByText('Test Print 1')).toBeInTheDocument());
+      await userEvent.click(screen.getByText('Select All'));
+      await userEvent.click(await screen.findByTitle('Edit Selected'));
+      let dialog = screen.getByText('Edit 1 Item').closest('div')!.parentElement!;
+
+      await userEvent.selectOptions(within(dialog).getByLabelText('Label', { selector: 'select' }), 'set');
+      // "Set to" with nothing typed is no change, not a removal.
+      expect(within(dialog).getByText('Apply Changes').closest('button')).toBeDisabled();
+      await userEvent.type(within(dialog).getByLabelText('Label', { selector: 'input' }), 'Order #3');
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0].label).toBe('Order #3');
+
+      await userEvent.click(screen.getByText('Select All'));
+      await userEvent.click(await screen.findByTitle('Edit Selected'));
+      dialog = screen.getByText('Edit 1 Item').closest('div')!.parentElement!;
+      await userEvent.selectOptions(within(dialog).getByLabelText('Label', { selector: 'select' }), 'clear');
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+      await waitFor(() => expect(bodies).toHaveLength(2));
+      expect(bodies[1]).toHaveProperty('label', null);
+    });
+  });
+
   describe('bulk edit ask-for-outcome (#1898)', () => {
     const openBulkEdit = async () => {
       render(<QueuePage />);
@@ -2199,6 +2624,59 @@ describe('QueuePage', () => {
       await waitFor(() => expect(captured.body).not.toBeNull());
       expect(captured.body!.item_ids).toEqual([1]);
       expect(captured.body!.confirm_outcome).toBe(true);
+    });
+
+    it('sends clears_plate with the bulk PATCH once toggled (#3576)', async () => {
+      const captured = captureBulkPatch();
+      const dialog = await openBulkEdit();
+
+      const row = within(dialog).getByText('Clears plate automatically').closest('div')!;
+      await userEvent.click(within(row).getByText('Off'));
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+
+      await waitFor(() => expect(captured.body).not.toBeNull());
+      expect(captured.body!.clears_plate).toBe(false);
+    });
+
+    it('cannot switch clears_plate on without printers:clear_plate (#3576)', async () => {
+      setAuthToken('test-token', 'session');
+      server.use(
+        http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+        http.get('*/api/v1/auth/me', () =>
+          HttpResponse.json({
+            id: 7,
+            username: 'helper',
+            is_admin: false,
+            permissions: ['queue:read_all', 'queue:update_all', 'queue:create', 'printers:read', 'printers:control'],
+          }),
+        ),
+      );
+      try {
+        const dialog = await openBulkEdit();
+
+        const row = within(dialog).getByText('Clears plate automatically').closest('div')!;
+        const on = within(row).getByText('On');
+        await waitFor(() => expect(on).toBeDisabled());
+        expect(on).toHaveAttribute('title', 'You do not have permission to control printers');
+        expect(within(row).getByText('Off')).toBeEnabled();
+        // Other options are not affected.
+        const timelapseRow = within(dialog).getByText('Timelapse').closest('div')!;
+        expect(within(timelapseRow).getByText('On')).toBeEnabled();
+      } finally {
+        setAuthToken(null);
+      }
+    });
+
+    it('leaves clears_plate out of the PATCH while it stays on "no change" (#3576)', async () => {
+      const captured = captureBulkPatch();
+      const dialog = await openBulkEdit();
+
+      const timelapseRow = within(dialog).getByText('Timelapse').closest('div')!;
+      await userEvent.click(within(timelapseRow).getByText('On'));
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+
+      await waitFor(() => expect(captured.body).not.toBeNull());
+      expect('clears_plate' in captured.body!).toBe(false);
     });
 
     it('leaves confirm_outcome out of the PATCH while it stays on "no change"', async () => {
@@ -2372,5 +2850,124 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
     await user.click(screen.getAllByRole('button', { name: /resume after failure/i })[1]);
 
     await waitFor(() => expect(resumed).toBe('X1C'));
+  });
+});
+
+describe('QueuePage duplicate', () => {
+  let requests: number[][];
+  let skippedByServer: number;
+  let release: (() => void) | null;
+  let queueGets: number;
+  const DUP = 'Duplicate (add another copy to the queue)';
+  const printerJob = { ...mockQueueItems[0], id: 11, archive_id: 11, archive_name: 'Printer Job' };
+  const modelJob = { ...mockQueueItems[0], id: 12, archive_id: 12, archive_name: 'Model Job', printer_id: null, target_model: 'A1' };
+
+  const setup = (items: MockItem[], { hold = false } = {}) => {
+    server.use(
+      // Counts queue fetches, then falls through to the regular queue handler.
+      http.get('/api/v1/queue/', () => { queueGets += 1; }),
+      ...serveQueue(items),
+      http.get('/api/v1/printers/', () => HttpResponse.json(mockPrinters)),
+      http.post('/api/v1/queue/duplicate', async ({ request }) => {
+        const { item_ids } = (await request.json()) as { item_ids: number[] };
+        requests.push(item_ids);
+        if (hold) await new Promise<void>((resolve) => { release = resolve; });
+        const copied = item_ids.slice(0, item_ids.length - skippedByServer);
+        return HttpResponse.json({ created_ids: copied.map((id) => 100 + id), skipped_count: skippedByServer });
+      })
+    );
+  };
+
+  beforeEach(() => {
+    vi.mocked(localStorage.getItem).mockImplementation((key: string) => {
+      if (key === 'queue.historyCollapsed') return 'false';
+      if (key === 'queue.viewMode') return 'list';
+      return null;
+    });
+    requests = [];
+    skippedByServer = 0;
+    release = null;
+    queueGets = 0;
+  });
+
+  it('offers Duplicate on queued and printing jobs, not on history', async () => {
+    setup(mockQueueItems);
+    render(<QueuePage />);
+    await waitFor(() => expect(screen.getByText('Test Print 1')).toBeInTheDocument());
+    expect(screen.getAllByRole('button', { name: DUP })).toHaveLength(2);
+  });
+
+  it('does not offer Duplicate for a printer-card upload whose file is deleted on dispatch (#2819)', async () => {
+    setup([{ ...mockQueueItems[0], archive_id: null, library_file_id: 7, cleanup_library_after_dispatch: true }]);
+    render(<QueuePage />);
+    await waitFor(() => expect(screen.getByText('Test Print 1')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: DUP })).not.toBeInTheDocument();
+  });
+
+  it('offers Duplicate for a cross-model job, whose candidates the backend copies', async () => {
+    setup([
+      {
+        ...mockQueueItems[0],
+        archive_id: null,
+        printer_id: null,
+        target_model: 'X1C',
+        variants: [
+          { library_file_id: 1, filename: 'a.gcode.3mf', target_model: 'X1C', position: 0 },
+          { library_file_id: 2, filename: 'b.gcode.3mf', target_model: 'H2D', position: 1 },
+        ],
+      },
+    ]);
+    render(<QueuePage />);
+    expect(await screen.findByRole('button', { name: DUP })).toBeInTheDocument();
+  });
+
+  it('a row copy asks the backend for that job and leaves the selection alone', async () => {
+    const user = userEvent.setup();
+    setup([printerJob, modelJob]);
+    render(<QueuePage />);
+    await waitFor(() => expect(screen.getByText('Model Job')).toBeInTheDocument());
+    await user.click(screen.getByText('Select All'));
+    expect(await screen.findByText('2 selected')).toBeInTheDocument();
+    const [first] = screen.getAllByRole('button', { name: DUP });
+    await user.click(first);
+    expect(await screen.findByText('Added 1 job(s) to the end of the queue')).toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toHaveLength(1);
+    expect(screen.getByText('2 selected')).toBeInTheDocument();
+  });
+
+  it('disables the row button while a copy is being made', async () => {
+    const user = userEvent.setup();
+    setup([printerJob], { hold: true });
+    render(<QueuePage />);
+    const button = await screen.findByRole('button', { name: DUP });
+    await user.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    release?.();
+    await waitFor(() => expect(button).not.toBeDisabled());
+  });
+
+  it('bulk Duplicate copies the selection in one request, says what was skipped and refreshes the queue', async () => {
+    const user = userEvent.setup();
+    skippedByServer = 1;
+    setup([printerJob, modelJob]);
+    render(<QueuePage />);
+    await waitFor(() => expect(screen.getByText('Model Job')).toBeInTheDocument());
+    await user.click(screen.getByText('Select All'));
+    const gets = queueGets;
+    await user.click(await screen.findByTitle('Duplicate'));
+    expect(await screen.findByText("Added 1 job(s); skipped 1 that can't be duplicated")).toBeInTheDocument();
+    expect(requests).toEqual([expect.arrayContaining([11, 12])]);
+    await waitFor(() => expect(queueGets).toBeGreaterThan(gets));
+    expect(screen.queryByText('2 selected')).not.toBeInTheDocument();
+  });
+
+  it('disables bulk Duplicate when none of the selected jobs can be duplicated', async () => {
+    const user = userEvent.setup();
+    setup([{ ...mockQueueItems[0], archive_id: null, library_file_id: 7, cleanup_library_after_dispatch: true }]);
+    render(<QueuePage />);
+    await waitFor(() => expect(screen.getByText('Test Print 1')).toBeInTheDocument());
+    await user.click(screen.getByText('Select All'));
+    expect(await screen.findByTitle('None of the selected jobs can be duplicated')).toBeDisabled();
   });
 });

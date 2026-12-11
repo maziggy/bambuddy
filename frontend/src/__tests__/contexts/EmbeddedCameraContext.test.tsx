@@ -231,7 +231,8 @@ describe('EmbeddedCameraProvider', () => {
 
       release();
       await waitFor(() => expect(localStorage.getItem('openEmbeddedCameras')).toBeNull());
-      expect(overlayCount()).toBe(0);
+      // The storage is cleared at once, the overlay on the next render (#3893).
+      await waitFor(() => expect(overlayCount()).toBe(0));
     });
   });
 

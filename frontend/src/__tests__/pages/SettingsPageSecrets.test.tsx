@@ -121,4 +121,102 @@ describe('SettingsPage saved secrets', () => {
     await waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 });
     expect(saves.at(-1)).toMatchObject({ mqtt_broker: 'broker.elsewhere.example', mqtt_password: 'new-pw' });
   });
+
+  describe('a saved secret comes back as the placeholder (#3809)', () => {
+    const SECRETS = ['mqtt_password', 'ha_token', 'prometheus_token'];
+    // Set to hold the next save's answer until released.
+    let hold: Promise<void> | null;
+    let release: () => void;
+
+    beforeEach(() => {
+      hold = null;
+      release = () => {};
+      server.use(
+        http.get('/api/v1/settings/', () =>
+          HttpResponse.json({ ...settings, ha_enabled: true, ha_url: 'http://ha.example:8123', ha_token: M }),
+        ),
+        // Like the backend: a secret that is set is never sent back.
+        http.put('/api/v1/settings/', async ({ request }) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          saves.push(body);
+          if (hold) {
+            const held = hold;
+            hold = null;
+            await held;
+          }
+          const answer: Record<string, unknown> = { ...settings, ha_enabled: true, ha_url: 'http://ha.example:8123', ...body };
+          for (const key of SECRETS) if (answer[key]) answer[key] = M;
+          return HttpResponse.json(answer);
+        }),
+      );
+    });
+
+    const tokenInput = () => screen.getByPlaceholderText('eyJ0eXAiOiJKV1QiLC...') as HTMLInputElement;
+
+    it('saves a new Home Assistant token once, not over and over', async () => {
+      const user = await openNetwork();
+
+      await user.click(tokenInput());
+      await user.keyboard('new-token');
+
+      await waitFor(() => expect(saves.length).toBeGreaterThan(0), { timeout: 3000 });
+      expect(saves[0]).toMatchObject({ ha_token: 'new-token' });
+      // The page used to save again about every second for as long as it was open.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(saves).toHaveLength(1);
+      // The field keeps what was typed; it is not swapped for the placeholder.
+      expect(tokenInput().value).toBe('new-token');
+    });
+
+    it('keeps what is typed while the save is on its way, and saves that too', async () => {
+      const user = await openNetwork();
+      hold = new Promise<void>((resolve) => (release = resolve));
+
+      await user.click(tokenInput());
+      await user.keyboard('first');
+      await waitFor(() => expect(saves.length).toBe(1), { timeout: 3000 });
+      // Still typing while the first save has not been answered yet.
+      await user.keyboard('-second');
+      release();
+
+      await waitFor(() => expect(saves.length).toBe(2), { timeout: 3000 });
+      expect(saves[1]).toMatchObject({ ha_token: 'first-second' });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(saves).toHaveLength(2);
+      expect(tokenInput().value).toBe('first-second');
+    });
+
+    it('saves the whole token when typing goes on after a save', async () => {
+      const user = await openNetwork();
+
+      await user.click(tokenInput());
+      await user.keyboard('abc');
+      await waitFor(() => expect(saves.length).toBe(1), { timeout: 3000 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      // Still in the field: the next keystrokes add to the token, not to "********".
+      await user.keyboard('def');
+
+      await waitFor(() => expect(saves.length).toBe(2), { timeout: 3000 });
+      expect(saves[1]).toMatchObject({ ha_token: 'abcdef' });
+    });
+
+    it('sends a just-saved MQTT password along when TLS is switched on', async () => {
+      const user = await openNetwork();
+      const password = screen
+        .getAllByPlaceholderText('Leave empty for anonymous')
+        .find((el) => el.getAttribute('type') === 'password')!;
+
+      await user.click(password);
+      await user.keyboard('new-pw');
+      await waitFor(() => expect(saves.length).toBe(1), { timeout: 3000 });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      // The saved password must not be asked for again for the new connection.
+      const tls = screen.getByText('Use TLS').previousElementSibling!.querySelector('input')!;
+      await user.click(tls);
+      await waitFor(() => expect(saves.length).toBe(2), { timeout: 3000 });
+      expect(saves[1]).toMatchObject({ mqtt_use_tls: true, mqtt_password: 'new-pw' });
+      expect(screen.queryByText(/the address changed: enter it again/i)).not.toBeInTheDocument();
+    });
+  });
 });

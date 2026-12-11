@@ -10,6 +10,7 @@ from backend.app.services.slicer_3mf_convert import (
     count_plates_in_3mf,
     extract_source_printer_model,
     merge_plate_3mfs,
+    plate_used_slots,
     substitute_unused_plate_filaments,
 )
 
@@ -242,6 +243,110 @@ class TestMergePlate3mfs:
         with zipfile.ZipFile(BytesIO(merged), "r") as zf:
             assert zf.read("Metadata/plate_1.gcode") == b"G1"
             assert zf.read("Metadata/plate_2.gcode") == b"G2"
+
+
+def _plate_settings_block(plate_num: int, gcode: str, maps: str, objects: tuple[int, ...] = ()) -> str:
+    instances = "".join(
+        f'    <model_instance>\n      <metadata key="object_id" value="{object_id}"/>\n    </model_instance>\n'
+        for object_id in objects
+    )
+    return (
+        "  <plate>\n"
+        f'    <metadata key="plater_id" value="{plate_num}"/>\n'
+        f'    <metadata key="plater_name" value="Plate {plate_num}"/>\n'
+        f'    <metadata key="filament_maps" value="{maps}"/>\n'
+        f'    <metadata key="gcode_file" value="{gcode}"/>\n' + instances + "  </plate>\n"
+    )
+
+
+def _sliced_plate_3mf(plate_num: int, plates: int = 2, object_line: str = "") -> bytes:
+    """One plate of a project sliced on its own, as the Bambu Studio CLI writes it (#3898).
+
+    Only its own plate is filled in (gcode file, map, the objects it numbers
+    itself); the project's other plates stay empty.
+    """
+    blocks = "".join(
+        _plate_settings_block(n, f"Metadata/plate_{n}.gcode", "2 1", (100 + plate_num,))
+        if n == plate_num
+        else _plate_settings_block(n, "", "1 1", (2,) if n == 1 else ())
+        for n in range(1, plates + 1)
+    )
+    model_settings = f'<?xml version="1.0" encoding="UTF-8"?>\n<config>\n{object_line}{blocks}</config>\n'
+    sequence = {
+        f"plate_{n}": ({"nozzle_sequence": [8], "sequence": [plate_num]} if n == plate_num else {"sequence": []})
+        for n in range(1, plates + 1)
+    }
+    return _make_3mf(
+        {
+            "3D/3dmodel.model": b"<model/>",
+            "Metadata/model_settings.config": model_settings.encode(),
+            "Metadata/filament_sequence.json": json.dumps(sequence).encode(),
+            "Metadata/_rels/model_settings.config.rels": (
+                '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships>\n'
+                f' <Relationship Target="/Metadata/plate_{plate_num}.gcode" Id="rel-1"/>\n</Relationships>'
+            ).encode(),
+            "Metadata/slice_info.config": (
+                '<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <header>\n'
+                '    <header_item key="X-BBL-Client-Version" value="02.09.02.62"/>\n  </header>\n'
+                f'  <plate>\n    <metadata key="index" value="{plate_num}"/>\n  </plate>\n</config>\n'
+            ).encode(),
+            f"Metadata/plate_{plate_num}.gcode": f"G{plate_num}".encode(),
+        }
+    )
+
+
+def _plates_by_id(model_settings: bytes) -> dict[str, dict[str, object]]:
+    import defusedxml.ElementTree as ET
+
+    plates = {}
+    for plate in ET.fromstring(model_settings).iter("plate"):
+        values = {m.get("key"): m.get("value") for m in plate.findall("metadata")}
+        values["objects"] = [
+            m.get("value") for inst in plate.findall("model_instance") for m in inst.findall("metadata")
+        ]
+        plates[values["plater_id"]] = values
+    return plates
+
+
+class TestMergeKeepsEachPlatesMetadata:
+    """Each plate's metadata comes from its own slice, not plate 1's (#3898)."""
+
+    def _merged(self, **kwargs) -> zipfile.ZipFile:
+        merged = merge_plate_3mfs([(1, _sliced_plate_3mf(1, **kwargs)), (2, _sliced_plate_3mf(2, **kwargs))])
+        return zipfile.ZipFile(BytesIO(merged))
+
+    def test_every_plate_names_its_gcode_and_map(self):
+        plates = _plates_by_id(self._merged().read("Metadata/model_settings.config"))
+        assert plates["1"]["gcode_file"] == "Metadata/plate_1.gcode"
+        assert plates["2"]["gcode_file"] == "Metadata/plate_2.gcode"
+        assert plates["2"]["filament_maps"] == "2 1"
+
+    def test_the_objects_on_a_plate_stay_the_bases(self):
+        plates = _plates_by_id(self._merged().read("Metadata/model_settings.config"))
+        assert plates["1"]["objects"] == ["101"]
+        # Plate 2's own output numbers its objects itself; those ids do not
+        # exist in the base, so the base's (none) stay.
+        assert plates["2"]["objects"] == []
+
+    def test_every_plate_has_its_filament_sequence(self):
+        sequence = json.loads(self._merged().read("Metadata/filament_sequence.json"))
+        assert sequence["plate_1"] == {"nozzle_sequence": [8], "sequence": [1]}
+        assert sequence["plate_2"] == {"nozzle_sequence": [8], "sequence": [2]}
+
+    def test_the_rels_list_every_plates_gcode(self):
+        rels = self._merged().read("Metadata/_rels/model_settings.config.rels").decode()
+        assert 'Target="/Metadata/plate_1.gcode" Id="rel-1"' in rels
+        assert 'Target="/Metadata/plate_2.gcode" Id="rel-2"' in rels
+
+    def test_slice_info_keeps_the_slicers_version(self):
+        info = self._merged().read("Metadata/slice_info.config").decode()
+        assert 'value="02.09.02.62"' in info
+        assert "02.06.00.51" not in info
+
+    def test_unescaped_quotes_from_the_slicer_are_repaired(self):
+        broken = '  <object id="2">\n    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>\n  </object>\n'
+        plates = _plates_by_id(self._merged(object_line=broken).read("Metadata/model_settings.config"))
+        assert plates["2"]["gcode_file"] == "Metadata/plate_2.gcode"
 
 
 def p1_project(zip_bytes: bytes) -> bytes:
@@ -542,3 +647,51 @@ class TestSubstituteUnusedPlateFilaments:
 
         # Slot 4 is unused and takes slot 1's profile, with its own colour.
         assert [json.loads(p)["filament_colour"][0] for p in result] == ["#000000", "#FFFFFF", "#00AE42", "#00AE42"]
+
+
+class TestSupportSlotsFromTheSliceSettings:
+    """#3736: the slots the slice settings print with, not the file's."""
+
+    _xml = staticmethod(TestSubstituteUnusedPlateFilaments._model_settings_xml)
+
+    def _source(self, project_settings: dict | None = None, geometry: bool = True) -> bytes:
+        entries: dict[str, bytes] = {}
+        if geometry:
+            entries["Metadata/model_settings.config"] = self._xml([(1, [1])])
+        if project_settings is not None:
+            entries["Metadata/project_settings.config"] = json.dumps(project_settings).encode()
+        return _make_3mf(entries)
+
+    def test_a_support_slot_picked_in_the_dialog_is_kept(self):
+        """The report: supports on but both slots 0 in the file, interface on slot 3 in the dialog."""
+        source = self._source({"enable_support": "1", "support_filament": "0", "support_interface_filament": "0"})
+        items = ["pla.json", "pla_unused.json", "petg_interface.json"]
+
+        result = substitute_unused_plate_filaments(source, plate_id=1, items=items, support_slots={3})
+
+        assert result == ["pla.json", "pla.json", "petg_interface.json"]
+        assert plate_used_slots(source, 1, {3}) == {1, 3}
+
+    def test_a_support_slot_the_dialog_switched_off_is_substituted(self):
+        source = self._source({"enable_support": "1", "support_filament": "2", "support_interface_filament": "2"})
+        items = ["pla.json", "pva.json"]
+
+        assert substitute_unused_plate_filaments(source, plate_id=1, items=items, support_slots=set()) == [
+            "pla.json",
+            "pla.json",
+        ]
+
+    def test_without_given_slots_the_file_still_decides(self):
+        source = self._source({"enable_support": "1", "support_filament": "2", "support_interface_filament": "2"})
+
+        assert plate_used_slots(source, 1) == {1, 2}
+
+    def test_support_slots_without_geometry_rewrite_nothing(self):
+        """No plate metadata means every slot is used; a support slot must not
+        make it "only the support slot", which would print the model in PVA."""
+        source = self._source({"enable_support": "1", "support_filament": "2"}, geometry=False)
+        items = ["pla.json", "pva.json"]
+
+        assert plate_used_slots(source, 1, {2}) is None
+        assert plate_used_slots(source, 1) is None
+        assert substitute_unused_plate_filaments(source, plate_id=1, items=items, support_slots={2}) == items

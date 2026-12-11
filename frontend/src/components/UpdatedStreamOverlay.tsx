@@ -19,7 +19,11 @@ interface UpdatedStreamOverlayProps {
     url: string | undefined;
     rotation: number;
     onError: (event: SyntheticEvent<HTMLImageElement>) => void;
+    onLoad?: () => void;
     imgRef?: MutableRefObject<HTMLImageElement | null>;
+    // The last frame, shown over the camera while a renewal reopens it (#3837).
+    frozenRef?: MutableRefObject<HTMLCanvasElement | null>;
+    frozen?: boolean;
   } | null;
   name: string | null;
   model: string | null;
@@ -80,6 +84,12 @@ export function UpdatedStreamOverlay(props: UpdatedStreamOverlayProps) {
   const sideways = Math.abs(rotation % 180) === 90;
   const cameraRef = useRef<HTMLDivElement>(null);
   const cameraBox = useSidewaysBox(cameraRef, sideways && camera != null);
+  const cameraStyle: CSSProperties = {
+    transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+    // A quarter turn swaps the image's axes, so give it the slot's
+    // height as width and vice versa; cover then still fills the slot.
+    ...(sideways && cameraBox ? { width: cameraBox.height, height: cameraBox.width } : {}),
+  };
   const stats = [
     { key: 'layers', icon: <Layers />, label: t('streamOverlay.layer'), value: layers },
     { key: 'remaining', icon: <Timer />, label: t('streamOverlay.remaining'), value: remaining },
@@ -114,14 +124,13 @@ export function UpdatedStreamOverlay(props: UpdatedStreamOverlayProps) {
           <img
             ref={attachCamera}
             alt={t('streamOverlay.cameraStream')}
-            style={{
-              transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
-              // A quarter turn swaps the image's axes, so give it the slot's
-              // height as width and vice versa; cover then still fills the slot.
-              ...(sideways && cameraBox ? { width: cameraBox.height, height: cameraBox.width } : {}),
-            }}
+            style={cameraStyle}
+            onLoad={camera.onLoad}
             onError={camera.onError}
           />
+          {camera.frozenRef && (
+            <canvas ref={camera.frozenRef} hidden={!camera.frozen} aria-hidden="true" style={cameraStyle} />
+          )}
         </div>
       )}
       {hasPanel && (

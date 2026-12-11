@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import DeclarativeBase
 
 from backend.app.core.config import settings
-from backend.app.core.db_dialect import is_sqlite
+from backend.app.core.db_dialect import is_sqlite, upsert_setting
 
 logger = logging.getLogger(__name__)
 
@@ -496,9 +496,9 @@ async def _migrate_sqlite_autoincrement(conn) -> None:
             await conn.execute(text(f"DROP TABLE IF EXISTS {copy}"))
             await conn.execute(text(new_sql))
             names = ", ".join(f'"{r[1]}"' for r in await conn.execute(text(f"PRAGMA table_info({table})")))
-            await conn.execute(text(f"INSERT INTO {copy} ({names}) SELECT {names} FROM {table}"))  # nosec B608 -- table from AUTOINCREMENT_TABLES, columns from its own PRAGMA
-            original = (await conn.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()  # nosec B608 -- table from AUTOINCREMENT_TABLES, columns from its own PRAGMA
-            copied = (await conn.execute(text(f"SELECT count(*) FROM {copy}"))).scalar_one()  # nosec B608 -- table from AUTOINCREMENT_TABLES, columns from its own PRAGMA
+            await conn.execute(text(f"INSERT INTO {copy} ({names}) SELECT {names} FROM {table}"))  # nosec B608  # table from AUTOINCREMENT_TABLES, columns from its own PRAGMA
+            original = (await conn.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()  # nosec B608  # table from AUTOINCREMENT_TABLES, columns from its own PRAGMA
+            copied = (await conn.execute(text(f"SELECT count(*) FROM {copy}"))).scalar_one()  # nosec B608  # table from AUTOINCREMENT_TABLES, columns from its own PRAGMA
             if copied != original:
                 raise RuntimeError(f"{table} AUTOINCREMENT rebuild: {original} rows, {copied} copied")
             await conn.execute(text(f"DROP TABLE {table}"))
@@ -670,7 +670,9 @@ async def init_db():
         color_catalog,
         connected_app,
         external_link,
+        external_slot,
         filament,
+        filament_low_notified,
         filament_profile_default,
         filament_sku_settings,
         finance,
@@ -705,6 +707,7 @@ async def init_db():
         settings,
         shopping_list,
         slicer_pipeline,
+        slicer_preset_resolution,
         slot_preset,
         smart_plug,
         smart_plug_energy_snapshot,
@@ -1123,6 +1126,23 @@ async def _safe_execute(conn, sql):
             raise
 
 
+async def _table_column_exists(conn, table: str, column_name: str) -> bool:
+    """Return True if ``column_name`` exists on ``table`` (table is a trusted literal)."""
+    from sqlalchemy import text
+
+    if is_sqlite():
+        result = await conn.execute(text(f"PRAGMA table_info({table})"))
+        return any(row[1] == column_name for row in result)
+    result = await conn.execute(
+        text(
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = :tbl AND column_name = :col"
+        ),
+        {"tbl": table, "col": column_name},
+    )
+    return result.scalar_one_or_none() is not None
+
+
 async def _api_keys_column_exists(conn, column_name: str) -> bool:
     """Return True if the named column exists on ``api_keys``.
 
@@ -1131,16 +1151,7 @@ async def _api_keys_column_exists(conn, column_name: str) -> bool:
     would silently overwrite values the user later edited in the UI.
     Dialect-specific because SQLite has no information_schema.
     """
-    from sqlalchemy import text
-
-    if is_sqlite():
-        result = await conn.execute(text("PRAGMA table_info(api_keys)"))
-        return any(row[1] == column_name for row in result)
-    result = await conn.execute(
-        text("SELECT 1 FROM information_schema.columns WHERE table_name = 'api_keys' AND column_name = :col"),
-        {"col": column_name},
-    )
-    return result.scalar_one_or_none() is not None
+    return await _table_column_exists(conn, "api_keys", column_name)
 
 
 async def _migrate_scope_force_color_overrides_to_plate(conn) -> None:
@@ -1493,7 +1504,7 @@ async def _repair_bare_hex_filament_colors(conn) -> None:
     from sqlalchemy import text
 
     async with conn.begin_nested():
-        # nosec B608 -- ``table`` comes from the literal tuple below.
+        # nosec B608  # ``table`` comes from the literal tuple below.
         for table in ("print_archives", "print_log_entries"):
             rows = (
                 await conn.execute(
@@ -1722,15 +1733,17 @@ async def _migrate_update_auto_link_constraint(conn) -> None:
 
 
 async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
-    """Bring spoolman_slot_assignments' CHECKs up to the model's (AMS-HT #1274, the H3C's AMS 3H).
+    """Bring spoolman_slot_assignments' CHECKs up to the model's (AMS-HT #1274, the H3C's AMS 3H, the P3C's AMS 3P).
 
     ck_ams_id_range, oldest formula: (ams_id >= 0 AND ams_id <= 7) OR ams_id = 255
     #1274 added AMS-HT:  ... OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255
-    Now also the AMS 3H: ... OR ams_id = 32 OR ...
-    ck_tray_id_range:    tray_id 0-3, and 4-8 for ams_id 32 / 255 (models.spoolman_slot_assignment)
+    Then the AMS 3H:     ... OR ams_id = 32 OR ...
+    Now also the AMS 3P: ... OR ams_id IN (32, 33) OR ...
+    ck_tray_id_range:    tray_id 0-3, and 4-8 for ams_id 32 / 33 / 255 (models.spoolman_slot_assignment)
 
     The H2C/H2D AMS-HT reports ams_id 128+. The H3C's AMS 3H is unit 32 with
-    nine slots, and its per-hotend external inputs are stored as (255, 2-8).
+    nine slots, the P3C's AMS 3P unit 33 with seven (#3737), and their
+    per-hotend external inputs are stored as (255, 2-8).
     The old constraints rejected every such slot link with
     `IntegrityError: CHECK constraint failed`. A table whose tray check is a
     plain ``tray_id <= 8`` gets the final form too, without any row on slot 4-8
@@ -1751,7 +1764,7 @@ async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
         )
         await _safe_execute(conn, "ALTER TABLE spoolman_slot_assignments DROP CONSTRAINT IF EXISTS ck_tray_id_range")
         dropped = await conn.execute(
-            text(f"DELETE FROM spoolman_slot_assignments WHERE NOT ({TRAY_ID_CHECK})")  # nosec B608 -- the model's constant CHECK text
+            text(f"DELETE FROM spoolman_slot_assignments WHERE NOT ({TRAY_ID_CHECK})")  # nosec B608  # the model's constant CHECK text
         )
         if dropped.rowcount:
             logger.warning("Dropped %d Spoolman slot assignment(s) naming a slot no AMS has", dropped.rowcount)
@@ -1769,7 +1782,7 @@ async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
         return
     sql = row[0] or ""
     # Already in the final form (a previous start, or create_all on a fresh install).
-    if "ams_id = 32" in sql and "ams_id IN (32, 255)" in sql:
+    if AMS_ID_CHECK in sql and TRAY_ID_CHECK in sql:
         return
     # Pre-migration table without any CHECK constraint at all → leave alone;
     # the app-level validation handles correctness and we don't risk a
@@ -1797,7 +1810,7 @@ async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
             )
             await conn.execute(
                 text(
-                    "INSERT INTO spoolman_slot_assignments_v2 "  # nosec B608 -- the model's constant CHECK text
+                    "INSERT INTO spoolman_slot_assignments_v2 "  # nosec B608  # the model's constant CHECK text
                     "(id, printer_id, ams_id, tray_id, spoolman_spool_id, assigned_at) "
                     "SELECT id, printer_id, ams_id, tray_id, spoolman_spool_id, assigned_at "
                     f"FROM spoolman_slot_assignments WHERE {TRAY_ID_CHECK}"
@@ -1806,7 +1819,7 @@ async def _migrate_widen_spoolman_slot_ams_id_range(conn) -> None:
             original = (await conn.execute(text("SELECT count(*) FROM spoolman_slot_assignments"))).scalar_one()
             kept = (
                 await conn.execute(
-                    text(f"SELECT count(*) FROM spoolman_slot_assignments WHERE {TRAY_ID_CHECK}")  # nosec B608 -- the model's constant CHECK text
+                    text(f"SELECT count(*) FROM spoolman_slot_assignments WHERE {TRAY_ID_CHECK}")  # nosec B608  # the model's constant CHECK text
                 )
             ).scalar_one()
             copied = (await conn.execute(text("SELECT count(*) FROM spoolman_slot_assignments_v2"))).scalar_one()
@@ -2335,7 +2348,7 @@ async def _migrate_failure_reason_vocabulary(conn):
 
     total = 0
     async with conn.begin_nested():
-        # nosec B608 — the only interpolated fragment is `table`, which the loop
+        # nosec B608  # the only interpolated fragment is `table`, which the loop
         # below draws from a literal tuple; no caller value reaches the string.
         # Both the key and the label list are bound parameters. A table name
         # cannot be expressed as one, which is why it is interpolated at all.
@@ -2398,7 +2411,7 @@ async def _migrate_project_priority_status(conn) -> None:
 
     repaired: dict[str, int] = {}
     async with conn.begin_nested():
-        # nosec B608 -- `column` and `fallback` come from the literal tuple below;
+        # nosec B608  # `column` and `fallback` come from the literal tuple below;
         # the accepted values are bound parameters.
         for column, accepted, fallback in (
             ("priority", PROJECT_PRIORITIES, "normal"),
@@ -2919,6 +2932,43 @@ async def _run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE virtual_printers ADD COLUMN gcode_injection BOOLEAN DEFAULT FALSE")
 
+    # Migration: virtual printer uploads go to the File Manager, not the
+    # archive. The folder they land in (NULL: the shared "Virtual Printer"
+    # folder), queue mode's "remove once it prints", the virtual printer a
+    # review-mode upload came in on (its folder on approval), and the slicer's
+    # AMS pick a queue item carries until its print creates the archive.
+    # SQLite ignores REFERENCES on ADD COLUMN; core/sqlite_fk applies the rules.
+    await _safe_execute(
+        conn,
+        "ALTER TABLE virtual_printers ADD COLUMN library_folder_id INTEGER "
+        "REFERENCES library_folders(id) ON DELETE SET NULL",
+    )
+    if is_sqlite():
+        await _safe_execute(conn, "ALTER TABLE virtual_printers ADD COLUMN queue_remove_after_print BOOLEAN DEFAULT 0")
+    else:
+        await _safe_execute(
+            conn, "ALTER TABLE virtual_printers ADD COLUMN queue_remove_after_print BOOLEAN DEFAULT FALSE"
+        )
+    await _safe_execute(
+        conn,
+        "ALTER TABLE pending_uploads ADD COLUMN virtual_printer_id INTEGER "
+        "REFERENCES virtual_printers(id) ON DELETE SET NULL",
+    )
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN slicer_ams_mapping TEXT")
+
+    # Migration: personal virtual-printer access codes (#1430). The code a
+    # slicer signs in with names the user an upload belongs to; the pending
+    # upload keeps that user until it is approved.
+    await _safe_execute(conn, "ALTER TABLE users ADD COLUMN slicer_access_code VARCHAR(8)")
+    await _safe_execute(
+        conn,
+        "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_slicer_access_code ON users (slicer_access_code)",
+    )
+    await _safe_execute(
+        conn,
+        "ALTER TABLE pending_uploads ADD COLUMN uploaded_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL",
+    )
+
     # Migration: nozzle_mapping + nozzles_info on print_queue for H2C rack-swap
     # slicer-pick preservation (#1780). Opaque JSON-string column carrying
     # BambuStudio's per-filament physical nozzle position IDs, forwarded
@@ -3291,6 +3341,14 @@ async def _run_migrations(conn):
         await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN dispatching_at DATETIME")
     else:
         await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN dispatching_at TIMESTAMP")
+
+    # Migration: a preheat that ran out of time before its targets (#3839).
+    # TEXT on both dialects. After the print_queue_new2 recreate, as above.
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN preheat_note TEXT")
+
+    # Migration: the user's own label on a queue job, such as an order number
+    # (#3847). After the print_queue_new2 recreate, as above.
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN label VARCHAR(100)")
 
     # Migration: Add HA energy sensor entity columns to smart_plugs
     await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN ha_power_entity VARCHAR(100)")
@@ -3769,6 +3827,18 @@ async def _run_migrations(conn):
     # Migration: Add SpoolBuddy scale weight tracking columns to spool table
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_scale_weight INTEGER")
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN last_weighed_at DATETIME")
+    # Cleanup: update-spool-weight stored a decimal scale reading as is, and
+    # SQLite keeps 577.4 in an INTEGER column as a REAL, which the int response
+    # field then rejected: every inventory list returned 500 (#3799). Rounded
+    # half up, as the route now does. Postgres could never store such a value.
+    if is_sqlite():
+        async with conn.begin_nested():
+            await conn.execute(
+                text(
+                    "UPDATE spool SET last_scale_weight = CAST(ROUND(last_scale_weight) AS INTEGER) "
+                    "WHERE typeof(last_scale_weight) = 'real'"
+                )
+            )
 
     # Migration: Add cost tracking fields to spool table
     await _safe_execute(conn, "ALTER TABLE spool ADD COLUMN cost_per_kg REAL")
@@ -4004,7 +4074,9 @@ async def _run_migrations(conn):
     # value is what changes. Idempotent: re-running the UPDATE on canonical
     # values is a no-op. SQLite and Postgres both accept this statement
     # unchanged (string literal comparison, no driver-specific syntax).
-    vp_mode_renames = [("immediate", "archive"), ("print_queue", "queue")]
+    # `archive` became `library` when uploads moved to the File Manager; after
+    # the `immediate` rename above, in this order.
+    vp_mode_renames = [("immediate", "archive"), ("archive", "library"), ("print_queue", "queue")]
     for old_val, new_val in vp_mode_renames:
         await conn.execute(
             text("UPDATE virtual_printers SET mode = :new WHERE mode = :old"),
@@ -4756,7 +4828,7 @@ async def _run_migrations(conn):
     # Replaces the pattern of writing spool.location in Spoolman (which polluted the
     # user-editable storage_location field in the UI).
     # ck_ams_id_range formula was widened in #1274 to admit AMS-HT (ams_id 128-191),
-    # and for the H3C's AMS 3H (as models.spoolman_slot_assignment).
+    # and for the H3C's AMS 3H and the P3C's AMS 3P (as models.spoolman_slot_assignment).
     await _safe_execute(
         conn,
         """
@@ -4768,8 +4840,8 @@ async def _run_migrations(conn):
             spoolman_spool_id INTEGER NOT NULL,
             assigned_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             CONSTRAINT uq_slot_assignment UNIQUE(printer_id, ams_id, tray_id),
-            CONSTRAINT ck_ams_id_range CHECK ((ams_id >= 0 AND ams_id <= 7) OR ams_id = 32 OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255),
-            CONSTRAINT ck_tray_id_range CHECK (tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 255) AND tray_id <= 8)))
+            CONSTRAINT ck_ams_id_range CHECK ((ams_id >= 0 AND ams_id <= 7) OR ams_id IN (32, 33) OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255),
+            CONSTRAINT ck_tray_id_range CHECK (tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 33, 255) AND tray_id <= 8)))
         )
         """
         if is_sqlite()
@@ -4782,8 +4854,8 @@ async def _run_migrations(conn):
             spoolman_spool_id INTEGER NOT NULL,
             assigned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
             CONSTRAINT uq_slot_assignment UNIQUE(printer_id, ams_id, tray_id),
-            CONSTRAINT ck_ams_id_range CHECK ((ams_id >= 0 AND ams_id <= 7) OR ams_id = 32 OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255),
-            CONSTRAINT ck_tray_id_range CHECK (tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 255) AND tray_id <= 8)))
+            CONSTRAINT ck_ams_id_range CHECK ((ams_id >= 0 AND ams_id <= 7) OR ams_id IN (32, 33) OR (ams_id >= 128 AND ams_id <= 191) OR ams_id = 255),
+            CONSTRAINT ck_tray_id_range CHECK (tray_id >= 0 AND (tray_id <= 3 OR (ams_id IN (32, 33, 255) AND tray_id <= 8)))
         )
         """,
     )
@@ -4838,6 +4910,11 @@ async def _run_migrations(conn):
         conn,
         "CREATE INDEX IF NOT EXISTS ix_spoolman_k_profile_spool ON spoolman_k_profile (spoolman_spool_id)",
     )
+
+    # Migration: the rack hotend a stored K profile is for (#3828). An H3C or
+    # P3C files each calibration under one rack nozzle; NULL matches any.
+    for _k_table in ("spool_k_profile", "spoolman_k_profile", "filament_profile_default_k_profile"):
+        await _safe_execute(conn, f"ALTER TABLE {_k_table} ADD COLUMN nozzle_pos INTEGER")
 
     # Migration: Add provider column to github_backup_config for multi-provider support
     await _safe_execute(conn, "ALTER TABLE github_backup_config ADD COLUMN provider VARCHAR(30) DEFAULT 'github'")
@@ -5345,6 +5422,17 @@ async def _run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE users ADD COLUMN IF NOT EXISTS orca_cloud_pending_at TIMESTAMP")
 
+    # Migration: per-user 3D Filament Profiles connection (#2981). Its table of
+    # spool links is new, so create_all() makes it on every database.
+    await _safe_execute(conn, "ALTER TABLE users ADD COLUMN threedfp_token VARCHAR(255)")
+    await _safe_execute(conn, "ALTER TABLE users ADD COLUMN threedfp_email VARCHAR(255)")
+    await _safe_execute(conn, "ALTER TABLE users ADD COLUMN threedfp_pending_device_code VARCHAR(255)")
+    await _safe_execute(conn, "ALTER TABLE users ADD COLUMN threedfp_pending_interval INTEGER")
+    if is_sqlite():
+        await _safe_execute(conn, "ALTER TABLE users ADD COLUMN threedfp_pending_at DATETIME")
+    else:
+        await _safe_execute(conn, "ALTER TABLE users ADD COLUMN IF NOT EXISTS threedfp_pending_at TIMESTAMP")
+
     # Migration: record when Bambu rejects a stored cloud token. Until now the
     # only state we kept was the token string itself, so a dead credential was
     # indistinguishable from a live one and the UI reported "connected" forever
@@ -5713,6 +5801,11 @@ async def _run_migrations(conn):
     # is the one that actually applies on both.
     await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_ha_sensor_alert BOOLEAN DEFAULT FALSE")
 
+    # Migration: AMS drying completion opt-in (#3714), on SQLite and PostgreSQL.
+    await _safe_execute(
+        conn, "ALTER TABLE notification_providers ADD COLUMN on_ams_drying_complete BOOLEAN DEFAULT FALSE"
+    )
+
     # Migration: auto-drying-suspended notification opt-in (#2770). Defaults ON:
     # it fires at most once per AMS unit, and only to say Bambuddy has STOPPED
     # doing something it was doing before — silence there reads as "still
@@ -5760,6 +5853,10 @@ async def _run_migrations(conn):
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN confirm_outcome BOOLEAN DEFAULT FALSE")
     await _safe_execute(
         conn, "ALTER TABLE notification_providers ADD COLUMN on_print_confirm_request BOOLEAN DEFAULT TRUE"
+    )
+    # A queued job waits for a forced colour with none left in the inventory (#3590).
+    await _safe_execute(
+        conn, "ALTER TABLE notification_providers ADD COLUMN on_filament_out_of_stock BOOLEAN DEFAULT FALSE"
     )
     # The one-tap verdict route looks archives up by this token and runs with no
     # authentication, so an upgraded install needs the index too — without it
@@ -5953,6 +6050,21 @@ async def _run_migrations(conn):
             text("UPDATE groups SET restrict_printers = :off WHERE restrict_printers IS NULL"), {"off": False}
         )
 
+    # Migration: filament-scoped groups (#3522). Off by default, so no group
+    # narrows anyone's filaments on upgrade. The backfills cover a table
+    # create_all() already gave the columns, where the ALTER is swallowed.
+    await _safe_execute(conn, "ALTER TABLE groups ADD COLUMN restrict_filaments BOOLEAN DEFAULT FALSE")
+    async with conn.begin_nested():
+        await conn.execute(
+            text("UPDATE groups SET restrict_filaments = :off WHERE restrict_filaments IS NULL"), {"off": False}
+        )
+    await _safe_execute(conn, "ALTER TABLE groups ADD COLUMN filament_rule_mode VARCHAR(10) DEFAULT 'block'")
+    async with conn.begin_nested():
+        await conn.execute(
+            text("UPDATE groups SET filament_rule_mode = :mode WHERE filament_rule_mode IS NULL"), {"mode": "block"}
+        )
+    await _safe_execute(conn, "ALTER TABLE groups ADD COLUMN filament_rules JSON")
+
     # Migration: camera-stream and websocket tokens record who minted them, so
     # they carry that caller's printer scope (#1727). Camera tokens minted
     # before this have no principal at all (username NULL; every new one sets
@@ -6009,6 +6121,10 @@ async def _run_migrations(conn):
     # Migration: a printer's place in the pick order of "Any model" jobs (#2915).
     # Nullable: no printer has one until the order setting is "priority" and one is set.
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN dispatch_priority INTEGER")
+
+    # Migration: a printer's own "Require plate-clear confirmation" (#2860).
+    # Nullable: null follows the app setting, which every printer did before.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN require_plate_clear BOOLEAN")
 
     # Migration: when each spool was last dried, at what temperature and for
     # how long (#2863). Nullable: no spool has a drying record until one ends.
@@ -6126,6 +6242,32 @@ async def _run_migrations(conn):
         "ALTER TABLE spool_assignment ADD COLUMN assigned_by_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL",
     )
 
+    # Migration: a Spoolman slot whose configuration did not reach the printer
+    # (#3771), and who assigned it, whose cloud sign-in resolves the preset
+    # when it is sent later. False and NULL keep every existing row as it was.
+    await _safe_execute(
+        conn, "ALTER TABLE spoolman_slot_assignments ADD COLUMN pending_config BOOLEAN DEFAULT FALSE NOT NULL"
+    )
+    await _safe_execute(
+        conn,
+        "ALTER TABLE spoolman_slot_assignments ADD COLUMN assigned_by_user_id INTEGER "
+        "REFERENCES users(id) ON DELETE SET NULL",
+    )
+
+    # Migration: what a smart plug's temperature-based auto-off waits for
+    # (#3464), and the bed's own threshold. NOT NULL with the model's server
+    # defaults, identical DDL on SQLite and Postgres; existing plugs keep
+    # waiting for the nozzle only, as they did.
+    await _safe_execute(
+        conn, "ALTER TABLE smart_plugs ADD COLUMN off_temp_source VARCHAR(20) NOT NULL DEFAULT 'nozzle'"
+    )
+    await _safe_execute(conn, "ALTER TABLE smart_plugs ADD COLUMN off_bed_temp_threshold INTEGER NOT NULL DEFAULT 35")
+
+    # Migration: the events a provider sends without its camera snapshot
+    # (#2877). Nullable, no backfill: NULL means no event is skipped, so every
+    # provider keeps attaching photos exactly as before.
+    await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN photo_skip_events JSON")
+
     # Migration: an MQTT plug's lifetime energy counter, separate from its daily
     # one (#3582). A print's energy is the difference of two readings, so a
     # daily counter that resets at midnight lost any print running across it.
@@ -6137,6 +6279,72 @@ async def _run_migrations(conn):
     await _safe_execute(
         conn, f"ALTER TABLE smart_plugs ADD COLUMN mqtt_energy_total_multiplier {float_type} NOT NULL DEFAULT '1.0'"
     )
+
+    # Migration: what a run was expected to cost at its start, priced at the
+    # spools mapped for it, and the grams that was priced for (#3580). Billing
+    # charges a reprint from them. Nullable, no backfill: a run without them is
+    # charged from the archive's cost as before. The model's float type on each
+    # dialect.
+    await _safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN planned_cost {float_type}")
+    await _safe_execute(conn, f"ALTER TABLE print_log_entries ADD COLUMN planned_grams {float_type}")
+
+    # Migration: a run's wallet charge while it waits for the run's energy
+    # (#3581), so a restart in between does not lose it. Nullable TEXT (JSON),
+    # no default -- identical DDL on SQLite and Postgres.
+    await _safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN pending_charge TEXT")
+
+    # Migration: per-printer plate changer capacity (#3575). NULL capacity keeps
+    # counting off, so existing printers behave as before.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN plate_capacity INTEGER")
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN plates_remaining INTEGER")
+    # Show the count on the printer card (#3575); on by default, so nothing changes on upgrade.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN plate_changer_show_count BOOLEAN DEFAULT TRUE NOT NULL")
+    await _safe_execute(
+        conn, "ALTER TABLE notification_providers ADD COLUMN on_plate_changer_empty BOOLEAN DEFAULT TRUE"
+    )
+
+    # Migration: the file / job / archive clears its own plate (#3576). False
+    # keeps every existing row waiting for the plate confirmation as before.
+    for _table in ("library_files", "print_queue", "print_archives"):
+        await _safe_execute(conn, f"ALTER TABLE {_table} ADD COLUMN clears_plate BOOLEAN DEFAULT FALSE NOT NULL")
+    # ...and per printer alternative of a cross-model job, so one alternative
+    # can clear its plate while another of the same job waits for it.
+    variant_column_existed = await _table_column_exists(conn, "print_queue_variants", "clears_plate")
+    await _safe_execute(conn, "ALTER TABLE print_queue_variants ADD COLUMN clears_plate BOOLEAN DEFAULT FALSE NOT NULL")
+    if not variant_column_existed:
+        # One-shot, only on the migration that adds the column: pending jobs the
+        # first build flagged from "all alternatives clear" keep that per
+        # alternative. Later boots must not touch user-edited values.
+        async with conn.begin_nested():
+            await conn.execute(
+                text(
+                    "UPDATE print_queue_variants SET clears_plate = TRUE WHERE queue_item_id IN "
+                    "(SELECT id FROM print_queue WHERE clears_plate = TRUE AND status = 'pending')"
+                )
+            )
+
+    # Migration: each video's size in a timelapse baseline read during the
+    # print (#3788). Nullable, no default: every existing baseline was read at
+    # print start or not at all.
+    for _table in ("print_archives", "print_log_entries"):
+        await _safe_execute(conn, f"ALTER TABLE {_table} ADD COLUMN timelapse_baseline_sizes JSON")
+
+    # Migration: print and filament counters for maintenance (#3086), on the
+    # printer and, as of the last reset, on each task. NOT NULL with the
+    # models' server default; no backfill: they count from the upgrade on.
+    float_type = "REAL" if is_sqlite() else "DOUBLE PRECISION"
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN print_count INTEGER NOT NULL DEFAULT 0")
+    await _safe_execute(conn, f"ALTER TABLE printers ADD COLUMN filament_grams_total {float_type} NOT NULL DEFAULT '0'")
+    await _safe_execute(
+        conn, "ALTER TABLE printer_maintenance ADD COLUMN last_performed_prints INTEGER NOT NULL DEFAULT 0"
+    )
+    await _safe_execute(
+        conn, f"ALTER TABLE printer_maintenance ADD COLUMN last_performed_grams {float_type} NOT NULL DEFAULT '0'"
+    )
+
+    # Migration: a pipeline's nozzle side per filament (#3814). Nullable TEXT
+    # (JSON), no default: a pipeline without one lets Bambuddy pick, as before.
+    await _safe_execute(conn, "ALTER TABLE slicer_pipelines ADD COLUMN filament_map_json TEXT")
 
     await _backfill_archive_run_photos(conn)
     await _migrate_h3c_queue_tray_ids(conn)
@@ -6207,7 +6415,7 @@ async def _migrate_h3c_queue_tray_ids(conn) -> None:
 
     from sqlalchemy import text
 
-    from backend.app.utils.tray_ids import AMS3H_UNIT_ID, RACK_SLOT_COUNT, TrayLayout, legacy_tray_index
+    from backend.app.utils.tray_ids import AMS3H_UNIT_ID, RACK_SLOT_COUNTS, AmsType, TrayLayout, legacy_tray_index
 
     old_base = legacy_tray_index(AMS3H_UNIT_ID, 0)  # 128
     ams3h = TrayLayout.ams3h()
@@ -6228,7 +6436,7 @@ async def _migrate_h3c_queue_tray_ids(conn) -> None:
         )
         renumbered = 0
         for table, where in targets:
-            query = f"SELECT q.id, q.ams_mapping FROM {table} q WHERE {where}"  # nosec B608 -- table and filter from the fixed targets above
+            query = f"SELECT q.id, q.ams_mapping FROM {table} q WHERE {where}"  # nosec B608  # table and filter from the fixed targets above
             rows = (await conn.execute(text(query))).all()
             for row_id, raw in rows:
                 try:
@@ -6239,13 +6447,13 @@ async def _migrate_h3c_queue_tray_ids(conn) -> None:
                     continue
                 new = [
                     ams3h.global_tray_id(AMS3H_UNIT_ID, v - old_base)
-                    if type(v) is int and old_base <= v < old_base + RACK_SLOT_COUNT
+                    if type(v) is int and old_base <= v < old_base + RACK_SLOT_COUNTS[AmsType.ZMULTI_A]
                     else v
                     for v in mapping
                 ]
                 if new != mapping:
                     await conn.execute(
-                        text(f"UPDATE {table} SET ams_mapping = :m WHERE id = :id"),  # nosec B608 -- table from the fixed targets above
+                        text(f"UPDATE {table} SET ams_mapping = :m WHERE id = :id"),  # nosec B608  # table from the fixed targets above
                         {"m": json.dumps(new), "id": row_id},
                     )
                     renumbered += 1
@@ -6347,6 +6555,8 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("api_keys", "can_update_energy_cost"),
     ("github_backup_config", "allow_insecure_http"),
     ("github_backup_config", "provider"),
+    ("groups", "filament_rule_mode"),
+    ("groups", "restrict_filaments"),
     ("groups", "restrict_printers"),
     ("library_files", "variant_position"),
     ("library_folders", "shared"),
@@ -6355,8 +6565,10 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("notification_providers", "on_ams_drying_suspended"),
     ("notification_providers", "on_app_message"),
     ("notification_providers", "on_billing_charge_failed"),
+    ("notification_providers", "on_filament_out_of_stock"),
     ("notification_providers", "on_ha_sensor_alert"),
     ("notification_providers", "on_location_ha_sensor_alert"),
+    ("notification_providers", "on_plate_changer_empty"),
     ("notification_providers", "on_plate_clear_required"),
     ("notification_providers", "on_print_confirm_request"),
     ("notification_providers", "on_print_pause_upcoming"),
@@ -6388,6 +6600,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("spool", "weight_used_baseline"),
     ("virtual_printers", "gcode_injection"),
     ("virtual_printers", "queue_force_color_match"),
+    ("virtual_printers", "queue_remove_after_print"),
     ("virtual_printers", "save_ams_mapping"),
     ("virtual_printers", "tailscale_disabled"),
 )
@@ -6436,7 +6649,7 @@ async def _migrate_pg_columns_to_model(conn) -> None:
         extra = ""
         if (table, column) == ("oidc_providers", "email_claim"):
             extra = ", auto_link_existing_accounts = false"
-        filled = await conn.execute(text(f"UPDATE {table} SET {column} = {fill}{extra} WHERE {column} IS NULL"))  # nosec B608 -- table/column from _PG_COLUMNS_SET_FROM_MODEL, fill from the model default
+        filled = await conn.execute(text(f"UPDATE {table} SET {column} = {fill}{extra} WHERE {column} IS NULL"))  # nosec B608  # table/column from _PG_COLUMNS_SET_FROM_MODEL, fill from the model default
         if filled.rowcount:
             logger.info("Filled %d NULL %s.%s value(s) with %s", filled.rowcount, table, column, fill)
         await _safe_execute(conn, f"ALTER TABLE {table} ALTER COLUMN {column} SET NOT NULL")
@@ -6503,13 +6716,13 @@ async def _migrate_pg_column_types(conn) -> None:
         if current != old_type:
             continue
         if new_type == "JSON":
-            rows = await conn.execute(text(f"SELECT id, {column} FROM {table} WHERE {column} IS NOT NULL"))  # nosec B608 -- table/column from _PG_COLUMN_TYPE_FIXES
+            rows = await conn.execute(text(f"SELECT id, {column} FROM {table} WHERE {column} IS NOT NULL"))  # nosec B608  # table/column from _PG_COLUMN_TYPE_FIXES
             for row_id, value in rows.all():
                 try:
                     json.loads(value, parse_constant=_reject_non_json_constant)
                 except ValueError:
                     logger.warning("Clearing %s.%s of row %s: not valid JSON", table, column, row_id)
-                    await conn.execute(text(f"UPDATE {table} SET {column} = NULL WHERE id = :id"), {"id": row_id})  # nosec B608 -- table/column from _PG_COLUMN_TYPE_FIXES; id bound
+                    await conn.execute(text(f"UPDATE {table} SET {column} = NULL WHERE id = :id"), {"id": row_id})  # nosec B608  # table/column from _PG_COLUMN_TYPE_FIXES; id bound
         # Float to text gives the shortest exact decimal only with
         # extra_float_digits >= 1, PostgreSQL's default since 12, which a server,
         # database or role setting can lower: at 0 text keeps 6 digits.
@@ -6806,7 +7019,7 @@ async def _migrate_add_missing_set_null_fks(conn) -> None:
             continue
         cleared = await conn.execute(
             text(
-                f"UPDATE {table} SET {column} = NULL WHERE {column} IS NOT NULL "  # nosec B608 -- table/column/parent from _MISSING_SET_NULL_FKS
+                f"UPDATE {table} SET {column} = NULL WHERE {column} IS NOT NULL "  # nosec B608  # table/column/parent from _MISSING_SET_NULL_FKS
                 f"AND NOT EXISTS (SELECT 1 FROM {parent} WHERE {parent}.id = {table}.{column})"
             )
         )
@@ -7479,11 +7692,11 @@ async def _migrate_normalize_printer_locations(conn) -> None:
     async with conn.begin_nested():
         for table, column in (("printers", "location"), ("print_queue", "target_location")):
             await conn.execute(
-                text(f"UPDATE {table} SET {column} = NULL WHERE {column} IS NOT NULL AND TRIM({column}) = ''")  # noqa: S608  # nosec B608 — fixed identifiers
+                text(f"UPDATE {table} SET {column} = NULL WHERE {column} IS NOT NULL AND TRIM({column}) = ''")  # noqa: S608  # nosec B608  # fixed identifiers
             )
             await conn.execute(
                 text(
-                    f"UPDATE {table} SET {column} = TRIM({column}) WHERE {column} IS NOT NULL AND {column} <> TRIM({column})"  # noqa: S608  # nosec B608 — fixed identifiers
+                    f"UPDATE {table} SET {column} = TRIM({column}) WHERE {column} IS NOT NULL AND {column} <> TRIM({column})"  # noqa: S608  # nosec B608  # fixed identifiers
                 )
             )
 
@@ -7834,7 +8047,7 @@ async def _migrate_backfill_variant_groups(conn) -> None:
         model_expr = "file_metadata::jsonb->>'sliced_for_model'"
 
     async with conn.begin_nested():
-        # nosec B608 — the only interpolated fragments are the two dialect
+        # nosec B608  # the only interpolated fragments are the two dialect
         # literals assigned directly above; both branches are constants and no
         # caller value reaches this string. They are JSON *expressions*, not
         # values, so a bind parameter cannot express them.
@@ -8271,6 +8484,10 @@ async def seed_default_groups():
                 perms.append("orca_cloud:auth")
                 changed = True
                 logger.info("Added orca_cloud:auth to Operators group (backfill)")
+            if non_admin_group_name == "Operators" and "threedfp:auth" not in perms:
+                perms.append("threedfp:auth")
+                changed = True
+                logger.info("Added threedfp:auth to Operators group (backfill)")
             if changed:
                 grp.permissions = perms
         await session.commit()
@@ -8424,34 +8641,69 @@ async def seed_spool_catalog():
 
 
 async def seed_color_catalog():
-    """Seed the color catalog with default entries if empty."""
+    """Add the default colours this install has not had yet (#3850).
+
+    Add-only: a default whose manufacturer, material and name a row already has
+    is not added again, and no row is ever changed. The keys of every default
+    seeded are kept in Settings (``COLOR_CATALOG_SEEDED_KEY``), so only colours
+    new since then are offered: one the user deleted does not come back.
+
+    An install seeded before the record existed has only the hand-kept list
+    (``DEFAULT_COLOR_CATALOG``), which was seeded once into an empty catalogue;
+    it counts as seeded, and what is new is Bambu Studio's colours. An empty
+    catalogue without the record is a new install and gets every default.
+    """
+    import json
     import logging
 
     from sqlalchemy import func, select
 
-    from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG
+    from backend.app.core.catalog_defaults import (
+        COLOR_CATALOG_SEEDED_KEY,
+        DEFAULT_COLOR_CATALOG,
+        color_key,
+        default_colors,
+    )
     from backend.app.models.color_catalog import ColorCatalogEntry
+    from backend.app.models.settings import Settings
 
     logger = logging.getLogger(__name__)
 
+    defaults = {color_key(c.manufacturer, c.material, c.color_name): c for c in default_colors()}
     async with async_session() as session:
-        result = await session.execute(select(func.count()).select_from(ColorCatalogEntry))
-        count = result.scalar() or 0
-        if count > 0:
-            return  # Already seeded
+        record = (
+            await session.execute(select(Settings).where(Settings.key == COLOR_CATALOG_SEEDED_KEY))
+        ).scalar_one_or_none()
+        seeded: set[tuple[str, ...]] | None = None
+        if record is not None:
+            try:
+                seeded = {tuple(key) for key in json.loads(record.value)}
+            except (TypeError, ValueError) as e:
+                # A damaged record must not stop startup: read it as no record,
+                # and the record is written again below.
+                logger.warning("Ignoring unreadable %s: %s", COLOR_CATALOG_SEEDED_KEY, e)
+        recorded = seeded is not None
+        if seeded is None:
+            if (await session.execute(select(func.count()).select_from(ColorCatalogEntry))).scalar():
+                seeded = {color_key(m, mat, name) for m, name, _hex, mat in DEFAULT_COLOR_CATALOG}
+            else:
+                seeded = set()
 
-        for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
-            session.add(
-                ColorCatalogEntry(
-                    manufacturer=manufacturer,
-                    color_name=color_name,
-                    hex_color=hex_color,
-                    material=material,
-                    is_default=True,
-                )
-            )
+        new = [key for key in defaults if key not in seeded]
+        if not new and recorded:
+            return
+
+        rows = await session.execute(
+            select(ColorCatalogEntry.manufacturer, ColorCatalogEntry.material, ColorCatalogEntry.color_name)
+        )
+        present = {color_key(*row) for row in rows.all()}
+        added = [key for key in new if key not in present]
+        for key in added:
+            session.add(ColorCatalogEntry(**defaults[key]._asdict(), is_default=True))
+        await upsert_setting(session, Settings, COLOR_CATALOG_SEEDED_KEY, json.dumps(sorted(seeded | set(defaults))))
         await session.commit()
-        logger.info("Seeded %d default color catalog entries", len(DEFAULT_COLOR_CATALOG))
+        if added:
+            logger.info("Added %d default color catalog entries", len(added))
 
 
 async def repair_wallet_ledger_internal(session: AsyncSession):

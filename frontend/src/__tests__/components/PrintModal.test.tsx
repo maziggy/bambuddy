@@ -1826,6 +1826,163 @@ describe('PrintModal', () => {
     });
   });
 
+  describe('"Remove from the library once it has started printing" (#3880)', () => {
+    // Opt-in, off by default, for a single sliced library file; ticking it sends the existing
+    // cleanup_library_after_dispatch. Hidden where it would do nothing or isn't the user's call.
+    const libraryFile = (overrides: Record<string, unknown> = {}) => ({
+      id: 5,
+      filename: 'benchy.gcode.3mf',
+      // What the slicer actually stores for its output (the backend classifies on content).
+      file_type: 'gcode.3mf',
+      is_external: false,
+      created_by_id: 7,
+      folder_id: null,
+      project_id: null,
+      file_hash: null,
+      file_size_bytes: 1024,
+      thumbnail_path: null,
+      created_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-01T00:00:00Z',
+      ...overrides,
+    });
+    const useFile = (overrides: Record<string, unknown> = {}) =>
+      server.use(
+        http.get('/api/v1/library/files/:id', () => HttpResponse.json(libraryFile(overrides))),
+        http.get('/api/v1/library/files/:id/plates', () => HttpResponse.json({ is_multi_plate: false, plates: [] })),
+        http.get('/api/v1/library/files/:id/filament-requirements', () =>
+          HttpResponse.json({ file_id: 5, filename: 'benchy.gcode.3mf', filaments: [] }),
+        ),
+        http.get('/api/v1/printers/:id/status', () =>
+          HttpResponse.json({ connected: true, state: 'IDLE', ams: [], vt_tray: [] }),
+        ),
+      );
+    const renderModal = (props: Record<string, unknown> = {}) =>
+      render(
+        <PrintModal
+          mode="create"
+          libraryFileId={5}
+          archiveName="Benchy"
+          initialSelectedPrinterIds={[1]}
+          onClose={mockOnClose}
+          onSuccess={mockOnSuccess}
+          {...props}
+        />,
+      );
+    const capture = () => {
+      const box: { body: Record<string, unknown> | null } = { body: null };
+      server.use(
+        http.post('/api/v1/queue/', async ({ request }) => {
+          box.body = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ id: 1, status: 'pending' });
+        }),
+      );
+      return box;
+    };
+
+    it('is offered for a sliced library file, unticked, and the field stays omitted', async () => {
+      useFile();
+      const sent = capture();
+      const user = userEvent.setup();
+      renderModal();
+
+      const box = await screen.findByTestId('remove-after-start');
+      expect(box).not.toBeChecked();
+      await user.click(screen.getByRole('button', { name: /^print$/i }));
+      await waitFor(() => expect(sent.body).not.toBeNull());
+      expect(sent.body?.cleanup_library_after_dispatch).toBeUndefined();
+    });
+
+    it('sends cleanup_library_after_dispatch=true when ticked', async () => {
+      useFile();
+      const sent = capture();
+      const user = userEvent.setup();
+      renderModal();
+
+      await user.click(await screen.findByTestId('remove-after-start'));
+      await user.click(screen.getByRole('button', { name: /^print$/i }));
+      await waitFor(() => expect(sent.body).not.toBeNull());
+      expect(sent.body?.cleanup_library_after_dispatch).toBe(true);
+    });
+
+    it('is not offered for a file on external storage (the scheduler never deletes those)', async () => {
+      useFile({ is_external: true });
+      renderModal();
+      await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+
+    it('is offered for a sliced plate whose name does not say so (#2993)', async () => {
+      useFile({ filename: 'Plate export.3mf', file_type: 'gcode.3mf' });
+      renderModal();
+      expect(await screen.findByTestId('remove-after-start')).toBeInTheDocument();
+    });
+
+    it('is not offered for an unsliced project file', async () => {
+      useFile({ filename: 'benchy.3mf', file_type: '3mf' });
+      renderModal();
+      await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+
+    it('is not offered in the Direct-Print flow, which already cleans up', async () => {
+      useFile();
+      renderModal({ cleanupLibraryAfterDispatch: true });
+      await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+
+    it('is not offered for several files (alternatives / separate jobs)', async () => {
+      useFile();
+      renderModal({
+        variantFiles: [
+          { id: 5, filename: 'benchy.gcode.3mf', sliced_for_model: 'X1C' },
+          { id: 6, filename: 'benchy H2D.gcode.3mf', sliced_for_model: 'H2D' },
+        ],
+      });
+      await waitFor(() => expect(screen.queryByText(/Loading/i)).toBeNull());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+
+    describe('for a user who may not delete the file', () => {
+      // Queueing a library file takes queue:create plus read access; deleting it takes library:delete_*.
+      // The box must not become a way around the File Manager's Delete.
+      beforeEach(() => {
+        setAuthToken('test-token', 'session');
+        server.use(
+          http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+          http.get('*/api/v1/auth/me', () =>
+            HttpResponse.json({
+              id: 9,
+              username: 'operator',
+              is_admin: false,
+              permissions: ['printers:read', 'queue:create', 'queue:start_unreviewed', 'library:read_all', 'library:delete_own'],
+            }),
+          ),
+        );
+      });
+      afterEach(() => setAuthToken(null));
+
+      it("is not offered on someone else's file", async () => {
+        useFile({ created_by_id: 7 });
+        renderModal();
+        await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+        expect(screen.queryByTestId('remove-after-start')).toBeNull();
+      });
+
+      it('is offered on their own file', async () => {
+        useFile({ created_by_id: 9 });
+        renderModal();
+        expect(await screen.findByTestId('remove-after-start')).toBeInTheDocument();
+      });
+    });
+
+    it('is not offered when printing an archive', async () => {
+      renderModal({ libraryFileId: undefined, archiveId: 1 });
+      await waitFor(() => expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument());
+      expect(screen.queryByTestId('remove-after-start')).toBeNull();
+    });
+  });
+
   describe('ask-for-outcome pill (#1898 follow-up)', () => {
     // The pill outside the collapsed Print Options panel and the row inside it
     // edit the same printOptions.confirm_outcome, so flipping either must be
@@ -2076,7 +2233,7 @@ describe('PrintModal — per-plate filament mapping (#2551 follow-up)', () => {
     // the scheduler computes the mapping per plate once it picks one.
     await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
     await user.click(screen.getByText('Plate 2'));
-    await user.click(screen.getByRole('button', { name: /any model/i }));
+    await user.click(await screen.findByRole('button', { name: /any model/i }));
     await waitFor(() => expect(screen.getByRole('combobox')).toBeInTheDocument());
     await user.selectOptions(screen.getByRole('combobox'), 'X1C');
 
@@ -2155,6 +2312,40 @@ describe('PrintModal — per-plate filament mapping (#2551 follow-up)', () => {
     await waitFor(() => expect(queued.length).toBe(2));
     const byPrinter = Object.fromEntries(queued.map((q) => [q.printer_id, q.skip_filament_check]));
     expect(byPrinter).toEqual({ 1: true, 2: undefined });
+  });
+
+  it('names an external input by its user-given name in the filament warning (#3874)', async () => {
+    server.use(
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          state: 'IDLE',
+          ams: [],
+          vt_tray: [{ id: 254, tray_type: 'PLA', tray_color: 'FF0000', tray_info_idx: 'GFA00' }],
+        }),
+      ),
+      http.get('/api/v1/printers/:id/inventory-remain', () =>
+        HttpResponse.json({
+          inventory_remain_g: { '254': 10 },
+          slot_materials: [
+            { ams_id: 255, tray_id: 0, global_tray_id: 254, material_key: 'preset:GFA00|color:FF0000', remaining_g: 10, extruder: 0 },
+          ],
+        }),
+      ),
+      http.get('/api/v1/printers/:id/external-slots', () =>
+        HttpResponse.json({ 254: { name: 'ASR 5th Wheel', link: null } }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Two.gcode.3mf" onClose={mockOnClose} />);
+    await waitFor(() => expect(screen.getByText('X1 Carbon')).toBeInTheDocument());
+    await user.click(screen.getByText('X1 Carbon'));
+
+    await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+    await waitFor(() => expect(screen.getByText(/Not enough filament/i)).toBeInTheDocument());
+    expect(screen.getByText(/X1 Carbon - ASR 5th Wheel: needs/)).toBeInTheDocument();
+    expect(screen.queryByText(/- External: needs/)).not.toBeInTheDocument();
   });
 
   it('sums what the plates draw from one spool before warning about it', async () => {
@@ -2383,7 +2574,7 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
   const selectAnyX1CAndBothPlates = async (user: ReturnType<typeof userEvent.setup>) => {
     await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
     await user.click(screen.getByText('Plate 2')); // Plate 1 is auto-selected
-    await user.click(screen.getByRole('button', { name: /any model/i }));
+    await user.click(await screen.findByRole('button', { name: /any model/i }));
     // Switching to model mode pre-selects the first model, so the override panels
     // are already up; the target-model select is the one offering the models.
     const modelSelect = await waitFor(() => {
@@ -2466,6 +2657,88 @@ describe('PrintModal — per-plate filament override in model mode (#2552)', () 
     expect(plate2?.filament_overrides).toEqual([
       expect.objectContaining({ slot_id: 2, force_color_match: true }),
     ]);
+  });
+
+  // #3733: a plate or model change cleared every tick without a word, and the
+  // job was queued without force_color_match and printed in any colour.
+  describe('keeps a "Force color match" tick (#3733)', () => {
+    type Queued = {
+      plate_id: number;
+      filament_overrides?: Array<{ slot_id: number; force_color_match: boolean }> | null;
+    };
+    const captureQueue = () => {
+      const queued: Queued[] = [];
+      server.use(
+        http.post('/api/v1/queue/', async ({ request }) => {
+          queued.push((await request.json()) as Queued);
+          return HttpResponse.json({ id: queued.length, status: 'pending' });
+        }),
+      );
+      return queued;
+    };
+    const pickModel = async (user: ReturnType<typeof userEvent.setup>, model: string) => {
+      const modelSelect = await waitFor(() => {
+        const select = screen
+          .getAllByRole('combobox')
+          .find((el) => (el as HTMLSelectElement).options[0]?.value === '' && (el as HTMLSelectElement).options[0]?.text === 'Select a model...');
+        if (!select) throw new Error('target model select not rendered');
+        return select as HTMLSelectElement;
+      });
+      await user.selectOptions(modelSelect, model);
+    };
+    const tickSlot1 = async (user: ReturnType<typeof userEvent.setup>) => {
+      const box = await waitFor(() => {
+        const boxes = screen.getAllByRole('checkbox', { name: /force color match/i });
+        expect(boxes).toHaveLength(1);
+        return boxes[0];
+      });
+      await user.click(box);
+      expect(box).toBeChecked();
+    };
+
+    it('across a plate change', async () => {
+      const queued = captureQueue();
+      const user = userEvent.setup();
+      renderWithCache(
+        <PrintModal mode="create" archiveId={1} archiveName="Two.gcode.3mf" onClose={mockOnClose} />,
+        (qc) => qc.setQueryData(['archive-plates', 1], PLATES),
+      );
+      await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
+      await user.click(await screen.findByRole('button', { name: /any model/i }));
+      await pickModel(user, 'X1C');
+      await tickSlot1(user); // plate 1 is auto-selected and prints slot 1
+
+      await user.click(screen.getByText('Plate 2'));
+      await waitFor(() => expect(screen.getByText(/Filament Override — Plate 2/)).toBeInTheDocument());
+      await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+
+      await waitFor(() => expect(queued.length).toBe(2));
+      expect(queued.find((q) => q.plate_id === 1)?.filament_overrides).toEqual([
+        expect.objectContaining({ slot_id: 1, force_color_match: true }),
+      ]);
+    });
+
+    it('across a target model change', async () => {
+      const queued = captureQueue();
+      const user = userEvent.setup();
+      renderWithCache(
+        <PrintModal mode="create" archiveId={1} archiveName="Two.gcode.3mf" onClose={mockOnClose} />,
+        (qc) => qc.setQueryData(['archive-plates', 1], PLATES),
+      );
+      await waitFor(() => expect(screen.getByText('Plate 2')).toBeInTheDocument());
+      await user.click(await screen.findByRole('button', { name: /any model/i }));
+      await pickModel(user, 'X1C');
+      await tickSlot1(user);
+
+      await pickModel(user, 'P1S');
+      expect(screen.getByRole('checkbox', { name: /force color match/i })).toBeChecked();
+      await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+
+      await waitFor(() => expect(queued.length).toBe(1));
+      expect(queued[0].filament_overrides).toEqual([
+        expect.objectContaining({ slot_id: 1, force_color_match: true }),
+      ]);
+    });
   });
 
   // The queue page shows the stored colour name. The same blue is "Marine
@@ -3167,7 +3440,11 @@ describe('PrintModal edit: moving a job to another printer', () => {
     // The dialog adds printers; moving the job is deselecting one, selecting the other.
     await user.click(await screen.findByText('Printer 01'));
     await user.click(screen.getByText('Printer 02'));
-    await user.click(screen.getByRole('button', { name: /save/i }));
+    // Save waits for Printer 02's status (the AMS mapping needs it); a click
+    // before that lands on a disabled button and sends nothing (#3715).
+    const save = screen.getByRole('button', { name: /save/i });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
 
     await waitFor(() => expect(patched).toHaveLength(1));
     expect(patched[0].printer_id).toBe(2);
@@ -3220,6 +3497,95 @@ describe('PrintModal default printer', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     expect(screen.getByText('P1S').closest('button')).not.toHaveClass('border-bambu-green');
+  });
+});
+
+describe('PrintModal — a printer that cannot run the file (#3843)', () => {
+  const BLOCKED = 'File was sliced for A1 and cannot print on P1S (P1S): its G-code is for another printer. Pick a compatible printer';
+  const printButton = () => screen.getAllByRole('button').find((b) => b.textContent?.trim() === 'Print')!;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json(mockPrinters)),
+      http.get('/api/v1/settings/', () => HttpResponse.json({ default_printer_id: null, currency: 'USD' })),
+      http.get('/api/v1/archives/:id', () =>
+        HttpResponse.json({ id: 1, filename: 'whale.3mf', sliced_for_model: 'A1' }),
+      ),
+      http.get('/api/v1/archives/:id/plates', () => HttpResponse.json({ is_multi_plate: false, plates: [] })),
+      http.get('/api/v1/archives/:id/filament-requirements', () => HttpResponse.json({ filaments: [] })),
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json({ connected: true, state: 'IDLE', ams: [], vt_tray: [] }),
+      ),
+    );
+  });
+
+  it('marks the printers of another model and does not let them be picked', async () => {
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Whale" onClose={vi.fn()} />);
+
+    // No A1 among the printers, so all are listed.
+    const p1s = (await screen.findByText('P1S', { selector: 'p.font-medium' })).closest('button')!;
+    expect(p1s).toBeDisabled();
+    expect(screen.getAllByText(/incompatible with A1 G-code/)).toHaveLength(3);
+    await user.click(p1s);
+    expect(screen.queryByText('1 printer selected')).not.toBeInTheDocument();
+  });
+
+  it('leaves them out of "Select all"', async () => {
+    server.use(
+      http.get('/api/v1/printers/', () =>
+        HttpResponse.json([
+          ...mockPrinters,
+          { id: 4, name: 'A1 One', model: 'A1', ip_address: '192.168.1.103', enabled: true, is_active: true },
+          { id: 5, name: 'A1 Two', model: 'A1', ip_address: '192.168.1.104', enabled: true, is_active: true },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Whale" onClose={vi.fn()} />);
+    await user.click(await screen.findByText('show all'));
+
+    await user.click(screen.getByText('Select all'));
+
+    expect(await screen.findByText('2 printers selected')).toBeInTheDocument();
+  });
+
+  it('refuses the printer the dialog was opened for', async () => {
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Whale" initialSelectedPrinterIds={[2]} onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    expect(screen.queryByText(/but printing on/)).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(printButton()).toBeDisabled();
+  });
+
+  it('lets a queued job on such a printer be moved off it', async () => {
+    const user = userEvent.setup();
+    render(
+      <PrintModal mode="edit-queue-item" queueItem={createMockQueueItem({ printer_id: 2 })} archiveId={1} archiveName="Whale" onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText(BLOCKED)).toBeInTheDocument();
+    await user.click(screen.getByText('P1S', { selector: 'p.font-medium' }));
+    await waitFor(() => expect(screen.queryByText(BLOCKED)).not.toBeInTheDocument());
+  });
+
+  it('only warns about a printer of the X1/P1 family', async () => {
+    server.use(
+      http.get('/api/v1/archives/:id', () =>
+        HttpResponse.json({ id: 1, filename: 'whale.3mf', sliced_for_model: 'X1C' }),
+      ),
+    );
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Whale" initialSelectedPrinterIds={[2]} onClose={vi.fn()} />,
+    );
+
+    expect(await screen.findByText('File was sliced for X1C, but printing on P1S')).toBeInTheDocument();
+    expect(screen.queryByText(/cannot print on/)).not.toBeInTheDocument();
+    await waitFor(() => expect(printButton()).toBeEnabled());
   });
 });
 
@@ -3314,6 +3680,8 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     );
 
     expect(await openMapping(user)).toBeChecked();
+    // Its tray holds the forced black: nothing to wait for.
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
     await submit(user);
 
     await waitFor(() => expect(patched).toHaveLength(1));
@@ -3366,6 +3734,8 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     );
 
     expect(await openMapping(user)).toBeChecked();
+    // Shown on its saved tray, which now holds green: it waits for black (#3711).
+    expect(screen.getByTestId('forced-stand-in')).toHaveTextContent(/Waits for/);
     await submit(user);
 
     await waitFor(() => expect(patched).toHaveLength(1));
@@ -3388,6 +3758,8 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     await openMapping(user);
     await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
     await user.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /A1/ }));
+    // Moved by hand: green is now the slot's filament, nothing to wait for.
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
     await submit(user);
 
     await waitFor(() => expect(patched).toHaveLength(1));
@@ -3429,6 +3801,129 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     for (const job of [...patched, ...posted]) expect(job.filament_overrides ?? null).toBeNull();
   });
 
+  // #3711: a VP with "Force color match" queues the sliced colour forced. Sent to
+  // several printers with a spool picked on each, every job kept white forced
+  // next to its pick, and the scheduler dropped the pick to wait for white.
+  describe('a forced job sent to several printers (#3711)', () => {
+    const WHITE_FORCED = { slot_id: 1, type: 'PLA', color: '#CBC6B8', tray_info_idx: 'GFA01', force_color_match: true };
+
+    const openForcedJobOnTwoPrinters = async (user: ReturnType<typeof userEvent.setup>) => {
+      render(
+        <PrintModal
+          mode="edit-queue-item"
+          archiveId={1}
+          archiveName="Job"
+          queueItem={printer01Item({ ams_mapping: null, filament_overrides: [WHITE_FORCED] } as Partial<PrintQueueItem>)}
+          onClose={mockOnClose}
+        />,
+      );
+      await user.click(await screen.findByText('Printer 02'));
+      const custom = await screen.findAllByRole('checkbox', { name: /custom mapping/i });
+      expect(custom).toHaveLength(2);
+      for (const box of custom) await user.click(box);
+      await waitFor(() => expect(document.querySelectorAll('select')).toHaveLength(2));
+      return Array.from(document.querySelectorAll('select'));
+    };
+
+    it("saves each printer's picked spool as its forced filament", async () => {
+      const user = userEvent.setup();
+      const [first, second] = await openForcedJobOnTwoPrinters(user);
+      await user.selectOptions(first, '1'); // black on printer 01
+      await user.selectOptions(second, '0'); // green on printer 02
+      await submit(user);
+
+      await waitFor(() => expect(patched.length + posted.length).toBe(2));
+      const byPrinter = new Map([...patched, ...posted].map((job) => [job.printer_id, job]));
+      expect(byPrinter.get(1)?.ams_mapping).toEqual([1]);
+      expect(byPrinter.get(1)?.filament_overrides).toEqual([expect.objectContaining(BLACK_FORCED)]);
+      expect(byPrinter.get(2)?.ams_mapping).toEqual([0]);
+      expect(byPrinter.get(2)?.filament_overrides).toEqual([
+        expect.objectContaining({ slot_id: 1, color: '#68724D', force_color_match: true }),
+      ]);
+    });
+
+    it('keeps the sliced colour on a printer whose tray was only auto-filled', async () => {
+      const user = userEvent.setup();
+      const [first] = await openForcedJobOnTwoPrinters(user);
+      await user.selectOptions(first, '1'); // printer 02 left as auto-configure filled it
+      await submit(user);
+
+      await waitFor(() => expect(patched.length + posted.length).toBe(2));
+      const byPrinter = new Map([...patched, ...posted].map((job) => [job.printer_id, job]));
+      expect(byPrinter.get(1)?.filament_overrides).toEqual([expect.objectContaining(BLACK_FORCED)]);
+      expect(byPrinter.get(2)?.filament_overrides).toEqual([expect.objectContaining(WHITE_FORCED)]);
+    });
+  });
+
+  describe('a forced job moved from a model to one printer (#3711)', () => {
+    const WHITE_FORCED = { slot_id: 1, type: 'PLA', color: '#CBC6B8', tray_info_idx: 'GFA01', force_color_match: true };
+
+    // Queued by a virtual printer with Force color match for "any P1S"; no
+    // white is loaded, so the dialog stands in the first PLA of another colour.
+    const openModelJobOnPrinter01 = async (user: ReturnType<typeof userEvent.setup>) => {
+      render(
+        <PrintModal
+          mode="edit-queue-item"
+          archiveId={1}
+          archiveName="Job"
+          queueItem={createMockQueueItem({
+            printer_id: null,
+            target_model: 'P1S',
+            ams_mapping: null,
+            filament_overrides: [WHITE_FORCED],
+          } as Partial<PrintQueueItem>)}
+          onClose={mockOnClose}
+        />,
+      );
+      await user.click(await screen.findByText(/specific printer/i));
+      await user.click(await screen.findByText('Printer 01'));
+      await user.click(await screen.findByText(/filament mapping/i));
+    };
+
+    it('says the slot the dialog filled itself waits for its colour', async () => {
+      const user = userEvent.setup();
+      await openModelJobOnPrinter01(user);
+
+      expect(await screen.findByTestId('forced-stand-in')).toHaveTextContent(/Waits for/);
+      await submit(user);
+
+      // As the hint says: still asking for white. The scheduler refuses the
+      // green stand-in and matches the forced slot again at dispatch.
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0].printer_id).toBe(1);
+      expect(patched[0].filament_overrides).toEqual([expect.objectContaining(WHITE_FORCED)]);
+    });
+
+    it('prints with the spool picked for the slot, even the one the dialog stood in', async () => {
+      const user = userEvent.setup();
+      await openModelJobOnPrinter01(user);
+
+      // A1 holds the green the dialog stood in itself: picking it is a choice.
+      await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
+      await user.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /A1/ }));
+      expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
+      await submit(user);
+
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0].ams_mapping).toEqual([0]);
+      expect(patched[0].filament_overrides).toEqual([
+        expect.objectContaining({ slot_id: 1, color: '#68724D', force_color_match: true }),
+      ]);
+    });
+  });
+
+  it('does not say an unforced slot waits: a stand-in of another colour prints', async () => {
+    const user = userEvent.setup();
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Job" initialSelectedPrinterIds={[1]} onClose={mockOnClose} />,
+    );
+
+    expect(await screen.findByRole('checkbox', { name: /force color match/i })).not.toBeChecked();
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /force color match/i }));
+    expect(screen.getByTestId('forced-stand-in')).toBeInTheDocument();
+  });
+
   it('waits for the sliced colour when the box is ticked on a tray the dialog matched itself', async () => {
     const user = userEvent.setup();
     render(
@@ -3444,6 +3939,8 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     expect(posted[0].filament_overrides).toEqual([
       expect.objectContaining({ slot_id: 1, type: 'PLA', color: '#CBC6B8', force_color_match: true }),
     ]);
+    // ...and says so next to the stand-in (#3711).
+    expect(screen.getByTestId('forced-stand-in')).toHaveTextContent(/Waits for/);
   });
 
   it('sends nothing for a slot left unticked and unchanged', async () => {
@@ -3475,5 +3972,157 @@ describe('PrintModal — "Force color match" on a specific printer is saved (#34
     expect(posted[0].printer_id).toBe(1);
     expect(posted[0].ams_mapping).toEqual([1]);
     expect(posted[0].filament_overrides).toEqual([expect.objectContaining(BLACK_FORCED)]);
+  });
+});
+
+describe('PrintModal — filament rules of the user\'s group (#3522)', () => {
+  const mockOnClose = vi.fn();
+  const PRINTERS = [{ id: 1, name: 'Printer 01', model: 'P1S', ip_address: '192.168.1.101', enabled: true, is_active: true }];
+  // Same white PETG twice; only the slicer preset id differs, and GFG03 is blocked.
+  const STATUS = {
+    connected: true,
+    state: 'IDLE',
+    ams: [
+      {
+        id: 0,
+        tray: [
+          { id: 0, tray_type: 'PETG', tray_color: 'FFFFFFFF', tray_info_idx: 'GFG03', tray_sub_brands: 'PETG Matte' },
+          { id: 1, tray_type: 'PETG', tray_color: 'FFFFFFFF', tray_info_idx: 'GFG99', tray_sub_brands: 'PETG Other' },
+        ],
+      },
+    ],
+    vt_tray: [],
+  };
+  const PETG_ANY = { slot_id: 1, type: 'PETG', color: '#FFFFFF', used_grams: 10, used_meters: 3 };
+  const PETG_BLOCKED = { ...PETG_ANY, tray_info_idx: 'GFG03' };
+  const BANNER = "This file uses a filament your group can't print with: PETG (GFG03)";
+  let posted: Array<{ ams_mapping?: number[] | null }>;
+
+  const useRequirements = (filaments: unknown[]) =>
+    server.use(http.get('/api/v1/archives/:id/filament-requirements', () => HttpResponse.json({ filaments })));
+  const submitButton = () => document.querySelector('button[type="submit"]') as HTMLButtonElement;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    posted = [];
+    setAuthToken('test-token', 'session');
+    server.use(
+      http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+      http.get('*/api/v1/auth/me', () =>
+        HttpResponse.json({
+          id: 7,
+          username: 'student',
+          is_admin: false,
+          permissions: ['printers:read', 'queue:create'],
+          filament_policies: [
+            { group: 'Students', mode: 'block', rules: [{ match: 'filament_id', value: 'GFG03' }] },
+          ],
+        }),
+      ),
+      http.get('/api/v1/printers/', () => HttpResponse.json(PRINTERS)),
+      http.get('/api/v1/archives/:id/plates', () => HttpResponse.json({ is_multi_plate: false, plates: [] })),
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json(STATUS)),
+      http.get('/api/v1/printers/:id/assignments', () => HttpResponse.json([])),
+      http.get('/api/v1/printers/available-filaments', () => HttpResponse.json([])),
+      http.post('/api/v1/queue/', async ({ request }) => {
+        posted.push((await request.json()) as { ams_mapping?: number[] | null });
+        return HttpResponse.json({ id: 1, status: 'pending' });
+      }),
+    );
+  });
+
+  afterEach(() => {
+    setAuthToken(null);
+  });
+
+  it('greys out the blocked slot and sends the allowed one', async () => {
+    useRequirements([PETG_ANY]);
+    const user = userEvent.setup();
+    render(<PrintModal mode="create" archiveId={1} archiveName="Job" initialSelectedPrinterIds={[1]} onClose={mockOnClose} />);
+
+    const trigger = await screen.findByRole('combobox', { name: /printer slot for/i });
+    await waitFor(() => expect(trigger).toHaveTextContent(/PETG Other/));
+    await user.click(trigger);
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getByRole('option', { name: /PETG Matte/ })).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    await user.click(submitButton());
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0].ams_mapping).toEqual([1]);
+  });
+
+  it('names the blocked filament and keeps submit disabled', async () => {
+    useRequirements([PETG_BLOCKED]);
+    render(<PrintModal mode="create" archiveId={1} archiveName="Job" initialSelectedPrinterIds={[1]} onClose={mockOnClose} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(BANNER);
+    expect(submitButton()).toBeDisabled();
+  });
+
+  it('names the blocked filament after a model-mode job is moved to a printer (#3133)', async () => {
+    // The mapping panel takes over the banner, so a disabled Print still says why.
+    useRequirements([PETG_BLOCKED]);
+    const user = userEvent.setup();
+    render(
+      <PrintModal
+        mode="edit-queue-item"
+        archiveId={1}
+        archiveName="Job"
+        queueItem={createMockQueueItem({ printer_id: null, target_model: 'P1S' } as Partial<PrintQueueItem>)}
+        onClose={mockOnClose}
+      />,
+    );
+
+    await user.click(await screen.findByRole('button', { name: /specific printer/i }));
+    await user.click(await screen.findByText('Printer 01'));
+    await screen.findByText(/filament mapping/i);
+
+    await waitFor(() => expect(submitButton()).toBeDisabled());
+    expect(await screen.findByRole('alert')).toHaveTextContent(BANNER);
+    // The panel's banner, not the dialog's as well.
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+  });
+
+  it('lets a slot swapped to another filament through, as the server does', async () => {
+    // The file was sliced with blocked GFG03; the job asks for PLA in that
+    // slot. The swap clears the preset id, so the tray it lands on is what
+    // the rules judge, here as on the server.
+    useRequirements([PETG_BLOCKED]);
+    render(
+      <PrintModal
+        mode="edit-queue-item"
+        archiveId={1}
+        archiveName="Job"
+        queueItem={createMockQueueItem({
+          printer_id: null,
+          target_model: 'P1S',
+          filament_overrides: [{ slot_id: 1, type: 'PLA', color: '#000000', force_color_match: false }],
+        } as Partial<PrintQueueItem>)}
+        onClose={mockOnClose}
+      />,
+    );
+
+    await waitFor(() => expect(submitButton()).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('still names it in model mode, which has no mapping panel', async () => {
+    useRequirements([PETG_BLOCKED]);
+    render(
+      <PrintModal
+        mode="edit-queue-item"
+        archiveId={1}
+        archiveName="Job"
+        queueItem={createMockQueueItem({ printer_id: null, target_model: 'P1S' } as Partial<PrintQueueItem>)}
+        onClose={mockOnClose}
+      />,
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(BANNER);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(submitButton()).toBeDisabled();
   });
 });

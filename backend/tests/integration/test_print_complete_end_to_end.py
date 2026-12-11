@@ -169,7 +169,7 @@ async def test_completion_stops_the_start_estimate_before_writing_the_cost(test_
     with patch("backend.app.main._settle_archive_cost_estimate", new_callable=AsyncMock) as settle:
         await _complete(test_engine, queued_print["printer"], "completed")
 
-    settle.assert_awaited_once_with(queued_print["archive"])
+    settle.assert_awaited_once_with(queued_print["printer"], queued_print["archive"])
 
 
 async def test_a_failed_print(test_engine, db_session, queued_print):
@@ -699,3 +699,117 @@ async def test_the_print_end_announces_the_run_it_wrote(test_engine, db_session,
     publish.assert_awaited_once_with(logs[0].id, queued_print["printer"])
     archive_data = notif.on_print_complete.await_args.kwargs["archive_data"]
     assert (archive_data["archive_id"], archive_data["run_id"]) == (queued_print["archive"], logs[0].id)
+
+
+class TestLayerTimelapseKeepsPrintersCopy:
+    """#3787: with an external camera, the layer timelapse replaces the
+    printer's video on the archive and removes the downloaded file. The
+    printer's copy had already been deleted after archiving, so the printer's
+    timelapse was gone everywhere. Whether a layer timelapse is coming is
+    decided when the print finishes, while its session is still there, and
+    the printer then keeps its own copy."""
+
+    @staticmethod
+    def _recording(printer_id: int, frames: int):
+        from types import SimpleNamespace
+
+        from backend.app.services import layer_timelapse
+
+        return patch.dict(layer_timelapse._active_sessions, {printer_id: SimpleNamespace(frame_count=frames)})
+
+    @pytest.mark.parametrize(
+        ("status", "frames", "keep"),
+        [
+            # The layer timelapse will replace the printer's video.
+            ("completed", 12, True),
+            # Nothing captured: no layer timelapse, the printer's video stays the archive's.
+            ("completed", 0, False),
+            # A stopped print's layer session is cancelled, not stitched.
+            ("failed", 12, False),
+            ("aborted", 12, False),
+        ],
+    )
+    async def test_the_scan_is_told_whether_to_keep_the_printers_copy(
+        self, test_engine, queued_print, status, frames, keep
+    ):
+        with (
+            self._recording(queued_print["printer"], frames),
+            patch("backend.app.services.layer_timelapse.on_print_complete", AsyncMock(return_value=None)),
+            patch("backend.app.services.layer_timelapse.cancel_session"),
+            patch("backend.app.main._schedule_timelapse_scan") as schedule,
+        ):
+            await _complete(test_engine, queued_print["printer"], status, extra={"timelapse_was_active": True})
+
+        schedule.assert_called_once()
+        assert schedule.call_args.kwargs["keep_on_printer"] is keep
+
+    async def test_without_an_external_camera_the_printers_copy_is_deleted_as_before(self, test_engine, queued_print):
+        with patch("backend.app.main._schedule_timelapse_scan") as schedule:
+            await _complete(test_engine, queued_print["printer"], "completed", extra={"timelapse_was_active": True})
+
+        assert schedule.call_args.kwargs["keep_on_printer"] is False
+
+    @pytest.mark.parametrize("keep_on_printer", [True, False])
+    async def test_the_attach_order_from_the_report(
+        self, test_engine, db_session, queued_print, tmp_path, keep_on_printer
+    ):
+        """The sequence of the log in #3787: the printer's video is downloaded,
+        attached and (before the fix) deleted from the printer; 12 seconds
+        later the layer timelapse replaces it on the archive. With
+        ``keep_on_printer`` the printer still has its video at the end."""
+        import logging
+        from types import SimpleNamespace
+
+        from backend.app.core.config import settings as app_settings
+
+        name = "video_2026-11-27_02-43-49_main.mp4"
+        video = {"name": name, "is_directory": False, "path": f"/timelapse/{name}", "size": 11}
+        printer = SimpleNamespace(
+            id=queued_print["printer"], name="P", ip_address="192.0.2.1", access_code="x", model="H3C"
+        )
+        stitched = tmp_path / "stitched.mp4"
+        stitched.write_bytes(b"layer video")
+        delete = AsyncMock(return_value=True)
+        maker = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+
+        with (
+            patch.object(app_settings, "base_dir", tmp_path),
+            patch("backend.app.main.async_session", maker),
+            patch("backend.app.main.ws_manager") as ws,
+            patch("backend.app.services.bambu_ftp.download_file_bytes_async", AsyncMock(return_value=b"printer vid")),
+            patch("backend.app.services.bambu_ftp.remote_file_settled", AsyncMock(return_value=True)),
+            patch("backend.app.services.bambu_ftp.delete_archived_timelapse", delete),
+        ):
+            ws.send_archive_updated = AsyncMock()
+            ws.broadcast = AsyncMock()
+            attached = await main_module._attach_first_unclaimed_timelapse(
+                queued_print["archive"],
+                printer,
+                [video],
+                set(),
+                set(),
+                1,
+                logging.getLogger(__name__),
+                keep_on_printer=keep_on_printer,
+            )
+            assert attached is True
+            db_session.expire_all()
+            printer_video = (await db_session.get(PrintArchive, queued_print["archive"])).timelapse_path
+            assert printer_video.endswith(name)
+
+            await main_module._attach_layer_timelapse(
+                queued_print["archive"], stitched, None, datetime(2026, 10, 19, 8, 0)
+            )
+
+        db_session.expire_all()
+        archive = await db_session.get(PrintArchive, queued_print["archive"])
+        # The camera's video wins on the archive, and the downloaded copy of
+        # the printer's is removed, as before.
+        assert archive.timelapse_path.endswith("layer_timelapse.mp4")
+        assert not (tmp_path / printer_video).exists()
+        if keep_on_printer:
+            # So the printer's own copy is the one left.
+            delete.assert_not_awaited()
+        else:
+            # The data loss the report describes: deleted from the printer too.
+            delete.assert_awaited_once()

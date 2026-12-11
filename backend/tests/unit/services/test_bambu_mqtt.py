@@ -682,6 +682,40 @@ class TestAMSDataMerging:
         assert mqtt_client.state.raw_data["ams"][0]["tray"][0]["tray_type"] == ""
         mqtt_client.on_ams_change.assert_called_once()
 
+    def test_a_new_filament_id_alone_fires_on_ams_change(self, mqtt_client):
+        """#3514: the printer's answer to a filament setting, and a re-read tag
+        putting its own profile back, change only the slot's filament id. The
+        preset-over-tag check runs from on_ams_change and must see both."""
+        from unittest.mock import Mock
+
+        def push(idx):
+            return {
+                "ams": [
+                    {
+                        "id": 0,
+                        "tray": [
+                            {
+                                "id": 0,
+                                "tray_type": "PLA",
+                                "tag_uid": "7757EF0100000100",
+                                "remain": 80,
+                                "tray_info_idx": idx,
+                            }
+                        ],
+                    }
+                ]
+            }
+
+        mqtt_client.on_ams_change = Mock()
+        mqtt_client._handle_ams_data(push("SUN20011"))
+        mqtt_client.on_ams_change.reset_mock()
+
+        mqtt_client._handle_ams_data(push("SUN20011"))
+        mqtt_client.on_ams_change.assert_not_called()
+
+        mqtt_client._handle_ams_data(push("GFA00"))
+        mqtt_client.on_ams_change.assert_called_once()
+
     def test_partial_update_preserves_other_fields(self, mqtt_client):
         """Test that partial updates still preserve non-slot-status fields."""
         # Initial state with full data
@@ -4719,6 +4753,20 @@ class TestStartPrintAmsMapping:
         cmd = self._get_published_command(mqtt_client)
         assert cmd["nozzle_offset_cali"] == 0
 
+    @pytest.mark.parametrize("model", ["H3C", "N10", "P3C", "N11"])
+    def test_nozzle_offset_cali_sent_to_rack_printers(self, mqtt_client, model):
+        """H3C / P3C: one extruder, hotends from a rack. Bambu Studio offers the
+        calibration and sends auto (2); a multi-hotend job sent with 0 was
+        refused with 0502-4014 (#3886)."""
+        mqtt_client.model = model
+        mqtt_client.start_print("test.3mf")
+        assert self._get_published_command(mqtt_client)["nozzle_offset_cali"] == 2
+
+    def test_nozzle_offset_cali_off_on_a_rack_printer(self, mqtt_client):
+        mqtt_client.model = "H3C"
+        mqtt_client.start_print("test.3mf", nozzle_offset_cali="off")
+        assert self._get_published_command(mqtt_client)["nozzle_offset_cali"] == 0
+
 
 class TestStartPrintUniqueIdentityFields:
     """Regression guard: project_id/subtask_id/task_id must be unique per submission (#1011).
@@ -7612,6 +7660,84 @@ class TestTrayNowH2SExternalSpoolOverride:
         assert mqtt_client.state.tray_now == 255
 
 
+class TestPrintStartSeedExternalSpool:
+    """#3832: an A2L without AMS reports tray_now=0 while idle. The print's
+    mapping is captured after that frame, and the printer repeats tray_now
+    only when it changes, so the print-start seed of tray_change_log read the
+    stale 0. When the next tray_now came late (a stale connection, then the
+    reconnect pushall at layer 82), every layer before it went to AMS 0 slot 0,
+    which has no spool, and the grams were dropped."""
+
+    @pytest.fixture
+    def mqtt_client(self):
+        from backend.app.services.bambu_mqtt import BambuMQTTClient
+
+        return BambuMQTTClient(ip_address="192.0.2.10", serial_number="TEST_A2L", access_code="12345678")
+
+    def _start(self, client, mapping):
+        client._process_message(_ams_payload(0))  # idle, before the print command
+        seen = []
+        client.on_print_start = lambda _data: seen.append(client.state.tray_now)
+        client._captured_ams_mapping = mapping
+        client._previous_gcode_state = "IDLE"
+        client._process_message({"print": {"gcode_state": "RUNNING", "gcode_file": "plate.3mf"}})
+        return seen
+
+    def test_external_only_print_seeds_the_external_spool(self, mqtt_client):
+        seen = self._start(mqtt_client, [254])
+
+        assert mqtt_client.state.tray_change_log == [(254, 0)]
+        assert mqtt_client.state.tray_now == 254
+        # The usage tracker reads tray_now_at_start in on_print_start.
+        assert seen == [254]
+
+    def test_a_late_tray_now_is_not_a_tray_change(self, mqtt_client):
+        self._start(mqtt_client, [254])
+        mqtt_client.state.layer_num = 82
+
+        mqtt_client._process_message(_ams_payload(0))  # the reconnect pushall
+
+        assert mqtt_client.state.tray_change_log == [(254, 0)]
+
+    def test_unresolved_external_mapping_seeds_the_external_spool(self, mqtt_client):
+        self._start(mqtt_client, [-1])
+        assert mqtt_client.state.tray_change_log == [(254, 0)]
+
+    @pytest.mark.parametrize("mapping", [None, [0], [0, 254]])
+    def test_other_prints_seed_the_reported_tray(self, mqtt_client, mapping):
+        self._start(mqtt_client, mapping)
+        assert mqtt_client.state.tray_change_log == [(0, 0)]
+        assert mqtt_client.state.tray_now == 0
+
+    def test_a2l_with_ams_lite_seeds_the_external_spool(self, mqtt_client):
+        """With an AMS-Lite the idle slot 0 is stored as tray 24, so the rule
+        must read the slot the firmware reported, not the stored tray."""
+        mqtt_client._has_a2l_am_unit = True
+        mqtt_client._process_message(_ams_payload(0))
+        assert mqtt_client.state.tray_now == 24
+
+        self._start(mqtt_client, [254])
+
+        assert mqtt_client.state.tray_change_log == [(254, 0)]
+
+    def test_a2l_with_ams_lite_printing_from_the_lite_is_left_alone(self, mqtt_client):
+        mqtt_client._has_a2l_am_unit = True
+        self._start(mqtt_client, [24])
+        assert mqtt_client.state.tray_change_log == [(24, 0)]
+
+    def test_dual_nozzle_printer_is_left_alone(self, mqtt_client):
+        mqtt_client._is_dual_nozzle = True
+        mqtt_client._reported_tray_now = 0
+        mqtt_client.state.tray_now = 0
+        mqtt_client.state.last_loaded_tray = 0
+        mqtt_client._captured_ams_mapping = [254]
+        mqtt_client._previous_gcode_state = "IDLE"
+
+        mqtt_client._process_message({"print": {"gcode_state": "RUNNING", "gcode_file": "plate.3mf"}})
+
+        assert mqtt_client.state.tray_change_log == [(0, 0)]
+
+
 class TestNoLastLayerFinishPhotoTrigger:
     """#2547: the layer_num→total_layer_num edge must NOT trigger a photo.
 
@@ -8812,6 +8938,15 @@ class TestDryingCycleEndReport:
         assert report.start_seen is True
         assert report.target_temp is None
 
+    def test_a_regular_ams_dries_the_whole_unit(self, mqtt_client):
+        """Only a rack AMS names slots (#3891); here every spool was dried."""
+        self._push(mqtt_client, 0)
+        self._push(mqtt_client, 360)
+        self._push(mqtt_client, 0)
+
+        [report] = mqtt_client._cycle_reports
+        assert report.slots is None
+
     def test_first_sighting_mid_cycle_is_not_the_start(self, mqtt_client):
         """Bambuddy came up while the AMS was already drying."""
         self._push(mqtt_client, 200)
@@ -8877,3 +9012,26 @@ class TestDryingCycleEndReport:
         assert report.target_temp == 65
         assert report.target_hours == 2
         assert report.peak_minutes == 120
+
+
+class TestNozzleOffsetCaliModelListsAgree:
+    """NOZZLE_OFFSET_CALI_MODELS is kept in the backend and in frontend utils/printerModel.ts (#3886)."""
+
+    def test_frontend_and_backend_lists_match(self):
+        import re
+        from pathlib import Path
+
+        from backend.app.utils.printer_models import NOZZLE_OFFSET_CALI_MODELS
+
+        relative = Path("frontend") / "src" / "utils" / "printerModel.ts"
+        source = next(
+            (c for parent in Path(__file__).resolve().parents if (c := parent / relative).is_file()),
+            None,
+        )
+        if source is None:
+            pytest.skip("frontend sources not present in this checkout")
+        match = re.search(
+            r"const NOZZLE_OFFSET_CALI_MODELS = new Set\(\[(.*?)\]\)", source.read_text(encoding="utf-8"), re.DOTALL
+        )
+        assert match, "NOZZLE_OFFSET_CALI_MODELS not found in printerModel.ts"
+        assert set(re.findall(r"'([^']+)'", match.group(1))) == set(NOZZLE_OFFSET_CALI_MODELS)

@@ -17,6 +17,22 @@ export interface PlateFilament {
   used_in_plate?: boolean;
 }
 
+// A mixed filament slot (#3901): Bambu Studio's color mixing prints it by
+// alternating thin layers of the physical filaments in `components` (1-based
+// slot ids). Never a slot to load or map. `ratios` holds one share per
+// component, empty when the file gives no usable set; `gradient` is the first
+// component's share at the bottom and the top of a Z gradient.
+export interface MixedFilament {
+  slot_id: number;
+  type: string;
+  color: string;
+  components: number[];
+  ratios: number[];
+  gradient: { start: number; end: number } | null;
+  /** False when the plate prints nothing with this mix (#3919). */
+  used_in_plate?: boolean;
+}
+
 export interface PlateMetadata {
   index: number;
   name: string | null;
@@ -27,6 +43,8 @@ export interface PlateMetadata {
   print_time_seconds: number | null;
   filament_used_grams: number | null;
   filaments: PlateFilament[];
+  // The mixes this plate prints, apart from `filaments` (#3901).
+  mixed_filaments?: MixedFilament[];
   // Per-plate build plate type so multi-plate prints can show the right
   // plate at scheduling time (#1281). Falls back to null for older 3MFs
   // that don't carry curr_bed_type in slice_info.config.
@@ -37,6 +55,15 @@ export interface PlateMetadata {
 // its project_settings.config. Used by the SliceModal to default its printer
 // and process dropdowns (#1325). Null / absent when the file carries no
 // embedded slicer config (STL, plain model 3MF, parse failure).
+// The bed the 3MF was prepared for, in mm, from its printable_area and
+// printable_height (#3813). Null when the file does not say; viewers then
+// keep their 256 mm default.
+export interface BuildVolume {
+  x: number;
+  y: number;
+  z: number;
+}
+
 interface EmbeddedPresets {
   embedded_printer?: string | null;
   embedded_process?: string | null;
@@ -46,6 +73,12 @@ interface EmbeddedPresets {
   // losing them to the picked process profile. Empty for STL, OrcaSlicer
   // files, and older exports that predate the field.
   design_overrides?: DesignOverride[];
+  // Per filament slot of the file, the filament settings its designer changed
+  // from the system preset (#3878), as `{setting: value}`. Only the settings
+  // the Slice dialog sets, and only for the slot that changed them; the
+  // dialog's "Use the file's filament settings" carries them.
+  design_filament_setting_overrides?: Record<string, string>[];
+  build_volume?: BuildVolume | null;
 }
 
 // One process setting the designer deviated on. `printer_coupled` marks the
@@ -68,6 +101,8 @@ export interface ArchivePlatesResponse extends EmbeddedPresets {
   plates: PlateMetadata[];
   is_multi_plate: boolean;
   has_gcode?: boolean;
+  /** The project defines a mixed-color filament on some plate (#3919). */
+  has_mixed_filaments?: boolean;
 }
 
 export interface LibraryFilePlatesResponse extends EmbeddedPresets {
@@ -75,6 +110,8 @@ export interface LibraryFilePlatesResponse extends EmbeddedPresets {
   filename: string;
   plates: PlateMetadata[];
   is_multi_plate: boolean;
+  /** The project defines a mixed-color filament on some plate (#3919). */
+  has_mixed_filaments?: boolean;
 }
 
 export interface ViewerPlateSelectionState {

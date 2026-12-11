@@ -3,10 +3,11 @@ import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { X, Save, Loader2, Send, CheckCircle, XCircle } from 'lucide-react';
 import { api } from '../api/client';
-import type { NotificationProvider, NotificationProviderCreate, NotificationProviderUpdate, ProviderType, TelegramVerdictMode } from '../api/client';
+import type { NotificationPhotoEvent, NotificationProvider, NotificationProviderCreate, NotificationProviderUpdate, ProviderType, TelegramVerdictMode } from '../api/client';
 import { Button } from './Button';
 import { Toggle } from './Toggle';
 import { isNotifyPushOnlyTarget, isNotifyPhotoUnsupported } from '../utils/notify';
+import { enabledPhotoEvents } from '../utils/notificationPhotoEvents';
 import { SECRET_PLACEHOLDER, selectPlaceholderOnFocus } from '../utils/secrets';
 
 interface ConfigField {
@@ -20,7 +21,18 @@ interface ConfigField {
   showIf?: (config: Record<string, string>) => boolean;
   advanced?: boolean;
   pattern?: string;
+  // Values offered in a <datalist> under a text input; the user can still type any other value.
+  suggestions?: readonly string[];
 }
+
+// Built-in Pushover sound names, from https://pushover.net/api#sounds (#1637).
+// Offered as suggestions only: a custom sound uploaded to the user's Pushover
+// account is used by its name, so the field accepts any text.
+const PUSHOVER_SOUNDS = [
+  'pushover', 'bike', 'bugle', 'cashregister', 'classical', 'cosmic', 'falling', 'gamelan',
+  'incoming', 'intermission', 'magic', 'mechanical', 'pianobar', 'siren', 'spacealarm',
+  'tugboat', 'alien', 'climb', 'persistent', 'echo', 'updown', 'vibrate', 'none',
+] as const;
 
 const NOTIFY_METRICS = ['progress', 'eta', 'layers', 'nozzle', 'bed', 'chamber'] as const;
 type NotifyMetric = (typeof NOTIFY_METRICS)[number];
@@ -45,6 +57,8 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       ? false
       : provider?.attach_photo ?? true
   );
+  // Events sent without the snapshot although Attach Photo is on (#2877).
+  const [photoSkipEvents, setPhotoSkipEvents] = useState<NotificationPhotoEvent[]>(provider?.photo_skip_events ?? []);
   const [quietHoursEnabled, setQuietHoursEnabled] = useState(provider?.quiet_hours_enabled || false);
   const [quietHoursStart, setQuietHoursStart] = useState(provider?.quiet_hours_start || '22:00');
   const [quietHoursEnd, setQuietHoursEnd] = useState(provider?.quiet_hours_end || '07:00');
@@ -68,13 +82,16 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [onStockReorderAlert, setOnStockReorderAlert] = useState(provider?.on_stock_reorder_alert ?? false);
   const [onStockBreakAlert, setOnStockBreakAlert] = useState(provider?.on_stock_break_alert ?? false);
   const [onPlateClearRequired, setOnPlateClearRequired] = useState(provider?.on_plate_clear_required ?? false);
+  const [onPlateChangerEmpty, setOnPlateChangerEmpty] = useState(provider?.on_plate_changer_empty ?? true);
   // Post-print outcome confirmation (#1898). Defaults ON — it only fires for
   // prints that opted in per-job, so the toggle exists to mute a channel.
   const [onPrintConfirmRequest, setOnPrintConfirmRequest] = useState(provider?.on_print_confirm_request ?? true);
+  const [onFilamentOutOfStock, setOnFilamentOutOfStock] = useState(provider?.on_filament_out_of_stock ?? false);
   // Telegram only (#3046): inline link buttons, a thumbs reaction, or both.
   const [telegramVerdictMode, setTelegramVerdictMode] = useState<TelegramVerdictMode>(
     provider?.telegram_verdict_mode ?? 'buttons'
   );
+  const [onAmsDryingComplete, setOnAmsDryingComplete] = useState(provider?.on_ams_drying_complete ?? false);
   const [onBedCooled, setOnBedCooled] = useState(provider?.on_bed_cooled ?? false);
   const [onHaSensorAlert, setOnHaSensorAlert] = useState(provider?.on_ha_sensor_alert ?? false);
   const [onLocationHaSensorAlert, setOnLocationHaSensorAlert] = useState(
@@ -83,6 +100,21 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [onFirstLayerComplete, setOnFirstLayerComplete] = useState(provider?.on_first_layer_complete ?? false);
   const [onPrintPauseUpcoming, setOnPrintPauseUpcoming] = useState(provider?.on_print_pause_upcoming ?? false);
   const [onAppMessage, setOnAppMessage] = useState(provider?.on_app_message ?? false);
+  // Only the photo events this provider sends; skipped ones that are hidden
+  // keep their choice for when the event is switched back on.
+  const photoEvents = enabledPhotoEvents({
+    on_print_start: onPrintStart,
+    on_print_complete: onPrintComplete,
+    on_print_failed: onPrintFailed,
+    on_print_stopped: onPrintStopped,
+    on_print_progress: onPrintProgress,
+    on_first_layer_complete: onFirstLayerComplete,
+    on_printer_error: onPrinterError,
+    on_ai_failure_detection: onAiFailureDetection,
+    // No toggle in this dialog; it is set on the card.
+    on_plate_not_empty: provider?.on_plate_not_empty ?? true,
+    on_print_confirm_request: onPrintConfirmRequest,
+  });
 
   const [notifyLiveActivities, setNotifyLiveActivities] = useState(
     provider?.config?.live_activities === true && !isNotifyPushOnlyTarget(String(provider?.config?.device_id || ''))
@@ -143,6 +175,9 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
 
   const notifyPushOnlyTarget = providerType === 'notify' && isNotifyPushOnlyTarget(config.device_id || '');
   const notifyPhotosUnsupported = providerType === 'notify' && isNotifyPhotoUnsupported(config.device_id || '');
+  // An HA action sends only the Data object, so there is nowhere for a photo (#2778)
+  const haActionMode = providerType === 'homeassistant' && config.mode === 'action';
+  const photosUnsupported = notifyPhotosUnsupported || haActionMode;
   const configForRequest = () => providerType === 'notify'
     ? {
         ...config,
@@ -153,11 +188,14 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
         live_activity_metrics: notifyMetrics,
         time_sensitive: config.time_sensitive === 'true',
       }
-    : config;
+    : providerType === 'pushover' && config.sound !== undefined
+      // A sound name pasted with spaces around it is stored and tested trimmed (#1637).
+      ? { ...config, sound: config.sound.trim() }
+      : config;
 
   // Test configuration mutation
   const testMutation = useMutation({
-    mutationFn: () => api.testNotificationConfig({ provider_type: providerType, config: configForRequest(), attach_photo: attachPhoto && !notifyPhotosUnsupported, provider_id: provider?.id }),
+    mutationFn: () => api.testNotificationConfig({ provider_type: providerType, config: configForRequest(), attach_photo: attachPhoto && !photosUnsupported, provider_id: provider?.id }),
     onSuccess: (result) => {
       setTestResult(result);
       setError(null);
@@ -209,6 +247,12 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       }
     }
 
+    // An action has no default service to fall back on (#2778)
+    if (haActionMode && !config.service?.trim()) {
+      setError(t('notifications.haActionNeedsService'));
+      return;
+    }
+
     // HA custom service-data must be a JSON object (#1441)
     if (providerType === 'homeassistant' && config.data?.trim()) {
       let parsed: unknown;
@@ -243,13 +287,15 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       provider_type: providerType,
       config: finalConfig,
       printer_id: printerId,
-      attach_photo: attachPhoto && !notifyPhotosUnsupported,
+      attach_photo: attachPhoto && !photosUnsupported,
+      photo_skip_events: photoSkipEvents,
       quiet_hours_enabled: quietHoursEnabled,
       quiet_hours_start: quietHoursEnabled ? quietHoursStart : null,
       quiet_hours_end: quietHoursEnabled ? quietHoursEnd : null,
       // Daily digest
-      daily_digest_enabled: dailyDigestEnabled,
-      daily_digest_time: dailyDigestEnabled ? dailyDigestTime : null,
+      // An HA action runs per event and has no digest (#2778)
+      daily_digest_enabled: dailyDigestEnabled && !haActionMode,
+      daily_digest_time: dailyDigestEnabled && !haActionMode ? dailyDigestTime : null,
       // Event toggles
       on_print_start: onPrintStart,
       on_print_complete: onPrintComplete,
@@ -265,8 +311,11 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       on_stock_reorder_alert: onStockReorderAlert,
       on_stock_break_alert: onStockBreakAlert,
       on_plate_clear_required: onPlateClearRequired,
+      on_plate_changer_empty: onPlateChangerEmpty,
       on_print_confirm_request: onPrintConfirmRequest,
+      on_filament_out_of_stock: onFilamentOutOfStock,
       telegram_verdict_mode: providerType === 'telegram' ? telegramVerdictMode : 'buttons',
+      on_ams_drying_complete: onAmsDryingComplete,
       on_bed_cooled: onBedCooled,
       on_ha_sensor_alert: onHaSensorAlert,
       on_location_ha_sensor_alert: onLocationHaSensorAlert,
@@ -320,6 +369,17 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
             type: 'number',
             required: false,
             showIf: (cfg: Record<string, string>) => cfg.priority === '2',
+          },
+          // Notification sound (#1637). Left empty, the backend sends no sound
+          // param and the phone plays its own default sound.
+          {
+            key: 'sound',
+            label: t('notifications.pushoverSound'),
+            placeholder: t('notifications.pushoverSoundPlaceholder'),
+            help: t('notifications.pushoverSoundHelp'),
+            type: 'text',
+            required: false,
+            suggestions: PUSHOVER_SOUNDS,
           },
         ];
       case 'notify':
@@ -397,13 +457,23 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
           { key: 'payload_format', label: 'Payload Format', type: 'select', required: false, options: [
             { value: 'generic', label: 'Generic JSON' },
             { value: 'slack', label: 'Slack / Mattermost' },
-          ]},
+          ], help: t('notifications.webhookFormatHelp')},
           { key: 'auth_header', label: 'Authorization', placeholder: 'Bearer token (optional)', type: 'password', required: false },
           { key: 'field_title', label: 'Title Field Name', placeholder: 'title', type: 'text', required: false, showIf: (cfg: Record<string, string>) => cfg.payload_format !== 'slack' },
           { key: 'field_message', label: 'Message Field Name', placeholder: 'message', type: 'text', required: false, showIf: (cfg: Record<string, string>) => cfg.payload_format !== 'slack' },
         ];
       case 'homeassistant':
         return [
+          // Action mode (#2778): the Data object is the whole service call,
+          // so light.turn_off, script.turn_on and the like pass HA's schema.
+          {
+            key: 'mode', label: t('notifications.haMode'), type: 'select', required: false,
+            options: [
+              { value: 'notification', label: t('notifications.haModeNotification') },
+              { value: 'action', label: t('notifications.haModeAction') },
+            ],
+            help: t('notifications.haModeHelp'),
+          },
           {
             key: 'service',
             label: 'Home Assistant Service',
@@ -412,7 +482,11 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
             required: false,
             help: t('notifications.haServiceHelp'),
           },
-          { key: 'data', label: 'Data (JSON, optional)', placeholder: '{"priority": "high", "ttl": 0, "channel": "3D Printing"}', type: 'textarea', required: false },
+          {
+            key: 'data', label: 'Data (JSON, optional)', type: 'textarea', required: false,
+            placeholder: config.mode === 'action' ? '{"entity_id": "light.printer_room"}' : '{"priority": "high", "ttl": 0, "channel": "3D Printing"}',
+            help: t('notifications.haDataHelp'),
+          },
         ];
       case 'bark':
         return [
@@ -485,6 +559,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               id={`notification-config-${field.key}`}
               type={field.type}
               pattern={field.pattern}
+              list={field.suggestions ? `notification-config-${field.key}-suggestions` : undefined}
               value={config[field.key] || ''}
               onChange={(e) => {
                 setConfig({ ...config, [field.key]: e.target.value });
@@ -501,6 +576,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               placeholder={field.placeholder}
               className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
             />
+          )}
+          {field.suggestions && (
+            <datalist id={`notification-config-${field.key}-suggestions`}>
+              {field.suggestions.map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
           )}
           {config[field.key] === SECRET_PLACEHOLDER && (
             <p className="text-xs text-bambu-gray mt-1">{t('common.secretKept')}</p>
@@ -747,14 +829,36 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
           <div className="flex items-center justify-between">
             <div>
               <label className="text-sm text-white">{t('notifications.attachPhotoLabel')}</label>
-              <p className="text-xs text-bambu-gray">{t(notifyPhotosUnsupported ? 'notifications.notifyPhotoUnavailable' : 'notifications.attachPhotoDescription')}</p>
+              <p className="text-xs text-bambu-gray">{t(haActionMode ? 'notifications.haActionNoPhoto' : notifyPhotosUnsupported ? 'notifications.notifyPhotoUnavailable' : 'notifications.attachPhotoDescription')}</p>
             </div>
             <Toggle
-              checked={attachPhoto && !notifyPhotosUnsupported}
-              disabled={notifyPhotosUnsupported}
+              checked={attachPhoto && !photosUnsupported}
+              disabled={photosUnsupported}
               onChange={setAttachPhoto}
             />
           </div>
+          {attachPhoto && !photosUnsupported && photoEvents.length > 0 && (
+            <fieldset className="pl-4 border-l-2 border-bambu-dark-tertiary">
+              <legend className="text-xs text-bambu-gray mb-2">{t('notifications.attachPhotoEvents')}</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {photoEvents.map(({ event, labelKey }) => (
+                  <label key={event} className="flex items-center gap-1 text-sm text-white">
+                    <input
+                      type="checkbox"
+                      checked={!photoSkipEvents.includes(event)}
+                      onChange={(e) =>
+                        setPhotoSkipEvents(e.target.checked
+                          ? photoSkipEvents.filter((skipped) => skipped !== event)
+                          : [...photoSkipEvents, event])
+                      }
+                      className="accent-bambu-green"
+                    />
+                    {t(labelKey)}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           {/* Quiet Hours */}
           <div className="space-y-2">
@@ -794,14 +898,15 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
             <div className="flex items-center justify-between">
               <div>
                 <label className="text-sm text-white">{t('notifications.dailyDigestLabel')}</label>
-                <p className="text-xs text-bambu-gray">{t('notifications.batchNotifications')}</p>
+                <p className="text-xs text-bambu-gray">{t(haActionMode ? 'notifications.haActionNoDigest' : 'notifications.batchNotifications')}</p>
               </div>
               <Toggle
-                checked={dailyDigestEnabled}
+                checked={dailyDigestEnabled && !haActionMode}
+                disabled={haActionMode}
                 onChange={setDailyDigestEnabled}
               />
             </div>
-            {dailyDigestEnabled && (
+            {dailyDigestEnabled && !haActionMode && (
               <div>
                 <label className="block text-xs text-bambu-gray mb-1">{t('notifications.sendDigestAt')}</label>
                 <input
@@ -864,6 +969,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 </div>
                 <div className="flex items-center justify-between col-span-2">
                   <div>
+                    <span className="text-sm text-white">{t('notifications.plateChangerEmpty')}</span>
+                    <span className="text-xs text-bambu-gray ml-1">{t('notifications.plateChangerEmptyDescription')}</span>
+                  </div>
+                  <Toggle checked={onPlateChangerEmpty} onChange={setOnPlateChangerEmpty} />
+                </div>
+                <div className="flex items-center justify-between col-span-2">
+                  <div>
                     <span className="text-sm text-white">{t('notifications.printConfirmRequest')}</span>
                     <span className="text-xs text-bambu-gray ml-1">{t('notifications.printConfirmRequestDescription')}</span>
                   </div>
@@ -890,6 +1002,16 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                   </div>
                   <Toggle checked={onPrintPauseUpcoming} onChange={setOnPrintPauseUpcoming} />
                 </div>
+              </div>
+            </div>
+
+            <div className="space-y-2 p-3 bg-bambu-dark rounded-lg">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-sm text-white">{t('notifications.amsDryingComplete')}</span>
+                  <p className="text-xs text-bambu-gray">{t('notifications.amsDryingCompleteDescription')}</p>
+                </div>
+                <Toggle checked={onAmsDryingComplete} onChange={setOnAmsDryingComplete} />
               </div>
             </div>
 
@@ -926,6 +1048,15 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.lowFilament')}</span>
                   <Toggle checked={onFilamentLow} onChange={setOnFilamentLow} />
+                </div>
+                <div className="flex items-center justify-between col-span-2">
+                  <div>
+                    <span className="text-sm text-white">{t('notifications.filamentOutOfStock')}</span>
+                    <span className="text-xs text-bambu-gray ml-1">{t('notifications.filamentOutOfStockDescription')}</span>
+                    {/* Sent by the scheduler only while the inventory-colours setting is on (#3590). */}
+                    <p className="text-xs text-bambu-gray">{t('notifications.filamentOutOfStockNeedsSetting')}</p>
+                  </div>
+                  <Toggle checked={onFilamentOutOfStock} onChange={setOnFilamentOutOfStock} />
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-white">{t('notifications.maintenance')}</span>
@@ -977,7 +1108,10 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               if (onPrintProgress) enabledEvents.push({ key: 'on_print_progress', label: t('notifications.progress') });
               if (onBillingChargeFailed) enabledEvents.push({ key: 'on_billing_charge_failed', label: t('notifications.billingChargeFailedLabel') });
               if (onPlateClearRequired) enabledEvents.push({ key: 'on_plate_clear_required', label: t('notifications.plateClearRequired') });
+              if (onPlateChangerEmpty) enabledEvents.push({ key: 'on_plate_changer_empty', label: t('notifications.plateChangerEmpty') });
               if (onPrintConfirmRequest) enabledEvents.push({ key: 'on_print_confirm_request', label: t('notifications.printConfirmRequest') });
+              if (onAmsDryingComplete) enabledEvents.push({ key: 'on_ams_drying_complete', label: t('notifications.amsDryingComplete') });
+              if (onFilamentOutOfStock) enabledEvents.push({ key: 'on_filament_out_of_stock', label: t('notifications.filamentOutOfStock') });
               if (onBedCooled) enabledEvents.push({ key: 'on_bed_cooled', label: t('notifications.bedCooled') });
               if (onFirstLayerComplete) enabledEvents.push({ key: 'on_first_layer_complete', label: t('notifications.firstLayerCompleteLabel') });
               if (onPrintPauseUpcoming) enabledEvents.push({ key: 'on_print_pause_upcoming', label: t('notifications.pauseUpcomingLabel') });

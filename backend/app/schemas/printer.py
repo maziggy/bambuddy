@@ -1,4 +1,8 @@
+import ipaddress
+import re
+import unicodedata
 from datetime import datetime
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, field_serializer, field_validator, model_validator
@@ -184,15 +188,33 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     # Place in the pick order of "Any model" jobs when the order setting is "priority"
     # (#2915); lowest first, null last.
     dispatch_priority: int | None = Field(default=None, ge=0, le=100000)
+    # Overrides the app setting require_plate_clear (#2860); null follows it.
+    require_plate_clear: bool | None = None
     external_camera_url: str | None = None
     external_camera_type: str | None = None
     external_camera_enabled: bool | None = None
     external_camera_snapshot_url: str | None = None  # #1177
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     camera_light_auto: bool | None = None  # #1655
+    # Plate changer capacity (#3575); null capacity turns counting off. The count
+    # is normally reset through POST /printers/{id}/refill-plates.
+    plate_capacity: int | None = Field(default=None, ge=1, le=999)
+    plates_remaining: int | None = Field(default=None, ge=0, le=999)
+    plate_changer_show_count: bool | None = None  # #3575
     plate_detection_enabled: bool | None = None
     plate_detection_roi: PlateDetectionROI | None = None
     wled_config: WLEDConfig | None = None
+
+    @model_validator(mode="after")
+    def _remaining_within_capacity(self):
+        """Plates left can't exceed the capacity sent with it (#3575)."""
+        if (
+            self.plate_capacity is not None
+            and self.plates_remaining is not None
+            and self.plates_remaining > self.plate_capacity
+        ):
+            raise ValueError("plates_remaining cannot exceed plate_capacity")
+        return self
 
 
 class PrinterResponse(PrinterBase):
@@ -208,6 +230,7 @@ class PrinterResponse(PrinterBase):
     print_hours_offset: float = 0.0
     wear_cost_per_hour: float | None = None  # #694
     dispatch_priority: int | None = None  # #2915
+    require_plate_clear: bool | None = None  # #2860, null follows the app setting
     external_camera_url: str | None = None
     external_camera_type: str | None = None
     external_camera_enabled: bool = False
@@ -216,6 +239,9 @@ class PrinterResponse(PrinterBase):
     camera_light_auto: bool = False  # #1655
     plate_detection_enabled: bool = False
     plate_detection_roi: PlateDetectionROI | None = None
+    plate_capacity: int | None = None  # #3575
+    plates_remaining: int | None = None  # #3575
+    plate_changer_show_count: bool = True  # #3575
     created_at: datetime
     updated_at: datetime
 
@@ -314,6 +340,9 @@ class AMSTray(BaseModel):
     # True for a non-RFID spool the firmware can't identify — the UI shows "?" rather
     # than "Empty" (#2527). None when the bitmask was unavailable (→ state-based fallback).
     exists: bool | None = None
+    # A rack AMS slot (AMS 3H, AMS 3P) whose filament is in its hotend; None on
+    # any other unit (#3737).
+    in_hotend: bool | None = None
 
 
 class AMSUnit(BaseModel):
@@ -334,12 +363,59 @@ class AMSUnit(BaseModel):
     dry_sf_reason: list[int] = []  # Cannot-dry reasons from firmware (see CannotDryReason)
     dry_target_temp: int | None = None  # Active-cycle target °C (Bambu doesn't echo this)
     dry_filament: str | None = None  # Active-cycle filament name we sent
+    dry_duration_hours: int | None = None  # Active-cycle length we sent; None when unknown (#3892)
     module_type: str = ""  # "ams", "ams_f1", "n3f", "n3s", "n10a" (the H3C's AMS 3H)
     ams_type: int | None = None  # Studio's AMS type (utils.tray_ids.AmsType); decides the global tray ids
     # The AMS 3H's dryer: its drying zone's two slots and readings. Empty elsewhere.
     dryer_slots: list[int] = []
     dryer_humidity: int | None = None
     dryer_temp: float | None = None
+
+
+class DryingPlanTray(BaseModel):
+    """One tray of an AMS dryer in its drying plan (#3892); see services/drying_plan.TrayDrying."""
+
+    slot: int  # 0-based slot in the unit (an AMS 3H's 0-8)
+    material: str | None = None  # tray_type's first word, upper case; None for an empty slot
+    filament_id: str | None = None  # tray_info_idx
+    name: str | None = None  # Studio's preset name for filament_id, else the tray's own name
+    filament: str | None = None  # the material the start command would name
+    source: Literal["studio", "tag", "material"] | None = None  # None: no settings, adds nothing
+    temp: int | None = None  # °C this spool takes in this dryer (capped while printing)
+    hours: int | None = None
+    fully_dryable: bool | None = None  # Studio: this AMS type dries it completely; None when unknown
+    heat_distortion_temp: int | None = None  # Studio's, for this AMS type; None when unknown
+    opted_out: bool = False  # the material table's empty row for this material: never dried automatically
+    limiting: bool = False  # set the plan's temperature
+    longest: bool = False  # set the plan's time
+    # The printer reports the slot empty; the inventory spool assigned to it
+    # (put in without feeding the filament) was planned instead.
+    assigned_not_loaded: bool = False
+    # A rack AMS slot the printer reports empty whose filament is fed to the
+    # same hotend through its bypass inlet: planned from that external input.
+    bypass: bool = False
+
+
+class DryingPlanResponse(BaseModel):
+    """What an AMS dryer should dry at, as auto-drying would (#3892)."""
+
+    printer_id: int
+    ams_id: int
+    dryer: str  # module_type of the dryer: "n3f", "n3s", "n10a", "n11a"
+    printing: bool  # whether the values are the ones for drying while printing
+    # The slots the dryer heats; None when it heats the whole unit, empty when
+    # an AMS 3H has not reported its drying zone yet.
+    dryer_slots: list[int] | None = None
+    temp: int | None = None  # None when no tray in the dryer has settings
+    hours: int | None = None
+    filament: str | None = None
+    # Studio's recommendation needs these slots' filament ends out of the inlet
+    # (heat distortion temp below temp); inlet_safe_temp needs none. Auto-drying uses it.
+    inlet_safe_temp: int | None = None
+    pull_out_slots: list[int] = []
+    limiting_slots: list[int] = []
+    longest_slots: list[int] = []
+    trays: list[DryingPlanTray] = []
 
 
 class NozzleInfoResponse(BaseModel):
@@ -362,11 +438,115 @@ class NozzleRackSlot(BaseModel):
     filament_id: str = ""  # Bambu filament ID
     filament_type: str = ""  # Material type (e.g. "PLA", "PETG")
     addr_id: int | None = None  # H3C: home rack position 0-8 (the mounted hotend reports id 0)
+    snow: int | None = None  # The slot whose filament it holds, (ams_id << 8) | slot (#3737)
 
 
 class AmsLabelBody(BaseModel):
     label: str = Field(..., min_length=1, max_length=100)
     ams_serial: str = Field(default="", max_length=50)
+
+
+# Global tray ids of the external spool inputs: 254/255 on every printer, plus
+# 247-253 on a rack printer (H3C, P3C), one per hotend.
+EXTERNAL_TRAY_IDS = range(247, 256)
+
+
+# Characters refused in a link's host name: the URL Standard's forbidden host
+# code points, and "%" (a browser decodes it, so the host opened would not be
+# the one stored).
+_FORBIDDEN_HOST_CHARS = frozenset(" #%/:<>?@[\\]^|")
+# A host a browser reads as an IPv4 address: its last label is a number,
+# decimal or 0x hex (the URL Standard's "ends in a number" rule).
+_ENDS_IN_A_NUMBER = re.compile(r"(?:\d+|0[xX][0-9a-fA-F]*)", re.ASCII)
+_IPV4_PART = re.compile(r"(?:0|[1-9]\d{0,2})", re.ASCII)
+_PORT = re.compile(r"\d{0,5}", re.ASCII)
+
+
+def _validate_external_slot_link(value: str | None) -> str | None:
+    """An external slot link: empty means none, anything else an absolute http(s) URL.
+
+    Only http and https: the link is opened from the slot's popover, and any
+    other scheme (javascript:, data:, file:) would run or read something there.
+    Written as the browser must read it, so the page opened is the one stored:
+    ``scheme://``, no whitespace, control, invisible or backslash characters,
+    a host without characters a browser rewrites, an IPv4 address only as four
+    decimal parts, an IPv6 address without a zone, a port from 1 to 65535.
+    The frontend applies the same rules (utils/externalSlot.ts).
+    """
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not stripped:
+        return None
+    if any(
+        ch.isspace() or ch == "\\" or ord(ch) < 32 or 127 <= ord(ch) < 160 or unicodedata.category(ch) == "Cf"
+        for ch in stripped
+    ):
+        raise ValueError("Link must not contain spaces, backslashes, control or invisible characters")
+    scheme, sep, rest = stripped.partition("://")
+    if not sep or scheme.lower() not in ("http", "https"):
+        raise ValueError("Link must start with http:// or https://")
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    host_port = authority.rpartition("@")[2]
+    if host_port.startswith("["):
+        literal, bracket, after = host_port[1:].partition("]")
+        if not bracket or "%" in literal:
+            raise ValueError("Link must name a valid host")
+        try:
+            ipaddress.IPv6Address(literal)
+        except ValueError as exc:
+            raise ValueError("Link must name a valid host") from exc
+        host, port = literal, after.removeprefix(":") if after.startswith(":") else None
+        if after and not after.startswith(":"):
+            raise ValueError("Link must name a valid host")
+    else:
+        host, colon, port_text = host_port.partition(":")
+        port = port_text if colon else None
+        if not host or any(c in _FORBIDDEN_HOST_CHARS for c in host):
+            raise ValueError("Link must name a valid host")
+        labels = host.split(".")
+        last = labels[-1] if labels[-1] or len(labels) == 1 else labels[-2]
+        if _ENDS_IN_A_NUMBER.fullmatch(last):
+            if len(labels) != 4 or not all(_IPV4_PART.fullmatch(part) and int(part) <= 255 for part in labels):
+                raise ValueError("Link must name a valid IPv4 address (four numbers from 0 to 255)")
+    if port is not None and port != "":
+        if not _PORT.fullmatch(port) or not 1 <= int(port) <= 65535:
+            raise ValueError("Link must have a port from 1 to 65535")
+    try:
+        urlparse(stripped).port  # noqa: B018 -- the same URL as Python reads it
+    except ValueError as exc:
+        raise ValueError("Link is not a valid URL") from exc
+    return stripped
+
+
+class ExternalSlotSettingBody(IgnoresNullForRequiredColumns):
+    """``PUT /printers/{id}/external-slots/{tray_id}``: name and link of one external input (#3874).
+
+    Both empty (or null) clears the slot back to its default label.
+    """
+
+    __orm_table__ = "external_slot_settings"
+
+    name: str | None = Field(default=None, max_length=50)
+    link: str | None = Field(default=None, max_length=500)
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        stripped = value.strip() if value else ""
+        return stripped or None
+
+    @field_validator("link")
+    @classmethod
+    def _check_link(cls, value: str | None) -> str | None:
+        return _validate_external_slot_link(value)
+
+
+class ExternalSlotSetting(BaseModel):
+    """One external input's name and link; either may be None."""
+
+    name: str | None = None
+    link: str | None = None
 
 
 class HmsActionBody(BaseModel):
@@ -448,6 +628,52 @@ class NextPause(BaseModel):
     layer: int
     # Minutes until the printer gets there; None while it reports no time left.
     minutes: int | None = None
+
+
+class PandaBreathState(BaseModel):
+    """What a Panda Breath reports, as the printer card shows it (#1466)."""
+
+    device_id: str
+    online: bool | None = None
+    chamber_temp: float | None = None
+    target_temp: float | None = None
+    work_on: bool | None = None
+    mode: str | None = None
+    filament_drying_mode: str | None = None
+    drying_running: bool | None = None
+    drying_remaining_min: float | None = None
+
+
+class PandaBreathCommand(BaseModel):
+    """One change for a printer's Panda Breath: exactly one field set."""
+
+    work_on: bool | None = None
+    mode: Literal["auto mode", "power on", "filament drying"] | None = None
+    target_temp: int | None = Field(default=None, ge=0, le=60)
+
+
+class QueuePreheat(BaseModel):
+    """A queue job heating the printer before its upload (#3839)."""
+
+    queue_item_id: int
+    created_by_id: int | None = None
+    job_name: str | None = None
+    # "preheat": heating to the targets; "soak": holding them.
+    stage: Literal["preheat", "soak"]
+    bed_target: int
+    # 0 when the job wants no chamber temperature.
+    chamber_target: int = 0
+    # The printer has a chamber sensor, so the chamber target is waited for.
+    chamber_measured: bool = False
+    started_at: str
+    # When the wait for the targets gives up (the max wait setting).
+    wait_ends_at: str | None = None
+    soak_seconds: int = 0
+    soak_ends_at: str | None = None
+    # The wait ended at the limit before the targets were reached.
+    timed_out: bool = False
+    bed_reached: float | None = None
+    chamber_reached: float | None = None
 
 
 class PrinterStatus(BaseModel):
@@ -562,6 +788,8 @@ class PrinterStatus(BaseModel):
     # Queue: printer is awaiting the user to acknowledge the build plate is cleared
     # after a finished/failed print. Persisted across restarts (#961).
     awaiting_plate_clear: bool = False
+    # Queue preheat / heat soak in progress (#3839).
+    queue_preheat: QueuePreheat | None = None
     # AMS drying support
     supports_drying: bool = False
     # AMS "Print While Drying" — drying mid-print. Verified per Bambu wiki release notes;
@@ -581,6 +809,8 @@ class PrinterStatus(BaseModel):
     # Set for every active print regardless of plate count; the frontend decides
     # whether to render it based on current_archive_id's is_multi_plate flag.
     current_plate_id: int | None = None
+    # BIQU Panda Breath bound to this printer (#1466), None without one.
+    panda_breath: PandaBreathState | None = None
 
 
 class DiagnosticCheck(BaseModel):

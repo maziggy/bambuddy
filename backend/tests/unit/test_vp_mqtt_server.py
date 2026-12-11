@@ -115,6 +115,48 @@ class TestPublishHandlerAdaptiveSerial:
         assert b'"command": "get_version"' in all_bytes
         assert b'"sn": "01P00AABCDEFGHI"' in all_bytes
 
+    def test_a_virtual_h3c_reports_itself_as_an_h3c(self):
+        """#3442: the version response names the model the slicer expects."""
+        server = SimpleMQTTServer(
+            serial="32X99B391800001",
+            access_code="deadbeef",
+            cert_path=Path("/tmp/unused.crt"),  # nosec B108
+            key_path=Path("/tmp/unused.key"),  # nosec B108
+            model="N10",
+        )
+        server._client_serials["c1"] = server.serial
+        writer = MagicMock()
+        writer.write = MagicMock()
+        writer.drain = AsyncMock()
+
+        topic = "device/32X99B391800001/request"
+        payload = _build_publish_payload(topic, {"info": {"command": "get_version", "sequence_id": "7"}})
+        asyncio.run(server._handle_publish(0x30, payload, writer, "c1"))
+
+        all_bytes = b"".join(call.args[0] for call in writer.write.call_args_list)
+        assert b'"product_name": "H3C"' in all_bytes
+
+    def test_a_virtual_p3c_reports_itself_as_a_p3c(self):
+        """#3737: the version response names the model the slicer expects."""
+        server = SimpleMQTTServer(
+            serial="33189A391800001",
+            access_code="deadbeef",
+            cert_path=Path("/tmp/unused.crt"),  # nosec B108
+            key_path=Path("/tmp/unused.key"),  # nosec B108
+            model="N11",
+        )
+        server._client_serials["c1"] = server.serial
+        writer = MagicMock()
+        writer.write = MagicMock()
+        writer.drain = AsyncMock()
+
+        topic = "device/33189A391800001/request"
+        payload = _build_publish_payload(topic, {"info": {"command": "get_version", "sequence_id": "7"}})
+        asyncio.run(server._handle_publish(0x30, payload, writer, "c1"))
+
+        all_bytes = b"".join(call.args[0] for call in writer.write.call_args_list)
+        assert b'"product_name": "P3C"' in all_bytes
+
     def test_handle_publish_ignores_non_request_topics(self):
         server = _make_server()
         server._client_serials["c1"] = server.serial
@@ -529,20 +571,22 @@ class TestAuthRateLimit:
         assert server._is_auth_rate_limited("10.0.0.1") is True
         assert server._is_auth_rate_limited("10.0.0.2") is False
 
-    def test_successful_auth_clears_failure_history(self, server):
-        """A successful auth must wipe the IP's prior-failures stash so the
-        user isn't penalised for typos that they ultimately corrected."""
+    def test_a_successful_auth_takes_back_only_its_own_attempt(self, server):
+        """Each attempt is counted before the code is checked; a success takes
+        back just that one. Wiping the earlier failures let a user with a code
+        of their own guess other users' personal codes four at a time between
+        their own sign-ins (#1430); typos simply age out of the window."""
         from backend.app.services.virtual_printer.mqtt_server import _AUTH_RATE_LIMIT_MAX_ATTEMPTS
 
         ip = "192.168.1.50"
-        # Build up failures one short of the cap.
         for _ in range(_AUTH_RATE_LIMIT_MAX_ATTEMPTS - 1):
             server._record_auth_failure(ip)
-        # Successful auth must clear them.
-        server._clear_auth_failures(ip)
-        # Now a subsequent failure starts the count over at 1 (well under cap).
+        # A good sign-in: counted ahead, then taken back.
         server._record_auth_failure(ip)
-        assert server._is_auth_rate_limited(ip) is False
+        server._release_auth_attempt(ip)
+        # The earlier failures still count: one more and the IP is out.
+        server._record_auth_failure(ip)
+        assert server._is_auth_rate_limited(ip) is True
 
 
 class TestPendingRequestRouting:

@@ -415,7 +415,7 @@ export function ModelViewerModal({ archiveId, libraryFileId, title, fileType, on
     try {
       if (isLibrary) {
         const { token } = await api.createLibrarySlicerToken(libraryFileId!);
-        const path = api.getLibrarySlicerDownloadUrl(libraryFileId!, token, filename);
+        const path = api.getLibrarySlicerDownloadUrl(libraryFileId!, token, filename, fileType);
         openInSlicer(`${window.location.origin}${path}`, slicer);
       } else {
         const { token } = await api.createArchiveSlicerToken(archiveId!);
@@ -632,6 +632,9 @@ export function ModelViewerModal({ archiveId, libraryFileId, title, fileType, on
                           {selectedPlate.filaments.length > 0 && (
                             <span>{t('modelViewer.filamentCount', { count: selectedPlate.filaments.length })}</span>
                           )}
+                          {selectedPlate.mixed_filaments?.length ? (
+                            <span>{t('mixedFilament.count', { count: selectedPlate.mixed_filaments.length })}</span>
+                          ) : null}
                         </div>
                       )}
                       {shouldPaginatePlates && (
@@ -754,7 +757,9 @@ export function ModelViewerModal({ archiveId, libraryFileId, title, fileType, on
                       ? api.getSource3mfDownloadUrl(archiveId!)
                       : api.getArchiveDownload(archiveId!))}
                   fileType={fileType}
-                  buildVolume={capabilities.build_volume}
+                  // A library file's bed comes with its plates (#3813); the viewer
+                  // resizes its bed when they arrive, without reloading the model.
+                  buildVolume={(isLibrary ? platesData?.build_volume : null) ?? capabilities.build_volume}
                   filamentColors={capabilities.filament_colors}
                   selectedPlateId={selectedPlateId}
                   className="w-full h-full"

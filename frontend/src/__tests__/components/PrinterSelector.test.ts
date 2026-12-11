@@ -1,5 +1,6 @@
 /**
- * Tests for InlineMappingEditor auto-match and nozzle filtering logic.
+ * Tests for InlineMappingEditor auto-match and nozzle filtering logic. The
+ * editor shows the multi-printer mapping, which `autoPickTrays` picks (#3917).
  *
  * Regression test for #624: multi-printer filament mapping showed filaments
  * from both nozzles on dual-nozzle printers (H2D). The single-printer path
@@ -9,12 +10,24 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  autoMatchFilament,
   canonicalFilamentType,
   filamentTypesCompatible,
   filterFilamentsByNozzle,
 } from '../../utils/amsHelpers';
 import type { LoadedFilament, FilamentRequirement } from '../../hooks/useFilamentMapping';
+import { autoPickTrays } from '../../hooks/useMultiPrinterFilamentMapping';
+
+/** The tray auto-picked for one slot, with `used` trays already taken by other slots. */
+function autoMatchFilament(
+  req: FilamentRequirement,
+  filaments: LoadedFilament[],
+  used: Set<number>,
+  preferLowest?: boolean,
+  inventoryByTrayId?: Map<number, number>,
+): LoadedFilament | undefined {
+  const taken = Object.fromEntries([...used].map((tray, i) => [1000 + i, tray]));
+  return autoPickTrays([req], filaments, taken, preferLowest, inventoryByTrayId).get(0)?.loaded;
+}
 
 // -- helpers -----------------------------------------------------------------
 
@@ -125,9 +138,9 @@ describe('filterFilamentsByNozzle', () => {
   });
 });
 
-// -- autoMatchFilament -------------------------------------------------------
+// -- auto-pick, one slot -----------------------------------------------------
 
-describe('autoMatchFilament', () => {
+describe('autoPickTrays, one slot', () => {
   it('matches exact type+color on correct nozzle', () => {
     const req = makeReq({ type: 'PLA', color: '#FFFFFF', nozzle_id: 0 });
     const result = autoMatchFilament(req, H2D_FILAMENTS, new Set());
@@ -179,6 +192,18 @@ describe('autoMatchFilament', () => {
     expect(result!.globalTrayId).toBe(5);
   });
 
+  // #3522: InlineMappingEditor's loaded list comes from the multi-printer
+  // hook, which flags the trays the user's groups block.
+  it('never picks a blocked filament, even the only exact colour match', () => {
+    const filaments: LoadedFilament[] = [
+      makeFilament({ globalTrayId: 0, type: 'PETG', color: '#FFFFFF', blocked: true }),
+      makeFilament({ globalTrayId: 1, type: 'PETG', color: '#000000', colorName: 'Black' }),
+    ];
+    const req = makeReq({ type: 'PETG', color: '#FFFFFF' });
+    expect(autoMatchFilament(req, filaments, new Set())?.globalTrayId).toBe(1);
+    expect(autoMatchFilament(req, filaments.slice(0, 1), new Set())).toBeUndefined();
+  });
+
   it('matches PA-CF requirement to PA12-CF filament — #688', () => {
     const filaments: LoadedFilament[] = [
       makeFilament({ globalTrayId: 0, type: 'PA12-CF', color: '#000000', colorName: 'Black' }),
@@ -200,9 +225,9 @@ describe('autoMatchFilament', () => {
   });
 });
 
-// -- autoMatchFilament with preferLowest ------------------------------------
+// -- auto-pick with preferLowest ---------------------------------------------
 
-describe('autoMatchFilament preferLowest', () => {
+describe('autoPickTrays preferLowest', () => {
   it('picks spool with lowest remain when enabled', () => {
     const filaments = [
       makeFilament({ globalTrayId: 0, type: 'PLA', color: '#FF0000', colorName: 'Red', remain: 80 }),
@@ -251,7 +276,7 @@ describe('autoMatchFilament preferLowest', () => {
 // #1766: identical-material spools that only differ in inventory grams used to
 // tie at the printer's `remain%` and the first one always won. The map lets
 // the sort see the bound spool's `label_weight - weight_used` instead.
-describe('autoMatchFilament preferLowest with inventory map (#1766)', () => {
+describe('autoPickTrays preferLowest with inventory map (#1766)', () => {
   it('picks lower inventory grams when remain% ties', () => {
     const filaments = [
       makeFilament({ globalTrayId: 0, type: 'PLA', color: '#FF0000', colorName: 'Red', remain: 100 }),
@@ -282,5 +307,62 @@ describe('autoMatchFilament preferLowest with inventory map (#1766)', () => {
     const req = makeReq({ type: 'PLA', color: '#FF0000' });
     const result = autoMatchFilament(req, filaments, new Set(), true, undefined);
     expect(result!.globalTrayId).toBe(1); // Same as the pre-#1766 path.
+  });
+});
+
+// -- #3917: nearest colour, after every slot's good match ----------------------
+
+describe('autoPickTrays two passes (#3917)', () => {
+  // A CMYK kit with Black and Red ahead of Magenta and Yellow.
+  const CMYK: LoadedFilament[] = [
+    makeFilament({ globalTrayId: 0, color: '#000000', colorName: 'Black' }),
+    makeFilament({ globalTrayId: 1, color: '#FFFFFF', colorName: 'White' }),
+    makeFilament({ globalTrayId: 2, color: '#0086D6', colorName: 'Cyan' }),
+    makeFilament({ globalTrayId: 3, color: '#C12E1F', colorName: 'Red' }),
+    makeFilament({ globalTrayId: 4, color: '#EC008C', colorName: 'Magenta' }),
+    makeFilament({ globalTrayId: 5, color: '#F4EE2A', colorName: 'Yellow' }),
+  ];
+
+  it('gives Bambu PLA Palette colours their nearest trays', () => {
+    const reqs = [
+      makeReq({ slot_id: 1, color: '#E24585' }),
+      makeReq({ slot_id: 2, color: '#FCE300' }),
+      makeReq({ slot_id: 3, color: '#000000' }),
+    ];
+    const picks = autoPickTrays(reqs, CMYK, {});
+    expect([0, 1, 2].map((i) => picks.get(i)?.loaded?.globalTrayId)).toEqual([4, 5, 0]);
+    expect([0, 1, 2].map((i) => picks.get(i)?.colourMatch)).toEqual([false, false, true]);
+  });
+
+  it('never lets a fallback take a tray a later slot matches exactly', () => {
+    // Dark grey is nearest to black, but the black slot has it exactly.
+    const trays = [
+      makeFilament({ globalTrayId: 0, color: '#000000' }),
+      makeFilament({ globalTrayId: 1, color: '#FFFFFF' }),
+    ];
+    const reqs = [makeReq({ slot_id: 1, color: '#333333' }), makeReq({ slot_id: 2, color: '#000000' })];
+    const picks = autoPickTrays(reqs, trays, {});
+    expect(picks.get(1)?.loaded?.globalTrayId).toBe(0);
+    expect(picks.get(0)?.loaded?.globalTrayId).toBe(1);
+  });
+});
+
+describe('autoPickTrays nozzle rule', () => {
+  it('never takes a tray of the other nozzle, even when its own nozzle has none', () => {
+    // Only the left nozzle (extruder 1) has trays; the slot prints on the right.
+    const leftOnly = H2D_FILAMENTS.filter((f) => f.extruderId === 1);
+    const req = makeReq({ type: 'PLA', color: '#000000', nozzle_id: 0 });
+    expect(autoPickTrays([req], leftOnly, {}).get(0)?.loaded).toBeUndefined();
+  });
+
+  it('with an FTS, takes a tray of the other nozzle', () => {
+    const req = makeReq({ type: 'PETG', color: '#FFFFFF', nozzle_id: 0 });
+    expect(autoPickTrays([req], H2D_FILAMENTS, {}, false, undefined, true).get(0)?.loaded?.globalTrayId).toBe(1);
+  });
+
+  it('on a printer that reports no extruders, ignores the slot nozzle', () => {
+    const single = [makeFilament({ globalTrayId: 0, type: 'PETG', color: '#FFFFFF' })];
+    const req = makeReq({ type: 'PETG', color: '#FFFFFF', nozzle_id: 1 });
+    expect(autoPickTrays([req], single, {}).get(0)?.loaded?.globalTrayId).toBe(0);
   });
 });

@@ -33,6 +33,9 @@ import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useCancellableTimeout } from '../hooks/useCancellableTimeout';
 import { kprofileWriteToast, writeUnconfirmed } from '../utils/kprofileWrite';
+import { FLOW_NAME_KEYS, flowLabel, flowNozzleIdPrefix, normaliseFlow, type NozzleFlow } from '../utils/nozzleFlow';
+import { isRackPrinterModel } from '../utils/trayIds';
+import { RACK_NOZZLE_ID_BASE, kProfileHotendNumber, rackHotends, type RackHotend } from '../utils/rackHotend';
 
 interface KProfileCardProps {
   profile: KProfile;
@@ -51,11 +54,14 @@ const truncateK = (value: string) => {
 };
 
 // nozzle_id encodes the flow type, per the slicer's own generator:
-//   "H" + (Standard ? "S" : "H") + "00" + "-" + diameter
-// so "HS00-0.4" is Standard and "HH00-0.4" is High Flow. The "00" is a literal,
-// not a material code.
+//   "H" + flow letter + "00" + "-" + diameter
+// so "HS00-0.4" is Standard, "HH00-0.4" High Flow, "HU00" TPU High Flow,
+// "HT00" TPU 2.85 mm and "HB00" E3D High Flow. The "00" is a literal, not a
+// material code.
 const STANDARD_FLOW = 'HS00';
-const HIGH_FLOW = 'HH00';
+// The Flow Type choices, in the order shown.
+const FLOW_CHOICES: NozzleFlow[] = ['HH', 'HS', 'HU', 'HT', 'HB'];
+const SPECIAL_FLOW_FILTERS = ['HU', 'HT', 'HB'] as const;
 
 // Many printers omit nozzle_id from their extrusion_cali_get response entirely
 // (#1748) — the field simply isn't in the payload. BambuStudio treats that as
@@ -66,9 +72,13 @@ const getNozzleTypePrefix = (nozzleId: string) => {
   return match ? match[1] : STANDARD_FLOW;
 };
 
+// The Flow Type select's name of a flow; the two long-standing ones keep their own strings.
+const flowChoiceName = (flow: NozzleFlow, t: (key: string) => string) =>
+  flow === 'HH' ? t('kProfiles.modal.highFlow') : flow === 'HS' ? t('kProfiles.modal.standard') : t(FLOW_NAME_KEYS[flow]);
+
 // Short label for the profile list.
 const getFlowTypeLabel = (nozzleId: string) =>
-  getNozzleTypePrefix(nozzleId) === HIGH_FLOW ? 'HF' : 'S';
+  flowLabel(normaliseFlow(getNozzleTypePrefix(nozzleId))) ?? 'S';
 
 // Extract filament name from profile name (e.g., "High Flow_Devil Design PLA Basic" -> "Devil Design PLA Basic")
 const extractFilamentName = (profileName: string) => {
@@ -94,8 +104,11 @@ const extractFilamentName = (profileName: string) => {
 };
 
 function KProfileCard({ profile, onEdit, onCopy, selectionMode, isSelected, onToggleSelect, note }: KProfileCardProps) {
+  const { t } = useTranslation();
   const flowType = getFlowTypeLabel(profile.nozzle_id);
   const diameter = profile.nozzle_diameter;
+  // The rack nozzle the printer filed the profile under (a hotend rack only).
+  const hotendNumber = kProfileHotendNumber(profile.nozzle_pos);
 
   const handleClick = () => {
     if (selectionMode && onToggleSelect) {
@@ -128,11 +141,20 @@ function KProfileCard({ profile, onEdit, onCopy, selectionMode, isSelected, onTo
             {truncateK(profile.k_value)}
           </span>
           <span className="text-white text-sm truncate flex-1" title={profile.name}>
-            {profile.name || 'Unnamed'}
+            {profile.name || t('kProfilesView.unnamed')}
           </span>
           {note && (
-            <span title="Has note">
+            <span title={t('kProfilesView.hasNote')}>
               <StickyNote className="w-3 h-3 text-yellow-500" />
+            </span>
+          )}
+          {hotendNumber !== null && (
+            <span
+              className="text-xs text-bambu-blue whitespace-nowrap"
+              title={profile.nozzle_sn || undefined}
+              data-testid="kprofile-hotend"
+            >
+              {t('printers.temperatures.mounted', { n: hotendNumber })}
             </span>
           )}
           <span className="text-xs text-bambu-gray whitespace-nowrap">
@@ -141,7 +163,7 @@ function KProfileCard({ profile, onEdit, onCopy, selectionMode, isSelected, onTo
         </div>
         {note && (
           <div className="text-xs mt-0.5 truncate text-yellow-500/70" title={note}>
-            Note: {note.length > 50 ? note.substring(0, 50) + '...' : note}
+            {t('kProfilesView.notePrefix', { note: note.length > 50 ? note.substring(0, 50) + '...' : note })}
           </div>
         )}
       </button>
@@ -152,7 +174,7 @@ function KProfileCard({ profile, onEdit, onCopy, selectionMode, isSelected, onTo
             onCopy();
           }}
           className="text-bambu-gray hover:text-white transition-colors p-1"
-          title="Copy profile"
+          title={t('kProfilesView.copyProfile')}
         >
           <Copy className="w-4 h-4" />
         </button>
@@ -170,6 +192,8 @@ interface KProfileModalProps {
   filamentPresets?: FilamentPresetOption[];  // Every filament this install knows, tiered
   isDualNozzle?: boolean;  // Whether this is a dual-nozzle printer
   supportsFlowType?: boolean;  // Model sells both Standard and High Flow nozzles
+  // The printer's rack hotends (H3C, P3C); a new profile is filed under one of them.
+  rackHotends?: Required<RackHotend>[];
   initialNote?: string;  // Initial note value for the profile
   initialNoteKey?: string | null;  // Key the note was stored under (for clearing)
   onClose: () => void;
@@ -187,6 +211,7 @@ function KProfileModal({
   filamentPresets = [],
   isDualNozzle = false,
   supportsFlowType = true,
+  rackHotends: hotends = [],
   initialNote = '',
   initialNoteKey = null,
   onClose,
@@ -215,9 +240,30 @@ function KProfileModal({
   const [nozzleType, setNozzleType] = useState(
     profile ? getNozzleTypePrefix(profile.nozzle_id) : STANDARD_FLOW
   );
+  // A new profile on a printer with a hotend rack belongs to one hotend, which
+  // decides the size and flow; first the one of the size being listed.
+  // Derived until one is picked, so hotends that arrive after the dialog opens count.
+  const [hotendPosition, setHotendPosition] = useState<number | null>(null);
+  const chosenHotend = profile
+    ? undefined
+    : hotendPosition !== null
+      ? hotends.find(h => h.position === hotendPosition)
+      : hotends.find(h => h.nozzle.nozzle_diameter === nozzleDiameter) ?? hotends[0];
   const [modalDiameter, setModalDiameter] = useState(
-    profile?.nozzle_diameter || nozzleDiameter
+    profile?.nozzle_diameter || chosenHotend?.nozzle.nozzle_diameter || nozzleDiameter
   );
+  // The size and flow of the hotend a new profile is for, over the two selects.
+  // A hotend whose type names no flow we read (HE01, say) leaves the choice to
+  // the user: the select stays open rather than filing the profile as Standard.
+  const hotendFlow = chosenHotend ? normaliseFlow(chosenHotend.nozzle.nozzle_type) : null;
+  const newNozzleType = hotendFlow ? flowNozzleIdPrefix(hotendFlow) : nozzleType;
+  const newDiameter = chosenHotend?.nozzle.nozzle_diameter || modalDiameter;
+  // Which rack nozzle a write names: the edited profile's own, else the chosen hotend's.
+  const nozzleBinding = profile
+    ? { nozzle_pos: profile.nozzle_pos, nozzle_sn: profile.nozzle_sn }
+    : chosenHotend
+      ? { nozzle_pos: RACK_NOZZLE_ID_BASE + chosenHotend.position, nozzle_sn: chosenHotend.nozzle.serial_number }
+      : {};
   // For new profiles on dual-nozzle: allow selecting multiple extruders
   // For editing: use single extruder from the profile
   const [selectedExtruders, setSelectedExtruders] = useState<number[]>(
@@ -341,6 +387,7 @@ function KProfileModal({
       nozzle_diameter: profile.nozzle_diameter,
       filament_id: profile.filament_id,
       setting_id: profile.setting_id,
+      ...nozzleBinding,
     });
   };
 
@@ -356,7 +403,7 @@ function KProfileModal({
     // Format k_value to 6 decimal places for Bambu protocol
     const formattedKValue = parseFloat(kValue).toFixed(6);
     // Combine nozzle type and diameter into nozzle_id (e.g., "HH00-0.4")
-    const nozzleId = `${nozzleType}-${modalDiameter}`;
+    const nozzleId = `${newNozzleType}-${newDiameter}`;
 
     // An edit is delete + re-add on single-nozzle printers, so the nozzle
     // fields have to survive the round trip — both selects are disabled while
@@ -367,7 +414,7 @@ function KProfileModal({
     // the field is part of the profile's identity on the wire and the slicer
     // always populates it.
     const editNozzleId = profile ? profile.nozzle_id || nozzleId : nozzleId;
-    const editDiameter = profile ? profile.nozzle_diameter : modalDiameter;
+    const editDiameter = profile ? profile.nozzle_diameter : newDiameter;
 
     // The printer indexes its calibration table by filament_id, so the preset
     // the user picked has to be reduced to one before anything is sent. Only
@@ -401,6 +448,7 @@ function KProfileModal({
         extruder_id: profile ? profile.extruder_id : selectedExtruders[0],
         setting_id: profile?.setting_id,
         slot_id: profile?.slot_id ?? 0,
+        ...nozzleBinding,
       };
       console.log('[KProfile] Saving profile:', payload);
       saveMutation.mutate(payload);
@@ -417,7 +465,7 @@ function KProfileModal({
       k_value: formattedKValue,
       filament_id: resolvedFilamentId,
       nozzle_id: nozzleId,
-      nozzle_diameter: modalDiameter,
+      nozzle_diameter: newDiameter,
       extruder_id: extruderId,
       setting_id: undefined,
       slot_id: 0,
@@ -574,8 +622,8 @@ function KProfileModal({
                               // Auto-generate the profile name, but never over
                               // an entry the user typed.
                               if (!name) {
-                                const flowLabel = nozzleType === HIGH_FLOW ? 'HF' : 'S';
-                                setName(`${flowLabel} ${f.name}`);
+                                const flowPrefix = getFlowTypeLabel(newNozzleType);
+                                setName(`${flowPrefix} ${f.name}`);
                               }
                             }}
                             className={`w-full text-left px-3 py-1.5 text-sm transition-colors ${
@@ -594,6 +642,37 @@ function KProfileModal({
               )}
             </div>
 
+            {/* Hotend rack: the nozzle the profile is filed under. Chosen for a
+                new profile, shown for an existing one. */}
+            {(chosenHotend || kProfileHotendNumber(profile?.nozzle_pos) !== null) && (
+              <div>
+                <label htmlFor="kprofile-hotend" className="block text-sm text-bambu-gray mb-1">
+                  {t('printers.temperatures.nozzle')}
+                </label>
+                {profile ? (
+                  <div className="px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white opacity-60">
+                    {t('printers.temperatures.mounted', { n: kProfileHotendNumber(profile.nozzle_pos) })}
+                  </div>
+                ) : (
+                  <select
+                    id="kprofile-hotend"
+                    value={chosenHotend?.position ?? ''}
+                    onChange={(e) => setHotendPosition(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                  >
+                    {hotends.map(h => (
+                      <option key={h.position} value={h.position}>
+                        {[
+                          t('printers.temperatures.mounted', { n: h.position + 1 }),
+                          `${h.nozzle.nozzle_diameter} mm ${flowLabel(normaliseFlow(h.nozzle.nozzle_type)) ?? ''}`.trim(),
+                        ].join(' \u00b7 ')}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
             {/* Flow Type and Nozzle Size - read-only when editing. Flow type
                 is hidden on models sold with a single nozzle variant (the
                 A-series), where the choice would be meaningless — same gate
@@ -602,7 +681,7 @@ function KProfileModal({
               <div className={supportsFlowType ? '' : 'hidden'}>
                 <label className="block text-sm text-bambu-gray mb-1">{t('kProfiles.modal.flowType')}</label>
                 <select
-                  value={nozzleType}
+                  value={newNozzleType}
                   onChange={(e) => {
                     const newNozzleType = e.target.value;
                     setNozzleType(newNozzleType);
@@ -611,25 +690,26 @@ function KProfileModal({
                     if (!profile && filamentChoice && !name) {
                       const selectedFilament = filamentPresets.find(f => f.id === filamentChoice);
                       if (selectedFilament) {
-                        const flowLabel = newNozzleType === HIGH_FLOW ? 'HF' : 'S';
-                        setName(`${flowLabel} ${selectedFilament.name}`);
+                        const flowPrefix = getFlowTypeLabel(newNozzleType);
+                        setName(`${flowPrefix} ${selectedFilament.name}`);
                       }
                     }
                   }}
-                  disabled={!!profile}
-                  className={`w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none ${profile ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  disabled={!!profile || !!hotendFlow}
+                  className={`w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none ${profile || hotendFlow ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
-                  <option value={HIGH_FLOW}>{t('kProfiles.modal.highFlow')}</option>
-                  <option value={STANDARD_FLOW}>{t('kProfiles.modal.standard')}</option>
+                  {FLOW_CHOICES.map(flow => (
+                    <option key={flow} value={flowNozzleIdPrefix(flow)}>{flowChoiceName(flow, t)}</option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label className="block text-sm text-bambu-gray mb-1">{t('kProfiles.modal.nozzleSize')}</label>
                 <select
-                  value={modalDiameter}
+                  value={newDiameter}
                   onChange={(e) => setModalDiameter(e.target.value)}
-                  disabled={!!profile}
-                  className={`w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none ${profile ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  disabled={!!profile || !!chosenHotend}
+                  className={`w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none ${profile || chosenHotend ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
                   <option value="0.2">0.2mm</option>
                   <option value="0.4">0.4mm</option>
@@ -797,7 +877,7 @@ function KProfileModal({
 }
 
 type ExtruderFilter = 'all' | 'left' | 'right';
-type FlowTypeFilter = 'all' | 'hf' | 's';
+type FlowTypeFilter = 'all' | 'hf' | 's' | 'HU' | 'HT' | 'HB';
 type SortOption = 'name' | 'k_value' | 'filament';
 
 // localStorage keys
@@ -1028,7 +1108,8 @@ export function KProfilesView() {
       const matchesFlowType =
         flowTypeFilter === 'all' ||
         (flowTypeFilter === 'hf' && p.nozzle_id.startsWith('HH')) ||
-        (flowTypeFilter === 's' && p.nozzle_id.startsWith('HS'));
+        (flowTypeFilter === 's' && p.nozzle_id.startsWith('HS')) ||
+        normaliseFlow(p.nozzle_id) === flowTypeFilter;
 
       return matchesSearch && matchesExtruder && matchesFlowType;
     });
@@ -1050,6 +1131,28 @@ export function KProfilesView() {
   // Check if selected printer is dual-nozzle (auto-detected from MQTT temperature data)
   const selectedPrinterData = printers?.find((p) => p.id === selectedPrinter);
   const isDualNozzle = selectedPrinterData?.nozzle_count === 2;
+
+  // A hotend rack's nozzles (H3C, P3C), for filing a new profile under one.
+  const { data: selectedPrinterStatus } = useQuery({
+    queryKey: ['printerStatus', selectedPrinter],
+    queryFn: () => api.getPrinterStatus(selectedPrinter!),
+    enabled: !!selectedPrinter,
+  });
+  const printerRackHotends = React.useMemo(() => rackHotends(selectedPrinterStatus), [selectedPrinterStatus]);
+  // A rack printer's profile is filed under one of its hotends, which only its
+  // status lists: until it lists one (not loaded yet, or just connected), a new
+  // or imported profile would be sent under no nozzle.
+  const rackHotendsPending = isRackPrinterModel(selectedPrinterData?.model) && printerRackHotends.length === 0;
+
+  // An imported profile's rack nozzle: kept only when the file's serial is one
+  // of this printer's hotends, at the position that hotend is in now. A file
+  // from another printer names serials this one does not have.
+  const importedNozzle = useCallback((serial: unknown) => {
+    const own = typeof serial === 'string' && serial
+      ? printerRackHotends.find(h => h.nozzle.serial_number === serial)
+      : undefined;
+    return own ? { nozzle_pos: RACK_NOZZLE_ID_BASE + own.position, nozzle_sn: own.nozzle.serial_number } : {};
+  }, [printerRackHotends]);
 
   // Whether this printer model is sold with both Standard and High Flow
   // nozzles. Comes from the model, not from whether the payload happened to
@@ -1080,7 +1183,7 @@ export function KProfilesView() {
         refetchProfiles();
       } else if (e.key === 'n' || e.key === 'N') {
         e.preventDefault();
-        setShowAddModal(true);
+        if (!rackHotendsPending) setShowAddModal(true);
       } else if (e.key === 'Escape' && selectionMode) {
         e.preventDefault();
         setSelectionMode(false);
@@ -1090,7 +1193,7 @@ export function KProfilesView() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [editingProfile, showAddModal, copyingProfile, selectionMode, refetchProfiles]);
+  }, [editingProfile, showAddModal, copyingProfile, selectionMode, refetchProfiles, rackHotendsPending]);
 
   // Export profiles to JSON file
   const handleExport = useCallback(() => {
@@ -1111,6 +1214,8 @@ export function KProfilesView() {
         nozzle_id: p.nozzle_id,
         nozzle_diameter: p.nozzle_diameter,
         extruder_id: p.extruder_id,
+        // The rack nozzle a profile belongs to; left out where there is none.
+        ...(p.nozzle_pos != null ? { nozzle_pos: p.nozzle_pos, nozzle_sn: p.nozzle_sn ?? '' } : {}),
       })),
     };
 
@@ -1161,6 +1266,7 @@ export function KProfilesView() {
               nozzle_id: p.nozzle_id || `${STANDARD_FLOW}-${nozzleDiameter}`,
               nozzle_diameter: p.nozzle_diameter || nozzleDiameter,
               extruder_id: p.extruder_id ?? 0,
+              ...importedNozzle(p.nozzle_sn),
               slot_id: 0, // Always create new
             });
             imported++;
@@ -1181,7 +1287,7 @@ export function KProfilesView() {
       }
     };
     input.click();
-  }, [selectedPrinter, nozzleDiameter, showToast, refetchProfiles, t]);
+  }, [selectedPrinter, nozzleDiameter, showToast, refetchProfiles, t, importedNozzle]);
 
   // Toggle profile selection using composite key
   const toggleProfileSelection = useCallback((profileKey: string) => {
@@ -1223,6 +1329,8 @@ export function KProfilesView() {
           nozzle_diameter: profile.nozzle_diameter,
           filament_id: profile.filament_id,
           setting_id: profile.setting_id,
+          nozzle_pos: profile.nozzle_pos,
+          nozzle_sn: profile.nozzle_sn,
         });
         deleted++;
         if (writeUnconfirmed(result)) unconfirmed++;
@@ -1375,8 +1483,10 @@ export function KProfilesView() {
           </Button>
           <Button
             onClick={() => setShowAddModal(true)}
-            disabled={!hasPermission('kprofiles:create')}
-            title={!hasPermission('kprofiles:create') ? t('kProfiles.permission.noCreate') : undefined}
+            disabled={!hasPermission('kprofiles:create') || rackHotendsPending}
+            title={!hasPermission('kprofiles:create')
+              ? t('kProfiles.permission.noCreate')
+              : rackHotendsPending ? t('kProfiles.waitingForNozzles') : undefined}
           >
             <Plus className="w-4 h-4" />
             {t('kProfiles.addProfile')}
@@ -1419,6 +1529,10 @@ export function KProfilesView() {
               <option value="all">{t('kProfiles.allFlow')}</option>
               <option value="hf">{t('kProfiles.hfOnly')}</option>
               <option value="s">{t('kProfiles.sOnly')}</option>
+              {/* The TPU and E3D types, when the printer holds a profile of one. */}
+              {SPECIAL_FLOW_FILTERS.filter(flow => kprofiles?.profiles?.some(p => normaliseFlow(p.nozzle_id) === flow)).map(flow => (
+                <option key={flow} value={flow}>{t(FLOW_NAME_KEYS[flow])}</option>
+              ))}
             </select>
           </div>
         )}
@@ -1449,8 +1563,10 @@ export function KProfilesView() {
         <Button
           variant="secondary"
           onClick={handleImport}
-          disabled={!hasPermission('kprofiles:create')}
-          title={!hasPermission('kprofiles:create') ? t('kProfiles.permission.noImport') : undefined}
+          disabled={!hasPermission('kprofiles:create') || rackHotendsPending}
+          title={!hasPermission('kprofiles:create')
+            ? t('kProfiles.permission.noImport')
+            : rackHotendsPending ? t('kProfiles.waitingForNozzles') : undefined}
         >
           <Upload className="w-4 h-4" />
           {t('kProfiles.import')}
@@ -1612,7 +1728,11 @@ export function KProfilesView() {
             <p className="text-bambu-gray mb-4">
               {t('kProfiles.noKProfilesDesc', { diameter: nozzleDiameter })}
             </p>
-            <Button onClick={() => setShowAddModal(true)}>
+            <Button
+              onClick={() => setShowAddModal(true)}
+              disabled={rackHotendsPending}
+              title={rackHotendsPending ? t('kProfiles.waitingForNozzles') : undefined}
+            >
               <Plus className="w-4 h-4" />
               {t('kProfiles.createFirstProfile')}
             </Button>
@@ -1660,6 +1780,7 @@ export function KProfilesView() {
           filamentPresets={filamentPresets}
           isDualNozzle={isDualNozzle}
           supportsFlowType={supportsFlowType}
+          rackHotends={printerRackHotends}
           onSaveNote={handleSaveNote}
           hasPermission={hasPermission}
           onClose={() => {

@@ -5,6 +5,7 @@
  * introduced by Phase 13:
  * - P13-1d:  SlotActionPicker shows Local-Assign action on empty slots (local mode)
  * - P13-4:   AssignSpoolModal receives spoolmanEnabled prop from parent
+ * - #3093:   AssignSpoolModal is opened with autoFocusSearch=false (kiosk keyboard)
  * - P13-5:   unlinkSpoolMutation invalidates all 5 dependent query keys
  * - P13-6a:  spoolmanSlotAssignmentsAll + spoolmanInventorySpoolsCache queries fire when spoolmanEnabled
  * - P13-6b:  Slot-assigned-only Spoolman spool produces a fill bar
@@ -79,9 +80,10 @@ vi.mock('../../api/client', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, fallback?: string | Record<string, unknown>) => {
-      if (typeof fallback === 'string') return fallback;
-      return key;
+    t: (key: string, fallback?: string | Record<string, unknown>, options?: Record<string, unknown>) => {
+      const text = typeof fallback === 'string' ? fallback : key;
+      const values = typeof fallback === 'object' ? fallback : options;
+      return text.replace(/\{\{(\w+)\}\}/g, (m, name) => (values && name in values ? String(values[name]) : m));
     },
     i18n: { language: 'en', changeLanguage: vi.fn() },
   }),
@@ -251,6 +253,21 @@ describe('SpoolBuddyAmsPage Phase 13', () => {
       });
       const lastCall = assignSpoolModalCalls[assignSpoolModalCalls.length - 1];
       expect(lastCall.spoolmanEnabled).toBe(false);
+    });
+
+    it('opens the dialog without focusing its search box (#3093)', async () => {
+      // The kiosk's on-screen keyboard opens on any focus, so the search box
+      // must not take it on open, whatever pointer the panel reports.
+      spoolmanStatusValue = { enabled: false, connected: false };
+      renderPage();
+
+      fireEvent.click(await findAmsSlot(2));
+      fireEvent.click(await screen.findByText('Track a spool from your inventory'));
+
+      await waitFor(() => {
+        expect(assignSpoolModalCalls.length).toBeGreaterThan(0);
+      });
+      expect(assignSpoolModalCalls[assignSpoolModalCalls.length - 1].autoFocusSearch).toBe(false);
     });
 
     it('passes spoolmanEnabled=true in spoolman mode', async () => {
@@ -511,6 +528,17 @@ describe('SpoolBuddyAmsPage Phase 14 — SlotActionPicker BL-detection in local 
       // Input 250 feeds hotend 5: Ext-6. No Ext-L / Ext-R on a single-extruder rack printer.
       for (let n = 1; n <= 9; n++) expect(screen.getByText(`Ext-${n}`)).toBeInTheDocument();
       expect(screen.queryByText('Ext-L')).not.toBeInTheDocument();
+    });
+
+    it('shows the name the user gave an external input in place of Ext-n (#3874)', async () => {
+      apiResponses.getPrinterStatus = h3cStatus(255);
+      apiResponses.getExternalSlots = { 250: { name: 'Dryer', link: 'http://dryer.local/' } };
+      renderPage();
+
+      expect(await screen.findByText('Dryer')).toBeInTheDocument();
+      // Input 250 is Ext-6; the others keep their labels.
+      expect(screen.queryByText('Ext-6')).not.toBeInTheDocument();
+      expect(screen.getByText('Ext-5')).toBeInTheDocument();
     });
   });
 });

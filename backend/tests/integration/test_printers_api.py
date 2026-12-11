@@ -471,6 +471,40 @@ class TestPrintersAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_delete_printer_removes_it_from_home_assistant_discovery(
+        self, async_client: AsyncClient, printer_factory
+    ):
+        """The relay is told, so the printer's retained discovery configs are cleared (#3724)."""
+        from backend.app.services.mqtt_relay import mqtt_relay
+
+        printer = await printer_factory()
+
+        with patch.object(mqtt_relay, "on_printer_removed", AsyncMock()) as removed:
+            response = await async_client.delete(f"/api/v1/printers/{printer.id}")
+
+        assert response.status_code == 200
+        removed.assert_awaited_once_with(printer.serial_number)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_rename_reaches_the_name_the_status_callbacks_publish(
+        self, async_client: AsyncClient, printer_factory
+    ):
+        """MQTT and Home Assistant discovery read the cached name (#3724)."""
+        from backend.app.services.printer_manager import PrinterInfo, printer_manager
+
+        printer = await printer_factory(name="Old name")
+        printer_manager._printer_info[printer.id] = PrinterInfo(printer.name, printer.serial_number)
+        try:
+            response = await async_client.patch(f"/api/v1/printers/{printer.id}", json={"name": "New name"})
+
+            assert response.status_code == 200
+            assert printer_manager.get_printer(printer.id).name == "New name"
+        finally:
+            printer_manager._printer_info.pop(printer.id, None)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_delete_printer_removes_scheduled_dryings(
         self, async_client: AsyncClient, printer_factory, db_session
     ):
@@ -1539,6 +1573,31 @@ class TestAMSRefreshAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_ams_refresh_then_applies_the_k_profile_and_the_spools_preset(
+        self, async_client: AsyncClient, printer_factory
+    ):
+        """#3514: after the re-read, the spool's own preset over the tag's profile."""
+        printer = await printer_factory(name="Printer with AMS")
+        mock_client = MagicMock()
+        mock_client.ams_refresh_tray = AsyncMock(return_value=(True, "Refreshing AMS 0 tray 1"))
+
+        with (
+            patch("backend.app.api.routes.printers.printer_manager") as mock_pm,
+            patch("backend.app.api.routes.printers.spawn_background_task") as spawn,
+        ):
+            mock_pm.get_client.return_value = mock_client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/0/slot/1/refresh")
+
+        assert response.status_code == 200
+        task = spawn.call_args.args[0]
+        try:
+            assert task.cr_code.co_name == "_after_refresh"
+            assert task.cr_frame.f_locals["slot_id"] == 1
+        finally:
+            task.close()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_ams_refresh_filament_loaded(self, async_client: AsyncClient, printer_factory):
         """Verify error when filament is loaded (can't refresh while loaded)."""
         printer = await printer_factory(name="Printer with AMS")
@@ -1875,6 +1934,129 @@ class TestAMSLoadUnloadAPI:
 
             assert response.status_code == 500
             assert "failed" in response.json()["detail"].lower()
+
+    @staticmethod
+    def _h3c_client(loaded: list[tuple[int, int]]) -> MagicMock:
+        from backend.app.utils.tray_ids import TrayLayout
+
+        client = MagicMock()
+        client.tray_layout = TrayLayout.from_units([{"id": 32, "ams_type": 6}])
+        client.rack_loaded_slots.return_value = loaded
+        client.ams_unload_all.return_value = len(loaded)
+        return client
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unload_all_unloads_the_loaded_ams3h_slots(self, async_client: AsyncClient, printer_factory):
+        """H3C Unload All (#3531): one command for every loaded AMS 3H slot."""
+        printer = await printer_factory(name="H3C")
+        client = self._h3c_client([(32, 0), (32, 4)])
+
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload-all")
+
+        assert response.status_code == 200, response.text
+        client.ams_unload_all.assert_called_once_with()
+        assert response.json()["count"] == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unload_all_with_nothing_loaded_is_409(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="H3C")
+        client = self._h3c_client([])
+
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload-all")
+
+        assert response.status_code == 409
+        client.ams_unload_all.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unload_all_needs_an_ams3h(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="X1C")
+        client = MagicMock()
+
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload-all")
+
+        assert response.status_code == 400
+        client.ams_unload_all.assert_not_called()
+
+    @staticmethod
+    def _p3c_client() -> MagicMock:
+        from backend.app.utils.tray_ids import TrayLayout
+
+        client = MagicMock()
+        client.tray_layout = TrayLayout.from_units([{"id": 33, "ams_type": 7}])
+        client.rack_tray_has_filament.return_value = True
+        client.ams_load_filament.return_value = True
+        client.ams_unload_filament.return_value = True
+        client.rack_loaded_slots.return_value = [(33, 0), (33, 1)]
+        client.ams_unload_all.return_value = 2
+        return client
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("action", ["load", "unload"])
+    async def test_an_ams3p_slot_is_accepted(self, async_client: AsyncClient, printer_factory, action):
+        """P3C (#3737): its AMS 3P slots are trays 37-43; they were refused with a 400."""
+        printer = await printer_factory(name="P3C")
+        client = self._p3c_client()
+
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/{action}?tray_id=41")
+
+        assert response.status_code == 200, response.text
+        if action == "load":
+            client.ams_load_filament.assert_called_once_with(41, extruder_id=None)
+            assert response.json()["message"] == "Loading filament from AMS 3P slot 5"
+        else:
+            client.ams_unload_filament.assert_called_once_with(41)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_an_ams3p_slot_without_filament_says_so(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="P3C")
+        client = self._p3c_client()
+        client.rack_tray_has_filament.return_value = False
+
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/load?tray_id=43")
+
+        assert response.status_code == 409
+        assert response.json()["detail"].startswith("AMS 3P slot 7 has no filament. Put a spool in the slot")
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_an_ams3p_slot_names_nothing_on_an_h3c(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="H3C")
+        client = self._h3c_client([])
+
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload?tray_id=41")
+
+        assert response.status_code == 400
+        client.ams_unload_filament.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_unload_all_on_the_ams3p(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="P3C")
+        client = self._p3c_client()
+
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/ams/unload-all")
+
+        assert response.status_code == 200, response.text
+        assert response.json()["message"] == "Unloading 2 AMS 3P slots"
 
 
 class TestConfigureAMSSlotAPI:

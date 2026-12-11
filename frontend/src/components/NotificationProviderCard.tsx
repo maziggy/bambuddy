@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Bell, Trash2, Settings2, Edit2, Send, Loader2, CheckCircle, XCircle, Moon, Clock, ChevronDown, ChevronUp, Calendar, Camera, CameraOff } from 'lucide-react';
 import { api } from '../api/client';
 import { formatDateOnly, parseUTCDate } from '../utils/date';
+import { enabledPhotoEvents } from '../utils/notificationPhotoEvents';
 import type { NotificationProvider, NotificationProviderUpdate } from '../api/client';
 import { Card, CardContent } from './Card';
 import { Button } from './Button';
@@ -30,6 +31,10 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
   });
 
   const notifyPhotosUnsupported = provider.provider_type === 'notify' && isNotifyPhotoUnsupported(String(provider.config.device_id || ''));
+  // An HA action sends only its Data object, per event: no photo, no digest (#2778)
+  const haActionMode = provider.provider_type === 'homeassistant' && String(provider.config.mode || '').trim() === 'action';
+  const photosUnsupported = notifyPhotosUnsupported || haActionMode;
+  const digestOn = provider.daily_digest_enabled && !haActionMode;
 
   const linkedPrinter = printers?.find(p => p.id === provider.printer_id);
 
@@ -135,6 +140,9 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
             {provider.on_plate_clear_required && (
               <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 text-xs rounded">{t('notifications.plateClear')}</span>
             )}
+            {provider.on_plate_changer_empty && (
+              <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 text-xs rounded">{t('notifications.plateChanger')}</span>
+            )}
             {provider.on_print_confirm_request && (
               <span className="px-2 py-0.5 bg-teal-100 dark:bg-teal-500/20 text-teal-700 dark:text-teal-400 text-xs rounded">{t('notifications.printConfirmRequest')}</span>
             )}
@@ -174,6 +182,9 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
             {provider.on_filament_low && (
               <span className="px-2 py-0.5 bg-cyan-100 dark:bg-cyan-500/20 text-cyan-700 dark:text-cyan-400 text-xs rounded">{t('notifications.lowFilament')}</span>
             )}
+            {provider.on_filament_out_of_stock && (
+              <span className="px-2 py-0.5 bg-orange-100 dark:bg-orange-500/20 text-orange-700 dark:text-orange-400 text-xs rounded">{t('notifications.outOfStock')}</span>
+            )}
             {provider.on_maintenance_due && (
               <span className="px-2 py-0.5 bg-purple-100 dark:bg-purple-500/20 text-purple-700 dark:text-purple-400 text-xs rounded">{t('notifications.maintenance')}</span>
             )}
@@ -182,6 +193,9 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
             )}
             {provider.on_ams_temperature_high && (
               <span className="px-2 py-0.5 bg-orange-100 dark:bg-orange-600/20 text-orange-700 dark:text-orange-300 text-xs rounded">{t('notifications.amsTemp')}</span>
+            )}
+            {provider.on_ams_drying_complete && (
+              <span className="px-2 py-0.5 bg-green-100 dark:bg-green-600/20 text-green-700 dark:text-green-300 text-xs rounded">{t('notifications.amsDryingComplete')}</span>
             )}
             {provider.on_ams_drying_suspended && (
               <span className="px-2 py-0.5 bg-rose-100 dark:bg-rose-600/20 text-rose-700 dark:text-rose-300 text-xs rounded">{t('notifications.amsDryingSuspended')}</span>
@@ -219,13 +233,13 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                 {t('notifications.quiet')}
               </span>
             )}
-            {provider.daily_digest_enabled && (
+            {digestOn && (
               <span className="px-2 py-0.5 bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs rounded flex items-center gap-1">
                 <Calendar className="w-3 h-3" />
                 {t('notifications.digest', { time: provider.daily_digest_time })}
               </span>
             )}
-            {(provider.attach_photo === false || notifyPhotosUnsupported) && (
+            {(provider.attach_photo === false || photosUnsupported) && (
               <span className="px-2 py-0.5 bg-bambu-dark-tertiary text-bambu-gray text-xs rounded flex items-center gap-1">
                 <CameraOff className="w-3 h-3" />
                 {t('notifications.noPhoto')}
@@ -341,6 +355,17 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                   <Toggle
                     checked={provider.on_plate_clear_required ?? false}
                     onChange={(checked) => updateMutation.mutate({ on_plate_clear_required: checked })}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm text-white">{t('notifications.plateChangerEmpty')}</p>
+                    <p className="text-xs text-bambu-gray">{t('notifications.plateChangerEmptyDescription')}</p>
+                  </div>
+                  <Toggle
+                    checked={provider.on_plate_changer_empty ?? true}
+                    onChange={(checked) => updateMutation.mutate({ on_plate_changer_empty: checked })}
                   />
                 </div>
 
@@ -537,6 +562,17 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                   />
                 </div>
 
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm text-white">{t('notifications.amsDryingComplete')}</p>
+                    <p className="text-xs text-bambu-gray">{t('notifications.amsDryingCompleteDescription')}</p>
+                  </div>
+                  <Toggle
+                    checked={provider.on_ams_drying_complete ?? false}
+                    onChange={(checked) => updateMutation.mutate({ on_ams_drying_complete: checked })}
+                  />
+                </div>
+
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="text-sm text-white">{t('notifications.amsDryingSuspendedTitle')}</p>
@@ -653,6 +689,19 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
 
                 <div className="flex items-center justify-between">
                   <div>
+                    <p className="text-sm text-white">{t('notifications.filamentOutOfStock')}</p>
+                    <p className="text-xs text-bambu-gray">{t('notifications.filamentOutOfStockDescription')}</p>
+                    {/* Sent by the scheduler only while the inventory-colours setting is on (#3590). */}
+                    <p className="text-xs text-bambu-gray">{t('notifications.filamentOutOfStockNeedsSetting')}</p>
+                  </div>
+                  <Toggle
+                    checked={provider.on_filament_out_of_stock ?? false}
+                    onChange={(checked) => updateMutation.mutate({ on_filament_out_of_stock: checked })}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <div>
                     <p className="text-sm text-white">{t('notifications.jobSkipped')}</p>
                     <p className="text-xs text-bambu-gray">{t('notifications.jobSkippedDescription')}</p>
                   </div>
@@ -731,12 +780,14 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                     <p className="text-sm text-white">{t('notifications.dailyDigest')}</p>
                   </div>
                   <Toggle
-                    checked={provider.daily_digest_enabled}
+                    checked={digestOn}
+                    disabled={haActionMode}
                     onChange={(checked) => updateMutation.mutate({ daily_digest_enabled: checked })}
                   />
                 </div>
+                {haActionMode && <p className="text-xs text-bambu-gray">{t('notifications.haActionNoDigest')}</p>}
 
-                {provider.daily_digest_enabled && (
+                {digestOn && (
                   <div className="pl-4 border-l-2 border-bambu-dark-tertiary space-y-2">
                     <p className="text-xs text-bambu-gray">{t('notifications.batchNotifications')}</p>
                     <div className="flex items-center gap-2">
@@ -756,15 +807,27 @@ export function NotificationProviderCard({ provider, onEdit }: NotificationProvi
                   <Camera className="w-4 h-4 text-bambu-gray" />
                   <div>
                     <p className="text-sm text-white">{t('notifications.attachPhotoLabel')}</p>
-                    <p className="text-xs text-bambu-gray">{t(notifyPhotosUnsupported ? 'notifications.notifyPhotoUnavailable' : 'notifications.attachPhotoDescription')}</p>
+                    <p className="text-xs text-bambu-gray">{t(haActionMode ? 'notifications.haActionNoPhoto' : notifyPhotosUnsupported ? 'notifications.notifyPhotoUnavailable' : 'notifications.attachPhotoDescription')}</p>
                   </div>
                 </div>
                 <Toggle
-                  checked={!notifyPhotosUnsupported && (provider.attach_photo ?? true)}
-                  disabled={notifyPhotosUnsupported}
+                  checked={!photosUnsupported && (provider.attach_photo ?? true)}
+                  disabled={photosUnsupported}
                   onChange={(checked) => updateMutation.mutate({ attach_photo: checked })}
                 />
               </div>
+              {!photosUnsupported && (provider.attach_photo ?? true) && (() => {
+                // Per-event opt-out (#2877), edited in the provider dialog.
+                const skipped = enabledPhotoEvents(provider).filter(({ event }) =>
+                  (provider.photo_skip_events ?? []).includes(event)
+                );
+                if (skipped.length === 0) return null;
+                return (
+                  <p className="text-xs text-bambu-gray pl-6">
+                    {t('notifications.attachPhotoSkipped', { events: skipped.map(({ labelKey }) => t(labelKey)).join(', ') })}
+                  </p>
+                );
+              })()}
 
               {/* Action Buttons */}
               <div className="flex gap-2 pt-2">

@@ -1,18 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useExternalSlots } from '../../utils/externalSlot';
 import { Circle, Check, AlertTriangle, RefreshCw, ChevronDown, ChevronUp, Palette } from 'lucide-react';
 import { api } from '../../api/client';
 import type { SlotSpoolIdentity } from '../../api/client';
 import { useFilamentMapping } from '../../hooks/useFilamentMapping';
-import { effectivePreferLowest, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
+import { effectivePreferLowest, filamentTypesCompatible, forcedColorsMatch, FTS_INLET_SIDE, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { disambiguateColorNames, getColorName } from '../../utils/colors';
+import { MixedFilamentList } from '../MixedFilamentList';
 import { SlotPicker } from './SlotPicker';
 import { displayHex } from './displayHex';
 import { useFilamentLabels } from './useFilamentLabels';
 import { autoAssignRackPositions, rackOptionsForGroup } from '../../utils/nozzleRack';
 import type { FilamentMappingProps, RackGroupInfo } from './types';
 import { useUiSettings } from '../../hooks/useUiSettings';
+import { useFilamentPolicies } from '../../hooks/useFilamentPolicies';
+import { filamentName } from '../../utils/filamentScope';
 
 /**
  * Filament mapping UI for comparing required filaments with loaded AMS slots.
@@ -21,6 +25,7 @@ import { useUiSettings } from '../../hooks/useUiSettings';
 export function FilamentMapping({
   printerId,
   filamentReqs,
+  blockedFilaments,
   manualMappings,
   onManualMappingChange,
   onEstimatedCostChange,
@@ -31,6 +36,7 @@ export function FilamentMapping({
   defaultExpanded = false,
   forceColorMatch,
   onForceColorMatchChange,
+  keptForcedSlots,
   plateLabel,
   archiveAmsMapping,
   nozzleRackChoice,
@@ -102,6 +108,7 @@ export function FilamentMapping({
   // the dispatcher uses (#1766). Without this, the per-slot dropdown's
   // auto-suggestion could disagree with what actually gets dispatched.
   const { data: settings } = useUiSettings();
+  const filamentPolicies = useFilamentPolicies();
   const { data: inventoryRemain } = useQuery({
     queryKey: ['printer-inventory-remain', printerId],
     queryFn: () => api.getInventoryRemain(printerId),
@@ -139,6 +146,8 @@ export function FilamentMapping({
     });
     return map.size > 0 ? map : undefined;
   }, [inventoryRemain]);
+  // User-given names of the printer's external inputs, for the slot labels (#3874)
+  const { data: externalSlots } = useExternalSlots(printerId);
   const gatedPreferLowest = effectivePreferLowest(
     settings?.prefer_lowest_filament,
     printerStatus?.ams_filament_backup,
@@ -152,7 +161,16 @@ export function FilamentMapping({
       gatedPreferLowest,
       inventoryByTrayId,
       slotSpools,
+      filamentPolicies,
+      externalSlots,
     );
+
+  // Filaments this file needs that the user's group may not print with
+  // (#3522). The server refuses such a job; this says so before submitting.
+  // The dialog passes the list its submit check uses, so the two never disagree.
+  const blockedReqNames = blockedFilaments;
+  const blockedSlotReason = (f: { type: string; trayInfoIdx?: string }) =>
+    t('printModal.filamentBlockedSlot', { filament: filamentName(f.type, f.trayInfoIdx) });
 
   // Per-slot sub-brand + material-disambiguated colour labels (#1718). Same
   // shared hook the model-mode FilamentOverride uses so both panels render
@@ -298,7 +316,10 @@ export function FilamentMapping({
   }
 
   // Determine status indicator color
-  const statusColor = hasTypeMismatch
+  // A blocked filament outranks every mismatch: Print is disabled for it (#3522).
+  const statusColor = blockedReqNames.length > 0
+    ? '#ef4444' // red
+    : hasTypeMismatch
     ? '#f97316' // orange
     : hasColorMismatch
     ? '#facc15' // yellow
@@ -342,7 +363,9 @@ export function FilamentMapping({
       >
         <Circle className="w-4 h-4" fill={statusColor} stroke="none" />
         <span>{plateLabel ? `${t('printModal.filamentMapping')} — ${plateLabel}` : t('printModal.filamentMapping')}</span>
-        {hasTypeMismatch ? (
+        {blockedReqNames.length > 0 ? (
+          <span className="text-xs text-red-700 dark:text-red-400">({t('printModal.statusBlocked')})</span>
+        ) : hasTypeMismatch ? (
           <span className="text-xs text-orange-700 dark:text-orange-400">({t('printModal.statusTypeNotFound')})</span>
         ) : hasColorMismatch ? (
           <span className="text-xs text-yellow-700 dark:text-yellow-400">({t('printModal.statusColorMismatch')})</span>
@@ -355,6 +378,15 @@ export function FilamentMapping({
           <ChevronDown className="w-4 h-4 ml-auto" />
         )}
       </button>
+
+      {/* Outside the collapsible part: the panel starts collapsed, and this is
+          the reason the submit button is disabled (#3522). */}
+      {blockedReqNames.length > 0 && (
+        <div role="alert" className="mt-2 flex items-start gap-2 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-300 dark:border-red-500/20 text-red-700 dark:text-red-400 text-xs">
+          <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />
+          {t('printModal.filamentBlockedFile', { filaments: blockedReqNames.join(', ') })}
+        </div>
+      )}
 
       {isExpanded && (
         <div className="mt-2 bg-bambu-dark rounded-lg p-3 space-y-2">
@@ -412,6 +444,16 @@ export function FilamentMapping({
               { name: colorLabel, hex: item.color },
               { name: item.loaded?.colorName, hex: item.loaded?.color },
             );
+            // A forced slot the dialog filled with a spool of another colour on
+            // its own waits for its colour: the job is saved asking for it, and
+            // the scheduler will not print from that spool (#3711). Picking a
+            // slot here makes its spool the slot's filament. Judged on type and
+            // colour only, the part of the scheduler's rule a user can see.
+            const waitsForForcedColor =
+              (forceColorMatch?.[slotId] ?? false) &&
+              (!item.isManual || (keptForcedSlots?.includes(slotId) ?? false)) &&
+              !!item.loaded &&
+              !(filamentTypesCompatible(item.loaded.type, item.type) && forcedColorsMatch(item.loaded.color, item.color));
             return (
             <div key={idx} className="space-y-1">
               {/*
@@ -549,11 +591,21 @@ export function FilamentMapping({
                         exactMatch:
                           normalizeColorForCompare(item.color) !== '' &&
                           normalizeColorForCompare(f.color) === normalizeColorForCompare(item.color),
+                        // Listed but not selectable: the group may not use it (#3522).
+                        disabled: f.blocked,
+                        disabledReason: f.blocked ? blockedSlotReason(f) : undefined,
                       };
                   })}
                 />
-                {/* Status icon */}
-                {item.status === 'match' ? (
+                {/* Status icon. A blocked tray outranks the match status: it
+                    can still be the chosen one through a manual pick (an older
+                    queue job, the archive's saved mapping), and the server
+                    will pick another tray for it (#3522). */}
+                {item.loaded?.blocked ? (
+                  <span role="img" title={blockedSlotReason(item.loaded)} aria-label={blockedSlotReason(item.loaded)}>
+                    <AlertTriangle className="w-3 h-3 text-red-600 dark:text-red-400" />
+                  </span>
+                ) : item.status === 'match' ? (
                   <Check className="w-3 h-3 text-bambu-green" />
                 ) : item.status === 'type_only' ? (
                   <span
@@ -587,9 +639,20 @@ export function FilamentMapping({
                   {t('printModal.forceColorMatch')}
                 </label>
               )}
+              {canForceMatch && waitsForForcedColor && (
+                <p className="text-xs text-yellow-600 dark:text-yellow-400 pl-5" data-testid="forced-stand-in">
+                  {t('printModal.forcedColorStandIn', { color: requiredColorLabel })}
+                </p>
+              )}
             </div>
             );
           })}
+          {/* Mixes are printed from the rows above, never from a slot (#3901). */}
+          <MixedFilamentList
+            mixes={filamentReqs?.mixed_filaments}
+            filaments={filamentReqs?.filaments ?? []}
+            labels={filamentLabels.map((l) => l.colorLabel)}
+          />
           <div className="text-xs text-bambu-gray">
             {t('printModal.totalCost')}{' '}
             <span className="text-white">

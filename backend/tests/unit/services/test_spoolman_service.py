@@ -6,6 +6,7 @@ Also includes tests for is_bambu_lab_spool RFID detection.
 """
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -28,6 +29,10 @@ class _NoCatalog:
             def scalar_one_or_none():
                 return None
 
+            @staticmethod
+            def scalars():
+                return SimpleNamespace(all=lambda: [])
+
         return _Result()
 
 
@@ -45,6 +50,10 @@ class _BlackCatalog:
             @staticmethod
             def scalar_one_or_none():
                 return entry
+
+            @staticmethod
+            def scalars():
+                return SimpleNamespace(all=lambda: [entry])
 
         return _Result()
 

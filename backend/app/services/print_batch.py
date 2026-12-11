@@ -58,6 +58,9 @@ CLONED_SETTING_COLUMNS = (
     "project_id",
     "batch_id",
     "ams_mapping",
+    # A virtual printer job's slicer pick for its archive (#2700): each copy's
+    # print makes or joins an archive too.
+    "slicer_ams_mapping",
     "filament_overrides",
     "plate_id",
     "print_time_seconds",
@@ -75,9 +78,12 @@ CLONED_SETTING_COLUMNS = (
     "use_ams",
     "nozzle_offset_cali",
     "confirm_outcome",
+    "clears_plate",
     "preheat_override",
     "preheat_chamber_target_override",
     "skip_filament_check",
+    # The user's own label, such as an order number (#3847).
+    "label",
     # The scheduler bills and budget-checks from it; dispatch_batch checks the
     # dispatcher may use it.
     "cost_center_id",
@@ -94,6 +100,7 @@ CLONED_VARIANT_COLUMNS = (
     "filament_overrides",
     "required_filament_types",
     "print_time_seconds",
+    "clears_plate",  # #3576
 )
 
 
@@ -512,10 +519,11 @@ def _clone_queue_item(source: PrintQueueItem, *, position: int, created_by_id: i
     either fire immediately (it is in the past) or silently park the new run
     until a moment the user chose for a different print.
 
-    ``cleanup_library_after_dispatch`` is forced off. It only ever comes from
-    the Printers-page direct-print flow, where it deletes the transient library
-    row after dispatch — replaying that on a clone would delete the source file
-    out from under the rest of the order.
+    ``cleanup_library_after_dispatch`` is forced off. It comes from the
+    Printers-page direct-print flow and from a queue virtual printer's "Remove
+    from File Manager once it prints", and deletes the library row at dispatch
+    — replaying that on a clone would delete the source file out from under the
+    rest of the order.
     """
     clone = PrintQueueItem(
         status="pending",
@@ -531,6 +539,25 @@ def _clone_queue_item(source: PrintQueueItem, *, position: int, created_by_id: i
     if source.printer_id is not None and (source.target_model or source.variants):
         clone.printer_id = None
         drop_printer_resolved(clone)
+    return clone
+
+
+async def add_queue_item_clone(
+    db: AsyncSession, source: PrintQueueItem, *, position: int, created_by_id: int | None
+) -> PrintQueueItem:
+    """Add a clone of *source* (see ``_clone_queue_item``) with its cross-model
+    candidates (#671), and return it flushed, with an id.
+
+    *source* must have its ``variants`` loaded.
+    """
+    clone = _clone_queue_item(source, position=position, created_by_id=created_by_id)
+    db.add(clone)
+    await db.flush()
+    for variant in source.variants:
+        cloned_variant = PrintQueueVariant(queue_item_id=clone.id)
+        for column in CLONED_VARIANT_COLUMNS:
+            setattr(cloned_variant, column, getattr(variant, column))
+        db.add(cloned_variant)
     return clone
 
 
@@ -608,16 +635,8 @@ async def dispatch_remaining(
         position = await next_queue_position(db)
 
         for _ in range(wanted):
-            clone = _clone_queue_item(source, position=position, created_by_id=created_by_id)
+            created.append(await add_queue_item_clone(db, source, position=position, created_by_id=created_by_id))
             position += 1
-            db.add(clone)
-            await db.flush()
-            for variant in source.variants:
-                cloned_variant = PrintQueueVariant(queue_item_id=clone.id)
-                for column in CLONED_VARIANT_COLUMNS:
-                    setattr(cloned_variant, column, getattr(variant, column))
-                db.add(cloned_variant)
-            created.append(clone)
 
     if not created and stranded:
         names = ", ".join(_plate_label(p) for p in stranded)

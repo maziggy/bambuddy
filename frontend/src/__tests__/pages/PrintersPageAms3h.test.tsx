@@ -46,6 +46,7 @@ const tray = (id: number, color: string) => ({
   drying_time: null,
   state: 27,
   exists: true,
+  in_hotend: true,
 });
 
 const ams3h = {
@@ -137,6 +138,92 @@ describe('PrintersPage - H3C AMS 3H', () => {
     });
   });
 
+  it('unloads every loaded slot in one go after a confirm (#3531)', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    server.use(
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json(h3cStatus)),
+      http.post('/api/v1/printers/:id/ams/unload-all', () => {
+        calls += 1;
+        return HttpResponse.json({ success: true, message: 'Unloading 8 AMS 3H slots', count: 8 });
+      }),
+    );
+
+    render(<PrintersPage />);
+
+    const button = await screen.findByRole('button', { name: 'Unload all' });
+    await user.click(button);
+    expect(screen.getByText('Unload all slots?')).toBeInTheDocument();
+    expect(calls).toBe(0);
+    await user.click(screen.getAllByRole('button', { name: 'Unload all' }).at(-1)!);
+
+    await waitFor(() => {
+      expect(calls).toBe(1);
+    });
+  });
+
+  it('offers no Unload all while no slot has its filament in its hotend', async () => {
+    const atInlet = { ...ams3h, tray: ams3h.tray.map((slot) => ({ ...slot, state: 26, in_hotend: false })) };
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, ams: [atInlet] })));
+
+    render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('filament-slot')).toHaveLength(8);
+    });
+    expect(screen.queryByRole('button', { name: 'Unload all' })).not.toBeInTheDocument();
+  });
+
+  it('offers Unload all on the P3C AMS 3P, named after it, by the hotends the backend reports (#3737)', async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    // The AMS 3P reports state 27 for every slot; only in_hotend tells them apart.
+    const ams3p = {
+      ...ams3h,
+      id: 33,
+      ams_type: 7,
+      module_type: 'n11a',
+      dryer_slots: [],
+      tray: [0, 1, 2, 3, 4, 5, 6].map((id) => ({ ...tray(id, 'DE4343FF'), in_hotend: id < 3 })),
+    };
+    server.use(
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, ams: [ams3p] })),
+      http.post('/api/v1/printers/:id/ams/unload-all', () => {
+        calls += 1;
+        return HttpResponse.json({ success: true, message: 'Unloading 3 AMS 3P slots', count: 3 });
+      }),
+    );
+
+    render(<PrintersPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Unload all' }));
+    expect(screen.getByText(/every loaded AMS 3P slot/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Unload all' }).at(-1)!);
+    await waitFor(() => {
+      expect(calls).toBe(1);
+    });
+    expect(await screen.findByText(/out of the AMS 3P by hand/)).toBeInTheDocument();
+  });
+
+  it('offers no Unload all on an AMS 3P whose slots all say state 27 but no hotend holds them (#3737)', async () => {
+    const ams3p = {
+      ...ams3h,
+      id: 33,
+      ams_type: 7,
+      module_type: 'n11a',
+      dryer_slots: [],
+      tray: [0, 1, 2, 3, 4, 5, 6].map((id) => ({ ...tray(id, 'DE4343FF'), in_hotend: false })),
+    };
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, ams: [ams3p] })));
+
+    render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('filament-slot').length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByRole('button', { name: 'Unload all' })).not.toBeInTheDocument();
+  });
+
   it('shows a loaded external input as Ext-n without load or unload', async () => {
     const inputs = emptyInputs.map((vt) => (vt.id === 250 ? { ...tray(250, 'FF0000FF'), tray_type: 'PETG' } : vt));
     server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, vt_tray: inputs })));
@@ -189,6 +276,127 @@ describe('PrintersPage - H3C AMS 3H', () => {
       expect(screen.getAllByTestId('empty-slot')).toHaveLength(2);
     });
     expect(screen.queryByTestId('rack-externals-empty')).not.toBeInTheDocument();
+  });
+});
+
+describe('PrintersPage - H3C empty slot fed from its external input (#3927)', () => {
+  // Slot 8 (tray 7) is empty; input 248 feeds hotend 7, the one slot 8 feeds: a
+  // TPU drying in the slot, not fed in, as the printer reports it.
+  const tpuOnInput8 = emptyInputs.map((vt) => (vt.id === 248 ? { ...tray(248, '0178BFFF'), tray_type: 'TPU' } : vt));
+
+  beforeEach(() => {
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([mockPrinter])),
+      http.get('/api/v1/queue/', () => HttpResponse.json([])),
+    );
+  });
+
+  it("shows the input's spool on the empty slot, marked Ext, in the slot's place", async () => {
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, vt_tray: tpuOnInput8 })));
+
+    render(<PrintersPage />);
+
+    const onSlot = await screen.findByTestId('rack-slot-external');
+    expect(onSlot).toHaveTextContent('TPU');
+    expect(onSlot).toHaveTextContent('8');
+    // Back row, where slot 8 sits, inside the dryer's columns.
+    expect(onSlot.style.gridRow).toBe('1');
+    expect(onSlot.style.gridColumn).toBe('8 / span 2');
+    const marker = screen.getByTestId('rack-slot-external-marker');
+    expect(marker).toHaveTextContent('Ext');
+    expect(marker).toHaveAttribute('title', 'Fed from its external input Ext-8, not through the AMS');
+    // The External card still has its own tile: eight AMS slots, the slot tile, the card tile.
+    expect(screen.getAllByTestId('filament-slot')).toHaveLength(10);
+    expect(screen.queryAllByTestId('empty-slot')).toHaveLength(0);
+  });
+
+  it('configures the input, not the empty AMS slot', async () => {
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, vt_tray: tpuOnInput8 })));
+    const user = userEvent.setup();
+
+    render(<PrintersPage />);
+
+    const onSlot = await screen.findByTestId('rack-slot-external');
+    fireEvent.mouseEnter(onSlot.querySelector('[data-testid="filament-slot"]')!);
+    await user.click(await screen.findByRole('button', { name: 'Configure' }));
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Ext-8').length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText(/AMS 3H.*8|3H-8/)).not.toBeInTheDocument();
+  });
+
+  it('leaves a loaded slot as it is: its own spool, the input only in the External card', async () => {
+    // Input 250 feeds hotend 5, whose slot 6 holds its own PLA.
+    const inputs = emptyInputs.map((vt) => (vt.id === 250 ? { ...tray(250, 'FF0000FF'), tray_type: 'PETG' } : vt));
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, vt_tray: inputs })));
+
+    render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('filament-slot')).toHaveLength(9);
+    });
+    expect(screen.queryByTestId('rack-slot-external')).not.toBeInTheDocument();
+    expect(screen.getAllByTestId('empty-slot')).toHaveLength(1);
+  });
+
+  it('leaves a slot holding a spool it cannot identify as "?"', async () => {
+    // Slot 8 reports a spool present (tray_exist_bits) but no filament.
+    const ams = { ...ams3h, tray: ams3h.tray.map((t) => (t.id === 7 ? { id: 7, tray_type: '', state: 11, exists: true } : t)) };
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, ams: [ams], vt_tray: tpuOnInput8 })));
+
+    render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('empty-slot')).toHaveLength(1);
+    });
+    expect(screen.queryByTestId('rack-slot-external')).not.toBeInTheDocument();
+  });
+});
+
+describe('PrintersPage - H3C spool assigned to an empty dryer slot (#3892)', () => {
+  // Slot 8 (tray 7) is a dryer slot the printer reports empty; slot 4 (tray 3)
+  // is outside the dryer. A spool assigned there was invisible and stuck.
+  const assignment = (trayId: number) => ({
+    id: trayId, spool_id: 60 + trayId, printer_id: 2, printer_name: 'Workshop H3C', ams_id: 32, tray_id: trayId,
+    fingerprint_color: null, fingerprint_type: null, configured: true, created_at: '2026-01-01T00:00:00Z',
+    spool: { id: 60 + trayId, material: 'TPU', subtype: '85A', brand: 'Overture', color_name: 'Teal', rgba: '008080FF', label_weight: 1000, weight_used: 0 },
+  });
+  const slot4Empty = { ...ams3h, tray: ams3h.tray.map((t) => (t.id === 3 ? { id: 3, state: 160, exists: false } : t)) };
+
+  beforeEach(() => {
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([mockPrinter])),
+      http.get('/api/v1/queue/', () => HttpResponse.json([])),
+      http.get('/api/v1/inventory/assignments', () => HttpResponse.json([assignment(7), assignment(3)])),
+    );
+  });
+
+  it('shows the dryer slot\'s spool as not loaded, with Unassign; a slot outside the dryer stays empty', async () => {
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, ams: [slot4Empty] })));
+
+    render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('empty-slot')).toHaveLength(2);
+    });
+    const [slot4, slot8] = screen.getAllByTestId('empty-slot');
+    expect(slot4.querySelector('[data-pending-config="true"]')).toBeNull();
+    expect(slot8.querySelector('[data-pending-config="true"]')).not.toBeNull();
+    expect(slot8).toHaveTextContent('TPU');
+    fireEvent.mouseEnter(slot8);
+    expect(await screen.findByRole('button', { name: 'Unassign' })).toBeInTheDocument();
+    expect(screen.getByText(/^Not loaded: the printer reports this slot empty/)).toBeInTheDocument();
+  });
+
+  it('still shows the Ext tile when the slot\'s external input is loaded', async () => {
+    const tpuOnInput8 = emptyInputs.map((vt) => (vt.id === 248 ? { ...tray(248, '0178BFFF'), tray_type: 'TPU' } : vt));
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, vt_tray: tpuOnInput8 })));
+
+    render(<PrintersPage />);
+
+    expect(await screen.findByTestId('rack-slot-external')).toHaveTextContent('TPU');
+    expect(screen.queryAllByTestId('empty-slot')).toHaveLength(0);
   });
 });
 

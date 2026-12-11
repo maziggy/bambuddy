@@ -34,13 +34,19 @@ interface AssignSpoolModalProps {
     emptyKind?: 'physical' | 'reset' | null;
   };
   spoolmanEnabled?: boolean;
+  /**
+   * Focus the search box when the dialog opens (#3093). Only takes effect with
+   * a fine pointer. SpoolBuddy's kiosk passes false: its on-screen keyboard
+   * opens on any focus, and its panel may not report a coarse pointer.
+   */
+  autoFocusSearch?: boolean;
 }
 
 function spoolSummary(spool: InventorySpool): string {
   return [spool.brand, spool.material, spool.subtype].filter(Boolean).join(' ');
 }
 
-export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, trayInfo, spoolmanEnabled }: AssignSpoolModalProps) {
+export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, trayInfo, spoolmanEnabled, autoFocusSearch = true }: AssignSpoolModalProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -167,9 +173,13 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
       // configured on the printer yet — saying "AMS slot configured" reads
       // as a lie in that state. Mirror of `spoolbuddy/AssignToAmsModal.tsx`,
       // which has handled this since the SpoolBuddy assign flow shipped.
-      const toastKey = newAssignment.pending_config
-        ? 'inventory.assignPendingInsert'
-        : 'inventory.assignSuccess';
+      // An offline printer got nothing either; it is configured once it is
+      // back online (#3771).
+      const toastKey = newAssignment.printer_offline
+        ? 'inventory.assignPendingOnline'
+        : newAssignment.pending_config
+          ? 'inventory.assignPendingInsert'
+          : 'inventory.assignSuccess';
       showToast(t(toastKey), 'success');
       setMismatch(null);
       onClose();
@@ -189,7 +199,7 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
         tray_id: trayId,
         ...(move && { move }),
       }),
-    onSuccess: (_data, { move }) => {
+    onSuccess: (data, { move }) => {
       queryClient.invalidateQueries({ queryKey: ['spoolman-inventory-spools'] });
       // Prefix match: also the all-printers list this dialog filters
       // "assigned elsewhere" by.
@@ -197,7 +207,7 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
       // A move clears the fallback tag linking the spool to its old slot.
       if (move) queryClient.invalidateQueries({ queryKey: ['linked-spools'] });
       nudgePrinterRepublish();
-      showToast(t('inventory.assignSuccess'), 'success');
+      showToast(t(data?.printer_offline ? 'inventory.assignPendingOnline' : 'inventory.assignSuccess'), 'success');
       onClose();
     },
     onError: (error: Error) => {
@@ -213,6 +223,13 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
   });
 
   if (!isOpen) return null;
+
+  // Searching is what the dialog is usually opened for, so the search box
+  // takes focus on open (#3093). Only with a mouse or trackpad: on a touch
+  // screen (a phone, a tablet) focusing it would pop the on-screen keyboard
+  // over the spool list before the user asked to type. A caller can turn it
+  // off outright (SpoolBuddy's kiosk).
+  const focusSearchOnOpen = autoFocusSearch && window.matchMedia('(pointer: fine)').matches;
 
   // Filter out spools already assigned to other slots
   const assignedSpoolIds = new Set(
@@ -462,6 +479,7 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
                 placeholder={t('inventory.searchSpools')}
+                autoFocus={focusSearchOnOpen}
                 className="w-full pl-9 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder:text-bambu-gray focus:outline-none focus:border-bambu-green"
               />
             </div>
@@ -542,8 +560,11 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
                     spool and the toggle is the right escape hatch. */}
                 {spools && (
                   <p className="text-[10px] mt-2 opacity-60">
-                    {spools.length} fetched · {spools.filter(s => s.archived_at).length} archived ·{' '}
-                    {spools.filter(s => assignedSpoolIds.has(s.id)).length} assigned to other slots
+                    {t('inventory.pickerDiagCounts', {
+                      fetched: spools.length,
+                      archived: spools.filter(s => s.archived_at).length,
+                      assigned: spools.filter(s => assignedSpoolIds.has(s.id)).length,
+                    })}
                   </p>
                 )}
               </div>
@@ -552,7 +573,10 @@ export function AssignSpoolModal({ isOpen, onClose, printerId, amsId, trayId, tr
                 <p>{t('inventory.noSpoolsMatch')}</p>
                 {availableSpools && (
                   <p className="text-[10px] mt-2 opacity-60">
-                    {availableSpools.length} unassigned spools — {(availableSpools.length) - (filteredSpools?.length ?? 0)} filtered by tray match. Try "Show all spools".
+                    {t('inventory.pickerDiagFiltered', {
+                      unassigned: availableSpools.length,
+                      filtered: (availableSpools.length) - (filteredSpools?.length ?? 0),
+                    })}
                   </p>
                 )}
               </div>

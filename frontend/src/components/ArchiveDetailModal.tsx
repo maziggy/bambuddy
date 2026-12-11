@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { MixedFilamentList } from './MixedFilamentList';
 import {
   Box,
   Camera,
@@ -609,7 +610,7 @@ export function ArchiveDetailModal({ archiveId, onClose }: { archiveId: number; 
         />
       )}
       {showSlice && (
-        <SliceModal source={{ kind: 'archive', id: archive.id, filename: name || 'model' }} onClose={() => setShowSlice(false)} />
+        <SliceModal source={{ kind: 'archive', id: archive.id, filename: name || 'model', printerId: archive.printer_id }} onClose={() => setShowSlice(false)} />
       )}
       {confirmRun != null && (
         <ConfirmOutcomeDialog
@@ -823,6 +824,8 @@ function PlateCard({
                 ))}
               </p>
             )}
+            {/* Mixes are printed from the filaments above, never from a slot (#3901). */}
+            <MixedFilamentList mixes={plate.mixed_filaments} filaments={plate.filaments} />
             <p className="flex flex-wrap gap-x-3 text-bambu-gray">
               <span className="text-bambu-green">{t('archivePage.goodCount', { count: good })}</span>
               <span className="text-red-700 dark:text-red-400">{t('archivePage.failedCount', { count: failed })}</span>

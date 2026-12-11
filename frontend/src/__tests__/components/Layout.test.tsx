@@ -77,6 +77,21 @@ describe('Layout', () => {
     );
   });
 
+  describe('pending uploads badge', () => {
+    it('counts review-mode uploads on the File Manager entry, where they wait', async () => {
+      server.use(http.get('/api/v1/pending-uploads/count', () => HttpResponse.json({ count: 3 })));
+      render(<Layout />);
+
+      const files = await waitFor(() => {
+        const link = document.querySelector('a[href="/files"]');
+        if (!link?.textContent?.includes('3')) throw new Error('badge not shown yet');
+        return link;
+      });
+      expect(files.textContent).toContain('3');
+      expect(document.querySelector('a[href="/archives"]')?.textContent).not.toContain('3');
+    });
+  });
+
   describe('rendering', () => {
     it('renders the sidebar', async () => {
       render(<Layout />);
@@ -1087,6 +1102,44 @@ describe('Layout', () => {
       await waitFor(() => {
         expect(requestedRun).toBe('7');
       });
+    });
+  });
+
+  // #3664: on a short screen the dialog scrolls inside its backdrop, so its
+  // buttons stay reachable with the keyboard open.
+  describe('Change Password from the account menu', () => {
+    let priorToken: string | null = null;
+
+    afterEach(() => {
+      setAuthToken(priorToken, 'session');
+      priorToken = null;
+    });
+
+    it('scrolls inside its backdrop', async () => {
+      server.use(
+        http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+        http.get('/api/v1/auth/me', () =>
+          HttpResponse.json({
+            id: 2,
+            username: 'operator',
+            role: 'user',
+            is_active: true,
+            is_admin: false,
+            groups: [],
+            permissions: [],
+            created_at: '2026-01-01T00:00:00Z',
+          }),
+        ),
+      );
+      priorToken = getAuthToken();
+      setAuthToken('test-token', 'session');
+
+      render(<Layout />);
+      fireEvent.click((await screen.findAllByRole('button', { name: 'Account' }))[0]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Change Password' }));
+
+      const current = await screen.findByPlaceholderText('Enter current password');
+      expect(current.closest('.overflow-y-auto.overscroll-contain')).not.toBeNull();
     });
   });
 });

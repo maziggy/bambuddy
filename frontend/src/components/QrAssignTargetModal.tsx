@@ -10,6 +10,7 @@ import { useToast } from '../contexts/ToastContext';
 import { useUiSettings } from '../hooks/useUiSettings';
 import { formatSlotLabel, getEmptySlotKind, rackExternalLabel } from '../utils/amsHelpers';
 import { externalSlotIndex, externalTrayId, trayLayoutOf } from '../utils/trayIds';
+import { externalSlotName, useExternalSlots } from '../utils/externalSlot';
 import { findMaterialMismatch, type MaterialMismatch } from '../utils/assignMismatch';
 import { getSwatchStyle } from '../utils/colors';
 import { inventoryLocationsQueryKey, invalidateInventoryLocations } from '../utils/inventoryQueries';
@@ -149,6 +150,9 @@ export function QrAssignTargetModal({ isOpen, onClose, spoolmanMode = false }: Q
     enabled: isOpen && step === 'target' && tab === 'ams' && effectivePrinterId !== null,
   });
 
+  // User-given names of the external inputs (#3874)
+  const { data: externalSlots } = useExternalSlots(effectivePrinterId, isOpen && step === 'target' && tab === 'ams');
+
   const slots = useMemo<SlotOption[]>(() => {
     if (!status) return [];
     const out: SlotOption[] = [];
@@ -170,23 +174,24 @@ export function QrAssignTargetModal({ isOpen, onClose, spoolmanMode = false }: Q
     const rack = trayLayoutOf(status.ams, externals).rack;
     for (const vt of externals) {
       const trayId = externalSlotIndex(vt.id ?? 254);
-      out.push({ amsId: 255, trayId, isHt: false, isExternal: true, label: externalLabel(t, externals.length, trayId, rack), tray: vt });
+      const label = externalSlotName(externalSlots, vt.id ?? 254) ?? externalLabel(t, externals.length, trayId, rack);
+      out.push({ amsId: 255, trayId, isHt: false, isExternal: true, label, tray: vt });
     }
     return out;
-  }, [status, t]);
+  }, [status, externalSlots, t]);
 
   const assignMutation = useMutation({
-    mutationFn: async ({ spoolId, tg }: { spoolId: number; tg: AssignTarget }): Promise<{ pendingConfig: boolean }> => {
+    mutationFn: async ({ spoolId, tg }: { spoolId: number; tg: AssignTarget }): Promise<{ pendingConfig: boolean; printerOffline?: boolean }> => {
       if (tg.kind === 'ams') {
         // A spool lives in one slot at a time. `move` has the backend take it
         // out of its other slot(s) in the same transaction as the assign, so a
         // failure leaves it where it was rather than in no slot.
         if (spoolmanMode) {
-          await api.assignSpoolmanSlot({ spoolman_spool_id: spoolId, printer_id: tg.printerId, ams_id: tg.amsId, tray_id: tg.trayId, move: true });
-          return { pendingConfig: false };
+          const slot = await api.assignSpoolmanSlot({ spoolman_spool_id: spoolId, printer_id: tg.printerId, ams_id: tg.amsId, tray_id: tg.trayId, move: true });
+          return { pendingConfig: !!slot?.pending_config, printerOffline: !!slot?.printer_offline };
         }
         const assignment = await api.assignSpool({ spool_id: spoolId, printer_id: tg.printerId, ams_id: tg.amsId, tray_id: tg.trayId, move: true });
-        return { pendingConfig: !!assignment.pending_config };
+        return { pendingConfig: !!assignment.pending_config, printerOffline: !!assignment.printer_offline };
       }
       if (spoolmanMode) {
         await api.updateSpoolmanInventorySpool(spoolId, { location_id: tg.locationId });
@@ -195,7 +200,7 @@ export function QrAssignTargetModal({ isOpen, onClose, spoolmanMode = false }: Q
       }
       return { pendingConfig: false };
     },
-    onSuccess: ({ pendingConfig }, { tg }) => {
+    onSuccess: ({ pendingConfig, printerOffline }, { tg }) => {
       // Intentionally do NOT clear inFlightRef here: the modal closes right
       // after, and leaving it set blocks any stale in-flight live-scan decode
       // from firing a second assignment in the brief window before unmount.
@@ -203,8 +208,11 @@ export function QrAssignTargetModal({ isOpen, onClose, spoolmanMode = false }: Q
       //
       // A slot that read empty at assign time is configured when the spool goes
       // in (#1680); "Assigned" would read as if the slot were set up already.
+      // An offline printer is configured once it is back online (#3771).
       showToast(
-        pendingConfig
+        printerOffline
+          ? t('inventory.assignPendingOnline')
+          : pendingConfig
           ? t('inventory.assignPendingInsert')
           : t(tg.kind === 'ams' ? 'inventory.qrAssign.assignSuccess' : 'inventory.qrAssign.storageSuccess', { location: targetLocationLabel(tg) }),
         'success',

@@ -194,11 +194,16 @@ def _slice_request_from_pipeline(
                 "Save the pipeline again from the Slice dialog with another plate."
             ),
         ) from None
+    from backend.app.api.routes.slicer_pipelines import stored_filament_map
+
     return SliceRequest(
         printer_preset=_stored_ref(aliases, pipeline.printer_preset_source, pipeline.printer_preset_id),
         process_preset=_stored_ref(aliases, pipeline.process_preset_source, pipeline.process_preset_id),
         filament_presets=filament_presets,
         bed_type=bed_type,
+        # The nozzle side per filament (#3814); one that no longer fits the
+        # filament list is left out, and Bambuddy picks.
+        filament_map=stored_filament_map(pipeline, len(filament_presets)),
         export_3mf=True,
     )
 
@@ -602,7 +607,9 @@ def _make_orchestration_callable(
                     },
                     request=slice_request,
                     current_user_id=creator_user_id,
+                    printer_scope=printer_scope,
                     job_id=slice_job_id,
+                    target_printer_id=pipeline.target_printer_id,
                     # The run's owner, also when a key without the cloud scope
                     # started it and no one resolves cloud presets.
                     owner_id=run.created_by,

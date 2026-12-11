@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { X, Loader2, Settings2, ChevronDown, CheckCircle2, RotateCcw } from 'lucide-react';
 import { api } from '../api/client';
 import type { KProfile } from '../api/client';
-import { matchesPrinterModelSuffix, presetCompatibility, buildCompatibilityIndex, extractPresetModel } from '../utils/slicerPrinterMatch';
+import { matchesPrinterModelSuffix, presetCompatibility, buildCompatibilityIndex, extractPresetModel, parseCompatiblePrinters, printerPresetName } from '../utils/slicerPrinterMatch';
 import { toFilamentId } from './spool-form/utils';
 import { cloudPresetFilamentId, cloudPresetFilamentIds, filamentIdToSettingId } from '../utils/filamentIds';
 import { Button } from './Button';
@@ -13,6 +13,8 @@ import { getAmsLabel } from '../utils/amsHelpers';
 import { getSwatchStyle } from '../utils/colors';
 import { useCancellableTimeout } from '../hooks/useCancellableTimeout';
 import { flowApplies, flowLabel, normaliseFlow } from '../utils/nozzleFlow';
+import { catalogColorsForPreset } from '../utils/presetCatalogColors';
+import { kProfileHotendNumber, rackHotendForSlot } from '../utils/rackHotend';
 import { useToast } from '../contexts/ToastContext';
 import { ACTIVE_PRINT_STATES } from '../utils/printer';
 
@@ -106,8 +108,12 @@ function kProfileFlowPrefix(profile: KProfile): string {
   return label ? `[${label}] ` : '';
 }
 
+// On a printer with a hotend rack the rack nozzle is in here as well: the same
+// filament calibrated on two hotends of one size can share a name and a K.
 function kProfileOptionValue(profile: KProfile): string {
-  return `${profile.extruder_id ?? 0}|${profile.name}|${profile.k_value}`;
+  const hotend = kProfileHotendNumber(profile.nozzle_pos);
+  const nozzle = hotend === null ? '' : `n${hotend}|`;
+  return `${profile.extruder_id ?? 0}|${nozzle}${profile.name}|${profile.k_value}`;
 }
 
 /**
@@ -150,7 +156,15 @@ function findProfileByCaliIdx(
 
 // Suffix naming the hotend a profile was calibrated on, for printers that have
 // more than one. Empty on single-nozzle machines, where it would be noise.
-function kProfileNozzleSuffix(profile: KProfile, isDualNozzle: boolean, t: (k: string) => string): string {
+// A profile a hotend rack printer filed under one rack nozzle names that
+// nozzle's number, as Bambu Studio lists it ("3 | name").
+function kProfileNozzleSuffix(
+  profile: KProfile,
+  isDualNozzle: boolean,
+  t: (k: string, opts?: Record<string, unknown>) => string,
+): string {
+  const hotend = kProfileHotendNumber(profile.nozzle_pos);
+  if (hotend !== null) return ` \u00b7 ${t('printers.temperatures.mounted', { n: hotend })}`;
   if (!isDualNozzle) return '';
   return ` \u00b7 ${profile.extruder_id === 1 ? t('common.left') : t('common.right')}`;
 }
@@ -300,6 +314,10 @@ export function ConfigureAmsSlotModal({
   // here would inherit the very flush ordering this exists to escape.
   const selectedKProfileRef = useRef<KProfile | null>(null);
   selectedKProfileRef.current = selectedKProfile;
+  // True only after the user picks "No K profile" themselves (#3857). That is
+  // what removes the profile stored on the slot's spool; no selection for any
+  // other reason (profiles not read, nothing matching) leaves it alone.
+  const kProfileClearedRef = useRef(false);
   const [colorHex, setColorHex] = useState<string>(''); // Just the 6-char hex, no alpha
   const [colorInput, setColorInput] = useState<string>(''); // User's text input (name or hex)
   const [searchQuery, setSearchQuery] = useState('');
@@ -400,12 +418,7 @@ export function ConfigureAmsSlotModal({
   // the filter in that case (fail-open, same shape as the cloud-preset filter).
   const fullPrinterName = useMemo<string | null>(() => {
     if (!printerModel || !printerModelsData) return null;
-    for (const [longName, shortCode] of Object.entries(printerModelsData)) {
-      if (shortCode === printerModel) {
-        return `${longName.startsWith('Bambu Lab ') ? longName : `Bambu Lab ${longName}`} ${nozzleDiameter} nozzle`;
-      }
-    }
-    return null;
+    return printerPresetName(printerModel, nozzleDiameter, printerModelsData);
   }, [printerModel, printerModelsData, nozzleDiameter]);
 
   // Configure slot mutation
@@ -624,6 +637,7 @@ export function ConfigureAmsSlotModal({
         nozzle_temp_min: tempMin,
         nozzle_temp_max: tempMax,
         cali_idx: caliIdx,
+        clear_k_profile: caliIdx < 0 && kProfileClearedRef.current,
         nozzle_diameter: nozzleDiameter,
         setting_id: settingId, // Full setting ID for slicer compatibility (empty for local)
         // Pass K profile's filament_id and setting_id for proper linking
@@ -771,15 +785,7 @@ export function ConfigureAmsSlotModal({
         if (query && !lp.name.toLowerCase().includes(query)) continue;
         const isCurrentPreset = savedLocalId === localId;
         if (!isCurrentPreset && fullPrinterName) {
-          let compatList: string[] | null = null;
-          if (lp.compatible_printers) {
-            try {
-              const parsed = JSON.parse(lp.compatible_printers);
-              if (Array.isArray(parsed)) compatList = parsed.filter((s): s is string => typeof s === 'string');
-            } catch {
-              compatList = null;
-            }
-          }
+          const compatList = parseCompatiblePrinters(lp.compatible_printers);
           const verdict = presetCompatibility(
             { name: lp.name, compatible_printers: compatList },
             'filament',
@@ -882,36 +888,7 @@ export function ConfigureAmsSlotModal({
   // Filter color catalog entries matching the selected preset's brand + material
   const catalogColors = useMemo(() => {
     if (!colorCatalog || !selectedPresetInfo) return [];
-
-    const { fullName, brand } = selectedPresetInfo;
-
-    // Try to find colors matching the full preset name (e.g., "PLA Metal")
-    // The catalog uses the variant as part of the material field (e.g., material="PLA Metal")
-    // Extract the full material+variant from the preset name
-    const materialVariant = fullName.replace(/^(Bambu\s*(Lab)?|eSUN|Polymaker|Overture|Sunlu|Hatchbox)\s*/i, '').trim();
-
-    return colorCatalog.filter(entry => {
-      const entryMaterial = (entry.material || '').toUpperCase();
-      const entryManufacturer = entry.manufacturer.toUpperCase();
-
-      // Match material: try full material+variant first, then just material type
-      const materialMatch = entryMaterial === materialVariant.toUpperCase()
-        || entryMaterial.includes(materialVariant.toUpperCase())
-        || materialVariant.toUpperCase().includes(entryMaterial);
-
-      if (!materialMatch) return false;
-
-      // If brand is present, also match manufacturer
-      if (brand) {
-        const upperBrand = brand.toUpperCase();
-        // Fuzzy match: "Bambu" matches "Bambu Lab", etc.
-        if (!entryManufacturer.includes(upperBrand) && !upperBrand.includes(entryManufacturer)) {
-          return false;
-        }
-      }
-
-      return true;
-    });
+    return catalogColorsForPreset(colorCatalog, selectedPresetInfo.fullName, selectedPresetInfo.brand);
   }, [colorCatalog, selectedPresetInfo]);
 
   // Dual-nozzle if the printer reported calibration profiles for more than one
@@ -929,11 +906,31 @@ export function ConfigureAmsSlotModal({
     queryFn: () => api.getPrinterStatus(printerId),
     enabled: isOpen,
   });
+  // On a printer with a hotend rack (H3C, P3C) the slot feeds one hotend of
+  // its own, whichever hotend is on the toolhead; undefined everywhere else.
+  const slotHotend = useMemo(
+    () => rackHotendForSlot(printerStatus, slotInfo.amsId, slotInfo.trayId),
+    [printerStatus, slotInfo.amsId, slotInfo.trayId],
+  );
   const fittedFlow = useMemo(() => {
+    // A rack slot's hotend that the printer has not listed has an unknown
+    // flow (which matches any profile), not the toolhead nozzle's.
+    if (slotHotend) return normaliseFlow(slotHotend.nozzle?.nozzle_type);
     const nozzles = printerStatus?.nozzles ?? [];
     const extruder = slotInfo.extruderId ?? 0;
     return normaliseFlow(nozzles[extruder]?.nozzle_type) ?? normaliseFlow(nozzles[0]?.nozzle_type);
-  }, [printerStatus?.nozzles, slotInfo.extruderId]);
+  }, [printerStatus?.nozzles, slotInfo.extruderId, slotHotend]);
+  // "Nozzle 4 · 0.6 mm HF": which hotend the K profiles below are for.
+  const slotHotendLabel = useMemo(() => {
+    if (!slotHotend) return null;
+    const parts = [t('printers.temperatures.mounted', { n: slotHotend.position + 1 })];
+    const size = [
+      slotHotend.nozzle?.nozzle_diameter ? `${slotHotend.nozzle.nozzle_diameter} mm` : '',
+      flowLabel(normaliseFlow(slotHotend.nozzle?.nozzle_type)) ?? '',
+    ].filter(Boolean).join(' ');
+    if (size) parts.push(size);
+    return parts.join(' \u00b7 ');
+  }, [slotHotend, t]);
 
   const matchingKProfiles = useMemo(() => {
     if (!kprofilesData?.profiles) return [];
@@ -1045,7 +1042,18 @@ export function ConfigureAmsSlotModal({
     // nozzle is not a fact about a standard one, and the backend does not apply
     // it at assign time. Unknown flow on either side matches (an X1C reports
     // none). The others stay reachable under "Other", labelled [HF] / [S].
-    const onThisNozzle = onThisHotend.filter(p => flowApplies(p.nozzle_id, fittedFlow));
+    const sameFlow = onThisHotend.filter(p => flowApplies(p.nozzle_id, fittedFlow));
+    // And, on a printer with a hotend rack, to the slot's own hotend: the
+    // printer files each profile under the one rack nozzle it was measured on,
+    // and another hotend of the same size is not this one. A profile filed
+    // under no rack nozzle still matches. The others stay under "Other",
+    // labelled with their nozzle number.
+    const onSlotsNozzle = (p: KProfile) => {
+      if (!slotHotend) return true;
+      const hotend = kProfileHotendNumber(p.nozzle_pos);
+      return hotend === null || hotend === slotHotend.position + 1;
+    };
+    const onThisNozzle = sameFlow.filter(onSlotsNozzle);
 
     // Deduplicate genuine duplicates — same nozzle, same name, same K.
     const seen = new Map<string, KProfile>();
@@ -1076,9 +1084,29 @@ export function ConfigureAmsSlotModal({
       const active = findProfileByCaliIdx(kprofilesData.profiles, activeIdx, slotInfo.extruderId);
       if (active) result.unshift(active);
     }
+    // Likewise the profile stored on the slot's spool (#3857). Left out, the
+    // dialog opened on "No K profile" while the next RFID read applied it.
+    // Only one measured on the nozzle flow fitted now, and on a rack printer on
+    // the slot's own hotend, like the matches.
+    const storedIdx = slotSpoolDefaults?.cali_idx;
+    if (onSlotsOwnPreset && storedIdx != null && storedIdx >= 0 && !result.some(p => p.slot_id === storedIdx)) {
+      const stored = findProfileByCaliIdx(
+        kprofilesData.profiles,
+        storedIdx,
+        slotSpoolDefaults?.extruder ?? slotInfo.extruderId,
+      );
+      if (
+        stored
+        && flowApplies(stored.nozzle_id, fittedFlow)
+        && onSlotsNozzle(stored)
+        && !result.some(p => kProfileOptionValue(p) === kProfileOptionValue(stored))
+      ) {
+        result.unshift(stored);
+      }
+    }
 
     return result;
-  }, [kprofilesData?.profiles, selectedPresetInfo, slotInfo.extruderId, slotInfo.caliIdx, slotInfo.trayInfoIdx, selectedPresetId, openedPresetId, fittedFlow]);
+  }, [kprofilesData?.profiles, selectedPresetInfo, slotInfo.extruderId, slotInfo.caliIdx, slotInfo.trayInfoIdx, selectedPresetId, openedPresetId, fittedFlow, slotHotend, slotSpoolDefaults?.cali_idx, slotSpoolDefaults?.extruder]);
 
   // Every remaining K-profile the printer holds, offered under a separate group
   // after the matching ones (#2710). The matcher works off preset names and
@@ -1105,6 +1133,7 @@ export function ConfigureAmsSlotModal({
   const hasAnyKProfile = matchingKProfiles.length > 0 || otherKProfiles.length > 0;
 
   const selectKProfileByValue = useCallback((value: string) => {
+    kProfileClearedRef.current = !value;
     if (!value) {
       setSelectedKProfile(null);
       return;
@@ -1163,6 +1192,7 @@ export function ConfigureAmsSlotModal({
       setSelectedPresetId('');
       setOpenedPresetId('');
       setSelectedKProfile(null);
+      kProfileClearedRef.current = false;
       setColorHex('');
       setColorInput('');
       setSearchQuery('');
@@ -1181,6 +1211,7 @@ export function ConfigureAmsSlotModal({
 
   // Auto-select best matching K profile when preset changes
   useEffect(() => {
+    kProfileClearedRef.current = false;
     if (matchingKProfiles.length > 0) {
       // The profile the spool is configured with for THIS hotend, if it still
       // exists on the printer. Ahead of the slot's live cali_idx, which is
@@ -1423,6 +1454,11 @@ export function ConfigureAmsSlotModal({
                     {selectedMaterial && (
                       <span className="ml-2 text-xs text-bambu-blue">
                         {t('configureAmsSlot.filteringFor', { material: selectedMaterial })}
+                      </span>
+                    )}
+                    {slotHotendLabel && (
+                      <span className="ml-2 text-xs text-bambu-gray" data-testid="slot-hotend">
+                        {slotHotendLabel}
                       </span>
                     )}
                   </label>
@@ -1672,6 +1708,11 @@ export function ConfigureAmsSlotModal({
                   {selectedMaterial && (
                     <span className="ml-2 text-xs text-bambu-blue">
                       {t('configureAmsSlot.filteringFor', { material: selectedMaterial })}
+                    </span>
+                  )}
+                  {slotHotendLabel && (
+                    <span className="ml-2 text-xs text-bambu-gray" data-testid="slot-hotend">
+                      {slotHotendLabel}
                     </span>
                   )}
                 </label>

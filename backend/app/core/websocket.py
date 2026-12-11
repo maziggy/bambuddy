@@ -293,6 +293,18 @@ class ConnectionManager:
             }
         )
 
+    async def send_printer_plates_changed(
+        self, printer_id: int, plates_remaining: int | None, plate_capacity: int | None
+    ):
+        """Tell clients a printer's plate changer count changed (#3575)."""
+        await self.broadcast(
+            {
+                "type": "printer_plates_changed",
+                "printer_id": printer_id,
+                "data": {"plates_remaining": plates_remaining, "plate_capacity": plate_capacity},
+            }
+        )
+
     async def send_print_start(self, printer_id: int, data: dict):
         """Notify clients that a print has started."""
         await self.broadcast(
@@ -337,6 +349,14 @@ class ConnectionManager:
                 "data": {"printer_id": archive.get("printer_id")},
             }
         )
+
+    async def send_library_files_changed(self):
+        """Notify clients that files arrived in the File Manager outside a request.
+
+        A virtual printer's upload: the File Manager page refetches its list,
+        which applies the reader's folder visibility, so nothing is sent here.
+        """
+        await self.broadcast({"type": "library_files_changed", "data": {}})
 
     async def send_archive_updated(self, archive: dict):
         """Notify clients that an archive was updated.

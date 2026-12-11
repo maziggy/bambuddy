@@ -259,6 +259,11 @@ export function useWebSocket() {
     pendingPrinterStatus.current.clear();
 
     updates.forEach((statusData, id) => {
+      // A changed plate-clear gate changes the queue's "to do" list (#3615).
+      const before = queryClient.getQueryData<{ awaiting_plate_clear?: boolean }>(['printerStatus', id]);
+      if ('awaiting_plate_clear' in statusData && before?.awaiting_plate_clear !== statusData.awaiting_plate_clear) {
+        queryClient.invalidateQueries({ queryKey: ['queue-todo'] });
+      }
       queryClient.setQueryData(['printerStatus', id], (old: Record<string, unknown> | undefined) => {
         const merged = { ...old, ...statusData };
         if (merged.wifi_signal == null && old?.wifi_signal != null) {
@@ -350,6 +355,8 @@ export function useWebSocket() {
     queryClient.invalidateQueries({ queryKey: ['slotPresets'] });
     // Both modes' bindings, which the print dialog prices and weighs slots from.
     queryClient.invalidateQueries({ queryKey: ['printer-inventory-remain'] });
+    // Loaded filament can release a job's filament hold (#3615).
+    queryClient.invalidateQueries({ queryKey: ['queue-todo'] });
   }, [queryClient]);
 
   const handleMessage = useCallback((message: WebSocketMessage) => {
@@ -365,6 +372,9 @@ export function useWebSocket() {
         if (message.printer_id !== undefined) {
           queryClient.invalidateQueries({ queryKey: ['printerStatus', message.printer_id] });
         }
+        queryClient.invalidateQueries({ queryKey: ['queue-todo'] });
+        // A queued job started: the project page's per-file status (#1897).
+        debouncedInvalidate('project-file-progress');
         break;
 
       case 'missing_spool_assignment': {
@@ -399,12 +409,15 @@ export function useWebSocket() {
       case 'print_complete':
         // Don't invalidate printerStatus here - it causes re-render cascade and browser freeze
         // The printer_status websocket messages will naturally update the status
+        debouncedInvalidate('queue-todo');
         debouncedInvalidate('archives');
         debouncedInvalidate('archiveStats');
         // A print ended: the archive page's prints and the calendar's.
         debouncedInvalidate('archive');
         debouncedInvalidate('archive-runs');
         debouncedInvalidate('calendar-runs');
+        // A run ended: completed / failed / printing per project file (#1897).
+        debouncedInvalidate('project-file-progress');
         break;
 
       case 'print_confirm_request': {
@@ -435,6 +448,13 @@ export function useWebSocket() {
       case 'archive_created':
         debouncedInvalidate('archives');
         debouncedInvalidate('archiveStats');
+        break;
+
+      case 'library_files_changed':
+        // A virtual printer stored an upload in the File Manager.
+        debouncedInvalidate('library-files');
+        debouncedInvalidate('library-folders');
+        debouncedInvalidate('library-stats');
         break;
 
       case 'archive_updated':
@@ -474,6 +494,13 @@ export function useWebSocket() {
         // The backend fetched a newer feed: re-read the list so the sidebar dot
         // and the banner appear without a reload. The event says nothing itself.
         debouncedInvalidate('announcements');
+        break;
+
+      case 'printer_plates_changed':
+        // A plate changer count moved: a plate was used, or it was refilled (#3575).
+        debouncedInvalidate('printers');
+        // An empty plate changer is an entry of the To do list (#3615).
+        debouncedInvalidate('queue-todo');
         break;
 
       case 'printer_locations_changed':
@@ -570,6 +597,8 @@ export function useWebSocket() {
           tray_color?: string | null;
           tray_sub_brands?: string | null;
           tray_count?: number | null;
+          candidate_spool_ids?: number[];
+          tray_info_idx?: string | null;
         };
         window.dispatchEvent(new CustomEvent('unknown-tag', {
           detail: {
@@ -582,6 +611,8 @@ export function useWebSocket() {
             tray_color: m.tray_color,
             tray_sub_brands: m.tray_sub_brands,
             tray_count: m.tray_count,
+            tray_info_idx: m.tray_info_idx,
+            candidate_spool_ids: m.candidate_spool_ids ?? [],
           }
         }));
         break;
@@ -660,7 +691,18 @@ export function useWebSocket() {
       case 'queue_item_upload_progress':
       case 'queue_item_acked':
       case 'queue_item_failed':
+        // Progress ticks many times a second and change nothing the to-do
+        // list shows (#3615); only the transitions do.
+        if (message.type !== 'queue_item_upload_progress') {
+          queryClient.invalidateQueries({ queryKey: ['queue-todo'] });
+        }
         window.dispatchEvent(new CustomEvent('bambuddy:dispatch-toast', { detail: message }));
+        // A job left the queue for the printer, or failed to: the project
+        // page's per-file queued / printing counts (#1897). Not while it
+        // uploads, and progress fires many times a second.
+        if (message.type === 'queue_item_acked' || message.type === 'queue_item_failed') {
+          debouncedInvalidate('project-file-progress');
+        }
         break;
       // Slicer Pipeline runs (#1425 PR C). State transitions on the run
       // refresh both the dashboard list AND the per-pipeline "Last run"

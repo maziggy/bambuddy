@@ -245,9 +245,9 @@ class TestIsMaterialName:
     def test_no_shipped_bambu_id_reads_as_a_material(self):
         """The exhaustive version of the case above, over the whole catalogue
         this repo knows, in both the filament_id and setting_id spellings."""
-        from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
+        from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
-        for fid in _BUILTIN_FILAMENT_NAMES:
+        for fid in BUILTIN_FILAMENT_NAMES:
             assert not is_material_name(fid), fid
             assert not is_material_name(filament_id_to_setting_id(fid)), fid
 

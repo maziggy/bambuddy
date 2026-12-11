@@ -16,14 +16,19 @@ take them for an id.
 """
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, false, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.firmware import FirmwareUpdateInfo, _checks_enabled, _not_checked, _printer_update_info
 from backend.app.api.routes.ha_sensors import _card_sensors, _reading
 from backend.app.api.routes.library import _folders_by_archive
-from backend.app.api.routes.print_queue import _QUEUE_ITEM_LOADS, _enrich_response
-from backend.app.api.routes.printers import _ams_labels, _printer_status, _slot_presets_by_key
+from backend.app.api.routes.print_queue import (
+    _QUEUE_ITEM_LOADS,
+    _enrich_response,
+    offered_to_model,
+    queued_for_model,
+)
+from backend.app.api.routes.printers import _ams_labels, _external_slots, _printer_status, _slot_presets_by_key
 from backend.app.api.routes.smart_plugs import (
     CallerEditsPlugs,
     PrinterCardPlugs,
@@ -101,6 +106,18 @@ async def get_ams_labels_bulk(
     """``GET /printers/{printer_id}/ams-labels`` for several printers, keyed by printer id."""
     wanted = [i for i in parse_id_list(ids) if printer_scope.allows(i)]
     return {i: await _ams_labels(db, i) for i in wanted}
+
+
+@router.get("/external-slots")
+async def get_external_slots_bulk(
+    ids: str = Query(..., description="Comma-separated printer ids"),
+    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    printer_scope: PrinterScope = RequestPrinterScope,
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """``GET /printers/{printer_id}/external-slots`` for several printers, keyed by printer id."""
+    wanted = [i for i in parse_id_list(ids) if printer_scope.allows(i)]
+    return {i: await _external_slots(db, i) for i in wanted}
 
 
 @router.get("/card-plugs", response_model=None, responses={200: {"model": dict[int, PrinterCardPlugs]}})
@@ -223,7 +240,8 @@ async def list_queue_by_printers(
                 PrintQueueItem.printer_id.in_(wanted),
                 and_(
                     PrintQueueItem.printer_id.is_(None),
-                    func.lower(PrintQueueItem.target_model).in_(set(models.values())),
+                    # A job with alternatives lists under each of its models (#3815).
+                    or_(false(), *(queued_for_model(model) for model in set(models.values()))),
                 ),
             )
         )
@@ -245,7 +263,7 @@ async def list_queue_by_printers(
         if item.printer_id is not None:
             return item.printer_id == printer_id
         model = models.get(printer_id)
-        return bool(model and item.target_model and item.target_model.lower() == model)
+        return bool(model) and offered_to_model(item, model)
 
     return {printer_id: [responses[item.id] for item in items if belongs(item, printer_id)] for printer_id in wanted}
 

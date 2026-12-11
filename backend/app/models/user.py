@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, String, func
+from sqlalchemy import DateTime, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -48,6 +48,14 @@ class User(Base):
     # whoever is given the name next.
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=utcnow_naive)
 
+    # Personal access code for a virtual printer (#1430): entered in the user's
+    # slicer instead of the virtual printer's own code, it tells the virtual
+    # printer whose upload it is. Kept readable (as printers' and virtual
+    # printers' codes are), since the user has to read it back to type it in.
+    # NULL until the user first opens it. A credential: never logged, never in
+    # an API response other than the user's own.
+    slicer_access_code: Mapped[str | None] = mapped_column(String(8), nullable=True, unique=True, index=True)
+
     # Per-user Bambu Cloud credentials (when auth is enabled, each user has their own)
     cloud_token: Mapped[str | None] = mapped_column(String(500), nullable=True, default=None)
     cloud_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
@@ -75,6 +83,16 @@ class User(Base):
     orca_cloud_pending_verifier: Mapped[str | None] = mapped_column(String(64), nullable=True, default=None)
     orca_cloud_pending_state: Mapped[str | None] = mapped_column(String(32), nullable=True, default=None)
     orca_cloud_pending_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
+
+    # Per-user 3D Filament Profiles connection (#2981). The device flow issues
+    # one token with no expiry and no refresh token, so this is all there is:
+    # the token, the account's email for the settings card, and the device-code
+    # state held between /threedfp/device/start and /threedfp/device/poll.
+    threedfp_token: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    threedfp_email: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    threedfp_pending_device_code: Mapped[str | None] = mapped_column(String(255), nullable=True, default=None)
+    threedfp_pending_interval: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    threedfp_pending_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, default=None)
 
     # Relationship to groups through association table
     groups: Mapped[list[Group]] = relationship(

@@ -44,7 +44,10 @@ class LocalBackupService:
         self._last_backup_at: str | None = None
         self._last_status: str | None = None
         self._last_message: str | None = None
+        self._last_missing_files: int = 0
         self._next_run: datetime | None = None
+        # The settings _next_run was worked out for: a change re-plans it.
+        self._planned_for: tuple[str, str, str] | None = None
 
     async def start_scheduler(self):
         """Start the background scheduler loop."""
@@ -75,16 +78,40 @@ class LocalBackupService:
                 await asyncio.sleep(60)
 
     async def _seed_next_run(self):
-        """Load settings and calculate initial next_run."""
+        """Load settings and plan the first run from the last backup on disk."""
         try:
             settings = await self._load_settings()
+            last = self._newest_backup_at(settings["path"])
+            if last is not None and self._last_backup_at is None:
+                # The status lives in memory; after a restart the newest backup
+                # file is the last one that worked.
+                self._last_backup_at = last.isoformat()
+                self._last_status = "success"
             if settings.get("enabled"):
-                self._next_run = self._calculate_next_run(
-                    settings.get("schedule", "daily"),
-                    settings.get("time", "03:00"),
-                )
+                self._plan(settings)
         except Exception as e:
             logger.debug("Could not seed local backup next_run: %s", e)
+
+    def _plan(self, settings: dict) -> None:
+        """Work out the next run from the settings and the newest backup file.
+
+        Nothing about the schedule is kept across a restart, so the last backup
+        is read from the backup folder: worked out from the start time instead,
+        a weekly backup was always a week or more away and never ran on an
+        install restarted at least once a week (#3810).
+        """
+        self._next_run = self._calculate_next_run(
+            settings["schedule"], settings["time"], self._newest_backup_at(settings["path"])
+        )
+        self._planned_for = (settings["schedule"], settings["time"], settings["path"])
+
+    def _newest_backup_at(self, path_setting: str) -> datetime | None:
+        """When the newest backup in the backup folder was written, if any."""
+        try:
+            times = [f.stat().st_mtime for f in self._resolve_backup_dir(path_setting).glob("bambuddy-backup-*.zip")]
+        except OSError:
+            return None
+        return datetime.fromtimestamp(max(times), tz=timezone.utc) if times else None
 
     async def _load_settings(self) -> dict:
         """Read local backup settings from the DB."""
@@ -115,30 +142,47 @@ class LocalBackupService:
 
         now = datetime.now(timezone.utc)
 
-        # If no next_run set, schedule one
-        if self._next_run is None:
-            self._next_run = self._calculate_next_run(settings["schedule"], settings["time"])
+        # Nothing planned yet, or the schedule, time or folder was changed.
+        if self._next_run is None or self._planned_for != (settings["schedule"], settings["time"], settings["path"]):
+            self._plan(settings)
             return
 
         if self._next_run <= now:
             logger.info("Running scheduled local backup")
             await self.run_backup(settings)
-            self._next_run = self._calculate_next_run(settings["schedule"], settings["time"])
+            self._plan(settings)
 
-    def _calculate_next_run(self, schedule_type: str, time_str: str = "03:00") -> datetime:
+    def _calculate_next_run(
+        self, schedule_type: str, time_str: str = "03:00", last_backup: datetime | None = None
+    ) -> datetime:
         """Calculate the next scheduled run time.
 
-        For hourly: next full hour (timezone-agnostic).
-        For daily/weekly: next occurrence of the configured HH:MM, interpreted
+        For hourly: a full hour (timezone-agnostic).
+        For daily/weekly: an occurrence of the configured HH:MM, interpreted
         in the container's local timezone (TZ env var, UTC fallback). Returns
         a UTC-aware datetime for storage / comparison against ``now``.
+
+        Without a previous backup it is the next such time. After one, it is
+        the first such time once an interval (hour, day, week) has passed since
+        it, less some slack so a backup that took a few minutes, or a manual one
+        earlier in the day, does not push the next one a whole interval out. A
+        backup already overdue runs at the next such time.
         """
         now_utc = datetime.now(timezone.utc)
+        earliest = now_utc
+        if last_backup is not None:
+            interval = timedelta(seconds=SCHEDULE_INTERVALS.get(schedule_type, SCHEDULE_INTERVALS["daily"]))
+            # Hourly: the full hour after the last backup, however long it took
+            # (the file is dated when it is finished). Daily and weekly: half a
+            # day early is still on time.
+            slack = interval - timedelta(minutes=1) if schedule_type == "hourly" else timedelta(hours=12)
+            # A file dated in the future (a clock ahead, a copied file) must not
+            # hold the schedule off until then.
+            earliest = max(now_utc, min(last_backup, now_utc) + interval - slack)
 
         if schedule_type == "hourly":
-            # Next full hour
-            next_run = now_utc.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
-            return next_run
+            # The full hour after ``earliest``
+            return earliest.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
 
         # Parse HH:MM time
         try:
@@ -149,8 +193,8 @@ class LocalBackupService:
             hour, minute = 3, 0
 
         local_tz = _local_zone()
-        now_local = now_utc.astimezone(local_tz)
-        # Next occurrence of HH:MM local time, today or tomorrow.
+        now_local = earliest.astimezone(local_tz)
+        # Next occurrence of HH:MM local time after ``earliest``, that day or the next.
         # ``fold=0`` resolves the ambiguous wall-clock window at DST fall-back
         # to the earlier instance (consistent with cron's behaviour). On the
         # spring-forward gap the synthesized local time will normalise to the
@@ -158,9 +202,6 @@ class LocalBackupService:
         next_local = now_local.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
         if next_local <= now_local:
             next_local += timedelta(days=1)
-
-        if schedule_type == "weekly":
-            next_local += timedelta(weeks=1)
 
         return next_local.astimezone(timezone.utc)
 
@@ -196,7 +237,9 @@ class LocalBackupService:
 
                 from backend.app.api.routes.settings import create_backup_zip
 
-                zip_path, filename = await create_backup_zip(output_path=backup_dir)
+                # Waits for a backup download that is running, rather than
+                # staging a second copy of the archive next to it.
+                zip_path, filename, copy_warnings = await create_backup_zip(output_path=backup_dir, wait=True)
             except OSError as e:
                 # A raw "[Errno 30] Read-only file system" sends people off to check
                 # folder permissions, which is exactly where the answer is not (#2544).
@@ -204,6 +247,7 @@ class LocalBackupService:
                 self._last_backup_at = datetime.now(timezone.utc).isoformat()
                 self._last_status = "failed"
                 self._last_message = diagnosis["message"]
+                self._last_missing_files = 0
                 logger.error("Local backup failed: %s (%s)", diagnosis["message"], diagnosis["detail"])
                 return {"success": False, "message": diagnosis["message"], "diagnosis": diagnosis}
 
@@ -212,28 +256,61 @@ class LocalBackupService:
             self._prune_backups(backup_dir, retention)
 
             self._last_backup_at = datetime.now(timezone.utc).isoformat()
+            if copy_warnings:
+                # A usable ZIP, but not a clean success: files are missing from it.
+                message = (
+                    f"Backup created, but {len(copy_warnings)} file(s) could not be copied: "
+                    f"{', '.join(copy_warnings[:5])}"
+                )
+                self._last_status = "warning"
+                self._last_message = message
+                self._last_missing_files = len(copy_warnings)
+                logger.warning("Local backup %s: %s", zip_path, message)
+                self._replan_after_run(settings)
+                return {
+                    "success": True,
+                    "message": message,
+                    "filename": filename,
+                    "missing_files": len(copy_warnings),
+                }
+
             self._last_status = "success"
             self._last_message = filename
+            # Set with the status, never on its own: reset at the start of a run,
+            # the last 'warning' read "(not copied: 0)" for as long as it ran.
+            self._last_missing_files = 0
             logger.info("Local backup created: %s", zip_path)
+            self._replan_after_run(settings)
             return {"success": True, "message": "Backup created", "filename": filename}
 
         except Exception as e:
             self._last_backup_at = datetime.now(timezone.utc).isoformat()
             self._last_status = "failed"
             self._last_message = str(e)
+            self._last_missing_files = 0
             logger.error("Local backup failed: %s", e, exc_info=True)
             return {"success": False, "message": f"Backup failed: {e}"}
         finally:
             self._running = False
 
+    def _replan_after_run(self, settings: dict) -> None:
+        """A new backup file moves the next run, a manual one too (#3810)."""
+        if settings.get("enabled"):
+            self._plan(settings)
+
     def _prune_backups(self, backup_dir: Path, retention: int):
-        """Delete oldest backups exceeding the retention count."""
+        """Delete oldest backups exceeding the retention count, and crash leftovers.
+
+        A .part a crash left behind matches nothing that would ever delete it.
+        This runs after a backup finished and only one runs at a time, so any
+        .part still here belongs to no running backup.
+        """
         backups = sorted(
             backup_dir.glob("bambuddy-backup-*.zip"),
             key=lambda p: p.stat().st_mtime,
             reverse=True,
         )
-        for old_backup in backups[retention:]:
+        for old_backup in [*backups[retention:], *backup_dir.glob(".bambuddy-backup-*.zip.part")]:
             try:
                 old_backup.unlink()
                 logger.info("Pruned old backup: %s", old_backup.name)
@@ -247,6 +324,7 @@ class LocalBackupService:
             "last_backup_at": self._last_backup_at,
             "last_status": self._last_status,
             "last_message": self._last_message,
+            "last_missing_files": self._last_missing_files,
             "next_run": self._next_run.isoformat() if self._next_run else None,
         }
 

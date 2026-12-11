@@ -40,6 +40,7 @@ from backend.app.models.project import Project
 from backend.app.models.scheduled_drying import ScheduledDrying
 from backend.app.models.settings import Settings
 from backend.app.models.slicer_pipeline import SlicerPipeline
+from backend.app.models.slicer_preset_resolution import SlicerPresetResolution
 from backend.app.models.smart_plug import SmartPlug
 from backend.app.models.smart_plug_energy_snapshot import SmartPlugEnergySnapshot
 from backend.app.models.sponsor_toast_state import SponsorToastState
@@ -51,10 +52,12 @@ from backend.app.models.spool_k_profile import SpoolKProfile
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
 from backend.app.models.supplier import SpoolmanSpoolSupplier, SpoolSupplier, Supplier
+from backend.app.models.threedfp_spool_link import ThreeDfpSpoolLink
 from backend.app.models.user import User
 from backend.app.models.user_email_pref import UserEmailPreference
 from backend.app.models.user_otp_code import UserOTPCode
 from backend.app.models.user_totp import UserTOTP
+from backend.app.models.virtual_printer import VirtualPrinter
 
 __all__ = [
     "Printer",
@@ -90,6 +93,7 @@ __all__ = [
     "LabelTemplate",
     "Location",
     "User",
+    "VirtualPrinter",
     "Group",
     "user_groups",
     "group_locations",
@@ -103,6 +107,7 @@ __all__ = [
     "PipelineJob",
     "PipelineRun",
     "SlicerPipeline",
+    "SlicerPresetResolution",
     "Spool",
     "SpoolFilamentPreset",
     "FilamentProfileDefault",
@@ -116,6 +121,7 @@ __all__ = [
     "Supplier",
     "SpoolSupplier",
     "SpoolmanSpoolSupplier",
+    "ThreeDfpSpoolLink",
     "ColorCatalogEntry",
     "SpoolBuddyDevice",
     "SponsorToastState",

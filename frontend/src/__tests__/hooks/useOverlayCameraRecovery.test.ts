@@ -119,4 +119,66 @@ describe('useOverlayCameraRecovery', () => {
 
     expect(result.current.imageKey).toBe(initial);
   });
+
+  // The renewal's gap showed no picture until the new stream's first frame
+  // (#3837): the last frame stays up instead.
+  describe('the last frame', () => {
+    let drawImage: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      drawImage = vi.fn();
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+        () => ({ drawImage }) as unknown as CanvasRenderingContext2D,
+      );
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    function renderWithFrame(enabled = true) {
+      const hook = renderHook(({ on }) => useOverlayCameraRecovery(on), { initialProps: { on: enabled } });
+      const img = document.createElement('img');
+      img.setAttribute('src', '/api/v1/printers/1/camera/stream');
+      Object.defineProperty(img, 'naturalWidth', { value: 1280 });
+      Object.defineProperty(img, 'naturalHeight', { value: 720 });
+      hook.result.current.imgRef.current = img;
+      hook.result.current.frozenRef.current = document.createElement('canvas');
+      return { ...hook, img };
+    }
+
+    it('is shown from the close until the new stream shows a frame', () => {
+      const { result, img } = renderWithFrame();
+      expect(result.current.frozen).toBe(false);
+      act(() => vi.advanceTimersByTime(59_800));
+      expect(drawImage).toHaveBeenCalledWith(img, 0, 0);
+      expect(img.getAttribute('src')).toBeNull();
+      expect(result.current.frozen).toBe(true);
+      act(() => vi.advanceTimersByTime(200));
+      expect(result.current.frozen).toBe(true);
+      act(() => result.current.handleStreamLoad());
+      expect(result.current.frozen).toBe(false);
+    });
+
+    it('is dropped when the new stream fails', () => {
+      const { result } = renderWithFrame();
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(result.current.frozen).toBe(true);
+      act(() => result.current.handleStreamError());
+      expect(result.current.frozen).toBe(false);
+    });
+
+    it('is not shown for longer than 10 seconds', () => {
+      const { result } = renderWithFrame();
+      act(() => vi.advanceTimersByTime(59_800 + 9_999));
+      expect(result.current.frozen).toBe(true);
+      act(() => vi.advanceTimersByTime(1));
+      expect(result.current.frozen).toBe(false);
+    });
+
+    it('is dropped when the camera is turned off', () => {
+      const { result, rerender } = renderWithFrame();
+      act(() => vi.advanceTimersByTime(59_800));
+      expect(result.current.frozen).toBe(true);
+      rerender({ on: false });
+      expect(result.current.frozen).toBe(false);
+    });
+  });
 });

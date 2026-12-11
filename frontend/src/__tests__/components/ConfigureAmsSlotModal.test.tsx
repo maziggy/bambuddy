@@ -32,6 +32,7 @@ vi.mock('../../api/client', () => ({
     resetAmsSlot: vi.fn(),
     // The fitted nozzle's flow; none reported unless a test sets one.
     getPrinterStatus: vi.fn().mockResolvedValue({}),
+    getSlotSpoolDefaults: vi.fn(),
   },
 }));
 
@@ -1395,5 +1396,127 @@ describe('ConfigureAmsSlotModal — per-nozzle K-profiles', () => {
       expect(api.configureAmsSlot).toHaveBeenCalled();
     });
     expect((api.configureAmsSlot as ReturnType<typeof vi.fn>).mock.calls[0][3].cali_idx).toBe(15);
+  });
+
+  it('lists each colour of the preset once when another material contains its name (#3915)', async () => {
+    (api.getCloudSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+      filament: [{ setting_id: 'GFSU95_00', name: 'Bambu TPU 95A HF @BBL H2D', filament_id: 'GFU00' }],
+    });
+    // Seeded since #3850: the hand-kept "TPU 95A" rows and Studio's "TPU 95A HF" ones.
+    (api.getColorCatalog as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 1, manufacturer: 'Bambu Lab', material: 'TPU 95A', color_name: 'Black', hex_color: '#101820', is_default: true },
+      { id: 2, manufacturer: 'Bambu Lab', material: 'TPU 95A HF', color_name: 'Black', hex_color: '#101820', is_default: true },
+    ]);
+    render(
+      <ConfigureAmsSlotModal
+        {...defaultProps}
+        slotInfo={{ ...defaultProps.slotInfo, trayType: 'TPU', savedPresetId: 'GFSU95_00' }}
+      />,
+    );
+
+    const label = await screen.findByText('Bambu TPU 95A HF colors:');
+    const presetColors = label.parentElement!.querySelectorAll('button');
+    expect(Array.from(presetColors).map(b => b.textContent)).toEqual(['Black']);
+  });
+});
+
+describe('ConfigureAmsSlotModal — the K profile stored on the spool (#3857)', () => {
+  const kp = (slot_id: number, name: string, filament_id: string) => ({
+    slot_id, extruder_id: 0, nozzle_id: 'HS00-0.4', nozzle_diameter: '0.4', filament_id, name,
+    k_value: '0.030', n_coef: '0', ams_id: 0, tray_id: 0, setting_id: '',
+  });
+  const slotInfo = { ...defaultProps.slotInfo, savedPresetId: 'GFSL05_09', extruderId: 0 };
+  const noStoredProfile = {
+    slicer_filament: null, slicer_filament_name: null, cali_idx: null, k_value: null,
+    profile_name: null, extruder: null, nozzle_diameter: '0.4',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    Element.prototype.scrollIntoView = vi.fn();
+    (api.getPrinterStatus as ReturnType<typeof vi.fn>).mockResolvedValue({});
+    (api.getCloudSettings as ReturnType<typeof vi.fn>).mockResolvedValue(mockCloudSettings);
+    (api.getKProfiles as ReturnType<typeof vi.fn>).mockResolvedValue({ profiles: [kp(3, 'PLA Basic tune', 'GFL05')] });
+    (api.getSlotSpoolDefaults as ReturnType<typeof vi.fn>).mockResolvedValue(noStoredProfile);
+    (api.configureAmsSlot as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true });
+    (api.saveSlotPreset as ReturnType<typeof vi.fn>).mockResolvedValue({ success: true });
+    (api.getLocalPresets as ReturnType<typeof vi.fn>).mockResolvedValue({ filament: [] });
+    (api.orcaCloudListProfiles as ReturnType<typeof vi.fn>).mockResolvedValue({ filament: [], printer: [], process: [] });
+    (api.getBuiltinFilaments as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (api.searchColors as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    (api.getColorCatalog as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+  });
+
+  const configure = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Configure Slot/i }));
+    await waitFor(() => expect(api.configureAmsSlot).toHaveBeenCalled());
+    return (api.configureAmsSlot as ReturnType<typeof vi.fn>).mock.calls[0][3];
+  };
+
+  it('picking "No K profile" asks for the stored one to be removed', async () => {
+    render(<ConfigureAmsSlotModal {...defaultProps} slotInfo={slotInfo} />);
+    await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).value).toContain('PLA Basic tune'));
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '' } });
+    const payload = await configure();
+    expect(payload.cali_idx).toBe(-1);
+    expect(payload.clear_k_profile).toBe(true);
+  });
+
+  it('a profile picked is not a removal', async () => {
+    render(<ConfigureAmsSlotModal {...defaultProps} slotInfo={slotInfo} />);
+    await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).value).toContain('PLA Basic tune'));
+
+    const payload = await configure();
+    expect(payload.cali_idx).toBe(3);
+    expect(payload.clear_k_profile).toBe(false);
+  });
+
+  it('K profiles that could not be read are not a removal', async () => {
+    (api.getKProfiles as ReturnType<typeof vi.fn>).mockRejectedValue(new Error('The printer did not answer'));
+    render(<ConfigureAmsSlotModal {...defaultProps} slotInfo={slotInfo} />);
+    await waitFor(() => expect(screen.getAllByText(/could not be read/).length).toBeGreaterThan(0));
+
+    const payload = await configure();
+    expect(payload.cali_idx).toBe(-1);
+    expect(payload.clear_k_profile).toBe(false);
+  });
+
+  it('nothing matching the preset is not a removal', async () => {
+    (api.getKProfiles as ReturnType<typeof vi.fn>).mockResolvedValue({ profiles: [kp(4, 'unrelated-petg-tune', 'GFG98')] });
+    render(<ConfigureAmsSlotModal {...defaultProps} slotInfo={slotInfo} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: /unrelated-petg-tune/ })).toBeInTheDocument());
+
+    const payload = await configure();
+    expect(payload.cali_idx).toBe(-1);
+    expect(payload.clear_k_profile).toBe(false);
+  });
+
+  it('opens on the stored profile even when it does not match the filament', async () => {
+    (api.getKProfiles as ReturnType<typeof vi.fn>).mockResolvedValue({
+      profiles: [kp(3, 'PLA Basic tune', 'GFL05'), kp(9, 'SUNLU PLA META GEN2', 'GFSNL99')],
+    });
+    (api.getSlotSpoolDefaults as ReturnType<typeof vi.fn>).mockResolvedValue({ ...noStoredProfile, cali_idx: 9, extruder: 0 });
+    render(<ConfigureAmsSlotModal {...defaultProps} slotInfo={slotInfo} />);
+    await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).value).toContain('SUNLU PLA META GEN2'));
+
+    const payload = await configure();
+    expect(payload.cali_idx).toBe(9);
+  });
+
+  it('does not open on a stored profile measured on another nozzle flow', async () => {
+    (api.getPrinterStatus as ReturnType<typeof vi.fn>).mockResolvedValue({
+      nozzles: [{ nozzle_type: 'HS01', nozzle_diameter: '0.4' }],
+    });
+    (api.getKProfiles as ReturnType<typeof vi.fn>).mockResolvedValue({
+      profiles: [kp(3, 'PLA Basic tune', 'GFL05'), { ...kp(9, 'SUNLU PLA META GEN2', 'GFSNL99'), nozzle_id: 'HH00-0.4' }],
+    });
+    (api.getSlotSpoolDefaults as ReturnType<typeof vi.fn>).mockResolvedValue({ ...noStoredProfile, cali_idx: 9, extruder: 0 });
+    render(<ConfigureAmsSlotModal {...defaultProps} slotInfo={slotInfo} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: /SUNLU PLA META GEN2/ })).toBeInTheDocument());
+    await waitFor(() => expect((screen.getByRole('combobox') as HTMLSelectElement).value).toContain('PLA Basic tune'));
+
+    const payload = await configure();
+    expect(payload.cali_idx).toBe(3);
   });
 });

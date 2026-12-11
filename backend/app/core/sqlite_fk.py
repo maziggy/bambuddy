@@ -54,6 +54,9 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         ("spool_usage_history", "archive_id"),
         # spool
         ("spool_usage_history", "spool_id"),
+        # The next spool given the id would show the deleted one's 3DFP
+        # filament, price and Reorder link (#2981).
+        ("threedfp_spool_links", "spool_id"),
         ("telegram_pending_verdicts", "archive_id"),
         ("wallet_transactions", "print_archive_id"),
         # library_files. print_queue.library_file_id is CASCADE in the model, but
@@ -66,6 +69,12 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         ("print_batches", "library_file_id"),
         ("print_queue", "library_file_id"),
         ("print_queue_variants", "library_file_id"),
+        # library_folders: a virtual printer's uploads would go into the next
+        # folder given the id, maybe someone's private one.
+        ("virtual_printers", "library_folder_id"),
+        # virtual_printers: an approved upload would go to the folder of the
+        # next virtual printer given the id.
+        ("pending_uploads", "virtual_printer_id"),
         # print_queue
         ("pipeline_jobs", "queue_entry_id"),
         ("print_log_entries", "queue_item_id"),
@@ -96,6 +105,10 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         # A printer given a deleted one's id would never be told about the
         # faults that printer was notified about (#3486).
         ("hms_notified_faults", "printer_id"),
+        # ... and never be told its slots ran low, for the same reason (#3877).
+        ("filament_low_notified", "printer_id"),
+        # A deleted printer's external slot names and links (#3874).
+        ("external_slot_settings", "printer_id"),
         # A profile default's K profile would select a calibration slot on
         # the next printer given the id (#1326).
         ("filament_profile_default_k_profile", "printer_id"),
@@ -134,6 +147,7 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         ("library_folders", "created_by_id"),
         ("long_lived_tokens", "user_id"),
         ("maintenance_log_entries", "performed_by_id"),
+        ("pending_uploads", "uploaded_by_id"),
         ("pipeline_runs", "created_by"),
         ("print_archives", "created_by_id"),
         ("print_batches", "created_by_id"),
@@ -143,7 +157,10 @@ APPLIED: frozenset[tuple[str, str]] = frozenset(
         ("slicer_pipelines", "created_by"),
         # A new user given the id would have their cloud sign-in used for the
         # slot's preset (#3519).
+        # A preset owned by a deleted user must not pass to the next user given the id (#3514).
+        ("slicer_preset_resolutions", "user_id"),
         ("spool_assignment", "assigned_by_user_id"),
+        ("spoolman_slot_assignments", "assigned_by_user_id"),
         ("sponsor_toast_state", "user_id"),
         ("user_email_preferences", "user_id"),
         ("user_groups", "user_id"),

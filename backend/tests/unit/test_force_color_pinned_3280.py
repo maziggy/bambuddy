@@ -38,6 +38,7 @@ def _item(**overrides):
     item = MagicMock()
     item.id = 495
     item.printer_id = 4
+    item.created_by_id = None  # no creator: unrestricted filament scope (#3522)
     item.archive_id = 460
     item.library_file_id = None
     item.plate_id = None
@@ -118,9 +119,10 @@ class TestMatcherHonoursForcedSlots:
         assert PrintScheduler()._match_filaments_to_slots([unforced, forced], trays) == [1, 0]
 
     def test_an_unforced_slot_still_falls_back_to_type_only(self):
-        """Nothing changes for jobs that did not ask for strict matching."""
+        """Jobs that did not ask for strict matching still get a tray of the type:
+        the nearest colour, white, since #3917 (it was the first PLA, black)."""
         req = {"slot_id": 1, "type": "PLA", "color": "#A4AAAC", "tray_info_idx": ""}
-        assert PrintScheduler()._match_filaments_to_slots([req], A1_TRAYS) == [1]
+        assert PrintScheduler()._match_filaments_to_slots([req], A1_TRAYS) == [3]
 
 
 class TestOverridesCarryTheForceFlag:

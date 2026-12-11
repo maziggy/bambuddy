@@ -521,6 +521,128 @@ describe('CameraTile', () => {
   });
 });
 
+// A renewal closes the old stream before it opens the new one, and the tile
+// had no picture until the new stream's first frame: a second or two of black
+// on every tile, every minute (#3837). The last frame stays up instead.
+describe('CameraTile keeps the last frame through a renewal', () => {
+  let drawImage: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+    drawImage = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => ({ drawImage }) as unknown as CanvasRenderingContext2D,
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  // jsdom decodes no image: a stream that showed a frame has its size.
+  function showsFrame(img: HTMLImageElement) {
+    Object.defineProperty(img, 'naturalWidth', { value: 1280, configurable: true });
+    Object.defineProperty(img, 'naturalHeight', { value: 720, configurable: true });
+  }
+
+  async function renderLiveTile() {
+    const view = render(
+      <CameraTile printerId={42} printerName="X1C-Lab" mode="live" snapshotIntervalMs={5000} connected />,
+    );
+    await flushMicrotasks();
+    const frozen = () => view.container.querySelector('canvas') as HTMLCanvasElement | null;
+    return { ...view, frozen };
+  }
+
+  it('shows the last frame from the close until the new stream shows one', async () => {
+    const { frozen } = await renderLiveTile();
+    const old = screen.getByAltText('X1C-Lab') as HTMLImageElement;
+    showsFrame(old);
+    expect(frozen()?.hidden).toBe(true);
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    // Copied before the close, and the old stream is still closed first.
+    expect(drawImage).toHaveBeenCalledWith(old, 0, 0);
+    expect(old.getAttribute('src')).toBeNull();
+    expect(frozen()?.hidden).toBe(false);
+
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    const renewed = screen.getByAltText('X1C-Lab');
+    expect(renewed).not.toBe(old);
+    expect(frozen()?.hidden).toBe(false);
+
+    await act(async () => {
+      renewed.dispatchEvent(new Event('load'));
+    });
+    expect(frozen()?.hidden).toBe(true);
+    // Its copy of the frame is freed, not only hidden.
+    expect(frozen()?.width).toBe(0);
+  });
+
+  it('drops the last frame when the renewed stream fails', async () => {
+    const { frozen } = await renderLiveTile();
+    showsFrame(screen.getByAltText('X1C-Lab') as HTMLImageElement);
+    await act(async () => {
+      vi.advanceTimersByTime(60_500);
+    });
+    expect(frozen()?.hidden).toBe(false);
+
+    await act(async () => {
+      screen.getByAltText('X1C-Lab').dispatchEvent(new Event('error'));
+    });
+    expect(frozen()?.hidden).toBe(true);
+  });
+
+  it('does not show the last frame for longer than 10 seconds', async () => {
+    // A renewal with no frame fails only after 15 s; a picture that old must
+    // not pass for live video.
+    const { frozen } = await renderLiveTile();
+    showsFrame(screen.getByAltText('X1C-Lab') as HTMLImageElement);
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(9_999);
+    });
+    expect(frozen()?.hidden).toBe(false);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(frozen()?.hidden).toBe(true);
+    expect(frozen()?.width).toBe(0);
+  });
+
+  it('keeps nothing when the stream had shown no frame yet', async () => {
+    const { frozen } = await renderLiveTile();
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(drawImage).not.toHaveBeenCalled();
+    expect(frozen()?.hidden).toBe(true);
+  });
+
+  it('drops the last frame when the tile leaves live mode', async () => {
+    const { frozen, rerender } = await renderLiveTile();
+    showsFrame(screen.getByAltText('X1C-Lab') as HTMLImageElement);
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(frozen()?.hidden).toBe(false);
+
+    rerender(
+      <CameraTile printerId={42} printerName="X1C-Lab" mode="snapshot" snapshotIntervalMs={5000} connected />,
+    );
+    await flushMicrotasks();
+    expect(frozen()?.hidden).toBe(true);
+  });
+});
+
 // A portrait camera in a 16:9 tile was turned at the tile's size and cut off
 // at the top and bottom (#3362).
 describe('CameraTile with a camera turned sideways', () => {

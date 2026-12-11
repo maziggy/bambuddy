@@ -49,6 +49,7 @@ from backend.app.services.bambu_cloud import (
     BambuCloudAuthError,
     BambuCloudError,
     BambuCloudService,
+    BambuCloudUpdateFailed,
     invalidate_validation_cache,
 )
 
@@ -67,7 +68,9 @@ from backend.app.services.bambu_cloud_credentials import (
     is_cloud_token_invalid,
     mark_cloud_token_invalid,
 )
+from backend.app.services.cloud_preset_refs import retarget_cloud_preset, retarget_spoolman_spools
 from backend.app.utils.filament_ids import filament_id_to_setting_id
+from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
 logger = logging.getLogger(__name__)
 
@@ -640,6 +643,27 @@ async def get_slicer_settings(
                 )
             setattr(result, our_type, parsed)
 
+        # This list is the user's own: each custom filament preset in it is
+        # theirs, so a tag read, which acts for nobody, looks it up with their
+        # sign-in (#3514). Its filament id comes with it.
+        # Never at the cost of the list itself.
+        try:
+            from backend.app.services.slicer_filament_resolver import remember_preset
+
+            for preset in result.filament:
+                base = (preset.setting_id or "").split("_")[0]
+                if preset.is_custom and base.startswith(("PFUS", "PFCN")):
+                    await remember_preset(
+                        db,
+                        base,
+                        user_id=current_user.id if isinstance(current_user, User) else None,
+                        tray_info_idx=preset.filament_id,
+                        sub_brand=(preset.name or "").split("@")[0].strip() or None,
+                    )
+            await db.commit()
+        except Exception as e:
+            logger.warning("Owners of the listed presets not recorded: %s", e)
+
         return result
     except BambuCloudAuthError:
         # The sign-in is kept: /cloud/status shows it as expired from the stored
@@ -791,112 +815,6 @@ async def _resolve_cloud_filament(setting_id: str, cloud: BambuCloudService, acc
         _filament_inflight.pop(key, None)
 
 
-# Built-in filament ID → name mapping (fallback when cloud API and local profiles
-# don't have the entry). Based on Bambu Lab's known filament catalogue.
-_BUILTIN_FILAMENT_NAMES: dict[str, str] = {
-    "GFA00": "Bambu PLA Basic",
-    "GFA01": "Bambu PLA Matte",
-    "GFA02": "Bambu PLA Metal",
-    "GFA05": "Bambu PLA Silk",
-    "GFA06": "Bambu PLA Silk+",
-    "GFA07": "Bambu PLA Marble",
-    "GFA08": "Bambu PLA Sparkle",
-    "GFA09": "Bambu PLA Tough",
-    "GFA10": "Bambu PLA Tough+",
-    "GFA11": "Bambu PLA Aero",
-    "GFA12": "Bambu PLA Glow",
-    "GFA13": "Bambu PLA Dynamic",
-    "GFA15": "Bambu PLA Galaxy",
-    "GFA16": "Bambu PLA Wood",
-    "GFA17": "Bambu PLA Translucent",
-    "GFA18": "Bambu PLA Lite",
-    "GFA19": "Bambu PLA Pure",
-    "GFA50": "Bambu PLA-CF",
-    "GFB00": "Bambu ABS",
-    "GFB01": "Bambu ASA",
-    "GFB02": "Bambu ASA-Aero",
-    "GFB50": "Bambu ABS-GF",
-    "GFB51": "Bambu ASA-CF",
-    "GFB60": "PolyLite ABS",
-    "GFB61": "PolyLite ASA",
-    "GFB98": "Generic ASA",
-    "GFB99": "Generic ABS",
-    "GFC00": "Bambu PC",
-    "GFC01": "Bambu PC FR",
-    "GFC99": "Generic PC",
-    "GFG00": "Bambu PETG Basic",
-    "GFG01": "Bambu PETG Translucent",
-    "GFG02": "Bambu PETG HF",
-    "GFG03": "Bambu PETG Matte",
-    "GFG50": "Bambu PETG-CF",
-    "GFG60": "PolyLite PETG",
-    "GFG96": "Generic PETG HF",
-    "GFG97": "Generic PCTG",
-    "GFG98": "Generic PETG-CF",
-    "GFG99": "Generic PETG",
-    "GFL00": "PolyLite PLA",
-    "GFL01": "PolyTerra PLA",
-    "GFL03": "eSUN PLA+",
-    "GFL04": "Overture PLA",
-    "GFL05": "Overture Matte PLA",
-    "GFL06": "Fiberon PETG-ESD",
-    "GFL50": "Fiberon PA6-CF",
-    "GFL51": "Fiberon PA6-GF",
-    "GFL52": "Fiberon PA12-CF",
-    "GFL53": "Fiberon PA612-CF",
-    "GFL54": "Fiberon PET-CF",
-    "GFL55": "Fiberon PETG-rCF",
-    "GFL95": "Generic PLA High Speed",
-    "GFL96": "Generic PLA Silk",
-    "GFL98": "Generic PLA-CF",
-    "GFL99": "Generic PLA",
-    "GFN03": "Bambu PA-CF",
-    "GFN04": "Bambu PAHT-CF",
-    "GFN05": "Bambu PA6-CF",
-    "GFN06": "Bambu PPA-CF",
-    "GFN08": "Bambu PA6-GF",
-    "GFN96": "Generic PPA-GF",
-    "GFN97": "Generic PPA-CF",
-    "GFN98": "Generic PA-CF",
-    "GFN99": "Generic PA",
-    "GFP95": "Generic PP-GF",
-    "GFP96": "Generic PP-CF",
-    "GFP97": "Generic PP",
-    "GFP98": "Generic PE-CF",
-    "GFP99": "Generic PE",
-    "GFR98": "Generic PHA",
-    "GFR99": "Generic EVA",
-    "GFS00": "Bambu Support W",
-    "GFS01": "Bambu Support G",
-    "GFS02": "Bambu Support For PLA",
-    "GFS03": "Bambu Support For PA/PET",
-    "GFS04": "Bambu PVA",
-    "GFS05": "Bambu Support For PLA/PETG",
-    "GFS06": "Bambu Support for ABS",
-    "GFS97": "Generic BVOH",
-    "GFS98": "Generic HIPS",
-    "GFS99": "Generic PVA",
-    "GFSNL02": "SUNLU PLA Matte",
-    "GFSNL03": "SUNLU PLA+",
-    "GFSNL04": "SUNLU PLA+ 2.0",
-    "GFSNL05": "SUNLU Silk PLA+",
-    "GFSNL06": "SUNLU PLA Marble",
-    "GFSNL07": "SUNLU Wood PLA",
-    "GFSNL08": "SUNLU PETG",
-    "GFT01": "Bambu PET-CF",
-    "GFT02": "Bambu PPS-CF",
-    "GFT97": "Generic PPS",
-    "GFT98": "Generic PPS-CF",
-    "GFU00": "Bambu TPU 95A HF",
-    "GFU01": "Bambu TPU 95A",
-    "GFU02": "Bambu TPU for AMS",
-    "GFU03": "Bambu TPU 90A",
-    "GFU04": "Bambu TPU 85A",
-    "GFU98": "Generic TPU for AMS",
-    "GFU99": "Generic TPU",
-}
-
-
 async def _enrich_from_local_presets(
     unresolved_ids: list[str],
     result: dict,
@@ -959,7 +877,7 @@ async def _enrich_from_local_presets(
     # Phase 4: Fall back to built-in filament name table for any still without a name
     for fid in unresolved_ids:
         if fid not in result or not result[fid].get("name"):
-            name = _BUILTIN_FILAMENT_NAMES.get(fid, "")
+            name = BUILTIN_FILAMENT_NAMES.get(fid, "")
             if name:
                 # Preserve K value from earlier phases if available
                 existing_k = result.get(fid, {}).get("k")
@@ -1173,6 +1091,32 @@ async def get_firmware_updates(
         await cloud.close()
 
 
+async def _follow_cloud_preset(db: AsyncSession, old_id: str, new_id: str, new_name: str | None = None) -> None:
+    """Move stored references to the edited preset's new id (#3930).
+
+    The cloud edit is done by now, so a database error here must not report
+    it as failed: it is logged, and the references keep the old id.
+    """
+    try:
+        await retarget_cloud_preset(db, old_id, new_id, new_name)
+    except Exception:
+        await db.rollback()
+        logger.exception("Cloud preset %s is now %s, but its stored references could not be moved", old_id, new_id)
+    try:
+        await retarget_spoolman_spools(db, old_id, new_id, new_name)
+    except Exception:
+        # Spoolman is down or refused: those spools keep the old id until
+        # their preset is picked again.
+        logger.exception("Cloud preset %s is now %s, but Spoolman spools could not be moved", old_id, new_id)
+
+
+def _drop_cached_cloud_presets() -> None:
+    """Drop the Slice dialog's cached cloud preset lists (#3930); imported here, the module imports this one."""
+    from backend.app.api.routes.slicer_presets import invalidate_cloud_presets
+
+    invalidate_cloud_presets()
+
+
 @router.post("/settings")
 async def create_setting(
     request: SlicerSettingCreate,
@@ -1199,6 +1143,7 @@ async def create_setting(
             setting=request.setting,
             version=request.version,
         )
+        _drop_cached_cloud_presets()
         return data
     except BambuCloudAuthError:
         # The sign-in is kept: /cloud/status shows it as expired from the stored
@@ -1233,7 +1178,19 @@ async def update_setting(
             name=request.name,
             setting=request.setting,
         )
+        # The edit is a new copy under a new id (#3930): the cached lists and
+        # the pipelines and AMS slot mappings that named the old id follow it.
+        _drop_cached_cloud_presets()
+        await _follow_cloud_preset(db, setting_id, data.get("setting_id") or "", data.get("name"))
         return data
+    except BambuCloudUpdateFailed as e:
+        # The old preset was deleted and the new copy refused. Restored from the
+        # old one when that worked, under yet another id, which the references
+        # then follow.
+        _drop_cached_cloud_presets()
+        if e.restored_setting_id:
+            await _follow_cloud_preset(db, setting_id, e.restored_setting_id)
+        raise HTTPException(status_code=502, detail=str(e))
     except BambuCloudAuthError:
         # The sign-in is kept: /cloud/status shows it as expired from the stored
         # token and its invalid flag, and the region carries to the next sign-in.
@@ -1262,6 +1219,7 @@ async def delete_setting(
 
     try:
         result = await cloud.delete_setting(setting_id)
+        _drop_cached_cloud_presets()
         return SlicerSettingDeleteResponse(
             success=result.get("success", True),
             message=result.get("message", "Setting deleted"),
@@ -1353,11 +1311,11 @@ async def get_builtin_filaments(
     """
     Get built-in filament names as a fallback source.
 
-    Returns the static _BUILTIN_FILAMENT_NAMES table as a list of
-    {filament_id, name} objects.  Used by the frontend when cloud
-    and local profiles are unavailable.
+    Returns the static BUILTIN_FILAMENT_NAMES table, generated from Bambu
+    Studio's profiles, as a list of {filament_id, name} objects.  Used by the
+    frontend when cloud and local profiles are unavailable.
     """
-    return [{"filament_id": fid, "name": name} for fid, name in _BUILTIN_FILAMENT_NAMES.items()]
+    return [{"filament_id": fid, "name": name} for fid, name in BUILTIN_FILAMENT_NAMES.items()]
 
 
 # filament_id → name mappings (resolved from cloud preset details), one per

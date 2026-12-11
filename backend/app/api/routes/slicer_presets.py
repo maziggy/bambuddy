@@ -44,6 +44,7 @@ from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.models.user import User
 from backend.app.schemas.slicer import PresetRef
 from backend.app.schemas.slicer_presets import (
+    LoadedSpoolNozzle,
     LoadedSpoolPreset,
     LoadedSpoolPrinter,
     LoadedSpoolsResponse,
@@ -59,6 +60,7 @@ from backend.app.services.bambu_cloud import (
     BambuCloudService,
 )
 from backend.app.services.bambu_cloud_credentials import get_stored_token
+from backend.app.services.nozzle_volume_type import fitted_nozzles, rack_nozzles
 from backend.app.services.orca_cloud import (
     OrcaCloudAuthError,
     OrcaCloudError,
@@ -72,6 +74,7 @@ from backend.app.services.slicer_api import (
 )
 from backend.app.utils.printer_models import (
     PRINTER_MODEL_MAP,
+    is_nozzle_rack_model,
     normalize_printer_model,
     normalize_printer_model_id,
 )
@@ -102,6 +105,16 @@ _cloud_cache: dict[tuple[int, str], tuple[float, dict[str, list[UnifiedPreset]]]
 
 # Same shape for Orca Cloud — keyed on (user_id, access_token-fingerprint).
 _orca_cloud_cache: dict[tuple[int, str], tuple[float, dict[str, list[UnifiedPreset]]]] = {}
+
+
+def invalidate_cloud_presets() -> None:
+    """Drop the cached Bambu Cloud preset lists after a preset was created, edited or deleted (#3930).
+
+    An edit gives the preset a new id; a cached list would still offer the old,
+    deleted one for up to ``_CLOUD_TTL_S``, and a slice with it fails. Every
+    user's entry: the same cloud account can be signed in for several users.
+    """
+    _cloud_cache.clear()
 
 
 def _token_fingerprint(token: str) -> str:
@@ -882,10 +895,12 @@ async def list_loaded_spools(
     printers = (await db.execute(query)).scalars().all()
 
     connected: list[tuple[Printer, dict]] = []
+    states = {}
     for printer in printers:
         state = printer_manager.get_status(printer.id)
         if state is None or not state.connected:
             continue
+        states[printer.id] = state
         connected.append((printer, state.raw_data or {}))
     if not connected:
         return LoadedSpoolsResponse()
@@ -935,6 +950,14 @@ async def list_loaded_spools(
                 ams=units,
                 external=external,
                 external_holders=len(holders),
+                nozzles=[
+                    LoadedSpoolNozzle(extruder_id=n.extruder_id, diameter=n.diameter, flow=n.flow)
+                    for n in fitted_nozzles(states[printer.id], printer.nozzle_count)
+                ],
+                rack=[
+                    LoadedSpoolNozzle(extruder_id=n.extruder_id, diameter=n.diameter, flow=n.flow)
+                    for n in (rack_nozzles(states[printer.id]) if is_nozzle_rack_model(printer.model) else [])
+                ],
             )
         )
     return LoadedSpoolsResponse(printers=out)

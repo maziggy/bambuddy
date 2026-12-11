@@ -76,9 +76,9 @@ def canonical_filament_type(ftype: str | None) -> str:
 # is the list Bambuddy itself offers when a preset is created, so every value in
 # it has to appear here -- ``TestTheMaterialsBambuddyOffers`` fails if one does
 # not. On top of that, every "Generic X" entry in
-# ``cloud._BUILTIN_FILAMENT_NAMES`` names a real type, the "Bambu X" entries add
-# the composites, and the frontend's ``parsePresetName`` list contributes
-# PEEK / PEI / PC-CF / PC-ABS.
+# ``filament_names.BUILTIN_FILAMENT_NAMES`` names a real type, the "Bambu X"
+# entries add the composites, and the frontend's ``parsePresetName`` list
+# contributes PEEK / PEI / PC-CF / PC-ABS.
 #
 # A filled or foamed variant is a type of its own, not a flavour of the base
 # material: PLA-AERO is a foaming PLA and PLA-GF a glass-filled one, and a slot
@@ -275,6 +275,21 @@ def support_filament_type(tray_type: str | None, filament_id: str | None, preset
     if suffixed and _SUPPORT_WORD.search(preset_name or ""):
         return suffixed
     return tray_type or ""
+
+
+def is_printer_filament_type(name: str | None) -> bool:
+    """Whether ``name`` is exactly one of the types an AMS slot can carry, in any case."""
+    return (name or "").strip().upper() in _PRINTER_TYPE_SET
+
+
+def known_printer_filament_type(text: str | None) -> str | None:
+    """``printer_filament_type`` when it places ``text`` on a known type, else ``None``.
+
+    For reading a material out of a preset name ("Bambu PETG HF @BBL X2D" is
+    PETG), where an unrecognised name must not be taken for a type.
+    """
+    reduced = printer_filament_type(text)
+    return reduced if reduced in _PRINTER_TYPE_SET else None
 
 
 def nozzle_temp_range(material: str | None, tray_type: str | None) -> tuple[int, int]:

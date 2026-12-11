@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool, spoolman_net_weight
-from backend.app.api.routes.spoolman_inventory import _announce_freed_slots, _clear_stale_tag_links
+from backend.app.api.routes.spoolman_inventory import _announce_freed_slots, _clear_stale_tag_links, _live_slot_tray
 from backend.app.core.auth import (
     RequestPrinterScope,
     RequirePermissionIfAuthEnabled,
@@ -33,6 +33,13 @@ from backend.app.services.ams_slot_presence import spool_present
 from backend.app.services.inventory_mode import spoolman_owns_assignments
 from backend.app.services.printer_manager import PrinterManager, printer_manager
 from backend.app.services.slicer_filament_resolver import resolve_slicer_filament
+from backend.app.services.slot_filament_weight import (
+    SPOOLMAN,
+    filament_weight,
+    is_rfid_tray,
+    mark_pending,
+    weight_handled,
+)
 from backend.app.services.slot_nozzle import resolve_slot_nozzle
 from backend.app.services.spool_filament_preset import resolve_spoolman_preset
 from backend.app.services.spoolman import (
@@ -43,7 +50,8 @@ from backend.app.services.spoolman import (
     get_spoolman_client,
     init_spoolman_client,
 )
-from backend.app.services.spoolman_slot_sync import write_slot_results
+from backend.app.services.spoolman_slot_sync import UPSERT_SLOT_SQL, write_slot_results
+from backend.app.utils.ams_slot_colors import live_tag_colors, slot_colors
 from backend.app.utils.filament_ids import (
     GENERIC_FILAMENT_IDS,
     filament_id_to_setting_id,
@@ -962,13 +970,7 @@ async def link_spool(
         p_id, a_id, t_id = printer_context
         try:
             await db.execute(
-                text(
-                    "INSERT INTO spoolman_slot_assignments"
-                    " (printer_id, ams_id, tray_id, spoolman_spool_id)"
-                    " VALUES (:printer_id, :ams_id, :tray_id, :spool_id)"
-                    " ON CONFLICT(printer_id, ams_id, tray_id)"
-                    " DO UPDATE SET spoolman_spool_id = excluded.spoolman_spool_id"
-                ),
+                text(UPSERT_SLOT_SQL),
                 {"printer_id": p_id, "ams_id": a_id, "tray_id": t_id, "spool_id": spool_id},
             )
             await spool_swaps.record_assignment(db, p_id, a_id, t_id, spool_id, spool_swaps.SPOOLMAN)
@@ -1042,11 +1044,22 @@ async def link_spool(
                 tray_color = (mapped.get("rgba") or "808080FF").upper()
                 if len(tray_color) == 6:
                     tray_color = tray_color + "FF"
+                # Its colours for a printer that reads them from cols/ctype (#3767).
+                tray_colors, tray_ctype = slot_colors(
+                    tray_color,
+                    mapped.get("extra_colors"),
+                    subtype=subtype,
+                    multi_color_direction=mapped.get("multi_color_direction"),
+                )
 
                 # Pull printer state via printer_manager (mqtt_client.printer_state
                 # was a non-existent attribute — the hasattr check silently
                 # returned None, defeating every state-based lookup below).
                 state = printer_manager.get_status(p_id)
+                # The slot holding the tag being linked keeps the colours the
+                # tag gave it (#3767).
+                if (tag_colors := live_tag_colors(state, a_id, t_id, spool_tag, spool_tag)) is not None:
+                    tray_colors, tray_ctype = tag_colors
                 slot_nozzle = resolve_slot_nozzle(state, a_id, t_id, printer_manager.get_model(p_id))
                 nozzle_diameter = slot_nozzle.diameter
 
@@ -1120,7 +1133,7 @@ async def link_spool(
                 for kp in kp_rows:
                     if kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
                         continue
-                    if not slot_nozzle.flow_matches(kp.nozzle_type):
+                    if not slot_nozzle.applies(kp):
                         continue
                     if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
                         exact_kp = kp
@@ -1168,7 +1181,16 @@ async def link_spool(
                         "printer" if printer_kp else "stored",
                     )
 
-                mqtt_client.ams_set_filament_setting(
+                # The spool's weight follows the setting, as on a slot
+                # assignment. The tag in the tray was just linked to this
+                # spool, so the grams are this tray's.
+                link_tray = _live_slot_tray(state, a_id, t_id)
+                then_weight = filament_weight(
+                    spoolman_net_weight(spool_data),
+                    spool_data.get("remaining_weight"),
+                    rfid=is_rfid_tray(link_tray),
+                )
+                sent = mqtt_client.ams_set_filament_setting(
                     ams_id=a_id,
                     tray_id=t_id,
                     tray_info_idx=effective_tray_info_idx,
@@ -1178,7 +1200,16 @@ async def link_spool(
                     nozzle_temp_min=temp_min,
                     nozzle_temp_max=temp_max,
                     setting_id=effective_setting_id,
+                    tray_colors=tray_colors,
+                    tray_ctype=tray_ctype,
+                    then_weight=then_weight,
                 )
+                if sent:
+                    weight_handled((p_id, a_id, t_id), (SPOOLMAN, spool_id), then_weight)
+                else:
+                    # A printer that is switched off refuses the publish: the
+                    # slot gets its weight from the pass once it is back.
+                    mark_pending((p_id, a_id, t_id))
 
                 sent_cali_idx: int | None = None
                 if matching_kp and matching_kp.cali_idx is not None:
@@ -1418,13 +1449,7 @@ async def create_spool_from_slot(
     if sync_result.get("id"):
         try:
             await db.execute(
-                text(
-                    "INSERT INTO spoolman_slot_assignments"
-                    " (printer_id, ams_id, tray_id, spoolman_spool_id)"
-                    " VALUES (:printer_id, :ams_id, :tray_id, :spool_id)"
-                    " ON CONFLICT(printer_id, ams_id, tray_id)"
-                    " DO UPDATE SET spoolman_spool_id = excluded.spoolman_spool_id"
-                ),
+                text(UPSERT_SLOT_SQL),
                 {
                     "printer_id": req.printer_id,
                     "ams_id": req.ams_id,

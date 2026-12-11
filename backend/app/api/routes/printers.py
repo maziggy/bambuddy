@@ -3,12 +3,13 @@ import logging
 import re
 import secrets
 import zipfile
+from dataclasses import asdict
 from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
@@ -28,20 +29,28 @@ from backend.app.core.printer_scope import PrinterScope, location_grantees
 from backend.app.core.tasks import spawn_background_task
 from backend.app.core.websocket import ws_manager
 from backend.app.models.ams_label import AmsLabel
+from backend.app.models.external_slot import ExternalSlotSetting as ExternalSlotSettingRow
 from backend.app.models.printer import Printer
 from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.models.user import User
 from backend.app.schemas.printer import (
+    EXTERNAL_TRAY_IDS,
     AmsLabelBody,
     AMSTray,
     AMSUnit,
     DiagnosticRequest,
+    DryingPlanResponse,
+    DryingPlanTray,
+    ExternalSlotSetting,
+    ExternalSlotSettingBody,
     ExtruderSlotResponse,
     FilaSwitchResponse,
     HmsActionBody,
     NextPause,
     NozzleInfoResponse,
     NozzleRackSlot,
+    PandaBreathCommand,
+    PandaBreathState,
     PrinterCreate,
     PrinterDiagnosticResult,
     PrinterFilesDownloadRequest,
@@ -51,13 +60,14 @@ from backend.app.schemas.printer import (
     PrinterStatus,
     PrinterUpdate,
     PrintOptionsResponse,
+    QueuePreheat,
     WLEDConnectionInfo,
     WLEDPreset,
     WLEDPresetListRequest,
     WLEDPresetTestRequest,
     hms_error_responses,
 )
-from backend.app.services import camera_light as camera_light_service, drying_preflight, kprofile_drift
+from backend.app.services import camera_light as camera_light_service, drying_preflight, kprofile_drift, plate_clear
 from backend.app.services.bambu_ftp import (
     DownloadDeadlineExceeded,
     FileNotOnPrinterError,
@@ -70,8 +80,12 @@ from backend.app.services.bambu_ftp import (
     get_storage_info_async,
     list_files_result_async,
 )
+from backend.app.services.drying_plan import blank_slot_trays, load_material_table, plan_drying
 from backend.app.services.hms_actions import HMSAction
+from backend.app.services.inventory_stock import inventory_stock
+from backend.app.services.panda_breath import panda_breath_service
 from backend.app.services.pause_eta import next_pause
+from backend.app.services.plate_changer import clear_count_unknown
 from backend.app.services.print_storage import ftp_probe_paths, print_file_reachable_over_ftp
 from backend.app.services.printer_diagnostic import run_connection_diagnostic
 from backend.app.services.printer_file_cache import printer_file_cache
@@ -106,7 +120,7 @@ from backend.app.services.printer_media import (
     start_printer_files_job,
 )
 from backend.app.services.slicer_filament_resolver import _ORCA_PROFILE_ID, lookup_orca_filament_id
-from backend.app.services.slot_nozzle import reports_two_nozzles, resolve_slot_nozzle
+from backend.app.services.slot_nozzle import resolve_slot_nozzle
 from backend.app.services.wled import WLEDResponseError, wled_manager
 from backend.app.utils.filament_finish import different_finish, finish_generic_id
 from backend.app.utils.filament_ids import (
@@ -127,7 +141,9 @@ from backend.app.utils.tray_ids import (
     external_tray_id,
     global_tray_id as studio_global_tray_id,
     is_ams_ht_id,
+    is_rack_tray_id,
     legacy_tray_index,
+    unit_label,
 )
 
 logger = logging.getLogger(__name__)
@@ -321,6 +337,42 @@ async def list_usb_cameras(
     return {"cameras": cameras}
 
 
+@router.get("/inventory-filaments")
+async def get_inventory_filaments(
+    _=RequirePermissionIfAuthEnabled(Permission.QUEUE_CREATE, Permission.INVENTORY_READ),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Built-in inventory stock per type + colour + variant, for the filament override (#3590).
+
+    It is the inventory's stock, so the caller needs ``inventory:read`` next to
+    ``queue:create`` (an API key: Queue and Read Status), like the inventory's
+    own read routes. Not printer-specific, so no printer scope applies. In
+    Spoolman mode there is no built-in stock: ``inventory_available`` is False
+    and the list empty.
+    """
+    entries = await inventory_stock(db)
+    if entries is None:
+        return {"inventory_available": False, "filaments": []}
+    return {
+        "inventory_available": True,
+        "filaments": [
+            {
+                "type": e.type,
+                "color": e.color,
+                "tray_info_idx": e.tray_info_idx,
+                "subtype": e.subtype,
+                "color_name": e.color_name,
+                "rgba": e.rgba,
+                "extra_colors": e.extra_colors,
+                "effect_type": e.effect_type,
+                "spool_count": e.spool_count,
+                "remaining_grams": e.remaining_grams,
+            }
+            for e in entries
+        ],
+    }
+
+
 @router.get("/available-filaments")
 async def get_available_filaments(
     model: str = Query(..., description="Target printer model"),
@@ -333,101 +385,9 @@ async def get_available_filaments(
 
     Used by the frontend to offer filament override options for model-based queue assignment.
     """
-    from backend.app.utils.printer_models import normalize_printer_model, normalize_printer_model_id
+    from backend.app.services.loaded_filaments import loaded_filaments
 
-    # Normalize model name
-    normalized_model = normalize_printer_model(model) or normalize_printer_model_id(model) or model
-
-    query = (
-        select(Printer).where(func.lower(Printer.model) == normalized_model.lower()).where(Printer.is_active == True)  # noqa: E712
-    )
-    if location:
-        query = query.where(Printer.location == location)
-
-    result = await db.execute(query)
-    printers_list = [p for p in result.scalars().all() if printer_scope.allows(p.id)]
-
-    if not printers_list:
-        return []
-
-    # Collect filaments from all matching printers
-    # Dedup key includes extruder_id and tray_sub_brands so "PLA Basic" and "PLA Matte" appear separately
-    seen: set[tuple[str, str, str, int | None]] = set()  # (type_upper, color_normalized, sub_brands_upper, extruder_id)
-    filaments = []
-
-    for printer in printers_list:
-        status = printer_manager.get_status(printer.id)
-        if not status:
-            continue
-
-        # Get ams_extruder_map for dual-nozzle printers
-        ams_extruder_map = status.raw_data.get("ams_extruder_map", {})
-        # Same signal the scheduler matches with (#2771): without an AMS the map
-        # is empty on a dual-nozzle printer too.
-        is_dual_nozzle = reports_two_nozzles(status)
-
-        # AMS trays
-        for ams_unit in status.raw_data.get("ams", []):
-            ams_id = str(ams_unit.get("id", 0))
-            extruder_id = ams_extruder_map.get(ams_id)
-            for tray in ams_unit.get("tray", []):
-                tray_type = tray.get("tray_type")
-                if not tray_type:
-                    continue
-                tray_color = tray.get("tray_color", "") or "808080"
-                # Preserve the full RRGGBBAA so transparent filament (alpha=00)
-                # reaches the frontend instead of collapsing to #000000 → black
-                # (#1545). Opaque colours still round-trip as #RRGGBB. The
-                # dedup key uses the 6-char RGB so two slots that share an RGB
-                # but differ only in alpha still merge.
-                stripped = tray_color.replace("#", "")
-                rgb = stripped[:6].lower() or "808080"
-                color = f"#{stripped}"
-                tray_info_idx = tray.get("tray_info_idx", "")
-                tray_sub_brands = tray.get("tray_sub_brands", "") or ""
-
-                key = (tray_type.upper(), rgb, tray_sub_brands.upper(), extruder_id)
-                if key not in seen:
-                    seen.add(key)
-                    filaments.append(
-                        {
-                            "type": tray_type,
-                            "color": color,
-                            "tray_info_idx": tray_info_idx,
-                            "tray_sub_brands": tray_sub_brands,
-                            "extruder_id": extruder_id,
-                        }
-                    )
-
-        # External spools (vt_tray)
-        for vt in status.raw_data.get("vt_tray") or []:
-            vt_type = vt.get("tray_type")
-            if not vt_type:
-                continue
-            vt_color = vt.get("tray_color", "") or "808080"
-            # Same alpha-preserving handling as the AMS branch — see #1545.
-            stripped = vt_color.replace("#", "")
-            rgb = stripped[:6].lower() or "808080"
-            color = f"#{stripped}"
-            tray_info_idx = vt.get("tray_info_idx", "")
-            tray_sub_brands = vt.get("tray_sub_brands", "") or ""
-            vt_id = int(vt.get("id", 254))
-            extruder_id = (255 - vt_id) if is_dual_nozzle else None
-
-            key = (vt_type.upper(), rgb, tray_sub_brands.upper(), extruder_id)
-            if key not in seen:
-                seen.add(key)
-                filaments.append(
-                    {
-                        "type": vt_type,
-                        "color": color,
-                        "tray_info_idx": tray_info_idx,
-                        "tray_sub_brands": tray_sub_brands,
-                        "extruder_id": extruder_id,
-                    }
-                )
-
-    return filaments
+    return await loaded_filaments(db, model, location=location, allows=printer_scope.allows)
 
 
 @router.get("/developer-mode-warnings")
@@ -518,11 +478,66 @@ async def update_printer(
 
     ip_changed = "ip_address" in update_data and update_data["ip_address"] != printer.ip_address
 
+    # The display flag is NOT NULL; an explicit null means "unchanged" (#3575)
+    if update_data.get("plate_changer_show_count", True) is None:
+        update_data.pop("plate_changer_show_count")
+
+    # Plate changer count (#3575): keep plates_remaining consistent with the capacity.
+    plates_before = (printer.plate_capacity, printer.plates_remaining)
+    clamp_plates_to: int | None = None
+    if "plate_capacity" in update_data or "plates_remaining" in update_data:
+        capacity = update_data.get("plate_capacity", printer.plate_capacity)
+        sent_remaining = update_data.get("plates_remaining")
+        if capacity is None:
+            update_data["plates_remaining"] = None
+        elif sent_remaining is not None:
+            if sent_remaining > capacity:
+                raise HTTPException(400, "plates_remaining cannot exceed plate_capacity")
+        elif printer.plate_capacity is None or printer.plates_remaining is None:
+            # Just turned on: the changer starts full.
+            update_data["plates_remaining"] = capacity
+        else:
+            # An explicit null with a capacity set means "unchanged", never NULL.
+            update_data.pop("plates_remaining", None)
+            # Clamped in SQL below: a print finishing meanwhile may count down.
+            clamp_plates_to = capacity
+
+    # Only a real user reset clears the "unbooked print" mark. The edit dialog
+    # repeats the unchanged capacity on every save (e.g. a rename), which is not one.
+    count_reset = (
+        "plate_capacity" in update_data and update_data["plate_capacity"] != plates_before[0]
+    ) or update_data.get("plates_remaining") is not None
+
     for field, value in update_data.items():
         setattr(printer, field, value)
 
+    if clamp_plates_to is not None:
+        await db.execute(
+            update(Printer)
+            .where(Printer.id == printer_id, Printer.plates_remaining > clamp_plates_to)
+            .values(plates_remaining=clamp_plates_to)
+            .execution_options(synchronize_session=False)
+        )
+
     await db.commit()
     await db.refresh(printer)
+
+    if count_reset:
+        clear_count_unknown(printer_id)
+
+    if (printer.plate_capacity, printer.plates_remaining) != plates_before:
+        try:
+            await ws_manager.send_printer_plates_changed(printer_id, printer.plates_remaining, printer.plate_capacity)
+        except Exception as e:
+            logger.warning("Failed to broadcast plate changer count for printer %s: %s", printer_id, e)
+
+    # The name the status callbacks publish with is cached at connect: without
+    # this a rename reached MQTT and Home Assistant discovery (#3724) only with
+    # the next reconnect.
+    if "name" in update_data:
+        cached = printer_manager.get_printer(printer_id)
+        if cached is not None:
+            cached.name = printer.name
 
     if access_moved:
         await ws_manager.refresh_printer_scopes()
@@ -537,8 +552,12 @@ async def update_printer(
         except Exception as e:
             logger.error("Failed to sync virtual printers after printer IP change: %s", e)
 
-    if "wled_config" in update_data:
-        wled_manager.configure_printer(printer_id, printer.wled_config)
+    if "require_plate_clear" in update_data:
+        plate_clear.set_override(printer_id, printer.require_plate_clear)
+
+    if "wled_config" in update_data or "require_plate_clear" in update_data:
+        if "wled_config" in update_data:
+            wled_manager.configure_printer(printer_id, printer.wled_config)
         state = printer_manager.get_status(printer_id)
         if state and printer.is_active:
             wled_manager.handle_status(
@@ -621,6 +640,12 @@ async def delete_printer(
 
     printer_manager.disconnect_printer(printer_id)
     wled_manager.remove_printer(printer_id)
+    try:
+        from backend.app.services.mqtt_relay import mqtt_relay
+
+        await mqtt_relay.on_printer_removed(printer.serial_number)
+    except Exception as e:
+        logger.warning("Could not remove printer %s from Home Assistant discovery: %s", printer_id, e)
 
     # Locked from the archive sweep to the commit (PostgreSQL; SQLite's single
     # writer serialises this anyway). A print start adopting or writing an
@@ -632,6 +657,14 @@ async def delete_printer(
     await db.execute(select(Printer.id).where(Printer.id == printer_id).with_for_update())
 
     if delete_archives:
+        # A charge waiting on one of their runs for its energy is written
+        # first (#3581): without its archive it has nothing to charge.
+        from backend.app.models.print_log import PrintLogEntry
+        from backend.app.services.finance_billing import settle_pending_print_charges
+
+        await settle_pending_print_charges(
+            db, PrintLogEntry.archive_id.in_(select(PrintArchive.id).where(PrintArchive.printer_id == printer_id))
+        )
         # Delete all archives for this printer
         await db.execute(sql_delete(PrintArchive).where(PrintArchive.printer_id == printer_id))
     else:
@@ -708,6 +741,12 @@ async def delete_printer(
     return {"status": "deleted", "archives_deleted": delete_archives}
 
 
+def _queue_preheat_status(printer_id: int) -> QueuePreheat | None:
+    """The queue job heating the printer before its upload, if any (#3839)."""
+    info = printer_manager.get_queue_preheat(printer_id)
+    return QueuePreheat(**info) if isinstance(info, dict) else None
+
+
 @router.get("/{printer_id}/status", response_model=PrinterStatus)
 async def get_printer_status(
     printer_id: int,
@@ -720,6 +759,18 @@ async def get_printer_status(
     if not printer:
         raise HTTPException(404, "Printer not found")
     return await _printer_status(db, printer)
+
+
+def _panda_breath_state(printer: Printer) -> PandaBreathState | None:
+    """The Panda Breath bound to this printer, for the status response (#1466).
+
+    By the stored serial number, so a printer that is off or not connected
+    still shows the heater, which keeps running without it.
+    """
+    if not panda_breath_service.enabled:
+        return None
+    state = panda_breath_service.state_for_serial(printer.serial_number)
+    return PandaBreathState(**state) if state else None
 
 
 async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
@@ -737,6 +788,8 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
             name=printer.name,
             connected=False,
             awaiting_plate_clear=printer_manager.is_awaiting_plate_clear(printer_id),
+            queue_preheat=_queue_preheat_status(printer_id),
+            panda_breath=_panda_breath_state(printer),
         )
 
     # Determine cover URL if there's an active print (including paused)
@@ -771,7 +824,10 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
         ams_exists = True
         # Same serialiser as the WebSocket push, so the card cannot lose a
         # field between page load and the first push.
-        ams_units = [AMSUnit(**unit) for unit in ams_units_to_dicts(raw_data["ams"], _kprofile_k, drying_targets)]
+        ams_units = [
+            AMSUnit(**unit)
+            for unit in ams_units_to_dicts(raw_data["ams"], _kprofile_k, drying_targets, state.nozzle_rack)
+        ]
 
     # Virtual tray (external spool holder) - comes from vt_tray in raw_data (list)
     if "vt_tray" in raw_data:
@@ -802,6 +858,7 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
             filament_id=n.get("filament_id", ""),
             filament_type=n.get("filament_type", ""),
             addr_id=n.get("addr_id"),
+            snow=n.get("snow"),
         )
         for n in (state.nozzle_rack or [])
     ]
@@ -957,12 +1014,14 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
         developer_mode=state.developer_mode if state else None,
         ams_filament_backup=state.ams_filament_backup if state else None,
         awaiting_plate_clear=printer_manager.is_awaiting_plate_clear(printer_id),
+        queue_preheat=_queue_preheat_status(printer_id),
         supports_drying=supports_drying(printer.model, state.firmware_version),
         supports_drying_while_printing=supports_drying_while_printing(printer.model, state.firmware_version),
         drying_screen_only=drying_screen_only(printer.model),
         supports_chamber_heater=supports_chamber_heater(printer.model),
         current_archive_id=current_archive_id,
         current_plate_id=current_plate_id,
+        panda_breath=_panda_breath_state(printer),
         fila_switch=(
             FilaSwitchResponse(
                 installed=state.fila_switch.installed,
@@ -1862,6 +1921,13 @@ async def get_printer_file_plates(
 
     import defusedxml.ElementTree as ET
 
+    from backend.app.utils.mixed_filaments import extract_mixed_filaments_from_3mf
+    from backend.app.utils.threemf_tools import (
+        extract_build_volume_from_3mf,
+        read_model_settings,
+        slice_filament_is_used,
+    )
+
     printer = await _load_printer_or_404(printer_id)
 
     filename = path.split("/")[-1]
@@ -1872,15 +1938,19 @@ async def get_printer_file_plates(
             "filename": filename,
             "plates": [],
             "is_multi_plate": False,
+            "build_volume": None,
         }
 
     data = await _download_printer_file_bytes(printer, path)
 
     plates = []
+    # The bed the file was prepared for, for the preview grid (#3813).
+    build_volume: dict[str, float] | None = None
 
     try:
         with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
             namelist = zf.namelist()
+            build_volume = extract_build_volume_from_3mf(zf)
 
             # Find all plate gcode files to determine available plates
             gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
@@ -1926,6 +1996,7 @@ async def get_printer_file_plates(
                     "filename": filename,
                     "plates": [],
                     "is_multi_plate": False,
+                    "build_volume": build_volume,
                 }
 
             plate_indices.sort()
@@ -1934,8 +2005,7 @@ async def get_printer_file_plates(
             plate_names = {}
             if "Metadata/model_settings.config" in namelist:
                 try:
-                    model_content = zf.read("Metadata/model_settings.config").decode()
-                    model_root = ET.fromstring(model_content)
+                    model_root = read_model_settings(zf)
                     for plate_elem in model_root.findall(".//plate"):
                         plater_id = None
                         plater_name = None
@@ -1996,7 +2066,7 @@ async def get_printer_file_plates(
                         except (ValueError, TypeError):
                             used_grams = 0
 
-                        if used_grams > 0 and filament_id:
+                        if slice_filament_is_used(filament_elem, used_grams) and filament_id:
                             plate_info["filaments"].append(
                                 {
                                     "slot_id": int(filament_id),
@@ -2074,6 +2144,7 @@ async def get_printer_file_plates(
                         "print_time_seconds": meta.get("prediction"),
                         "filament_used_grams": meta.get("weight"),
                         "filaments": meta.get("filaments", []),
+                        "mixed_filaments": extract_mixed_filaments_from_3mf(zf, plate_id=idx),
                     }
                 )
 
@@ -2086,6 +2157,7 @@ async def get_printer_file_plates(
         "filename": filename,
         "plates": plates,
         "is_multi_plate": len(plates) > 1,
+        "build_volume": build_volume,
     }
 
 
@@ -2463,6 +2535,56 @@ async def stop_drying(
     print_scheduler.forget_auto_dry_cycle(printer_id, ams_id)
 
     return {"status": "drying_stopped", "ams_id": ams_id}
+
+
+@router.get("/{printer_id}/ams/{ams_id}/drying-plan", response_model=DryingPlanResponse)
+async def get_drying_plan(
+    printer_id: int,
+    ams_id: int,
+    printing: bool | None = None,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """What this AMS dryer should dry at, with each tray's setting and the spool that limits it (#3892).
+
+    The same plan auto-drying starts cycles from, so the popover and the
+    scheduler cannot disagree. ``printing`` picks the values for drying while
+    printing; left out, it follows whether the printer is printing now.
+    """
+    result = await db.execute(select(Printer).where(Printer.id == printer_id))
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(404, "Printer not found")
+    state = printer_manager.get_status(printer_id)
+    unit = drying_preflight.find_ams_unit(state, ams_id)
+    # No status at all (never connected) has no unit either.
+    if state is None or unit is None:
+        raise HTTPException(404, "AMS unit not found")
+    if printing is None:
+        printing = printer_manager.is_print_active(printer_id)
+    plan = plan_drying(
+        unit,
+        await load_material_table(db),
+        printing=printing,
+        # The external inputs: a rack AMS slot's spool may be fed through its bypass inlet.
+        assigned=await blank_slot_trays(db, printer_id, unit, state.raw_data.get("vt_tray")),
+    )
+    if plan is None:
+        raise HTTPException(400, "This AMS unit cannot dry")
+    return DryingPlanResponse(
+        printer_id=printer_id,
+        ams_id=plan.ams_id,
+        dryer=plan.dryer,
+        printing=plan.printing,
+        dryer_slots=list(plan.dryer_slots) if plan.dryer_slots is not None else None,
+        temp=plan.temp,
+        hours=plan.hours,
+        filament=plan.filament,
+        inlet_safe_temp=plan.inlet_safe_temp,
+        pull_out_slots=list(plan.pull_out_slots),
+        limiting_slots=list(plan.limiting_slots),
+        longest_slots=list(plan.longest_slots),
+        trays=[DryingPlanTray(**asdict(tray)) for tray in plan.trays],
+    )
 
 
 # ============================================
@@ -2867,6 +2989,7 @@ async def get_slot_spool_defaults(
         slot_nozzle.diameter,
         model,
         slot_nozzle.flow,
+        slot_nozzle.nozzle_pos,
     )
 
     slicer_filament: str | None = None
@@ -2953,6 +3076,7 @@ async def configure_ams_slot(
     nozzle_temp_min: int = Query(...),
     nozzle_temp_max: int = Query(...),
     cali_idx: int = Query(-1),
+    clear_k_profile: bool = Query(False),
     nozzle_diameter: str = Query("0.4"),
     setting_id: str = Query(""),
     kprofile_filament_id: str = Query(""),
@@ -2979,6 +3103,10 @@ async def configure_ams_slot(
         nozzle_temp_min: Minimum nozzle temperature
         nozzle_temp_max: Maximum nozzle temperature
         cali_idx: K profile calibration index (-1 for default 0.020)
+        clear_k_profile: With cali_idx -1, also remove the K profile stored on
+            the slot's spool for this nozzle (#3857). Sent only when the user
+            picked "No K profile"; a -1 because no profile could be read or
+            matched leaves the stored one alone.
         nozzle_diameter: Nozzle diameter string (e.g., "0.4")
         setting_id: Full setting ID with version (e.g., "GFSL05_07") - optional
         kprofile_filament_id: K profile's filament_id for proper K profile linking
@@ -2989,6 +3117,11 @@ async def configure_ams_slot(
     """
     logger = logging.getLogger(__name__)
     logger.info("[configure_ams_slot] printer_id=%s, ams_id=%s, tray_id=%s", printer_id, ams_id, tray_id)
+    # "No K profile" picked in the dialog (#3857): the spool's stored profile
+    # for this nozzle has to go with it, or the next RFID re-read selects it
+    # again. A plain -1 is also what the dialog sends when it could not read or
+    # match any profile, so only the explicit flag clears.
+    clear_stored_k_profile = clear_k_profile and cali_idx < 0
     logger.info(
         f"[configure_ams_slot] tray_info_idx={tray_info_idx!r}, tray_type={tray_type!r}, tray_sub_brands={tray_sub_brands!r}"
     )
@@ -3307,7 +3440,7 @@ async def configure_ams_slot(
     # session restarts. Pre-Phase-13 this was ephemeral — the MQTT command
     # took effect on the printer but bambuddy never recorded it, so the next
     # `_apply_pa_after_refresh` cycle had no stored profile to re-assert.
-    if cali_idx >= 0:
+    if cali_idx >= 0 or clear_stored_k_profile:
         try:
             from sqlalchemy.orm import selectinload
 
@@ -3332,6 +3465,40 @@ async def configure_ams_slot(
             # printer — the resolver only returns None when it genuinely cannot
             # tell, and on those machines extruder 0 is the only one there is.
             kp_extruder = resolved_extruder if resolved_extruder is not None else 0
+            # On a printer with a hotend rack, the hotend this slot feeds: the
+            # choice is this hotend's, and another hotend of the same size has
+            # its own calibration (#3828). None on every other printer.
+            from backend.app.services.slot_nozzle import RACK_NOZZLE_ID_BASE, rack_position_for_slot
+
+            kp_rack_position = rack_position_for_slot(slot_state, ams_id, tray_id) if slot_state else None
+            kp_nozzle_pos = RACK_NOZZLE_ID_BASE + kp_rack_position if kp_rack_position is not None else None
+            # And that hotend's flow, when the printer says it: the row is
+            # looked up by flow, so one first saved on a Standard nozzle and
+            # now chosen for a TPU or High Flow one of the same size has to
+            # say so, or the choice just made is never applied again. Unknown
+            # leaves the row's own value alone. Rack slots only: on every other
+            # printer the row is written exactly as before.
+            kp_flow = (
+                resolve_slot_nozzle(slot_state, ams_id, tray_id, printer_manager.get_model(printer_id)).flow
+                if slot_state and kp_nozzle_pos is not None
+                else None
+            )
+
+            # A clear removes only what the next RFID read would apply: rows for
+            # the nozzle flow fitted now and, on a rack printer, for this slot's
+            # hotend (NULL fits any). A spool keeps a high-flow and a standard
+            # profile side by side, and clearing one with the standard nozzle
+            # fitted must not lose the other; nor another hotend's (#3828).
+            from backend.app.services import slot_nozzle as slot_nozzle_service
+            from backend.app.services.slot_kprofile import _applies
+
+            fitted_flow = (
+                slot_nozzle_service.resolve_slot_nozzle(
+                    slot_state, ams_id, tray_id, printer_manager.get_model(printer_id)
+                ).flow
+                if clear_stored_k_profile
+                else None
+            )
 
             # Only the active mode's assignment table decides where this
             # K-profile is stored. Reading Spoolman first and falling through
@@ -3364,11 +3531,17 @@ async def configure_ams_slot(
                     )
                 )
                 kp = existing.scalar_one_or_none()
-                if kp:
+                if clear_stored_k_profile:
+                    if kp and _applies(kp, fitted_flow, kp_nozzle_pos):
+                        await db.delete(kp)
+                elif kp:
                     kp.cali_idx = cali_idx
                     kp.k_value = k_value or 0.0
                     kp.setting_id = kprofile_setting_id or None
                     kp.name = tray_sub_brands or None
+                    kp.nozzle_pos = kp_nozzle_pos
+                    if kp_flow:
+                        kp.nozzle_type = kp_flow
                 else:
                     db.add(
                         SpoolmanKProfile(
@@ -3380,11 +3553,14 @@ async def configure_ams_slot(
                             name=tray_sub_brands or None,
                             cali_idx=cali_idx,
                             setting_id=kprofile_setting_id or None,
+                            nozzle_pos=kp_nozzle_pos,
+                            nozzle_type=kp_flow,
                         )
                     )
                 await db.commit()
                 logger.info(
-                    "[configure_ams_slot] Persisted Spoolman K-profile spool=%d printer=%d ams=%d tray=%d cali_idx=%d",
+                    "[configure_ams_slot] %s Spoolman K-profile spool=%d printer=%d ams=%d tray=%d cali_idx=%d",
+                    "Cleared" if clear_stored_k_profile else "Persisted",
                     sm_assignment.spoolman_spool_id,
                     printer_id,
                     ams_id,
@@ -3419,12 +3595,22 @@ async def configure_ams_slot(
                     # multiple rows could theoretically exist (shouldn't, but
                     # don't crash if they do). Update the first match, leave
                     # any duplicates alone.
-                    kp = existing.scalars().first()
-                    if kp:
+                    rows = existing.scalars().all()
+                    kp = rows[0] if rows else None
+                    if clear_stored_k_profile:
+                        # Every row for this nozzle, duplicates included: a
+                        # leftover one would be re-applied just the same.
+                        for row in rows:
+                            if _applies(row, fitted_flow, kp_nozzle_pos):
+                                await db.delete(row)
+                    elif kp:
                         kp.cali_idx = cali_idx
                         kp.k_value = k_value or 0.0
                         kp.setting_id = kprofile_setting_id or None
                         kp.name = tray_sub_brands or None
+                        kp.nozzle_pos = kp_nozzle_pos
+                        if kp_flow:
+                            kp.nozzle_type = kp_flow
                     else:
                         db.add(
                             SpoolKProfile(
@@ -3436,11 +3622,14 @@ async def configure_ams_slot(
                                 name=tray_sub_brands or None,
                                 cali_idx=cali_idx,
                                 setting_id=kprofile_setting_id or None,
+                                nozzle_pos=kp_nozzle_pos,
+                                nozzle_type=kp_flow,
                             )
                         )
                     await db.commit()
                     logger.info(
-                        "[configure_ams_slot] Persisted local K-profile spool=%d printer=%d ams=%d tray=%d cali_idx=%d",
+                        "[configure_ams_slot] %s local K-profile spool=%d printer=%d ams=%d tray=%d cali_idx=%d",
+                        "Cleared" if clear_stored_k_profile else "Persisted",
                         local_assignment.spool.id,
                         printer_id,
                         ams_id,
@@ -3662,6 +3851,66 @@ async def delete_ams_label(
     return {"success": True}
 
 
+@router.get("/{printer_id}/external-slots", response_model=dict[int, ExternalSlotSetting])
+async def get_external_slots(
+    printer_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Names and links of *printer_id*'s external spool inputs, keyed by global tray id (#3874).
+
+    Only inputs that have one are listed; the others keep their default label.
+    """
+    return await _external_slots(db, printer_id)
+
+
+async def _external_slots(db: AsyncSession, printer_id: int) -> dict[int, ExternalSlotSetting]:
+    """*printer_id*'s external slot settings; see ``get_external_slots``."""
+    result = await db.execute(select(ExternalSlotSettingRow).where(ExternalSlotSettingRow.printer_id == printer_id))
+    return {
+        row.tray_id: ExternalSlotSetting(name=row.name, link=row.link)
+        for row in result.scalars().all()
+        if row.name or row.link
+    }
+
+
+@router.put("/{printer_id}/external-slots/{tray_id}", response_model=ExternalSlotSetting)
+async def save_external_slot(
+    printer_id: int,
+    tray_id: int,
+    body: ExternalSlotSettingBody,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Set the display name and link of one external spool input (#3874).
+
+    *tray_id* is the input's global tray id (254/255, or 247-255 on a rack
+    printer). An empty name and link clear it back to the default label.
+    """
+    if tray_id not in EXTERNAL_TRAY_IDS:
+        raise HTTPException(422, f"Not an external slot: {tray_id}")
+    result = await db.execute(select(Printer.id).where(Printer.id == printer_id))
+    if result.scalar_one_or_none() is None:
+        raise HTTPException(404, "Printer not found")
+
+    result = await db.execute(
+        select(ExternalSlotSettingRow).where(
+            ExternalSlotSettingRow.printer_id == printer_id, ExternalSlotSettingRow.tray_id == tray_id
+        )
+    )
+    existing = result.scalar_one_or_none()
+    if not body.name and not body.link:
+        if existing:
+            await db.delete(existing)
+    elif existing:
+        existing.name = body.name
+        existing.link = body.link
+    else:
+        db.add(ExternalSlotSettingRow(printer_id=printer_id, tray_id=tray_id, name=body.name, link=body.link))
+    await db.commit()
+    return ExternalSlotSetting(name=body.name, link=body.link)
+
+
 # =============================================================================
 # Print Control Endpoints
 # =============================================================================
@@ -3746,6 +3995,35 @@ async def clear_plate(
             await db.commit()
 
     return {"success": True, "message": "Plate cleared, next print will start shortly"}
+
+
+@router.post("/{printer_id}/refill-plates", response_model=PrinterResponse)
+async def refill_plates(
+    printer_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CLEAR_PLATE),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Reset the plate changer count after it was refilled and its bin emptied (#3575)."""
+    result = await db.execute(select(Printer).where(Printer.id == printer_id))
+    printer = result.scalar_one_or_none()
+    if not printer:
+        raise HTTPException(404, "Printer not found")
+    if printer.plate_capacity is None:
+        raise HTTPException(400, "This printer has no plate changer capacity set")
+
+    # Like clear-plate, deliberately not gated on the printer being connected:
+    # it only changes Bambuddy-side state.
+    printer.plates_remaining = printer.plate_capacity
+    await db.commit()
+    await db.refresh(printer)
+    clear_count_unknown(printer_id)
+
+    try:
+        await ws_manager.send_printer_plates_changed(printer_id, printer.plates_remaining, printer.plate_capacity)
+    except Exception as e:
+        logger.warning("Failed to broadcast plate changer count for printer %s: %s", printer_id, e)
+
+    return printer
 
 
 @router.post("/{printer_id}/print/pause")
@@ -3904,6 +4182,40 @@ async def set_chamber_temperature(
         raise HTTPException(500, "Failed to set chamber temperature")
 
     return {"success": True, "message": f"Chamber temperature set to {target}°C"}
+
+
+@router.post("/{printer_id}/panda-breath")
+async def send_panda_breath_command(
+    printer_id: int,
+    body: PandaBreathCommand,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Change one setting of the Panda Breath bound to this printer (#1466).
+
+    The device is found by the printer's serial number, never by an id the
+    caller sends, so a user can only reach the heater of a printer they may
+    control.
+    """
+    changes = body.model_dump(exclude_none=True)
+    if len(changes) != 1:
+        raise HTTPException(400, "Send exactly one of work_on, mode, target_temp")
+
+    result = await db.execute(select(Printer).where(Printer.id == printer_id))
+    printer = result.scalar_one_or_none()
+    if not printer:
+        raise HTTPException(404, "Printer not found")
+
+    device = panda_breath_service.device_for_serial(printer.serial_number)
+    if not device:
+        raise HTTPException(404, "No Panda Breath is bound to this printer")
+
+    key, value = next(iter(changes.items()))
+    if key == "work_on":
+        value = "ON" if value else "OFF"
+    if not panda_breath_service.send_command(device.device_id, key, value):
+        raise HTTPException(503, "The MQTT broker is not connected")
+    return {"success": True}
 
 
 @router.post("/{printer_id}/fan-speed")
@@ -4488,7 +4800,7 @@ async def refresh_ams_slot(
     printer_id: int,
     ams_id: int,
     slot_id: int,
-    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_AMS_RFID),
+    current_user: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_AMS_RFID),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Re-read RFID for an AMS slot (triggers filament info refresh)."""
@@ -4505,13 +4817,116 @@ async def refresh_ams_slot(
     if not success:
         raise HTTPException(400, message)
 
-    # Apply PA profile after delay (RFID re-read takes a few seconds)
+    # Apply PA profile after delay (RFID re-read takes a few seconds), then the
+    # spool's own preset over the tag's profile (#3514).
     spawn_background_task(
-        _apply_pa_after_refresh(printer_id, ams_id, slot_id),
+        _after_refresh(printer_id, ams_id, slot_id, current_user.id if current_user else None),
         name=f"apply-pa-after-refresh-{printer_id}-{ams_id}-{slot_id}",
     )
 
     return {"success": True, "message": message}
+
+
+async def _after_refresh(printer_id: int, ams_id: int, slot_id: int, user_id: int | None) -> None:
+    await _apply_pa_after_refresh(printer_id, ams_id, slot_id)
+    await _apply_tag_preset_after_refresh(printer_id, ams_id, slot_id, user_id)
+
+
+async def _apply_tag_preset_after_refresh(printer_id: int, ams_id: int, slot_id: int, user_id: int | None) -> None:
+    """The spool's own preset over the tag's profile after a Re-read RFID (#3514).
+
+    Decided although the slot's filament id may not have changed: the spool can
+    have been given its preset while the slot was already on the tag's profile.
+    A re-read still running when this looks is decided by the AMS report that
+    brings the tag's profile back (``tag_preset``). The user who asked for the
+    re-read resolves a cloud preset, else whoever assigned the slot. Also run
+    after the queue's read before a job (``print_scheduler``). Never raises.
+    """
+    try:
+        from backend.app.api.routes.inventory import _find_tray_in_ams_data
+        from backend.app.api.routes.settings import get_setting
+        from backend.app.core.database import async_session
+        from backend.app.models.spool import Spool
+        from backend.app.models.spool_assignment import SpoolAssignment as SA
+        from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+        from backend.app.services import tag_preset
+        from backend.app.services.spool_tag_matcher import is_bambu_tag
+
+        state = printer_manager.get_status(printer_id)
+        if not state or not state.raw_data:
+            return
+        ams_data = state.raw_data.get("ams", {})
+        ams_list = (
+            ams_data.get("ams", []) if isinstance(ams_data, dict) else ams_data if isinstance(ams_data, list) else []
+        )
+        tray = _find_tray_in_ams_data(ams_list, ams_id, slot_id)
+        if not tray or not tray.get("tray_type") or not tray.get("tray_info_idx"):
+            return
+        if not is_bambu_tag(tray.get("tag_uid", ""), tray.get("tray_uuid", ""), tray.get("tray_info_idx", "")):
+            return
+
+        from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
+
+        # Under the printer's assignment lock, as every AMS-report caller of the
+        # check: the printer's answer to a send must not be weighed before the
+        # send is recorded.
+        async with get_ams_assignment_lock(printer_id), async_session() as db:
+            spoolman_on = (await get_setting(db, "spoolman_enabled") or "").lower() == "true"
+            if spoolman_on:
+                row = (
+                    await db.execute(
+                        select(SpoolmanSlotAssignment).where(
+                            SpoolmanSlotAssignment.printer_id == printer_id,
+                            SpoolmanSlotAssignment.ams_id == ams_id,
+                            SpoolmanSlotAssignment.tray_id == slot_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if row is None:
+                    return
+                from backend.app.services.spoolman import get_spoolman_client
+
+                client = await get_spoolman_client()
+                if client is None:
+                    return
+                spoolman_spool = await client.get_spool(row.spoolman_spool_id)
+                await tag_preset.apply_spoolman_spool_preset(
+                    db,
+                    printer_id=printer_id,
+                    ams_id=ams_id,
+                    tray_id=slot_id,
+                    spoolman_spool=spoolman_spool,
+                    current_tray_info_idx=str(tray.get("tray_info_idx") or ""),
+                    new_load=False,
+                    assigned_by_user_id=user_id or row.assigned_by_user_id,
+                    tag_read=True,
+                )
+                return
+            from sqlalchemy.orm import selectinload
+
+            assignment = (
+                await db.execute(
+                    select(SA)
+                    .options(selectinload(SA.spool).selectinload(Spool.k_profiles))
+                    .where(SA.printer_id == printer_id, SA.ams_id == ams_id, SA.tray_id == slot_id)
+                )
+            ).scalar_one_or_none()
+            if assignment is None:
+                return
+            spool = assignment.spool
+            await tag_preset.apply_internal_spool_preset(
+                db,
+                printer_id=printer_id,
+                ams_id=ams_id,
+                tray_id=slot_id,
+                spool=spool,
+                current_tray=tray,
+                new_load=False,
+                assigned_by_user_id=user_id or assignment.assigned_by_user_id,
+                tag_read=True,
+            )
+    except Exception as e:
+        logger.warning("Spool preset not applied after RFID re-read on AMS%d-T%d: %s", ams_id, slot_id, e)
 
 
 async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
@@ -4630,7 +5045,7 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
                 exact_kp = None
                 fallback_kp = None
                 for kp in spool.k_profiles:
-                    if not slot_nozzle.flow_matches(kp.nozzle_type):
+                    if not slot_nozzle.applies(kp):
                         continue
                     if kp.printer_id != printer_id or kp.nozzle_diameter != nozzle_diameter or kp.cali_idx is None:
                         continue
@@ -4668,6 +5083,8 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
                     )
                     for kp in kp_result.scalars().all():
                         if kp.nozzle_diameter == nozzle_diameter:
+                            if not slot_nozzle.hotend_matches(kp.nozzle_pos):
+                                continue
                             if (
                                 resolved_extruder is not None
                                 and kp.extruder is not None
@@ -4733,13 +5150,13 @@ async def _apply_pa_after_refresh(printer_id: int, ams_id: int, slot_id: int):
 
 # 24-27 are the A2L AMS-Lite slots (normalised unit 6 = 6*4+slot); see
 # a2l-am-unit-16. An AMS-HT holds one tray, numbered by its unit id 128-135, as
-# the printer's tray_now reports it. 28-36 are AMS 3H slots, valid only on a
-# printer that has one. All are valid alongside the regular 0-15.
+# the printer's tray_now reports it. 28-36 are AMS 3H slots and 37-43 AMS 3P
+# slots (#3737), each valid only on a printer that has that unit. All are valid
+# alongside the regular 0-15.
 _LOAD_TRAY_ID_ERROR = (
-    "tray_id must be 0..15 (AMS slot), 24..27 (A2L AMS-Lite), 28..36 (H3C AMS 3H), 128..135 (AMS-HT), "
-    "254 (external / Ext-L), or 255 (Ext-R)"
+    "tray_id must be 0..15 (AMS slot), 24..27 (A2L AMS-Lite), 28..36 (H3C AMS 3H), 37..43 (P3C AMS 3P), "
+    "128..135 (AMS-HT), 254 (external / Ext-L), or 255 (Ext-R)"
 )
-_AMS3H_PRINTER = TrayLayout.ams3h()
 
 
 def _is_valid_load_tray_id(tray_id: int) -> bool:
@@ -4747,7 +5164,7 @@ def _is_valid_load_tray_id(tray_id: int) -> bool:
     return (
         tray_id in range(16)
         or tray_id in range(24, 28)
-        or _AMS3H_PRINTER.rack_slot(tray_id) is not None
+        or is_rack_tray_id(tray_id)
         or is_ams_ht_id(tray_id)
         or tray_id in (254, 255)
     )
@@ -4759,9 +5176,9 @@ def _client_tray_layout(client: object) -> TrayLayout:
     return layout if isinstance(layout, TrayLayout) else TrayLayout()
 
 
-def _refuse_foreign_ams3h_tray(tray_id: int | None, layout: TrayLayout) -> None:
-    """An AMS 3H slot id names nothing on a printer without that AMS 3H."""
-    if tray_id is not None and _AMS3H_PRINTER.rack_slot(tray_id) is not None and layout.rack_slot(tray_id) is None:
+def _refuse_foreign_rack_tray(tray_id: int | None, layout: TrayLayout) -> None:
+    """A rack AMS slot id (AMS 3H, AMS 3P) names nothing on a printer without that unit."""
+    if tray_id is not None and is_rack_tray_id(tray_id) and layout.rack_slot(tray_id) is None:
         raise HTTPException(400, _LOAD_TRAY_ID_ERROR)
 
 
@@ -4793,6 +5210,7 @@ async def ams_load(
     Tray ID encoding (matches Bambu firmware convention):
     - 0..15: AMS slot, computed as ams_id * 4 + slot_id
     - 28..36: the H3C's AMS 3H, 28 + slot (its slot feeds its own hotend)
+    - 37..43: the P3C's AMS 3P, 37 + slot (likewise; load and unload are by hand)
     - 128..135: AMS-HT, the unit id (one tray per unit)
     - 254: external spool (single-external printers, or Ext-L on dual-nozzle H2D)
     - 255: Ext-R on dual-nozzle H2D
@@ -4809,24 +5227,27 @@ async def ams_load(
     if not client:
         raise HTTPException(400, "Printer not connected")
 
-    # An AMS 3H slot has nothing to feed until the AMS has pulled its filament
-    # in at the inlet; Studio offers no Load before that.
+    # A rack AMS slot has nothing to feed until it reports a filament: the
+    # AMS 3H once it has pulled the filament in at the inlet, the AMS 3P once
+    # a spool is set for the slot. Studio offers no Load before that.
     layout = _client_tray_layout(client)
-    _refuse_foreign_ams3h_tray(tray_id, layout)
+    _refuse_foreign_rack_tray(tray_id, layout)
     rack_slot = layout.rack_slot(tray_id)
+    rack_name = unit_label(rack_slot[0], layout.ams_type(rack_slot[0])) if rack_slot is not None else ""
     if rack_slot is not None and not client.rack_tray_has_filament(tray_id):
-        raise HTTPException(
-            409,
-            f"AMS 3H slot {rack_slot[1] + 1} has no filament. Push the filament into the slot's inlet "
-            "until the AMS pulls it in, then load it.",
+        hint = (
+            "Push the filament into the slot's inlet until the AMS pulls it in, then load it."
+            if rack_name == "AMS 3H"
+            else "Put a spool in the slot and set its filament, then load it."
         )
+        raise HTTPException(409, f"{rack_name} slot {rack_slot[1] + 1} has no filament. {hint}")
 
     success = client.ams_load_filament(tray_id, extruder_id=extruder_id)
     if not success:
         raise HTTPException(500, "Failed to send load command")
 
     if rack_slot is not None:
-        target = f"AMS 3H slot {rack_slot[1] + 1}"
+        target = f"{rack_name} slot {rack_slot[1] + 1}"
     elif tray_id == 254:
         target = "external spool"
     elif tray_id == 255:
@@ -4867,7 +5288,7 @@ async def ams_unload(
     client = printer_manager.get_client(printer_id)
     if not client:
         raise HTTPException(400, "Printer not connected")
-    _refuse_foreign_ams3h_tray(tray_id, _client_tray_layout(client))
+    _refuse_foreign_rack_tray(tray_id, _client_tray_layout(client))
 
     success = client.ams_unload_filament(tray_id)
     if not success:
@@ -4879,6 +5300,34 @@ async def ams_unload(
         raise HTTPException(500, "Failed to send unload command")
 
     return {"success": True, "message": "Unloading filament"}
+
+
+@router.post("/{printer_id}/ams/unload-all")
+async def ams_unload_all(
+    printer_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Unload every loaded rack AMS slot in one go, as the H3C's Unload All (#3531) and the P3C's Batch Unload (#3737)."""
+    result = await db.execute(select(Printer).where(Printer.id == printer_id))
+    printer = result.scalar_one_or_none()
+    if not printer:
+        raise HTTPException(404, "Printer not found")
+
+    client = printer_manager.get_client(printer_id)
+    if not client:
+        raise HTTPException(400, "Printer not connected")
+    rack_units = _client_tray_layout(client).rack_units
+    if not rack_units:
+        raise HTTPException(400, "Unload all needs an AMS 3H or AMS 3P")
+    rack_name = unit_label(*rack_units[0])
+    if not client.rack_loaded_slots():
+        raise HTTPException(409, f"No {rack_name} slot is loaded")
+
+    count = client.ams_unload_all()
+    if not count:
+        raise HTTPException(500, "Failed to send unload command")
+    return {"success": True, "message": f"Unloading {count} {rack_name} slots", "count": count}
 
 
 @router.post("/{printer_id}/hms/execute-action")

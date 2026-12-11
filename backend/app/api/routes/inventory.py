@@ -1,7 +1,9 @@
+import asyncio
 import json
 import logging
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import date, datetime, timezone
+from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -21,8 +23,14 @@ from backend.app.core.auth import (
     RequirePrinterPermissionIfAuthEnabled,
     require_auth_if_enabled,
 )
-from backend.app.core.catalog_defaults import DEFAULT_COLOR_CATALOG, DEFAULT_SPOOL_CATALOG
+from backend.app.core.catalog_defaults import (
+    COLOR_CATALOG_SEEDED_KEY,
+    DEFAULT_SPOOL_CATALOG,
+    color_key,
+    default_colors,
+)
 from backend.app.core.database import get_db, is_sqlite
+from backend.app.core.db_dialect import upsert_setting
 from backend.app.core.permissions import Permission
 from backend.app.core.printer_scope import PrinterScope
 from backend.app.core.websocket import ws_manager
@@ -49,6 +57,7 @@ from backend.app.schemas.location import LocationCreate, LocationResponse, Locat
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 from backend.app.schemas.spool import (
     MaterialNumberStats,
+    PresetNozzleRangeResponse,
     SpoolAssignmentCreate,
     SpoolAssignmentResponse,
     SpoolBulkCreate,
@@ -71,9 +80,8 @@ from backend.app.schemas.supplier import (
     SupplierStats,
     SupplierUpdate,
 )
-from backend.app.services import filament_profile_default as profile_defaults, slot_unlink_grace, spool_swaps
-from backend.app.services.ams_assignment_lock import get_ams_assignment_lock, get_spool_move_lock
-from backend.app.services.ams_slot_presence import spool_present
+from backend.app.services import filament_profile_default as profile_defaults
+from backend.app.services.ams_assignment_lock import get_ams_assignment_lock
 from backend.app.services.location_service import (
     DUPLICATE_LOCATION_NAME,
     assign_location_name,
@@ -85,7 +93,17 @@ from backend.app.services.location_service import (
     rename_location as rename_location_record,
 )
 from backend.app.services.material_number import apply_material_number_inheritance
+from backend.app.services.preset_nozzle_range import resolve_preset_nozzle_range
 from backend.app.services.slicer_filament_resolver import resolve_slicer_filament, reusable_slot_filament_id
+from backend.app.services.slot_assignment import assign_local_spool
+from backend.app.services.slot_filament_weight import (
+    INVENTORY,
+    inventory_weight,
+    is_rfid_tray,
+    reads_as,
+    tray_tags,
+    weight_handled,
+)
 from backend.app.services.slot_nozzle import resolve_slot_nozzle
 from backend.app.services.spool_csv import (
     MAX_CSV_IMPORT_BYTES,
@@ -96,20 +114,21 @@ from backend.app.services.spool_csv import (
     serialize,
 )
 from backend.app.services.spool_filament_preset import resolve_spool_preset
+from backend.app.services.spool_identity import spool_tray_type
 from backend.app.services.spoolman import SpoolmanClient, get_spoolman_client, init_spoolman_client
 from backend.app.services.supplier_links import apply_supplier_inheritance, apply_supplier_inheritance_to_batch
-from backend.app.services.tag_conflict import tag_already_linked
+from backend.app.services.tag_conflict import TagField, tag_already_linked
+from backend.app.utils.ams_slot_colors import live_tag_colors, slot_colors
 from backend.app.utils.filament_finish import finish_generic_id
 from backend.app.utils.filament_ids import (
     GENERIC_FILAMENT_IDS,
     filament_id_to_setting_id,
     normalize_slicer_filament,
 )
-from backend.app.utils.filament_types import nozzle_temp_range, printer_filament_type, support_filament_type
+from backend.app.utils.filament_types import nozzle_temp_range
 from backend.app.utils.local_time import day_zone, local_date_end, local_date_start
 from backend.app.utils.natural_sort import natural_sort_key
-from backend.app.utils.tag_normalization import normalize_tag_uid, normalize_tray_uuid
-from backend.app.utils.tray_ids import external_tray_id
+from backend.app.utils.tag_normalization import normalize_hex, normalize_tag_uid, normalize_tray_uuid
 
 logger = logging.getLogger(__name__)
 
@@ -172,7 +191,7 @@ async def apply_spool_to_slot_via_mqtt(
     Shared by `assign_spool` (initial assign for a loaded slot) and
     `on_ams_change` (re-fire when a SpoolBuddy-pre-assigned slot transitions
     empty → loaded). Returns True when MQTT commands were published, False if
-    no client was available or setup failed mid-way.
+    no client was available or the printer is not connected (#3771).
 
     `current_tray_info_idx` / `current_tray_type` describe the live tray state
     used as fallback hints when the spool's slicer_filament can't be resolved.
@@ -187,10 +206,10 @@ async def apply_spool_to_slot_via_mqtt(
 
     state = printer_manager.get_status(printer_id)
 
-    # The slot carries the material type; the product line the material column
-    # may actually hold ("PLA+", "HTPLA") stays in tray_sub_brands below, which
-    # is where Bambu puts it too (issue #2902).
-    tray_type = printer_filament_type(spool.material)
+    # The slot's type (material reduced to the printer's name) comes from
+    # spool_tray_type below; the product line the material column may hold
+    # ("PLA+", "HTPLA") stays in tray_sub_brands, which is where Bambu puts it
+    # too (issue #2902).
     # Join only the parts that exist. The previous shape interpolated
     # `spool.subtype` into the branded string without checking it, so a spool
     # with a brand and no subtype went to the printer as
@@ -235,14 +254,15 @@ async def apply_spool_to_slot_via_mqtt(
     )
     if sub_brand_override:
         tray_sub_brands = sub_brand_override
-    # A preset says what its material is; the reduction above only infers it
-    # from whatever wording the spool's material column happens to carry. When
-    # the spool has a preset, its answer wins (issue #2902, @doncaruana).
-    if type_override:
-        tray_type = printer_filament_type(type_override)
-    # A support material keeps the slicer's suffix ("PLA-S"), which neither the
-    # material column nor most presets' type carries (#3559).
-    tray_type = support_filament_type(tray_type, tray_info_idx, f"{slot_slicer_filament_name or ''} {tray_sub_brands}")
+    # Shared with the filament override identity (#3590): the material column
+    # reduced to the printer's name, a preset's own type winning (#2902), and
+    # the support suffix (#3559).
+    tray_type = spool_tray_type(
+        spool.material,
+        type_override=type_override,
+        tray_info_idx=tray_info_idx,
+        name_hint=f"{slot_slicer_filament_name or ''} {tray_sub_brands}",
+    )
 
     if not tray_info_idx:
         reused = reusable_slot_filament_id(
@@ -301,7 +321,7 @@ async def apply_spool_to_slot_via_mqtt(
         # standard one. Rows with no stored flow -- everything saved before
         # this, and everything from a printer whose table declares none --
         # still match, see SlotNozzle.flow_matches.
-        if not slot_nozzle.flow_matches(kp.nozzle_type):
+        if not slot_nozzle.applies(kp):
             continue
         if slot_extruder is not None and kp.extruder is not None and kp.extruder == slot_extruder:
             exact_kp = kp
@@ -342,7 +362,41 @@ async def apply_spool_to_slot_via_mqtt(
             "printer" if printer_kp else "stored",
         )
 
-    client.ams_set_filament_setting(
+    # The spool's weight follows the setting, so the printer shows the
+    # inventory's remaining amount instead of none. A Bambu Lab spool's
+    # remaining weight is capped at 1000 g, as in Bambu Studio.
+    live_tray = None
+    raw = getattr(state, "raw_data", None) if state is not None else None
+    if isinstance(raw, dict) and ams_id != 255:
+        units = raw.get("ams", [])
+        live_tray = _find_tray_in_ams_data(units.get("ams", []) if isinstance(units, dict) else units, ams_id, tray_id)
+    then_weight = inventory_weight(spool.label_weight, spool.weight_used, rfid=is_rfid_tray(live_tray))
+    # Not to a tray whose tag says another spool is in it: those grams are not
+    # this spool's. A tag the inventory doesn't know yet is no such sign, and
+    # this assignment says which spool it is.
+    if then_weight is not None and live_tray and tray_tags(live_tray):
+        from backend.app.services.spool_tag_matcher import get_spool_by_tag as find_spool_by_tag
+
+        holder = await find_spool_by_tag(db, live_tray.get("tag_uid") or "", live_tray.get("tray_uuid") or "")
+        if holder is not None and holder.id != spool.id:
+            logger.info(
+                "Not sending spool %d's weight to printer %d AMS%d-T%d: the tag in the tray is spool %d's",
+                spool.id,
+                printer_id,
+                ams_id,
+                tray_id,
+                holder.id,
+            )
+            then_weight = None
+
+    # Its colours for a printer that reads them from cols/ctype (#3767). A
+    # slot holding the spool's own RFID tag keeps the colours the tag gave it.
+    tray_colors, tray_ctype = slot_colors(
+        spool.rgba, spool.extra_colors, subtype=spool.subtype, effect_type=spool.effect_type
+    )
+    if (tag_colors := live_tag_colors(state, ams_id, tray_id, spool.tray_uuid, spool.tag_uid)) is not None:
+        tray_colors, tray_ctype = tag_colors
+    sent = client.ams_set_filament_setting(
         ams_id=ams_id,
         tray_id=tray_id,
         tray_info_idx=effective_tray_info_idx,
@@ -352,7 +406,24 @@ async def apply_spool_to_slot_via_mqtt(
         nozzle_temp_min=temp_min,
         nozzle_temp_max=temp_max,
         setting_id=effective_setting_id,
+        tray_colors=tray_colors,
+        tray_ctype=tray_ctype,
+        then_weight=then_weight,
     )
+    # A client exists for a printer that is switched off too, and refuses the
+    # publish. Reporting that as configured told the caller the slot was set
+    # and kept the replay from trying again on reconnect (#3771).
+    if not sent:
+        logger.warning(
+            "AMS slot ams=%d tray=%d not configured for spool %d: printer %d refused the publish (not connected)",
+            ams_id,
+            tray_id,
+            spool.id,
+            printer_id,
+        )
+        return False
+    # This fill has its weight; the reinsertion pass doesn't send it again.
+    weight_handled((printer_id, ams_id, tray_id), (INVENTORY, spool.id), then_weight)
 
     if matching_kp and matching_kp.cali_idx is not None:
         # filament_id for cali_sel must match the preset under which the kp
@@ -424,6 +495,9 @@ async def apply_spool_to_slot_via_mqtt(
         tray_type=tray_type,
         setting_id=setting_id,
         configured_tray_info_idx=effective_tray_info_idx,
+        # The preset sent, which a per-model one makes other than the spool's.
+        slicer_filament=slot_slicer_filament,
+        slicer_filament_name=slot_slicer_filament_name,
     )
 
     logger.info(
@@ -1062,12 +1136,16 @@ async def get_color_name_map(
     rows: that is the printer's palette, and another brand's name for a
     neighbouring hex would be a guess.
 
+    A row with colour stops (a gradient or multi-colour roll) is left out of
+    all three: its hex is only its first stop, and a plain red slot must not be
+    named "Solar Breeze" after a gradient that starts there (#3850).
+
     ``preset_materials`` maps each Bambu preset id to its product line
     (``GFA00`` -> ``PLA Basic``). A slot without RFID reports the preset picked
     on the printer's screen but an empty ``tray_sub_brands``, and the product
     line is what the nearest search looks in first.
     """
-    from backend.app.api.routes.cloud import _BUILTIN_FILAMENT_NAMES
+    from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
     result = await db.execute(
         select(
@@ -1076,7 +1154,7 @@ async def get_color_name_map(
             ColorCatalogEntry.manufacturer,
             ColorCatalogEntry.is_default,
             ColorCatalogEntry.material,
-        )
+        ).where(ColorCatalogEntry.extra_colors.is_(None) | (ColorCatalogEntry.extra_colors == ""))
     )
     # hex → (name, priority, manufacturer); higher priority wins, first on a tie
     mapping: dict[str, tuple[str, int, str]] = {}
@@ -1116,7 +1194,7 @@ async def get_color_name_map(
             qualified_colors[qualified] = name
     preset_materials = {
         preset: name.removeprefix("Bambu ").strip()
-        for preset, name in _BUILTIN_FILAMENT_NAMES.items()
+        for preset, name in BUILTIN_FILAMENT_NAMES.items()
         if name.startswith("Bambu ")
     }
     return {
@@ -1210,20 +1288,19 @@ async def reset_color_catalog(
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Reset color catalog to defaults."""
+    """Reset color catalog to defaults.
+
+    Every default is seeded again, so the record of seeded colours (#3850)
+    lists them all.
+    """
     result = await db.execute(select(ColorCatalogEntry))
     for row in result.scalars().all():
         await db.delete(row)
-    for manufacturer, color_name, hex_color, material in DEFAULT_COLOR_CATALOG:
-        db.add(
-            ColorCatalogEntry(
-                manufacturer=manufacturer,
-                color_name=color_name,
-                hex_color=hex_color,
-                material=material,
-                is_default=True,
-            )
-        )
+    defaults = default_colors()
+    for color in defaults:
+        db.add(ColorCatalogEntry(**color._asdict(), is_default=True))
+    seeded = json.dumps(sorted({color_key(c.manufacturer, c.material, c.color_name) for c in defaults}))
+    await upsert_setting(db, Settings, COLOR_CATALOG_SEEDED_KEY, seeded)
     await db.commit()
     return {"status": "reset"}
 
@@ -1560,8 +1637,13 @@ async def import_spools_csv(
         # the other create paths: the file is authoritative. A CSV that
         # leaves the column blank is stating "no number", not asking for
         # one to be guessed from whatever else is in the inventory.
-        # The file has no lock column: a used weight in it is locked.
-        spool = Spool(**_lock_entered_weight(dict(row.spool or {}), set()))
+        # A weight_locked stated in the file is kept; without one, a used
+        # weight in it is locked (the parser leaves the key out then).
+        payload = dict(row.spool or {})
+        spool = Spool(**_lock_entered_weight(payload, {"weight_locked"} & payload.keys()))
+        # A tag that comes in with the spool leaves any archived spool that
+        # still carries it, as link-tag recycles it (#3324).
+        await _release_tags_from_archived_spools(db, spool.tag_uid, spool.tray_uuid)
         if row.keeps_id is not None:
             spool.id = row.keeps_id
         db.add(spool)
@@ -1659,6 +1741,52 @@ async def get_spool(
     if not spool:
         raise HTTPException(404, "Spool not found")
     return spool
+
+
+@router.get("/preset-nozzle-range", response_model=PresetNozzleRangeResponse)
+async def get_preset_nozzle_range(
+    slicer_filament: str = Query(..., min_length=1, max_length=200),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+    actor: User | ApiKeyActor | None = RequestActor,
+):
+    """The nozzle temperature range the preset ``slicer_filament`` names carries (#3769).
+
+    Resolved for the caller, with their own Bambu Cloud sign-in for a custom
+    cloud preset, and nothing is stored: the spool dialog prefills its optional
+    range from this and saves the numbers only when the user touches the field.
+    A preset that is unknown, has no range or cannot be looked up answers with
+    empty values, never an error.
+    """
+    # An API key has no signed-in user; its owner's cloud sign-in is the one to
+    # use, as when it assigns a spool (#3519), but only when the key itself may
+    # reach the cloud ("Allow Cloud Access"), as /cloud/* requires. The key's
+    # permissions are the owner's narrowed by its scope flags, so asking the
+    # actor covers both.
+    preset_user = current_user
+    if preset_user is None and isinstance(actor, ApiKeyActor) and actor.has_permission(Permission.CLOUD_AUTH.value):
+        preset_user = await load_preset_lookup_user(db, actor.id)
+
+    found = await resolve_preset_nozzle_range(db=db, user=preset_user, slicer_filament=slicer_filament)
+    if found is None:
+        return PresetNozzleRangeResponse()
+    return PresetNozzleRangeResponse(nozzle_temp_min=found.min, nozzle_temp_max=found.max, source=found.source)
+
+
+async def _release_tags_from_archived_spools(db: AsyncSession, tag_uid: str | None, tray_uuid: str | None) -> None:
+    """Clear a tag from archived spools before an imported spool takes it.
+
+    The import stores tag ids normalised (hex, upper case), so the compare is
+    the upper-cased one link-tag uses.
+    """
+    for column, value in ((Spool.tag_uid, tag_uid), (Spool.tray_uuid, tray_uuid)):
+        if not value:
+            continue
+        archived = await db.execute(
+            select(Spool).where(func.upper(column) == value.upper(), Spool.archived_at.is_not(None))
+        )
+        for old_spool in archived.scalars().all():
+            setattr(old_spool, column.key, None)
 
 
 def _lock_entered_weight(payload: dict, fields_set: set[str]) -> dict:
@@ -2467,12 +2595,6 @@ async def list_assignments(
     return responses
 
 
-async def _printers_holding_spool(db: AsyncSession, spool_id: int, printer_scope: PrinterScope) -> set[int]:
-    """The printers in the caller's scope with a slot assigned to the spool."""
-    held = await db.execute(select(SpoolAssignment.printer_id).where(SpoolAssignment.spool_id == spool_id).distinct())
-    return {pid for pid in held.scalars() if printer_scope.allows(pid)}
-
-
 @router.post("/assignments", response_model=SpoolAssignmentResponse)
 async def assign_spool(
     data: SpoolAssignmentCreate,
@@ -2482,8 +2604,6 @@ async def assign_spool(
     actor: User | ApiKeyActor | None = RequestActor,
 ):
     """Assign a spool to an AMS slot and auto-configure via MQTT."""
-    from backend.app.services.printer_manager import printer_manager
-
     printer_scope.ensure(data.printer_id)
 
     # An API key (a SpoolBuddy client) has no signed-in user, so its owner's
@@ -2493,272 +2613,22 @@ async def assign_spool(
     if preset_user is None and isinstance(actor, ApiKeyActor):
         preset_user = await load_preset_lookup_user(db, actor.id)
 
-    # 1. Validate spool exists and is not archived
-    result = await db.execute(select(Spool).options(*spool_response_loads()).where(Spool.id == data.spool_id))
-    spool = result.scalar_one_or_none()
-    if not spool:
-        raise HTTPException(404, "Spool not found")
-    if spool.archived_at:
-        raise HTTPException(400, "Cannot assign an archived spool")
-
-    # 2. Get current AMS tray state for fingerprint + existing filament ID.
-    # tray_state: Bambu firmware reports 11=loaded, 9=empty, 10=spool present
-    # but filament not in feeder. Captured here so the empty-slot heuristic
-    # below can prefer it over tray_type — a manual "Reset slot" clears
-    # tray_type to "" while leaving state at 11 (filament still physically
-    # present), which would otherwise mislead the heuristic into the
-    # pending-config branch and skip MQTT forever (#1228 follow-up).
-    fingerprint_color = None
-    fingerprint_type = None
-    current_tray_info_idx = ""
-    current_tray_sub_brands = ""
-    tray_state: int | None = None
-    # Firmware's tray_exist_bits answer for this slot, when the payload carries
-    # one. Outranks tray_state below — see services/ams_slot_presence.py.
-    tray_has_spool: bool | None = None
-    state = printer_manager.get_status(data.printer_id)
-    if state and state.raw_data:
-        if data.ams_id == 255:
-            # External slot: look up tray from vt_tray by global ID
-            vt_tray = state.raw_data.get("vt_tray") or []
-            ext_id = external_tray_id(data.tray_id)  # 0→254, 1→255, rack 2-8→247-253
-            for vt in vt_tray:
-                if isinstance(vt, dict) and int(vt.get("id", 254)) == ext_id:
-                    fingerprint_color = vt.get("tray_color", "")
-                    fingerprint_type = vt.get("tray_type", "")
-                    current_tray_info_idx = vt.get("tray_info_idx", "")
-                    current_tray_sub_brands = vt.get("tray_sub_brands", "")
-                    raw_state = vt.get("state")
-                    if isinstance(raw_state, int):
-                        tray_state = raw_state
-                    tray_has_spool = spool_present(vt)
-                    break
-        else:
-            ams_data = state.raw_data.get("ams", {})
-            ams_list = (
-                ams_data.get("ams", [])
-                if isinstance(ams_data, dict)
-                else ams_data
-                if isinstance(ams_data, list)
-                else []
-            )
-            tray = _find_tray_in_ams_data(
-                ams_list,
-                data.ams_id,
-                data.tray_id,
-            )
-            if tray:
-                fingerprint_color = tray.get("tray_color", "")
-                fingerprint_type = tray.get("tray_type", "")
-                current_tray_info_idx = tray.get("tray_info_idx", "")
-                current_tray_sub_brands = tray.get("tray_sub_brands", "")
-                raw_state = tray.get("state")
-                if isinstance(raw_state, int):
-                    tray_state = raw_state
-                tray_has_spool = spool_present(tray)
-
-    # 3. Upsert assignment (replace if same printer+ams+tray), under the lock
-    # the AMS change handler writes the printer's slots with.
-    #
-    # A move (#1574) also takes the spool out of every other slot it holds, in
-    # the same commit, so a failed move leaves it where it was instead of in no
-    # slot. Moves of one spool take turns (get_spool_move_lock): two at once
-    # would each read where the spool is before the other committed, and both
-    # assign it. The slots' printers are locked as well, in id order so two
-    # moves can't take the same two locks the other way round. Which printers
-    # those are is read again once the locks are held: a move served first, a
-    # plain assign or an AMS change may have put the spool on one more, and
-    # then this one lets go and locks the larger set. A slot on a printer
-    # outside the caller's scope stays assigned, as unassigning leaves it
-    # (#1727).
-    locked_printer_ids = {data.printer_id}
-    if data.move:
-        locked_printer_ids |= await _printers_holding_spool(db, data.spool_id, printer_scope)
-    vacated: list[tuple[int, int, int]] = []
-    while True:
-        async with AsyncExitStack() as locks:
-            if data.move:
-                await locks.enter_async_context(get_spool_move_lock("inventory", data.spool_id))
-            for pid in sorted(locked_printer_ids):
-                await locks.enter_async_context(get_ams_assignment_lock(pid))
-            if data.move:
-                holding = await _printers_holding_spool(db, data.spool_id, printer_scope)
-                if not holding <= locked_printer_ids:
-                    locked_printer_ids |= holding
-                    continue
-                others = await db.execute(
-                    select(SpoolAssignment).where(
-                        SpoolAssignment.spool_id == data.spool_id,
-                        SpoolAssignment.printer_id.in_(locked_printer_ids),
-                    )
-                )
-                for row in others.scalars().all():
-                    if (row.printer_id, row.ams_id, row.tray_id) != (data.printer_id, data.ams_id, data.tray_id):
-                        vacated.append((row.printer_id, row.ams_id, row.tray_id))
-                        await db.delete(row)
-            existing = await db.execute(
-                select(SpoolAssignment).where(
-                    SpoolAssignment.printer_id == data.printer_id,
-                    SpoolAssignment.ams_id == data.ams_id,
-                    SpoolAssignment.tray_id == data.tray_id,
-                )
-            )
-            old = existing.scalar_one_or_none()
-            if old:
-                await db.delete(old)
-                await db.flush()
-
-            assignment = SpoolAssignment(
-                spool_id=data.spool_id,
-                printer_id=data.printer_id,
-                ams_id=data.ams_id,
-                tray_id=data.tray_id,
-                fingerprint_color=fingerprint_color,
-                fingerprint_type=fingerprint_type,
-                assigned_by_user_id=preset_user.id if preset_user is not None else None,
-            )
-            db.add(assignment)
-            await spool_swaps.record_assignment(
-                db, data.printer_id, data.ams_id, data.tray_id, data.spool_id, spool_swaps.INVENTORY
-            )
-            await db.commit()
-        break
-    await db.refresh(assignment)
-    slot_unlink_grace.forget_slot(data.printer_id, data.ams_id, data.tray_id)
-    if vacated:
-        logger.info(
-            "Moved spool %d to printer %d AMS%d-T%d from %s",
-            spool.id,
-            data.printer_id,
-            data.ams_id,
-            data.tray_id,
-            ", ".join(f"printer {p} AMS{a}-T{t}" for p, a, t in vacated),
-        )
-
-    # 4. Auto-configure AMS slot via MQTT.
-    #
-    # Only suppress the publish when the firmware's *explicit* empty signal
-    # (state ∈ {9, 10}) is set — "no spool" / "spool present but no feed".
-    # Every other state, including state=3 (the default idle on A1 Mini BMCU /
-    # P1S Standard AMS for both loaded and unconfigured slots) and missing
-    # state (older firmwares), is treated as the user's assertion that a
-    # spool is in the slot and we attempt the MQTT push.
-    #
-    # The pre-existing "skip when slot looks empty" guard read state=3 +
-    # tray_type="" as "empty" and skipped MQTT. On these firmwares that
-    # combination is the post-"Reset Slot" state with the spool still
-    # physically inserted — there is NO AMS signal that distinguishes it
-    # from a truly-empty slot, so the guard created a deadlock: MQTT never
-    # fired, the AMS never reported any change (because nothing changed
-    # physically), and on_ams_change replay therefore never re-fired the
-    # config either. Reporter (#1322 follow-up by @RosdasHH) verified
-    # empirically that removing the guard makes the slot configure
-    # correctly because Bambu firmware DOES accept the push for a
-    # physically-loaded slot, even when tray_type is "" and state is 3.
-    #
-    # Trade-off for the truly-empty slot case: firmware drops the push
-    # silently (per Bambu's documented behavior), the SpoolAssignment row
-    # still has empty fingerprint_type because nothing in the assign path
-    # updates that column, and on_ams_change at main.py:1031-1054 still
-    # fires the deferred config when a spool eventually appears. So the
-    # SpoolBuddy weigh-then-assign-before-insert workflow continues to
-    # work — just without the optimization of skipping a no-op MQTT call.
-    #
-    # state ∈ {9, 10} stays as an explicit short-circuit so we don't churn
-    # a doomed MQTT push when the firmware has positively confirmed "no
-    # spool" — and to keep the on_ams_change replay path as the single
-    # source of truth for those slots.
-    #
-    # ...except that `state` cannot carry that meaning. Two independent ways
-    # a loaded slot reads 9 here:
-    #
-    #   - an AMS-HT reports its LOADED tray as 9, not 11, because it does not
-    #     feed into a shared buffer the way a 4-slot AMS does (#2594, and the
-    #     merge above skips its own state heuristic for HT units for exactly
-    #     this reason). So this branch called every HT slot empty on sight.
-    #   - apply_tray_exist_bits stamps state=9 on any slot whose tray_exist_bits
-    #     bit is 0 and never takes it back when the bit returns, so a slot that
-    #     was briefly emptied keeps the 9 until something configures it.
-    #
-    # Either way the slot sits at exists=True, state=9, this branch took the
-    # pending path, nothing was published, and the printer kept showing "?"
-    # (#3084 — reported against an H2C's AMS-HT, where both apply). Firmware's
-    # presence bit is what actually answers "is a spool in this slot", and the
-    # printer card has read it ahead of `state` since #2527.
-    #
-    # It is allowed to overrule the 9 and nothing else. A bit reading *empty*
-    # deliberately does NOT start suppressing pushes that go out today: the
-    # cost of being wrong there is a slot that silently stops configuring, on
-    # whichever AMS variant we compute the bit position wrong for, against a
-    # saving of one MQTT message the firmware would have dropped anyway.
-    slot_is_definitely_empty = tray_has_spool is not True and (tray_state == 9 or tray_state == 10)
-    configured = False
-    if not slot_is_definitely_empty:
-        try:
-            configured = await apply_spool_to_slot_via_mqtt(
-                db=db,
-                current_user=preset_user,
-                spool=spool,
-                printer_id=data.printer_id,
-                ams_id=data.ams_id,
-                tray_id=data.tray_id,
-                current_tray_info_idx=current_tray_info_idx,
-                current_tray_type=fingerprint_type or "",
-                current_tray_sub_brands=current_tray_sub_brands,
-            )
-        except Exception as e:
-            logger.warning("MQTT auto-configure failed for spool %d: %s", spool.id, e)
-        else:
-            # Nudge a fresh pushall so the read-back verification registered in
-            # apply_spool_to_slot_via_mqtt (#2582) has current tray telemetry to
-            # compare against within its window, instead of waiting for the next
-            # idle push. Best-effort — the periodic push is the fallback.
-            if configured:
-                try:
-                    client = printer_manager.get_client(data.printer_id)
-                    if client:
-                        client.request_status_update()
-                except Exception:
-                    pass
-    # pending_config is the "config not landed yet" UI marker. True when the
-    # firmware said empty, OR when MQTT couldn't actually publish (printer
-    # offline, no client, transient failure). on_ams_change replay re-fires
-    # the config in either case once the AMS reports a non-empty fingerprint.
-    pending_config = slot_is_definitely_empty or not configured
-
-    # Return assignment with spool data
-    result = await db.execute(
-        select(SpoolAssignment)
-        .options(
-            selectinload(SpoolAssignment.spool).options(*spool_response_loads()),
-            selectinload(SpoolAssignment.printer),
-        )
-        .where(SpoolAssignment.id == assignment.id)
+    outcome = await assign_local_spool(
+        db,
+        spool_id=data.spool_id,
+        printer_id=data.printer_id,
+        ams_id=data.ams_id,
+        tray_id=data.tray_id,
+        move=data.move,
+        printer_scope=printer_scope,
+        preset_user=preset_user,
+        ws_manager=ws_manager,
+        apply_mqtt=apply_spool_to_slot_via_mqtt,
     )
-    resp = result.scalar_one()
-    response = SpoolAssignmentResponse.model_validate(resp)
-    response.configured = configured
-    response.pending_config = pending_config
-
-    if pending_config:
-        logger.info(
-            "Pre-configured assignment: spool %d → printer %d AMS%d-T%d (slot empty, will configure on insert)",
-            spool.id,
-            data.printer_id,
-            data.ams_id,
-            data.tray_id,
-        )
-
-    for printer_id, ams_id, tray_id in [*vacated, (data.printer_id, data.ams_id, data.tray_id)]:
-        await ws_manager.broadcast(
-            {
-                "type": "spool_assignment_changed",
-                "printer_id": printer_id,
-                "ams_id": ams_id,
-                "tray_id": tray_id,
-            }
-        )
-
+    response = SpoolAssignmentResponse.model_validate(outcome.assignment)
+    response.configured = outcome.configured
+    response.pending_config = outcome.pending_config
+    response.printer_offline = outcome.printer_offline
     return response
 
 
@@ -2806,6 +2676,16 @@ class LinkTagRequest(BaseModel):
     tray_uuid: str | None = None
     tag_type: str | None = None
     data_origin: str | None = "nfc_link"
+    # Take the tag from the active spool that carries it instead of refusing
+    # with 409 tag_already_linked (#3658). That spool keeps its usage; it only
+    # loses the tag.
+    move: bool = False
+    source_spool_id: int | None = None
+    # The AMS slot the tag was read in. When given, the spool is assigned
+    # there the way an RFID match is, in the same transaction (#3658).
+    printer_id: int | None = None
+    ams_id: int | None = None
+    tray_id: int | None = None
 
 
 def _validate_tag_input(
@@ -2824,101 +2704,279 @@ def _validate_tag_input(
         raise HTTPException(422, f"{field_name} must be exactly {exact_len} hex characters")
 
 
+def _clear_tag(spool: Spool) -> None:
+    """Take a spool's tag away, the way Clear RFID Tag does."""
+    spool.tag_uid = None
+    spool.tray_uuid = None
+    spool.tag_type = None
+    spool.data_origin = None
+
+
+# A shelf transfer has no printer lock. Serialize the short manual tag writes
+# from Add, Link and Move, including competing requests in PostgreSQL workers.
+_manual_tag_lock = asyncio.Lock()
+
+
+@asynccontextmanager
+async def _tag_write(db: AsyncSession, printer_id: int | None):
+    async with AsyncExitStack() as locks:
+        await locks.enter_async_context(_manual_tag_lock)
+        if printer_id is not None:
+            await locks.enter_async_context(get_ams_assignment_lock(printer_id))
+        if db.get_bind().dialect.name == "postgresql":
+            await db.execute(text("SELECT pg_advisory_xact_lock(3658, 1)"))
+        yield
+
+
+def _tag_pair(uid: str | None, uuid: str | None) -> tuple[str | None, str | None]:
+    def usable(value: str | None) -> str | None:
+        value = normalize_hex(value)
+        return value if value.strip("0") else None
+
+    return usable(uid), usable(uuid)
+
+
+def _stored_tag(column):
+    """Compare common UID/UUID spellings used by existing inventory imports."""
+    return func.upper(func.replace(func.replace(func.replace(func.trim(column), ":", ""), "-", ""), " ", ""))
+
+
+def _same_tag(first: tuple[str | None, str | None], second: tuple[str | None, str | None]) -> bool:
+    # Opposite sides of a Bambu spool have different UIDs but one tray UUID.
+    if first[1] and second[1]:
+        return first[1] == second[1]
+    return bool(first[0] and first[0] == second[0])
+
+
+async def _read_tag_slot(
+    db: AsyncSession,
+    slot: tuple[int, int, int],
+    expected: tuple[str | None, str | None] | None,
+    expected_spool_id: int | None,
+) -> dict:
+    from backend.app.services.printer_manager import printer_manager
+    from backend.app.services.spool_relocation import tray_from_state
+
+    state = printer_manager.get_status(slot[0])
+    if not state or not state.raw_data or getattr(state, "connected", True) is False:
+        raise HTTPException(409 if expected else 404, "Printer not connected or no state available")
+    tray = tray_from_state(state, slot[1], slot[2])
+    if not tray or not tray.get("tray_type"):
+        raise HTTPException(409 if expected else 400, "Slot is empty or unavailable")
+    live = _tag_pair(tray.get("tag_uid"), tray.get("tray_uuid"))
+    if expected and not _same_tag(expected, live):
+        raise HTTPException(409, "The tag in this slot has changed")
+    if not any(live):
+        raise HTTPException(400, "Slot has no RFID tag")
+    assigned = await db.scalar(
+        select(SpoolAssignment.spool_id).where(
+            SpoolAssignment.printer_id == slot[0], SpoolAssignment.ams_id == slot[1], SpoolAssignment.tray_id == slot[2]
+        )
+    )
+    if assigned != expected_spool_id:
+        raise HTTPException(409, "The spool assigned to this slot has changed")
+    return tray
+
+
 @router.patch("/spools/{spool_id}/link-tag", response_model=SpoolResponse)
 async def link_tag_to_spool(
     spool_id: int,
     data: LinkTagRequest,
     db: AsyncSession = Depends(get_db, scope="function"),
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    printer_scope: PrinterScope = RequestPrinterScope,
 ):
     """Link an RFID tag_uid/tray_uuid to an existing spool.
 
     A tag another active spool already carries is refused with the shared
     ``tag_already_linked`` 409, which names that spool so a caller can offer
-    to move the tag instead of only reporting that it is taken (#3110).
+    to move the tag instead of only reporting that it is taken (#3110). With
+    ``move`` the tag is taken from that spool instead (#3658).
+
+    With ``printer_id``, ``ams_id`` and ``tray_id`` the spool is also assigned
+    to that slot through ``auto_assign_spool``, as an RFID match is: the slot
+    keeps the printer's RFID filament settings and the assignment is recorded
+    in the swap history, which charges a print that is running to this spool
+    from now on (#3658).
     """
-    result = await db.execute(select(Spool).options(*spool_response_loads()).where(Spool.id == spool_id))
-    spool = result.scalar_one_or_none()
-    if not spool:
-        raise HTTPException(404, "Spool not found")
-    if spool.archived_at:
-        raise HTTPException(400, "Cannot link tag to archived spool")
+    slot: tuple[int, int, int] | None = None
+    if data.printer_id is not None and data.ams_id is not None and data.tray_id is not None:
+        slot = (data.printer_id, data.ams_id, data.tray_id)
+    has_slot = any(value is not None for value in (data.printer_id, data.ams_id, data.tray_id))
+    if slot is not None:
+        printer_scope.ensure(slot[0])
 
-    normalized_tag_uid = (normalize_tag_uid(data.tag_uid) or None) if data.tag_uid is not None else None
-    normalized_tray_uuid = (normalize_tray_uuid(data.tray_uuid) or None) if data.tray_uuid is not None else None
+    async with _tag_write(db, slot[0] if slot else None):
+        result = await db.execute(select(Spool).options(*spool_response_loads()).where(Spool.id == spool_id))
+        spool = result.scalar_one_or_none()
+        if not spool:
+            raise HTTPException(404, "Spool not found")
+        if spool.archived_at:
+            raise HTTPException(400, "Cannot link tag to archived spool")
 
-    _validate_tag_input(data.tag_uid, normalized_tag_uid, "tag_uid")
-    _validate_tag_input(data.tray_uuid, normalized_tray_uuid, "tray_uuid", exact_len=32)
+        if has_slot and slot is None:
+            raise HTTPException(422, "printer_id, ams_id and tray_id go together")
+        if data.move != (data.source_spool_id is not None) or data.source_spool_id == spool_id:
+            raise HTTPException(422, "A move requires a different source spool")
 
-    # Check for conflicts: tag already linked to another active spool.
-    #
-    # Ordered, and read with first() rather than scalar_one_or_none(), because
-    # two active spools really can carry one tag: neither column has a unique
-    # index, PATCH /spools/{id} writes them with no conflict check, and
-    # POST /spools/bulk copies a single payload -- tag included -- into every
-    # row it creates. scalar_one_or_none() answered that with MultipleResultsFound,
-    # which escapes into the auth middleware's fail-closed handler and reaches
-    # the caller as 503 "Authentication service temporarily unavailable" -- a
-    # wrong answer pointing at the wrong subsystem, where a 409 was owed
-    # (#3110). get_spool_by_tag above already resolves duplicates this way.
-    if normalized_tag_uid:
-        conflict = await db.execute(
-            select(Spool)
-            .where(
-                func.upper(Spool.tag_uid) == normalized_tag_uid,
-                Spool.id != spool_id,
-                Spool.archived_at.is_(None),
-            )
-            .order_by(Spool.id)
+        manual = bool(slot or data.move)
+        normalized_tag_uid = (normalize_hex if manual else normalize_tag_uid)(data.tag_uid) or None
+        normalized_tray_uuid = normalize_tray_uuid(data.tray_uuid) or None
+        _validate_tag_input(data.tag_uid, normalized_tag_uid, "tag_uid")
+        _validate_tag_input(data.tray_uuid, normalized_tray_uuid, "tray_uuid", exact_len=32)
+        requested = _tag_pair(normalized_tag_uid, normalized_tray_uuid)
+        uids: set[str] = set()
+        moved_from: list[int] = []
+        tray = None
+        if manual:
+            if not any(requested) or len(normalized_tag_uid or "") > 32:
+                raise HTTPException(422, "A usable RFID tag is required")
+            target_tag = _tag_pair(spool.tag_uid, spool.tray_uuid)
+            normalized_tag_uid, normalized_tray_uuid = requested
+            if data.source_spool_id is not None:
+                source = await db.get(Spool, data.source_spool_id)
+                if (
+                    not source
+                    or source.archived_at
+                    or not _same_tag(requested, _tag_pair(source.tag_uid, source.tray_uuid))
+                ):
+                    raise HTTPException(409, "The source spool no longer holds this tag")
+                if (
+                    slot is None
+                    and await db.scalar(
+                        select(SpoolAssignment.id).where(SpoolAssignment.spool_id == source.id).limit(1)
+                    )
+                    is not None
+                ):
+                    raise HTTPException(409, "The source spool is assigned to a printer slot")
+                source_uid, source_uuid = _tag_pair(source.tag_uid, source.tray_uuid)
+                if source_uid:
+                    uids.add(source_uid)
+                normalized_tag_uid = normalized_tag_uid or source_uid
+                normalized_tray_uuid = normalized_tray_uuid or source_uuid
+                spool.tag_type = source.tag_type
+                spool.data_origin = "rfid_linked" if source.data_origin == "rfid_auto" else source.data_origin
+                # Old inventory imports can store a UID with separators. The
+                # verified source must lose its tag even if the stored text
+                # differs from the canonical identifiers used to find duplicates.
+                _clear_tag(source)
+                moved_from.append(source.id)
+            if slot is not None:
+                tray = await _read_tag_slot(db, slot, (normalized_tag_uid, normalized_tray_uuid), data.source_spool_id)
+                live_uid, live_uuid = _tag_pair(tray.get("tag_uid"), tray.get("tray_uuid"))
+                if live_uid:
+                    uids.add(live_uid)
+                normalized_tag_uid = normalized_tag_uid or live_uid
+                normalized_tray_uuid = normalized_tray_uuid or live_uuid
+            if any(target_tag):
+                if not _same_tag((normalized_tag_uid, normalized_tray_uuid), target_tag):
+                    raise HTTPException(409, "The selected spool already has another tag")
+                normalized_tag_uid = normalized_tag_uid or target_tag[0]
+                normalized_tray_uuid = normalized_tray_uuid or target_tag[1]
+
+        tag_fields: tuple[tuple[TagField, Any, str | None], ...] = (
+            ("tag_uid", Spool.tag_uid, normalized_tag_uid),
+            ("tray_uuid", Spool.tray_uuid, normalized_tray_uuid),
         )
-        holder = conflict.scalars().first()
-        if holder:
-            raise tag_already_linked("tag_uid", holder.id)
-        # Auto-clear from archived spools (tag recycling)
-        archived_with_tag = await db.execute(
-            select(Spool).where(
-                func.upper(Spool.tag_uid) == normalized_tag_uid,
-                Spool.id != spool_id,
-                Spool.archived_at.is_not(None),
+        for field, column, value in tag_fields:
+            if not value:
+                continue
+            values = {value} | (uids if field == "tag_uid" else set())
+            stored = _stored_tag(column) if manual else func.upper(column)
+            conflict = await db.execute(
+                select(Spool)
+                .where(
+                    stored.in_(values),
+                    Spool.id != spool_id,
+                    Spool.archived_at.is_(None),
+                )
+                .order_by(Spool.id)
             )
-        )
-        for old_spool in archived_with_tag.scalars().all():
-            old_spool.tag_uid = None
-
-    if normalized_tray_uuid:
-        conflict = await db.execute(
-            select(Spool)
-            .where(
-                func.upper(Spool.tray_uuid) == normalized_tray_uuid,
-                Spool.id != spool_id,
-                Spool.archived_at.is_(None),
+            holders = list(conflict.scalars().all())
+            if holders and not data.move:
+                raise tag_already_linked(field, holders[0].id)
+            for holder in holders:
+                _clear_tag(holder)
+                moved_from.append(holder.id)
+            # Auto-clear from archived spools (tag recycling)
+            archived_with_tag = await db.execute(
+                select(Spool).where(
+                    stored.in_(values),
+                    Spool.id != spool_id,
+                    Spool.archived_at.is_not(None),
+                )
             )
-            .order_by(Spool.id)
-        )
-        holder = conflict.scalars().first()
-        if holder:
-            raise tag_already_linked("tray_uuid", holder.id)
-        archived_with_uuid = await db.execute(
-            select(Spool).where(
-                func.upper(Spool.tray_uuid) == normalized_tray_uuid,
-                Spool.id != spool_id,
-                Spool.archived_at.is_not(None),
+            for old_spool in archived_with_tag.scalars().all():
+                setattr(old_spool, field, None)
+        if moved_from:
+            await db.flush()
+
+        if manual or data.tag_uid is not None:
+            spool.tag_uid = normalized_tag_uid
+        if manual or data.tray_uuid is not None:
+            spool.tray_uuid = normalized_tray_uuid
+        if data.tag_type is not None and not data.move:
+            spool.tag_type = data.tag_type
+        if data.data_origin is not None and not data.move:
+            spool.data_origin = data.data_origin
+
+        if tray and not data.move:
+            from backend.app.services.spool_tag_matcher import is_bambu_tag
+
+            bambu = is_bambu_tag(tray.get("tag_uid", ""), tray.get("tray_uuid", ""), tray.get("tray_info_idx", ""))
+            spool.tag_type = "bambulab" if bambu else "generic"
+            spool.data_origin = "rfid_linked" if bambu else "nfc_link"
+
+        if slot is not None:
+            from backend.app.services.printer_manager import printer_manager
+            from backend.app.services.spool_tag_matcher import auto_assign_spool
+
+            await db.flush()
+            tray_info_idx = (tray or {}).get("tray_info_idx") or ""
+            await auto_assign_spool(*slot, spool, printer_manager, db, tray_info_idx=tray_info_idx, live_tray=tray)
+
+        await db.commit()
+
+        if slot is not None and tray:
+            # The tag set its own profile; a spool with a preset of its own gets
+            # that one, as on an RFID match (#3514).
+            from backend.app.services.tag_preset import apply_internal_spool_preset
+
+            await apply_internal_spool_preset(
+                db,
+                printer_id=slot[0],
+                ams_id=slot[1],
+                tray_id=slot[2],
+                spool=spool,
+                current_tray=tray,
+                new_load=True,
+                user=current_user if isinstance(current_user, User) else None,
             )
+
+    if moved_from:
+        logger.info("Moved RFID tag from spool(s) %s to spool %d", sorted(set(moved_from)), spool_id)
+    if slot is not None:
+        from backend.app.services.spool_relocation import INTERNAL, release_other_slots
+
+        # The tag read in this slot is the spool's now, so it is proven to be
+        # here and leaves any other slot, as on an RFID match (#3427).
+        try:
+            await release_other_slots(INTERNAL, spool_id, slot, printer_scope=printer_scope)
+        except Exception as e:
+            logger.warning("Releasing spool %s from its other slots failed: %s", spool_id, e, exc_info=True)
+        await ws_manager.broadcast(
+            {"type": "spool_assignment_changed", "printer_id": slot[0], "ams_id": slot[1], "tray_id": slot[2]}
         )
-        for old_spool in archived_with_uuid.scalars().all():
-            old_spool.tray_uuid = None
 
-    if data.tag_uid is not None:
-        spool.tag_uid = normalized_tag_uid
-    if data.tray_uuid is not None:
-        spool.tray_uuid = normalized_tray_uuid
-    if data.tag_type is not None:
-        spool.tag_type = data.tag_type
-    if data.data_origin is not None:
-        spool.data_origin = data.data_origin
+    if manual:
+        await ws_manager.broadcast({"type": "inventory_changed"})
 
-    await db.commit()
-    result = await db.execute(select(Spool).options(*spool_response_loads()).where(Spool.id == spool_id))
+    result = await db.execute(
+        select(Spool)
+        .options(*spool_response_loads())
+        .where(Spool.id == spool_id)
+        .execution_options(populate_existing=True)
+    )
     return result.scalar_one()
 
 
@@ -3190,7 +3248,8 @@ async def sync_weights_from_ams(
     Overwrites the database weight_used for every assigned spool using the
     current AMS remain% from connected printers.  This is a manual recovery
     tool — it bypasses the normal "only increase" guard, and the weight lock
-    a hand-set or weighed figure carries, which it releases.
+    a hand-set or weighed figure carries, which it releases. A spool whose
+    weight already reads as that remain% keeps it.
 
     A printer that is printing is left alone: its print's usage is charged
     when it completes, on top of whatever weight the spool has by then.
@@ -3267,8 +3326,21 @@ async def sync_weights_from_ams(
             continue
 
         lw = spool.label_weight or 1000
-        new_used = round(lw * (100 - remain_val) / 100.0, 1)
         old_used = spool.weight_used or 0
+        # The printer's percentage is rounded down: a figure that already
+        # comes to it is the precise one (slot_filament_weight.reads_as).
+        if reads_as(lw, lw - old_used, remain_val, rfid=is_rfid_tray(tray)):
+            logger.info(
+                "AMS weight sync: spool %d keeps weight_used %s, which already reads as remain=%d%%",
+                spool.id,
+                old_used,
+                remain_val,
+            )
+            # The figure agrees with the AMS; the override still applies.
+            spool.weight_locked = False
+            skipped += 1
+            continue
+        new_used = round(lw * (100 - remain_val) / 100.0, 1)
 
         if round(old_used, 1) != new_used:
             logger.info(
@@ -3572,6 +3644,8 @@ class CreateSpoolFromSlotRequest(BaseModel):
     printer_id: int
     ams_id: int
     tray_id: int
+    tag_uid: str | None = None
+    tray_uuid: str | None = None
 
 
 @router.post("/spools/from-slot", response_model=SpoolResponse)
@@ -3591,47 +3665,25 @@ async def create_spool_from_slot(
     from backend.app.services.spool_tag_matcher import auto_assign_spool, create_spool_from_tray
 
     printer_scope.ensure(req.printer_id)
-    state = printer_manager.get_status(req.printer_id)
-    if not state or not state.raw_data:
-        raise HTTPException(status_code=404, detail="Printer not connected or no state available")
-
-    ams_data = state.raw_data.get("ams")
-    ams_units: list[dict] = []
-    if isinstance(ams_data, list):
-        ams_units = ams_data
-    elif isinstance(ams_data, dict):
-        if "ams" in ams_data and isinstance(ams_data["ams"], list):
-            ams_units = ams_data["ams"]
-        elif "tray" in ams_data:
-            ams_units = [{"id": 0, "tray": ams_data.get("tray", [])}]
-
-    tray: dict | None = None
-    for unit in ams_units:
-        if not isinstance(unit, dict):
-            continue
-        if int(unit.get("id", -1)) != req.ams_id:
-            continue
-        for t in unit.get("tray", []):
-            if isinstance(t, dict) and int(t.get("id", -1)) == req.tray_id:
-                tray = t
-                break
-        if tray:
-            break
-
-    if not tray or not tray.get("tray_type"):
-        raise HTTPException(status_code=400, detail="Slot is empty or has no readable tray data")
-
-    # Guard against ghost-spool creation: a slot without any RFID tag has no
-    # stable identity, so creating an inventory row would just duplicate on
-    # every confirm and never re-link to the physical spool.
-    from backend.app.services.spool_tag_matcher import is_valid_tag
-
-    if not is_valid_tag(tray.get("tag_uid", ""), tray.get("tray_uuid", "")):
-        raise HTTPException(status_code=400, detail="Slot has no RFID tag")
-
-    # Under the slot lock from the first write: on SQLite the spool insert takes
-    # the write lock, which an AMS update holding the slot lock would wait for.
-    async with get_ams_assignment_lock(req.printer_id):
+    slot = (req.printer_id, req.ams_id, req.tray_id)
+    expected = _tag_pair(req.tag_uid, req.tray_uuid) if req.tag_uid is not None or req.tray_uuid is not None else None
+    async with _tag_write(db, req.printer_id):
+        tray = await _read_tag_slot(db, slot, expected, None)
+        uid, uuid = _tag_pair(tray.get("tag_uid"), tray.get("tray_uuid"))
+        fields: tuple[tuple[TagField, Any, str | None], ...] = (
+            ("tag_uid", Spool.tag_uid, uid),
+            ("tray_uuid", Spool.tray_uuid, uuid),
+        )
+        for field, column, value in fields:
+            if value:
+                holder = await db.scalar(
+                    select(Spool.id)
+                    .where(_stored_tag(column) == value, Spool.archived_at.is_(None))
+                    .order_by(Spool.id)
+                    .limit(1)
+                )
+                if holder is not None:
+                    raise tag_already_linked(field, holder)
         spool = await create_spool_from_tray(db, tray)
         await auto_assign_spool(
             req.printer_id,
@@ -3641,6 +3693,7 @@ async def create_spool_from_slot(
             printer_manager,
             db,
             tray_info_idx=tray.get("tray_info_idx", ""),
+            live_tray=tray,
         )
         await db.commit()
     await ws_manager.broadcast({"type": "inventory_changed"})

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueries } from '@tanstack/react-query';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { DEFAULT_CAM_WALL_TILE_SIZE, camWallGridClasses } from './camWallTileSize';
-import { CameraTile, type CameraTileMode, type CameraTileStatusMode } from './CameraTile';
+import { CameraTile, type CameraTileMode, type CameraTilePreheat, type CameraTileStatusMode } from './CameraTile';
 import { CameraTileControls } from './CameraTileControls';
 import type { CamWallControlsMode } from './camWallControls';
 import { filterKnownHMSErrors } from './HMSErrorModal';
@@ -36,6 +36,8 @@ export interface CameraWallStatus {
   // Not in the kiosk feed: a kiosk tile shows neither (#3479).
   temperatures?: PrinterStatus['temperatures'];
   chamber_light?: boolean;
+  // A queue job heating the printer before it is sent (#3839).
+  queue_preheat?: CameraTilePreheat | null;
 }
 
 interface CameraWallProps {
@@ -362,6 +364,7 @@ export function CameraWall({
                 hmsErrorCount={
                   filterKnownHMSErrors(statusByPrinter.get(p.id)?.hms_errors ?? []).length
                 }
+                queuePreheat={status?.queue_preheat ?? null}
                 temperatures={status?.temperatures ?? null}
                 timeFormat={timeFormat}
                 onClick={onTileClick ? () => onTileClick(p.id, p.name) : undefined}

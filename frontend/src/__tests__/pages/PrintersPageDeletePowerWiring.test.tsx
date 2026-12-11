@@ -91,9 +91,11 @@ interface SetupOptions {
   state?: string;
   printer?: Partial<typeof basePrinter>;
   withPlug?: boolean;
+  /** Home Assistant entities shown on the card (#3855). */
+  scripts?: Array<Record<string, unknown>>;
 }
 
-function setup({ state = 'IDLE', printer = {}, withPlug = false }: SetupOptions = {}) {
+function setup({ state = 'IDLE', printer = {}, withPlug = false, scripts = [] }: SetupOptions = {}) {
   const sent: Sent[] = [];
   let assignmentFetches = 0;
   const record = async ({ request }: { request: Request }) => {
@@ -112,6 +114,10 @@ function setup({ state = 'IDLE', printer = {}, withPlug = false }: SetupOptions 
     http.get('/api/v1/queue/', () => HttpResponse.json([])),
     http.get('/api/v1/printers/:id/status', () => HttpResponse.json(statusFor(state))),
     http.get('/api/v1/smart-plugs/by-printer/:id', () => HttpResponse.json(withPlug ? smartPlug : null)),
+    http.get('/api/v1/smart-plugs/by-printer/:id/scripts', () => HttpResponse.json(scripts)),
+    http.get('/api/v1/bulk/card-plugs', () =>
+      HttpResponse.json({ [PRINTER_ID]: { plug: withPlug ? smartPlug : null, scripts } }),
+    ),
     http.get('/api/v1/smart-plugs/:id/status', () =>
       HttpResponse.json({ state: 'ON', reachable: true, device_name: 'Plug', energy: { power: 120 } })
     ),
@@ -305,20 +311,73 @@ describe('PrintersPage smart plug power wiring', () => {
     });
   });
 
-  it('without smart_plugs:control the power and auto-off buttons are disabled', async () => {
+  it('without smart_plugs:control the power button is disabled; auto-off is an edit', async () => {
     permissions.denied = new Set(['smart_plugs:control']);
     const user = userEvent.setup();
     const { sent } = setup({ state: 'RUNNING', withPlug: true });
 
     await screen.findByText('Printer Plug');
     const buttons = screen.getAllByTitle('You do not have permission to control smart plugs');
-    expect(buttons).toHaveLength(2);
-    for (const b of buttons) {
-      expect(b).toBeDisabled();
-      await user.click(b);
-    }
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toBeDisabled();
+    await user.click(buttons[0]);
     await settle();
     expect(screen.queryByText('Power Off Printer')).toBeNull();
+    expect(sent).toEqual([]);
+    // Auto-off saves a plug setting (PATCH): smart_plugs:update decides (#3855).
+    expect(screen.getByTitle('Auto power-off after print')).toBeEnabled();
+  });
+
+  it('without smart_plugs:update the auto-off toggle is disabled and saves nothing (#3855)', async () => {
+    permissions.denied = new Set(['smart_plugs:update']);
+    const user = userEvent.setup();
+    const { sent } = setup({ state: 'RUNNING', withPlug: true });
+
+    await screen.findByText('Printer Plug');
+    const autoOff = screen.getByTitle('You do not have permission to change smart plugs');
+    expect(autoOff).toBeDisabled();
+    await user.click(autoOff);
+    await settle();
+    expect(sent).toEqual([]);
+    // Switching the plug is another permission.
+    expect(screen.queryByTitle('You do not have permission to control smart plugs')).toBeNull();
+  });
+
+  it('without smart_plugs:control the power-on menu for offline printers is disabled (#3855)', async () => {
+    permissions.denied = new Set(['smart_plugs:control']);
+    // The menu is offered with "Hide offline" on; localStorage is a stub here.
+    const getItem = vi.mocked(localStorage.getItem);
+    getItem.mockImplementation((key: string) => (key === 'hideDisconnectedPrinters' ? 'true' : null));
+    try {
+      const user = userEvent.setup();
+      server.use(http.get('/api/v1/smart-plugs/', () => HttpResponse.json([{ ...smartPlug, printer_id: PRINTER_ID }])));
+      const { sent } = setup({ withPlug: true });
+
+      const opener = (await screen.findByText('Power On')).closest('button') as HTMLButtonElement;
+      expect(opener).toBeDisabled();
+      expect(opener).toHaveAttribute('title', 'You do not have permission to control smart plugs');
+      await user.click(opener);
+      expect(screen.queryByText('Offline printers with plugs')).toBeNull();
+      await settle();
+      expect(sent).toEqual([]);
+    } finally {
+      getItem.mockReset();
+    }
+  });
+
+  it('without smart_plugs:control the Home Assistant entity buttons are disabled (#3855)', async () => {
+    permissions.denied = new Set(['smart_plugs:control']);
+    const user = userEvent.setup();
+    const { sent } = setup({
+      withPlug: true,
+      scripts: [{ id: 77, name: 'Lights', plug_type: 'homeassistant', ha_entity_id: 'script.lights', show_on_printer_card: true }],
+    });
+
+    const button = (await screen.findByText('Lights')).closest('button') as HTMLButtonElement;
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('title', 'You do not have permission to control smart plugs');
+    await user.click(button);
+    await settle();
     expect(sent).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-"""Resolve a Bambu Lab roll's colour from the colour catalogue, and recognise its product line.
+"""Resolve a roll's colour from the colour catalogue, and recognise its product line.
 
 Extracted so the two inventory modes stop answering the same question in two
 places. ``spool_tag_matcher.create_spool_from_tray`` had this logic inline since
@@ -74,10 +74,60 @@ async def resolve_bambu_color(db: AsyncSession, rgba: str | None, sub_brand: str
         query = query.where(func.upper(ColorCatalogEntry.material) == sub_brand.upper())
     # Deterministic tiebreak for the case the sub-brand filter cannot settle --
     # a roll reporting no sub-brand at all.
-    query = query.order_by(ColorCatalogEntry.id).limit(1)
-    entry = (await db.execute(query)).scalar_one_or_none()
-    if entry is None:
+    entries = (await db.execute(query.order_by(ColorCatalogEntry.id))).scalars().all()
+    if not entries:
         return None
+    # Within one product line, rows with different names at this hex leave it
+    # undecided: PLA Silk's Neon City and Midnight Blaze both start at #0047BB
+    # (#3850), and the lowest id would hand one roll the other's name and second
+    # colour. No name is the answer then, as for a brand's ambiguous hex in
+    # ``resolve_brand_color``. Without a sub-brand the lowest id still decides,
+    # as it always has: there #FFFFFF is many colours, and Jade White, seeded
+    # first, is the long-standing answer.
+    if sub_brand and len({e.color_name for e in entries}) > 1:
+        return None
+    entry = entries[0]
+    return CatalogColor(entry.color_name, entry.extra_colors, entry.effect_type)
+
+
+async def resolve_brand_color(
+    db: AsyncSession,
+    brand: str | None,
+    rgba: str | None,
+    material: str | None,
+    subtype: str | None,
+) -> CatalogColor | None:
+    """The catalogue's colour for a roll of *brand* at *rgba*, or None unless one row names it (#3657).
+
+    For a tag that carries brand and colour but no colour name (OpenSpool,
+    FilaMan System). Only an exact hex match counts: tag writers often pick a
+    hex near the real colour, and a near miss would give a wrong name that
+    reads as the tag's own. Where the brand has several rows at that hex, the
+    product line ("PETG Matte") and then the material ("PETG") narrow them;
+    rows still left with different names give no answer rather than a guess.
+    Alpha 00 is "Clear", as for a Bambu roll (#1545).
+    """
+    if rgba and len(rgba) == 8 and rgba[6:8].lower() == "00":
+        return CatalogColor("Clear")
+    if not brand or not brand.strip() or not rgba or len(rgba) < 6:
+        return None
+    query = (
+        select(ColorCatalogEntry)
+        .where(func.upper(ColorCatalogEntry.hex_color) == f"#{rgba[:6].upper()}")
+        .where(func.upper(ColorCatalogEntry.manufacturer) == brand.strip().upper())
+        .order_by(ColorCatalogEntry.id)
+    )
+    rows = list((await db.execute(query)).scalars())
+    line = _normalise(f"{material or ''} {subtype or ''}")
+    for wanted in (line, _normalise(material)):
+        if len({row.color_name for row in rows}) <= 1:
+            break
+        narrowed = [row for row in rows if wanted and _normalise(row.material) == wanted]
+        if narrowed:
+            rows = narrowed
+    if not rows or len({row.color_name for row in rows}) > 1:
+        return None
+    entry = rows[0]
     return CatalogColor(entry.color_name, entry.extra_colors, entry.effect_type)
 
 

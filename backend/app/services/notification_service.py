@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.logging_filters import redact_refused_headers
@@ -27,9 +27,11 @@ from backend.app.models.notification import (
     TelegramPendingVerdict,
 )
 from backend.app.models.notification_template import NotificationTemplate
+from backend.app.services.bambu_mqtt import DryingCycleEnd
 from backend.app.services.email_service import add_required_headers
 from backend.app.services.notify_client import NotifyClient, NotifyError, notify_credentials, notify_supports_photos
 from backend.app.services.print_confirmation import one_tap_url
+from backend.app.services.spool_drying import drying_record, ran_to_term
 from backend.app.utils.notification_photos import save_notification_photo
 from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, is_ams_ht_id, unit_label
 
@@ -45,6 +47,13 @@ DIGEST_RETRY_HOURS = 48
 # was both inconsistent with the rest of the project and a more obvious
 # bot signature for upstream WAFs.
 _USER_AGENT = "Bambuddy/1.0 (+https://github.com/maziggy/bambuddy)"
+
+# Body of the Plate Changer Empty notification when the plate count could not be
+# saved (#3575). It replaces the event's body template, which says the plates are used up.
+PLATE_COUNT_UNKNOWN_BODY = (
+    "{printer}: the plate count could not be saved. Check the plate changer and reset the count "
+    "on the printer card. The queue sends this printer nothing until then."
+)
 
 # Appended to a Telegram outcome prompt in reaction mode (#3046); the message
 # itself carries no buttons there, so the user needs telling how to answer.
@@ -175,6 +184,50 @@ def _opaque_http_failure(response: httpx.Response, *, label: str) -> str:
 
 _sample_notification_image: bytes | None = None
 _sample_notification_image_loaded = False
+
+
+_HA_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+
+
+def _is_ha_action(provider: Any) -> bool:
+    """True for a Home Assistant provider set to run an action (#2778).
+
+    An action is a service call per event: it has no text to collect into a
+    daily digest, and no place for a photo.
+    """
+    if provider.provider_type != "homeassistant":
+        return False
+    config = provider.config
+    if isinstance(config, str):
+        try:
+            config = json.loads(config)
+        except json.JSONDecodeError:
+            return False
+    return isinstance(config, dict) and str(config.get("mode") or "").strip() == "action"
+
+
+def _fill_ha_data(value: Any, variables: dict) -> Any:
+    """Fill {placeholders} in the string values of a Home Assistant Data object (#2778).
+
+    Only strings are touched, inside nested dicts and lists too, so the object
+    stays valid whatever a printer or file name contains. A placeholder the
+    event has no variable for is left as written.
+    """
+    if isinstance(value, str):
+
+        def _sub(match: re.Match) -> str:
+            key = match.group(1)
+            if key not in variables:
+                return match.group(0)
+            filled = variables[key]
+            return "" if filled is None else str(filled)
+
+        return _HA_PLACEHOLDER.sub(_sub, value)
+    if isinstance(value, dict):
+        return {k: _fill_ha_data(v, variables) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_fill_ha_data(v, variables) for v in value]
+    return value
 
 
 def _load_sample_notification_image() -> bytes | None:
@@ -313,6 +366,45 @@ class NotificationService:
             return eta_time.strftime("%I:%M %p").lstrip("0")
         # Default to 24h for "24h", "system", or unset
         return eta_time.strftime("%H:%M")
+
+    async def _add_submitter(self, db: AsyncSession, variables: dict, archive_data: dict | None) -> None:
+        """Set {submitted_by} / {submitted_by_email} from ``archive_data["created_by_id"]``.
+
+        The user who sent the job, from the web UI or from a slicer signed in to a
+        virtual printer with their own access code. Left unset, so empty in the
+        message, when nobody is known, the user is gone or has no email. The email
+        lets a webhook bridge turn the user into a chat mention.
+
+        The email is only filled while an admin has turned on
+        ``notification_submitter_email_enabled``: users who may edit templates and
+        providers can't read user emails, and could otherwise point a webhook at
+        their own server to collect them.
+        """
+        user_id = archive_data.get("created_by_id") if archive_data else None
+        if user_id is None:
+            return
+        from backend.app.models.user import User
+
+        try:
+            result = await db.execute(select(User.username, User.email).where(User.id == user_id))
+            row = result.one_or_none()
+        except Exception as e:
+            logger.warning("Could not look up submitter %s for notification: %s", user_id, e)
+            return
+        if row is None:
+            return
+        variables["submitted_by"] = row.username
+        if not row.email:
+            return
+        from backend.app.api.routes.settings import get_setting
+
+        try:
+            email_enabled = (await get_setting(db, "notification_submitter_email_enabled") or "").lower() == "true"
+        except Exception as e:
+            logger.warning("Could not read notification_submitter_email_enabled: %s", e)
+            return
+        if email_enabled:
+            variables["submitted_by_email"] = row.email
 
     def _format_duration(self, seconds: int | None) -> str:
         """Format duration in seconds to human-readable string."""
@@ -692,7 +784,7 @@ class NotificationService:
         """Send notification via Pushover.
 
         Args:
-            config: Provider configuration with user_key, app_token, priority
+            config: Provider configuration with user_key, app_token, priority, sound
             title: Notification title
             message: Notification body
             image_data: Optional JPEG image bytes to attach (max 2.5MB)
@@ -721,6 +813,14 @@ class NotificationService:
             data["url"] = url
             if url_title:
                 data["url_title"] = url_title
+
+        # Notification sound (#1637). Empty means "device default": omit the
+        # param so the user's Pushover app plays whatever sound it is set to.
+        # Any name is passed through as-is, so a custom sound uploaded to the
+        # user's Pushover account works as well as the built-in ones.
+        sound = str(config.get("sound") or "").strip()
+        if sound:
+            data["sound"] = sound
 
         # Emergency priority (2) keeps re-alerting until acknowledged, so
         # Pushover *requires* retry (how often, >= 30s) and expire (when to
@@ -1227,13 +1327,23 @@ class NotificationService:
         message: str,
         db: AsyncSession | None = None,
         image_url: str | None = None,
+        variables: dict | None = None,
     ) -> tuple[bool, str]:
         """Send notification via Home Assistant.
 
         Uses the globally configured HA URL/token from settings.
         Defaults to persistent_notification/create, but supports
         custom services via config["service"] (e.g. notify.mobile_app_myphone).
+
+        With config["mode"] == "action" (#2778) the Data object is the whole
+        request body, so non-notify services (light.turn_off, script.turn_on,
+        ...) pass HA's schema check. *variables* fill {placeholders} in the
+        Data field's string values in both modes.
         """
+        action_mode = str(config.get("mode") or "").strip() == "action"
+        if action_mode and not (config.get("service") or "").strip():
+            return False, "Action mode needs a Home Assistant service, e.g. light.turn_off or script.turn_on."
+
         # Get HA connection settings from global config
         ha_url = ""
         ha_token = ""
@@ -1291,7 +1401,7 @@ class NotificationService:
             "Authorization": f"Bearer {ha_token}",
             "Content-Type": "application/json",
         }
-        payload = {
+        payload: dict[str, Any] = {
             "title": title,
             "message": message,
         }
@@ -1313,8 +1423,14 @@ class NotificationService:
             if not isinstance(parsed_data, dict):
                 return False, 'The Data field must be a JSON object, e.g. {"priority": "high", "ttl": 0}'
             data_payload = parsed_data
+            if variables:
+                data_payload = _fill_ha_data(data_payload, variables)
 
-        if image_url and service:
+        if action_mode:
+            # The configured object goes out as it is: no title, message or
+            # image, which a non-notify service's schema would reject.
+            payload = data_payload
+        elif image_url and service:
             # HA's notify.* services fetch data.image themselves. Gated on a
             # custom service being set: the default persistent_notification
             # .create has a strict schema and 400s on fields it doesn't
@@ -1323,14 +1439,14 @@ class NotificationService:
             # key still wins.
             data_payload.setdefault("image", image_url)
 
-        if data_payload:
+        if data_payload and not action_mode:
             payload["data"] = data_payload
 
         client = await self._get_client()
         response = await client.post(url, json=payload, headers=headers)
 
         if response.status_code in (200, 201):
-            return True, "Notification sent via Home Assistant"
+            return True, "Action sent to Home Assistant" if action_mode else "Notification sent via Home Assistant"
         elif response.status_code == 401:
             return False, "Home Assistant authentication failed - check your token"
         else:
@@ -1414,11 +1530,13 @@ class NotificationService:
 
         config = json.loads(provider.config) if isinstance(provider.config, str) else provider.config
 
-        # attach_photo is a per-provider opt-out. Clearing image_data covers
-        # the byte-upload providers below; HA/Bark/Slack get their own check
-        # further down too, since they could otherwise get the URL an earlier
-        # provider in the same send left in photo_cache.
-        if not provider.attach_photo:
+        # attach_photo is a per-provider opt-out, photo_skip_events narrows it
+        # to some events (#2877). Clearing image_data covers the byte-upload
+        # providers below; HA/Bark/Slack/Gotify/Notify! check attach_photo
+        # again further down, since they could otherwise get the URL an
+        # earlier provider in the same send left in photo_cache.
+        attach_photo = bool(provider.attach_photo) and event_type not in (provider.photo_skip_events or ())
+        if not attach_photo:
             image_data = None
 
         try:
@@ -1519,7 +1637,7 @@ class NotificationService:
                 # Only Slack format needs a URL — generic format gets the
                 # base64 image field instead.
                 photo_url = None
-                if provider.attach_photo and (config.get("payload_format") or "generic").strip() == "slack":
+                if attach_photo and (config.get("payload_format") or "generic").strip() == "slack":
                     photo_url = await self._get_or_build_photo_url(db, image_data, event_type, photo_cache)
                 return await self._send_webhook(
                     config,
@@ -1531,12 +1649,16 @@ class NotificationService:
                     image_url=photo_url,
                 )
             elif provider.provider_type == "homeassistant":
+                # An action sends only its Data object (#2778), so building a
+                # photo for it would write a snapshot nobody fetches.
                 photo_url = (
                     await self._get_or_build_photo_url(db, image_data, event_type, photo_cache)
-                    if provider.attach_photo
+                    if attach_photo and not _is_ha_action(provider)
                     else None
                 )
-                return await self._send_homeassistant(config, title, message, db=db, image_url=photo_url)
+                return await self._send_homeassistant(
+                    config, title, message, db=db, image_url=photo_url, variables=variables
+                )
             elif provider.provider_type == "bark":
                 # Outcome confirmation (#1898): Bark opens one URL on tap —
                 # deep-link into the confirmation dialog, like Pushover.
@@ -1546,14 +1668,14 @@ class NotificationService:
                     bark_url = _bark_confirm
                 photo_url = (
                     await self._get_or_build_photo_url(db, image_data, event_type, photo_cache)
-                    if provider.attach_photo
+                    if attach_photo
                     else None
                 )
                 return await self._send_bark(config, title, message, url=bark_url, image_url=photo_url)
             elif provider.provider_type == "notify":
                 photo_url = (
                     await self._get_or_build_photo_url(db, image_data, event_type, photo_cache)
-                    if provider.attach_photo and notify_supports_photos(config.get("device_id"))
+                    if attach_photo and notify_supports_photos(config.get("device_id"))
                     else None
                 )
                 return await self._send_notify(
@@ -1568,7 +1690,7 @@ class NotificationService:
                     gotify_url = _gotify_confirm
                 photo_url = (
                     await self._get_or_build_photo_url(db, image_data, event_type, photo_cache)
-                    if provider.attach_photo
+                    if attach_photo
                     else None
                 )
                 return await self._send_gotify(
@@ -1702,8 +1824,9 @@ class NotificationService:
                     printer_id=printer_id,
                 )
 
-                # Also queue for digest if enabled (digest is a summary, not a queue)
-                if provider.daily_digest_enabled and provider.daily_digest_time:
+                # Also queue for digest if enabled (digest is a summary, not a queue).
+                # Never for an HA action (#2778): the digest would run it again.
+                if provider.daily_digest_enabled and provider.daily_digest_time and not _is_ha_action(provider):
                     await self._queue_for_digest(
                         provider=provider,
                         event_type=event_type,
@@ -1836,6 +1959,7 @@ class NotificationService:
             "estimated_time": time_str,
             "eta": eta_str,
         }
+        await self._add_submitter(db, variables, archive_data)
 
         # Extract image data for providers that support attachments (e.g. Pushover)
         image_data = None
@@ -1921,6 +2045,7 @@ class NotificationService:
             for key in ("archive_id", "run_id"):
                 if archive_data.get(key) is not None:
                     variables[key] = str(archive_data[key])
+            await self._add_submitter(db, variables, archive_data)
 
             # Build per-slot breakdown string with AMS info when available
             if archive_data.get("usage_results"):
@@ -2142,6 +2267,41 @@ class NotificationService:
             variables=variables,
         )
 
+    async def on_filament_out_of_stock(
+        self,
+        job_name: str,
+        target_model: str | None,
+        filament: str,
+        db: AsyncSession,
+        printer_id: int | None = None,
+    ) -> None:
+        """A queued job waits for a forced filament with none left in the inventory (#3590).
+
+        Routed like ``on_queue_job_waiting`` for the same job: ``printer_id`` is
+        the printer a pinned job waits on; a job for "Any <model>" has none and
+        reaches only "All printers" providers.
+        """
+        providers = await self._get_providers_for_event(db, "on_filament_out_of_stock", printer_id)
+        if not providers:
+            return
+
+        variables = {
+            "job_name": job_name,
+            "target_model": target_model or "",
+            "filament": filament,
+        }
+        title, message = await self._build_message_from_template(db, "filament_out_of_stock", variables)
+        await self._send_to_providers(
+            providers,
+            title,
+            message,
+            db,
+            "filament_out_of_stock",
+            printer_id,
+            None,
+            variables=variables,
+        )
+
     async def on_printer_offline(self, printer_id: int, printer_name: str, db: AsyncSession):
         """Handle printer offline event."""
         providers = await self._get_providers_for_event(db, "on_printer_offline", printer_id)
@@ -2294,6 +2454,45 @@ class NotificationService:
             variables=variables,
         )
 
+    async def on_plate_changer_empty(
+        self,
+        printer_id: int,
+        printer_name: str,
+        capacity: int,
+        db: AsyncSession,
+        count_unknown: bool = False,
+    ):
+        """Handle plate-changer-empty event — the last plate was used (#3575).
+
+        Fires once, on the edge to zero: from then on the queue sends the printer
+        nothing until someone refills the plate changer and empties its bin.
+
+        ``count_unknown`` is the other way a printer gets here: its count could
+        not be saved, so it is treated as empty. The event's body template, the
+        default one or an edited one, describes a used-up plate changer and would
+        send someone to refill a full one, so that case has its own body. The
+        title still comes from the template.
+        """
+        providers = await self._get_providers_for_event(db, "on_plate_changer_empty", printer_id)
+        if not providers:
+            return
+
+        variables = {"printer": printer_name, "capacity": str(capacity)}
+
+        title, message = await self._build_message_from_template(db, "plate_changer_empty", variables)
+        if count_unknown:
+            message = self._render_template(PLATE_COUNT_UNKNOWN_BODY, variables)
+        await self._send_to_providers(
+            providers,
+            title,
+            message,
+            db,
+            "plate_changer_empty",
+            printer_id,
+            printer_name,
+            variables=variables,
+        )
+
     async def on_filament_low(
         self,
         printer_id: int,
@@ -2418,6 +2617,33 @@ class NotificationService:
             printer_id,
             printer_name,
             variables=variables,
+        )
+
+    async def on_ams_drying_complete(
+        self,
+        printer_id: int,
+        printer_name: str,
+        cycle: DryingCycleEnd,
+        db: AsyncSession,
+    ):
+        """Announce only cycles that ran to term, using the spool's drying data."""
+        if not ran_to_term(cycle):
+            return
+        providers = await self._get_providers_for_event(db, "on_ams_drying_complete", printer_id)
+        if not providers:
+            return
+
+        record = drying_record(cycle)
+        assert record is not None  # A cycle that ran to term always has a drying record.
+        variables = {
+            "printer": printer_name,
+            "ams_label": unit_label(cycle.ams_id),
+            "duration": str(record.hours) if record.hours is not None else "?",
+            "temperature": str(record.temp) if record.temp is not None else "?",
+        }
+        title, message = await self._build_message_from_template(db, "ams_drying_complete", variables)
+        await self._send_to_providers(
+            providers, title, message, db, "ams_drying_complete", printer_id, printer_name, variables=variables
         )
 
     async def on_ams_drying_suspended(
@@ -3116,6 +3342,16 @@ class NotificationService:
             provider = result.scalar_one_or_none()
 
             if not provider or not provider.enabled:
+                return
+
+            if _is_ha_action(provider):
+                # An action has no digest (#2778): sending one would run the
+                # service again, with nothing to fill its placeholders. Drop
+                # what was queued before the provider became an action.
+                await db.execute(
+                    delete(NotificationDigestQueue).where(NotificationDigestQueue.provider_id == provider_id)
+                )
+                await db.commit()
                 return
 
             # Get all queued notifications for this provider

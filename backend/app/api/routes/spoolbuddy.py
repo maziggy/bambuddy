@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import math
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -15,9 +16,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.spoolman_inventory import _clear_stale_tag_links
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import ApiKeyActor, RequestActor, RequestPrinterScope, RequirePermissionIfAuthEnabled
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
+from backend.app.core.printer_scope import PrinterScope
 from backend.app.core.websocket import ws_manager
 from backend.app.models.spool import Spool
 from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
@@ -30,6 +32,8 @@ from backend.app.schemas.spoolbuddy import (
     DisplaySettingsRequest,
     HeartbeatRequest,
     HeartbeatResponse,
+    PendingLoadRequest,
+    PendingLoadResponse,
     ScaleReadingRequest,
     SetCalibrationFactorRequest,
     SetTareRequest,
@@ -43,6 +47,8 @@ from backend.app.schemas.spoolbuddy import (
     WriteTagResultRequest,
 )
 from backend.app.services.bambu_tag_blocks import spool_prefill_from_tag
+from backend.app.services.color_catalog_lookup import resolve_brand_color
+from backend.app.services.ndef_tag_decoder import decode_ndef_tag
 from backend.app.services.spool_tag_matcher import (
     begins_with_cascade_level_1,
     cascade_level_1_uid,
@@ -305,6 +311,61 @@ async def unregister_device(
     return {"status": "deleted", "device_id": device_id}
 
 
+# How long a queued tag write waits for a tag (#3503). A write nobody is
+# waiting on any more would write the next NTAG placed on the reader.
+WRITE_TAG_TTL = timedelta(seconds=60)
+
+
+def _queued_write(device: SpoolBuddyDevice) -> dict | None:
+    """The device's queued tag write, or None when no write is queued."""
+    if device.pending_command != "write_tag":
+        return None
+    try:
+        payload = json.loads(device.pending_write_payload or "{}")
+    except (json.JSONDecodeError, TypeError):
+        payload = {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _write_expired(write: dict) -> bool:
+    """True once a queued write is older than WRITE_TAG_TTL. A write queued
+    before writes carried their time (an older Bambuddy) counts as expired."""
+    try:
+        queued_at = datetime.fromisoformat(write["queued_at"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return datetime.now(timezone.utc) - queued_at > WRITE_TAG_TTL
+
+
+def _end_queued_write(device: SpoolBuddyDevice) -> dict | None:
+    """Drop the device's queued tag write; the write it was, or None."""
+    write = _queued_write(device)
+    if write is not None:
+        device.pending_command = None
+        device.pending_write_payload = None
+    return write
+
+
+async def _broadcast_write_ended(device_id: str, write: dict | None, reason: str, message: str) -> None:
+    """Tell the Write page a queued write ended without a result (#3503)."""
+    if write is None:
+        return
+    logger.info("Write tag for spool %s on device %s ended: %s", write.get("spool_id"), device_id, reason)
+    await ws_manager.broadcast(
+        {
+            "type": "spoolbuddy_tag_write_failed",
+            "device_id": device_id,
+            "spool_id": write.get("spool_id"),
+            "message": message,
+            "reason": reason,
+        }
+    )
+
+
+async def _broadcast_write_replaced(device_id: str, write: dict | None) -> None:
+    await _broadcast_write_ended(device_id, write, "replaced", "Another command replaced the tag write")
+
+
 @router.post("/devices/{device_id}/heartbeat", response_model=HeartbeatResponse)
 async def device_heartbeat(
     device_id: str,
@@ -338,6 +399,11 @@ async def device_heartbeat(
     if req.system_stats is not None:
         device.system_stats = json.dumps(req.system_stats)
 
+    # A write nobody placed a tag for in time ends here, before it reaches
+    # the device: one that comes back after a while must not write it (#3503).
+    queued = _queued_write(device)
+    expired = _end_queued_write(device) if queued is not None and _write_expired(queued) else None
+
     # Return and clear pending command
     pending = device.pending_command
     pending_write = None
@@ -362,6 +428,7 @@ async def device_heartbeat(
         device.pending_command = None
 
     await db.commit()
+    await _broadcast_write_ended(device_id, expired, "expired", "No tag was placed in time")
 
     # Emit online presence on offline->online transitions immediately, and
     # periodically while online so newly connected UIs can bootstrap state.
@@ -778,11 +845,39 @@ async def nfc_tag_scanned(
     # What the tag itself says about the roll, so the kiosk's Quick Add can
     # create the spool AMS sync would have created, not a blank PLA (#2685)
     tag_data = None
+    tag_format = None
     if req.raw_blocks:
         try:
             tag_data = await spool_prefill_from_tag(db, req.raw_blocks)
         except Exception:
             logger.warning("Could not decode Bambu tag blocks for %s", req.tag_uid, exc_info=True)
+        if tag_data is not None:
+            tag_format = "bambu"
+    elif req.ndef_hex:
+        # An NTAG's NDEF message: OpenTag3D, OpenSpool, FilaMan System (#3657)
+        try:
+            ndef_tag = decode_ndef_tag(bytes.fromhex(req.ndef_hex), req.tag_uid)
+        except Exception:
+            logger.warning("Could not decode the NDEF data of %s", req.tag_uid, exc_info=True)
+            ndef_tag = None
+        if ndef_tag is not None:
+            tag_format = ndef_tag.tag_format
+            tag_data = ndef_tag.prefill or None
+        if tag_data is not None and not tag_data["color_name"]:
+            # A tag without a colour name may still match a catalogue row
+            try:
+                color = await resolve_brand_color(
+                    db, tag_data["brand"], tag_data["rgba"], tag_data["material"], tag_data["subtype"]
+                )
+            except Exception:
+                logger.warning("Colour catalogue lookup failed for %s", req.tag_uid, exc_info=True)
+                color = None
+            if color is not None:
+                tag_data["color_name"] = color.name
+                if not tag_data["extra_colors"]:
+                    tag_data["extra_colors"] = color.extra_colors
+                if not tag_data["effect_type"]:
+                    tag_data["effect_type"] = color.effect_type
 
     await ws_manager.broadcast(
         {
@@ -793,18 +888,22 @@ async def nfc_tag_scanned(
             "sak": req.sak,
             "tag_type": req.tag_type,
             "tag_data": tag_data,
+            "tag_format": tag_format,
         }
     )
     logger.info(
-        "SpoolBuddy unknown tag: uid=%s (len=%d), tray_uuid=%s (len=%d), type=%s, sak=%s",
+        "SpoolBuddy unknown tag: uid=%s (len=%d), tray_uuid=%s (len=%d), type=%s, sak=%s, format=%s",
         req.tag_uid,
         len(req.tag_uid or ""),
         tray_uuid,
         len(tray_uuid or ""),
         req.tag_type,
         req.sak,
+        tag_format,
     )
-    return {"status": "ok", "matched": False, "spool_id": None}
+    # The prefill goes back to the client too, so one with its own screen
+    # (ESPoolBuddy, SpoolmanScale) can show what the tag says (#3657)
+    return {"status": "ok", "matched": False, "spool_id": None, "tag_data": tag_data, "tag_format": tag_format}
 
 
 @router.post("/nfc/tag-removed")
@@ -938,6 +1037,8 @@ async def nfc_write_tag(
             # daemon picks by the tag's size (#3500).
             "ndef_v2_hex": ndef_v2.hex(),
             "data_origin": data_origin,
+            # When it was queued; it expires after WRITE_TAG_TTL (#3503).
+            "queued_at": datetime.now(timezone.utc).isoformat(),
         }
     )
     device.pending_command = "write_tag"
@@ -950,7 +1051,7 @@ async def nfc_write_tag(
         data_origin,
         len(ndef_data),
     )
-    result: dict = {"status": "queued"}
+    result: dict = {"status": "queued", "expires_in": int(WRITE_TAG_TTL.total_seconds())}
     if nfc_warnings:
         result["warnings"] = nfc_warnings
     return result
@@ -969,12 +1070,18 @@ async def nfc_write_result(
     if not device:
         raise HTTPException(status_code=404, detail="Device not registered")
 
-    # Capture data_origin before clearing the payload
-    try:
-        payload_dict = json.loads(device.pending_write_payload or "{}")
-    except (json.JSONDecodeError, TypeError):
-        payload_dict = {}
-        logger.warning("Malformed pending_write_payload for device %s — treating as local", req.device_id)
+    # Only the result of the write that is queued counts. One that was
+    # cancelled, replaced or expired has no payload left to say which
+    # inventory its spool id belongs to, and nobody is waiting on it: linking
+    # it would put the tag on whatever spool has that id (#3503).
+    payload_dict = _queued_write(device)
+    if payload_dict is None or payload_dict.get("spool_id") != req.spool_id:
+        logger.warning(
+            "Write result for spool %d from device %s ignored: no such write is queued (cancelled or ended)",
+            req.spool_id,
+            req.device_id,
+        )
+        return {"status": "ignored", "linked": False}
     data_origin = payload_dict.get("data_origin", "local")
 
     device.pending_command = None
@@ -1198,6 +1305,126 @@ async def cancel_write(
 # --- Scale endpoints ---
 
 
+# ── Pending load (#3756) ─────────────────────────────────────────────────────
+
+
+async def _registered_device(db: AsyncSession, device_id: str) -> SpoolBuddyDevice:
+    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
+    device = result.scalar_one_or_none()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not registered")
+    return device
+
+
+def _pending_load_response(device_id: str, load, printer_scope: PrinterScope) -> PendingLoadResponse:
+    from backend.app.services.pending_load import EXPIRED, pending_loads  # noqa: PLC0415
+
+    # Gone, never made, or lost with a restart: all read as expired. So does
+    # one on a printer the caller can't see.
+    if load is None or not printer_scope.allows(load.printer_id):
+        return PendingLoadResponse(device_id=device_id, state=EXPIRED)
+    return PendingLoadResponse(**load.as_dict(pending_loads.clock()))
+
+
+@router.post("/devices/{device_id}/pending-load", response_model=PendingLoadResponse)
+async def create_pending_load(
+    device_id: str,
+    req: PendingLoadRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    printer_scope: PrinterScope = RequestPrinterScope,
+    actor: User | ApiKeyActor | None = RequestActor,
+):
+    """Assign the spool this device holds to the slot of the printer that is loaded next.
+
+    Within ``timeout_s``, the one slot of ``printer_id`` that goes from empty
+    to loaded gets the spool, as ``POST /inventory/assignments`` with ``move``
+    would assign it. No slot, or more than one, and nothing is assigned. One
+    pending load per device (a new one replaces it) and per printer (another
+    device's gets 409). See services/pending_load.py.
+    """
+    from backend.app.models.printer import Printer  # noqa: PLC0415
+    from backend.app.services.pending_load import PendingLoadConflict, pending_loads  # noqa: PLC0415
+    from backend.app.services.printer_manager import printer_manager  # noqa: PLC0415
+
+    await _registered_device(db, device_id)
+    printer_scope.ensure(req.printer_id)
+    if (await db.execute(select(Printer.id).where(Printer.id == req.printer_id))).first() is None:
+        raise HTTPException(status_code=404, detail="Printer not found")
+
+    spoolman = await _spoolman_mode(db)
+    if spoolman:
+        from backend.app.api.routes.spoolman_inventory import _get_client, _translate_spoolman_errors  # noqa: PLC0415
+
+        client = await _get_client(db)
+        async with _translate_spoolman_errors():
+            sm_spool = await client.get_spool(req.spool_id)
+        archived = bool(sm_spool.get("archived"))
+    else:
+        spool = (await db.execute(select(Spool).where(Spool.id == req.spool_id))).scalar_one_or_none()
+        if spool is None:
+            raise HTTPException(status_code=404, detail="Spool not found")
+        archived = spool.archived_at is not None
+    if archived:
+        raise HTTPException(status_code=400, detail="Cannot assign an archived spool")
+
+    # The assignment happens later, in a callback with no request: keep whose
+    # cloud sign-in resolves the spool's preset, as POST /inventory/assignments
+    # takes it (#3519), and the caller's printer scope.
+    preset_user_id = current_user.id if current_user is not None else None
+    if preset_user_id is None and isinstance(actor, ApiKeyActor):
+        preset_user_id = actor.id
+
+    status = printer_manager.get_status(req.printer_id)
+    try:
+        load = pending_loads.create(
+            device_id=device_id,
+            printer_id=req.printer_id,
+            spool_id=req.spool_id,
+            spoolman=spoolman,
+            timeout_s=req.timeout_s,
+            printer_scope=printer_scope,
+            preset_user_id=preset_user_id,
+            raw_data=getattr(status, "raw_data", None),
+        )
+    except PendingLoadConflict as exc:
+        raise HTTPException(
+            status_code=409, detail=f"Device {exc.device_id} already has a pending load on this printer"
+        ) from exc
+    return _pending_load_response(device_id, load, printer_scope)
+
+
+@router.get("/devices/{device_id}/pending-load", response_model=PendingLoadResponse)
+async def get_pending_load(
+    device_id: str,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """The device's pending load: pending, or how it ended (kept for a few minutes)."""
+    from backend.app.services.pending_load import pending_loads  # noqa: PLC0415
+
+    await _registered_device(db, device_id)
+    return _pending_load_response(device_id, pending_loads.get(device_id), printer_scope)
+
+
+@router.delete("/devices/{device_id}/pending-load", response_model=PendingLoadResponse)
+async def cancel_pending_load(
+    device_id: str,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """Cancel the device's pending load."""
+    from backend.app.services.pending_load import pending_loads  # noqa: PLC0415
+
+    await _registered_device(db, device_id)
+    load = pending_loads.get(device_id)
+    if load is not None and printer_scope.allows(load.printer_id):
+        load = pending_loads.cancel(device_id)
+    return _pending_load_response(device_id, load, printer_scope)
+
+
 @router.post("/scale/reading")
 async def scale_reading(
     req: ScaleReadingRequest,
@@ -1248,7 +1475,11 @@ async def update_spool_weight(
 
         net_filament = max(0, req.weight_grams - spool.core_weight)
         spool.weight_used = max(0, spool.label_weight - net_filament)
-        spool.last_scale_weight = req.weight_grams
+        # The column and the response field are whole grams. Stored as sent,
+        # a decimal reading made every inventory list fail on SQLite (#3799).
+        # Half up, as the SpoolBuddy screens' Math.round; round() would go to
+        # the even neighbour.
+        spool.last_scale_weight = math.floor(req.weight_grams + 0.5)
         spool.last_weighed_at = datetime.now(timezone.utc)
         # A measured figure, which the AMS remain% sync must not overwrite
         # (as a hand-set one, see update_spool).
@@ -1314,8 +1545,10 @@ async def tare_scale(
     if not device:
         raise HTTPException(status_code=404, detail="Device not registered")
 
+    replaced = _end_queued_write(device)
     device.pending_command = "tare"
     await db.commit()
+    await _broadcast_write_replaced(device_id, replaced)
     return {"status": "ok", "message": "Tare command queued"}
 
 
@@ -1476,9 +1709,11 @@ async def queue_system_config_update(
     if req.api_key is not None and req.api_key.strip():
         payload["api_key"] = req.api_key.strip()
 
+    replaced = _end_queued_write(device)
     device.pending_system_payload = json.dumps(payload)
     device.pending_command = "apply_system_config"
     await db.commit()
+    await _broadcast_write_replaced(device_id, replaced)
 
     logger.info("Queued system config update for device %s", device_id)
     return {"status": "queued", "message": "System config update queued"}
@@ -1516,8 +1751,10 @@ async def queue_system_command(
     if not _is_online(device):
         raise HTTPException(status_code=409, detail="Device is offline")
 
+    replaced = _end_queued_write(device)
     device.pending_command = req.command
     await db.commit()
+    await _broadcast_write_replaced(device_id, replaced)
 
     logger.info("System command queued for device %s: %s", device_id, req.command)
     return {"status": "queued", "command": req.command}
@@ -1588,9 +1825,11 @@ async def queue_diagnostic(
     if not device:
         raise HTTPException(status_code=404, detail="Device not registered")
 
+    replaced = _end_queued_write(device)
     device.pending_command = f"run_{diagnostic}_diag"
     _diagnostic_results.pop((device_id, diagnostic), None)
     await db.commit()
+    await _broadcast_write_replaced(device_id, replaced)
 
     logger.info("Diagnostic queued for device %s: %s", device_id, diagnostic)
     return {"status": "queued", "diagnostic": diagnostic, "message": f"Diagnostic '{diagnostic}' queued for device"}

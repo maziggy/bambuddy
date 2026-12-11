@@ -9,14 +9,46 @@ from collections.abc import Set as AbstractSet
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import Table, and_, delete, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
 from backend.app.utils.local_time import utcnow_naive
 
 logger = logging.getLogger(__name__)
+
+# Every print that ran, whatever its outcome: a failed or cancelled print also
+# purges and wears (#3086). A skipped queue job never printed.
+COUNTED_RUN_STATUSES = frozenset({"completed", "failed", "stopped", "cancelled", "aborted"})
+
+
+async def count_print_without_run(db: AsyncSession, printer_id: int, status: str) -> None:
+    """Count a print that ended without an archive, so without a run (#3086).
+
+    Auto-archive off, or no archive found for it: the print still ran on the
+    printer. Its filament is not known, so it adds a print and no grams.
+    """
+    if status in COUNTED_RUN_STATUSES:
+        await _count_on_printer(db, printer_id, 1, 0.0)
+
+
+async def _count_on_printer(db: AsyncSession, printer_id: int | None, prints: int, grams: float) -> None:
+    """Add to the printer's print and filament counters (#3086)."""
+    if printer_id is None or (prints == 0 and grams == 0):
+        return
+    from backend.app.models.printer import Printer
+
+    await db.execute(
+        update(Printer)
+        .where(Printer.id == printer_id)
+        .values(
+            print_count=Printer.print_count + prints,
+            filament_grams_total=Printer.filament_grams_total + grams,
+        )
+    )
 
 
 def wear_cost_for_run(duration_seconds: int | None, wear_cost_per_hour: float | None) -> float | None:
@@ -30,6 +62,19 @@ def wear_cost_for_run(duration_seconds: int | None, wear_cost_per_hour: float | 
     if wear_cost_per_hour <= 0 or duration_seconds <= 0:
         return None
     return round(duration_seconds / 3600 * wear_cost_per_hour, 3)
+
+
+def run_duration_seconds(
+    started_at: datetime | None, completed_at: datetime | None, *, reconciled: bool = False
+) -> int | None:
+    """How long a run took, as its log entry stores it: 0 for a reconciled
+    run (its real end is unknown, see ``write_log_entry``), None without both
+    times."""
+    if reconciled:
+        return 0
+    if started_at and completed_at:
+        return int((_utc(completed_at) - _utc(started_at)).total_seconds())
+    return None
 
 
 async def write_log_entry(
@@ -86,17 +131,31 @@ async def write_log_entry(
     else:
         entry = await _entry_of_this_run(db, archive_id, printer_id, started_at)
     filling_open_run = entry is not None and entry.status == RUN_OPEN
+    # What the printer's counters already have of this run: a stop logged while
+    # the printer was offline counted it once, and its real end replaces it.
+    was_counted = entry is not None and entry.status in COUNTED_RUN_STATUSES
+    counted_grams = (entry.filament_used_grams or 0.0) if was_counted and entry is not None else 0.0
+    # Another end of this run counted it already.
+    counted_elsewhere = False
+    if filling_open_run and entry is not None and status in COUNTED_RUN_STATUSES:
+        # Two ends of one run can overlap (a reconnect's reconcile and the
+        # printer's own end): only the one that takes the run out of
+        # "printing" counts it. The table, not the entity: the ORM hides open
+        # runs from every statement on PrintLogEntry.
+        runs = cast(Table, PrintLogEntry.__table__)
+        taken = cast(
+            CursorResult,
+            await db.execute(
+                update(runs).where(runs.c.id == entry.id, runs.c.status == RUN_OPEN).values(status=status)
+            ),
+        )
+        counted_elsewhere = taken.rowcount == 0
     if entry is not None and entry.started_at is not None:
         # The run's own start. The archive's is its latest run's: another
         # plate of it may have started on another printer since.
         started_at = entry.started_at
 
-    if reconciled:
-        duration: int | None = 0
-    elif started_at and completed_at:
-        duration = int((_utc(completed_at) - _utc(started_at)).total_seconds())
-    else:
-        duration = None
+    duration = run_duration_seconds(started_at, completed_at, reconciled=reconciled)
 
     fields = {
         "archive_id": archive_id,
@@ -134,6 +193,11 @@ async def write_log_entry(
             # ending without one is a start path that does not yet.
             logger.info("[RUN] Archive %s: no run was opened when the print started; written at its end", archive_id)
         entry = PrintLogEntry(**fields)
+        if queue_item_id is not None:
+            # As a run opened at its start would have it (#3847).
+            from backend.app.models.print_queue import PrintQueueItem
+
+            entry.notes = await db.scalar(select(PrintQueueItem.label).where(PrintQueueItem.id == queue_item_id))
         db.add(entry)
     elif entry.status != status:
         if entry.status == RUN_OPEN and None not in (entry.plate_id, plate_id) and entry.plate_id != plate_id:
@@ -150,6 +214,13 @@ async def write_log_entry(
     # The same outcome reported again (a repeated completion after a reconnect)
     # changes nothing: the repeat no longer has the run's tracked usage, and the
     # entry may have been edited or given its energy since.
+    if entry.status in COUNTED_RUN_STATUSES and not counted_elsewhere:
+        await _count_on_printer(
+            db,
+            entry.printer_id,
+            0 if was_counted else 1,
+            (entry.filament_used_grams or 0.0) - counted_grams,
+        )
     await db.flush()
     if archive_id is not None:
         await mirror_latest_run(db, archive_id)
@@ -382,7 +453,11 @@ async def discard_open_runs(db: AsyncSession, printer_id: int) -> list[SimpleNam
     their end reaching a run: cancelled at the next start as stale, or whose
     archive was deleted. As before runs were opened at the start, such a
     print leaves no run. Returns what they were, for announcing them gone.
-    Does not commit."""
+    A print charge waiting on one of them for its energy is written first
+    (#3581). Does not commit."""
+    from backend.app.services.finance_billing import settle_pending_print_charges
+
+    await settle_pending_print_charges(db, PrintLogEntry.printer_id == printer_id, PrintLogEntry.status == RUN_OPEN)
     discarded = [
         run_snapshot(run)
         for run in await db.scalars(
@@ -484,6 +559,8 @@ async def open_run(
         cost_center_id=item.cost_center_id if item is not None else archive.cost_center_id,
         confirm_requested=archive.confirm_requested,
         quantity=archive.quantity,
+        # The job's own label, such as an order number, as the run's note (#3847).
+        notes=item.label if item is not None else None,
         # Its own finish photos from here on (``owns_media``).
         photos=[],
     )

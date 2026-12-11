@@ -24,6 +24,29 @@ vi.mock('../../api/client', () => ({
 
 const mockApi = api as unknown as { getSliceJob: ReturnType<typeof vi.fn> };
 
+// "Add to queue" (#3880) is only offered to users who may queue prints (and, for an archive, reprint it).
+let mockCanQueue = true;
+let mockCanReprint = true;
+vi.mock('../../contexts/AuthContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../contexts/AuthContext')>();
+  return {
+    ...actual,
+    useAuth: () => ({
+      hasPermission: (p: string) =>
+        p === 'queue:create' ? mockCanQueue : p.startsWith('archives:reprint') ? mockCanReprint : true,
+    }),
+  };
+});
+
+// The real print dialog is covered by its own tests; here we only need to see what it was opened for.
+vi.mock('../../components/PrintModal', () => ({
+  PrintModal: (props: { libraryFileId?: number; archiveId?: number; archiveName: string; mode: string }) => (
+    <div data-testid="print-modal">
+      {props.mode}|file={props.libraryFileId ?? ''}|archive={props.archiveId ?? ''}|{props.archiveName}
+    </div>
+  ),
+}));
+
 function Wrapper({ children }: { children: ReactNode }) {
   // A fresh QueryClient per test so invalidateQueries calls don't leak
   // between tests.
@@ -665,5 +688,126 @@ describe('SliceJobTrackerProvider — one completion per job', () => {
     }
 
     expect(counter.n / 2).toBe(2);
+  });
+});
+
+describe('SliceJobTrackerProvider — "Add to queue" on the finished toast (#3880)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    mockCanQueue = true;
+    mockCanReprint = true;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const completedWith = (result: Record<string, unknown> | undefined, kind: 'library_file' | 'archive' = 'library_file') => ({
+    job_id: 7,
+    status: 'completed',
+    kind,
+    source_id: 200,
+    source_name: 'Part.3mf',
+    created_at: new Date().toISOString(),
+    started_at: new Date().toISOString(),
+    completed_at: new Date().toISOString(),
+    progress: null,
+    result,
+  });
+
+  async function runToCompletion() {
+    render(
+      <Wrapper>
+        <TrackTrigger id={7} name="Part.3mf" />
+      </Wrapper>,
+    );
+    act(() => {
+      screen.getByText('track-7').click();
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  }
+
+  it('offers "Add to queue" and opens the print dialog for the file the slice produced', async () => {
+    mockApi.getSliceJob.mockResolvedValue(
+      completedWith({ library_file_id: 55, name: 'Part (H3C).gcode.3mf', print_time_seconds: 60, filament_used_g: 1, filament_used_mm: 1, used_embedded_settings: false }),
+    );
+    await runToCompletion();
+
+    expect(screen.getByText(/Sliced Part\.3mf/)).toBeDefined();
+    const button = screen.getByRole('button', { name: 'Add to queue' });
+    expect(screen.queryByTestId('print-modal')).toBeNull();
+
+    act(() => {
+      button.click();
+    });
+
+    expect(screen.getByTestId('print-modal').textContent).toBe('create|file=55|archive=|Part (H3C).gcode.3mf');
+    // Clicking the action also closes the toast.
+    expect(screen.queryByRole('button', { name: 'Add to queue' })).toBeNull();
+  });
+
+  it('keeps the finished toast up long enough to click (longer than a plain toast)', async () => {
+    mockApi.getSliceJob.mockResolvedValue(
+      completedWith({ library_file_id: 56, name: 'Part.gcode.3mf', print_time_seconds: 60, filament_used_g: 1, filament_used_mm: 1, used_embedded_settings: false }),
+    );
+    await runToCompletion();
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByRole('button', { name: 'Add to queue' })).toBeDefined();
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(screen.queryByRole('button', { name: 'Add to queue' })).toBeNull();
+  });
+
+  it('opens the dialog on the archive when an archive was re-sliced', async () => {
+    mockApi.getSliceJob.mockResolvedValue(
+      completedWith({ archive_id: 9, name: 'Old print.gcode.3mf', print_time_seconds: 60, filament_used_g: 1, filament_used_mm: 1, used_embedded_settings: false }, 'archive'),
+    );
+    await runToCompletion();
+
+    act(() => {
+      screen.getByRole('button', { name: 'Add to queue' }).click();
+    });
+    expect(screen.getByTestId('print-modal').textContent).toBe('create|file=|archive=9|Old print.gcode.3mf');
+  });
+
+  it('shows no "Add to queue" for a re-sliced archive without a reprint permission', async () => {
+    mockCanReprint = false;
+    mockApi.getSliceJob.mockResolvedValue(
+      completedWith({ archive_id: 9, name: 'Old print.gcode.3mf', print_time_seconds: 60, filament_used_g: 1, filament_used_mm: 1, used_embedded_settings: false }, 'archive'),
+    );
+    await runToCompletion();
+
+    expect(screen.getByText(/Sliced Part\.3mf/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Add to queue' })).toBeNull();
+  });
+
+  it('shows no "Add to queue" to a user without queue:create', async () => {
+    mockCanQueue = false;
+    mockApi.getSliceJob.mockResolvedValue(
+      completedWith({ library_file_id: 57, name: 'Part.gcode.3mf', print_time_seconds: 60, filament_used_g: 1, filament_used_mm: 1, used_embedded_settings: false }),
+    );
+    await runToCompletion();
+
+    expect(screen.getByText(/Sliced Part\.3mf/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Add to queue' })).toBeNull();
+  });
+
+  it('shows no "Add to queue" when the job has no result to print', async () => {
+    mockApi.getSliceJob.mockResolvedValue(completedWith(undefined));
+    await runToCompletion();
+
+    expect(screen.getByText(/Sliced Part\.3mf/)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Add to queue' })).toBeNull();
   });
 });

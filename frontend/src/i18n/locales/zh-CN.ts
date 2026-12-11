@@ -742,6 +742,8 @@ export default {
       autoArchiveLabel: '自动归档已完成的打印',
       wearCostLabel: '每打印小时磨损成本（{{currency}}）',
       wearCostHelp: '这台打印机每打印一小时的磨损和零件成本。从现在起计入每次打印的成本，之前的打印不受影响。留空即关闭。',
+      abrasiveWearCostLabel: '磨蚀性耗材每打印小时磨损成本（{{currency}}）',
+      abrasiveWearCostHelp: '用于需要硬化喷嘴的耗材，例如碳纤维或玻璃纤维（CF、GF）及夜光耗材。打印中磨蚀性耗材所占重量按此费率计算，其余按常规费率计算。留空则使用常规费率。',
       dispatchPriorityLabel: '指定机型任务的优先级',
       dispatchPriorityHelp: '当指定机型任务的打印机顺序选为按打印机优先级时使用。数字最小的先被选中，留空的排在最后。',
       requirePlateClearLabel: "需要热床清空确认",

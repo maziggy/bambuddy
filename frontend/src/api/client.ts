@@ -532,6 +532,7 @@ export interface Printer {
   plate_detection_enabled: boolean;  // Check plate before print
   plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection
   wear_cost_per_hour: number | null;  // Wear cost per printing hour (#694)
+  abrasive_wear_cost_per_hour: number | null;  // Wear cost per printing hour for abrasive filament, null = the normal rate (#3911)
   dispatch_priority: number | null;  // Place in the pick order of any-model jobs, lowest first (#2915)
   require_plate_clear: boolean | null;  // Own "Require plate-clear confirmation", null follows the app setting (#2860)
   wled_config: WLEDConfig | null;
@@ -973,6 +974,7 @@ export interface PrinterCreate {
   plate_detection_enabled?: boolean;
   plate_detection_roi?: PlateDetectionROI;
   wear_cost_per_hour?: number | null;
+  abrasive_wear_cost_per_hour?: number | null;
   dispatch_priority?: number | null;
   require_plate_clear?: boolean | null;
   wled_config?: WLEDConfig | null;

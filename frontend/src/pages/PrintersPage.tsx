@@ -9909,6 +9909,7 @@ function EditPrinterModal({
     auto_archive: printer.auto_archive,
     is_active: printer.is_active,
     wear_cost_per_hour: printer.wear_cost_per_hour ? String(printer.wear_cost_per_hour) : '',
+    abrasive_wear_cost_per_hour: printer.abrasive_wear_cost_per_hour ? String(printer.abrasive_wear_cost_per_hour) : '',
     dispatch_priority: printer.dispatch_priority != null ? String(printer.dispatch_priority) : '',
     // '' follows the app setting (#2860)
     require_plate_clear: printer.require_plate_clear == null ? '' : printer.require_plate_clear ? 'on' : 'off',
@@ -9980,6 +9981,8 @@ function EditPrinterModal({
       is_active: form.is_active,
       // Empty or 0 turns wear cost off for this printer (#694)
       wear_cost_per_hour: Number(form.wear_cost_per_hour) > 0 ? Number(form.wear_cost_per_hour) : null,
+      // Empty or 0: abrasive filament wears at the normal rate (#3911)
+      abrasive_wear_cost_per_hour: Number(form.abrasive_wear_cost_per_hour) > 0 ? Number(form.abrasive_wear_cost_per_hour) : null,
       // Empty clears it; 0 is a real place (first) (#2915)
       dispatch_priority: form.dispatch_priority.trim() === '' ? null : Math.max(0, Math.round(Number(form.dispatch_priority)) || 0),
       // null follows the app setting (#2860)
@@ -10160,6 +10163,23 @@ function EditPrinterModal({
                 placeholder="0.00"
               />
               <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.wearCostHelp')}</p>
+            </div>
+            <div>
+              <label htmlFor="edit_abrasive_wear_cost" className="block text-sm text-bambu-gray mb-1">
+                {t('printers.modal.abrasiveWearCostLabel', { currency })}
+              </label>
+              <input
+                id="edit_abrasive_wear_cost"
+                type="number"
+                min={0}
+                step="0.01"
+                inputMode="decimal"
+                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                value={form.abrasive_wear_cost_per_hour}
+                onChange={(e) => setForm({ ...form, abrasive_wear_cost_per_hour: e.target.value })}
+                placeholder={form.wear_cost_per_hour || '0.00'}
+              />
+              <p className="text-xs text-bambu-gray mt-1">{t('printers.modal.abrasiveWearCostHelp')}</p>
             </div>
             <div>
               <label htmlFor="edit_dispatch_priority" className="block text-sm text-bambu-gray mb-1">

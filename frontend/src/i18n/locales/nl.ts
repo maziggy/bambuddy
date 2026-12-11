@@ -745,6 +745,8 @@ export default {
       autoArchiveLabel: 'Voltooide afdrukken automatisch archiveren',
       wearCostLabel: 'Slijtagekosten per printuur ({{currency}})',
       wearCostHelp: 'Wat een uur printen deze printer kost aan slijtage en onderdelen. Wordt vanaf nu bij de kosten van elke print opgeteld; eerdere prints veranderen niet. Laat leeg om het uit te zetten.',
+      abrasiveWearCostLabel: 'Slijtagekosten per printuur voor abrasief filament ({{currency}})',
+      abrasiveWearCostHelp: 'Voor filamenten die een geharde nozzle nodig hebben, zoals met koolstof- of glasvezel (CF, GF) en glow-in-the-dark. Een print betaalt dit tarief voor het abrasieve deel van zijn filamentgewicht en het normale tarief voor de rest. Laat leeg om het normale tarief te gebruiken.',
       dispatchPriorityLabel: 'Prioriteit voor opdrachten voor een willekeurig model',
       dispatchPriorityHelp: 'Gebruikt wanneer de printervolgorde voor opdrachten voor een willekeurig model op de prioriteit van de printers staat. Het laagste getal wordt eerst gekozen; leeg komt laatst.',
       requirePlateClearLabel: "Bevestiging vereisen dat plaat vrij is",

@@ -742,6 +742,8 @@ export default {
       autoArchiveLabel: 'Archivar automáticamente las impresiones completadas',
       wearCostLabel: 'Coste de desgaste por hora de impresión ({{currency}})',
       wearCostHelp: 'Lo que una hora de impresión le cuesta a esta impresora en desgaste y piezas. Se suma al coste de cada impresión a partir de ahora; las impresiones anteriores no cambian. Déjalo vacío para desactivarlo.',
+      abrasiveWearCostLabel: 'Coste de desgaste por hora de impresión con filamento abrasivo ({{currency}})',
+      abrasiveWearCostHelp: 'Para filamentos que necesitan una boquilla endurecida, como los de fibra de carbono o de vidrio (CF, GF) y los fosforescentes. Una impresión paga esta tarifa por la parte abrasiva del peso de su filamento y la tarifa normal por el resto. Déjalo vacío para usar la tarifa normal.',
       dispatchPriorityLabel: 'Prioridad para trabajos de cualquier modelo',
       dispatchPriorityHelp: 'Se usa cuando el orden de impresoras para trabajos de cualquier modelo está en la prioridad de las impresoras. Se elige primero el número más bajo; vacío va al final.',
       requirePlateClearLabel: "Requerir confirmación de cama despejada",

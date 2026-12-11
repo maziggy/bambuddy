@@ -747,6 +747,8 @@ export default {
       autoArchiveLabel: 'Auto-archive completed prints',
       wearCostLabel: 'Wear cost per printing hour ({{currency}})',
       wearCostHelp: 'What an hour of printing costs this printer in wear and parts. It is added to the cost of every print from now on; earlier prints are not changed. Leave empty to turn it off.',
+      abrasiveWearCostLabel: 'Abrasive wear cost per printing hour ({{currency}})',
+      abrasiveWearCostHelp: 'For filaments that need a hardened nozzle, such as carbon or glass fibre (CF, GF) and glow-in-the-dark. A print pays this rate for the abrasive share of its filament weight and the normal rate for the rest. Leave empty to use the normal rate.',
       dispatchPriorityLabel: 'Priority for any-model jobs',
       dispatchPriorityHelp: "Used when the printer order for any-model jobs is set to the printers' priority. The lowest number is picked first; empty goes last.",
       requirePlateClearLabel: "Require plate-clear confirmation",

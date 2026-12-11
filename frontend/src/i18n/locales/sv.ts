@@ -745,6 +745,8 @@ export default {
       autoArchiveLabel: 'Auto-arkivera färdiga utskrifter',
       wearCostLabel: 'Slitagekostnad per utskriftstimme ({{currency}})',
       wearCostHelp: 'Vad en timmes utskrift kostar den här skrivaren i slitage och delar. Läggs från och med nu till kostnaden för varje utskrift; tidigare utskrifter ändras inte. Lämna tomt för att stänga av.',
+      abrasiveWearCostLabel: 'Slitagekostnad per utskriftstimme för slipande filament ({{currency}})',
+      abrasiveWearCostHelp: 'För filament som kräver ett härdat munstycke, till exempel med kol- eller glasfiber (CF, GF) och självlysande. En utskrift betalar den här taxan för den slipande andelen av filamentvikten och den vanliga taxan för resten. Lämna tomt för att använda den vanliga taxan.',
       dispatchPriorityLabel: 'Prioritet för jobb till valfri modell',
       dispatchPriorityHelp: 'Används när skrivarordningen för jobb till valfri modell är satt till skrivarnas prioritet. Lägsta talet väljs först; tomt kommer sist.',
       requirePlateClearLabel: "Kräv bekräftelse för tömd platta",

@@ -330,6 +330,11 @@ export default {
       startNowGone: '此工作已不在預熱中',
       timedOut: '腔室達到 {{reached}} / {{target}} °C，仍然開始',
       timedOutBed: '熱床達到 {{reached}} / {{target}} °C，仍然開始',
+      stopTitle: '取消佇列中的任務並關閉加熱',
+      stopNoPermission: '你無法取消此佇列任務',
+      stopConfirmTitle: '取消佇列任務？',
+      stopConfirmMessage: '取消 {{printer}} 上的「{{job}}」？預熱將停止，加熱將關閉。',
+      stopConfirmButton: '取消任務',
     },
     status: {
       preheating: '預熱中',

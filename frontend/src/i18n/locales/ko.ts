@@ -318,6 +318,11 @@ export default {
       startNowGone: '이 작업은 더 이상 예열 중이 아닙니다',
       timedOut: '챔버가 {{target}} °C 중 {{reached}} °C에 도달, 그대로 시작합니다',
       timedOutBed: '베드가 {{target}} °C 중 {{reached}} °C에 도달, 그대로 시작합니다',
+      stopTitle: '대기열 작업을 취소하고 히터를 끕니다',
+      stopNoPermission: '이 대기열 작업을 취소할 수 없습니다',
+      stopConfirmTitle: '대기열 작업을 취소할까요?',
+      stopConfirmMessage: '{{printer}}의 "{{job}}"을(를) 취소할까요? 예열이 멈추고 히터가 꺼집니다.',
+      stopConfirmButton: '작업 취소',
     },
     status: {
       preheating: '예열 중',

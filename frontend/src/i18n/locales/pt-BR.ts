@@ -330,6 +330,11 @@ export default {
       startNowGone: 'O trabalho não está mais pré-aquecendo',
       timedOut: 'A câmara atingiu {{reached}} de {{target}} °C, iniciando mesmo assim',
       timedOutBed: 'A mesa atingiu {{reached}} de {{target}} °C, iniciando mesmo assim',
+      stopTitle: 'Cancelar o trabalho da fila e desligar os aquecedores',
+      stopNoPermission: 'Você não pode cancelar este trabalho da fila',
+      stopConfirmTitle: 'Cancelar o trabalho da fila?',
+      stopConfirmMessage: 'Cancelar "{{job}}" em {{printer}}? O pré-aquecimento para e os aquecedores são desligados.',
+      stopConfirmButton: 'Cancelar trabalho',
     },
     status: {
       preheating: 'Pré-aquecendo',

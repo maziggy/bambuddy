@@ -330,6 +330,11 @@ export default {
       startNowGone: 'İş artık ön ısıtılmıyor',
       timedOut: 'Hazne {{target}} °C hedefinin {{reached}} °C değerine ulaştı, yine de başlatılıyor',
       timedOutBed: 'Tabla {{target}} °C hedefinin {{reached}} °C değerine ulaştı, yine de başlatılıyor',
+      stopTitle: 'Kuyruktaki işi iptal et ve ısıtıcıları kapat',
+      stopNoPermission: 'Bu kuyruk işini iptal edemezsiniz',
+      stopConfirmTitle: 'Kuyruktaki iş iptal edilsin mi?',
+      stopConfirmMessage: '{{printer}} üzerindeki "{{job}}" iptal edilsin mi? Ön ısıtma durur ve ısıtıcılar kapatılır.',
+      stopConfirmButton: 'İşi iptal et',
     },
     status: {
       preheating: 'Ön ısıtılıyor',

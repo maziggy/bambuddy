@@ -32,6 +32,7 @@ from backend.app.utils.tray_ids import (
     RACK_UNIT_IDS,
     AmsType,
     TrayLayout,
+    ams_ht_from_flat_mapping,
     ams_type_from_info,
     decode_wire_slot,
     external_tray_id,
@@ -393,8 +394,10 @@ def resolve_external_spools_in_mapping(
     charged to the wrong spool. A rack AMS slot (``{ams_id: 32, slot_id: k}``)
     becomes its global tray 28+k, and on a rack printer each external input
     247-255 keeps its own id. Every other entry is left exactly as captured.
-    Without a usable ``ams_mapping2`` the input is returned unchanged.
+    Without a usable ``ams_mapping2`` the input is returned unchanged, except
+    for an AMS-HT tray given as ``ams_id * 4`` (#3947).
     """
+    ams_mapping = ams_ht_from_flat_mapping(ams_mapping)
     if not isinstance(ams_mapping, list) or not isinstance(ams_mapping2, list):
         return ams_mapping
     if len(ams_mapping2) != len(ams_mapping):

@@ -330,6 +330,11 @@ export default {
       startNowGone: 'La tâche n\'est plus en préchauffage',
       timedOut: 'Le caisson a atteint {{reached}} sur {{target}} °C, démarrage quand même',
       timedOutBed: 'Le plateau a atteint {{reached}} sur {{target}} °C, démarrage quand même',
+      stopTitle: 'Annuler la tâche en file d\'attente et couper le chauffage',
+      stopNoPermission: 'Vous ne pouvez pas annuler cette tâche',
+      stopConfirmTitle: 'Annuler la tâche en file d\'attente ?',
+      stopConfirmMessage: 'Annuler "{{job}}" sur {{printer}} ? Le préchauffage s\'arrête et le chauffage est coupé.',
+      stopConfirmButton: 'Annuler la tâche',
     },
     status: {
       preheating: 'Préchauffage',

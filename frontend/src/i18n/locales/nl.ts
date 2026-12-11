@@ -8023,6 +8023,8 @@ export default {
     maintenance: 'Onderhoud',
     amsHumidity: 'AMS-luchtvochtigheid',
     amsTemp: 'AMS-temp',
+    amsDryingComplete: 'AMS-drogen voltooid',
+    amsDryingCompleteDescription: 'Melding wanneer een AMS-droogcyclus is voltooid; gestopte of onderbroken cycli zijn uitgesloten',
     amsDryingSuspended: 'Drogen onderbroken',
     amsHtHumidity: 'AMS-HT-luchtvochtigheid',
     amsHtTemp: 'AMS-HT-temp',

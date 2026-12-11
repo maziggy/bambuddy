@@ -7958,6 +7958,8 @@ export default {
     maintenance: '維護',
     amsHumidity: 'AMS 濕度',
     amsTemp: 'AMS 溫度',
+    amsDryingComplete: 'AMS 烘乾完成',
+    amsDryingCompleteDescription: 'AMS 烘乾週期完成時通知；已停止或中斷的週期除外',
     amsDryingSuspended: '乾燥已暫停',
     amsHtHumidity: 'AMS-HT 濕度',
     amsHtTemp: 'AMS-HT 溫度',

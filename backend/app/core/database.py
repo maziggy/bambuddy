@@ -5801,6 +5801,11 @@ async def _run_migrations(conn):
     # is the one that actually applies on both.
     await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_ha_sensor_alert BOOLEAN DEFAULT FALSE")
 
+    # Migration: AMS drying completion opt-in (#3714), on SQLite and PostgreSQL.
+    await _safe_execute(
+        conn, "ALTER TABLE notification_providers ADD COLUMN on_ams_drying_complete BOOLEAN DEFAULT FALSE"
+    )
+
     # Migration: auto-drying-suspended notification opt-in (#2770). Defaults ON:
     # it fires at most once per AMS unit, and only to say Bambuddy has STOPPED
     # doing something it was doing before — silence there reads as "still

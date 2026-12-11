@@ -8026,6 +8026,8 @@ export default {
     maintenance: 'Maintenance',
     amsHumidity: 'AMS Humidity',
     amsTemp: 'AMS Temp',
+    amsDryingComplete: 'AMS Drying Complete',
+    amsDryingCompleteDescription: 'Notify when an AMS drying cycle finishes; stopped or interrupted cycles are excluded',
     amsDryingSuspended: 'Drying Suspended',
     amsHtHumidity: 'AMS-HT Humidity',
     amsHtTemp: 'AMS-HT Temp',

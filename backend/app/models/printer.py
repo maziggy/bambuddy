@@ -25,6 +25,9 @@ class Printer(Base):
     # What an hour of printing costs in wear on this machine (#694). Empty or 0
     # leaves wear cost off for the printer.
     wear_cost_per_hour: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # The hourly wear rate for the abrasive share of a run's filament (#3911).
+    # Empty: the normal rate covers abrasive filament too.
+    abrasive_wear_cost_per_hour: Mapped[float | None] = mapped_column(Float, nullable=True)
     # Place in the order "Any model" jobs pick printers when Settings > Queue >
     # printer order is "priority" (#2915): lowest first, empty last, ties by id.
     dispatch_priority: Mapped[int | None] = mapped_column(Integer, nullable=True)

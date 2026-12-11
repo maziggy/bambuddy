@@ -741,6 +741,8 @@ export default {
       autoArchiveLabel: '完了した印刷を自動アーカイブ',
       wearCostLabel: '印刷1時間あたりの摩耗コスト（{{currency}}）',
       wearCostHelp: 'このプリンターで1時間印刷したときの摩耗と部品のコストです。今後のすべての印刷のコストに加算されます。過去の印刷は変更されません。空欄にすると無効になります。',
+      abrasiveWearCostLabel: '研磨性フィラメントの印刷1時間あたりの摩耗コスト（{{currency}}）',
+      abrasiveWearCostHelp: 'カーボンファイバーやガラスファイバー入り（CF、GF）、蓄光など、硬化ノズルが必要なフィラメント用です。印刷では、フィラメント重量のうち研磨性の分にこの単価が、残りに通常の単価がかかります。空欄にすると通常の単価を使います。',
       dispatchPriorityLabel: '機種指定ジョブの優先度',
       dispatchPriorityHelp: '機種指定ジョブのプリンター順序が「各プリンターの優先度順」のときに使われます。小さい数字が先に選ばれ、空欄は最後です。',
       requirePlateClearLabel: "プレートクリア確認を必須にする",

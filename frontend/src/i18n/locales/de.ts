@@ -742,6 +742,8 @@ export default {
       autoArchiveLabel: 'Abgeschlossene Drucke automatisch archivieren',
       wearCostLabel: 'Verschleißkosten pro Druckstunde ({{currency}})',
       wearCostHelp: 'Was eine Druckstunde diesen Drucker an Verschleiß und Ersatzteilen kostet. Wird ab jetzt zu den Kosten jedes Drucks addiert; frühere Drucke bleiben unverändert. Leer lassen zum Abschalten.',
+      abrasiveWearCostLabel: 'Verschleißkosten pro Druckstunde für abrasive Filamente ({{currency}})',
+      abrasiveWearCostHelp: 'Für Filamente, die eine gehärtete Düse brauchen, etwa mit Kohle- oder Glasfaser (CF, GF) und nachleuchtende. Ein Druck zahlt diesen Satz für den abrasiven Anteil seines Filamentgewichts und den normalen Satz für den Rest. Leer lassen, um den normalen Satz zu verwenden.',
       dispatchPriorityLabel: 'Priorität für Aufträge an ein beliebiges Modell',
       dispatchPriorityHelp: 'Gilt, wenn die Druckerreihenfolge für Aufträge an ein beliebiges Modell auf die Priorität der Drucker steht. Die niedrigste Zahl wird zuerst gewählt, leer kommt zuletzt.',
       requirePlateClearLabel: "Räumbestätigung erforderlich",

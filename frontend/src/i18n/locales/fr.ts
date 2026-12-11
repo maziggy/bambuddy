@@ -742,6 +742,8 @@ export default {
       autoArchiveLabel: 'Auto-archiver les impressions terminées',
       wearCostLabel: 'Coût d\'usure par heure d\'impression ({{currency}})',
       wearCostHelp: 'Ce qu\'une heure d\'impression coûte à cette imprimante en usure et en pièces. Il s\'ajoute au coût de chaque impression à partir de maintenant ; les impressions précédentes ne changent pas. Laissez vide pour le désactiver.',
+      abrasiveWearCostLabel: 'Coût d\'usure par heure d\'impression pour filament abrasif ({{currency}})',
+      abrasiveWearCostHelp: 'Pour les filaments qui demandent une buse trempée, comme ceux chargés en fibre de carbone ou de verre (CF, GF) et les phosphorescents. Une impression paie ce tarif pour la part abrasive du poids de son filament et le tarif normal pour le reste. Laissez vide pour utiliser le tarif normal.',
       dispatchPriorityLabel: 'Priorité pour les travaux de modèle quelconque',
       dispatchPriorityHelp: "Utilisée quand l'ordre des imprimantes pour les travaux de modèle quelconque est sur la priorité des imprimantes. Le plus petit nombre est choisi en premier ; vide passe en dernier.",
       requirePlateClearLabel: "Exiger la confirmation de plateau libre",

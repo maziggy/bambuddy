@@ -72,6 +72,10 @@ _PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
         # secret (bcrypt-verified) plus a single-use, 60 s, PKCE-bound code in the body are the auth;
         # rate-limited per client and per IP. Refuses outright while Bambuddy auth is disabled.
         ("POST", "/api/v1/connect/token"),
+        # Native connected app lookup (#3293) — asked by a phone app before anyone signs in,
+        # to decide whether to offer "Sign in in browser". Name and an on/off flag only;
+        # confidential apps answer 404.
+        ("GET", "/api/v1/connect/clients/{client_id}"),
         # 2FA send + verify — issued after password check; pre-auth token in cookie is the auth.
         ("POST", "/api/v1/auth/2fa/email/send"),
         ("POST", "/api/v1/auth/2fa/verify"),

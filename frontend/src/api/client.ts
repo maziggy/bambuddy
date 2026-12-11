@@ -368,23 +368,50 @@ export interface LongLivedCameraToken {
   token: string | null;
 }
 
+// "confidential": a server that keeps a client secret. "native": an app on a
+// phone or desktop, without one (#3293).
+export type ConnectedAppClientType = 'confidential' | 'native';
+
 // An external application that signs users in with their Bambuddy account.
-// `client_secret` is present only in the create / rotate responses.
+// `client_secret` is present only in the create / rotate responses, and is
+// null for a native app.
 export interface ConnectedApp {
   id: number;
   name: string;
   client_id: string;
   redirect_uri: string;
   enabled: boolean;
+  client_type: ConnectedAppClientType;
+  // A confidential app also gets a login token for the user who signs in.
+  can_act_as_user: boolean;
+  // Seeded by Bambuddy (the mobile app): can be disabled, not edited or deleted.
+  builtin: boolean;
   created_at: string;
   last_used_at: string | null;
-  client_secret?: string;
+  client_secret?: string | null;
+}
+
+// A connected app the signed-in user let in, as their account shows it (#3293).
+// granted_at: when they allowed a server app (a native app asks every time).
+// last_sign_in_at / signed_in_until: the login tokens it holds for them, if any.
+export interface ConnectedAppGrant {
+  app_id: number;
+  app_name: string;
+  client_type: ConnectedAppClientType;
+  acts_as_user: boolean;
+  enabled: boolean;
+  granted_at: string | null;
+  last_sign_in_at: string | null;
+  signed_in_until: string | null;
 }
 
 export interface ConnectAuthorizeInfo {
   app_name: string;
   username: string;
   already_granted: boolean;
+  client_type: ConnectedAppClientType;
+  // The app gets a login token for the user, not only who they are.
+  acts_as_user: boolean;
 }
 
 // One row of the token-authenticated Cam Wall feed (#2531). Deliberately
@@ -8552,13 +8579,24 @@ export const api = {
 
   // Connected apps: sign-in to external applications with Bambuddy
   listConnectedApps: () => request<ConnectedApp[]>('/connect/apps'),
-  createConnectedApp: (payload: { name: string; redirect_uri: string }) =>
+  createConnectedApp: (payload: {
+    name: string;
+    redirect_uri: string;
+    client_type?: ConnectedAppClientType;
+    can_act_as_user?: boolean;
+  }) =>
     request<ConnectedApp>('/connect/apps', { method: 'POST', body: JSON.stringify(payload) }),
-  updateConnectedApp: (id: number, payload: { name?: string; redirect_uri?: string; enabled?: boolean }) =>
+  updateConnectedApp: (
+    id: number,
+    payload: { name?: string; redirect_uri?: string; enabled?: boolean; can_act_as_user?: boolean },
+  ) =>
     request<ConnectedApp>(`/connect/apps/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   rotateConnectedAppSecret: (id: number) =>
     request<ConnectedApp>(`/connect/apps/${id}/rotate-secret`, { method: 'POST' }),
   deleteConnectedApp: (id: number) => request<void>(`/connect/apps/${id}`, { method: 'DELETE' }),
+  // The signed-in user's own apps: which they let in, and taking that back
+  listMyConnectedApps: () => request<ConnectedAppGrant[]>('/connect/grants'),
+  revokeMyConnectedApp: (appId: number) => request<void>(`/connect/grants/${appId}`, { method: 'DELETE' }),
   getConnectAuthorizeInfo: (clientId: string, redirectUri: string) =>
     request<ConnectAuthorizeInfo>(
       `/connect/authorize/info?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}`,

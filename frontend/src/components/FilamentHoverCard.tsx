@@ -782,7 +782,9 @@ export function EmptySlotHoverCard({ children, className = '', configureSlot, on
                 <div className="flex items-center gap-1.5 text-white whitespace-nowrap">
                   <span
                     className="w-2.5 h-2.5 rounded-full border border-amber-500 border-dashed flex-shrink-0"
-                    style={{ backgroundColor: assigned.colorHex ? `#${assigned.colorHex.slice(0, 6)}` : 'transparent' }}
+                    // The whole RRGGBBAA, as the filled slot's card draws it: a
+                    // clear spool keeps its alpha instead of turning black (#1545).
+                    style={{ backgroundColor: assigned.colorHex ? `#${assigned.colorHex.replace('#', '')}` : 'transparent' }}
                   />
                   {assigned.label}
                 </div>

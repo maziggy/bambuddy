@@ -819,6 +819,55 @@ describe('PrintersPage - drying popover from the drying plan (#3892)', () => {
     }
   });
 
+  // The plan's key reads each part on its own: the slot's presence and the
+  // external inputs change independently of each other.
+  async function expectPlanRefetchedWhen(change: () => void, statusNow: () => unknown, planFor: string[]) {
+    server.use(
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json(statusNow())),
+      http.get('/api/v1/printers/:id/ams/:amsId/drying-plan', () => {
+        planFor.push('fetch');
+        return HttpResponse.json(AMS3H_PLAN);
+      }),
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<PrintersPage />);
+      await openPopover(user);
+      await screen.findByTestId('drying-plan');
+      const before = planFor.length;
+
+      change();
+      await vi.advanceTimersByTimeAsync(31_000);
+      await waitFor(() => expect(planFor.length).toBeGreaterThan(before));
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('fetches the plan again when a spool is dropped into an empty dryer slot while it is open', async () => {
+    // Only the slot's presence changes: no filament on any input.
+    let dropped = false;
+    const planFor: string[] = [];
+    await expectPlanRefetchedWhen(
+      () => { dropped = true; },
+      () => statusWith([{ ...ams3h, tray: ams3h.tray.map((t) => (t.id === 5 ? { ...emptyTray(5), exists: dropped } : t)) }], { vt_tray: [] }),
+      planFor,
+    );
+  });
+
+  it('fetches the plan again when an external input is loaded while its dryer slot stays empty', async () => {
+    // Only the input changes: the slot reads empty before and after.
+    let loaded = false;
+    const planFor: string[] = [];
+    const tpu = { ...tray(250, 'TPU', 'TPU 95A HF', 'GFU00', '000000FF'), id: 250 };
+    await expectPlanRefetchedWhen(
+      () => { loaded = true; },
+      () => statusWith([{ ...ams3h, tray: ams3h.tray.map((t) => (t.id === 5 ? { ...emptyTray(5), exists: false } : t)) }], { vt_tray: loaded ? [tpu] : [] }),
+      planFor,
+    );
+  });
+
   it("names a bypass-fed slot after the spool assigned to its external input", async () => {
     const unit = { ...ams3h, tray: ams3h.tray.map((t) => (t.id === 5 ? { ...emptyTray(5), exists: false } : t)) };
     const tpu = { ...tray(250, 'TPU', 'TPU 95A HF', 'GFU00', '000000FF'), id: 250 };

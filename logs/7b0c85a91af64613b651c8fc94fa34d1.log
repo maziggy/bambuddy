@@ -1,0 +1,200 @@
+2026-12-11 19:56:42,654 INFO [backend.app.api.routes.camera] [77508fb3] Camera stream cancelled (stream_id=1-fanout-6542d922)
+2026-12-11 19:56:54,933 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 19:56:54,934 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 19:56:56,799 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 291083 bytes
+2026-12-11 19:56:56,799 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 291083 bytes
+2026-12-11 19:57:27,744 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 19:57:27,745 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 19:57:29,544 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 290393 bytes
+2026-12-11 19:57:29,544 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 290393 bytes
+2026-12-11 19:57:29,616 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-11 19:57:31,709 INFO [uvicorn.access] [-] [IP]:57646 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-11 19:57:31,786 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-11 19:57:31,787 INFO [uvicorn.error] [-] [IP]:57662 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-11 19:57:31,788 INFO [uvicorn.error] [-] connection open
+2026-12-11 19:57:31,795 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-11 19:57:31,796 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-11 19:57:34,194 INFO [backend.app.api.routes.camera] [b47ee82c] Using RTSP protocol for X2D
+2026-12-11 19:57:34,194 INFO [backend.app.api.routes.camera] [b47ee82c] Camera viewer attached to printer-1 (subscribers=1)
+2026-12-11 19:57:34,196 INFO [backend.app.api.routes.camera] [b47ee82c] Starting RTSP camera stream for [IP] (stream_id=1-fanout-d257d2bc, model=X2D, fps=15, probesize=32, analyzeduration=0)
+2026-12-11 19:57:36,499 INFO [backend.app.api.routes.camera] [b47ee82c] Camera viewer detached from printer-1 (subscribers=0)
+2026-12-11 19:57:36,500 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-11 19:57:41,501 INFO [backend.app.api.routes.camera] [b47ee82c] Camera stream cancelled (stream_id=1-fanout-d257d2bc)
+2026-12-11 19:57:48,486 INFO [uvicorn.access] [-] [IP]:45194 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-11 19:57:48,557 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-11 19:57:48,558 INFO [uvicorn.error] [-] [IP]:45222 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-11 19:57:48,559 INFO [uvicorn.error] [-] connection open
+2026-12-11 19:57:48,566 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-11 19:57:48,566 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-11 19:58:15,689 INFO [backend.app.api.routes.camera] [c15a7ab5] Using RTSP protocol for X2D
+2026-12-11 19:58:15,689 INFO [backend.app.api.routes.camera] [c15a7ab5] Camera viewer attached to printer-1 (subscribers=1)
+2026-12-11 19:58:15,692 INFO [backend.app.api.routes.camera] [c15a7ab5] Starting RTSP camera stream for [IP] (stream_id=1-fanout-39cb21f4, model=X2D, fps=15, probesize=32, analyzeduration=0)
+2026-12-11 19:58:19,413 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-11 19:58:19,420 INFO [backend.app.api.routes.camera] [c15a7ab5] Camera viewer detached from printer-1 (subscribers=0)
+2026-12-11 19:58:24,421 INFO [backend.app.api.routes.camera] [c15a7ab5] Camera stream cancelled (stream_id=1-fanout-39cb21f4)
+2026-12-11 19:58:50,472 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 19:58:50,473 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 19:58:52,539 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 307228 bytes
+2026-12-11 19:58:52,540 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 307228 bytes
+2026-12-11 19:59:49,334 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 19:59:49,335 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 19:59:51,330 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 305471 bytes
+2026-12-11 19:59:51,330 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 305471 bytes
+2026-12-11 20:00:31,750 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:00:31,751 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:00:34,002 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 292864 bytes
+2026-12-11 20:00:34,003 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 292864 bytes
+2026-12-11 20:01:45,267 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:01:45,268 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:01:47,399 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 286176 bytes
+2026-12-11 20:01:47,399 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 286176 bytes
+2026-12-11 20:02:29,625 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-11 20:02:42,032 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:02:42,033 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:02:43,784 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 291578 bytes
+2026-12-11 20:02:43,784 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 291578 bytes
+2026-12-11 20:03:40,200 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:03:40,201 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:03:42,035 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 287378 bytes
+2026-12-11 20:03:42,035 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 287378 bytes
+2026-12-11 20:04:32,378 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:04:32,379 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:04:34,322 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 277888 bytes
+2026-12-11 20:04:34,323 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 277888 bytes
+2026-12-11 20:05:35,186 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:05:35,186 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:05:37,020 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 267528 bytes
+2026-12-11 20:05:37,020 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 267528 bytes
+2026-12-11 20:06:32,919 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:06:32,920 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:06:34,853 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 281107 bytes
+2026-12-11 20:06:34,854 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 281107 bytes
+2026-12-11 20:07:29,640 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-11 20:07:29,811 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:07:29,812 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:07:31,692 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 275267 bytes
+2026-12-11 20:07:31,692 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 275267 bytes
+2026-12-11 20:08:28,673 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:08:28,674 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:08:30,490 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 268552 bytes
+2026-12-11 20:08:30,490 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 268552 bytes
+2026-12-11 20:09:25,412 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:09:25,413 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:09:27,222 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 271787 bytes
+2026-12-11 20:09:27,223 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 271787 bytes
+2026-12-11 20:10:21,775 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:10:21,776 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:10:23,575 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 272242 bytes
+2026-12-11 20:10:23,576 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 272242 bytes
+2026-12-11 20:11:19,509 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:11:19,510 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:11:21,644 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 279109 bytes
+2026-12-11 20:11:21,644 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 279109 bytes
+2026-12-11 20:12:16,070 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:12:16,071 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:12:18,143 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 273934 bytes
+2026-12-11 20:12:18,143 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 273934 bytes
+2026-12-11 20:12:29,650 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-11 20:13:10,969 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:13:10,970 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:13:12,985 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 272927 bytes
+2026-12-11 20:13:12,985 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 272927 bytes
+2026-12-11 20:13:26,650 INFO [uvicorn.access] [-] [IP]:55936 - "POST /api/v1/auth/login HTTP/1.1" 200
+2026-12-11 20:13:26,828 INFO [uvicorn.access] [-] [IP]:55980 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-11 20:13:26,910 INFO [uvicorn.access] [-] [IP]:55972 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-11 20:13:27,157 INFO [uvicorn.access] [-] [IP]:56128 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-11 20:13:27,432 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-11 20:13:27,464 INFO [uvicorn.error] [-] [IP]:56272 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-11 20:13:27,464 INFO [uvicorn.error] [-] connection open
+2026-12-11 20:13:27,523 INFO [backend.app.api.routes.camera] [113af405] Using RTSP protocol for X2D
+2026-12-11 20:13:27,523 INFO [backend.app.api.routes.camera] [113af405] Camera viewer attached to printer-1 (subscribers=1)
+2026-12-11 20:13:27,530 INFO [backend.app.api.routes.camera] [113af405] Starting RTSP camera stream for [IP] (stream_id=1-fanout-1dec5830, model=X2D, fps=15, probesize=32, analyzeduration=0)
+2026-12-11 20:13:27,566 INFO [backend.app.api.routes.cloud] [9ecafc4b] get_filament_info called with 2 IDs: ['GFL99', 'GFG99']
+2026-12-11 20:13:27,580 INFO [backend.app.api.routes.printers] [964943c3] Cover: resolved plate 1 before download (subtask=Projekt_neue_Behälter_PETG_mit_starkem_Deckel_Desiccant Box - PETG Compensated)
+2026-12-11 20:13:27,587 INFO [uvicorn.access] [-] [IP]:56316 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-11 20:13:27,598 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-11 20:13:27,599 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-11 20:13:30,591 INFO [backend.app.api.routes.camera] [113af405] Camera viewer detached from printer-1 (subscribers=0)
+2026-12-11 20:13:30,902 INFO [backend.app.api.routes.camera] [113af405] Camera stream cancelled (stream_id=1-fanout-1dec5830)
+2026-12-11 20:13:31,176 INFO [backend.app.api.routes.camera] [51bb7fdb] Shut down camera fan-out broadcaster printer-1
+2026-12-11 20:13:31,176 INFO [backend.app.api.routes.camera] [51bb7fdb] Stopped 0 camera stream(s) for printer 1
+2026-12-11 20:13:31,176 INFO [uvicorn.access] [-] [IP]:54758 - "POST /api/v1/printers/1/camera/stop?viewer=vgnwyijogtm HTTP/1.1" 200
+2026-12-11 20:13:32,187 INFO [backend.app.services.virtual_printer.certificate] [be7bbe14] Using existing CA certificate (expires in 7297 days)
+2026-12-11 20:14:07,546 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:14:07,547 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:14:09,448 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 289666 bytes
+2026-12-11 20:14:09,448 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 289666 bytes
+2026-12-11 20:15:01,743 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:15:01,744 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:15:03,782 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 280404 bytes
+2026-12-11 20:15:03,782 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 280404 bytes
+2026-12-11 20:15:55,624 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:15:55,625 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:15:57,578 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 289752 bytes
+2026-12-11 20:15:57,579 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 289752 bytes
+2026-12-11 20:16:34,549 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:16:34,551 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:16:36,382 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 267881 bytes
+2026-12-11 20:16:36,382 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 267881 bytes
+2026-12-11 20:17:29,660 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-11 20:17:35,405 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:17:35,406 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:17:37,286 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 276441 bytes
+2026-12-11 20:17:37,287 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 276441 bytes
+2026-12-11 20:18:24,780 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:18:24,780 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:18:26,587 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 268234 bytes
+2026-12-11 20:18:26,587 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 268234 bytes
+2026-12-11 20:19:14,173 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:19:14,174 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:19:16,109 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 268925 bytes
+2026-12-11 20:19:16,109 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 268925 bytes
+2026-12-11 20:20:04,234 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:20:04,235 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:20:06,082 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 288204 bytes
+2026-12-11 20:20:06,083 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 288204 bytes
+2026-12-11 20:20:30,145 INFO [uvicorn.access] [-] [IP]:42728 - "PUT /api/v1/settings/virtual-printer?archive_name_source=filename HTTP/1.1" 200
+2026-12-11 20:20:30,711 INFO [uvicorn.access] [-] [IP]:42752 - "PUT /api/v1/settings/virtual-printer?archive_name_source=metadata HTTP/1.1" 200
+2026-12-11 20:20:35,833 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-11 20:20:35,835 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: X2D)
+2026-12-11 20:20:37,728 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 275088 bytes
+2026-12-11 20:20:37,729 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 275088 bytes
+2026-12-11 20:21:29,307 INFO [backend.app.api.routes.support] [cc7fe4a6] Log level changed to DEBUG
+2026-12-11 20:21:29,308 INFO [backend.app.api.routes.bug_report] [cc7fe4a6] Bug report: enabled debug logging
+2026-12-11 20:21:29,308 DEBUG [backend.app.services.bambu_mqtt] [cc7fe4a6] [[SERIAL]] Requesting status update (pushall)
+2026-12-11 20:21:29,308 INFO [uvicorn.access] [-] [IP]:58982 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-11 20:21:29,570 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-11 20:21:29,570 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-11 20:21:29,570 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-11 20:21:29,570 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Projekt_neue_Behälter_PETG_mit_starkem_Deckel_Desiccant Box - PETG Compensated
+2026-12-11 20:21:29,570 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '1', 'ams_exist_bits_raw': '1', 'cali_id': 255, 'cali_stat': 0, 'cfs': [2, 3, 4, 5, 7], 'insert_flag': True, 'power_on_flag': False, 'tray_exist_bits': 'f', 'tray_hall_out_bits': '4', 'tray_is_bbl_bits': 'f', 'tray_now': '2', 'tray_pre': '2', 'tray_read_done_bits': 'f', 'tray_reading_bits': '0', 'tray_tar': '2', 'unbind_ams_stat': 0, 'version': 418}
+2026-12-11 20:21:29,571 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 2
+2026-12-11 20:21:29,571 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2026-12-11 20:21:29,571 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 info=0x11001103 -> extruder 1
+2026-12-11 20:21:29,571 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 1}
+2026-12-11 20:21:29,571 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 768 (main=3, sub=0)
+2026-12-11 20:21:29,571 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-11 20:21:29,572 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] device.extruder.state=33042 (switch_state bits 12-14: 0)
+2026-12-11 20:21:29,572 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp direct: 35°C (heater OFF)
+2026-12-11 20:21:29,572 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ctc_info keys: ['temp']
+2026-12-11 20:21:29,572 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=35.0, heating=False, respect_local=False
+2026-12-11 20:21:29,572 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 35.0, target: 0.0, heating: False
+2026-12-11 20:21:29,572 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-11 20:21:29,573 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'ipcam_dev': '1', 'ipcam_record': 'disable', 'laser_preview_res': 7, 'liveview_preview': True, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'enable', 'tl_external_free_kb': 2850652, 'tl_external_total_kb': 7847904, 'tl_internal_free_kb': 937608, 'tl_internal_total_kb': 962560, 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-11 20:21:29,573 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timelapse detected during print (from ipcam)
+2026-12-11 20:21:29,573 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -41dBm
+2026-12-11 20:21:29,573 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-11 20:21:29,573 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [2]
+2026-12-11 20:21:29,573 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Projekt_neue_Behälter_PETG_mit_starkem_Deckel_Desiccant Box - PETG Compensated
+2026-12-11 20:21:29,749 DEBUG [backend.app.services.virtual_printer.ssdp_server] [1c33e2cd] Sent SSDP NOTIFY for BamBuddy (Location=[IP], USN=[SERIAL], bind=[IP])
+2026-12-11 20:21:30,922 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-11 20:21:30,922 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-11 20:21:30,922 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-11 20:21:30,922 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Projekt_neue_Behälter_PETG_mit_starkem_Deckel_Desiccant Box - PETG Compensated
+2026-12-11 20:21:30,923 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 1}
+2026-12-11 20:21:30,923 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-11 20:21:30,923 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-11 20:21:30,923 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Timelapse detected during print (from ipcam)
+2026-12-11 20:21:30,924 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}]
+2026-12-11 20:21:30,924 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [2]
+2026-12-11 20:21:30,924 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Projekt_neue_Behälter_PETG_mit_starkem_Deckel_Desiccant Box - PETG Compensated

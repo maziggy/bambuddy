@@ -1,0 +1,200 @@
+2026-12-07 12:50:31,625 INFO [uvicorn.access] [-] [IP]:47224 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:51:02,630 INFO [uvicorn.access] [-] [IP]:33082 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:51:33,666 INFO [uvicorn.access] [-] [IP]:44058 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:52:02,492 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-07 12:52:04,717 INFO [uvicorn.access] [-] [IP]:44044 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:52:35,616 INFO [uvicorn.access] [-] [IP]:35758 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:52:43,916 INFO [backend.app.api.routes.cloud] [ad40a0ee] get_filament_info called with 4 IDs: ['GFG03', 'GFA00', 'GFG02', 'GFU99']
+2026-12-07 12:52:44,561 INFO [uvicorn.access] [-] [IP]:42428 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-07 12:52:52,115 INFO [backend.app.api.routes.camera] [d0be7cd3] Using chamber image protocol for P1S
+2026-12-07 12:52:52,115 INFO [backend.app.api.routes.camera] [d0be7cd3] Camera viewer attached to printer-1 (subscribers=1)
+2026-12-07 12:52:52,116 INFO [backend.app.api.routes.camera] [d0be7cd3] Starting chamber image stream for [IP] (stream_id=1-fanout-fc1d9ee5, model=P1S)
+2026-12-07 12:52:52,865 INFO [backend.app.services.camera] [d0be7cd3] Chamber image: connected to [IP]:6000
+2026-12-07 12:53:01,117 INFO [backend.app.api.routes.camera] [d0be7cd3] Camera viewer detached from printer-1 (subscribers=0)
+2026-12-07 12:53:01,122 INFO [backend.app.api.routes.camera] [d0be7cd3] Chamber image stream cancelled (stream_id=1-fanout-fc1d9ee5)
+2026-12-07 12:53:01,138 INFO [backend.app.api.routes.camera] [d0be7cd3] Chamber image stream stopped for [IP] (stream_id=1-fanout-fc1d9ee5)
+2026-12-07 12:53:01,138 INFO [backend.app.api.routes.camera] [f3162e03] Shut down camera fan-out broadcaster printer-1
+2026-12-07 12:53:01,138 INFO [backend.app.api.routes.camera] [f3162e03] Stopped 0 camera stream(s) for printer 1
+2026-12-07 12:53:01,138 INFO [uvicorn.access] [-] [IP]:58166 - "POST /api/v1/printers/1/camera/stop?viewer=v9g96k1m3zh HTTP/1.1" 200
+2026-12-07 12:53:05,680 INFO [uvicorn.access] [-] [IP]:58210 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:53:06,315 INFO [uvicorn.access] [-] [IP]:58242 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:53:25,037 INFO [backend.app.services.bambu_mqtt] [91e1635f] [[SERIAL]] Sent stop print command
+2026-12-07 12:53:25,038 INFO [backend.app.main] [91e1635f] Marked printer 1 as user-stopped from queue
+2026-12-07 12:53:25,038 INFO [uvicorn.access] [-] [IP]:55902 - "POST /api/v1/printers/1/print/stop HTTP/1.1" 200
+2026-12-07 12:53:28,636 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] State is FAILED but completion NOT triggered: prev=PAUSE, was_running=False, already_triggered=True, has_callback=True
+2026-12-07 12:53:36,265 INFO [uvicorn.access] [-] [IP]:60526 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-07 12:53:36,605 INFO [uvicorn.access] [-] [IP]:60580 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:54:07,828 INFO [uvicorn.access] [-] [IP]:54438 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:54:38,622 INFO [uvicorn.access] [-] [IP]:57406 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:54:59,058 INFO [uvicorn.access] [-] [IP]:36696 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:55:09,672 INFO [uvicorn.access] [-] [IP]:54870 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:55:40,629 INFO [uvicorn.access] [-] [IP]:37148 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:56:11,628 INFO [uvicorn.access] [-] [IP]:42564 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:56:42,622 INFO [uvicorn.access] [-] [IP]:47294 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:57:02,498 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-07 12:57:13,620 INFO [uvicorn.access] [-] [IP]:56678 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:57:44,624 INFO [uvicorn.access] [-] [IP]:54556 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:58:15,621 INFO [uvicorn.access] [-] [IP]:52558 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:58:46,644 INFO [uvicorn.access] [-] [IP]:56160 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:58:51,118 WARNING [backend.app.services.print_scheduler] [-] Queue item 3 was still 'printing' after printer 1 reported FAILED for 300s — closing it as failed. Its completion event was never matched to it, which blocks every later job for this printer (#2829).
+2026-12-07 12:59:17,622 INFO [uvicorn.access] [-] [IP]:42642 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 12:59:34,696 INFO [backend.app.api.routes.cloud] [127549f3] get_filament_info called with 4 IDs: ['GFG03', 'GFA00', 'GFG02', 'GFU99']
+2026-12-07 12:59:35,360 INFO [uvicorn.access] [-] [IP]:35248 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-07 12:59:39,373 INFO [uvicorn.access] [-] [IP]:49076 - "POST /api/v1/library/folders/1/scan HTTP/1.1" 200
+2026-12-07 12:59:47,661 INFO [uvicorn.access] [-] [IP]:49154 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:00:08,252 INFO [uvicorn.access] [-] [IP]:60576 - "DELETE /api/v1/library/files/276 HTTP/1.1" 200
+2026-12-07 13:00:17,715 INFO [uvicorn.access] [-] [IP]:60664 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:00:25,487 INFO [uvicorn.access] [-] [IP]:56714 - "PUT /api/v1/library/files/274 HTTP/1.1" 200
+2026-12-07 13:00:32,175 INFO [uvicorn.access] [-] [IP]:38542 - "POST /api/v1/library/files/move HTTP/1.1" 200
+2026-12-07 13:00:46,795 INFO [uvicorn.access] [-] [IP]:57266 - "POST /api/v1/library/files/move HTTP/1.1" 200
+2026-12-07 13:00:47,758 INFO [uvicorn.access] [-] [IP]:57290 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:00:50,602 INFO [uvicorn.access] [-] [IP]:49530 - "DELETE /api/v1/library/files/275 HTTP/1.1" 200
+2026-12-07 13:01:07,103 INFO [uvicorn.access] [-] [IP]:54524 - "PUT /api/v1/library/files/280 HTTP/1.1" 200
+2026-12-07 13:01:17,810 INFO [uvicorn.access] [-] [IP]:55072 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:01:43,573 INFO [uvicorn.access] [-] [IP]:38708 - "POST /api/v1/library/folders/1/scan HTTP/1.1" 200
+2026-12-07 13:01:47,854 INFO [uvicorn.access] [-] [IP]:38800 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:01:56,852 INFO [uvicorn.access] [-] [IP]:45420 - "DELETE /api/v1/library/files/282 HTTP/1.1" 200
+2026-12-07 13:02:02,502 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-07 13:02:04,292 INFO [uvicorn.access] [-] [IP]:54858 - "POST /api/v1/library/folders/1/scan HTTP/1.1" 200
+2026-12-07 13:02:17,905 INFO [uvicorn.access] [-] [IP]:35202 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:02:47,997 INFO [uvicorn.access] [-] [IP]:49692 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:03:18,075 INFO [uvicorn.access] [-] [IP]:59594 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:03:48,139 INFO [uvicorn.access] [-] [IP]:40322 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:04:18,195 INFO [uvicorn.access] [-] [IP]:52046 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:04:39,347 INFO [uvicorn.access] [-] [IP]:60516 - "POST /api/v1/library/folders/1/scan HTTP/1.1" 200
+2026-12-07 13:04:43,551 INFO [uvicorn.access] [-] [IP]:60572 - "DELETE /api/v1/library/files/280 HTTP/1.1" 200
+2026-12-07 13:04:48,246 INFO [uvicorn.access] [-] [IP]:48096 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:05:09,906 INFO [backend.app.api.routes.print_queue] [5c3a07c9] Added library file 283 to queue for 1
+2026-12-07 13:05:09,908 INFO [uvicorn.access] [-] [IP]:37232 - "POST /api/v1/queue/ HTTP/1.1" 200
+2026-12-07 13:05:16,620 INFO [uvicorn.access] [-] [IP]:37346 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-07 13:05:16,622 INFO [uvicorn.access] [-] [IP]:37342 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-07 13:05:18,288 INFO [uvicorn.access] [-] [IP]:54614 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:05:19,281 INFO [backend.app.services.bambu_mqtt] [8d3dc1d3] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.2 (attempt 1/3, seq_id=42)
+2026-12-07 13:05:19,750 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.2, seq_id=42, 0 profiles, matched=True
+2026-12-07 13:05:19,750 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.2
+2026-12-07 13:05:19,750 INFO [backend.app.services.bambu_mqtt] [8d3dc1d3] [[SERIAL]] Got 0 K-profiles for nozzle=0.2 on attempt 1
+2026-12-07 13:05:19,772 INFO [backend.app.services.bambu_mqtt] [f259b0e3] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/3, seq_id=43)
+2026-12-07 13:05:19,806 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=43, 0 profiles, matched=True
+2026-12-07 13:05:19,807 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.4
+2026-12-07 13:05:19,807 INFO [backend.app.services.bambu_mqtt] [f259b0e3] [[SERIAL]] Got 0 K-profiles for nozzle=0.4 on attempt 1
+2026-12-07 13:05:19,824 INFO [backend.app.services.bambu_mqtt] [63b4e266] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.6 (attempt 1/3, seq_id=44)
+2026-12-07 13:05:20,198 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.6, seq_id=44, 0 profiles, matched=True
+2026-12-07 13:05:20,198 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.6
+2026-12-07 13:05:20,199 INFO [backend.app.services.bambu_mqtt] [63b4e266] [[SERIAL]] Got 0 K-profiles for nozzle=0.6 on attempt 1
+2026-12-07 13:05:20,219 INFO [backend.app.services.bambu_mqtt] [f4100f62] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.8 (attempt 1/3, seq_id=45)
+2026-12-07 13:05:20,231 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.8, seq_id=45, 0 profiles, matched=True
+2026-12-07 13:05:20,231 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 0 K-profiles for nozzle=0.8
+2026-12-07 13:05:20,232 INFO [backend.app.services.bambu_mqtt] [f4100f62] [[SERIAL]] Got 0 K-profiles for nozzle=0.8 on attempt 1
+2026-12-07 13:05:21,240 INFO [backend.app.services.print_scheduler] [-] Queue check: found 1 pending items: [(4, 1, None, 283)]
+2026-12-07 13:05:21,251 INFO [backend.app.services.print_scheduler] [-] Queue: printer 1 reserved — selected for dispatch in this pass
+2026-12-07 13:05:21,252 INFO [backend.app.services.print_scheduler] [-] Launching 1 upload(s) (pool 0/4 in flight)
+2026-12-07 13:05:21,254 INFO [backend.app.services.print_scheduler] [-] Starting queue item 4
+2026-12-07 13:05:21,321 INFO [backend.app.services.print_scheduler] [-] Queue item 4: Created archive 4 from library file 283
+2026-12-07 13:05:21,324 INFO [backend.app.services.print_scheduler] [-] Queue item 4: FTP upload starting - printer=[PRINTER] (P1S), ip=[IP], file=brp_gas_can_cup_holder_names.3mf, local_path=/external/3dprints/brp_gas_can_cup_holder_names.gcode.3mf, retry_enabled=True, retry_count=3, timeout=30.0
+2026-12-07 13:05:22,144 INFO [backend.app.services.bambu_ftp] [-] FTP connected successfully to [IP] (model=P1S, prot_c=False)
+2026-12-07 13:05:22,169 INFO [backend.app.services.bambu_ftp] [-] FTP connecting to [IP] for upload (model=P1S, mode=prot_p, socket_timeout=30.0s, deadline=600s)...
+2026-12-07 13:05:23,073 INFO [backend.app.services.bambu_ftp] [-] FTP connected successfully to [IP] (model=P1S, prot_c=False)
+2026-12-07 13:05:23,073 INFO [backend.app.services.bambu_ftp] [-] FTP connected to [IP]
+2026-12-07 13:05:23,074 INFO [backend.app.services.bambu_ftp] [-] FTP uploading /external/3dprints/brp_gas_can_cup_holder_names.gcode.3mf (3260067 bytes) to /brp_gas_can_cup_holder_names.3mf
+2026-12-07 13:05:23,118 INFO [backend.app.services.bambu_ftp] [-] FTP data channel ready in 0.0s (PASV + TLS handshake)
+2026-12-07 13:05:38,281 INFO [backend.app.services.bambu_ftp] [-] FTP STOR confirmed for /brp_gas_can_cup_holder_names.3mf: 226
+2026-12-07 13:05:38,281 INFO [backend.app.services.bambu_ftp] [-] FTP upload complete: /brp_gas_can_cup_holder_names.3mf (3260067 bytes in 15.2s, 209 KB/s)
+2026-12-07 13:05:38,281 INFO [backend.app.services.bambu_ftp] [-] FTP mode cached for [IP]: prot_p
+2026-12-07 13:05:38,297 INFO [backend.app.main] [-] Registered expected print: printer=1, file=brp_gas_can_cup_holder_names.3mf, archive=4, ams_mapping=[2, 0], plate_id=1
+2026-12-07 13:05:38,308 INFO [backend.app.services.print_scheduler] [-] Queue item 4: Status set to 'printing', sending print command...
+2026-12-07 13:05:38,311 INFO [backend.app.services.printer_manager] [-] PRINT COMMAND: printer=1, file=brp_gas_can_cup_holder_names.3mf, caller=print_scheduler.py:2989:_dispatch_one
+2026-12-07 13:05:38,312 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Sending print command: {"print": {"sequence_id": "20000", "command": "project_file", "param": "Metadata/plate_1.gcode", "url": "ftp://brp_gas_can_cup_holder_names.3mf", "file": "brp_gas_can_cup_holder_names.3mf", "md5": "", "bed_type": "auto", "timelapse": false, "bed_leveling": false, "auto_bed_leveling": 2, "flow_cali": false, "vibration_cali": true, "layer_inspect": false, "use_ams": true, "extrude_cali_flag": 2, "extrude_cali_manual_mode": 0, "nozzle_offset_cali": 0, "subtask_name": "brp_gas_can_cup_holder_names", "profile_id": "0", "project_id": "1365009420", "subtask_id": "1365009420", "task_id": "1365009420", "ams_mapping": [2, 0], "ams_mapping2": [{"ams_id": 0, "slot_id": 2}, {"ams_id": 0, "slot_id": 0}]}}
+2026-12-07 13:05:38,312 INFO [backend.app.services.print_scheduler] [-] Queue item 4: Print started successfully - brp_gas_can_cup_holder_names.gcode.3mf
+2026-12-07 13:05:38,344 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Print destination from the report topic: ftp://brp_gas_can_cup_holder_names.3mf
+2026-12-07 13:05:38,344 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Captured ams_mapping from print response: [2, 0]
+2026-12-07 13:05:38,566 INFO [backend.app.services.notification_service] [-] Sent notification via Pushover
+2026-12-07 13:05:43,441 INFO [backend.app.api.routes.cloud] [1009c1c2] get_filament_info called with 4 IDs: ['GFG03', 'GFA00', 'GFG02', 'GFU99']
+2026-12-07 13:05:44,044 INFO [uvicorn.access] [-] [IP]:42244 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-07 13:05:45,894 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-07 13:05:45,894 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-07 13:05:48,601 INFO [uvicorn.access] [-] [IP]:56082 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:05:48,835 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 80296 bytes
+2026-12-07 13:05:48,837 INFO [backend.app.main] [-] [HMS] Sent notification for 1 error(s) on printer 1
+2026-12-07 13:05:49,997 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] PRINT START detected - file: brp_gas_can_cup_holder_names.3mf, subtask: brp_gas_can_cup_holder_names, is_new: True, is_file_change: False
+2026-12-07 13:05:49,998 INFO [backend.app.main] [-] [CALLBACK] on_print_start called for printer 1, data keys: ['filename', 'subtask_name', 'remaining_time', 'raw_data', 'ams_mapping']
+2026-12-07 13:05:50,002 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] PRINT START printer 1: mapping=None, tray_now=255, last_loaded_tray=0
+2026-12-07 13:05:50,003 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] PRINT START printer 1: mapping-related keys: {'ams_extruder_map': {'0': 0}}
+2026-12-07 13:05:50,003 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] PRINT START printer 1 AMS 0: T0(type=PETG, color=FFFFFFFF, now=?, tar=?), T1(type=PLA, color=C12E1FFF, now=?, tar=?), T2(type=PETG, color=000000FF, now=?, tar=?), T3(type=PLA, color=FFFFFFFF, now=?, tar=?)
+2026-12-07 13:05:50,003 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] Snapshotted 4 spool assignments for printer 1: {'0-0': 6, '0-1': 2, '0-2': 5, '0-3': 4}
+2026-12-07 13:05:50,006 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] Captured start remain% for printer 1 (5 trays): {'0-0': 12, '0-1': 27, '0-2': 21, '0-3': 100, '255-0': 0}
+2026-12-07 13:05:50,008 INFO [backend.app.main] [-] [PLATE CHECK] printer_id=1, plate_detection_enabled=False
+2026-12-07 13:05:50,009 INFO [backend.app.main] [-] [CALLBACK] Print start detected - filename: brp_gas_can_cup_holder_names.3mf, subtask: brp_gas_can_cup_holder_names
+2026-12-07 13:05:50,009 INFO [backend.app.main] [-] Using expected archive 4 for print (skipping duplicate)
+2026-12-07 13:05:50,019 INFO [backend.app.main] [-] [ENERGY] No smart plug for printer 1 (archive 4)
+2026-12-07 13:05:50,021 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-07 13:05:50,021 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-07 13:05:51,259 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 81948 bytes
+2026-12-07 13:05:51,260 INFO [backend.app.services.notification_service] [-] on_print_start called for printer 1 ([PRINTER])
+2026-12-07 13:05:51,261 INFO [backend.app.services.notification_service] [-] No notification providers configured for print_start event on printer 1
+2026-12-07 13:05:51,263 INFO [backend.app.main] [-] Loaded 1 printable objects for printer 1
+2026-12-07 13:05:52,155 INFO [backend.app.services.bambu_ftp] [-] FTP connected successfully to [IP] (model=P1S, prot_c=False)
+2026-12-07 13:05:52,574 INFO [backend.app.main] [-] [TIMELAPSE] Baseline at print start: 10 video files for printer 1
+2026-12-07 13:05:54,201 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-07 13:05:54,202 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-07 13:05:56,300 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 81356 bytes
+2026-12-07 13:05:56,302 INFO [backend.app.main] [-] [HMS] Sent notification for 1 error(s) on printer 1
+2026-12-07 13:06:00,243 INFO [backend.app.main] [-] [SNAPSHOT] Capturing fresh frame for printer 1
+2026-12-07 13:06:00,243 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-07 13:06:02,158 INFO [backend.app.main] [-] [SNAPSHOT] Fresh camera frame: 81140 bytes
+2026-12-07 13:06:02,159 INFO [backend.app.main] [-] [HMS] Sent notification for 1 error(s) on printer 1
+2026-12-07 13:06:19,621 INFO [uvicorn.access] [-] [IP]:32836 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:06:50,626 INFO [uvicorn.access] [-] [IP]:52334 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:07:02,509 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-07 13:07:21,639 INFO [uvicorn.access] [-] [IP]:41620 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:07:52,603 INFO [uvicorn.access] [-] [IP]:36392 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:08:23,606 INFO [uvicorn.access] [-] [IP]:37792 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:08:54,636 INFO [uvicorn.access] [-] [IP]:48938 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:09:02,306 INFO [backend.app.api.routes.printers] [52a4b085] Cover: resolved plate 1 before download (subtask=brp_gas_can_cup_holder_names)
+2026-12-07 13:09:02,311 INFO [backend.app.api.routes.printers] [52a4b085] Cover using cached 3MF from /external/3dprints/brp_gas_can_cup_holder_names.gcode.3mf (avoided duplicate FTP)
+2026-12-07 13:09:02,311 INFO [backend.app.api.routes.printers] [52a4b085] Downloaded file size: 3260067 bytes
+2026-12-07 13:09:25,610 INFO [uvicorn.access] [-] [IP]:58172 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:09:56,608 INFO [uvicorn.access] [-] [IP]:51826 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:10:27,603 INFO [uvicorn.access] [-] [IP]:46586 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:11:01,093 INFO [uvicorn.access] [-] [IP]:43282 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:11:31,648 INFO [uvicorn.access] [-] [IP]:39822 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:12:02,514 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-07 13:12:03,606 INFO [uvicorn.access] [-] [IP]:50176 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:12:34,604 INFO [uvicorn.access] [-] [IP]:57230 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:13:05,618 INFO [uvicorn.access] [-] [IP]:55550 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:13:36,621 INFO [uvicorn.access] [-] [IP]:35484 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:14:07,612 INFO [uvicorn.access] [-] [IP]:42334 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:14:38,592 INFO [uvicorn.access] [-] [IP]:55632 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:15:09,634 INFO [uvicorn.access] [-] [IP]:38890 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:15:40,594 INFO [uvicorn.access] [-] [IP]:54914 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:16:11,610 INFO [uvicorn.access] [-] [IP]:33808 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:16:42,599 INFO [uvicorn.access] [-] [IP]:58666 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:17:02,518 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-07 13:17:13,631 INFO [uvicorn.access] [-] [IP]:35976 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:17:44,617 INFO [uvicorn.access] [-] [IP]:44912 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:18:15,595 INFO [uvicorn.access] [-] [IP]:42270 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:18:46,625 INFO [uvicorn.access] [-] [IP]:41844 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:19:16,730 INFO [uvicorn.access] [-] [IP]:33496 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:19:46,780 INFO [uvicorn.access] [-] [IP]:41698 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:20:16,883 INFO [uvicorn.access] [-] [IP]:45760 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-07 13:20:23,689 INFO [backend.app.api.routes.support] [633ce7b9] Log level changed to DEBUG
+2026-12-07 13:20:23,689 INFO [backend.app.api.routes.bug_report] [633ce7b9] Bug report: enabled debug logging
+2026-12-07 13:20:23,690 DEBUG [backend.app.services.bambu_mqtt] [633ce7b9] [[SERIAL]] Requesting status update (pushall)
+2026-12-07 13:20:23,690 INFO [uvicorn.access] [-] [IP]:38734 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-07 13:20:23,994 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: brp_gas_can_cup_holder_names.3mf, subtask_name: brp_gas_can_cup_holder_names
+2026-12-07 13:20:23,994 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '1', 'tray_exist_bits': 'f', 'tray_is_bbl_bits': 'f', 'tray_tar': '255', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': 'f', 'tray_reading_bits': '0', 'version': 319, 'insert_flag': True, 'power_on_flag': True}
+2026-12-07 13:20:23,995 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 255
+2026-12-07 13:20:23,995 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2026-12-07 13:20:23,996 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 info=0x1001 -> extruder 0
+2026-12-07 13:20:23,996 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-07 13:20:23,996 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 0 (main=0, sub=0)
+2026-12-07 13:20:23,996 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-07 13:20:23,996 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-12-07 13:20:23,997 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-12-07 13:20:23,997 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=5.0, heating=False, respect_local=False
+2026-12-07 13:20:23,997 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 5.0, target: 0.0, heating: False
+2026-12-07 13:20:23,997 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 50332416, 'code': 65537, 'action': 0, 'timestamp': 1796661337}]
+2026-12-07 13:20:23,997 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 50364432 (0x03008010) -> short_code=0300_8010
+2026-12-07 13:20:23,998 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'ipcam_dev': '1', 'ipcam_record': 'enable', 'timelapse': 'disable', 'resolution': '', 'tutk_server': 'disable', 'mode_bits': 3}
+2026-12-07 13:20:23,998 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -74dBm
+2026-12-07 13:20:23,998 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'on'}]
+2026-12-07 13:20:23,998 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: brp_gas_can_cup_holder_names.3mf, subtask: brp_gas_can_cup_holder_names

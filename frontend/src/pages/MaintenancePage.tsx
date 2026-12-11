@@ -35,13 +35,18 @@ import {
   CircleDot,
   Printer,
   ExternalLink,
+  History,
+  Download,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, MAINTENANCE_NOTES_MAX_LENGTH } from '../api/client';
 import type { MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, Permission } from '../api/client';
+import { getMaintenanceWikiUrl } from '../utils/maintenanceWikiUrls';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
 import { Toggle } from '../components/Toggle';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { MaintenanceLogModal } from '../components/MaintenanceLogModal';
+import { MaintenanceLogCleanupModal } from '../components/MaintenanceLogCleanupModal';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -125,101 +130,6 @@ function formatIntervalLabel(value: number, type: 'hours' | 'days', t?: TFunctio
   return `${value}h`;
 }
 
-// Get Bambu Lab wiki URL for a maintenance task based on printer model
-function getMaintenanceWikiUrl(typeName: string, printerModel: string | null): string | null {
-  const model = (printerModel || '').toUpperCase().replace(/[- ]/g, '');
-
-  // Helper to match model families
-  const isX1 = model.includes('X1');
-  const isP1 = model.includes('P1');
-  const isA1Mini = model.includes('A1MINI');
-  const isA1 = model.includes('A1') && !isA1Mini;
-  const isH2D = model.includes('H2D');
-  const isH2C = model.includes('H2C');
-  const isH2S = model.includes('H2S');
-  const isH2 = isH2D || isH2C || isH2S;
-  const isP2S = model.includes('P2S');
-
-  switch (typeName) {
-    case 'Lubricate Steel Rods':
-      // P2S has hardened steel rods
-      if (isP2S) return 'https://wiki.bambulab.com/en/p2s/maintenance/lubricate-x-y-z-axis';
-      return null;
-
-    case 'Clean Steel Rods':
-      // P2S has hardened steel rods
-      if (isP2S) return 'https://wiki.bambulab.com/en/p2s/maintenance/lubricate-x-y-z-axis';
-      return null;
-
-    case 'Lubricate Linear Rails':
-      // A1 and H2 series have linear rails
-      if (isA1Mini) return 'https://wiki.bambulab.com/en/a1-mini/maintenance/lubricate-y-axis';
-      if (isA1) return 'https://wiki.bambulab.com/en/a1/maintenance/lubricate-y-axis';
-      if (isH2) return 'https://wiki.bambulab.com/en/h2/maintenance/x-axis-lubrication';
-      return null;
-
-    case 'Clean Nozzle/Hotend':
-      if (isX1 || isP1) return 'https://wiki.bambulab.com/en/x1/troubleshooting/nozzle-clog';
-      if (isA1Mini || isA1) return 'https://wiki.bambulab.com/en/a1-mini/troubleshooting/nozzle-clog';
-      if (isH2) return 'https://wiki.bambulab.com/en/h2/maintenance/nozzl-cold-pull-maintenance-and-cleaning';
-      if (isP2S) return 'https://wiki.bambulab.com/en/p2s/maintenance/cold-pull-maintenance-hotend';
-      return 'https://wiki.bambulab.com/en/x1/troubleshooting/nozzle-clog';
-
-    case 'Check Belt Tension':
-      if (isX1) return 'https://wiki.bambulab.com/en/x1/maintenance/belt-tension';
-      if (isP1) return 'https://wiki.bambulab.com/en/p1/maintenance/p1p-maintenance';
-      if (isA1Mini) return 'https://wiki.bambulab.com/en/a1-mini/maintenance/belt_tension';
-      if (isA1) return 'https://wiki.bambulab.com/en/a1/maintenance/belt_tension';
-      if (isH2D) return 'https://wiki.bambulab.com/en/h2/maintenance/belt-tension';
-      if (isH2C) return 'https://wiki.bambulab.com/en/h2c/maintenance/belt-tension';
-      if (isH2S) return 'https://wiki.bambulab.com/en/h2s/maintenance/belt-tension';
-      if (isP2S) return 'https://wiki.bambulab.com/en/p2s/maintenance/belt-tension';
-      return 'https://wiki.bambulab.com/en/x1/maintenance/belt-tension';
-
-    case 'Clean Carbon Rods':
-      // X1, P1 series have carbon rods
-      if (isX1 || isP1) return 'https://wiki.bambulab.com/en/general/carbon-rods-clearance';
-      return null;
-
-    case 'Clean Linear Rails':
-      // A1 and H2 series have linear rails
-      if (isA1Mini) return 'https://wiki.bambulab.com/en/a1-mini/maintenance/lubricate-y-axis';
-      if (isA1) return 'https://wiki.bambulab.com/en/a1/maintenance/lubricate-y-axis';
-      if (isH2) return 'https://wiki.bambulab.com/en/h2/maintenance/x-axis-lubrication';
-      return null;
-
-    case 'Clean Build Plate':
-      // Same for all printers
-      return 'https://wiki.bambulab.com/en/filament-acc/acc/pei-plate-clean-guide';
-
-    case 'Check PTFE Tube':
-      if (isX1 || isP1) return 'https://wiki.bambulab.com/en/x1/maintenance/replace-ptfe-tube';
-      if (isA1Mini || isA1) return 'https://wiki.bambulab.com/en/a1-mini/maintenance/ptfe-tube';
-      if (isH2D) return 'https://wiki.bambulab.com/en/h2/maintenance/replace-ptfe-tube-on-h2d-printer';
-      if (isH2S) return 'https://wiki.bambulab.com/en/h2s/maintenance/replace-ptfe-tube-on-h2s-printer';
-      if (isH2C) return 'https://wiki.bambulab.com/en/h2/maintenance/replace-ptfe-tube-on-h2d-printer'; // H2C uses H2D guide
-      if (isP2S) return 'https://wiki.bambulab.com/en/x1/maintenance/replace-ptfe-tube'; // P2S uses similar PTFE
-      return 'https://wiki.bambulab.com/en/x1/maintenance/replace-ptfe-tube';
-
-    case 'Replace HEPA Filter':
-    case 'HEPA Filter':
-    case 'Replace Carbon Filter':
-    case 'Carbon Filter':
-      if (isH2) return 'https://wiki.bambulab.com/en/h2/maintenance/replace-smoke-purifier-air-filte';
-      // X1/P1 use the activated carbon filter
-      return 'https://wiki.bambulab.com/en/x1/maintenance/replace-carbon-filter';
-
-    case 'Lubricate Left Nozzle Rail':
-    case 'Left Nozzle Rail':
-      // H2 series specific - dual nozzle system
-      if (isH2) return 'https://wiki.bambulab.com/en/h2/maintenance/x-axis-lubrication';
-      return null;
-
-    default:
-      // Custom maintenance types don't have wiki URLs
-      return null;
-  }
-}
 
 // Maintenance item card - cleaner, more visual design
 function MaintenanceCard({
@@ -230,7 +140,7 @@ function MaintenanceCard({
   t,
 }: {
   item: MaintenanceStatus;
-  onPerform: (id: number) => void;
+  onPerform: (item: MaintenanceStatus) => void;
   onToggle: (id: number, enabled: boolean) => void;
   hasPermission: (permission: Permission) => boolean;
   t: TFunction;
@@ -253,8 +163,8 @@ function MaintenanceCard({
 
   const getStatusColor = () => {
     if (!item.enabled) return 'text-bambu-gray';
-    if (item.is_due) return 'text-red-400';
-    if (item.is_warning) return 'text-amber-400';
+    if (item.is_due) return 'text-red-700 dark:text-red-400';
+    if (item.is_warning) return 'text-amber-700 dark:text-amber-400';
     return 'text-bambu-green';
   };
 
@@ -365,7 +275,7 @@ function MaintenanceCard({
           <Button
             size="sm"
             variant={item.is_due ? 'primary' : 'secondary'}
-            onClick={() => onPerform(item.id)}
+            onClick={() => onPerform(item)}
             disabled={!item.enabled || !hasPermission('maintenance:update')}
             title={!hasPermission('maintenance:update') ? t('maintenance.noPermissionPerform') : undefined}
             className="!px-3"
@@ -389,13 +299,14 @@ function PrinterSection({
   t,
 }: {
   overview: PrinterMaintenanceOverview;
-  onPerform: (id: number) => void;
+  onPerform: (item: MaintenanceStatus) => void;
   onToggle: (id: number, enabled: boolean) => void;
   onSetHours: (printerId: number, hours: number) => void;
   hasPermission: (permission: Permission) => boolean;
   t: TFunction;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [showLog, setShowLog] = useState(false);
   const [editingHours, setEditingHours] = useState(false);
   const [hoursInput, setHoursInput] = useState(overview.total_print_hours.toFixed(1));
 
@@ -422,18 +333,18 @@ function PrinterSection({
     <Card className="overflow-hidden">
       {/* Header */}
       <div className="p-5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-4">
             <h2 className="text-xl font-semibold text-white">{overview.printer_name}</h2>
             <div className="flex items-center gap-2">
               {overview.due_count > 0 && (
-                <span className="px-2.5 py-1 bg-red-500/20 text-red-400 text-xs font-medium rounded-full flex items-center gap-1.5">
+                <span className="px-2.5 py-1 bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400 text-xs font-medium rounded-full flex items-center gap-1.5">
                   <AlertTriangle className="w-3 h-3" />
                   {t('maintenance.overdueCount', { count: overview.due_count })}
                 </span>
               )}
               {overview.warning_count > 0 && (
-                <span className="px-2.5 py-1 bg-amber-500/20 text-amber-400 text-xs font-medium rounded-full flex items-center gap-1.5">
+                <span className="px-2.5 py-1 bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400 text-xs font-medium rounded-full flex items-center gap-1.5">
                   <Clock className="w-3 h-3" />
                   {t('maintenance.dueSoonCount', { count: overview.warning_count })}
                 </span>
@@ -446,13 +357,25 @@ function PrinterSection({
               )}
             </div>
           </div>
-          <button
-            onClick={() => setExpanded(!expanded)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-bambu-gray hover:text-white hover:bg-bambu-dark rounded-lg transition-colors"
-          >
-            {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            {expanded ? t('common.collapse') : t('common.expand')}
-          </button>
+          <div className="flex items-center gap-1">
+            {hasPermission('maintenance:read') && (
+              <button
+                onClick={() => setShowLog(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-bambu-gray hover:text-white hover:bg-bambu-dark rounded-lg transition-colors"
+                title={t('maintenance.viewLog')}
+              >
+                <History className="w-4 h-4" />
+                {t('maintenance.log')}
+              </button>
+            )}
+            <button
+              onClick={() => setExpanded(!expanded)}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-sm text-bambu-gray hover:text-white hover:bg-bambu-dark rounded-lg transition-colors"
+            >
+              {expanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              {expanded ? t('common.collapse') : t('common.expand')}
+            </button>
+          </div>
         </div>
 
         {/* Quick stats row */}
@@ -511,14 +434,14 @@ function PrinterSection({
               }`}>
                 {(() => {
                   const Icon = getIcon(nextTask.maintenance_type_icon);
-                  return <Icon className={`w-4 h-4 ${nextTask.is_due ? 'text-red-400' : 'text-amber-400'}`} />;
+                  return <Icon className={`w-4 h-4 ${nextTask.is_due ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'}`} />;
                 })()}
               </div>
               <div>
-                <div className={`text-sm font-medium ${nextTask.is_due ? 'text-red-400' : 'text-amber-400'}`}>
+                <div className={`text-sm font-medium ${nextTask.is_due ? 'text-red-700 dark:text-red-400' : 'text-amber-700 dark:text-amber-400'}`}>
                   {nextTask.maintenance_type_name}
                 </div>
-                <div className={`text-xs ${nextTask.is_due ? 'text-red-400/70' : 'text-amber-400/70'}`}>
+                <div className={`text-xs ${nextTask.is_due ? 'text-red-700/80 dark:text-red-400/70' : 'text-amber-700/80 dark:text-amber-400/70'}`}>
                   {nextTask.is_due ? t('common.overdue') : t('maintenance.dueSoon')}
                 </div>
               </div>
@@ -544,7 +467,61 @@ function PrinterSection({
           </div>
         </CardContent>
       )}
+
+      {showLog && (
+        <MaintenanceLogModal
+          printerId={overview.printer_id}
+          printerName={overview.printer_name}
+          onClose={() => setShowLog(false)}
+        />
+      )}
     </Card>
+  );
+}
+
+// Asks for an optional comment before a reset, which goes into the maintenance log.
+function ResetMaintenanceModal({
+  item,
+  isLoading,
+  onConfirm,
+  onCancel,
+  t,
+}: {
+  item: MaintenanceStatus;
+  isLoading: boolean;
+  onConfirm: (notes: string) => void;
+  onCancel: () => void;
+  t: TFunction;
+}) {
+  const [notes, setNotes] = useState('');
+  return (
+    <ConfirmModal
+      title={t('maintenance.resetDialogTitle', { task: item.maintenance_type_name })}
+      message={t('maintenance.resetDialogMessage', { printer: item.printer_name })}
+      confirmText={t('common.reset')}
+      isLoading={isLoading}
+      // A stray click outside or Escape must not throw a typed comment away.
+      dismissible={notes.trim() === ''}
+      onConfirm={() => onConfirm(notes)}
+      onCancel={onCancel}
+    >
+      <label htmlFor="maintenance-reset-comment" className="block text-sm text-bambu-gray mb-1.5">
+        {t('maintenance.commentLabel')}
+      </label>
+      <textarea
+        id="maintenance-reset-comment"
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+        maxLength={MAINTENANCE_NOTES_MAX_LENGTH}
+        rows={3}
+        placeholder={t('maintenance.commentPlaceholder')}
+        className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder-bambu-gray/60 focus:outline-none focus:border-bambu-green resize-y"
+        autoFocus
+      />
+      <div className="text-right text-xs text-bambu-gray mt-1">
+        {notes.length}/{MAINTENANCE_NOTES_MAX_LENGTH}
+      </div>
+    </ConfirmModal>
   );
 }
 
@@ -830,7 +807,7 @@ function SettingsSection({
                     ))}
                   </div>
                   {selectedPrinters.size === 0 && (
-                    <p className="text-xs text-orange-400 mt-1">{t('maintenance.selectAtLeastOnePrinter')}</p>
+                    <p className="text-xs text-orange-700 dark:text-orange-400 mt-1">{t('maintenance.selectAtLeastOnePrinter')}</p>
                   )}
                 </div>
                 <div className="mt-4 flex justify-end gap-2">
@@ -872,7 +849,7 @@ function SettingsSection({
                     }}
                     disabled={!hasPermission('maintenance:delete')}
                     title={!hasPermission('maintenance:delete') ? t('maintenance.noPermissionDeleteTypes') : undefined}
-                    className={`p-2 rounded-lg hover:bg-bambu-dark text-bambu-gray hover:text-red-400 transition-colors ${!hasPermission('maintenance:delete') ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    className={`p-2 rounded-lg hover:bg-bambu-dark text-bambu-gray hover:text-red-600 dark:hover:text-red-400 transition-colors ${!hasPermission('maintenance:delete') ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -981,7 +958,7 @@ function SettingsSection({
                     className={`px-2 py-1 rounded-lg border transition-colors flex items-center gap-1 ${
                       assignedPrinters.length > 0
                         ? 'border-bambu-green/50 bg-bambu-green/10 text-bambu-green hover:bg-bambu-green/20'
-                        : 'border-orange-400/50 bg-orange-400/10 text-orange-400 hover:bg-orange-400/20'
+                        : 'border-orange-300 bg-orange-50 text-orange-700 hover:bg-orange-100 dark:border-orange-400/50 dark:bg-orange-400/10 dark:text-orange-400 dark:hover:bg-orange-400/20'
                     }`}
                     title={t('maintenance.printersAssignedClick', { count: assignedPrinters.length })}
                   >
@@ -999,13 +976,13 @@ function SettingsSection({
                   </button>
                   <button
                     onClick={() => {
-                      if (confirm(t('maintenance.deleteTypeConfirm', { name: type.name }))) {
+                      if (confirm(`${t('maintenance.deleteTypeConfirm', { name: type.name })}\n\n${t('maintenance.deleteTypeAllPrinters')}`)) {
                         onDeleteType(type.id);
                       }
                     }}
                     disabled={!hasPermission('maintenance:delete')}
                     title={!hasPermission('maintenance:delete') ? t('maintenance.noPermissionDeleteTypes') : undefined}
-                    className={`p-2 rounded-lg hover:bg-bambu-dark text-bambu-gray hover:text-red-400 transition-colors ${!hasPermission('maintenance:delete') ? 'opacity-50 cursor-not-allowed' : ''}`}
+                    className={`p-2 rounded-lg hover:bg-bambu-dark text-bambu-gray hover:text-red-600 dark:hover:text-red-400 transition-colors ${!hasPermission('maintenance:delete') ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1016,7 +993,7 @@ function SettingsSection({
                   <div className="mt-3 pt-3 border-t border-bambu-dark-tertiary">
                     <p className="text-xs text-bambu-gray mb-2">{t('maintenance.assignedToPrinters')}</p>
                     {assignedPrinters.length === 0 ? (
-                      <p className="text-xs text-orange-400">{t('maintenance.noPrintersAssigned')}</p>
+                      <p className="text-xs text-orange-700 dark:text-orange-400">{t('maintenance.noPrintersAssigned')}</p>
                     ) : (
                       <div className="flex flex-wrap gap-1 mb-2">
                         {assignedPrinters.map(p => (
@@ -1029,7 +1006,7 @@ function SettingsSection({
                               onClick={() => p.itemId && onRemoveItem(p.itemId)}
                               disabled={!hasPermission('maintenance:delete')}
                               title={!hasPermission('maintenance:delete') ? t('maintenance.noPermissionRemovePrinter') : t('maintenance.removeFromPrinter')}
-                              className={`ml-1 ${hasPermission('maintenance:delete') ? 'hover:text-red-400' : 'opacity-50 cursor-not-allowed'}`}
+                              className={`ml-1 ${hasPermission('maintenance:delete') ? 'hover:text-red-600 dark:hover:text-red-400' : 'opacity-50 cursor-not-allowed'}`}
                             >
                               ×
                             </button>
@@ -1183,6 +1160,9 @@ export function MaintenancePage() {
   const { showToast } = useToast();
   const { hasPermission } = useAuth();
   const [activeTab, setActiveTab] = useState<TabType>('status');
+  const [resetItem, setResetItem] = useState<MaintenanceStatus | null>(null);
+  const [exportingLog, setExportingLog] = useState(false);
+  const [cleanupLogOpen, setCleanupLogOpen] = useState(false);
 
   const { data: overview, isLoading } = useQuery({
     queryKey: ['maintenanceOverview'],
@@ -1197,9 +1177,11 @@ export function MaintenancePage() {
   const performMutation = useMutation({
     mutationFn: ({ id, notes }: { id: number; notes?: string }) =>
       api.performMaintenance(id, notes),
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['maintenanceOverview'] });
       queryClient.invalidateQueries({ queryKey: ['maintenanceSummary'] });
+      queryClient.invalidateQueries({ queryKey: ['maintenanceLog', data.printer_id] });
+      setResetItem(null);
       showToast(t('maintenance.maintenanceComplete'));
     },
     onError: (error: Error) => {
@@ -1222,7 +1204,11 @@ export function MaintenancePage() {
   // directly in onAddType callback
 
   const updateTypeMutation = useMutation({
-    mutationFn: ({ id, data }: { id: number; data: Partial<{ name: string; default_interval_hours: number; interval_type: 'hours' | 'days'; icon: string }> }) =>
+    // `wiki_url` is part of `MaintenanceTypeCreate` and reaches the API
+    // correctly at runtime (the api helper takes `Partial<MaintenanceTypeCreate>`),
+    // but the inline shape on this mutation used to omit it — making the
+    // type lie about what the payload carries (#1596 nit).
+    mutationFn: ({ id, data }: { id: number; data: Partial<{ name: string; default_interval_hours: number; interval_type: 'hours' | 'days'; icon: string; wiki_url: string | null }> }) =>
       api.updateMaintenanceType(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['maintenanceTypes'] });
@@ -1294,8 +1280,31 @@ export function MaintenancePage() {
     },
   });
 
-  const handlePerform = (id: number) => {
-    performMutation.mutate({ id });
+  const cleanupLogMutation = useMutation({
+    mutationFn: (olderThanDays: number) => api.cleanUpMaintenanceLog(olderThanDays),
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({ queryKey: ['maintenanceLog'] });
+      setCleanupLogOpen(false);
+      showToast(t('maintenance.cleanUpDone', { deleted: result.deleted }));
+    },
+    onError: (error: Error) => {
+      showToast(t('maintenance.deleteFailed', { error: error.message }), 'error');
+    },
+  });
+
+  const handlePerform = (item: MaintenanceStatus) => {
+    setResetItem(item);
+  };
+
+  const handleExportAllLogs = async () => {
+    setExportingLog(true);
+    try {
+      await api.downloadMaintenanceLog();
+    } catch (error) {
+      showToast(t('maintenance.exportFailed', { error: (error as Error).message }), 'error');
+    } finally {
+      setExportingLog(false);
+    }
   };
 
   const handleToggle = (id: number, enabled: boolean) => {
@@ -1321,13 +1330,43 @@ export function MaintenancePage() {
     <div className="p-4 md:p-8">
       {/* Header */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-white">{t('maintenance.title')}</h1>
-        <p className="text-bambu-gray text-sm mt-1">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h1 className="text-2xl font-bold text-white flex items-center gap-3">
+            <Wrench className="w-7 h-7 text-bambu-green" />
+            {t('maintenance.title')}
+          </h1>
+          {activeTab === 'status' && hasPermission('maintenance:read') && (
+            <div className="flex items-center gap-2 flex-wrap">
+              {hasPermission('maintenance:delete') && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setCleanupLogOpen(true)}
+                  title={t('maintenance.cleanUpHint')}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {t('maintenance.cleanUpLog')}
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={handleExportAllLogs}
+                disabled={exportingLog}
+                title={t('maintenance.exportAllHint')}
+              >
+                {exportingLog ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+                {t('maintenance.exportAll')}
+              </Button>
+            </div>
+          )}
+        </div>
+        <p className="text-bambu-gray mt-1">
           {activeTab === 'status' ? (
             <>
-              {totalDue > 0 && <span className="text-red-400">{t('maintenance.dueCount', { count: totalDue })}</span>}
+              {totalDue > 0 && <span className="text-red-700 dark:text-red-400">{t('maintenance.dueCount', { count: totalDue })}</span>}
               {totalDue > 0 && totalWarning > 0 && ' · '}
-              {totalWarning > 0 && <span className="text-amber-400">{t('maintenance.warningCount', { count: totalWarning })}</span>}
+              {totalWarning > 0 && <span className="text-amber-700 dark:text-amber-400">{t('maintenance.warningCount', { count: totalWarning })}</span>}
               {totalDue === 0 && totalWarning === 0 && <span className="text-bambu-green">{t('maintenance.allOk')}</span>}
             </>
           ) : (
@@ -1417,6 +1456,24 @@ export function MaintenancePage() {
           onRemoveItem={(itemId) => removeItemMutation.mutate(itemId)}
           hasPermission={hasPermission}
           t={t}
+        />
+      )}
+
+      {resetItem && (
+        <ResetMaintenanceModal
+          item={resetItem}
+          isLoading={performMutation.isPending}
+          onConfirm={(notes) => performMutation.mutate({ id: resetItem.id, notes: notes.trim() || undefined })}
+          onCancel={() => setResetItem(null)}
+          t={t}
+        />
+      )}
+
+      {cleanupLogOpen && (
+        <MaintenanceLogCleanupModal
+          isLoading={cleanupLogMutation.isPending}
+          onConfirm={(days) => cleanupLogMutation.mutate(days)}
+          onCancel={() => setCleanupLogOpen(false)}
         />
       )}
     </div>

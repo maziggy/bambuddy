@@ -1,19 +1,16 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useOutletContext } from 'react-router-dom';
-import { useQuery, useQueries } from '@tanstack/react-query';
+import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
-import { api, type InventorySpool, type Printer } from '../../api/client';
+import { api, ApiError, type InventorySpool, type Printer, type PrinterStatus } from '../../api/client';
+import type { MatchedSpool, UnknownTagData } from '../../hooks/useSpoolBuddyState';
+import { useToast } from '../../contexts/ToastContext';
 import { SpoolIcon } from '../../components/spoolbuddy/SpoolIcon';
 import { SpoolInfoCard, UnknownTagCard } from '../../components/spoolbuddy/SpoolInfoCard';
+import { spoolColorString } from '../../utils/colors';
 import { AssignToAmsModal } from '../../components/spoolbuddy/AssignToAmsModal';
 import { LinkSpoolModal } from '../../components/spoolbuddy/LinkSpoolModal';
-
-// Color palette for the cycling spool animation
-const SPOOL_COLORS = [
-  '#00AE42', '#FF6B35', '#3B82F6', '#EF4444', '#A855F7',
-  '#FBBF24', '#14B8A6', '#EC4899', '#F97316', '#22C55E',
-];
 
 function normalizeHexTag(value: string | null | undefined): string {
   if (!value) return '';
@@ -29,15 +26,21 @@ function tagsEquivalent(a: string | null | undefined, b: string | null | undefin
   return aNorm.endsWith(bNorm) || bNorm.endsWith(aNorm);
 }
 
-// --- Idle state with color-cycling spool and NFC waves ---
-function ColorCyclingSpool() {
+// Color palette for the cycling spool animation
+const SPOOL_COLORS = [
+  '#00AE42', '#FF6B35', '#3B82F6', '#EF4444', '#A855F7',
+  '#FBBF24', '#14B8A6', '#EC4899', '#F97316', '#22C55E',
+];
+
+// --- Idle state with slow color-cycling spool ---
+function IdleSpool() {
   const { t } = useTranslation();
   const [colorIndex, setColorIndex] = useState(0);
 
   useEffect(() => {
     const interval = setInterval(() => {
       setColorIndex((prev) => (prev + 1) % SPOOL_COLORS.length);
-    }, 2000);
+    }, 5000);
     return () => clearInterval(interval);
   }, []);
 
@@ -45,20 +48,34 @@ function ColorCyclingSpool() {
 
   return (
     <div className="flex flex-col items-center text-center">
-      {/* Animated spool with NFC waves */}
+      {/* Animated spool with optimized NFC waves */}
       <div className="relative mb-6 flex items-center justify-center" style={{ width: 160, height: 160 }}>
-        {/* NFC wave rings */}
-        <div className="absolute w-24 h-24 rounded-full border-2 border-green-500/30 animate-ping" style={{ animationDuration: '2.5s' }} />
-        <div className="absolute w-32 h-32 rounded-full border border-green-500/20 animate-ping" style={{ animationDuration: '2.5s', animationDelay: '0.4s' }} />
-        <div className="absolute w-40 h-40 rounded-full border border-green-500/10 animate-ping" style={{ animationDuration: '2.5s', animationDelay: '0.8s' }} />
+        {/* NFC wave rings: transform + opacity only for Pi-friendly rendering */}
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          {[0, 1].map((i) => (
+            <div
+              key={i}
+              className="absolute rounded-full border spoolbuddy-optimized-ping"
+              style={{
+                width: 80,
+                height: 80,
+                borderColor: `${currentColor}4D`,
+                transition: 'border-color 140ms linear',
+                animationDelay: `${i * 0.8}s`,
+              }}
+            />
+          ))}
+        </div>
 
-        {/* Spool icon with color transition and glow */}
-        <div className="relative">
+        {/* Spool icon with lightweight radial glow */}
+        <div className="relative overflow-hidden rounded-full">
           <div
-            className="absolute -inset-4 rounded-full blur-2xl opacity-30 transition-colors duration-1000"
-            style={{ backgroundColor: currentColor }}
+            className="absolute inset-0 rounded-full opacity-30 spoolbuddy-spool-glow"
+            style={{
+              background: `radial-gradient(circle, ${currentColor} 0%, transparent 70%)`,
+            }}
           />
-          <div className="transition-all duration-1000">
+          <div className="relative" style={{ transition: 'opacity 140ms linear' }}>
             <SpoolIcon color={currentColor} isEmpty={false} size={100} />
           </div>
         </div>
@@ -123,11 +140,37 @@ function DeviceOfflineState() {
 export function SpoolBuddyDashboard() {
   const { sbState, selectedPrinterId } = useOutletContext<SpoolBuddyOutletContext>();
   const { t } = useTranslation();
+  const { showToast } = useToast();
+
+  const { data: spoolmanSettings } = useQuery({
+    queryKey: ['spoolman-settings'],
+    queryFn: api.getSpoolmanSettings,
+    staleTime: 5 * 60 * 1000,
+  });
+  const spoolmanMode = spoolmanSettings?.spoolman_enabled === 'true' && !!spoolmanSettings?.spoolman_url;
 
   // Fetch spools for stats, tag lookup, and untagged list
   const { data: spools = [], refetch: refetchSpools } = useQuery({
-    queryKey: ['inventory-spools'],
-    queryFn: () => api.getSpools(false),
+    queryKey: spoolmanMode ? ['spoolman-inventory-spools'] : ['inventory-spools'],
+    queryFn: () => spoolmanMode ? api.getSpoolmanInventorySpools(false) : api.getSpools(false),
+    enabled: spoolmanSettings !== undefined,
+  });
+
+  // Kiosk caveat: the SpoolBuddy display is a long-running browser window with
+  // no focus/remount events, so a staleTime alone leaves this cache effectively
+  // permanent. When slot assignments change from another client (Bambuddy main
+  // UI, direct Spoolman edit, AssignToAmsModal on a separate browser), the
+  // kiosk keeps showing the spool as still-assigned forever and isSpoolAssigned
+  // reports stale, disabling the Assign button. Polling every 3 s is cheap
+  // (slot-assignments/all is a tiny DB query) and bounds staleness to a window
+  // operators don't notice.
+  const { data: spoolmanSlotAssignments = [] } = useQuery({
+    queryKey: ['spoolman-slot-assignments'],
+    queryFn: () => api.getSpoolmanSlotAssignments(),
+    enabled: spoolmanMode,
+    staleTime: 3 * 1000,
+    refetchInterval: 3 * 1000,
+    refetchIntervalInBackground: false,
   });
 
   // Fetch printers and their statuses for the status badges
@@ -141,20 +184,70 @@ export function SpoolBuddyDashboard() {
       queryKey: ['printerStatus', printer.id],
       queryFn: () => api.getPrinterStatus(printer.id),
       refetchInterval: 10000,
+      select: (data: PrinterStatus) => ({
+        connected: data?.connected,
+        awaiting_plate_clear: data?.awaiting_plate_clear === true,
+      }),
     })),
+  });
+
+  // Plate-clear: collect printers that are waiting for the operator to confirm.
+  // The kiosk's API key passes the printers:clear_plate gate (not in the
+  // _APIKEY_DENIED_PERMISSIONS set), so no extra perm wiring is needed here.
+  const platesPending = printers
+    .map((printer: Printer, i: number) => ({
+      printer,
+      pending: statusQueries[i]?.data?.awaiting_plate_clear === true,
+    }))
+    .filter((row: { pending: boolean }) => row.pending);
+
+  const queryClient = useQueryClient();
+  const clearPlateMutation = useMutation({
+    mutationFn: (printerId: number) => api.clearPlate(printerId),
+    onSuccess: (_data, printerId) => {
+      // Optimistically clear the flag so the row vanishes immediately; the
+      // backend already broadcasts a printer_status WS event after clearing,
+      // but we don't want the user to see the row linger while that round-trips.
+      queryClient.setQueryData(['printerStatus', printerId], (old: PrinterStatus | undefined) =>
+        old ? { ...old, awaiting_plate_clear: false } : old
+      );
+      showToast(t('spoolbuddy.dashboard.plateClearedToast', 'Plate marked as cleared'), 'success');
+    },
+    onError: () => {
+      showToast(t('spoolbuddy.dashboard.plateClearFailed', 'Could not mark plate as cleared'), 'error');
+    },
+  });
+
+  const unassignSpoolMutation = useMutation({
+    mutationFn: (spoolId: number) => api.unassignSpoolmanSlot(spoolId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] });
+      void queryClient.invalidateQueries({ queryKey: ['spoolman-inventory-spools'] });
+    },
+    onError: () => showToast(t('inventory.unassignFailed', 'Failed to unassign spool'), 'error'),
   });
 
   // Current Spool card state - persists until user closes or new tag detected
   const [displayedTagId, setDisplayedTagId] = useState<string | null>(null);
+  // Block-9 tray UUID of the displayed unknown tag. Kept with the card, like
+  // displayedTagId, so quick-add and link still save it after the spool is
+  // lifted off the reader (#984).
+  const [displayedTrayUuid, setDisplayedTrayUuid] = useState<string | null>(null);
+  // What the displayed unknown tag's own blocks say about the roll, kept with
+  // the card for the same reason, so Quick Add creates that spool (#2685).
+  const [displayedTagData, setDisplayedTagData] = useState<UnknownTagData | null>(null);
   const [displayedWeight, setDisplayedWeight] = useState<number | null>(null);
   const [hiddenTagId, setHiddenTagId] = useState<string | null>(null);
   const [showLinkModal, setShowLinkModal] = useState(false);
   const [showAssignAmsModal, setShowAssignAmsModal] = useState(false);
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
   const [quickAddBusy, setQuickAddBusy] = useState(false);
+  const [justLinkedSpool, setJustLinkedSpool] = useState<Omit<MatchedSpool, 'tag_uid'> | null>(null);
 
   // Track current tag from state
   const currentTagId = sbState.matchedSpool?.tag_uid ?? sbState.unknownTagUid ?? null;
+  const currentTrayUuid = sbState.unknownTagUid ? sbState.unknownTrayUuid : null;
+  const currentTagData = sbState.unknownTagUid ? sbState.unknownTagData : null;
   const currentWeight = sbState.weight;
   const weightStable = sbState.weightStable;
 
@@ -169,19 +262,72 @@ export function SpoolBuddyDashboard() {
   const scaleDisplayValue = stableDisplayWeight.current;
 
   // Find spool by tag_id in the loaded spools list
-  const displayedSpool = useMemo(() => {
+  const displayedSpool = useMemo((): InventorySpool | null => {
     if (sbState.matchedSpool?.id) {
       const byId = spools.find((s) => s.id === sbState.matchedSpool?.id);
       if (byId) return byId;
     }
     if (!displayedTagId) return null;
-    return spools.find((s) => tagsEquivalent(s.tag_uid, displayedTagId)) ?? null;
-  }, [displayedTagId, sbState.matchedSpool, spools]);
+    const byTag = spools.find((s) => tagsEquivalent(s.tag_uid, displayedTagId));
+    if (byTag) return byTag;
+    // A Bambu spool quick-added or linked in Spoolman mode carries only the tray
+    // UUID: Spoolman has one extra.tag and the UUID wins over the tag UID (#984).
+    if (displayedTrayUuid) {
+      const byTrayUuid = spools.find((s) => s.tray_uuid?.toUpperCase() === displayedTrayUuid);
+      if (byTrayUuid) return byTrayUuid;
+    }
+    // When a Bambu tray UUID (32-char) is linked, Spoolman stores it in extra.tag and
+    // _map_spoolman_spool routes it to tray_uuid, not tag_uid. tagsEquivalent only
+    // compares tag_uid, so it misses this spool until the device re-scans and
+    // sbState.matchedSpool is populated. Hold the spool returned by the link call
+    // as a temporary bridge. Cast is safe: SpoolInfoCard only reads the 9 fields
+    // present in MatchedSpool; AssignToAmsModal is guarded by !justLinkedSpool below.
+    if (justLinkedSpool) return justLinkedSpool as unknown as InventorySpool;
+    return null;
+  }, [displayedTagId, displayedTrayUuid, sbState.matchedSpool, spools, justLinkedSpool]);
+
+  // Effective spool for the Assign-to-AMS modal: prefer the fully-typed
+  // InventorySpool from the local query cache, fall back to the
+  // WebSocket-delivered MatchedSpool when the cached query hasn't caught up
+  // (Spoolman spool added or unarchived after the dashboard loaded — the
+  // initial fetch with includeArchived=false misses it). Without this
+  // fallback the SpoolInfoCard renders via its own
+  // `displayedSpool ?? sbState.matchedSpool` path while the modal's stricter
+  // guard silently fails to mount, so the "Assign to AMS" button looks
+  // clickable but does nothing on click. MatchedSpool is a 9-field subset
+  // of InventorySpool — slicer_filament* are absent, which is acceptable:
+  // the modal's mismatch check yields 'none' for profile (same as a manual
+  // inventory spool without a preset), and the assign API only needs the
+  // spool id to route to the correct row.
+  const effectiveModalSpool: InventorySpool | null = useMemo(() => {
+    if (displayedSpool && !justLinkedSpool) return displayedSpool;
+    const m = sbState.matchedSpool;
+    if (!m) return null;
+    return {
+      id: m.id,
+      tag_uid: m.tag_uid,
+      material: m.material,
+      subtype: m.subtype,
+      color_name: m.color_name,
+      color_name_is_synthesized: m.color_name_is_synthesized,
+      rgba: m.rgba,
+      brand: m.brand,
+      label_weight: m.label_weight,
+      core_weight: m.core_weight,
+      weight_used: m.weight_used,
+    } as unknown as InventorySpool;
+  }, [displayedSpool, justLinkedSpool, sbState.matchedSpool]);
+
+  const isSpoolAssigned = spoolmanMode && effectiveModalSpool != null
+    ? spoolmanSlotAssignments.some(a => a.spoolman_spool_id === effectiveModalSpool.id)
+    : false;
 
   // Untagged spools for the Link feature
   const untaggedSpools = useMemo(() => {
-    return spools.filter((s) => !s.tag_uid && !s.archived_at);
-  }, [spools]);
+    return spoolmanMode
+      ? spools.filter((s) => !s.tag_uid && !s.tray_uuid && !s.archived_at)
+      : spools.filter((s) => !s.tag_uid && !s.archived_at);
+  }, [spools, spoolmanMode]);
 
   // Handle tag detection - show card when tag detected, keep until user closes or new tag
   useEffect(() => {
@@ -191,8 +337,17 @@ export function SpoolBuddyDashboard() {
 
       if (isDifferentTag || (!isHidden && displayedTagId !== currentTagId)) {
         setDisplayedTagId(currentTagId);
+        setDisplayedTrayUuid(currentTrayUuid);
+        setDisplayedTagData(currentTagData);
         setDisplayedWeight(null);
         setHiddenTagId(null);
+        setJustLinkedSpool(null);
+      } else if (displayedTagId === currentTagId) {
+        // The same tag read again can carry what an earlier read missed: a
+        // failed Bambu read sends no tag data or tray UUID. Take them when this
+        // read has them, but never drop what a good read already gave (#2685).
+        if (currentTagData) setDisplayedTagData(currentTagData);
+        if (currentTrayUuid) setDisplayedTrayUuid(currentTrayUuid);
       }
 
       // Update weight when stable and card is visible
@@ -203,11 +358,14 @@ export function SpoolBuddyDashboard() {
       // Tag removed - clear hidden state so same tag can show when re-placed
       if (hiddenTagId) {
         setDisplayedTagId(null);
+        setDisplayedTrayUuid(null);
+        setDisplayedTagData(null);
         setHiddenTagId(null);
         setDisplayedWeight(null);
+        setJustLinkedSpool(null);
       }
     }
-  }, [currentTagId, currentWeight, weightStable, displayedTagId, hiddenTagId]);
+  }, [currentTagId, currentTrayUuid, currentTagData, currentWeight, weightStable, displayedTagId, hiddenTagId]);
 
   // Auto-sync weight once when known spool first detected
 
@@ -218,15 +376,62 @@ export function SpoolBuddyDashboard() {
   const handleLinkTagToSpool = async (spool: InventorySpool) => {
     if (!displayedTagId) return;
     try {
-      await api.linkTagToSpool(spool.id, {
-        tag_uid: displayedTagId,
-        tag_type: 'generic',
-        data_origin: 'nfc_link',
-      });
-      setShowLinkModal(false);
+      if (spoolmanMode) {
+        // The tray UUID wins when both are sent: it is what the AMS stores in
+        // extra.tag, and the same on both tags of a Bambu spool (#984).
+        // Both come from the card, not the reader: the live tag state is
+        // cleared when the spool is lifted while the dialog is open.
+        const raw = await api.linkTagToSpoolmanSpool(spool.id, {
+          tag_uid: displayedTagId,
+          tray_uuid: displayedTrayUuid || undefined,
+        });
+        const updated = raw as InventorySpool | undefined;
+        if (!updated) {
+          showToast(t('spoolman.linkFailed'), 'error');
+          return;
+        }
+        const { id, material, subtype, color_name, color_name_is_synthesized, rgba, brand, label_weight, core_weight, weight_used } =
+          updated;
+        // color_name_is_synthesized travels with color_name or the card
+        // shows "Silk+" where the catalog knows the colour (#3090).
+        setJustLinkedSpool({
+          id,
+          material,
+          subtype,
+          color_name,
+          color_name_is_synthesized,
+          rgba,
+          brand,
+          label_weight,
+          core_weight,
+          weight_used,
+        });
+        showToast(t('spoolman.linkSuccess'), 'success');
+      } else {
+        await api.linkTagToSpool(spool.id, {
+          tag_uid: displayedTagId,
+          ...(displayedTrayUuid ? { tray_uuid: displayedTrayUuid } : {}),
+          tag_type: displayedTrayUuid ? 'bambulab' : 'generic',
+          data_origin: 'nfc_link',
+        });
+      }
       refetchSpools();
     } catch (e) {
       console.error('Failed to link tag:', e);
+      // The tag is already on another spool -- name it, so the operator can
+      // walk to that spool instead of retrying a scan that cannot succeed.
+      // Both inventory modes answer this with the same structured 409 (#3110);
+      // every other failure keeps the generic toast.
+      const holder =
+        e instanceof ApiError && e.status === 409 && e.code === 'tag_already_linked'
+          ? e.detail?.spool_id
+          : undefined;
+      showToast(
+        typeof holder === 'number' ? t('inventory.tagAlreadyLinked', { id: holder }) : t('spoolman.linkFailed'),
+        'error',
+      );
+    } finally {
+      setShowLinkModal(false);
     }
   };
 
@@ -235,38 +440,80 @@ export function SpoolBuddyDashboard() {
     setQuickAddBusy(true);
     try {
       const weight = liveWeight ?? displayedWeight;
-      await api.createSpool({
-        material: 'PLA',
-        subtype: null,
-        color_name: null,
-        rgba: null,
-        brand: null,
-        label_weight: 1000,
-        core_weight: 250,
-        core_weight_catalog_id: null,
-        weight_used: 0,
-        slicer_filament: null,
-        slicer_filament_name: null,
-        nozzle_temp_min: null,
-        nozzle_temp_max: null,
-        note: null,
-        added_full: null,
-        last_used: null,
-        encode_time: null,
-        tag_uid: displayedTagId,
-        tray_uuid: null,
-        data_origin: 'spoolbuddy',
-        tag_type: 'generic',
-        cost_per_kg: null,
-        last_scale_weight: weight,
-        last_weighed_at: weight !== null ? new Date().toISOString() : null,
-      });
-      setShowQuickAddModal(false);
-      refetchSpools();
+      // A decoded Bambu tag gives the spool AMS sync would create; without one
+      // it stays a basic PLA entry to edit later (#2685).
+      const td = displayedTagData;
+      const fromTag = {
+        material: td?.material ?? 'PLA',
+        subtype: td?.subtype ?? null,
+        color_name: td?.color_name ?? null,
+        rgba: td?.rgba ?? null,
+        extra_colors: td?.extra_colors ?? null,
+        effect_type: td?.effect_type ?? null,
+        brand: td?.brand ?? null,
+        label_weight: td?.label_weight ?? 1000,
+        slicer_filament: td?.slicer_filament ?? null,
+        slicer_filament_name: td?.slicer_filament_name ?? null,
+        nozzle_temp_min: td?.nozzle_temp_min ?? null,
+        nozzle_temp_max: td?.nozzle_temp_max ?? null,
+      };
+      if (spoolmanMode) {
+        // No tare is sent. The quick-create has no input for one, so the 250
+        // that used to go here was a placeholder, not a user's choice -- and
+        // since #2908 a sent value is written to the spool's own spool_weight,
+        // which would stamp every spool the kiosk creates and stop it
+        // inheriting the filament type's.
+        const created = await api.createSpoolmanInventorySpool({
+          ...fromTag,
+          weight_used: 0,
+          note: null,
+          added_full: null,
+          last_used: null,
+          encode_time: null,
+          tag_uid: null,
+          tray_uuid: null,
+          data_origin: null,
+          tag_type: null,
+          cost_per_kg: null,
+          last_scale_weight: weight !== null ? Math.round(weight) : null,
+          last_weighed_at: weight !== null ? new Date().toISOString() : null,
+          category: null,
+          low_stock_threshold_pct: null,
+        } as Parameters<typeof api.createSpoolmanInventorySpool>[0]);
+        await api.linkTagToSpoolmanSpool(created.id, {
+          tag_uid: displayedTagId,
+          tray_uuid: displayedTrayUuid || undefined,
+        });
+      } else {
+        await api.createSpool({
+          ...fromTag,
+          core_weight: td?.core_weight ?? 250,
+          core_weight_catalog_id: td?.core_weight_catalog_id ?? null,
+          weight_used: 0,
+          note: null,
+          added_full: null,
+          last_used: null,
+          encode_time: null,
+          tag_uid: displayedTagId,
+          tray_uuid: displayedTrayUuid,
+          data_origin: 'spoolbuddy',
+          tag_type: displayedTrayUuid ? 'bambulab' : 'generic',
+          cost_per_kg: null,
+          last_scale_weight: weight !== null ? Math.round(weight) : null,
+          last_weighed_at: weight !== null ? new Date().toISOString() : null,
+          category: null,
+          low_stock_threshold_pct: null,
+          material_number: null,
+        });
+      }
     } catch (e) {
-      console.error('Failed to quick-add spool:', e);
+      const msg = e instanceof Error ? e.message : String(e);
+      console.error('Failed to quick-add spool:', msg);
+      showToast(msg || t('spoolbuddy.errors.quickAddFailed', 'Failed to add spool'), 'error');
     } finally {
+      setShowQuickAddModal(false);
       setQuickAddBusy(false);
+      refetchSpools();
     }
   };
 
@@ -313,7 +560,7 @@ export function SpoolBuddyDashboard() {
             <div className="space-y-2.5">
               {/* Connection status */}
               <div className="flex items-center gap-3">
-                <div className={`w-2.5 h-2.5 rounded-full ${sbState.deviceOnline ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
+                <div className={`w-2.5 h-2.5 rounded-full ${sbState.deviceOnline ? 'bg-green-500' : 'bg-red-500'}`} />
                 <span className="text-base text-zinc-400">
                   {sbState.deviceOnline ? t('spoolbuddy.status.online', 'Online') : t('spoolbuddy.status.offline', 'Disconnected')}
                 </span>
@@ -368,6 +615,40 @@ export function SpoolBuddyDashboard() {
                   );
                 })}
               </div>
+
+              {/* Plate-ready pills — same compact size as the printer badges above so
+                  the row stays scannable when multiple printers finish at once.
+                  Wraps via flex-wrap. Each pill is independently tappable. */}
+              {platesPending.length > 0 && (
+                <div
+                  className="mt-2 flex flex-wrap gap-2"
+                  data-testid="plate-clear-section"
+                  aria-label={t('spoolbuddy.dashboard.plateReadyLabel', 'Plates ready to clear')}
+                >
+                  {platesPending.map(({ printer }: { printer: Printer }) => (
+                    <button
+                      key={printer.id}
+                      type="button"
+                      onClick={() => clearPlateMutation.mutate(printer.id)}
+                      disabled={clearPlateMutation.isPending}
+                      data-testid={`plate-clear-button-${printer.id}`}
+                      title={t('spoolbuddy.dashboard.plateReady', 'Plate ready: {{name}}', { name: printer.name })}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 active:bg-amber-500/30 border border-amber-500/30 text-amber-200 transition-colors disabled:opacity-60 disabled:cursor-wait"
+                    >
+                      <svg className="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 9v4" />
+                        <path d="M12 17h.01" />
+                        <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                      </svg>
+                      <span className="text-xs truncate max-w-[100px]">{printer.name}</span>
+                      <span className="text-xs opacity-70" aria-hidden="true">·</span>
+                      <span className="text-xs font-medium">
+                        {t('spoolbuddy.dashboard.plateClearAction', 'Clear')}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -383,46 +664,63 @@ export function SpoolBuddyDashboard() {
                 <DeviceOfflineState />
               ) : (displayedSpool || sbState.matchedSpool) && displayedTagId && hiddenTagId !== displayedTagId ? (
                 <SpoolInfoCard
-                  spool={{
-                    id: displayedSpool?.id ?? sbState.matchedSpool!.id,
-                    tag_uid: displayedTagId,
-                    material: displayedSpool?.material ?? sbState.matchedSpool!.material,
-                    subtype: displayedSpool?.subtype ?? sbState.matchedSpool!.subtype,
-                    color_name: displayedSpool?.color_name ?? sbState.matchedSpool!.color_name,
-                    rgba: displayedSpool?.rgba ?? sbState.matchedSpool!.rgba,
-                    brand: displayedSpool?.brand ?? sbState.matchedSpool!.brand,
-                    label_weight: displayedSpool?.label_weight ?? sbState.matchedSpool!.label_weight,
-                    core_weight: displayedSpool?.core_weight ?? sbState.matchedSpool!.core_weight,
-                    weight_used: displayedSpool?.weight_used ?? sbState.matchedSpool!.weight_used,
-                  }}
+                  spool={(() => {
+                    const s = displayedSpool ?? sbState.matchedSpool!;
+                    return {
+                      id: s.id,
+                      tag_uid: displayedTagId,
+                      material: s.material,
+                      subtype: s.subtype,
+                      color_name: s.color_name,
+                      color_name_is_synthesized: s.color_name_is_synthesized,
+                      rgba: s.rgba,
+                      brand: s.brand,
+                      label_weight: s.label_weight,
+                      core_weight: s.core_weight,
+                      weight_used: s.weight_used,
+                    };
+                  })()}
                   scaleWeight={liveWeight ?? displayedWeight}
                   onSyncWeight={() => refetchSpools()}
                   onAssignToAms={() => setShowAssignAmsModal(true)}
+                  isAssigned={isSpoolAssigned}
+                  onUnassignFromAms={
+                    (isSpoolAssigned && displayedSpool?.id != null)
+                      ? () => unassignSpoolMutation.mutate(displayedSpool!.id)
+                      : undefined
+                  }
                   onClose={handleCloseSpoolCard}
                 />
               ) : currentTagId && displayedTagId && !displayedSpool && !sbState.matchedSpool && hiddenTagId !== displayedTagId ? (
                 <UnknownTagCard
                   tagUid={displayedTagId}
                   scaleWeight={liveWeight ?? displayedWeight}
+                  tagData={displayedTagData}
                   onLinkSpool={untaggedSpools.length > 0 ? () => setShowLinkModal(true) : undefined}
                   onAddToInventory={() => setShowQuickAddModal(true)}
                   onClose={handleCloseSpoolCard}
                 />
               ) : (
-                <ColorCyclingSpool />
+                <IdleSpool />
               )}
             </div>
           </div>
         </div>
       </div>
 
-      {/* Assign to AMS Modal */}
-      {displayedSpool && displayedTagId && (
+      {/* Assign to AMS Modal — uses effectiveModalSpool which falls back to
+          sbState.matchedSpool when the cached inventory query hasn't caught up
+          to the matched spool (newly-added or unarchived in Spoolman). The
+          !justLinkedSpool guard still excludes the freshly-linked synthetic
+          spool because that path goes through a different flow. */}
+      {effectiveModalSpool && !justLinkedSpool && displayedTagId && (
         <AssignToAmsModal
           isOpen={showAssignAmsModal}
           onClose={() => setShowAssignAmsModal(false)}
-          spool={displayedSpool}
+          spool={effectiveModalSpool}
           printerId={selectedPrinterId}
+          variant="kiosk"
+          spoolmanMode={spoolmanMode}
         />
       )}
 
@@ -445,19 +743,46 @@ export function SpoolBuddyDashboard() {
               {t('spoolbuddy.modal.addToInventory', 'Add to Inventory')}
             </h3>
 
+            {displayedTagData ? (
+              <>
+                <p className="text-sm text-zinc-400 mb-3">
+                  {t('spoolbuddy.modal.quickAddFromTag', 'Adds this spool with the details read from its Bambu tag. You can edit them later in Bambuddy.')}
+                </p>
+                <div className="flex items-center gap-3 p-3 bg-zinc-900/60 border border-zinc-700 rounded-lg mb-1">
+                  <SpoolIcon color={spoolColorString(displayedTagData.rgba)} isEmpty={false} size={40} spool={displayedTagData} />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-zinc-100 truncate">
+                      {[displayedTagData.brand, displayedTagData.material, displayedTagData.subtype].filter(Boolean).join(' ')}
+                    </p>
+                    <p className="text-xs text-zinc-400 truncate">
+                      {[
+                        displayedTagData.color_name,
+                        `${displayedTagData.label_weight} g`,
+                        displayedTagData.diameter ? `${displayedTagData.diameter} mm` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
             {/* Hint */}
             <div className="flex gap-2.5 p-3 bg-amber-500/10 border border-amber-500/20 rounded-lg mb-4">
               <svg className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
               <p className="text-sm text-amber-200/80">
-                {t('spoolbuddy.modal.quickAddHint', 'For best results, add the spool in the Bambuddy web interface first (with material, color, brand), then use "Link to Spool" here to assign the NFC tag.')}
+                {t('spoolbuddy.modal.quickAddHint', 'For best results, add the spool in the Bambuddy web interface first (with material, color, brand), then use "Assign Spool" here to assign the NFC tag.')}
               </p>
             </div>
 
             <p className="text-sm text-zinc-400 mb-1">
               {t('spoolbuddy.modal.quickAddDesc', 'This will create a basic PLA spool entry with this NFC tag. You can edit the details later in Bambuddy.')}
             </p>
+              </>
+            )}
             <p className="text-xs text-zinc-500 font-mono mb-5">{displayedTagId}</p>
 
             <div className="flex gap-3">
@@ -472,7 +797,11 @@ export function SpoolBuddyDashboard() {
                 disabled={quickAddBusy}
                 className="flex-1 px-4 py-2.5 rounded-lg text-sm font-medium bg-green-600 text-white hover:bg-green-700 disabled:opacity-50 transition-colors min-h-[44px]"
               >
-                {quickAddBusy ? t('common.saving', 'Saving...') : t('spoolbuddy.modal.addAnyway', 'Add Anyway')}
+                {quickAddBusy
+                  ? t('common.saving', 'Saving...')
+                  : displayedTagData
+                    ? t('common.add', 'Add')
+                    : t('spoolbuddy.modal.addAnyway', 'Add Anyway')}
               </button>
             </div>
           </div>

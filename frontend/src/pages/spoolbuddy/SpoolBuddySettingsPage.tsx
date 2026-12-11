@@ -1,11 +1,13 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
 import { spoolbuddyApi, type SpoolBuddyDevice } from '../../api/client';
 import { DiagnosticModal } from '../../components/spoolbuddy/DiagnosticModal';
 import { FileText, Wand2, Zap } from 'lucide-react';
+import { parseUTCDate } from '../../utils/date';
+import { useKioskDevice } from '../../hooks/useKioskDevice';
 
 
 function formatUptime(seconds: number): string {
@@ -18,13 +20,10 @@ function formatUptime(seconds: number): string {
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return '-';
-  try {
-    const d = new Date(iso);
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' +
-      d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '-';
-  }
+  const d = parseUTCDate(iso);
+  if (!d) return '-';
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' +
+    d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
 const BLANK_OPTIONS = [
@@ -40,11 +39,18 @@ const BLANK_OPTIONS = [
 
 function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const [diagnosticOpen, setDiagnosticOpen] = useState<'nfc' | 'scale' | 'read_tag' | null>(null);
   const [backendUrl, setBackendUrl] = useState('');
   const [apiToken, setApiToken] = useState('');
   const [systemBusy, setSystemBusy] = useState(false);
   const [systemMsg, setSystemMsg] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+  // The daemon writes a saved config to its .env file and keeps running on
+  // the old values until it restarts.
+  const [restartOffered, setRestartOffered] = useState(false);
+  // One command slot per device: a restart queued before the daemon took the
+  // config would replace it.
+  const configPending = device.pending_command === 'apply_system_config';
 
   useEffect(() => {
     if (!backendUrl && device.backend_url) {
@@ -66,7 +72,24 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
         backendUrl.trim(),
         apiToken.trim() || undefined
       );
-      setSystemMsg({ type: 'ok', text: t('spoolbuddy.settings.systemQueued', 'Config queued.') });
+      // Offered only once the device data shows the queued config, so the
+      // button cannot be pressed on state from before the save.
+      await queryClient.refetchQueries({ queryKey: ['spoolbuddy-devices'] });
+      setSystemMsg({ type: 'ok', text: t('spoolbuddy.settings.systemSavedRestart', 'Saved. Restart the daemon to apply it.') });
+      setRestartOffered(true);
+    } catch (e) {
+      setSystemMsg({ type: 'error', text: e instanceof Error ? e.message : t('common.error', 'Error') });
+    } finally {
+      setSystemBusy(false);
+    }
+  };
+
+  const restartDaemon = async () => {
+    setSystemBusy(true);
+    try {
+      await spoolbuddyApi.systemCommand(device.device_id, 'restart_daemon');
+      setRestartOffered(false);
+      setSystemMsg({ type: 'ok', text: t('spoolbuddy.settings.systemRestarting', 'Restarting the daemon...') });
     } catch (e) {
       setSystemMsg({ type: 'error', text: e instanceof Error ? e.message : t('common.error', 'Error') });
     } finally {
@@ -176,6 +199,22 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
               {systemMsg.text}
             </div>
           )}
+          {restartOffered && (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={restartDaemon}
+                disabled={systemBusy || configPending}
+                className="px-3 py-1.5 rounded bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 text-xs font-medium text-zinc-100"
+              >
+                {t('spoolbuddy.quickMenu.restartDaemon', 'Restart Daemon')}
+              </button>
+              {configPending && (
+                <span className="text-xs text-zinc-500">
+                  {t('spoolbuddy.settings.systemApplying', 'Waiting for the device to take the config...')}
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Diagnostic Buttons */}
@@ -224,10 +263,9 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
 
 // --- Display Tab ---
 
-function DisplayTab({ device, onBrightnessChange, onBlankTimeoutChange }: {
+function DisplayTab({ device, onBrightnessChange }: {
   device: SpoolBuddyDevice;
   onBrightnessChange: (value: number) => void;
-  onBlankTimeoutChange: (value: number) => void;
 }) {
   const { t } = useTranslation();
   const [brightness, setBrightness] = useState(device.display_brightness);
@@ -265,7 +303,6 @@ function DisplayTab({ device, onBrightnessChange, onBlankTimeoutChange }: {
 
   const handleBlankTimeoutChange = (value: number) => {
     setBlankTimeout(value);
-    onBlankTimeoutChange(value);  // Instant layout update
     sendDisplayUpdate(brightness, value);
   };
 
@@ -385,11 +422,70 @@ function ScaleTab({ device, weight, weightStable, rawAdc }: {
   rawAdc: number | null;
 }) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const [calStep, setCalStep] = useState<'idle' | 'tare' | 'weight'>('idle');
   const [knownWeight, setKnownWeight] = useState('500');
   const [tareRawAdc, setTareRawAdc] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
+  // Snapshot of device.last_calibrated_at taken when a tare is dispatched.
+  // The completion watcher below polls the device list and flips the banner
+  // to "Tare complete!" (or "Tare timed out") once the daemon writes back
+  // a new last_calibrated_at. Without this watcher the banner just sat at
+  // "Waiting for device..." forever (#1536).
+  const [awaitingTareSince, setAwaitingTareSince] = useState<{ snapshot: string | null; startedAtMs: number } | null>(null);
+  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Clear any pending auto-dismiss when status changes manually or on unmount.
+  useEffect(() => {
+    return () => {
+      if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+    };
+  }, []);
+
+  const scheduleStatusDismiss = useCallback((ms: number) => {
+    if (dismissTimerRef.current) clearTimeout(dismissTimerRef.current);
+    dismissTimerRef.current = setTimeout(() => setStatus(null), ms);
+  }, []);
+
+  // Tare-completion watcher: aggressively re-fetch device data while waiting,
+  // detect when last_calibrated_at advances past the snapshot, then settle
+  // the banner. Fails open on a 15s timeout so a dead daemon doesn't leave
+  // the user staring at "Waiting for device..." indefinitely.
+  useEffect(() => {
+    if (!awaitingTareSince) return;
+    const TARE_TIMEOUT_MS = 15000;
+    const POLL_INTERVAL_MS = 1000;
+    const elapsed = () => Date.now() - awaitingTareSince.startedAtMs;
+
+    const pollHandle = setInterval(() => {
+      queryClient.invalidateQueries({ queryKey: ['spoolbuddy-devices'] });
+    }, POLL_INTERVAL_MS);
+    const timeoutHandle = setTimeout(() => {
+      setAwaitingTareSince(null);
+      setStatus({
+        type: 'error',
+        msg: t('spoolbuddy.settings.tareTimedOut', 'Tare timed out — is the SpoolBuddy daemon running?'),
+      });
+      scheduleStatusDismiss(5000);
+    }, Math.max(0, TARE_TIMEOUT_MS - elapsed()));
+
+    return () => {
+      clearInterval(pollHandle);
+      clearTimeout(timeoutHandle);
+    };
+  }, [awaitingTareSince, queryClient, t, scheduleStatusDismiss]);
+
+  // When fresh device data arrives, check whether last_calibrated_at moved.
+  useEffect(() => {
+    if (!awaitingTareSince) return;
+    const current = device?.last_calibrated_at ?? null;
+    if (current !== awaitingTareSince.snapshot) {
+      setAwaitingTareSince(null);
+      setStatus({ type: 'ok', msg: t('spoolbuddy.settings.tareComplete', 'Tare complete!') });
+      scheduleStatusDismiss(3000);
+    }
+  }, [device?.last_calibrated_at, awaitingTareSince, t, scheduleStatusDismiss]);
 
   const numpadPress = (key: string) => {
     if (key === 'backspace') {
@@ -404,11 +500,18 @@ function ScaleTab({ device, weight, weightStable, rawAdc }: {
   const handleTare = async () => {
     setBusy(true);
     setStatus(null);
+    if (dismissTimerRef.current) {
+      clearTimeout(dismissTimerRef.current);
+      dismissTimerRef.current = null;
+    }
+    const snapshot = device?.last_calibrated_at ?? null;
     try {
       await spoolbuddyApi.tare(device.device_id);
       setStatus({ type: 'ok', msg: t('spoolbuddy.settings.tareSet', 'Tare command sent. Waiting for device...') });
+      setAwaitingTareSince({ snapshot, startedAtMs: Date.now() });
     } catch {
       setStatus({ type: 'error', msg: t('spoolbuddy.settings.tareFailed', 'Failed to send tare command') });
+      scheduleStatusDismiss(5000);
     } finally {
       setBusy(false);
     }
@@ -436,9 +539,11 @@ function ScaleTab({ device, weight, weightStable, rawAdc }: {
       try {
         await spoolbuddyApi.setCalibrationFactor(device.device_id, weightNum, rawAdc, tareRawAdc ?? undefined);
         setStatus({ type: 'ok', msg: t('spoolbuddy.settings.calibrationDone', 'Calibration complete!') });
+        scheduleStatusDismiss(3000);
         setCalStep('idle');
       } catch {
         setStatus({ type: 'error', msg: t('spoolbuddy.settings.calibrationFailed', 'Calibration failed') });
+        scheduleStatusDismiss(5000);
       } finally {
         setBusy(false);
       }
@@ -950,20 +1055,13 @@ function SystemTab({ device }: { device: SpoolBuddyDevice }) {
 type SettingsTab = 'device' | 'display' | 'scale' | 'updates' | 'system';
 
 export function SpoolBuddySettingsPage() {
-  const { sbState, setDisplayBrightness, setDisplayBlankTimeout } = useOutletContext<SpoolBuddyOutletContext>();
+  const { sbState, setDisplayBrightness } = useOutletContext<SpoolBuddyOutletContext>();
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<SettingsTab>('device');
 
-  const { data: devices = [] } = useQuery({
-    queryKey: ['spoolbuddy-devices'],
-    queryFn: () => spoolbuddyApi.getDevices(),
-    refetchInterval: 10000,
-  });
-
-  // Use first device (most common setup) or find one matching current state
-  const device = sbState.deviceId
-    ? devices.find((d) => d.device_id === sbState.deviceId) ?? devices[0]
-    : devices[0];
+  // This kiosk's device, not the one the last WebSocket event came from:
+  // every device's weight updates reach every kiosk (#3504).
+  const { device } = useKioskDevice(10000);
 
 
   const tabs: { id: SettingsTab; label: string }[] = [
@@ -1012,7 +1110,6 @@ export function SpoolBuddySettingsPage() {
               <DisplayTab
                 device={device}
                 onBrightnessChange={setDisplayBrightness}
-                onBlankTimeoutChange={setDisplayBlankTimeout}
               />
             )}
             {activeTab === 'scale' && (

@@ -3,6 +3,13 @@ name: "Bambuddy CodeQL Configuration"
 # Uses the default query suite with accepted-risk exclusions.
 # Each exclusion is reviewed and documented below.
 
+# static/ is the frontend build output (minified bundles of frontend/src and
+# its npm dependencies). frontend/src is scanned itself; the bundles only add
+# third-party code under a new hashed file name with every build, e.g.
+# three.js's Math.random() object ids reported as js/insecure-randomness.
+paths-ignore:
+  - static/
+
 query-filters:
   # ── Python Accepted Risk ─────────────────────────────────────
 
@@ -74,6 +81,22 @@ query-filters:
   # code (flatted/python/flatted.py), outside our control.
   - exclude:
       id: py/catch-base-exception
+
+  # LDAP injection: All user input is RFC 4515 escaped via
+  # _ldap_escape() (ldap_service.py:282) before interpolation
+  # into search filters. CodeQL does not trace through the
+  # escape replace-loop and reports false positives on lines
+  # 131 / 183 / 198 where escaped values are reused.
+  - exclude:
+      id: py/ldap-injection
+
+  # Incomplete URL substring sanitization: Only triggers in
+  # test assertions (test_cloud_auth.py) that verify the
+  # mocked HTTP client saw the right hostname
+  # (e.g. `"api.bambulab.cn" in captured_url`). URLs come
+  # from a mock's captured_urls list, not user input.
+  - exclude:
+      id: py/incomplete-url-substring-sanitization
 
   # ── JavaScript Accepted Risk ─────────────────────────────────
 

@@ -41,6 +41,7 @@ import {
   Minus as MinusIcon,
   Plus as PlusIcon,
   HardDrive,
+  ShieldAlert,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { formatRelativeTime } from '../utils/date';
@@ -51,9 +52,10 @@ import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { KProfilesView } from '../components/KProfilesView';
 import { LocalProfilesView } from '../components/LocalProfilesView';
+import { OrcaCloudView } from '../components/OrcaCloudView';
 
 type TFunction = (key: string, options?: Record<string, unknown>) => string;
-type ProfileTab = 'cloud' | 'local' | 'kprofiles';
+type ProfileTab = 'cloud' | 'orca_cloud' | 'local' | 'kprofiles';
 type LoginStep = 'email' | 'code' | 'token';
 type PresetType = 'all' | 'filament' | 'printer' | 'process';
 
@@ -94,7 +96,7 @@ function isUserPreset(settingId: string): boolean {
 // LOGIN FORM
 // ============================================================================
 
-function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunction }) {
+export function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunction }) {
   const { showToast } = useToast();
   const [step, setStep] = useState<LoginStep>('email');
   const [email, setEmail] = useState('');
@@ -104,13 +106,20 @@ function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunction }) {
   const [region, setRegion] = useState('global');
   const [verificationType, setVerificationType] = useState<'email' | 'totp' | null>(null);
   const [tfaKey, setTfaKey] = useState<string | null>(null);
+  // Bambu is challenging this network with a CAPTCHA (#2790). A toast is the
+  // wrong shape for it: nothing the user types will help, the remedy is to wait
+  // or switch to a token, and both need to stay on screen while they read.
+  const [captchaBlocked, setCaptchaBlocked] = useState(false);
 
   const loginMutation = useMutation({
     mutationFn: () => api.cloudLogin(email, password, region),
     onSuccess: (result) => {
+      setCaptchaBlocked(result.reason === 'captcha');
       if (result.success) {
         showToast(t('profiles.login.toast.loggedIn'));
         onSuccess();
+      } else if (result.reason === 'captcha') {
+        return; // The panel below says everything a toast could, and stays put.
       } else if (result.needs_verification) {
         setVerificationType(result.verification_type || 'email');
         setTfaKey(result.tfa_key || null);
@@ -124,24 +133,31 @@ function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunction }) {
         showToast(result.message, 'error');
       }
     },
-    onError: (error: Error) => showToast(error.message, 'error'),
+    onError: (error: Error) => {
+      setCaptchaBlocked(false);
+      showToast(error.message, 'error');
+    },
   });
 
   const verifyMutation = useMutation({
-    mutationFn: () => api.cloudVerify(email, code, tfaKey || undefined),
+    mutationFn: () => api.cloudVerify(email, code, tfaKey || undefined, region),
     onSuccess: (result) => {
+      setCaptchaBlocked(result.reason === 'captcha');
       if (result.success) {
         showToast(t('profiles.login.toast.loggedIn'));
         onSuccess();
-      } else {
+      } else if (result.reason !== 'captcha') {
         showToast(result.message, 'error');
       }
     },
-    onError: (error: Error) => showToast(error.message, 'error'),
+    onError: (error: Error) => {
+      setCaptchaBlocked(false);
+      showToast(error.message, 'error');
+    },
   });
 
   const tokenMutation = useMutation({
-    mutationFn: () => api.cloudSetToken(token),
+    mutationFn: () => api.cloudSetToken(token, region),
     onSuccess: () => {
       showToast(t('profiles.login.toast.tokenSet'));
       onSuccess();
@@ -168,6 +184,29 @@ function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunction }) {
           <h2 className="text-xl font-semibold text-white">{t('profiles.login.title')}</h2>
           <p className="text-sm text-bambu-gray mt-1">{t('profiles.login.subtitle')}</p>
         </div>
+
+        {captchaBlocked && step !== 'token' && (
+          <div role="alert" className="mb-4 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10">
+            <div className="flex items-start gap-2">
+              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-medium text-amber-300">{t('profiles.login.captchaTitle')}</p>
+                <p className="text-xs text-bambu-gray mt-1">{t('profiles.login.captchaBody')}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCaptchaBlocked(false);
+                    setStep('token');
+                  }}
+                  className="mt-2 text-xs text-bambu-green hover:underline flex items-center gap-1"
+                >
+                  <Key className="w-3 h-3" />
+                  {t('profiles.login.useToken')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {step === 'email' && (
@@ -231,18 +270,31 @@ function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunction }) {
           )}
 
           {step === 'token' && (
-            <div>
-              <label className="block text-sm text-bambu-gray mb-1">{t('profiles.login.accessToken')}</label>
-              <p className="text-xs text-bambu-gray mb-2">{t('profiles.login.accessTokenHint')}</p>
-              <textarea
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-xs font-mono placeholder-bambu-gray-dark focus:border-bambu-green focus:outline-none resize-none"
-                placeholder="eyJ..."
-                rows={4}
-                required
-              />
-            </div>
+            <>
+              <div>
+                <label className="block text-sm text-bambu-gray mb-1">{t('profiles.login.accessToken')}</label>
+                <p className="text-xs text-bambu-gray mb-2">{t('profiles.login.accessTokenHint')}</p>
+                <textarea
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-xs font-mono placeholder-bambu-gray-dark focus:border-bambu-green focus:outline-none resize-none"
+                  placeholder="eyJ..."
+                  rows={4}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-sm text-bambu-gray mb-1">{t('profiles.login.region')}</label>
+                <select
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                >
+                  <option value="global">{t('profiles.login.regionGlobal')}</option>
+                  <option value="china">{t('profiles.login.regionChina')}</option>
+                </select>
+              </div>
+            </>
           )}
 
           <div className="flex gap-2 max-[550px]:flex-wrap max-[550px]:items-center">
@@ -292,7 +344,7 @@ function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunction }) {
 // FILTER DROPDOWN
 // ============================================================================
 
-function FilterDropdown({
+export function FilterDropdown({
   label,
   value,
   options,
@@ -364,10 +416,13 @@ function ScrollToTop() {
 
   if (!isVisible) return null;
 
+  // bottom-24, not bottom-6: at 24px this sat under the bug-report bubble
+  // (16-64px from both edges), covering ~40x40 of its 44x44. Both are z-40, so
+  // which one you could actually click came down to DOM order (#2750).
   return (
     <button
       onClick={scrollToTop}
-      className="fixed bottom-6 right-6 p-3 bg-bambu-green hover:bg-bambu-green-light text-white rounded-full shadow-lg shadow-bambu-green/25 transition-all z-40"
+      className="fixed bottom-24 right-6 p-3 bg-bambu-green hover:bg-bambu-green-light text-white rounded-full shadow-lg shadow-bambu-green/25 transition-all z-40"
       aria-label="Scroll to top"
     >
       <ArrowUp className="w-5 h-5" />
@@ -446,7 +501,7 @@ function PresetListItem({
       </button>
       <button
         onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
-        className="opacity-0 group-hover:opacity-100 text-bambu-gray hover:text-white transition-all p-1"
+        className="can-hover:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-bambu-gray hover:text-white transition-all p-1"
         title={t('profiles.presets.duplicate')}
       >
         <Copy className="w-4 h-4" />
@@ -586,7 +641,7 @@ function PresetDetailModal({
           {/* Footer */}
           {showDeleteConfirm ? (
             <div className="flex-shrink-0 p-4 border-t border-bambu-dark-tertiary bg-red-500/5">
-              <div className="flex items-center gap-2 mb-3 text-red-400">
+              <div className="flex items-center gap-2 mb-3 text-red-700 dark:text-red-400">
                 <AlertTriangle className="w-5 h-5" />
                 <span className="font-medium">{t('profiles.presets.deleteConfirm')}</span>
               </div>
@@ -756,9 +811,9 @@ function TemplatesModal({
   };
 
   const typeLabels = {
-    filament: { label: t('profiles.presets.types.filament'), icon: Droplet, color: 'text-amber-400' },
-    print: { label: t('profiles.presets.types.process'), icon: Settings2, color: 'text-blue-400' },
-    printer: { label: t('profiles.presets.types.printer'), icon: PrinterIcon, color: 'text-purple-400' },
+    filament: { label: t('profiles.presets.types.filament'), icon: Droplet, color: 'text-amber-600 dark:text-amber-400' },
+    print: { label: t('profiles.presets.types.process'), icon: Settings2, color: 'text-blue-600 dark:text-blue-400' },
+    printer: { label: t('profiles.presets.types.printer'), icon: PrinterIcon, color: 'text-purple-600 dark:text-purple-400' },
   };
 
   const templateToDelete = deleteConfirmId ? templates.find(tpl => tpl.id === deleteConfirmId) : null;
@@ -789,7 +844,7 @@ function TemplatesModal({
             <CardContent className="p-6">
               <div className="flex items-center gap-3 mb-4">
                 <div className="p-2 bg-red-500/20 rounded-lg">
-                  <AlertTriangle className="w-6 h-6 text-red-400" />
+                  <AlertTriangle className="w-6 h-6 text-red-600 dark:text-red-400" />
                 </div>
                 <div>
                   <h3 className="text-lg font-semibold text-white">{t('profiles.templates.deleteTitle')}</h3>
@@ -818,7 +873,7 @@ function TemplatesModal({
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-bambu-dark-tertiary">
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <Sparkles className="w-5 h-5 text-amber-400" />
+              <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400" />
               {t('profiles.templates.title')}
             </h2>
             <button onClick={onClose} className="text-bambu-gray hover:text-white">
@@ -895,7 +950,7 @@ function TemplatesModal({
                             }`}
                           />
                           {editSettingsError && (
-                            <p className="text-xs text-red-400 mt-1">{editSettingsError}</p>
+                            <p className="text-xs text-red-700 dark:text-red-400 mt-1">{editSettingsError}</p>
                           )}
                         </div>
                         <div className="flex gap-2">
@@ -950,7 +1005,7 @@ function TemplatesModal({
                       </button>
                       <button
                         onClick={() => setDeleteConfirmId(template.id)}
-                        className="p-1 text-bambu-gray hover:text-red-400"
+                        className="p-1 text-bambu-gray hover:text-red-600 dark:hover:text-red-400"
                         title={t('common.delete')}
                       >
                         <Trash2 className="w-4 h-4" />
@@ -1103,7 +1158,7 @@ function DiffModal({
           {/* Header */}
           <div className="flex-shrink-0 flex items-center justify-between p-4 border-b border-bambu-dark-tertiary">
             <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-              <GitCompare className="w-5 h-5 text-blue-400" />
+              <GitCompare className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               {t('profiles.diff.title')}
             </h2>
             <button onClick={onClose} className="text-bambu-gray hover:text-white">
@@ -1126,15 +1181,15 @@ function DiffModal({
           {/* Stats and filters */}
           <div className="flex-shrink-0 flex items-center justify-between p-4 border-b border-bambu-dark-tertiary">
             <div className="flex items-center gap-4 text-sm">
-              <span className="flex items-center gap-1 text-green-400">
+              <span className="flex items-center gap-1 text-green-700 dark:text-green-400">
                 <PlusIcon className="w-3.5 h-3.5" />
                 {stats.added} {t('profiles.diff.added')}
               </span>
-              <span className="flex items-center gap-1 text-red-400">
+              <span className="flex items-center gap-1 text-red-700 dark:text-red-400">
                 <MinusIcon className="w-3.5 h-3.5" />
                 {stats.removed} {t('profiles.diff.removed')}
               </span>
-              <span className="flex items-center gap-1 text-amber-400">
+              <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
                 <ArrowRight className="w-3.5 h-3.5" />
                 {stats.changed} {t('profiles.diff.changed')}
               </span>
@@ -1207,9 +1262,9 @@ function DiffModal({
                     }[entry.status];
 
                     const statusIcon = {
-                      added: <PlusIcon className="w-3.5 h-3.5 text-green-400" />,
-                      removed: <MinusIcon className="w-3.5 h-3.5 text-red-400" />,
-                      changed: <ArrowRight className="w-3.5 h-3.5 text-amber-400" />,
+                      added: <PlusIcon className="w-3.5 h-3.5 text-green-600 dark:text-green-400" />,
+                      removed: <MinusIcon className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />,
+                      changed: <ArrowRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />,
                       same: <Equal className="w-3.5 h-3.5 text-bambu-gray-dark" />,
                     }[entry.status];
 
@@ -1223,7 +1278,7 @@ function DiffModal({
                         </td>
                         <td className="p-3">
                           <span className={`text-sm font-mono break-all ${
-                            entry.status === 'removed' ? 'text-red-300' :
+                            entry.status === 'removed' ? 'text-red-700 dark:text-red-300' :
                             entry.status === 'changed' ? 'text-white' : 'text-bambu-gray'
                           }`}>
                             {formatValue(entry.left)}
@@ -1231,7 +1286,7 @@ function DiffModal({
                         </td>
                         <td className="p-3">
                           <span className={`text-sm font-mono break-all ${
-                            entry.status === 'added' ? 'text-green-300' :
+                            entry.status === 'added' ? 'text-green-700 dark:text-green-300' :
                             entry.status === 'changed' ? 'text-white' : 'text-bambu-gray'
                           }`}>
                             {formatValue(entry.right)}
@@ -1314,9 +1369,14 @@ function CreatePresetModal({
     return presetsOfType.filter(p => isUserPreset(p.setting_id));
   }, [presetsOfType]);
 
+  // The Material type options are those of the preferred slicer (#2928), so
+  // changing it in Settings has to fetch the definitions again.
+  const { data: appSettings } = useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
+  const preferredSlicer = appSettings?.preferred_slicer;
+
   // Fetch field definitions from API (cached, only loaded once per type)
   const { data: fieldDefinitions } = useQuery({
-    queryKey: ['cloudFields', presetType],
+    queryKey: ['cloudFields', presetType, preferredSlicer],
     queryFn: () => api.getCloudFields(presetType === 'print' ? 'process' : presetType),
     staleTime: 1000 * 60 * 60, // Cache for 1 hour
   });
@@ -1657,6 +1717,11 @@ function CreatePresetModal({
           className={baseClass}
         >
           <option value="">{placeholder}</option>
+          {/* A value the list does not have, like a type the other slicer
+              offers, stays selectable instead of showing as empty (#2928). */}
+          {typeof value === 'string' && value !== '' && !field.options?.some(opt => opt.value === value) && (
+            <option value={value}>{value}</option>
+          )}
           {field.options?.map(opt => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
@@ -1825,7 +1890,7 @@ function CreatePresetModal({
             >
               <Code className="w-4 h-4" />
               JSON
-              {jsonError && <AlertCircle className="w-3 h-3 text-red-400" />}
+              {jsonError && <AlertCircle className="w-3 h-3 text-red-600 dark:text-red-400" />}
             </button>
             <div className="flex-1 max-[640px]:hidden" />
             <button
@@ -1894,7 +1959,7 @@ function CreatePresetModal({
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-sm font-medium text-white flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-amber-400" />
+                      <Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                       {t('profiles.templates.title')}
                     </h3>
                     {Object.keys(settingsObj).filter(k => k !== 'inherits').length > 0 && (
@@ -2141,7 +2206,7 @@ function CreatePresetModal({
                               </div>
                               <button
                                 onClick={() => updateField(key, undefined)}
-                                className="p-1 text-bambu-gray hover:text-red-400 transition-colors"
+                                className="p-1 text-bambu-gray hover:text-red-600 dark:hover:text-red-400 transition-colors"
                               >
                                 <X className="w-4 h-4" />
                               </button>
@@ -2188,7 +2253,7 @@ function CreatePresetModal({
             {activeTab === 'json' && (
               <div className="space-y-2">
                 {jsonError && (
-                  <div className="flex items-center gap-2 text-red-400 text-sm">
+                  <div className="flex items-center gap-2 text-red-700 dark:text-red-400 text-sm">
                     <AlertCircle className="w-4 h-4" />
                     {jsonError}
                   </div>
@@ -2578,7 +2643,7 @@ function CloudProfilesView({
         <div className="mb-4 p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-4">
-              <GitCompare className="w-5 h-5 text-blue-400" />
+              <GitCompare className="w-5 h-5 text-blue-600 dark:text-blue-400" />
               <span className="text-white font-medium">{t('profiles.cloudView.compareMode')}</span>
               <span className="text-bambu-gray">
                 {compareSelection[0]
@@ -2655,7 +2720,7 @@ function CloudProfilesView({
           {/* Filament Column */}
           <div>
             <div className="flex items-center gap-2 mb-3 px-1">
-              <Droplet className="w-4 h-4 text-amber-400" />
+              <Droplet className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               <h3 className="text-sm font-medium text-bambu-gray">{t('profiles.cloudView.columns.filament')}</h3>
               <span className="text-xs text-bambu-gray-dark">
                 ({filteredPresets.filter(p => p.type === 'filament').length})
@@ -2686,7 +2751,7 @@ function CloudProfilesView({
           {/* Process Column */}
           <div>
             <div className="flex items-center gap-2 mb-3 px-1">
-              <Settings2 className="w-4 h-4 text-blue-400" />
+              <Settings2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
               <h3 className="text-sm font-medium text-bambu-gray">{t('profiles.cloudView.columns.process')}</h3>
               <span className="text-xs text-bambu-gray-dark">
                 ({filteredPresets.filter(p => p.type === 'process').length})
@@ -2717,7 +2782,7 @@ function CloudProfilesView({
           {/* Printer Column */}
           <div>
             <div className="flex items-center gap-2 mb-3 px-1">
-              <PrinterIcon className="w-4 h-4 text-purple-400" />
+              <PrinterIcon className="w-4 h-4 text-purple-600 dark:text-purple-400" />
               <h3 className="text-sm font-medium text-bambu-gray">{t('profiles.cloudView.columns.printer')}</h3>
               <span className="text-xs text-bambu-gray-dark">
                 ({filteredPresets.filter(p => p.type === 'printer').length})
@@ -2855,11 +2920,14 @@ export function ProfilesPage() {
   }
 
   return (
-    <div className="p-6 lg:p-8">
+    <div className="p-4 md:p-8">
       {/* Page Header */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-white">{t('profiles.title')}</h1>
-        <p className="text-bambu-gray">{t('profiles.subtitle')}</p>
+        <h1 className="text-2xl font-bold text-white flex items-center gap-3">
+          <Cloud className="w-7 h-7 text-bambu-green" />
+          {t('profiles.title')}
+        </h1>
+        <p className="text-bambu-gray mt-1">{t('profiles.subtitle')}</p>
       </div>
 
       {/* Tab Navigation */}
@@ -2873,7 +2941,18 @@ export function ProfilesPage() {
           }`}
         >
           <Cloud className="w-4 h-4" />
-          {t('profiles.tabs.cloud')}
+          {t('profiles.tabs.bambuCloud')}
+        </button>
+        <button
+          onClick={() => setActiveTab('orca_cloud')}
+          className={`flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px ${
+            activeTab === 'orca_cloud'
+              ? 'text-bambu-green border-bambu-green'
+              : 'text-bambu-gray hover:text-white border-transparent'
+          }`}
+        >
+          <Cloud className="w-4 h-4" />
+          {t('profiles.tabs.orcaCloud')}
         </button>
         <button
           onClick={() => setActiveTab('local')}
@@ -2909,6 +2988,13 @@ export function ProfilesPage() {
                 <div className="w-2 h-2 rounded-full bg-bambu-green animate-pulse" />
                 <span className="text-sm text-bambu-gray">
                   {t('profiles.connectedAs')} <span className="text-white">{status.email}</span>
+                  {status.region && (
+                    <span className="ml-2 px-2 py-0.5 text-xs rounded bg-bambu-dark-tertiary text-bambu-gray">
+                      {status.region === 'china'
+                        ? t('profiles.login.regionChina')
+                        : t('profiles.login.regionGlobal')}
+                    </span>
+                  )}
                 </span>
               </div>
               <Button
@@ -2921,6 +3007,20 @@ export function ProfilesPage() {
                 <LogOut className="w-4 h-4" />
                 {t('profiles.logout')}
               </Button>
+            </div>
+          )}
+
+          {/* A stored token Bambu has stopped accepting logs the user out of the
+              cloud without them doing anything, so the login form reappearing
+              needs an explanation — otherwise it reads as Bambuddy losing the
+              session for no reason. */}
+          {status?.sign_in_expired && (
+            <div className="flex items-start gap-3 p-3 mb-6 rounded-lg border border-yellow-500/40 bg-yellow-500/10">
+              <AlertTriangle className="w-5 h-5 shrink-0 text-yellow-400 mt-0.5" />
+              <div className="text-sm">
+                <p className="text-white font-medium">{t('profiles.signInExpiredTitle')}</p>
+                <p className="text-bambu-gray">{t('profiles.signInExpiredBody')}</p>
+              </div>
             </div>
           )}
 
@@ -2948,6 +3048,9 @@ export function ProfilesPage() {
           )}
         </>
       )}
+
+      {/* Orca Cloud Profiles Tab */}
+      {activeTab === 'orca_cloud' && <OrcaCloudView />}
 
       {/* Local Profiles Tab */}
       {activeTab === 'local' && <LocalProfilesView />}

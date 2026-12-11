@@ -41,7 +41,7 @@ SPOOLBUDDY_SERVICE_USER="spoolbuddy"
 BAMBUDDY_SERVICE_USER="bambuddy"
 
 # Packages needed for SpoolBuddy hardware (NFC reader + scale)
-SYSTEM_PACKAGES="python3 python3-pip python3-venv python3-dev python3-spidev python3-libgpiod gpiod libgpiod-dev i2c-tools git"
+SYSTEM_PACKAGES="python3 python3-pip python3-venv python3-dev python3-spidev python3-libgpiod gpiod libgpiod-dev i2c-tools git plymouth-themes"
 
 # Python packages for SpoolBuddy daemon
 SPOOLBUDDY_PIP_PACKAGES="spidev gpiod smbus2 httpx"
@@ -518,14 +518,24 @@ create_spoolbuddy_user() {
 spoolbuddy ALL=(root) NOPASSWD: /usr/bin/systemctl restart spoolbuddy.service
 spoolbuddy ALL=(root) NOPASSWD: /usr/bin/systemctl restart getty@tty1.service
 spoolbuddy ALL=(root) NOPASSWD: /usr/bin/find /home -maxdepth 5 *
+spoolbuddy ALL=(root) NOPASSWD: /sbin/reboot
+spoolbuddy ALL=(root) NOPASSWD: /sbin/shutdown -h now
 SUDOERS
     chmod 440 /etc/sudoers.d/spoolbuddy
-    success "Sudoers entries created for service and kiosk restart"
+    success "Sudoers entries created for service, kiosk restart, reboot and shutdown"
 }
 
 download_spoolbuddy() {
     if [[ -d "$INSTALL_PATH/.git" ]]; then
         info "Existing installation found, updating..."
+        # Pre-emptively normalise tree ownership before git touches anything.
+        # Stray root-owned files (e.g. static/assets/* left by an earlier
+        # `sudo` run, or a frontend build that wrote as root) make
+        # `git reset --hard` fail with EACCES on the unlink/replace step,
+        # aborting the update before the post-install chown below ever
+        # runs. The script already runs as root (see check_root), so this
+        # is always safe.
+        chown -R "$SPOOLBUDDY_SERVICE_USER:$SPOOLBUDDY_SERVICE_USER" "$INSTALL_PATH"
         git config --global --add safe.directory "$INSTALL_PATH" 2>/dev/null || true
         cd "$INSTALL_PATH"
         git remote set-url origin "$INSTALL_REPO" 2>/dev/null || true
@@ -687,7 +697,10 @@ setup_bambuddy_venv() {
 
     run_with_progress "Creating Bambuddy venv" $PYTHON_CMD -m venv venv
     run_with_progress "Upgrading pip" "$INSTALL_PATH/venv/bin/pip" install --upgrade pip
-    run_with_progress "Installing Bambuddy dependencies" "$INSTALL_PATH/venv/bin/pip" install -r requirements.txt
+    # The tested pins; requirements.txt only for a checkout from before the lock.
+    local requirements=requirements.lock
+    [ -f "$requirements" ] || requirements=requirements.txt
+    run_with_progress "Installing Bambuddy dependencies" "$INSTALL_PATH/venv/bin/pip" install -r "$requirements"
 
     chown -R "$BAMBUDDY_SERVICE_USER:$BAMBUDDY_SERVICE_USER" "$INSTALL_PATH/venv"
 }
@@ -746,6 +759,39 @@ create_bambuddy_directories() {
 create_bambuddy_service() {
     info "Creating Bambuddy systemd service..."
 
+    # ProtectHome=true hides /home/* from the service, which breaks ExecStart
+    # when INSTALL_PATH lives under /home (issue #1685, as in install/install.sh).
+    # Read-only there keeps the venv binary resolvable; ReadWritePaths below
+    # re-grants writes for the install's data and log dirs.
+    local protect_home="true"
+    if [[ "$INSTALL_PATH" == /home/* ]]; then
+        protect_home="read-only"
+    fi
+
+    # Overwriting the unit used to silently drop any ReadWritePaths the operator
+    # had added — a NAS share for Scheduled Backups, typically — after which the
+    # backups failed with EROFS, which looks like a permission problem and is not
+    # one (issue #2544). Back the old unit up and carry those paths forward.
+    local existing_unit="/etc/systemd/system/bambuddy.service"
+    local extra_rw=""
+    if [[ -f "$existing_unit" ]]; then
+        local backup_unit="${existing_unit}.bak-$(date +%Y%m%d-%H%M%S)"
+        cp "$existing_unit" "$backup_unit"
+        info "Existing service backed up to $backup_unit"
+
+        local prev_rw p
+        prev_rw=$(grep -hE '^ReadWritePaths=' "$existing_unit" 2>/dev/null | sed 's/^ReadWritePaths=//' || true)
+        for p in $prev_rw; do
+            case "$p" in
+                "$INSTALL_PATH/data" | "$INSTALL_PATH/logs" | "$INSTALL_PATH") continue ;;
+            esac
+            extra_rw+=" $p"
+        done
+        if [[ -n "$extra_rw" ]]; then
+            info "Keeping custom writable paths from the previous service:$extra_rw"
+        fi
+    fi
+
     cat > /etc/systemd/system/bambuddy.service << EOF
 [Unit]
 Description=Bambuddy - Bambu Lab Print Management
@@ -760,17 +806,35 @@ WorkingDirectory=$INSTALL_PATH
 EnvironmentFile=$INSTALL_PATH/.env
 Environment="DATA_DIR=$INSTALL_PATH/data"
 Environment="LOG_DIR=$INSTALL_PATH/logs"
-ExecStart=$INSTALL_PATH/venv/bin/uvicorn backend.app.main:app --host 0.0.0.0 --port $BAMBUDDY_PORT
+# --loop asyncio required: uvloop can truncate VP FTP uploads (#1896)
+# --timeout-graceful-shutdown required: uvicorn otherwise waits forever for
+# in-flight requests, and an MJPEG camera stream never completes — one open
+# camera tile hangs the stop until systemd SIGKILLs, skipping the WAL
+# checkpoint and the MQTT / virtual-printer teardown. A kiosk sitting on the
+# printers page holds exactly such a stream open, so this bites every reboot.
+ExecStart=$INSTALL_PATH/venv/bin/uvicorn backend.app.main:app --host 0.0.0.0 --port $BAMBUDDY_PORT --loop asyncio --timeout-graceful-shutdown 5
 Restart=on-failure
 RestartSec=5
+# Backstop only — uvicorn bounds its own wait at 5s and teardown takes ~1-2s.
+TimeoutStopSec=30
 StandardOutput=journal
 StandardError=journal
+
+# Allow binding to privileged ports (322 RTSP, 990 FTPS) for Virtual Printer
+# mode. The Bambuddy-only installer has had this since #757; this unit did not,
+# so a full-mode install produced a virtual printer whose sockets never opened
+# (#2549). Compatible with NoNewPrivileges below — systemd raises the ambient
+# set at exec, which is not the escalation that setting forbids.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ProtectHome=true
-ReadWritePaths=$INSTALL_PATH/data $INSTALL_PATH/logs $INSTALL_PATH
+ProtectHome=$protect_home
+# ProtectSystem=strict makes every path outside the ones below read-only for this
+# service. To back up to a NAS share, add it here or in a drop-in that survives a
+# reinstall: sudo systemctl edit bambuddy → [Service] → ReadWritePaths=/mnt/share
+ReadWritePaths=$INSTALL_PATH/data $INSTALL_PATH/logs $INSTALL_PATH$extra_rw
 
 [Install]
 WantedBy=multi-user.target
@@ -779,6 +843,43 @@ EOF
     systemctl daemon-reload
     systemctl enable bambuddy.service
     success "Bambuddy service created and enabled"
+}
+
+bootstrap_spoolbuddy_kiosk_key() {
+    # Provision an API key for the local SpoolBuddy kiosk and write it into
+    # spoolbuddy/.env. Runs against the Bambuddy DB directly (via the CLI),
+    # so the bambuddy service does not need to be running yet.
+    info "Provisioning SpoolBuddy kiosk API key..."
+
+    local env_file="$INSTALL_PATH/spoolbuddy/.env"
+    if [[ ! -f "$env_file" ]]; then
+        warn "SpoolBuddy env file not found at $env_file — skipping kiosk key bootstrap"
+        return
+    fi
+
+    # CWD must be $INSTALL_PATH so `python -m backend.app.cli` finds the backend
+    # package on sys.path (matches the systemd unit's WorkingDirectory).
+    local kiosk_key
+    if ! kiosk_key="$(cd "$INSTALL_PATH" && sudo -u "$BAMBUDDY_SERVICE_USER" \
+            env DATA_DIR="$INSTALL_PATH/data" LOG_DIR="$INSTALL_PATH/logs" \
+            "$INSTALL_PATH/venv/bin/python" -m backend.app.cli kiosk-bootstrap --force)"; then
+        error "Failed to bootstrap SpoolBuddy kiosk API key"
+    fi
+
+    if [[ -z "$kiosk_key" || "$kiosk_key" != bb_* ]]; then
+        error "CLI returned an invalid API key (got: ${kiosk_key:0:8}...)"
+    fi
+
+    if ! grep -q '^SPOOLBUDDY_API_KEY=' "$env_file"; then
+        error "Sentinel 'SPOOLBUDDY_API_KEY=' line missing in $env_file"
+    fi
+
+    # Escape for sed replacement (the key is base64url-safe, no slashes, but be defensive)
+    local escaped_key
+    escaped_key=$(printf '%s\n' "$kiosk_key" | sed -e 's/[\/&]/\\&/g')
+    sed -i "s/^SPOOLBUDDY_API_KEY=.*/SPOOLBUDDY_API_KEY=${escaped_key}/" "$env_file"
+
+    success "SpoolBuddy kiosk API key provisioned"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -805,12 +906,37 @@ strip_services() {
         man-db.timer
         e2scrub_all.timer
         e2scrub_reap.service
+        # Audio stack (no speakers on a spool reader)
+        pipewire.service
+        pipewire.socket
+        pipewire-pulse.service
+        pipewire-pulse.socket
+        wireplumber.service
+        # Printing
+        cups.service
+        cups.socket
+        cups-browsed.service
+        # Desktop services
+        accounts-daemon.service
+        upower.service
+        polkit.service
+        # Flatpak portals (not using Flatpak)
+        xdg-desktop-portal.service
+        xdg-desktop-portal-gtk.service
+        xdg-document-portal.service
+        xdg-permission-store.service
+        # NFS/RPC (unnecessary + security surface)
+        rpcbind.service
+        rpcbind.socket
+        # Bluetooth media proxy
+        mpris-proxy.service
     )
 
     local disabled=0
     for svc in "${services[@]}"; do
         if systemctl is-enabled "$svc" &>/dev/null; then
             systemctl disable "$svc" 2>/dev/null || true
+            systemctl mask "$svc" 2>/dev/null || true
             (( ++disabled ))
         fi
     done
@@ -819,6 +945,33 @@ strip_services() {
         success "Disabled $disabled unnecessary services"
     else
         success "No unnecessary services to disable"
+    fi
+
+    # Mask user-level services globally via /etc/systemd/user/ overrides.
+    # The su-based approach doesn't reliably reach the user's systemd instance
+    # when run from sudo, so we create global masks that apply before login.
+    local user_services=(
+        pipewire.service
+        pipewire.socket
+        pipewire-pulse.service
+        pipewire-pulse.socket
+        wireplumber.service
+        xdg-desktop-portal.service
+        xdg-desktop-portal-gtk.service
+        xdg-document-portal.service
+        xdg-permission-store.service
+        mpris-proxy.service
+    )
+    mkdir -p /etc/systemd/user
+    local user_masked=0
+    for svc in "${user_services[@]}"; do
+        if [[ ! -L "/etc/systemd/user/$svc" ]] || [[ "$(readlink /etc/systemd/user/$svc)" != "/dev/null" ]]; then
+            ln -sf /dev/null "/etc/systemd/user/$svc"
+            (( ++user_masked ))
+        fi
+    done
+    if (( user_masked > 0 )); then
+        success "Masked $user_masked unnecessary user services globally"
     fi
 }
 
@@ -835,6 +988,14 @@ strip_packages() {
         avahi-daemon
         modemmanager
         udisks2
+        pipewire
+        pipewire-pulse
+        wireplumber
+        cups
+        cups-browsed
+        cups-common
+        cups-client
+        rpcbind
     )
 
     local to_remove=()
@@ -885,7 +1046,7 @@ setup_kiosk() {
         dpkg-divert --local --rename --add /usr/sbin/update-initramfs >/dev/null 2>&1 || true
         ln -sf /bin/true /usr/sbin/update-initramfs
     fi
-    run_with_progress "Installing kiosk packages" apt-get install -y labwc chromium plymouth wlr-randr
+    run_with_progress "Installing kiosk packages" apt-get install -y labwc chromium plymouth wlr-randr swayidle wlopm jq curl
     # Restore real update-initramfs
     if dpkg-divert --list /usr/sbin/update-initramfs 2>/dev/null | grep -q local; then
         rm -f /usr/sbin/update-initramfs
@@ -942,6 +1103,9 @@ setup_kiosk() {
 
         # Remove serial console (Plymouth needs tty-only console)
         sed -i 's/console=serial0,[0-9]* //' "$cmdline"
+
+        # Disable console blanking (kernel default is 600s, can blank during boot transition)
+        grep -q "consoleblank=" "$cmdline" || sed -i 's/$/ consoleblank=0/' "$cmdline"
 
         # Add splash quiet loglevel=3 logo.nologo if missing
         grep -q "splash" "$cmdline" || sed -i 's/$/ splash quiet loglevel=3 logo.nologo/' "$cmdline"
@@ -1019,6 +1183,11 @@ EOF
 <?xml version="1.0"?>
 <labwc_config>
 
+  <!-- Disable screen blanking — kiosk must stay on -->
+  <core>
+    <screenBlankTimeout>0</screenBlankTimeout>
+  </core>
+
   <theme>
     <name></name>
     <cornerRadius>0</cornerRadius>
@@ -1046,6 +1215,18 @@ EOF
 
 </labwc_config>
 EOF
+
+        # ── Override Debian/RPi Chromium defaults for kiosk performance ──────
+        cat > /etc/chromium.d/spoolbuddy-kiosk << 'CHROMIUM_EOF'
+# SpoolBuddy kiosk: add kiosk-specific flags on top of Pi defaults.
+# Preserves Pi GPU settings (gpu-rasterization, ANGLE/GLES) for stability.
+CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-smooth-scrolling"
+CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-extensions"
+CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-background-timer-throttling"
+CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-renderer-backgrounding"
+CHROMIUM_FLAGS="$CHROMIUM_FLAGS --disable-crash-reporter"
+CHROMIUM_EOF
+        success "Chromium kiosk performance flags installed"
 
         # ── kiosk launcher (dynamic URL from spoolbuddy/.env) ─────────────────
         local kiosk_launcher="/usr/local/bin/spoolbuddy-kiosk-launch"
@@ -1079,11 +1260,55 @@ else
     kiosk_url="\$FALLBACK_URL"
 fi
 
+# Wait for the Bambuddy backend to be reachable before launching Chromium.
+# Without this the browser opens before uvicorn has bound to the port on a
+# cold boot and the user sees an ERR_CONNECTION_REFUSED splash until they
+# manually reload. Probe /health (no auth, no body) with a short timeout.
+probe_url="\${backend_url:-http://localhost}/health"
+for _i in \$(seq 1 60); do
+    if curl -sf --max-time 2 "\$probe_url" >/dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+done
+
+# Ephemeral user-data-dir under /tmp + wipe on every launch.
+#
+# The kiosk has no per-user state worth persisting (the auth token is in
+# the URL query, not a stored cookie), but the default profile at
+# ~/.config/chromium was accumulating two specific kinds of state across
+# reboots that broke deploys badly:
+#
+#   1. HTTP disk cache holding old index.html across browser restarts.
+#      Chromium's heuristic-cache freshness window kept the old HTML
+#      "fresh" for days, which referenced an old content-hashed bundle,
+#      so newly deployed code never reached the running tab even after
+#      pkill+relaunch. Reproduced in the wild during the #1133 rollout
+#      — the kiosk kept showing the pre-fix picker for hours after every
+#      cache-clear attempt because the persistent profile would re-seed
+#      the cache from disk on next start.
+#   2. A stuck Service Worker registration, which intercepted requests
+#      with its own cache layer (CacheStorage), independent of the HTTP
+#      cache. Even after \`rm -rf Default/Cache/*\` the SW could replay
+#      stale responses from CacheStorage until explicitly unregistered.
+#
+# Wiping the user-data-dir on every launch is the simplest, most
+# bulletproof escape hatch — every kiosk restart is now functionally
+# equivalent to a private-window first-load. Future deploys propagate
+# automatically: the next chromium launch picks up the latest bundle
+# without any extra tooling. Trade-off is a slightly slower first paint
+# (no warm cache) and zero offline support, neither of which matter for
+# a single-purpose kiosk facing a backend on the same LAN.
+USER_DATA_DIR="/tmp/spoolbuddy-kiosk-userdata"
+rm -rf "\$USER_DATA_DIR"
+
 exec chromium --kiosk --no-first-run --disable-infobars \
     --disable-session-crashed-bubble --disable-features=TranslateUI \
     --noerrdialogs --disable-component-update \
     --overscroll-history-navigation=0 \
     --ozone-platform=wayland \
+    --disable-crash-reporter --disable-breakpad \
+    --user-data-dir="\$USER_DATA_DIR" \
     "\$kiosk_url"
 EOF
 
@@ -1099,6 +1324,12 @@ EOF
         cat > "$labwc_dir/autostart" << EOF
 # Force 1024x600 (panel doesn't advertise this natively)
 wlr-randr --output HDMI-A-1 --custom-mode 1024x600@60 &
+
+# Idle watchdog: powers off HDMI via wlopm after the configured inactivity
+# timeout (SpoolBuddy Settings → Display → Screen blank timeout). Reads the
+# current value from the backend on startup; UI changes take effect on the
+# next reboot / kiosk restart.
+$INSTALL_PATH/spoolbuddy/install/spoolbuddy-idle.sh &
 
 # Launch Chromium via helper that resolves URL from spoolbuddy/.env
 $kiosk_launcher &
@@ -1415,6 +1646,7 @@ main() {
         create_bambuddy_directories
         create_bambuddy_env
         create_bambuddy_service
+        bootstrap_spoolbuddy_kiosk_key
         echo ""
     fi
 
@@ -1443,10 +1675,7 @@ main() {
         echo -e "  ${BOLD}Next steps:${NC}"
         echo -e "    1. Reboot (required for kiosk, Plymouth splash, and hardware changes)"
         echo -e "    2. The touchscreen kiosk will start automatically after reboot"
-        echo -e "    3. On another device, open ${CYAN}http://$ip_addr:$BAMBUDDY_PORT${NC}"
-        echo -e "    4. Go to Settings -> API Keys and create an API key"
-        echo -e "    5. Update the API key in: ${CYAN}$INSTALL_PATH/spoolbuddy/.env${NC}"
-        echo -e "    6. Restart SpoolBuddy: ${CYAN}sudo systemctl restart spoolbuddy${NC}"
+        echo -e "    3. On another device, open ${CYAN}http://$ip_addr:$BAMBUDDY_PORT${NC} to complete first-run admin setup"
     fi
 
     echo ""

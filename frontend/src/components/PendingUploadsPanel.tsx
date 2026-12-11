@@ -9,6 +9,7 @@ import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
 import { ConfirmModal } from './ConfirmModal';
 import { formatFileSize } from '../utils/file';
+import { assignableProjects } from '../utils/projectTree';
 
 function formatTimeAgo(dateStr: string): string {
   const date = new Date(dateStr);
@@ -54,7 +55,7 @@ function PendingUploadItem({
           <div className="flex items-center gap-3">
             <FileBox className="w-8 h-8 text-bambu-green flex-shrink-0" />
             <div>
-              <p className="text-white font-medium">{upload.filename}</p>
+              <p className="text-white font-medium" title={upload.filename}>{upload.display_name || upload.filename}</p>
               <div className="flex items-center gap-2 text-xs text-bambu-gray">
                 <span>{formatFileSize(upload.file_size)}</span>
                 <span>·</span>
@@ -102,7 +103,7 @@ function PendingUploadItem({
               {isDiscarding ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
-                <Trash2 className="w-4 h-4 text-red-400" />
+                <Trash2 className="w-4 h-4 text-red-600 dark:text-red-400" />
               )}
             </Button>
           </div>
@@ -183,10 +184,12 @@ export function PendingUploadsPanel() {
     refetchInterval: 10000, // Refresh every 10 seconds
   });
 
-  // Fetch projects for dropdown
+  // Fetch projects for dropdown. Nothing pending is filed anywhere yet, so
+  // there is no current project to hold on to -- archived ones just go (#2888).
   const { data: projects } = useQuery({
     queryKey: ['projects'],
     queryFn: () => api.getProjects(),
+    select: (rows) => assignableProjects([...rows].sort((a, b) => a.name.localeCompare(b.name))),
   });
 
   // Archive mutation

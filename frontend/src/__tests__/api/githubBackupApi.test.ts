@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
+import { api } from '../../api/client';
 import type {
   GitHubBackupConfig,
   GitHubBackupStatus,
@@ -33,6 +34,8 @@ describe('GitHub Backup API Types', () => {
       backup_kprofiles: true,
       backup_cloud_profiles: true,
       backup_settings: false,
+      backup_spools: false,
+      backup_archives: false,
       enabled: true,
       last_backup_at: '2026-01-27T10:00:00Z',
       last_backup_status: 'success',
@@ -46,6 +49,8 @@ describe('GitHub Backup API Types', () => {
     expect(config.id).toBe(1);
     expect(config.has_token).toBe(true);
     expect(config.schedule_type).toBe('daily');
+    expect(config.backup_spools).toBe(false);
+    expect(config.backup_archives).toBe(false);
   });
 
   it('GitHubBackupStatus has correct shape', () => {
@@ -96,6 +101,34 @@ describe('GitHub Backup API Types', () => {
     expect(log.files_changed).toBe(5);
   });
 
+  it('GitHubBackupConfig supports spool and archive backup toggles', () => {
+    const config: GitHubBackupConfig = {
+      id: 2,
+      repository_url: 'https://github.com/test/full-backup',
+      has_token: true,
+      branch: 'main',
+      schedule_enabled: false,
+      schedule_type: 'daily',
+      backup_kprofiles: true,
+      backup_cloud_profiles: false,
+      backup_settings: false,
+      backup_spools: true,
+      backup_archives: true,
+      enabled: true,
+      last_backup_at: null,
+      last_backup_status: null,
+      last_backup_message: null,
+      last_backup_commit_sha: null,
+      next_scheduled_run: null,
+      created_at: '2026-04-01T00:00:00Z',
+      updated_at: '2026-04-01T00:00:00Z',
+    };
+
+    expect(config.backup_spools).toBe(true);
+    expect(config.backup_archives).toBe(true);
+    expect(config.backup_cloud_profiles).toBe(false);
+  });
+
   it('GitHubBackupLog can have error', () => {
     const log: GitHubBackupLog = {
       id: 2,
@@ -139,6 +172,8 @@ describe('GitHub Backup API Endpoints', () => {
       backup_kprofiles: true,
       backup_cloud_profiles: true,
       backup_settings: false,
+      backup_spools: true,
+      backup_archives: true,
       enabled: true,
       last_backup_at: null,
       last_backup_status: null,
@@ -251,10 +286,11 @@ describe('GitHub Backup API Endpoints', () => {
       })
     );
 
-    const response = await fetch(
-      `${API_BASE}/github-backup/test?repo_url=https://github.com/test/repo&token=ghp_test`,
-      { method: 'POST' }
-    );
+    const response = await fetch(`${API_BASE}/github-backup/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo_url: 'https://github.com/test/repo', token: 'ghp_test' }),
+    });
     const data = await response.json();
     expect(data.success).toBe(true);
     expect(data.repo_name).toBe('test/repo');
@@ -272,12 +308,33 @@ describe('GitHub Backup API Endpoints', () => {
       })
     );
 
-    const response = await fetch(
-      `${API_BASE}/github-backup/test?repo_url=https://github.com/test/repo&token=invalid`,
-      { method: 'POST' }
-    );
+    const response = await fetch(`${API_BASE}/github-backup/test`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo_url: 'https://github.com/test/repo', token: 'invalid' }),
+    });
     const data = await response.json();
     expect(data.success).toBe(false);
     expect(data.message).toBe('Authentication failed');
+  });
+
+  it('testGitHubConnection carries the credentials in the request body, not the URL', async () => {
+    let seen: { url: string; body: unknown } | null = null;
+    server.use(
+      http.post('*/api/v1/github-backup/test', async ({ request }) => {
+        seen = { url: request.url, body: await request.json() };
+        return HttpResponse.json({ success: true, message: 'ok', is_private: true });
+      })
+    );
+
+    await api.testGitHubConnection('https://github.com/test/backup-repo', 'ghp_typed_value', 'gitea');
+
+    expect(seen!.url).not.toContain('ghp_typed_value');
+    expect(new URL(seen!.url).search).toBe('');
+    expect(seen!.body).toEqual({
+      repo_url: 'https://github.com/test/backup-repo',
+      token: 'ghp_typed_value',
+      provider: 'gitea',
+    });
   });
 });

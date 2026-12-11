@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import type { UnlinkedSpool } from '../api/client';
 import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
+import { getSwatchStyle } from '../utils/colors';
 
 interface LinkSpoolModalProps {
   isOpen: boolean;
@@ -38,6 +39,7 @@ export function LinkSpoolModal({ isOpen, onClose, tagUid, trayUuid, printerId, a
       const q = search.toLowerCase();
       return (
         (s.filament_name && s.filament_name.toLowerCase().includes(q)) ||
+        (s.filament_vendor && s.filament_vendor.toLowerCase().includes(q)) ||
         (s.filament_material && s.filament_material.toLowerCase().includes(q)) ||
         String(s.id).includes(q)
       );
@@ -55,6 +57,7 @@ export function LinkSpoolModal({ isOpen, onClose, tagUid, trayUuid, printerId, a
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['unlinked-spools'] });
       queryClient.invalidateQueries({ queryKey: ['linked-spools'] });
+      queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] });
       showToast(t('spoolman.linkSuccess'), 'success');
       onClose();
     },
@@ -124,13 +127,14 @@ export function LinkSpoolModal({ isOpen, onClose, tagUid, trayUuid, printerId, a
               >
                 <span
                   className="w-6 h-6 rounded-full border border-black/20 flex-shrink-0"
-                  style={{ backgroundColor: spool.filament_color_hex ? `#${spool.filament_color_hex}` : '#808080' }}
+                  style={getSwatchStyle(spool.filament_color_hex)}
                 />
                 <div className="flex-1 min-w-0">
                   <div className="text-sm text-white font-medium truncate">
                     {spool.filament_name || t('spoolman.spoolId')}
                   </div>
                   <div className="text-xs text-bambu-gray truncate">
+                    {spool.filament_vendor ? `${spool.filament_vendor} · ` : ''}
                     {spool.filament_material || 'Unknown'} &middot; #{spool.id}
                   </div>
                 </div>

@@ -19,6 +19,7 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   SGD: 'S$',
   NZD: 'NZ$',
   MXN: 'MX$',
+  BZD: 'BZ$',
   MYR: 'RM',
   CZK: 'Kč',
   THB: '฿',
@@ -28,6 +29,10 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   HUF: 'Ft',
   ILS: '₪',
   UAH: '₴',
+  IDR: 'Rp',
+  PHP: '₱',
+  EGP: 'E£',
+  DOP: 'RD$',
 };
 
 export function getCurrencySymbol(currencyCode: string): string {

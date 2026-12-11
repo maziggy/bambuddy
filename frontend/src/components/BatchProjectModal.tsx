@@ -1,10 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, FolderKanban, Loader2, XCircle } from 'lucide-react';
+import { X, FolderKanban, Loader2, XCircle, Search } from 'lucide-react';
 import { api } from '../api/client';
 import { Card, CardContent } from './Card';
 import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
+import { invalidateArchiveAndProjectViews } from '../utils/projectQueries';
+import { assignableProjects } from '../utils/projectTree';
 
 interface BatchProjectModalProps {
   selectedIds: number[];
@@ -12,13 +15,28 @@ interface BatchProjectModalProps {
 }
 
 export function BatchProjectModal({ selectedIds, onClose }: BatchProjectModalProps) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const [query, setQuery] = useState('');
 
   const { data: projects, isLoading } = useQuery({
     queryKey: ['projects'],
     queryFn: () => api.getProjects(),
   });
+
+  // Assigning in bulk, so nothing here has a project to preserve: archived
+  // ones drop off outright (#2888).
+  const sortedProjects = useMemo(
+    () => (projects ? assignableProjects([...projects].sort((a, b) => a.name.localeCompare(b.name))) : undefined),
+    [projects],
+  );
+
+  const trimmed = query.trim().toLowerCase();
+  const visibleProjects = trimmed
+    ? sortedProjects?.filter((p) => p.name.toLowerCase().includes(trimmed))
+    : sortedProjects;
+  const showSearch = (sortedProjects?.length ?? 0) > 5;
 
   // Close on Escape key
   useEffect(() => {
@@ -29,25 +47,21 @@ export function BatchProjectModal({ selectedIds, onClose }: BatchProjectModalPro
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  // Helper to invalidate all project-related queries
-  const invalidateProjectQueries = () => {
-    queryClient.invalidateQueries({ queryKey: ['archives'] });
-    queryClient.invalidateQueries({ queryKey: ['projects'] });
-    // Invalidate project detail pages (partial match catches all project IDs)
-    queryClient.invalidateQueries({ queryKey: ['project'] });
-    queryClient.invalidateQueries({ queryKey: ['project-archives'] });
-  };
+  // Helper to invalidate all project-related queries. The shared version also
+  // covers the timeline and file-progress views, which this list was missing.
+  const invalidateProjectQueries = () => invalidateArchiveAndProjectViews(queryClient);
 
   // Assign to project mutation (uses bulk API)
   const assignMutation = useMutation({
     mutationFn: async (projectId: number) => {
-      await api.addArchivesToProject(projectId, selectedIds);
-      return projectId;
+      // The server skips archives the user may not change, so count what it added.
+      const { count } = await api.addArchivesToProject(projectId, selectedIds);
+      return { projectId, count };
     },
-    onSuccess: (projectId) => {
+    onSuccess: ({ projectId, count }) => {
       const project = projects?.find(p => p.id === projectId);
       invalidateProjectQueries();
-      showToast(`Added ${selectedIds.length} archive${selectedIds.length !== 1 ? 's' : ''} to "${project?.name}"`);
+      showToast(`Added ${count} archive${count !== 1 ? 's' : ''} to "${project?.name}"`);
       onClose();
     },
     onError: () => {
@@ -115,7 +129,7 @@ export function BatchProjectModal({ selectedIds, onClose }: BatchProjectModalPro
                   className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark hover:bg-bambu-dark-tertiary border border-bambu-dark-tertiary transition-colors text-left disabled:opacity-50"
                 >
                   <div className="w-8 h-8 rounded-full bg-red-500/20 flex items-center justify-center shrink-0">
-                    <XCircle className="w-4 h-4 text-red-400" />
+                    <XCircle className="w-4 h-4 text-red-600 dark:text-red-400" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-white font-medium">Remove from project</p>
@@ -127,7 +141,7 @@ export function BatchProjectModal({ selectedIds, onClose }: BatchProjectModalPro
                 </button>
 
                 {/* Divider */}
-                {projects && projects.length > 0 && (
+                {sortedProjects && sortedProjects.length > 0 && (
                   <div className="flex items-center gap-2 py-2">
                     <div className="flex-1 h-px bg-bambu-dark-tertiary" />
                     <span className="text-xs text-bambu-gray">or assign to</span>
@@ -135,8 +149,22 @@ export function BatchProjectModal({ selectedIds, onClose }: BatchProjectModalPro
                   </div>
                 )}
 
+                {/* Search input */}
+                {showSearch && (
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-bambu-gray pointer-events-none" />
+                    <input
+                      type="text"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder={t('archives.menu.searchProjects')}
+                      className="w-full pl-9 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray text-sm focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                )}
+
                 {/* Project list */}
-                {projects?.map((project) => (
+                {visibleProjects?.map((project) => (
                   <button
                     key={project.id}
                     onClick={() => assignMutation.mutate(project.id)}
@@ -165,10 +193,14 @@ export function BatchProjectModal({ selectedIds, onClose }: BatchProjectModalPro
                   </button>
                 ))}
 
-                {(!projects || projects.length === 0) && (
+                {(!sortedProjects || sortedProjects.length === 0) && (
                   <p className="text-center text-bambu-gray py-4">
                     No projects yet. Create one from the Projects page.
                   </p>
+                )}
+
+                {sortedProjects && sortedProjects.length > 0 && visibleProjects?.length === 0 && (
+                  <p className="text-center text-bambu-gray text-sm py-4">—</p>
                 )}
               </div>
             )}

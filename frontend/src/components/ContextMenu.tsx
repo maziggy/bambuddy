@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useLayoutEffect } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Search } from 'lucide-react';
 
 export interface ContextMenuItem {
   label: string;
@@ -9,6 +9,9 @@ export interface ContextMenuItem {
   disabled?: boolean;
   divider?: boolean;
   submenu?: ContextMenuItem[];
+  // When set on an item with a submenu, render a search input above the
+  // submenu items that filters by label (case-insensitive).
+  submenuSearchPlaceholder?: string;
   title?: string;
 }
 
@@ -17,9 +20,105 @@ interface ContextMenuProps {
   y: number;
   items: ContextMenuItem[];
   onClose: () => void;
+  // The element that opened the menu. A mousedown on it is not "outside":
+  // without this the anchor's click handler runs after the menu has already
+  // been dismissed and cannot act as a close toggle.
+  anchorRef?: React.RefObject<HTMLElement | null>;
 }
 
-export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+interface SubmenuPanelProps {
+  items: ContextMenuItem[];
+  searchPlaceholder?: string;
+  onClose: () => void;
+  className: string;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
+}
+
+function SubmenuPanel({
+  items,
+  searchPlaceholder,
+  onClose,
+  className,
+  onMouseEnter,
+  onMouseLeave,
+}: SubmenuPanelProps) {
+  const [query, setQuery] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (searchPlaceholder) {
+      // Defer focus so it survives the mouse event that opened the submenu.
+      const id = window.setTimeout(() => inputRef.current?.focus(), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [searchPlaceholder]);
+
+  const trimmed = query.trim().toLowerCase();
+  const filteredItems = searchPlaceholder && trimmed
+    ? items.filter((i) => i.label.toLowerCase().includes(trimmed))
+    : items;
+
+  return (
+    <div
+      className={className}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+    >
+      {searchPlaceholder && (
+        <div className="sticky top-0 z-[1] px-2 py-1.5 bg-bambu-dark-secondary border-b border-bambu-dark-tertiary">
+          <div className="relative">
+            <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-bambu-gray pointer-events-none" />
+            <input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const first = filteredItems.find((i) => !i.disabled);
+                  if (first) {
+                    first.onClick();
+                    onClose();
+                  }
+                }
+              }}
+              placeholder={searchPlaceholder}
+              className="w-full pl-7 pr-2 py-1 text-sm bg-bambu-dark border border-bambu-dark-tertiary rounded text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+            />
+          </div>
+        </div>
+      )}
+      {filteredItems.map((subItem, subIndex) => (
+        <button
+          key={subIndex}
+          onClick={() => {
+            if (!subItem.disabled) {
+              subItem.onClick();
+              onClose();
+            }
+          }}
+          disabled={subItem.disabled}
+          className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${
+            subItem.disabled
+              ? 'text-bambu-gray cursor-not-allowed'
+              : subItem.danger
+              ? 'text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-400/10'
+              : 'text-white hover:bg-bambu-dark-tertiary'
+          }`}
+        >
+          {subItem.icon && <span className="w-4 h-4 flex-shrink-0 flex items-center justify-center">{subItem.icon}</span>}
+          <span className="flex-1 truncate">{subItem.label}</span>
+        </button>
+      ))}
+      {searchPlaceholder && filteredItems.length === 0 && (
+        <div className="px-3 py-2 text-sm text-bambu-gray text-center italic">—</div>
+      )}
+    </div>
+  );
+}
+
+export function ContextMenu({ x, y, items, onClose, anchorRef }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [activeSubmenu, setActiveSubmenu] = useState<number | null>(null);
   const submenuTimeoutRef = useRef<number | null>(null);
@@ -29,9 +128,9 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
+      const target = e.target as Node;
+      if (menuRef.current?.contains(target) || anchorRef?.current?.contains(target)) return;
+      onClose();
     };
 
     const handleEscape = (e: KeyboardEvent) => {
@@ -40,7 +139,12 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
       }
     };
 
-    const handleScroll = () => {
+    const handleScroll = (e: Event) => {
+      // Internal submenu scroll (overflow-y-auto on the submenu panel) must
+      // not dismiss the menu — only close on scroll outside our own subtree.
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) {
+        return;
+      }
       onClose();
     };
 
@@ -56,7 +160,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
         clearTimeout(submenuTimeoutRef.current);
       }
     };
-  }, [onClose]);
+  }, [onClose, anchorRef]);
 
   // Adjust position to keep menu in viewport - use useLayoutEffect for synchronous measurement
   useLayoutEffect(() => {
@@ -165,11 +269,11 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
               }}
               disabled={item.disabled}
               title={item.title}
-              className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${
+              className={`group w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${
                 item.disabled
                   ? 'text-bambu-gray cursor-not-allowed'
                   : item.danger
-                  ? 'text-red-400 hover:bg-red-400/10'
+                  ? 'text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-400/10'
                   : 'text-white hover:bg-bambu-dark-tertiary'
               } ${hasSubmenu && activeSubmenu === index ? 'bg-bambu-dark-tertiary' : ''}`}
             >
@@ -179,8 +283,11 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
             </button>
             {/* Submenu */}
             {hasSubmenu && activeSubmenu === index && (
-              <div
-                className={`absolute min-w-[160px] bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-xl py-1 overflow-hidden max-h-[300px] overflow-y-auto z-[60] ${
+              <SubmenuPanel
+                items={item.submenu!}
+                searchPlaceholder={item.submenuSearchPlaceholder}
+                onClose={onClose}
+                className={`absolute min-w-[200px] bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-xl py-1 overflow-hidden max-h-[300px] overflow-y-auto z-[60] ${
                   openSubmenuLeft ? 'right-full mr-1' : 'left-full ml-1'
                 } ${submenuPositions[index] === 'bottom' ? 'bottom-0' : 'top-0'}`}
                 onMouseEnter={() => {
@@ -190,30 +297,7 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
                   }
                 }}
                 onMouseLeave={() => handleMouseLeaveSubmenu()}
-              >
-                {item.submenu!.map((subItem, subIndex) => (
-                  <button
-                    key={subIndex}
-                    onClick={() => {
-                      if (!subItem.disabled) {
-                        subItem.onClick();
-                        onClose();
-                      }
-                    }}
-                    disabled={subItem.disabled}
-                    className={`w-full flex items-center gap-2 px-3 py-2 text-sm text-left transition-colors ${
-                      subItem.disabled
-                        ? 'text-bambu-gray cursor-not-allowed'
-                        : subItem.danger
-                        ? 'text-red-400 hover:bg-red-400/10'
-                        : 'text-white hover:bg-bambu-dark-tertiary'
-                    }`}
-                  >
-                    {subItem.icon && <span className="w-4 h-4 flex-shrink-0 flex items-center justify-center">{subItem.icon}</span>}
-                    {subItem.label}
-                  </button>
-                ))}
-              </div>
+              />
             )}
           </div>
         );

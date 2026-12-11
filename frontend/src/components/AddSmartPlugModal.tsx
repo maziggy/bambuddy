@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
-import { X, Save, Loader2, Wifi, WifiOff, CheckCircle, Bell, Clock, LayoutGrid, Search, Plug, Power, Home, Radio, Eye } from 'lucide-react';
+import { X, Save, Loader2, Wifi, WifiOff, CheckCircle, Bell, Clock, LayoutGrid, Search, Plug, Power, Home, Radio, Eye, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api/client';
 import type { SmartPlug, SmartPlugCreate, SmartPlugUpdate, DiscoveredTasmotaDevice } from '../api/client';
 import { Button } from './Button';
+import { SECRET_PLACEHOLDER, selectPlaceholderOnFocus } from '../utils/secrets';
 
 interface AddSmartPlugModalProps {
   plug?: SmartPlug | null;
@@ -17,7 +18,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
   const isEditing = !!plug;
 
   // Plug type selection
-  const [plugType, setPlugType] = useState<'tasmota' | 'homeassistant' | 'mqtt'>(plug?.plug_type || 'tasmota');
+  const [plugType, setPlugType] = useState<'tasmota' | 'homeassistant' | 'mqtt' | 'rest'>(plug?.plug_type || 'tasmota');
 
   const [name, setName] = useState(plug?.name || '');
   // Tasmota fields
@@ -38,10 +39,41 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
   const [mqttEnergyMultiplier, setMqttEnergyMultiplier] = useState<string>(
     (plug?.mqtt_energy_multiplier ?? 1).toString()
   );
+  const [mqttEnergyTotalPath, setMqttEnergyTotalPath] = useState(plug?.mqtt_energy_total_path || '');
+  const [mqttEnergyTotalMultiplier, setMqttEnergyTotalMultiplier] = useState<string>(
+    (plug?.mqtt_energy_total_multiplier ?? 1).toString()
+  );
   // MQTT fields - State
   const [mqttStateTopic, setMqttStateTopic] = useState(plug?.mqtt_state_topic || '');
   const [mqttStatePath, setMqttStatePath] = useState(plug?.mqtt_state_path || '');
   const [mqttStateOnValue, setMqttStateOnValue] = useState(plug?.mqtt_state_on_value || '');
+  // REST fields
+  const [restOnUrl, setRestOnUrl] = useState(plug?.rest_on_url || '');
+  const [restOnBody, setRestOnBody] = useState(plug?.rest_on_body || '');
+  const [restOffUrl, setRestOffUrl] = useState(plug?.rest_off_url || '');
+  const [restOffBody, setRestOffBody] = useState(plug?.rest_off_body || '');
+  const [restMethod, setRestMethod] = useState(plug?.rest_method || 'POST');
+  const [restHeaders, setRestHeaders] = useState(plug?.rest_headers || '');
+  const [restStatusUrl, setRestStatusUrl] = useState(plug?.rest_status_url || '');
+  const [restStatusPath, setRestStatusPath] = useState(plug?.rest_status_path || '');
+  const [restStatusOnValue, setRestStatusOnValue] = useState(plug?.rest_status_on_value || '');
+  const [restPowerUrl, setRestPowerUrl] = useState(plug?.rest_power_url || '');
+  const [restPowerPath, setRestPowerPath] = useState(plug?.rest_power_path || '');
+  const [restPowerMultiplier, setRestPowerMultiplier] = useState<string>((plug?.rest_power_multiplier ?? 1).toString());
+  const [restEnergyUrl, setRestEnergyUrl] = useState(plug?.rest_energy_url || '');
+  // A saved secret does not follow a changed address: it must be entered again.
+  const passwordNeedsReentry = password === SECRET_PLACEHOLDER && ipAddress !== (plug?.ip_address || '');
+  const headersNeedReentry =
+    restHeaders === SECRET_PLACEHOLDER &&
+    (restOnUrl !== (plug?.rest_on_url || '') ||
+      restOffUrl !== (plug?.rest_off_url || '') ||
+      restStatusUrl !== (plug?.rest_status_url || '') ||
+      restPowerUrl !== (plug?.rest_power_url || '') ||
+      restEnergyUrl !== (plug?.rest_energy_url || ''));
+  const [restEnergyPath, setRestEnergyPath] = useState(plug?.rest_energy_path || '');
+  const [restEnergyMultiplier, setRestEnergyMultiplier] = useState<string>((plug?.rest_energy_multiplier ?? 1).toString());
+  const [restEnergyTotalPath, setRestEnergyTotalPath] = useState(plug?.rest_energy_total_path || '');
+  const [restEnergyTotalMultiplier, setRestEnergyTotalMultiplier] = useState<string>((plug?.rest_energy_total_multiplier ?? 1).toString());
   // HA energy sensor entities (optional)
   const [haPowerEntity, setHaPowerEntity] = useState(plug?.ha_power_entity || '');
   const [haEnergyTodayEntity, setHaEnergyTodayEntity] = useState(plug?.ha_energy_today_entity || '');
@@ -66,6 +98,9 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
   const energyTotalDropdownRef = useRef<HTMLDivElement>(null);
 
   const [printerId, setPrinterId] = useState<number | null>(plug?.printer_id || null);
+  // #2629: defaults to true (a plug linked to a printer usually powers it);
+  // users turn it off for accessories like a filter fan or chamber light.
+  const [controlsPrinterPower, setControlsPrinterPower] = useState(plug?.controls_printer_power ?? true);
   const [testResult, setTestResult] = useState<{ success: boolean; state?: string | null; device_name?: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -234,7 +269,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
 
   // Test connection mutation
   const testMutation = useMutation({
-    mutationFn: () => api.testSmartPlugConnection(ipAddress, username || null, password || null),
+    mutationFn: () => api.testSmartPlugConnection(ipAddress, username || null, password || null, plug?.id),
     onSuccess: (result) => {
       setTestResult(result);
       setError(null);
@@ -321,6 +356,13 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
       }
     }
 
+    if (plugType === 'rest') {
+      if (!restOnUrl.trim() && !restOffUrl.trim()) {
+        setError(t('smartPlugs.restUrlRequired'));
+        return;
+      }
+    }
+
     const data = {
       name: name.trim(),
       plug_type: plugType,
@@ -338,13 +380,34 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
       mqtt_energy_topic: plugType === 'mqtt' ? (mqttEnergyTopic.trim() || null) : null,
       mqtt_energy_path: plugType === 'mqtt' ? (mqttEnergyPath.trim() || null) : null,
       mqtt_energy_multiplier: plugType === 'mqtt' ? (parseFloat(mqttEnergyMultiplier) || 1) : 1,
+      mqtt_energy_total_path: plugType === 'mqtt' ? (mqttEnergyTotalPath.trim() || null) : null,
+      mqtt_energy_total_multiplier: plugType === 'mqtt' ? (parseFloat(mqttEnergyTotalMultiplier) || 1) : 1,
       // MQTT state fields
       mqtt_state_topic: plugType === 'mqtt' ? (mqttStateTopic.trim() || null) : null,
       mqtt_state_path: plugType === 'mqtt' ? (mqttStatePath.trim() || null) : null,
       mqtt_state_on_value: plugType === 'mqtt' ? (mqttStateOnValue.trim() || null) : null,
+      // REST fields
+      rest_on_url: plugType === 'rest' ? (restOnUrl.trim() || null) : null,
+      rest_on_body: plugType === 'rest' ? (restOnBody.trim() || null) : null,
+      rest_off_url: plugType === 'rest' ? (restOffUrl.trim() || null) : null,
+      rest_off_body: plugType === 'rest' ? (restOffBody.trim() || null) : null,
+      rest_method: plugType === 'rest' ? restMethod : null,
+      rest_headers: plugType === 'rest' ? (restHeaders.trim() || null) : null,
+      rest_status_url: plugType === 'rest' ? (restStatusUrl.trim() || null) : null,
+      rest_status_path: plugType === 'rest' ? (restStatusPath.trim() || null) : null,
+      rest_status_on_value: plugType === 'rest' ? (restStatusOnValue.trim() || null) : null,
+      rest_power_url: plugType === 'rest' ? (restPowerUrl.trim() || null) : null,
+      rest_power_path: plugType === 'rest' ? (restPowerPath.trim() || null) : null,
+      rest_power_multiplier: plugType === 'rest' ? (parseFloat(restPowerMultiplier) || 1) : 1,
+      rest_energy_url: plugType === 'rest' ? (restEnergyUrl.trim() || null) : null,
+      rest_energy_path: plugType === 'rest' ? (restEnergyPath.trim() || null) : null,
+      rest_energy_multiplier: plugType === 'rest' ? (parseFloat(restEnergyMultiplier) || 1) : 1,
+      rest_energy_total_path: plugType === 'rest' ? (restEnergyTotalPath.trim() || null) : null,
+      rest_energy_total_multiplier: plugType === 'rest' ? (parseFloat(restEnergyTotalMultiplier) || 1) : 1,
       username: plugType === 'tasmota' ? (username.trim() || null) : null,
       password: plugType === 'tasmota' ? (password.trim() || null) : null,
       printer_id: printerId,
+      controls_printer_power: controlsPrinterPower,
       // Power alerts
       power_alert_enabled: powerAlertEnabled,
       power_alert_high: powerAlertHigh ? parseFloat(powerAlertHigh) : null,
@@ -392,7 +455,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto">
           {error && (
-            <div className="p-3 bg-red-500/20 border border-red-500/50 rounded-lg text-sm text-red-400">
+            <div className="p-3 bg-red-100 dark:bg-red-500/20 border border-red-400 dark:border-red-500/50 rounded-lg text-sm text-red-700 dark:text-red-400">
               {error}
             </div>
           )}
@@ -447,6 +510,22 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
               >
                 <Radio className="w-4 h-4" />
                 MQTT
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPlugType('rest');
+                  setTestResult(null);
+                  setError(null);
+                }}
+                className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg font-medium transition-colors ${
+                  plugType === 'rest'
+                    ? 'bg-bambu-green text-white'
+                    : 'bg-bambu-dark text-bambu-gray hover:text-white border border-bambu-dark-tertiary'
+                }`}
+              >
+                <Globe className="w-4 h-4" />
+                REST
               </button>
             </div>
           )}
@@ -530,7 +609,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
               {/* HA not configured */}
               {!haConfigured && (
                 <div className="space-y-3">
-                  <div className="p-3 bg-yellow-500/20 border border-yellow-500/50 rounded-lg text-sm text-yellow-400">
+                  <div className="p-3 bg-yellow-100 dark:bg-yellow-500/20 border border-yellow-400 dark:border-yellow-500/50 rounded-lg text-sm text-yellow-700 dark:text-yellow-400">
                     {t('smartPlugs.haNotConfigured')}{' '}
                     <span className="font-medium">{t('smartPlugs.haSettingsPath')}</span>
                   </div>
@@ -557,7 +636,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
                   )}
 
                   {haEntitiesError && (
-                    <div className="p-3 bg-red-500/20 border border-red-500/50 rounded-lg text-sm text-red-400">
+                    <div className="p-3 bg-red-100 dark:bg-red-500/20 border border-red-400 dark:border-red-500/50 rounded-lg text-sm text-red-700 dark:text-red-400">
                       {t('smartPlugs.failedToLoadEntities', { error: (haEntitiesError as Error).message })}
                     </div>
                   )}
@@ -933,7 +1012,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
             <div className="space-y-3">
               {/* MQTT broker not configured */}
               {!settings?.mqtt_broker && (
-                <div className="p-3 bg-yellow-500/20 border border-yellow-500/50 rounded-lg text-sm text-yellow-400">
+                <div className="p-3 bg-yellow-100 dark:bg-yellow-500/20 border border-yellow-400 dark:border-yellow-500/50 rounded-lg text-sm text-yellow-700 dark:text-yellow-400">
                   {t('smartPlugs.mqttNotConfigured')}{' '}
                   <span className="font-medium">{t('smartPlugs.mqttSettingsPath')}</span>
                   {' '}{t('smartPlugs.mqttNotConfiguredSuffix')}
@@ -943,7 +1022,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
               {/* MQTT broker configured - show fields */}
               {settings?.mqtt_broker && (
                 <>
-                  <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-lg text-sm text-blue-300">
+                  <div className="p-3 bg-blue-50 dark:bg-blue-500/10 border border-blue-300 dark:border-blue-500/30 rounded-lg text-sm text-blue-700 dark:text-blue-300">
                     <p className="font-medium mb-1">{t('smartPlugs.monitorOnly')}</p>
                     <p className="text-xs opacity-80">
                       {t('smartPlugs.mqttMonitorOnlyDescription')}
@@ -1028,6 +1107,34 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
                     <p className="text-xs text-bambu-gray" style={{ whiteSpace: 'pre-line' }}>
                       {t('smartPlugs.mqttEnergyHint')}
                     </p>
+                    {/* Lifetime counter on the same topic (#3582) — per-print energy reads it. */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label htmlFor="mqtt-energy-total-path" className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restEnergyTotalPath')}</label>
+                        <input
+                          id="mqtt-energy-total-path"
+                          type="text"
+                          value={mqttEnergyTotalPath}
+                          onChange={(e) => setMqttEnergyTotalPath(e.target.value)}
+                          placeholder={t('smartPlugs.mqttEnergyTotalPathHint')}
+                          className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="mqtt-energy-total-multiplier" className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restEnergyTotalMultiplier')}</label>
+                        <input
+                          id="mqtt-energy-total-multiplier"
+                          type="text"
+                          value={mqttEnergyTotalMultiplier}
+                          onChange={(e) => setMqttEnergyTotalMultiplier(e.target.value)}
+                          placeholder="1"
+                          className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-xs text-bambu-gray">
+                      {t('smartPlugs.mqttEnergyTotalHint')}
+                    </p>
                   </div>
 
                   {/* State Section */}
@@ -1074,6 +1181,263 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
             </div>
           )}
 
+          {/* REST API Section */}
+          {plugType === 'rest' && (
+            <div className="space-y-3">
+              {/* Control Section */}
+              <div className="space-y-3 p-3 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary">
+                <p className="text-white font-medium text-sm">{t('smartPlugs.restControl')}</p>
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restMethod')}</label>
+                  <select
+                    value={restMethod}
+                    onChange={(e) => setRestMethod(e.target.value)}
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
+                  >
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                    <option value="PUT">PUT</option>
+                    <option value="PATCH">PATCH</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restOnUrl')}</label>
+                  <input
+                    type="text"
+                    value={restOnUrl}
+                    onChange={(e) => { setRestOnUrl(e.target.value); setTestResult(null); }}
+                    placeholder="http://openhab:8080/rest/items/MyPlug"
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restOnBody')} <span className="text-bambu-gray font-normal">({t('smartPlugs.optional')})</span></label>
+                  <input
+                    type="text"
+                    value={restOnBody}
+                    onChange={(e) => setRestOnBody(e.target.value)}
+                    placeholder={t('smartPlugs.restBodyHint')}
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restOffUrl')}</label>
+                  <input
+                    type="text"
+                    value={restOffUrl}
+                    onChange={(e) => { setRestOffUrl(e.target.value); setTestResult(null); }}
+                    placeholder="http://openhab:8080/rest/items/MyPlug"
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restOffBody')} <span className="text-bambu-gray font-normal">({t('smartPlugs.optional')})</span></label>
+                  <input
+                    type="text"
+                    value={restOffBody}
+                    onChange={(e) => setRestOffBody(e.target.value)}
+                    placeholder={t('smartPlugs.restBodyHint')}
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Headers Section */}
+              <div className="space-y-3 p-3 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary">
+                <p className="text-white font-medium text-sm">{t('smartPlugs.restHeaders')} <span className="text-bambu-gray font-normal">({t('smartPlugs.optional')})</span></p>
+                <div>
+                  <textarea
+                    value={restHeaders}
+                    onChange={(e) => setRestHeaders(e.target.value)}
+                    onFocus={selectPlaceholderOnFocus}
+                    placeholder={t('smartPlugs.restHeadersHint')}
+                    rows={2}
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none font-mono text-sm"
+                  />
+                  {restHeaders === SECRET_PLACEHOLDER && (
+                    <p className={`text-xs mt-1 ${headersNeedReentry ? 'text-yellow-400' : 'text-bambu-gray'}`}>
+                      {t(headersNeedReentry ? 'common.secretReenter' : 'common.secretKept')}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Status Polling Section (optional) */}
+              <div className="space-y-3 p-3 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary">
+                <p className="text-white font-medium text-sm">{t('smartPlugs.stateMonitoring')} <span className="text-bambu-gray font-normal">({t('smartPlugs.optional')})</span></p>
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restStatusUrl')}</label>
+                  <input
+                    type="text"
+                    value={restStatusUrl}
+                    onChange={(e) => setRestStatusUrl(e.target.value)}
+                    placeholder={t('smartPlugs.restStatusHint')}
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restStatusPath')}</label>
+                    <input
+                      type="text"
+                      value={restStatusPath}
+                      onChange={(e) => setRestStatusPath(e.target.value)}
+                      placeholder={t('smartPlugs.restPathHint')}
+                      className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restStatusOnValue')}</label>
+                    <input
+                      type="text"
+                      value={restStatusOnValue}
+                      onChange={(e) => setRestStatusOnValue(e.target.value)}
+                      placeholder="ON"
+                      className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Energy Monitoring (optional) */}
+              <div className="space-y-3 p-3 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary">
+                <p className="text-white font-medium text-sm">{t('smartPlugs.energyMonitoring')} <span className="text-bambu-gray font-normal">({t('smartPlugs.optional')})</span></p>
+
+                {/* Power */}
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restPowerUrl')} <span className="text-bambu-gray font-normal">({t('smartPlugs.optional')})</span></label>
+                  <input
+                    type="text"
+                    value={restPowerUrl}
+                    onChange={(e) => setRestPowerUrl(e.target.value)}
+                    placeholder={t('smartPlugs.restPowerUrlHint')}
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restPowerPath')}</label>
+                    <input
+                      type="text"
+                      value={restPowerPath}
+                      onChange={(e) => setRestPowerPath(e.target.value)}
+                      placeholder={t('smartPlugs.restPathHint')}
+                      className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restPowerMultiplier')}</label>
+                    <input
+                      type="text"
+                      value={restPowerMultiplier}
+                      onChange={(e) => setRestPowerMultiplier(e.target.value)}
+                      placeholder="1"
+                      className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Energy */}
+                <div>
+                  <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restEnergyUrl')} <span className="text-bambu-gray font-normal">({t('smartPlugs.optional')})</span></label>
+                  <input
+                    type="text"
+                    value={restEnergyUrl}
+                    onChange={(e) => setRestEnergyUrl(e.target.value)}
+                    placeholder={t('smartPlugs.restEnergyUrlHint')}
+                    className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restEnergyPath')}</label>
+                    <input
+                      type="text"
+                      value={restEnergyPath}
+                      onChange={(e) => setRestEnergyPath(e.target.value)}
+                      placeholder={t('smartPlugs.restPathHint')}
+                      className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restEnergyMultiplier')}</label>
+                    <input
+                      type="text"
+                      value={restEnergyMultiplier}
+                      onChange={(e) => setRestEnergyMultiplier(e.target.value)}
+                      placeholder="1"
+                      className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-bambu-gray">
+                  {t('smartPlugs.restEnergyHint')}
+                </p>
+
+                {/* Lifetime counter (#2539) — the only energy figure a Shelly has. */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restEnergyTotalPath')}</label>
+                    <input
+                      type="text"
+                      value={restEnergyTotalPath}
+                      onChange={(e) => setRestEnergyTotalPath(e.target.value)}
+                      placeholder={t('smartPlugs.restEnergyTotalPathHint')}
+                      className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.restEnergyTotalMultiplier')}</label>
+                    <input
+                      type="text"
+                      value={restEnergyTotalMultiplier}
+                      onChange={(e) => setRestEnergyTotalMultiplier(e.target.value)}
+                      placeholder="1"
+                      className="w-full px-3 py-2 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray focus:border-bambu-green focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-bambu-gray">
+                  {t('smartPlugs.restEnergyTotalHint')}
+                </p>
+              </div>
+
+              {/* Test Connection */}
+              {(restOnUrl.trim() || restOffUrl.trim()) && (
+                <div className="flex gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={async () => {
+                      setTestResult(null);
+                      try {
+                        const url = restOnUrl.trim() || restOffUrl.trim();
+                        const result = await api.testRESTConnection(url, restMethod, restHeaders.trim() || null, plug?.id);
+                        setTestResult({ success: result.success });
+                        if (!result.success) {
+                          setError(result.error || t('smartPlugs.addSmartPlug.connectionFailed'));
+                        }
+                      } catch {
+                        setTestResult({ success: false });
+                        setError(t('smartPlugs.addSmartPlug.connectionFailed'));
+                      }
+                    }}
+                    className="w-full"
+                  >
+                    <Wifi className="w-4 h-4" />
+                    {t('smartPlugs.testConnection')}
+                  </Button>
+                </div>
+              )}
+              {testResult && (
+                <div className={`flex items-center gap-2 text-sm ${testResult.success ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400'}`}>
+                  {testResult.success ? <CheckCircle className="w-4 h-4" /> : <WifiOff className="w-4 h-4" />}
+                  {testResult.success ? t('smartPlugs.connectionSuccess') : t('smartPlugs.addSmartPlug.connectionFailed')}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* IP Address - only show for Tasmota */}
           {plugType === 'tasmota' && (
             <div>
@@ -1111,7 +1475,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
             <div className={`p-3 rounded-lg flex items-center gap-2 ${
               testResult.success
                 ? 'bg-bambu-green/20 border border-bambu-green/50 text-bambu-green'
-                : 'bg-red-500/20 border border-red-500/50 text-red-400'
+                : 'bg-red-100 dark:bg-red-500/20 border border-red-400 dark:border-red-500/50 text-red-700 dark:text-red-400'
             }`}>
               {testResult.success ? (
                 <>
@@ -1165,9 +1529,15 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    onFocus={selectPlaceholderOnFocus}
                     placeholder="********"
                     className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                   />
+                  {password === SECRET_PLACEHOLDER && (
+                    <p className={`text-xs mt-1 ${passwordNeedsReentry ? 'text-yellow-400' : 'text-bambu-gray'}`}>
+                      {t(passwordNeedsReentry ? 'common.secretReenter' : 'common.secretKept')}
+                    </p>
+                  )}
                 </div>
               </div>
               <p className="text-xs text-bambu-gray -mt-2">
@@ -1195,6 +1565,26 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
               <p className="text-xs text-bambu-gray mt-1">
                 {t('smartPlugs.linkingDescription')}
               </p>
+
+              {/* Whether the plug feeds the printer itself, or is an accessory
+                  that merely follows the print cycle (#2629). */}
+              {printerId !== null && (
+                <div className="flex items-center justify-between mt-3">
+                  <div className="pr-3">
+                    <p className="text-sm text-white">{t('smartPlugs.controlsPrinterPower')}</p>
+                    <p className="text-xs text-bambu-gray">{t('smartPlugs.controlsPrinterPowerDescription')}</p>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={controlsPrinterPower}
+                      onChange={(e) => setControlsPrinterPower(e.target.checked)}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                  </label>
+                </div>
+              )}
             </div>
           )}
 

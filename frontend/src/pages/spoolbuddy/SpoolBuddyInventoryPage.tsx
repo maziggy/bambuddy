@@ -1,17 +1,28 @@
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Search, X, Package } from 'lucide-react';
+import { useOutletContext } from 'react-router-dom';
+import { Search, X, Package, QrCode } from 'lucide-react';
 import { api } from '../../api/client';
-import type { InventorySpool, SpoolAssignment } from '../../api/client';
-import { resolveSpoolColorName } from '../../utils/colors';
-import { formatSlotLabel } from '../../utils/amsHelpers';
+import type { InventorySpool } from '../../api/client';
+import { resolveSpoolColorName, getSwatchStyle, spoolColorString } from '../../utils/colors';
+import { SpoolPaint, SpoolShade } from '../../components/spoolbuddy/SpoolIcon';
+import { hasFilamentPaint, spoolSwatchStyle } from '../../components/spoolbuddy/spoolPaint';
+import { formatAssignmentSlotLabel } from '../../utils/amsHelpers';
+import { filterSpoolsByQuery } from '../../utils/inventorySearch';
+import { useColorCatalogVersion } from '../../hooks/useColorCatalogVersion';
+import { InventorySpoolInfoCard } from '../../components/spoolbuddy/InventorySpoolInfoCard';
+import { AssignToAmsModal } from '../../components/spoolbuddy/AssignToAmsModal';
+import { QrAssignTargetModal } from '../../components/QrAssignTargetModal';
+import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
+import { useToast } from '../../contexts/ToastContext';
+
+type SlotInfo = { ams_id: number; tray_id: number; printer_name?: string | null; printer_model?: string | null };
 
 type FilterMode = 'all' | 'in_ams' | string; // string = material name
 
 function spoolColor(spool: InventorySpool): string {
-  if (spool.rgba) return `#${spool.rgba.substring(0, 6)}`;
-  return '#808080';
+  return spoolColorString(spool.rgba);
 }
 
 function spoolRemaining(spool: InventorySpool): number {
@@ -29,14 +40,27 @@ function spoolDisplayName(spool: InventorySpool): string {
   return parts.join(' ');
 }
 
-function assignmentLabel(a: SpoolAssignment): string {
-  const isExternal = a.ams_id === 254 || a.ams_id === 255;
-  const isHt = !isExternal && a.ams_id >= 128;
-  return formatSlotLabel(a.ams_id, a.tray_id, isHt, isExternal);
+function assignmentLabel(a: SlotInfo): string {
+  return formatAssignmentSlotLabel(a);
 }
 
 /* Spool circle — same style as AMS page tray slots */
-function SpoolCircle({ color, size = 56 }: { color: string; size?: number }) {
+function SpoolCircle({ color, spool, size = 56 }: { color: string; spool?: InventorySpool; size?: number }) {
+  if (hasFilamentPaint(spool)) {
+    // Extra colours or an effect: paint the two rings with the Filament page's
+    // background and keep the shine and hub from the SVG on top (#3033).
+    return (
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
+        <SpoolPaint spool={spool} size={size} inset={2 / 56} />
+        <SpoolShade inset={8 / 56} />
+        <svg className="absolute inset-0" width={size} height={size} viewBox="0 0 56 56">
+          <ellipse cx="20" cy="20" rx="6" ry="4" fill="white" opacity="0.3" />
+          <circle cx="28" cy="28" r="8" fill="#2d2d2d" />
+          <circle cx="28" cy="28" r="5" fill="#1a1a1a" />
+        </svg>
+      </div>
+    );
+  }
   return (
     <svg width={size} height={size} viewBox="0 0 56 56">
       <circle cx="28" cy="28" r="26" fill={color} />
@@ -48,11 +72,26 @@ function SpoolCircle({ color, size = 56 }: { color: string; size?: number }) {
   );
 }
 
+// Renders inventory directly via React instead of embedding Spoolman's own UI in an
+// iframe. The iframe approach was dropped because this component lives inside the
+// SpoolBuddy shell and already has direct access to the same auth/query context,
+// making the iframe an unnecessary dependency on the Spoolman server being reachable
+// from the browser. No feature flag guards this: the internal UI is strictly superior
+// (works offline, supports local spools) and the raw Spoolman URL remains accessible
+// directly from the Settings page for users who want it.
 export function SpoolBuddyInventoryPage() {
+  const { sbState, selectedPrinterId } = useOutletContext<SpoolBuddyOutletContext>();
   const { t } = useTranslation();
+  // The spool filter below resolves colour names through the catalog; its
+  // memo has to recompute when the catalog finishes loading (#3090).
+  const colorCatalogVersion = useColorCatalogVersion();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [selectedSpoolId, setSelectedSpoolId] = useState<number | null>(null);
+  const [showAssignAmsModal, setShowAssignAmsModal] = useState(false);
+  const [qrTargetModalOpen, setQrTargetModalOpen] = useState(false);
 
   const { data: spoolmanSettings } = useQuery({
     queryKey: ['spoolman-settings'],
@@ -60,9 +99,12 @@ export function SpoolBuddyInventoryPage() {
     staleTime: 5 * 60 * 1000,
   });
 
-  const { data: spools = [], isLoading } = useQuery({
-    queryKey: ['inventory-spools'],
-    queryFn: () => api.getSpools(false),
+  const spoolmanMode = spoolmanSettings?.spoolman_enabled === 'true' && !!spoolmanSettings?.spoolman_url;
+
+  const { data: spools = [], isLoading, refetch: refetchSpools } = useQuery({
+    queryKey: spoolmanMode ? ['spoolman-inventory-spools'] : ['inventory-spools'],
+    queryFn: () => spoolmanMode ? api.getSpoolmanInventorySpools(false) : api.getSpools(false),
+    enabled: spoolmanSettings !== undefined,
     refetchInterval: 30000,
   });
 
@@ -70,19 +112,41 @@ export function SpoolBuddyInventoryPage() {
     queryKey: ['spool-assignments'],
     queryFn: () => api.getAssignments(),
     refetchInterval: 30000,
+    enabled: !spoolmanMode,
   });
 
-  // Build assignment lookup: spool_id → assignment
-  const assignmentMap = useMemo(() => {
-    const map: Record<number, SpoolAssignment> = {};
-    assignments.forEach(a => { map[a.spool_id] = a; });
+  const { data: spoolmanAssignments = [] } = useQuery({
+    queryKey: ['spoolman-slot-assignments'],
+    queryFn: () => api.getSpoolmanSlotAssignments(),
+    refetchInterval: 30000,
+    enabled: spoolmanMode,
+  });
+
+  const unassignSpoolMutation = useMutation({
+    mutationFn: (spoolId: number) => api.unassignSpoolmanSlot(spoolId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] });
+      void queryClient.invalidateQueries({ queryKey: ['spoolman-inventory-spools'] });
+    },
+    onError: () => showToast(t('inventory.unassignFailed', 'Failed to unassign spool'), 'error'),
+  });
+
+  // Build assignment lookup: spool_id → SlotInfo
+  const assignmentMap = useMemo((): Record<number, SlotInfo> => {
+    if (spoolmanMode) {
+      const map: Record<number, SlotInfo> = {};
+      spoolmanAssignments.forEach(a => { map[a.spoolman_spool_id] = { ams_id: a.ams_id, tray_id: a.tray_id, printer_model: a.printer_model }; });
+      return map;
+    }
+    const map: Record<number, SlotInfo> = {};
+    assignments.forEach(a => { map[a.spool_id] = { ams_id: a.ams_id, tray_id: a.tray_id, printer_name: a.printer_name, printer_model: a.printer_model }; });
     return map;
-  }, [assignments]);
+  }, [spoolmanMode, assignments, spoolmanAssignments]);
 
   const activeSpools = useMemo(() => spools.filter(s => !s.archived_at), [spools]);
 
   // Spools that have an AMS assignment
-  const assignedSpoolIds = useMemo(() => new Set(assignments.map(a => a.spool_id)), [assignments]);
+  const assignedSpoolIds = useMemo(() => new Set(Object.keys(assignmentMap).map(Number)), [assignmentMap]);
   const inAmsCount = useMemo(() => activeSpools.filter(s => assignedSpoolIds.has(s.id)).length, [activeSpools, assignedSpoolIds]);
 
   // Unique materials for filter pills
@@ -94,6 +158,11 @@ export function SpoolBuddyInventoryPage() {
 
   // Filter and sort
   const filteredSpools = useMemo(() => {
+    // Named so this memo depends on it: the search below resolves colour
+    // names through the catalog, which `resolveSpoolColorName` reads from
+    // module state the linter cannot follow. Without it a query typed
+    // before the catalog loads keeps its empty result (#3090).
+    void colorCatalogVersion;
     let list = activeSpools;
 
     if (filterMode === 'in_ams') {
@@ -102,16 +171,7 @@ export function SpoolBuddyInventoryPage() {
       list = list.filter(s => s.material === filterMode);
     }
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      list = list.filter(s =>
-        s.material.toLowerCase().includes(q) ||
-        (s.subtype && s.subtype.toLowerCase().includes(q)) ||
-        (s.brand && s.brand.toLowerCase().includes(q)) ||
-        (s.color_name && s.color_name.toLowerCase().includes(q)) ||
-        (s.note && s.note.toLowerCase().includes(q))
-      );
-    }
+    list = filterSpoolsByQuery(list, searchQuery.trim());
 
     // Sort: assigned spools first (by slot label), then by most recently updated
     return [...list].sort((a, b) => {
@@ -120,27 +180,21 @@ export function SpoolBuddyInventoryPage() {
       if (aAssigned !== bAssigned) return aAssigned - bAssigned;
       return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
     });
-  }, [activeSpools, filterMode, searchQuery, assignedSpoolIds]);
-
-  // Spoolman iframe mode
-  const spoolmanEnabled = spoolmanSettings?.spoolman_enabled === 'true' && spoolmanSettings?.spoolman_url;
-  if (spoolmanEnabled) {
-    return (
-      <div className="h-full flex flex-col">
-        <iframe
-          src={`${spoolmanSettings.spoolman_url.replace(/\/+$/, '')}/spool`}
-          className="flex-1 w-full border-0"
-          title="Spoolman"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-        />
-      </div>
-    );
-  }
+  }, [activeSpools, filterMode, searchQuery, assignedSpoolIds, colorCatalogVersion]);
 
   return (
     <div className="h-full flex flex-col">
       {/* Search + filter pills */}
       <div className="px-3 pt-3 pb-2 space-y-2.5">
+        {/* Scan-to-location (#1574) */}
+        <button
+          onClick={() => setQrTargetModalOpen(true)}
+          className="w-full flex items-center justify-center gap-2 py-2 bg-bambu-green/20 border border-bambu-green text-bambu-green rounded-lg text-sm font-medium hover:bg-bambu-green/30 transition-colors"
+        >
+          <QrCode className="w-4 h-4" />
+          {t('inventory.qrAssign.button')}
+        </button>
+
         {/* Search */}
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
@@ -220,14 +274,46 @@ export function SpoolBuddyInventoryPage() {
       {selectedSpoolId != null && (() => {
         const liveSpool = spools.find(s => s.id === selectedSpoolId);
         if (!liveSpool) return null;
+        const handleCloseDetail = () => {
+          setSelectedSpoolId(null);
+          setShowAssignAmsModal(false);
+        };
         return (
-          <SpoolDetailModal
-            spool={liveSpool}
-            assignment={assignmentMap[liveSpool.id]}
-            onClose={() => setSelectedSpoolId(null)}
-          />
+          <>
+            <SpoolDetailModal
+              spool={liveSpool}
+              assignment={assignmentMap[liveSpool.id]}
+              sbState={sbState}
+              onSyncWeight={() => {
+                void refetchSpools();
+              }}
+              onAssignToAms={() => setShowAssignAmsModal(true)}
+              onUnassignFromAms={
+                (spoolmanMode && assignmentMap[liveSpool.id])
+                  ? () => unassignSpoolMutation.mutate(liveSpool.id)
+                  : undefined
+              }
+              onClose={handleCloseDetail}
+            />
+            <AssignToAmsModal
+              isOpen={showAssignAmsModal}
+              onClose={() => setShowAssignAmsModal(false)}
+              spool={liveSpool}
+              printerId={selectedPrinterId}
+              variant="kiosk"
+              spoolmanMode={spoolmanMode}
+            />
+          </>
         );
       })()}
+
+      {qrTargetModalOpen && (
+        <QrAssignTargetModal
+          isOpen={qrTargetModalOpen}
+          onClose={() => setQrTargetModalOpen(false)}
+          spoolmanMode={spoolmanMode}
+        />
+      )}
     </div>
   );
 }
@@ -258,13 +344,13 @@ function FilterPill({ active, onClick, label, green }: {
 /* Catalog-style spool card matching the mockup */
 function CatalogCard({ spool, assignment, onClick }: {
   spool: InventorySpool;
-  assignment?: SpoolAssignment;
+  assignment?: SlotInfo;
   onClick: () => void;
 }) {
   const color = spoolColor(spool);
   const pct = spoolPct(spool);
   const remaining = spoolRemaining(spool);
-  const colorName = resolveSpoolColorName(spool.color_name, spool.rgba);
+  const colorName = resolveSpoolColorName(spool.color_name, spool.rgba, spool.color_name_is_synthesized);
 
   return (
     <button
@@ -272,7 +358,7 @@ function CatalogCard({ spool, assignment, onClick }: {
       className="bg-bambu-dark-secondary rounded-xl p-3 flex flex-col items-center text-center gap-1.5 border border-transparent hover:border-bambu-green/50 transition-colors"
     >
       {/* Spool icon */}
-      <SpoolCircle color={color} size={56} />
+      <SpoolCircle color={color} spool={spool} size={56} />
 
       {/* Material + Subtype */}
       <p className="text-xs font-semibold text-white leading-tight truncate w-full">
@@ -283,7 +369,7 @@ function CatalogCard({ spool, assignment, onClick }: {
       <div className="flex items-center gap-1 min-w-0 max-w-full">
         <span
           className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/10"
-          style={{ backgroundColor: color }}
+          style={spoolSwatchStyle(spool) ?? getSwatchStyle(spool.rgba)}
         />
         <span className="text-[11px] text-white/50 truncate">
           {colorName || '-'}
@@ -314,168 +400,54 @@ function CatalogCard({ spool, assignment, onClick }: {
 }
 
 /* Detail bottom sheet */
-function SpoolDetailModal({ spool, assignment, onClose }: {
+function SpoolDetailModal({ spool, assignment, sbState, onSyncWeight, onAssignToAms, onUnassignFromAms, onClose }: {
   spool: InventorySpool;
-  assignment?: SpoolAssignment;
+  assignment?: SlotInfo;
+  sbState: SpoolBuddyOutletContext['sbState'];
+  onSyncWeight: () => void;
+  onAssignToAms: () => void;
+  onUnassignFromAms?: () => void;
   onClose: () => void;
 }) {
-  const { t } = useTranslation();
-  const color = spoolColor(spool);
-  const pct = spoolPct(spool);
-  const remaining = spoolRemaining(spool);
-  const colorName = resolveSpoolColorName(spool.color_name, spool.rgba);
+  const useLiveScaleWeight = sbState.deviceOnline && sbState.weight !== null;
+  const modalScaleWeight = useLiveScaleWeight
+    ? Math.round(sbState.weight as number)
+    : null;
+  const persistedGrossWeight = spool.last_scale_weight != null ? Math.round(spool.last_scale_weight) : null;
 
   return (
-    <div className="fixed inset-0 z-50" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={onClose}>
       <div
-        className="h-full w-full bg-bambu-dark overflow-y-auto"
+        className="w-full max-w-md bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-2xl p-4 overflow-y-auto max-h-[90vh]"
         onClick={e => e.stopPropagation()}
       >
-        {/* Header with spool icon */}
-        <div className="flex items-center gap-4 p-4 pb-3">
-          <SpoolCircle color={color} size={72} />
-          <div className="flex-1 min-w-0">
-            <h2 className="text-lg font-semibold text-white">
-              {spoolDisplayName(spool)}
-            </h2>
-            {spool.brand && (
-              <p className="text-sm text-white/50">{spool.brand}</p>
-            )}
-            <div className="flex items-center gap-1.5 mt-1">
-              <span
-                className="w-3 h-3 rounded-full border border-white/10"
-                style={{ backgroundColor: color }}
-              />
-              <span className="text-sm text-white/60">
-                {colorName || '-'}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="px-4 pb-4 space-y-4">
-          {/* Remaining bar */}
-          <div>
-            <div className="flex justify-between text-xs text-white/50 mb-1.5">
-              <span>{t('spoolbuddy.inventory.remaining', 'Remaining')}</span>
-              <span>{Math.round(remaining)}g ({Math.round(pct)}%)</span>
-            </div>
-            <div className="h-3 bg-bambu-dark-secondary rounded-full overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${pct > 50 ? 'bg-bambu-green' : pct > 20 ? 'bg-yellow-500' : 'bg-red-500'}`}
-                style={{ width: `${Math.min(pct, 100)}%` }}
-              />
-            </div>
-          </div>
-
-          {/* AMS location */}
+        <div className="space-y-3">
           {assignment && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center justify-center gap-2">
               <span className="px-2.5 py-1 rounded-md text-xs font-bold bg-bambu-green/20 text-bambu-green">
                 {assignmentLabel(assignment)}
               </span>
               {assignment.printer_name && (
-                <span className="text-xs text-white/40">{assignment.printer_name}</span>
+                <span className="text-xs text-zinc-400">{assignment.printer_name}</span>
               )}
             </div>
           )}
 
-          {/* Detail grid */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <DetailItem
-              label={t('spoolbuddy.inventory.labelWeight', 'Label Weight')}
-              value={`${spool.label_weight}g`}
+          <div className="flex justify-center">
+            <InventorySpoolInfoCard
+              spool={spool}
+              liveScaleWeight={modalScaleWeight}
+              persistedGrossWeight={persistedGrossWeight}
+              onSyncWeight={onSyncWeight}
+              onAssignToAms={onAssignToAms}
+              isAssigned={!!assignment}
+              onUnassignFromAms={onUnassignFromAms}
+              onClose={onClose}
+              className="max-w-md"
             />
-            <DetailItem
-              label={t('spoolbuddy.inventory.weightUsed', 'Used')}
-              value={spool.weight_used > 0 ? `${Math.round(spool.weight_used)}g` : '-'}
-            />
-            <DetailItem
-              label={t('spoolbuddy.inventory.coreWeight', 'Core Weight')}
-              value={spool.core_weight > 0 ? `${spool.core_weight}g` : '-'}
-            />
-            <DetailItem
-              label={t('spoolbuddy.inventory.grossWeight', 'Gross Weight')}
-              value={`${spool.label_weight + spool.core_weight}g`}
-            />
-            {spool.nozzle_temp_min != null && spool.nozzle_temp_max != null && (
-              <DetailItem
-                label={t('spoolbuddy.inventory.nozzleTemp', 'Nozzle Temp')}
-                value={`${spool.nozzle_temp_min}-${spool.nozzle_temp_max}°C`}
-              />
-            )}
-            {spool.cost_per_kg != null && spool.cost_per_kg > 0 && (
-              <DetailItem
-                label={t('spoolbuddy.inventory.costPerKg', 'Cost/kg')}
-                value={`${spool.cost_per_kg.toFixed(2)}/kg`}
-              />
-            )}
-            {spool.last_scale_weight != null && (
-              <DetailItem
-                label={t('spoolbuddy.inventory.lastScaleWeight', 'Scale Weight')}
-                value={`${Math.round(spool.last_scale_weight)}g`}
-              />
-            )}
-            {spool.tag_uid && (
-              <DetailItem
-                label={t('spoolbuddy.inventory.tagId', 'Tag')}
-                value={spool.tag_uid}
-                mono
-              />
-            )}
-            {(spool.slicer_filament_name || spool.slicer_filament) && (
-              <DetailItem
-                label={t('spoolbuddy.inventory.slicerFilament', 'Slicer Filament')}
-                value={spool.slicer_filament_name || spool.slicer_filament || ''}
-              />
-            )}
           </div>
-
-          {/* K-Profiles */}
-          {spool.k_profiles && spool.k_profiles.length > 0 && (
-            <div>
-              <p className="text-xs text-white/40 mb-1.5">{t('spoolbuddy.inventory.kProfiles', 'PA K-Profiles')}</p>
-              <div className="space-y-1">
-                {spool.k_profiles.map(kp => (
-                  <div key={kp.id} className="flex items-center justify-between bg-bambu-dark-secondary rounded-lg px-3 py-2">
-                    <span className="text-sm text-white/70 truncate">
-                      {kp.name || `${kp.nozzle_diameter}mm ${kp.nozzle_type || ''}`}
-                    </span>
-                    <span className="text-sm font-mono text-bambu-green shrink-0 ml-2">
-                      {kp.k_value.toFixed(3)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Note */}
-          {spool.note && (
-            <div className="bg-bambu-dark-secondary rounded-lg p-3">
-              <p className="text-xs text-white/40 mb-1">{t('spoolbuddy.inventory.note', 'Note')}</p>
-              <p className="text-sm text-white/70">{spool.note}</p>
-            </div>
-          )}
-
-          {/* Close button */}
-          <button
-            onClick={onClose}
-            className="w-full py-3 rounded-xl bg-bambu-dark-secondary hover:bg-bambu-dark-tertiary text-white/60 hover:text-white text-sm font-medium transition-colors"
-          >
-            {t('spoolbuddy.inventory.close', 'Close')}
-          </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-function DetailItem({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div className="bg-bambu-dark-secondary rounded-lg px-3 py-2">
-      <p className="text-[10px] text-white/40 uppercase tracking-wide">{label}</p>
-      <p className={`text-sm text-white mt-0.5 truncate ${mono ? 'font-mono text-xs' : ''}`}>{value}</p>
     </div>
   );
 }

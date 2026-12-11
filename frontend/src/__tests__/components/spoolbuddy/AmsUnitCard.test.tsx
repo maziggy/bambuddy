@@ -6,12 +6,14 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { AmsUnitCard } from '../../../components/spoolbuddy/AmsUnitCard';
 import type { AMSUnit, AMSTray } from '../../../api/client';
 
-vi.mock('../../../utils/amsHelpers', () => ({
+vi.mock('../../../utils/amsHelpers', async (importOriginal) => ({
+  // Keep the real getEmptySlotKind: the "Empty" vs "?" cases below test it.
+  ...(await importOriginal<typeof import('../../../utils/amsHelpers')>()),
   getFillBarColor: (fill: number) => {
     if (fill > 50) return '#00ae42';
     if (fill >= 15) return '#f59e0b';
@@ -50,7 +52,9 @@ function makeUnit(overrides: Partial<AMSUnit> = {}): AMSUnit {
       makeTray({ id: 0, tray_color: 'FF0000FF', tray_type: 'PLA', remain: 80 }),
       makeTray({ id: 1, tray_color: '00FF00FF', tray_type: 'PETG', remain: 50 }),
       makeTray({ id: 2, tray_color: '0000FFFF', tray_type: 'ABS', remain: 10 }),
-      makeTray({ id: 3, tray_color: null, tray_type: '', remain: -1 }),
+      // state=9 = firmware-confirmed empty (#1694: vs state=null which would
+      // be "spool loaded but unconfigured", labelled "?" in the UI).
+      makeTray({ id: 3, tray_color: null, tray_type: '', remain: -1, state: 9 } as Partial<AMSTray> & { state: number }),
     ],
     serial_number: 'AMS001',
     sw_ver: '1.0.0',
@@ -88,8 +92,46 @@ describe('AmsUnitCard', () => {
     expect(screen.getByText('ABS')).toBeDefined();
   });
 
-  it('shows "Empty" for empty slot', () => {
+  it('shows "Empty" for firmware-confirmed empty slot (state 9/10)', () => {
     render(<AmsUnitCard unit={makeUnit()} activeSlot={null} />);
+    expect(screen.getByText('Empty')).toBeDefined();
+  });
+
+  it('shows "?" for loaded-but-unconfigured slot (#1694)', () => {
+    // No state reported by firmware + empty tray_type = spool loaded into the
+    // slot but no material assigned. Reporter on a 3-AMS P1S saw these slots
+    // mislabelled as "Empty" because the prior logic only checked tray_type.
+    const unit = makeUnit({
+      tray: [
+        makeTray({ id: 0, tray_type: 'PLA', remain: 80 }),
+        makeTray({ id: 1, tray_color: null, tray_type: '', remain: -1 } as Partial<AMSTray> & { state?: number }),
+        makeTray({ id: 2, tray_type: 'ABS', remain: 10 }),
+        makeTray({ id: 3, tray_color: null, tray_type: '', remain: -1, state: 9 } as Partial<AMSTray> & { state: number }),
+      ],
+    });
+    render(<AmsUnitCard unit={unit} activeSlot={null} />);
+    expect(screen.getByText('?')).toBeDefined();
+    // The firmware-empty slot still reads "Empty" — the two states are visually
+    // distinct, not collapsed.
+    expect(screen.getByText('Empty')).toBeDefined();
+  });
+
+  it('shows "?" for a non-RFID spool the firmware reports as state 9 (#2527)', () => {
+    // A non-Bambu spool with no RFID is physically present (tray_exist_bits →
+    // exists=true) but some firmware (standard AMS on P1-series) reports its
+    // tray as state=9 with no tray_type — identical to a truly-empty slot at
+    // the tray level. exists is authoritative, so it must read "?" not "Empty".
+    const unit = makeUnit({
+      tray: [
+        makeTray({ id: 0, tray_type: 'PLA', remain: 80 }),
+        makeTray({ id: 1, tray_color: null, tray_type: '', remain: 0, state: 9, exists: true }),
+        makeTray({ id: 2, tray_type: 'ABS', remain: 10 }),
+        // exists=false with the same state=9 is a genuinely empty slot.
+        makeTray({ id: 3, tray_color: null, tray_type: '', remain: 0, state: 9, exists: false }),
+      ],
+    });
+    render(<AmsUnitCard unit={unit} activeSlot={null} />);
+    expect(screen.getByText('?')).toBeDefined();
     expect(screen.getByText('Empty')).toBeDefined();
   });
 
@@ -127,5 +169,34 @@ describe('AmsUnitCard', () => {
     );
     const activeSlot = container.querySelector('.ring-2.ring-bambu-green');
     expect(activeSlot).not.toBeNull();
+  });
+
+  describe('the H3C AMS 3H (unit 32, nine slots)', () => {
+    const ams3h = () => makeUnit({
+      id: 32,
+      ams_type: 6,
+      module_type: 'n10a',
+      tray: Array.from({ length: 9 }, (_, k) => makeTray({ id: k, tray_type: k === 7 ? '' : 'PLA', remain: -1 })),
+    });
+
+    it('draws one card named AMS 3H with nine slots', () => {
+      const { container } = render(<AmsUnitCard unit={ams3h()} activeSlot={null} />);
+      expect(screen.getByText('AMS 3H')).toBeDefined();
+      for (let n = 1; n <= 9; n++) expect(screen.getByText(String(n))).toBeDefined();
+      expect(container.querySelector('.grid-cols-5')).not.toBeNull();
+      expect(container.querySelector('.grid-cols-4')).toBeNull();
+    });
+
+    it('hands the slot (tray id 0-8) of the AMS 3H to the configure callback', () => {
+      const onConfigureSlot = vi.fn();
+      render(<AmsUnitCard unit={ams3h()} activeSlot={null} onConfigureSlot={onConfigureSlot} />);
+      fireEvent.click(screen.getByRole('button', { name: 'AMS 3H Slot 9' }));
+      expect(onConfigureSlot).toHaveBeenCalledWith(32, 8, expect.objectContaining({ id: 8 }));
+    });
+
+    it('rings the active slot past the fourth', () => {
+      const { container } = render(<AmsUnitCard unit={ams3h()} activeSlot={6} />);
+      expect(container.querySelectorAll('.ring-2.ring-bambu-green')).toHaveLength(1);
+    });
   });
 });

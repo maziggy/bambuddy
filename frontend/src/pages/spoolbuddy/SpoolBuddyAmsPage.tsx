@@ -6,32 +6,35 @@ import { Layers, Settings2, Package, Unlink, Link2, X } from 'lucide-react';
 import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
 import { api } from '../../api/client';
 import type { PrinterStatus, AMSTray, SpoolAssignment } from '../../api/client';
-import { getGlobalTrayId, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, formatSlotLabel } from '../../utils/amsHelpers';
+import { getGlobalTrayId, getEmptySlotKind, getFillBarColor, getSpoolmanFillLevel, getFallbackSpoolTag, formatSlotLabel, isAms3hUnit, isAmsHtUnit, isBambuLabSpool, rackExternalLabel, resolveSlotNozzleDiameter, slotPresetDescribesTray, spoolBuddyAmsName } from '../../utils/amsHelpers';
+import { externalSlotIndex, isRackAms, layoutAmsType, locateTray, trayLayoutOf } from '../../utils/trayIds';
+import { getSwatchStyle, resolveSpoolColorName } from '../../utils/colors';
+import { mapModelCode } from '../../utils/printerModel';
+import { spoolSwatchStyle } from '../../components/spoolbuddy/spoolPaint';
+
+/**
+ * " - Candy Red", or nothing when the colour has no name we can show.
+ *
+ * Not `spool.color_name`: a Bambu tag often carries no colour name, and
+ * Spoolman has no field for one at all, so the stored value is frequently
+ * empty or the spool's subtype standing in for it. The catalog resolves the
+ * swatch's own hex instead (#3090).
+ */
+function colorNameSuffix(spool: {
+  color_name: string | null;
+  rgba: string | null;
+  color_name_is_synthesized?: boolean;
+}): string {
+  const name = resolveSpoolColorName(spool.color_name, spool.rgba, spool.color_name_is_synthesized);
+  return name ? ` - ${name}` : '';
+}
 import { AmsUnitCard, HumidityIndicator, TemperatureIndicator, NozzleBadge } from '../../components/spoolbuddy/AmsUnitCard';
 import type { AmsThresholds } from '../../components/spoolbuddy/AmsUnitCard';
 import { ConfigureAmsSlotModal } from '../../components/ConfigureAmsSlotModal';
 import { AssignSpoolModal } from '../../components/AssignSpoolModal';
 import { LinkSpoolModal } from '../../components/LinkSpoolModal';
 import { useToast } from '../../contexts/ToastContext';
-
-function getAmsName(amsId: number): string {
-  if (amsId <= 3) return `AMS ${String.fromCharCode(65 + amsId)}`;
-  if (amsId >= 128 && amsId <= 135) return `AMS HT ${String.fromCharCode(65 + amsId - 128)}`;
-  return `AMS ${amsId}`;
-}
-
-function mapModelCode(ssdpModel: string | null): string {
-  if (!ssdpModel) return '';
-  const modelMap: Record<string, string> = {
-    'O1D': 'H2D', 'O1E': 'H2D Pro', 'O2D': 'H2D Pro', 'O1C': 'H2C', 'O1C2': 'H2C', 'O1S': 'H2S',
-    'BL-P001': 'X1C', 'BL-P002': 'X1', 'BL-P003': 'X1E',
-    'C11': 'P1S', 'C12': 'P1P', 'C13': 'P2S',
-    'N2S': 'A1', 'N1': 'A1 Mini',
-    'X1C': 'X1C', 'X1': 'X1', 'X1E': 'X1E', 'P1S': 'P1S', 'P1P': 'P1P', 'P2S': 'P2S',
-    'A1': 'A1', 'A1 Mini': 'A1 Mini', 'H2D': 'H2D', 'H2D Pro': 'H2D Pro', 'H2C': 'H2C', 'H2S': 'H2S',
-  };
-  return modelMap[ssdpModel] || ssdpModel;
-}
+import { useUiSettings } from '../../hooks/useUiSettings';
 
 function isTrayEmpty(tray: AMSTray): boolean {
   return !tray.tray_type || tray.tray_type === '';
@@ -69,11 +72,7 @@ export function SpoolBuddyAmsPage() {
     staleTime: 2 * 60 * 1000,
   });
 
-  const { data: settings } = useQuery({
-    queryKey: ['settings'],
-    queryFn: () => api.getSettings(),
-    staleTime: 5 * 60 * 1000,
-  });
+  const { data: settings } = useUiSettings({ staleTime: 5 * 60 * 1000 });
 
   // Fetch Spoolman status to enable fill-level chain
   const { data: spoolmanStatus } = useQuery({
@@ -92,6 +91,24 @@ export function SpoolBuddyAmsPage() {
   });
   const linkedSpools = linkedSpoolsData?.linked;
 
+  // Fetch all Spoolman slot assignments + spool metadata so the fill-bar
+  // and the Link/Unlink button reflect slot-assigned-only Spoolman spools
+  // (spools assigned to a slot via AssignToAmsModal but not tag-linked).
+  // Without these, AmsUnitCard shows an empty fill bar and the Link button
+  // stays active even though the slot is occupied.
+  const { data: spoolmanSlotAssignmentsAll = [] } = useQuery({
+    queryKey: ['spoolman-slot-assignments', 'all'],
+    queryFn: () => api.getSpoolmanSlotAssignments(),
+    enabled: !!spoolmanEnabled,
+    staleTime: 30 * 1000,
+  });
+  const { data: spoolmanInventorySpoolsCache = [] } = useQuery({
+    queryKey: ['spoolman-inventory-spools'],
+    queryFn: () => api.getSpoolmanInventorySpools(false),
+    enabled: !!spoolmanEnabled,
+    staleTime: 30 * 1000,
+  });
+
   const { data: assignments } = useQuery({
     queryKey: ['spool-assignments', selectedPrinterId],
     queryFn: () => api.getAssignments(selectedPrinterId!),
@@ -101,9 +118,11 @@ export function SpoolBuddyAmsPage() {
 
   // Build fill-level override map from inventory assignments
   // Key: "amsId-trayId", Value: fill percentage (0-100)
+  // Built-in rows only in built-in mode: kept through a switch to Spoolman
+  // (#2812), they would give a slot a fill from the other inventory (#3430).
   const fillOverrides = useMemo(() => {
     const map: Record<string, number> = {};
-    if (!assignments) return map;
+    if (!assignments || spoolmanStatus?.enabled) return map;
     for (const a of assignments) {
       const sp = a.spool;
       if (sp && sp.label_weight > 0 && sp.weight_used != null) {
@@ -112,30 +131,53 @@ export function SpoolBuddyAmsPage() {
       }
     }
     return map;
-  }, [assignments]);
+  }, [assignments, spoolmanStatus?.enabled]);
 
   // Look up Spoolman fill level for a given tray
   const printerSerial = printer?.serial_number ?? '';
   const getSpoolmanFillForSlot = useCallback((amsId: number, trayId: number, tray: AMSTray | null): number | null => {
-    if (!linkedSpools || !printerSerial) return null;
-    const tag = (tray?.tray_uuid || tray?.tag_uid || getFallbackSpoolTag(printerSerial, amsId, trayId))?.toUpperCase();
-    const linkedSpool = tag ? linkedSpools[tag] : undefined;
-    return getSpoolmanFillLevel(linkedSpool);
-  }, [linkedSpools, printerSerial]);
+    // Stage 1: slot-assigned Spoolman spool. The user's explicit, recent
+    // action — must outrank the tag-link to avoid #1457, where a non-RFID
+    // slot's deterministic fallback tag stayed bound to the previous spool
+    // in Spoolman's extra.tag and the fill bar reported the old (stale)
+    // spool's remaining weight instead of the freshly assigned one.
+    if (selectedPrinterId !== null && spoolmanSlotAssignmentsAll.length && spoolmanInventorySpoolsCache.length) {
+      const slotAssign = spoolmanSlotAssignmentsAll.find(a =>
+        a.printer_id === selectedPrinterId &&
+        a.ams_id === amsId &&
+        a.tray_id === trayId,
+      );
+      if (slotAssign) {
+        const spool = spoolmanInventorySpoolsCache.find(s => s.id === slotAssign.spoolman_spool_id);
+        if (spool && (spool.label_weight ?? 0) > 0) {
+          return Math.round(Math.max(0, spool.label_weight - spool.weight_used) / spool.label_weight * 100);
+        }
+      }
+    }
+    // Stage 2: tag-linked spool (linkedSpools map keyed by tag/UUID).
+    if (linkedSpools && printerSerial) {
+      const tag = (tray?.tray_uuid || tray?.tag_uid || getFallbackSpoolTag(printerSerial, amsId, trayId))?.toUpperCase();
+      const linkedSpool = tag ? linkedSpools[tag] : undefined;
+      const tagFill = getSpoolmanFillLevel(linkedSpool);
+      if (tagFill !== null) return tagFill;
+    }
+    return null;
+  }, [linkedSpools, printerSerial, selectedPrinterId, spoolmanSlotAssignmentsAll, spoolmanInventorySpoolsCache]);
 
   const isConnected = status?.connected ?? false;
 
-  // Cache AMS data to prevent it disappearing on idle/offline printers
-  const cachedAmsData = useRef<PrinterStatus['ams']>([]);
+  // Cache AMS data per printer to prevent it disappearing on idle/offline printers
+  const cachedAmsData = useRef<Record<number, PrinterStatus['ams']>>({});
   useEffect(() => {
-    if (status?.ams && status.ams.length > 0) {
-      cachedAmsData.current = status.ams;
+    if (selectedPrinterId && status?.ams && status.ams.length > 0) {
+      cachedAmsData.current[selectedPrinterId] = status.ams;
     }
-  }, [status?.ams]);
+  }, [status?.ams, selectedPrinterId]);
   const amsUnits = useMemo(() => {
     const live = status?.ams;
-    return (live && live.length > 0) ? live : (cachedAmsData.current ?? []);
-  }, [status?.ams]);
+    if (live && live.length > 0) return live;
+    return (selectedPrinterId ? cachedAmsData.current[selectedPrinterId] : null) ?? [];
+  }, [status?.ams, selectedPrinterId]);
   const regularAms = useMemo(() => amsUnits.filter(u => !u.is_ams_ht), [amsUnits]);
   const htAms = useMemo(() => amsUnits.filter(u => u.is_ams_ht), [amsUnits]);
 
@@ -199,7 +241,6 @@ export function SpoolBuddyAmsPage() {
   const [configureSlotModal, setConfigureSlotModal] = useState<{
     amsId: number;
     trayId: number;
-    trayCount: number;
     trayType?: string;
     trayColor?: string;
     traySubBrands?: string;
@@ -207,13 +248,13 @@ export function SpoolBuddyAmsPage() {
     extruderId?: number;
     caliIdx?: number | null;
     savedPresetId?: string;
+    label?: string;
   } | null>(null);
 
   // Slot action picker: shown before opening configure or assign modal
   const [slotActionPicker, setSlotActionPicker] = useState<{
     amsId: number;
     trayId: number;
-    trayCount: number;
     tray: AMSTray | null;
     trayType?: string;
     trayColor?: string;
@@ -230,7 +271,7 @@ export function SpoolBuddyAmsPage() {
     printerId: number;
     amsId: number;
     trayId: number;
-    trayInfo: { type: string; material?: string; profile?: string; color: string; location: string };
+    trayInfo: { type: string; material?: string; profile?: string; color: string; location: string; emptyKind?: 'physical' | 'reset' | null };
   } | null>(null);
 
   // Link spool modal state (Spoolman)
@@ -256,7 +297,15 @@ export function SpoolBuddyAmsPage() {
     mutationFn: ({ printerId, amsId, trayId }: { printerId: number; amsId: number; trayId: number }) =>
       api.unassignSpool(printerId, amsId, trayId),
     onSuccess: () => {
+      // Two cache-key shapes coexist for spool assignments: this page and a
+      // few SpoolBuddy components key by printerId, while AssignSpoolModal
+      // (and most of Bambuddy) keys without it. Both must be invalidated
+      // here, otherwise after a SpoolBuddy unassign the modal opens with a
+      // stale assignments list, sees the just-freed spool as still taken,
+      // filters it out, and shows "no spools available" — even though it's
+      // sitting in inventory ready to re-assign (#1133 follow-up).
       queryClient.invalidateQueries({ queryKey: ['spool-assignments', selectedPrinterId] });
+      queryClient.invalidateQueries({ queryKey: ['spool-assignments'] });
       showToast(t('inventory.unassignSuccess', 'Spool unassigned'), 'success');
       setSlotActionPicker(null);
     },
@@ -268,6 +317,13 @@ export function SpoolBuddyAmsPage() {
       showToast(t('spoolman.unlinkSuccess') || result?.message, 'success');
       queryClient.invalidateQueries({ queryKey: ['linked-spools'] });
       queryClient.invalidateQueries({ queryKey: ['unlinked-spools'] });
+      // Backend (spoolman.py:986) also deletes the SpoolmanSlotAssignment row,
+      // so invalidate every cache that depends on slot assignments. Without
+      // these PrintersPage / InventoryPage / SpoolBuddyDashboard keep showing
+      // the spool as still assigned for ~30s until refetchInterval kicks in.
+      queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] });
+      queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments', 'all'] });
+      queryClient.invalidateQueries({ queryKey: ['spoolman-inventory-spools'] });
       setSlotActionPicker(null);
     },
     onError: (error: Error) => {
@@ -275,21 +331,45 @@ export function SpoolBuddyAmsPage() {
     },
   });
 
+  // Unassign a Spoolman spool from an AMS slot (slot-only assignment, no tag link).
+  // Distinct from unlinkSpoolMutation, which also clears the tag binding via
+  // /spoolman/spools/<id>/unlink. This one only deletes the SpoolmanSlotAssignment
+  // row so the spool remains tag-linked (if it was) but is no longer bound to a slot.
+  const unassignSpoolmanSlotMutation = useMutation({
+    mutationFn: (spoolmanSpoolId: number) => api.unassignSpoolmanSlot(spoolmanSpoolId),
+    onSuccess: () => {
+      showToast(t('inventory.unassignSuccess', 'Spool unassigned'), 'success');
+      // Invalidate every query that filters or counts spools by slot-assignment
+      // state, otherwise re-opening LinkSpoolModal right after an unassign
+      // shows a stale list that still treats the freed spool as taken.
+      // unlinkSpoolMutation does the same set — keep them aligned so both
+      // unbind paths refresh the same caches.
+      queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] });
+      queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments', 'all'] });
+      queryClient.invalidateQueries({ queryKey: ['spoolman-inventory-spools'] });
+      queryClient.invalidateQueries({ queryKey: ['unlinked-spools'] });
+      queryClient.invalidateQueries({ queryKey: ['linked-spools'] });
+      setSlotActionPicker(null);
+    },
+    onError: (error: Error) => {
+      showToast(error.message || t('inventory.assignFailed', 'Failed to unassign spool'), 'error');
+    },
+  });
+
+  const trayLayout = useMemo(() => trayLayoutOf(status?.ams, status?.vt_tray), [status?.ams, status?.vt_tray]);
+
   const getActiveSlotForAms = useCallback((amsId: number): number | null => {
     if (effectiveTrayNow === undefined) return null;
-    if (amsId <= 3) {
-      const activeAmsId = Math.floor(effectiveTrayNow / 4);
-      if (activeAmsId === amsId) return effectiveTrayNow % 4;
-    }
-    if (amsId >= 128 && amsId <= 135) {
-      // AMS-HT: global tray ID equals the AMS unit ID itself (128, 129, ...)
-      if (effectiveTrayNow === getGlobalTrayId(amsId, 0, false)) return 0;
+    if (amsId <= 3 || isAmsHtUnit(amsId) || isRackAms(layoutAmsType(trayLayout, amsId))) {
+      const active = locateTray(trayLayout, effectiveTrayNow);
+      if (active && active[0] === amsId) return active[1];
     }
     return null;
-  }, [effectiveTrayNow]);
+  }, [effectiveTrayNow, trayLayout]);
 
   const handleAmsSlotClick = useCallback((amsId: number, trayId: number, tray: AMSTray | null) => {
-    const globalTrayId = amsId >= 128 ? (amsId - 128) * 4 + trayId + 64 : amsId * 4 + trayId;
+    const amsType = layoutAmsType(trayLayout, amsId);
+    const globalTrayId = getGlobalTrayId(amsId, trayId, false, amsType);
     const slotPreset = slotPresets?.[globalTrayId];
     const mappedExtruderId = amsExtruderMap[String(amsId)];
     const normalizedId = amsId >= 128 ? amsId - 128 : amsId;
@@ -297,7 +377,6 @@ export function SpoolBuddyAmsPage() {
     const slotData = {
       amsId,
       trayId,
-      trayCount: tray ? (amsId >= 128 ? 1 : 4) : 4,
       tray,
       trayType: tray?.tray_type || undefined,
       trayColor: tray?.tray_color || undefined,
@@ -305,21 +384,23 @@ export function SpoolBuddyAmsPage() {
       trayInfoIdx: tray?.tray_info_idx || undefined,
       extruderId: isDualNozzle ? extruderId : undefined,
       caliIdx: tray?.cali_idx,
-      savedPresetId: slotPreset?.preset_id,
-      location: `${getAmsName(amsId)} Slot ${trayId + 1}`,
+      // Only while it still describes the slot (#3216).
+      savedPresetId: slotPresetDescribesTray(slotPreset?.preset_id, tray?.tray_info_idx, slotPreset?.tray_info_idx)
+        ? slotPreset?.preset_id
+        : undefined,
+      location: `${spoolBuddyAmsName(amsId, amsType)} Slot ${trayId + 1}`,
     };
 
     setSlotActionPicker(slotData);
-  }, [slotPresets, amsExtruderMap, isDualNozzle]);
+  }, [slotPresets, amsExtruderMap, isDualNozzle, trayLayout]);
 
   const handleExtSlotClick = useCallback((extTray: AMSTray) => {
     const extTrayId = extTray.id ?? 254;
-    const slotTrayId = extTrayId - 254;
+    const slotTrayId = externalSlotIndex(extTrayId);
     const extSlotPreset = slotPresets?.[255 * 4 + slotTrayId];
     const slotData = {
       amsId: 255,
       trayId: slotTrayId,
-      trayCount: 1,
       tray: isTrayEmpty(extTray) ? null : extTray,
       trayType: extTray.tray_type || undefined,
       trayColor: extTray.tray_color || undefined,
@@ -327,26 +408,31 @@ export function SpoolBuddyAmsPage() {
       trayInfoIdx: extTray.tray_info_idx || undefined,
       extruderId: isDualNozzle ? (extTrayId === 254 ? 1 : 0) : undefined,
       caliIdx: extTray.cali_idx,
-      savedPresetId: extSlotPreset?.preset_id,
-      location: isDualNozzle
-        ? (extTrayId === 254 ? 'Ext-L' : 'Ext-R')
-        : 'External',
+      savedPresetId: slotPresetDescribesTray(extSlotPreset?.preset_id, extTray.tray_info_idx, extSlotPreset?.tray_info_idx)
+        ? extSlotPreset?.preset_id
+        : undefined,
+      location: trayLayout.rack
+        ? rackExternalLabel(extTrayId)
+        : isDualNozzle
+          ? (extTrayId === 254 ? 'Ext-L' : 'Ext-R')
+          : 'External',
     };
 
     setSlotActionPicker(slotData);
-  }, [slotPresets, isDualNozzle]);
+  }, [slotPresets, isDualNozzle, trayLayout.rack]);
 
   const openConfigureFromPicker = useCallback(() => {
     if (!slotActionPicker) return;
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { tray, location, ...configData } = slotActionPicker;
     setSlotActionPicker(null);
-    setConfigureSlotModal(configData);
-  }, [slotActionPicker]);
+    // An H3C's per-hotend external input keeps its "Ext-n" name in the dialog.
+    setConfigureSlotModal({ ...configData, label: configData.amsId === 255 && trayLayout.rack ? location : undefined });
+  }, [slotActionPicker, trayLayout.rack]);
 
   const openAssignFromPicker = useCallback(() => {
     if (!slotActionPicker || !selectedPrinterId) return;
-    const { amsId, trayId, trayType, trayColor, location } = slotActionPicker;
+    const { amsId, trayId, tray, trayType, trayColor, location } = slotActionPicker;
     setSlotActionPicker(null);
     setAssignSpoolModal({
       printerId: selectedPrinterId,
@@ -357,6 +443,7 @@ export function SpoolBuddyAmsPage() {
         material: trayType,
         color: trayColor?.slice(0, 6) || '',
         location,
+        emptyKind: getEmptySlotKind(tray),
       },
     });
   }, [slotActionPicker, selectedPrinterId]);
@@ -429,7 +516,7 @@ export function SpoolBuddyAmsPage() {
       const resolvedInvFill = (invFill === 0 && amsFill !== null && amsFill > 0) ? null : invFill;
       items.push({
         key: `ht-${unit.id}`,
-        label: getAmsName(unit.id),
+        label: spoolBuddyAmsName(unit.id),
         tray,
         isEmpty: isTrayEmpty(tray),
         isActive: getActiveSlotForAms(unit.id) === 0,
@@ -450,7 +537,7 @@ export function SpoolBuddyAmsPage() {
         ? (extTrayId === 254 && status?.active_extruder === 1) ||
           (extTrayId === 255 && status?.active_extruder === 0)
         : effectiveTrayNow === extTrayId;
-      const extSlotTrayId = extTrayId - 254;
+      const extSlotTrayId = externalSlotIndex(extTrayId);
       // Fill level fallback chain: Spoolman → Inventory → AMS remain
       const extSpoolmanFill = getSpoolmanFillForSlot(255, extSlotTrayId, isTrayEmpty(extTray) ? null : extTray);
       const extInvFill = fillOverrides[`255-${extSlotTrayId}`] ?? null;
@@ -459,9 +546,11 @@ export function SpoolBuddyAmsPage() {
       const extResolvedInvFill = (extInvFill === 0 && extAmsFill !== null && extAmsFill > 0) ? null : extInvFill;
       items.push({
         key: `ext-${extTrayId}`,
-        label: isDualNozzle
-          ? (extTrayId === 254 ? t('printers.extL', 'Ext-L') : t('printers.extR', 'Ext-R'))
-          : t('printers.ext', 'Ext'),
+        label: trayLayout.rack
+          ? rackExternalLabel(extTrayId)
+          : isDualNozzle
+            ? (extTrayId === 254 ? t('printers.extL', 'Ext-L') : t('printers.extR', 'Ext-R'))
+            : t('printers.ext', 'Ext'),
         tray: extTray,
         isEmpty: isTrayEmpty(extTray),
         isActive: isExtActive,
@@ -472,7 +561,7 @@ export function SpoolBuddyAmsPage() {
     }
 
     return items;
-  }, [htAms, vtTrays, isDualNozzle, effectiveTrayNow, status?.active_extruder, t, getActiveSlotForAms, getNozzleSide, handleAmsSlotClick, handleExtSlotClick, fillOverrides, getSpoolmanFillForSlot]);
+  }, [htAms, vtTrays, isDualNozzle, effectiveTrayNow, status?.active_extruder, t, getActiveSlotForAms, getNozzleSide, handleAmsSlotClick, handleExtSlotClick, fillOverrides, getSpoolmanFillForSlot, trayLayout.rack]);
 
   return (
     <div className="h-full flex flex-col p-4">
@@ -503,8 +592,9 @@ export function SpoolBuddyAmsPage() {
             {/* Regular AMS cards — 4-slot, 2-col grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {regularAms.map((unit) => (
+                // The AMS 3H takes the full width for its nine slots.
+                <div key={unit.id} className={isAms3hUnit(unit) ? 'md:col-span-2' : 'contents'}>
                 <AmsUnitCard
-                  key={unit.id}
                   unit={unit}
                   activeSlot={getActiveSlotForAms(unit.id)}
                   onConfigureSlot={handleAmsSlotClick}
@@ -514,6 +604,7 @@ export function SpoolBuddyAmsPage() {
                   fillOverrides={fillOverrides}
                   spoolmanFillOverrides={spoolmanFillOverrides}
                 />
+                </div>
               ))}
             </div>
 
@@ -603,6 +694,8 @@ export function SpoolBuddyAmsPage() {
           printerId={selectedPrinterId}
           slotInfo={configureSlotModal}
           printerModel={mapModelCode(printer?.model ?? null) || undefined}
+          nozzleDiameter={resolveSlotNozzleDiameter(status, configureSlotModal.amsId)}
+          printerState={status?.state}
           fullScreen
           onSuccess={() => {
             queryClient.invalidateQueries({ queryKey: ['slotPresets', selectedPrinterId] });
@@ -615,6 +708,21 @@ export function SpoolBuddyAmsPage() {
       {slotActionPicker && selectedPrinterId && (() => {
         const assignment = getAssignment(slotActionPicker.amsId, slotActionPicker.trayId);
         const linked = getLinkedSpool(slotActionPicker.amsId, slotActionPicker.trayId, slotActionPicker.tray);
+        // Slot-only Spoolman assignment (no tag link). Resolves the spool details
+        // from spoolmanInventorySpoolsCache so we can show "Assigned spool: …"
+        // and an Unassign button — without this branch, picking a slot that was
+        // assigned via the dashboard's Assign-to-AMS flow showed only "Configure"
+        // with no info about which spool was bound.
+        const spoolmanAssign = spoolmanEnabled
+          ? spoolmanSlotAssignmentsAll.find(a =>
+              a.printer_id === selectedPrinterId &&
+              a.ams_id === slotActionPicker.amsId &&
+              a.tray_id === slotActionPicker.trayId,
+            )
+          : undefined;
+        const spoolmanAssignedSpool = spoolmanAssign
+          ? spoolmanInventorySpoolsCache.find(s => s.id === spoolmanAssign.spoolman_spool_id) ?? null
+          : null;
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center">
             <div
@@ -651,23 +759,47 @@ export function SpoolBuddyAmsPage() {
                       {assignment.spool.rgba && (
                         <span
                           className="w-3 h-3 rounded-full border border-black/20 flex-shrink-0"
-                          style={{ backgroundColor: `#${assignment.spool.rgba.substring(0, 6)}` }}
+                          style={spoolSwatchStyle(assignment.spool) ?? getSwatchStyle(assignment.spool.rgba)}
                         />
                       )}
                       <span className="text-sm text-white">
                         {assignment.spool.brand ? `${assignment.spool.brand} ` : ''}{assignment.spool.material}
-                        {assignment.spool.color_name ? ` - ${assignment.spool.color_name}` : ''}
+                        {assignment.spool.subtype ? ` ${assignment.spool.subtype}` : ''}
+                        {colorNameSuffix(assignment.spool)}
                       </span>
+                      <span className="text-[10px] font-mono text-zinc-500 shrink-0 ml-auto">#{assignment.spool.id}</span>
                     </div>
                   </div>
                 )}
-                {spoolmanEnabled && linked && (
+                {/* #1457: Assigned-spool block is rendered FIRST when a slot
+                    assignment exists, regardless of whether a (possibly stale)
+                    tag-link also exists. The tag-link block is the fallback
+                    for slots that have only a tag-link. */}
+                {spoolmanEnabled && linked && !spoolmanAssignedSpool && (
                   <div className="p-2.5 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary mb-3">
                     <p className="text-xs text-bambu-gray mb-1">{t('spoolman.linkedSpool', 'Linked spool')}</p>
                     <div className="flex items-center gap-2">
                       <span className="text-sm text-white">
                         Spoolman #{linked.id}
                         {linked.remaining_weight != null ? ` (${Math.round(linked.remaining_weight)}g)` : ''}
+                      </span>
+                    </div>
+                  </div>
+                )}
+                {spoolmanEnabled && spoolmanAssignedSpool && (
+                  <div className="p-2.5 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary mb-3">
+                    <p className="text-xs text-bambu-gray mb-1">{t('inventory.assignedSpool', 'Assigned spool')}</p>
+                    <div className="flex items-center gap-2">
+                      {spoolmanAssignedSpool.rgba && (
+                        <span
+                          className="w-3 h-3 rounded-full border border-black/20 flex-shrink-0"
+                          style={spoolSwatchStyle(spoolmanAssignedSpool) ?? getSwatchStyle(spoolmanAssignedSpool.rgba)}
+                        />
+                      )}
+                      <span className="text-sm text-white">
+                        {spoolmanAssignedSpool.brand ? `${spoolmanAssignedSpool.brand} ` : ''}{spoolmanAssignedSpool.material}
+                        {spoolmanAssignedSpool.subtype ? ` ${spoolmanAssignedSpool.subtype}` : ''}
+                        {colorNameSuffix(spoolmanAssignedSpool)}
                       </span>
                     </div>
                   </div>
@@ -684,57 +816,91 @@ export function SpoolBuddyAmsPage() {
                   </div>
                 </button>
 
-                {/* Inventory: Assign or Unassign */}
-                {!spoolmanEnabled && (assignment ? (
-                  <button
-                    onClick={handleUnassignFromPicker}
-                    disabled={unassignMutation.isPending}
-                    className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-amber-500 transition-colors text-left"
-                  >
-                    <Unlink className="w-5 h-5 text-amber-400 flex-shrink-0" />
-                    <div>
-                      <p className="text-amber-400 font-medium">{t('inventory.unassignSpool', 'Unassign')}</p>
-                      <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.unassignDesc', 'Remove inventory spool from this slot')}</p>
-                    </div>
-                  </button>
-                ) : (
-                  <button
-                    onClick={openAssignFromPicker}
-                    className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-bambu-green transition-colors text-left"
-                  >
-                    <Package className="w-5 h-5 text-bambu-green flex-shrink-0" />
-                    <div>
-                      <p className="text-white font-medium">{t('inventory.assignSpool')}</p>
-                      <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.assignDesc', 'Track a spool from your inventory')}</p>
-                    </div>
-                  </button>
-                ))}
+                {/* Inventory: Assign or Unassign in local mode.
+                    BL-RFID-detected slots are owned by the printer firmware —
+                    suppress assign/unassign there to keep parity with the
+                    Spoolman branch (Phase 14 A3). Manual changes would be
+                    overwritten on the next RFID re-read. */}
+                {!spoolmanEnabled && (() => {
+                  if (isBambuLabSpool(slotActionPicker?.tray)) return null;
+                  if (assignment) {
+                    return (
+                      <button
+                        onClick={handleUnassignFromPicker}
+                        disabled={unassignMutation.isPending}
+                        className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-amber-500 transition-colors text-left"
+                      >
+                        <Unlink className="w-5 h-5 text-amber-400 flex-shrink-0" />
+                        <div>
+                          <p className="text-amber-400 font-medium">{t('inventory.unassignSpool', 'Unassign')}</p>
+                          <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.unassignDesc', 'Remove inventory spool from this slot')}</p>
+                        </div>
+                      </button>
+                    );
+                  }
+                  return (
+                    <button
+                      onClick={openAssignFromPicker}
+                      className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-bambu-green transition-colors text-left"
+                    >
+                      <Package className="w-5 h-5 text-bambu-green flex-shrink-0" />
+                      <div>
+                        <p className="text-white font-medium">{t('inventory.assignSpool')}</p>
+                        <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.assignDesc', 'Track a spool from your inventory')}</p>
+                      </div>
+                    </button>
+                  );
+                })()}
 
-                {/* Spoolman: Link or Unlink */}
-                {spoolmanEnabled && (linked?.id ? (
-                  <button
-                    onClick={() => unlinkSpoolMutation.mutate(linked.id)}
-                    disabled={unlinkSpoolMutation.isPending}
-                    className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-amber-500 transition-colors text-left"
-                  >
-                    <Unlink className="w-5 h-5 text-amber-400 flex-shrink-0" />
-                    <div>
-                      <p className="text-amber-400 font-medium">{t('spoolman.unlinkSpool')}</p>
-                      <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.unlinkDesc', 'Remove Spoolman link from this slot')}</p>
-                    </div>
-                  </button>
-                ) : (
-                  <button
-                    onClick={openLinkFromPicker}
-                    className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-bambu-green transition-colors text-left"
-                  >
-                    <Link2 className="w-5 h-5 text-bambu-green flex-shrink-0" />
-                    <div>
-                      <p className="text-white font-medium">{t('spoolman.linkToSpoolman')}</p>
-                      <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.linkDesc', 'Link a Spoolman spool to this slot')}</p>
-                    </div>
-                  </button>
-                ))}
+                {/* Spoolman: Link / Unlink (tag-linked) or Unassign (slot-only) */}
+                {spoolmanEnabled && (() => {
+                  if (linked?.id) {
+                    return (
+                      <button
+                        onClick={() => unlinkSpoolMutation.mutate(linked.id)}
+                        disabled={unlinkSpoolMutation.isPending}
+                        className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-amber-500 transition-colors text-left active:opacity-50"
+                      >
+                        <Unlink className="w-5 h-5 text-amber-400 flex-shrink-0" />
+                        <div>
+                          <p className="text-amber-400 font-medium">{t('inventory.unassignSpool')}</p>
+                          <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.unlinkDesc', 'Remove Spoolman link from this slot')}</p>
+                        </div>
+                      </button>
+                    );
+                  }
+                  // Slot-only assignment (no tag link): show Unassign so the
+                  // user can clear it. Previously this branch returned null
+                  // and only the Configure button remained, hiding the fact
+                  // that a spool was bound to the slot at all.
+                  if (spoolmanAssignedSpool) {
+                    return (
+                      <button
+                        onClick={() => unassignSpoolmanSlotMutation.mutate(spoolmanAssignedSpool.id)}
+                        disabled={unassignSpoolmanSlotMutation.isPending}
+                        className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-amber-500 transition-colors text-left active:opacity-50"
+                      >
+                        <Unlink className="w-5 h-5 text-amber-400 flex-shrink-0" />
+                        <div>
+                          <p className="text-amber-400 font-medium">{t('inventory.unassignSpool')}</p>
+                          <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.unassignDesc', 'Remove inventory spool from this slot')}</p>
+                        </div>
+                      </button>
+                    );
+                  }
+                  return (
+                    <button
+                      onClick={openLinkFromPicker}
+                      className="w-full flex items-center gap-3 p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary hover:border-bambu-green transition-colors text-left"
+                    >
+                      <Link2 className="w-5 h-5 text-bambu-green flex-shrink-0" />
+                      <div>
+                        <p className="text-white font-medium">{t('inventory.assignSpool')}</p>
+                        <p className="text-xs text-bambu-gray">{t('spoolbuddy.ams.linkDesc', 'Link a Spoolman spool to this slot')}</p>
+                      </div>
+                    </button>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -747,12 +913,17 @@ export function SpoolBuddyAmsPage() {
           isOpen={!!assignSpoolModal}
           onClose={() => {
             setAssignSpoolModal(null);
+            // Same dual-key invalidation as the unassign path — the AMS
+            // status panel reads the printerId-keyed query while the
+            // shared AssignSpoolModal reads the unkeyed one.
             queryClient.invalidateQueries({ queryKey: ['spool-assignments', selectedPrinterId] });
+            queryClient.invalidateQueries({ queryKey: ['spool-assignments'] });
           }}
           printerId={assignSpoolModal.printerId}
           amsId={assignSpoolModal.amsId}
           trayId={assignSpoolModal.trayId}
           trayInfo={assignSpoolModal.trayInfo}
+          spoolmanEnabled={!!spoolmanEnabled}
         />
       )}
 

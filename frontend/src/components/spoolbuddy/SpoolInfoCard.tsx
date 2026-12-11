@@ -1,25 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Check, AlertTriangle, RefreshCw } from 'lucide-react';
-import type { MatchedSpool } from '../../hooks/useSpoolBuddyState';
+import { Check, AlertTriangle, RefreshCw, Unlink } from 'lucide-react';
+import type { MatchedSpool, UnknownTagData } from '../../hooks/useSpoolBuddyState';
 import { spoolbuddyApi } from '../../api/client';
 import { SpoolIcon } from './SpoolIcon';
-
-// Storage key for default core weight
-const DEFAULT_CORE_WEIGHT_KEY = 'spoolbuddy-default-core-weight';
-
-function getDefaultCoreWeight(): number {
-  try {
-    const stored = localStorage.getItem(DEFAULT_CORE_WEIGHT_KEY);
-    if (stored) {
-      const weight = parseInt(stored, 10);
-      if (weight >= 0 && weight <= 500) return weight;
-    }
-  } catch {
-    // Ignore errors
-  }
-  return 250; // Default 250g (typical Bambu spool core)
-}
+import { resolveSpoolColorName, spoolColorString } from '../../utils/colors';
+import { DEFAULT_CORE_WEIGHT_G } from '../../utils/weight';
 
 interface SpoolInfoCardProps {
   spool: MatchedSpool;
@@ -27,19 +13,25 @@ interface SpoolInfoCardProps {
   onClose?: () => void;
   onSyncWeight?: () => void;
   onAssignToAms?: () => void;
+  isAssigned?: boolean;
+  onUnassignFromAms?: () => void;
 }
 
-export function SpoolInfoCard({ spool, scaleWeight, onClose, onSyncWeight, onAssignToAms }: SpoolInfoCardProps) {
+export function SpoolInfoCard({ spool, scaleWeight, onClose, onSyncWeight, onAssignToAms, isAssigned, onUnassignFromAms }: SpoolInfoCardProps) {
   const { t } = useTranslation();
   const [syncing, setSyncing] = useState(false);
   const [synced, setSynced] = useState(false);
 
-  const colorHex = spool.rgba ? `#${spool.rgba.slice(0, 6)}` : '#808080';
+  const colorHex = spoolColorString(spool.rgba);
+  // The stored name is not the displayed one: Bambu tags often carry no
+  // colour name at all, or an internal code, and Spoolman has no field for
+  // one — the catalog resolves the swatch's hex instead (#3090, #857).
+  const colorName = resolveSpoolColorName(spool.color_name, spool.rgba, spool.color_name_is_synthesized);
 
   // Use spool's core_weight if set, otherwise fall back to default
   const coreWeight = (spool.core_weight && spool.core_weight > 0)
     ? spool.core_weight
-    : getDefaultCoreWeight();
+    : DEFAULT_CORE_WEIGHT_G;
 
   // Gross weight from scale (live) or fallback
   const grossWeight = scaleWeight !== null
@@ -86,7 +78,7 @@ export function SpoolInfoCard({ spool, scaleWeight, onClose, onSyncWeight, onAss
       <div className="flex items-start gap-5">
         {/* Spool visualization */}
         <div className="relative shrink-0">
-          <SpoolIcon color={colorHex} isEmpty={false} size={100} />
+          <SpoolIcon color={colorHex} isEmpty={false} size={100} spool={spool} />
           {fillPercent !== null && (
             <div
               className="absolute -bottom-2 -right-2 px-2 py-0.5 rounded-full text-xs font-bold text-white shadow-lg"
@@ -99,9 +91,12 @@ export function SpoolInfoCard({ spool, scaleWeight, onClose, onSyncWeight, onAss
 
         {/* Main info */}
         <div className="flex-1 min-w-0 pt-1">
-          <h3 className="text-lg font-semibold text-zinc-100">
-            {spool.color_name || 'Unknown color'}
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-lg font-semibold text-zinc-100">
+              {colorName || t('spoolbuddy.spool.unknownColor')}
+            </h3>
+            <span className="text-xs font-mono text-zinc-500 shrink-0">#{spool.id}</span>
+          </div>
           <p className="text-sm text-zinc-400">
             {spool.brand} &bull; {spool.material}
             {spool.subtype && ` ${spool.subtype}`}
@@ -180,10 +175,20 @@ export function SpoolInfoCard({ spool, scaleWeight, onClose, onSyncWeight, onAss
       <div className="flex gap-2 justify-center">
         {onAssignToAms && (
           <button
-            onClick={onAssignToAms}
-            className="px-5 py-2.5 rounded-lg text-sm font-medium bg-green-600 text-white hover:bg-green-700 transition-colors min-h-[44px]"
+            onClick={isAssigned ? undefined : onAssignToAms}
+            disabled={!!isAssigned}
+            className="px-5 py-2.5 rounded-lg text-sm font-medium bg-green-600 text-white hover:bg-green-700 transition-colors min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {t('spoolbuddy.modal.assignToAms', 'Assign to AMS')}
+          </button>
+        )}
+        {onUnassignFromAms && (
+          <button
+            onClick={onUnassignFromAms}
+            className="px-5 py-2.5 rounded-lg text-sm font-medium bg-red-600/20 text-red-400 hover:bg-red-600/30 transition-colors min-h-[44px]"
+          >
+            <Unlink className="w-4 h-4 inline mr-1" />
+            {t('inventory.unassignSpool')}
           </button>
         )}
         <button
@@ -216,14 +221,18 @@ interface UnknownTagCardProps {
   tagUid: string;
   scaleWeight: number | null;
   coreWeight?: number;
+  // What a Bambu tag's own blocks say about the roll (#2685). When present
+  // the card shows that spool, so a Bambu roll doesn't look unrecognised
+  // before Add to Inventory is opened.
+  tagData?: UnknownTagData | null;
   onLinkSpool?: () => void;
   onAddToInventory?: () => void;
   onClose?: () => void;
 }
 
-export function UnknownTagCard({ tagUid, scaleWeight, coreWeight, onLinkSpool, onAddToInventory, onClose }: UnknownTagCardProps) {
+export function UnknownTagCard({ tagUid, scaleWeight, coreWeight, tagData, onLinkSpool, onAddToInventory, onClose }: UnknownTagCardProps) {
   const { t } = useTranslation();
-  const defaultCoreWeight = coreWeight ?? getDefaultCoreWeight();
+  const defaultCoreWeight = coreWeight ?? tagData?.core_weight ?? DEFAULT_CORE_WEIGHT_G;
   const grossWeight = scaleWeight !== null
     ? Math.round(Math.max(0, scaleWeight))
     : null;
@@ -233,15 +242,32 @@ export function UnknownTagCard({ tagUid, scaleWeight, coreWeight, onLinkSpool, o
 
   return (
     <div className="flex flex-col items-center text-center space-y-5">
-      <div className="w-20 h-20 rounded-2xl bg-green-500/15 flex items-center justify-center">
-        <svg className="w-10 h-10 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
-        </svg>
-      </div>
-      <div>
-        <h3 className="text-lg font-semibold text-zinc-100">{t('spoolbuddy.dashboard.newTag', 'New Tag Detected')}</h3>
-        <p className="text-sm text-zinc-500 font-mono mt-1">{tagUid}</p>
-      </div>
+      {tagData ? (
+        <>
+          <SpoolIcon color={spoolColorString(tagData.rgba)} isEmpty={false} size={80} spool={tagData} />
+          <div>
+            <h3 className="text-lg font-semibold text-zinc-100">
+              {[tagData.brand, tagData.material, tagData.subtype].filter(Boolean).join(' ')}
+            </h3>
+            {tagData.color_name && <p className="text-sm text-zinc-300 mt-0.5">{tagData.color_name}</p>}
+            <p className="text-xs text-zinc-500 mt-1">
+              {t('spoolbuddy.dashboard.newTag', 'New Tag Detected')} · <span className="font-mono">{tagUid}</span>
+            </p>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="w-20 h-20 rounded-2xl bg-green-500/15 flex items-center justify-center">
+            <svg className="w-10 h-10 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A2 2 0 013 12V7a4 4 0 014-4z" />
+            </svg>
+          </div>
+          <div>
+            <h3 className="text-lg font-semibold text-zinc-100">{t('spoolbuddy.dashboard.newTag', 'New Tag Detected')}</h3>
+            <p className="text-sm text-zinc-500 font-mono mt-1">{tagUid}</p>
+          </div>
+        </>
+      )}
       {grossWeight !== null && (
         <div className="text-sm text-zinc-400">
           <span className="font-mono font-semibold">{grossWeight}g</span> {t('spoolbuddy.dashboard.onScale', 'on scale')}
@@ -267,7 +293,7 @@ export function UnknownTagCard({ tagUid, scaleWeight, coreWeight, onLinkSpool, o
             <svg className="w-4 h-4 inline-block mr-1.5 -mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
             </svg>
-            {t('spoolbuddy.dashboard.linkSpool', 'Link to Spool')}
+            {t('inventory.assignSpool', 'Assign Spool')}
           </button>
         )}
         {onClose && (

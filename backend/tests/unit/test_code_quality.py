@@ -218,9 +218,27 @@ class TestModuleImports:
         """Verify all Python modules can be imported without errors.
 
         This catches syntax errors and missing dependencies.
+
+        IMPORTANT: We must NOT ``del sys.modules[name]`` to force a fresh
+        import here. ``backend.app.main`` is a stateful module — re-importing
+        it builds NEW module-level dicts (_timelapse_baselines,
+        _expected_prints, _active_prints, …) and re-runs ``root_logger.
+        addHandler(console_handler)``. Any test that already bound those
+        names via ``from backend.app.main import _timelapse_baselines`` now
+        holds a stale reference, while production code resolves the symbol
+        through the new module instance — they're two different dicts. CI
+        under -n 2 puts test_code_quality.py on the same worker as
+        test_print_start_assigns_printer_id_to_vp_archive.py and
+        test_timelapse_baseline_restart_recovery.py, and those tests see
+        their mock_archive un-mutated / their baseline dict empty even
+        though production logged the mutations went through. Local -n 30
+        spreads the tests across workers and the collision never happens.
+
+        ``importlib.import_module`` already covers the "is this importable"
+        check — it returns the cached module if cached, or runs the import
+        machinery if not. Either way, an import-time error surfaces here.
         """
         import importlib
-        import sys
 
         # Modules to test importing
         modules = [
@@ -235,9 +253,6 @@ class TestModuleImports:
         errors = []
         for module_name in modules:
             try:
-                # Remove from cache first to ensure fresh import
-                if module_name in sys.modules:
-                    del sys.modules[module_name]
                 importlib.import_module(module_name)
             except Exception as e:
                 errors.append(f"{module_name}: {type(e).__name__}: {e}")
@@ -272,3 +287,82 @@ class TestLogErrorPatterns:
             client._process_message(msg)
 
         assert not capture_logs.has_errors(), f"Errors during MQTT processing:\n{capture_logs.format_errors()}"
+
+
+def _load_all_models():
+    """Import every model module and return the declarative Base.
+
+    The package __init__ does not import every model module; without this a
+    table outside it would never be checked.
+    """
+    import importlib
+    import pkgutil
+
+    import backend.app.models
+    from backend.app.core.database import Base
+
+    for module in pkgutil.iter_modules(backend.app.models.__path__):
+        importlib.import_module(f"backend.app.models.{module.name}")
+    return Base
+
+
+class TestDateTimeColumns:
+    """No model column may be DateTime(timezone=True).
+
+    On PostgreSQL every bound datetime reaches asyncpg naive (the engine strips
+    tzinfo), and asyncpg reads a naive value for a timestamptz bind as
+    process-local time. With TZ set on the host such a column is stored shifted
+    by the UTC offset. Every column is plain DateTime holding naive UTC.
+    """
+
+    def test_no_timezone_aware_datetime_columns(self):
+        from sqlalchemy import DateTime
+
+        Base = _load_all_models()
+        offenders = [
+            f"{table.name}.{column.name}"
+            for table in Base.metadata.sorted_tables
+            for column in table.columns
+            if isinstance(column.type, DateTime) and column.type.timezone
+        ]
+        assert not offenders, f"DateTime(timezone=True) columns: {offenders}"
+
+
+class TestMappedColumns:
+    """Every model column is declared with Mapped[], and its type says whether it can be NULL.
+
+    A column assigned as ``x = Column(...)`` reaches the type checker as a
+    Column, not as the value it holds, so every use of it is unchecked (or a
+    false error in the type-check baseline). And a Mapped[] annotation that
+    disagrees with the column's nullability lies to every reader: Mapped[str]
+    on a nullable column hides the None the code must handle; Mapped[str | None]
+    on a NOT NULL column asks for checks that can never matter.
+    """
+
+    def test_columns_are_mapped_and_nullability_matches(self):
+        import typing
+
+        Base = _load_all_models()
+        models = {mapper.class_.__name__: mapper.class_ for mapper in Base.registry.mappers}
+        legacy, mismatched = [], []
+        for mapper in Base.registry.mappers:
+            hints: dict = {}
+            for klass in reversed(mapper.class_.__mro__):
+                hints.update(typing.get_type_hints(klass, localns=models))
+            for column in mapper.local_table.columns:
+                if column.primary_key:
+                    continue
+                key = mapper.get_property_by_column(column).key
+                name = f"{mapper.class_.__name__}.{key}"
+                hint = hints.get(key)
+                if hint is None:
+                    legacy.append(name)
+                    continue
+                optional = type(None) in typing.get_args(typing.get_args(hint)[0])
+                if optional != column.nullable:
+                    mismatched.append(
+                        f"{name}: annotated {'optional' if optional else 'required'}, "
+                        f"column {'nullable' if column.nullable else 'NOT NULL'}"
+                    )
+        assert not legacy, f"declare these with Mapped[...] = mapped_column(...): {legacy}"
+        assert not mismatched, f"Mapped[] annotation disagrees with the column: {mismatched}"

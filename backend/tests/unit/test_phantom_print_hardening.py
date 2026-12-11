@@ -209,3 +209,7 @@ class TestMultiplePrintingQueueItemsWarning:
         bug_warnings = [r for r in caplog.records if "BUG: Multiple queue items" in r.message]
         assert len(bug_warnings) == 1
         assert "printer 7" in bug_warnings[0].message
+
+
+# The busy-printer seed (an item already printing blocks a second dispatch) is
+# pinned on the real check_queue in test_scheduler_check_queue_holds.py.

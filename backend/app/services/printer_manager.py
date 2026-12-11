@@ -442,7 +442,7 @@ class PrinterManager:
         self._on_print_progress: Callable[[int, int], None] | None = None
         self._on_bed_temp_update: Callable[[int, float], None] | None = None
         self._on_drying_complete: Callable[[int, int], None] | None = None
-        self._on_drying_cycle_end: Callable[[int, DryingCycleEnd], None] | None = None
+        self._on_drying_cycle_end: Callable[[int, DryingCycleEnd], Awaitable[None]] | None = None
         self._on_assignment_verified: Callable[[int, int, int, bool, dict], None] | None = None
         self._on_tray_change: Callable[[int, int, int], None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -813,7 +813,7 @@ class PrinterManager:
         """
         self._on_drying_complete = callback
 
-    def set_drying_cycle_end_callback(self, callback: Callable[[int, DryingCycleEnd], None]):
+    def set_drying_cycle_end_callback(self, callback: Callable[[int, DryingCycleEnd], Awaitable[None]]):
         """Set callback for the end of an AMS drying cycle (#2863).
 
         Receives ``(printer_id, DryingCycleEnd)`` on the same edge as the

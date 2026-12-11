@@ -330,6 +330,11 @@ export default {
       startNowGone: 'Il lavoro non è più in preriscaldamento',
       timedOut: 'La camera ha raggiunto {{reached}} di {{target}} °C, avvio comunque',
       timedOutBed: 'Il piatto ha raggiunto {{reached}} di {{target}} °C, avvio comunque',
+      stopTitle: 'Annulla il lavoro in coda e spegni i riscaldatori',
+      stopNoPermission: 'Non puoi annullare questo lavoro in coda',
+      stopConfirmTitle: 'Annullare il lavoro in coda?',
+      stopConfirmMessage: 'Annullare "{{job}}" su {{printer}}? Il preriscaldamento si interrompe e i riscaldatori vengono spenti.',
+      stopConfirmButton: 'Annulla lavoro',
     },
     status: {
       preheating: 'Preriscaldamento',

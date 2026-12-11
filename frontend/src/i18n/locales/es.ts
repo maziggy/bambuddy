@@ -330,6 +330,11 @@ export default {
       startNowGone: 'El trabajo ya no se está precalentando',
       timedOut: 'La cámara alcanzó {{reached}} de {{target}} °C, se inicia igualmente',
       timedOutBed: 'La cama alcanzó {{reached}} de {{target}} °C, se inicia igualmente',
+      stopTitle: 'Cancelar el trabajo en cola y apagar los calentadores',
+      stopNoPermission: 'No puedes cancelar este trabajo en cola',
+      stopConfirmTitle: '¿Cancelar el trabajo en cola?',
+      stopConfirmMessage: '¿Cancelar "{{job}}" en {{printer}}? El precalentamiento se detiene y los calentadores se apagan.',
+      stopConfirmButton: 'Cancelar trabajo',
     },
     status: {
       preheating: 'Precalentando',

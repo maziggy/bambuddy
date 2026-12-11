@@ -330,6 +330,11 @@ export default {
       startNowGone: 'Jobbet förvärms inte längre',
       timedOut: 'Kammaren nådde {{reached}} av {{target}} °C, startar ändå',
       timedOutBed: 'Bädden nådde {{reached}} av {{target}} °C, startar ändå',
+      stopTitle: 'Avbryt jobbet i kön och stäng av värmarna',
+      stopNoPermission: 'Du kan inte avbryta det här jobbet i kön',
+      stopConfirmTitle: 'Avbryta jobbet i kön?',
+      stopConfirmMessage: 'Avbryta "{{job}}" på {{printer}}? Förvärmningen stoppas och värmarna stängs av.',
+      stopConfirmButton: 'Avbryt jobb',
     },
     status: {
       preheating: 'Förvärmer',

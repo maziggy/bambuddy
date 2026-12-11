@@ -3058,6 +3058,20 @@ function PrinterCard({
   });
 
   // Print control mutations
+  // Stop during a queue preheat or heat soak cancels the job, as Cancel on the
+  // Queue page does: the printer is idle until the job is sent (#3839).
+  const [showPreheatStopConfirm, setShowPreheatStopConfirm] = useState(false);
+  const cancelPreheatMutation = useMutation({
+    mutationFn: (queueItemId: number) => api.cancelQueueItem(queueItemId),
+    onSuccess: () => {
+      showToast(t('queue.toast.cancelled'));
+      queryClient.invalidateQueries({ queryKey: ['queue'] });
+      queryClient.invalidateQueries({ queryKey: ['queue-todo'] });
+      queryClient.invalidateQueries({ queryKey: ['printerStatus', printer.id] });
+    },
+    onError: () => showToast(t('printers.queuePreheat.startNowGone'), 'error'),
+  });
+
   const stopPrintMutation = useMutation({
     mutationFn: () => api.stopPrint(printer.id),
     onSuccess: () => {
@@ -5389,6 +5403,9 @@ function PrinterCard({
               const isPaused = status.state === 'PAUSE';
               const isPrinting = isRunning || isPaused;
               const isControlBusy = stopPrintMutation.isPending || pausePrintMutation.isPending || resumePrintMutation.isPending;
+              // A queue job heating the idle printer: Stop cancels that job (#3839).
+              const preheatJob = !isPrinting ? queuePreheat : null;
+              const canCancelPreheat = preheatJob != null && canModify('queue', 'update', preheatJob.created_by_id ?? null);
               const unavailablePrintActionClass = 'bg-bambu-dark text-bambu-gray/50 cursor-not-allowed opacity-50';
               const iconControlClass = 'flex h-8 w-8 items-center justify-center rounded-lg text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
               const printControlClass = 'flex h-8 items-center justify-center gap-1 px-2 whitespace-nowrap rounded-lg text-xs font-medium transition-colors';
@@ -5760,10 +5777,15 @@ function PrinterCard({
 
                       {/* Stop button */}
                       {(() => {
-                        const stopUnavailable = !isPrinting || isControlBusy || !hasPermission('printers:control');
+                        const stopUnavailable = preheatJob
+                          ? !canCancelPreheat || cancelPreheatMutation.isPending
+                          : !isPrinting || isControlBusy || !hasPermission('printers:control');
+                        const stopTitle = preheatJob
+                          ? (canCancelPreheat ? t('printers.queuePreheat.stopTitle') : t('printers.queuePreheat.stopNoPermission'))
+                          : (!hasPermission('printers:control') ? t('printers.permission.noControl') : t('printers.stop'));
                         return (
                       <button
-                        onClick={() => setShowStopConfirm(true)}
+                        onClick={() => (preheatJob ? setShowPreheatStopConfirm(true) : setShowStopConfirm(true))}
                         disabled={stopUnavailable}
                         className={`
                           ${printControlClass}
@@ -5772,7 +5794,7 @@ function PrinterCard({
                             : 'bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-400 hover:bg-red-500/30'
                           }
                         `}
-                        title={!hasPermission('printers:control') ? t('printers.permission.noControl') : t('printers.stop')}
+                        title={stopTitle}
                       >
                         <Square className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
                         {t('printers.stop')}
@@ -7959,6 +7981,24 @@ function PrinterCard({
             setShowStopConfirm(false);
           }}
           onCancel={() => setShowStopConfirm(false)}
+        />
+      )}
+
+      {/* Stop during a queue preheat: cancel the queued job (#3839) */}
+      {showPreheatStopConfirm && queuePreheat && (
+        <ConfirmModal
+          title={t('printers.queuePreheat.stopConfirmTitle')}
+          message={t('printers.queuePreheat.stopConfirmMessage', {
+            job: queuePreheat.job_name ?? `#${queuePreheat.queue_item_id}`,
+            printer: printer.name,
+          })}
+          confirmText={t('printers.queuePreheat.stopConfirmButton')}
+          variant="danger"
+          onConfirm={() => {
+            cancelPreheatMutation.mutate(queuePreheat.queue_item_id);
+            setShowPreheatStopConfirm(false);
+          }}
+          onCancel={() => setShowPreheatStopConfirm(false)}
         />
       )}
 

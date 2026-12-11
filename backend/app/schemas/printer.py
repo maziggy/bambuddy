@@ -363,6 +363,7 @@ class AMSUnit(BaseModel):
     dry_sf_reason: list[int] = []  # Cannot-dry reasons from firmware (see CannotDryReason)
     dry_target_temp: int | None = None  # Active-cycle target °C (Bambu doesn't echo this)
     dry_filament: str | None = None  # Active-cycle filament name we sent
+    dry_duration_hours: int | None = None  # Active-cycle length we sent; None when unknown (#3892)
     module_type: str = ""  # "ams", "ams_f1", "n3f", "n3s", "n10a" (the H3C's AMS 3H)
     ams_type: int | None = None  # Studio's AMS type (utils.tray_ids.AmsType); decides the global tray ids
     # The AMS 3H's dryer: its drying zone's two slots and readings. Empty elsewhere.
@@ -387,6 +388,12 @@ class DryingPlanTray(BaseModel):
     opted_out: bool = False  # the material table's empty row for this material: never dried automatically
     limiting: bool = False  # set the plan's temperature
     longest: bool = False  # set the plan's time
+    # The printer reports the slot empty; the inventory spool assigned to it
+    # (put in without feeding the filament) was planned instead.
+    assigned_not_loaded: bool = False
+    # A rack AMS slot the printer reports empty whose filament is fed to the
+    # same hotend through its bypass inlet: planned from that external input.
+    bypass: bool = False
 
 
 class DryingPlanResponse(BaseModel):

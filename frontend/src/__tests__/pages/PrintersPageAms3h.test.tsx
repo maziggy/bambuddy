@@ -354,6 +354,52 @@ describe('PrintersPage - H3C empty slot fed from its external input (#3927)', ()
   });
 });
 
+describe('PrintersPage - H3C spool assigned to an empty dryer slot (#3892)', () => {
+  // Slot 8 (tray 7) is a dryer slot the printer reports empty; slot 4 (tray 3)
+  // is outside the dryer. A spool assigned there was invisible and stuck.
+  const assignment = (trayId: number) => ({
+    id: trayId, spool_id: 60 + trayId, printer_id: 2, printer_name: 'Workshop H3C', ams_id: 32, tray_id: trayId,
+    fingerprint_color: null, fingerprint_type: null, configured: true, created_at: '2026-01-01T00:00:00Z',
+    spool: { id: 60 + trayId, material: 'TPU', subtype: '85A', brand: 'Overture', color_name: 'Teal', rgba: '008080FF', label_weight: 1000, weight_used: 0 },
+  });
+  const slot4Empty = { ...ams3h, tray: ams3h.tray.map((t) => (t.id === 3 ? { id: 3, state: 160, exists: false } : t)) };
+
+  beforeEach(() => {
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([mockPrinter])),
+      http.get('/api/v1/queue/', () => HttpResponse.json([])),
+      http.get('/api/v1/inventory/assignments', () => HttpResponse.json([assignment(7), assignment(3)])),
+    );
+  });
+
+  it('shows the dryer slot\'s spool as not loaded, with Unassign; a slot outside the dryer stays empty', async () => {
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, ams: [slot4Empty] })));
+
+    render(<PrintersPage />);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId('empty-slot')).toHaveLength(2);
+    });
+    const [slot4, slot8] = screen.getAllByTestId('empty-slot');
+    expect(slot4.querySelector('[data-pending-config="true"]')).toBeNull();
+    expect(slot8.querySelector('[data-pending-config="true"]')).not.toBeNull();
+    expect(slot8).toHaveTextContent('TPU');
+    fireEvent.mouseEnter(slot8);
+    expect(await screen.findByRole('button', { name: 'Unassign' })).toBeInTheDocument();
+    expect(screen.getByText(/^Not loaded: the printer reports this slot empty/)).toBeInTheDocument();
+  });
+
+  it('still shows the Ext tile when the slot\'s external input is loaded', async () => {
+    const tpuOnInput8 = emptyInputs.map((vt) => (vt.id === 248 ? { ...tray(248, '0178BFFF'), tray_type: 'TPU' } : vt));
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ ...h3cStatus, vt_tray: tpuOnInput8 })));
+
+    render(<PrintersPage />);
+
+    expect(await screen.findByTestId('rack-slot-external')).toHaveTextContent('TPU');
+    expect(screen.queryAllByTestId('empty-slot')).toHaveLength(0);
+  });
+});
+
 describe('PrintersPage - H3C mounted hotend temperature (#3442)', () => {
   const rackNozzle = (id: number, addr_id: number) => ({
     id, addr_id, nozzle_type: 'HS01', nozzle_diameter: '0.4', wear: 0, stat: 168, max_temp: 350,

@@ -533,6 +533,9 @@ export const handlers = [
   http.get('/api/v1/auth/tokens/all', () => HttpResponse.json([])),
   http.get('/api/v1/external-links/', () => HttpResponse.json([])),
   http.get('/api/v1/inventory/assignments', () => HttpResponse.json([])),
+  // The drying popover's plan (#3892): answered at once so a popover test that
+  // does not stub it falls back to the material preset without a network wait.
+  http.get('/api/v1/printers/:id/ams/:amsId/drying-plan', () => HttpResponse.json({ detail: 'Not stubbed' }, { status: 404 })),
   http.get('/api/v1/inventory/catalog', () => HttpResponse.json([])),
   http.get('/api/v1/inventory/colors', () => HttpResponse.json([])),
   http.get('/api/v1/inventory/locations', () => HttpResponse.json([])),

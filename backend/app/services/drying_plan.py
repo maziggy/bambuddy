@@ -56,6 +56,27 @@ temperature of the Studio-profiled spools). The popover can offer either;
 auto-drying runs unattended and cannot pull filament out, so it dries at
 ``inlet_safe_temp``.
 
+A spool the user put in a slot without feeding its filament leaves the slot
+blank to the printer, but it is in the dryer all the same. When the inventory
+has a spool assigned to such a slot, the slot is planned from that spool
+(``assigned_trays``) as a loaded tray of the same filament would be, and
+marked ``assigned_not_loaded``. That is the built-in inventory's assignment,
+or in Spoolman mode Spoolman's slot row, which is kept for a blank slot while
+the presence bit says a spool is there (main._expire_spoolman_empty_slots).
+Its filament end is not in the inlet, so it names no slot to pull out and does
+not hold ``inlet_safe_temp`` down. A tray the printer reports wins over an
+assignment.
+
+Soft TPU on a rack printer (H3C, P3C) is fed through the hotend's bypass inlet
+while its spool sits in the rack AMS slot of the same hotend. The printer then
+reports the slot physically empty and the filament on that hotend's external
+input (``vt_tray``; input ``v`` feeds hotend ``255 - v``, rack slot ``k``
+hotend ``k``), which is how the printer card shows it since #3927. Such a
+dryer slot is planned from the external input's tray (``bypass_trays``),
+marked ``bypass``: real printer data, so it wins over a spool assigned to the
+blank slot, and its filament is fed, so it counts as loaded for every rule,
+the inlet one included.
+
 A filament Studio says this AMS type cannot dry completely
 (``FULLY_DRYABLE_IN``, e.g. PA in an AMS 2 Pro) is reported as such but still
 counted: Studio only warns about it, and leaving it out of the combination
@@ -65,6 +86,7 @@ would let the spool next to it heat it above its own temperature.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -74,11 +96,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.settings import Settings
+from backend.app.models.spool import Spool
+from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.services.bambu_mqtt import drying_zone_slots
+from backend.app.services.inventory_mode import spoolman_owns_assignments
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.filament_drying import FILAMENT_DRYING, FULLY_DRYABLE_IN
+from backend.app.utils.filament_ids import setting_id_to_filament_id
 from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
-from backend.app.utils.tray_ids import AmsType, unit_ams_type
+from backend.app.utils.tray_ids import AmsType, external_hotend, unit_ams_type
+
+logger = logging.getLogger(__name__)
 
 # The material table's built-in rows, per material family, from Bambu Studio's
 # filament profiles: { n3f temp, n3s temp, n3f hours, n3s hours }. The user's
@@ -239,11 +267,41 @@ def dryer_slots(unit: Mapping[str, Any]) -> tuple[int, ...] | None:
     return drying_zone_slots(dict(unit))
 
 
-def dryer_trays(unit: Mapping[str, Any]) -> list[tuple[int, dict]]:
+# Marks a tray built from an assigned spool rather than reported by the printer.
+ASSIGNED_NOT_LOADED = "assigned_not_loaded"
+# Marks a tray taken from the external input that feeds a blank rack slot's hotend.
+BYPASS = "bypass"
+
+
+def is_blank_tray(tray: Mapping[str, Any]) -> bool:
+    """Whether the printer reports no filament in this tray (no tray_type)."""
+    return not normalize_material(str(tray.get("tray_type") or ""))
+
+
+def is_physically_empty(tray: Mapping[str, Any]) -> bool:
+    """Whether the printer reports no spool in this tray at all, as the card's getEmptySlotKind reads it.
+
+    ``exists`` (from tray_exist_bits) decides when it is known; else the state
+    the firmware gives an empty slot (9 / 10). A blank tray with a spool in it
+    is one the printer cannot identify, not an empty one.
+    """
+    if not is_blank_tray(tray):
+        return False
+    exists = tray.get("exists")
+    if isinstance(exists, bool):
+        return not exists
+    return _int_id(tray.get("state")) in (9, 10)
+
+
+def dryer_trays(
+    unit: Mapping[str, Any], assigned: Mapping[int, Mapping[str, Any]] | None = None
+) -> list[tuple[int, dict]]:
     """(slot, tray) for each tray the dryer heats, in slot order.
 
     A tray's slot is its ``id`` when the unit's ids are distinct, else its
     position, as the printer card reads it (trayForSlot in amsHelpers.ts).
+    ``assigned`` (from ``blank_slot_trays``) stands in for a slot the printer
+    reports blank; a slot outside the dryer stays outside it.
     """
     raw = unit.get("tray")
     trays = [tray for tray in raw if isinstance(tray, dict)] if isinstance(raw, list) else []
@@ -254,7 +312,155 @@ def dryer_trays(unit: Mapping[str, Any]) -> list[tuple[int, dict]]:
     slots = dryer_slots(unit)
     if slots is not None:
         slotted = [(slot, tray) for slot, tray in slotted if slot in slots]
+    if assigned:
+        slotted = [
+            (slot, dict(assigned[slot]) if slot in assigned and is_blank_tray(tray) else tray) for slot, tray in slotted
+        ]
     return sorted(slotted, key=lambda pair: pair[0])
+
+
+def bypass_trays(unit: Mapping[str, Any], vt_tray: object) -> dict[int, dict[str, Any]]:
+    """{slot: tray} for a rack AMS's physically empty dryer slots whose hotend's external input is loaded.
+
+    The spool is in the slot, its filament fed through the hotend's bypass
+    inlet (see the module docstring); the card shows the same tray on the slot
+    (#3927). Each tray is a copy of the external input's, marked ``bypass``.
+    Empty for any AMS but a rack one, which has no per-hotend inputs.
+    """
+    if dryer_type(unit) not in RACK_DRYERS.values() or not isinstance(vt_tray, list):
+        return {}
+    loaded: dict[int, dict[str, Any]] = {}
+    for vt in vt_tray:
+        vt_id = _int_id(vt.get("id")) if isinstance(vt, dict) else None
+        if vt_id is not None and not is_blank_tray(vt):
+            loaded.setdefault(external_hotend(vt_id), vt)
+    return {
+        slot: {**loaded[slot], BYPASS: True}
+        for slot, tray in dryer_trays(unit)
+        if slot in loaded and is_physically_empty(tray)
+    }
+
+
+def assigned_spool_tray(spool: Spool | Mapping[str, Any]) -> dict[str, Any]:
+    """A tray as the printer would report this spool once its filament is fed, for the plan.
+
+    ``spool`` is a built-in inventory spool, or a Spoolman spool as
+    ``_map_spoolman_spool`` maps it (the same field names; Spoolman keeps the
+    Studio preset in the spool's ``bambu_slicer_filament`` extra field).
+    ``slicer_filament`` is a filament_id ("GFA01") or a setting_id ("GFSA01_07");
+    either names the Studio profile. A custom preset (PFUS…, a local preset id)
+    names none, and the spool falls back to the material table like a tray
+    without a known filament_id.
+    """
+
+    def field(key: str) -> str:
+        value = spool.get(key) if isinstance(spool, Mapping) else getattr(spool, key, None)
+        return value.strip() if isinstance(value, str) else ""
+
+    material = field("material")
+    preset = field("slicer_filament")
+    name = field("slicer_filament_name") or " ".join(part for part in (material, field("subtype")) if part)
+    return {
+        "tray_type": material,
+        "tray_info_idx": setting_id_to_filament_id(preset) if preset else "",
+        "tray_sub_brands": name,
+        ASSIGNED_NOT_LOADED: True,
+    }
+
+
+async def _spoolman_assigned_trays(
+    db: AsyncSession, printer_id: int, ams_id: int, blank_slots: set[int]
+) -> dict[int, dict[str, Any]]:
+    """{slot: tray} for the blank dryer slots Spoolman has a spool assigned to.
+
+    Spoolman keeps a blank slot's row while the presence bit says a spool is
+    there, and deletes it once the slot has stayed empty for the unlink grace
+    period (main._expire_spoolman_empty_slots), so a row that is still here is
+    planned like a built-in assignment. The spool's filament comes from
+    Spoolman; a spool it cannot return, or an archived one, is left out.
+    """
+    from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool
+    from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
+    from backend.app.services.spoolman import get_spoolman_client
+
+    rows = (
+        await db.execute(
+            select(SpoolmanSlotAssignment.tray_id, SpoolmanSlotAssignment.spoolman_spool_id).where(
+                SpoolmanSlotAssignment.printer_id == printer_id,
+                SpoolmanSlotAssignment.ams_id == ams_id,
+                SpoolmanSlotAssignment.tray_id.in_(blank_slots),
+            )
+        )
+    ).all()
+    if not rows:
+        return {}
+    client = await get_spoolman_client()
+    if client is None:
+        logger.info(
+            "Drying plan: Spoolman is not connected, so spools assigned to printer %d AMS %d blank slots are not read",
+            printer_id,
+            ams_id,
+        )
+        return {}
+    trays: dict[int, dict[str, Any]] = {}
+    for tray_id, spool_id in rows:
+        try:
+            raw = await client.get_spool(spool_id)
+            spool = _map_spoolman_spool(raw)
+        except Exception as exc:  # noqa: BLE001 — one unreadable spool must not drop the others
+            logger.warning(
+                "Drying plan: Spoolman spool %d (printer %d AMS %d) not read: %s", spool_id, printer_id, ams_id, exc
+            )
+            continue
+        if not raw.get("archived"):
+            trays[int(tray_id)] = assigned_spool_tray(spool)
+    return trays
+
+
+async def assigned_trays(db: AsyncSession, printer_id: int, unit: Mapping[str, Any]) -> dict[int, dict[str, Any]]:
+    """{slot: tray} for the dryer's blank slots that have an inventory spool assigned.
+
+    The popover's plan and auto-drying both read this, so they plan the same
+    spools. Empty when no dryer slot is blank, which is the usual case and
+    needs no query.
+
+    The inventory is the one that holds the assignments: the built-in one, or
+    in Spoolman mode Spoolman's slot rows (``_spoolman_assigned_trays``).
+    """
+    if dryer_type(unit) is None:
+        return {}
+    blank_slots = {slot for slot, tray in dryer_trays(unit) if is_blank_tray(tray)}
+    if not blank_slots:
+        return {}
+    ams_id = _int_id(unit.get("id")) or 0
+    try:
+        if await spoolman_owns_assignments(db):
+            return await _spoolman_assigned_trays(db, printer_id, ams_id, blank_slots)
+        result = await db.execute(
+            select(SpoolAssignment.tray_id, Spool)
+            .join(Spool, SpoolAssignment.spool_id == Spool.id)
+            .where(
+                SpoolAssignment.printer_id == printer_id,
+                SpoolAssignment.ams_id == ams_id,
+                Spool.archived_at.is_(None),
+            )
+        )
+        return {int(tray_id): assigned_spool_tray(spool) for tray_id, spool in result.all()}
+    except Exception as exc:  # noqa: BLE001 — the plan still stands on what the printer reports
+        logger.warning("Drying plan: spools assigned to printer %d AMS %d not read: %s", printer_id, ams_id, exc)
+        return {}
+
+
+async def blank_slot_trays(
+    db: AsyncSession, printer_id: int, unit: Mapping[str, Any], vt_tray: object
+) -> dict[int, dict[str, Any]]:
+    """{slot: tray} for the dryer's blank slots that hold a spool anyway: ``dryer_trays``'s ``assigned``.
+
+    Bypass-fed filament (``bypass_trays``) first: the printer reports it, an
+    assignment is only what the user last told Bambuddy. Then an assigned spool
+    (``assigned_trays``). The popover's plan and auto-drying both read this.
+    """
+    return {**await assigned_trays(db, printer_id, unit), **bypass_trays(unit, vt_tray)}
 
 
 def dryer_humidity_percent(unit: Mapping[str, Any]) -> float | None:
@@ -293,6 +499,8 @@ class TrayDrying:
     opted_out: bool = False
     limiting: bool = False
     longest: bool = False
+    assigned_not_loaded: bool = False
+    bypass: bool = False
 
 
 @dataclass(frozen=True)
@@ -352,7 +560,19 @@ def plan_tray(
     name = (BUILTIN_FILAMENT_NAMES.get(filament_id) if filament_id else None) or (
         str(tray.get("tray_sub_brands") or "").strip() or tray_type.strip() or None
     )
-    row = TrayDrying(slot, material, filament_id, name, None, None, None, None, None)
+    row = TrayDrying(
+        slot,
+        material,
+        filament_id,
+        name,
+        None,
+        None,
+        None,
+        None,
+        None,
+        assigned_not_loaded=bool(tray.get(ASSIGNED_NOT_LOADED)),
+        bypass=bool(tray.get(BYPASS)),
+    )
     if material is None:
         # An empty slot. Studio does the same: a tray with no filament type has no settings.
         return row
@@ -399,17 +619,23 @@ def plan_tray(
 
 
 def plan_drying(
-    unit: Mapping[str, Any], material_table: Mapping[str, Mapping[str, int]], *, printing: bool
+    unit: Mapping[str, Any],
+    material_table: Mapping[str, Mapping[str, int]],
+    *,
+    printing: bool,
+    assigned: Mapping[int, Mapping[str, Any]] | None = None,
 ) -> DryingPlan | None:
     """The drying plan for one AMS unit (as in ``raw_data["ams"]``), or None when it is not a dryer.
 
     ``printing``: whether the printer is printing, which lowers each Studio row
     to its printing / softening / heat distortion limit and caps the rest.
+    ``assigned``: ``blank_slot_trays`` for the unit, the spools sitting in
+    slots the printer reports blank.
     """
     dryer = dryer_type(unit)
     if dryer is None:
         return None
-    rows = [plan_tray(slot, tray, dryer, material_table, printing) for slot, tray in dryer_trays(unit)]
+    rows = [plan_tray(slot, tray, dryer, material_table, printing) for slot, tray in dryer_trays(unit, assigned)]
     temps = {row.slot: row.temp for row in rows if row.source is not None and row.temp is not None}
     hours_by_slot = {row.slot: row.hours for row in rows if row.source is not None and row.hours is not None}
     temp = min(temps.values(), default=None)
@@ -417,9 +643,12 @@ def plan_drying(
     # Studio will not start above a loaded spool's heat distortion temperature
     # until that spool's filament end is out of the inlet (AMSDryControl.cpp,
     # update_filament_guide_info). While printing each Studio row is already at
-    # or below its own, so only an idle cycle has slots to pull out.
+    # or below its own, so only an idle cycle has slots to pull out. A spool
+    # whose filament was never fed has no end in the inlet to pull out.
     distortions = {
-        row.slot: row.heat_distortion_temp for row in rows if row.slot in temps and row.heat_distortion_temp is not None
+        row.slot: row.heat_distortion_temp
+        for row in rows
+        if row.slot in temps and row.heat_distortion_temp is not None and not row.assigned_not_loaded
     }
     pull_out = tuple(slot for slot, hdt in distortions.items() if temp is not None and hdt < temp)
     inlet_safe = min([temp, *(distortions[slot] for slot in pull_out)]) if temp is not None else None

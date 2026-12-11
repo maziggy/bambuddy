@@ -108,6 +108,22 @@ class MixedEdit(BaseModel):
         return self
 
 
+class ObjectRotation(BaseModel):
+    """Additional rotation for one build-plate object instance.
+
+    ``instance_index`` is the zero-based position of the instance in the
+    3MF's ``3D/3dmodel.model`` ``<build>`` list. That distinguishes copies
+    which share an ``objectid`` and its mesh. STL has exactly one instance,
+    at index 0. Printer XYZ angles are in degrees and follow the same X, Y,
+    then Z order as the Slice dialog's numeric controls and rotation handles.
+    """
+
+    instance_index: int = Field(ge=0)
+    x: float = Field(default=0, allow_inf_nan=False)
+    y: float = Field(default=0, allow_inf_nan=False)
+    z: float = Field(default=0, allow_inf_nan=False)
+
+
 class SliceRequest(BaseModel):
     """Body for `POST /library/files/{file_id}/slice`.
 
@@ -345,6 +361,19 @@ class SliceRequest(BaseModel):
             "preset unchanged (#1337)."
         ),
     )
+    object_rotations: list[ObjectRotation] = Field(
+        default_factory=list,
+        max_length=1000,
+        description=(
+            "Additional printer XYZ rotations, in degrees, for individual "
+            "build-plate object instances. Applied to a copy of the model "
+            "before either slicer runs, including embedded-settings and "
+            "fallback paths. ``instance_index`` identifies a 3MF build item, "
+            "not its shared mesh object id. Mutually exclusive with the global "
+            "auto_orient pass, which would otherwise rotate these instances "
+            "again. An empty list leaves the source geometry untouched."
+        ),
+    )
     auto_orient: bool = Field(
         default=False,
         description=(
@@ -440,6 +469,12 @@ class SliceRequest(BaseModel):
                 f"filament_map has {len(self.filament_map)} entries but there are "
                 f"{len(self.filament_presets)} filament presets"
             )
+
+        instance_indexes = [rotation.instance_index for rotation in self.object_rotations]
+        if len(set(instance_indexes)) != len(instance_indexes):
+            raise ValueError("object_rotations must contain at most one entry per object instance")
+        if self.auto_orient and self.object_rotations:
+            raise ValueError("auto_orient cannot be combined with per-object rotations")
         return self
 
 

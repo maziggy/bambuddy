@@ -15,7 +15,11 @@ const mocks = vi.hoisted(() => ({
   setSize: vi.fn(),
   scene: null as THREE.Scene | null,
   wheelSeen: vi.fn(),
-  controlsInstances: [] as Array<{ object: THREE.Camera; domElement: HTMLElement; target: THREE.Vector3; minDistance: number; maxDistance: number }>,
+  controlsInstances: [] as Array<{ object: THREE.Camera; domElement: HTMLElement; target: THREE.Vector3; minDistance: number; maxDistance: number; enabled: boolean }>,
+  transformInstances: [] as Array<{
+    attached: THREE.Object3D | null;
+    emit: (type: string, event?: { value?: unknown }) => void;
+  }>,
 }));
 
 vi.mock('three', async (importOriginal) => {
@@ -49,6 +53,7 @@ vi.mock('three/examples/jsm/controls/OrbitControls.js', () => ({
     domElement: HTMLElement;
     target = new THREE.Vector3();
     enableDamping = false;
+    enabled = true;
     dampingFactor = 0;
     minDistance = 0;
     maxDistance = Infinity;
@@ -67,11 +72,39 @@ vi.mock('three/examples/jsm/controls/OrbitControls.js', () => ({
   },
 }));
 
+vi.mock('three/examples/jsm/controls/TransformControls.js', () => ({
+  TransformControls: class {
+    attached: THREE.Object3D | null = null;
+    helper = new THREE.Group();
+    listeners = new Map<string, Set<(event: { value?: unknown }) => void>>();
+    constructor() { mocks.transformInstances.push(this); }
+    setMode() {}
+    setSpace() {}
+    setRotationSnap() {}
+    getHelper() { return this.helper; }
+    attach(object: THREE.Object3D) { this.attached = object; }
+    detach() { this.attached = null; }
+    addEventListener(type: string, listener: (event: { value?: unknown }) => void) {
+      const listeners = this.listeners.get(type) ?? new Set();
+      listeners.add(listener);
+      this.listeners.set(type, listeners);
+    }
+    removeEventListener(type: string, listener: (event: { value?: unknown }) => void) {
+      this.listeners.get(type)?.delete(listener);
+    }
+    emit(type: string, event: { value?: unknown } = {}) {
+      for (const listener of this.listeners.get(type) ?? []) listener(event);
+    }
+    dispose() {}
+  },
+}));
+
 vi.mock('../../api/client', () => ({
   getAuthToken: () => null,
 }));
 
 import { ModelViewer } from '../../components/ModelViewer';
+import { viewerQuaternion } from '../../utils/objectRotation';
 
 // Binary STL of one triangle, enough for a bounding box.
 function tinyStl(): ArrayBuffer {
@@ -94,6 +127,7 @@ describe('ModelViewer controls', () => {
     mocks.scene = null;
     mocks.wheelSeen.mockClear();
     mocks.controlsInstances.length = 0;
+    mocks.transformInstances.length = 0;
     // jsdom lays nothing out; give every element a panel-sized box so the
     // camera gets a real aspect ratio to frame against.
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
@@ -160,6 +194,132 @@ describe('ModelViewer controls', () => {
     expect(point(1)).toEqual([10, 0, 236 - 2 * componentX * buildY]);
     expect(point(2)).toEqual([7, 0, 236]);
     expect(mesh.geometry.getAttribute('normal').getY(0)).toBe(1);
+  });
+
+  it('edits an STL through the same indexed instance group as 3MF', async () => {
+    const onRotation = vi.fn();
+    const { rerender } = render(
+      <ModelViewer
+        url="/model.stl"
+        fileType="stl"
+        rotationEditing
+        objectRotations={{}}
+        selectedInstanceIndex={0}
+        onObjectRotationChange={onRotation}
+      />,
+    );
+    await waitFor(() => expect(document.querySelector('.lucide-zoom-in')).not.toBeNull());
+    const model = mocks.scene!.children.find(
+      child => child instanceof THREE.Group
+        && child.children.some(instance => instance.userData.instanceIndex === 0),
+    )!;
+    const instance = model.children.find(child => child.userData.instanceIndex === 0) as THREE.Group;
+    expect(instance).toBeDefined();
+    expect(mocks.transformInstances[0].attached).toBe(instance);
+
+    rerender(
+      <ModelViewer
+        url="/model.stl"
+        fileType="stl"
+        rotationEditing
+        objectRotations={{ 0: { x: 90, y: 0, z: 0 } }}
+        selectedInstanceIndex={0}
+        onObjectRotationChange={onRotation}
+      />,
+    );
+    await waitFor(() => expect(instance.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1));
+    mocks.scene!.updateMatrixWorld(true);
+    expect(new THREE.Box3().setFromObject(instance).min.y).toBeCloseTo(0, 6);
+
+    const transform = mocks.transformInstances[0];
+    const orbit = mocks.controlsInstances[0];
+    act(() => transform.emit('dragging-changed', { value: true }));
+    expect(orbit.enabled).toBe(false);
+    act(() => {
+      instance.quaternion.copy(viewerQuaternion({ x: 0, y: 45, z: 0 }));
+      transform.emit('objectChange');
+    });
+    expect(onRotation).toHaveBeenLastCalledWith(0, {
+      x: expect.closeTo(0, 6),
+      y: expect.closeTo(45, 6),
+      z: expect.closeTo(0, 6),
+    });
+    act(() => transform.emit('dragging-changed', { value: false }));
+    expect(orbit.enabled).toBe(true);
+  });
+
+  it('rotates only the selected build instance in the editable scene', async () => {
+    const zip = new JSZip();
+    zip.file('3D/3dmodel.model', `<model><resources><object id="1" name="Cube"><mesh><vertices>
+      <vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/><vertex x="0" y="3" z="1"/>
+      </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>
+      <build><item objectid="1"/><item objectid="1" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></build></model>`);
+    const data = await zip.generateAsync({ type: 'arraybuffer' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(data)));
+    const onObjects = vi.fn();
+    const { rerender } = render(
+      <ModelViewer
+        url="/copies.3mf"
+        fileType="3mf"
+        rotationEditing
+        objectRotations={{}}
+        selectedInstanceIndex={1}
+        onEditableObjectsChange={onObjects}
+      />,
+    );
+    await waitFor(() => expect(document.querySelector('.lucide-zoom-in')).not.toBeNull());
+    const model = mocks.scene!.children.find(
+      child => child instanceof THREE.Group
+        && child.children.some(instance => instance.userData.instanceIndex != null),
+    )!;
+    let instances = model.children.filter(child => child instanceof THREE.Group) as THREE.Group[];
+    expect(instances).toHaveLength(2);
+    expect(onObjects).toHaveBeenCalledWith([
+      { instanceIndex: 0, name: 'Cube', plateId: null },
+      { instanceIndex: 1, name: 'Cube', plateId: null },
+    ]);
+
+    const rotations = { 1: { x: 90, y: 0, z: 0 } };
+    rerender(
+      <ModelViewer
+        url="/copies.3mf"
+        fileType="3mf"
+        rotationEditing
+        objectRotations={rotations}
+        selectedInstanceIndex={1}
+        onEditableObjectsChange={onObjects}
+      />,
+    );
+    await waitFor(() => expect(instances[1].quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1));
+    mocks.scene!.updateMatrixWorld(true);
+    instances = model.children.filter(child => child instanceof THREE.Group) as THREE.Group[];
+    expect(instances[0].quaternion.angleTo(new THREE.Quaternion())).toBe(0);
+    expect(new THREE.Box3().setFromObject(instances[0]).min.y).toBeCloseTo(0, 6);
+    expect(new THREE.Box3().setFromObject(instances[1]).min.y).toBeCloseTo(0, 6);
+    expect(mocks.transformInstances[0].attached).toBe(instances[1]);
+
+    // A plate selection rebuilds instance groups. The controlled angles are
+    // re-applied to those groups, not forgotten on the geometry rebuild.
+    rerender(
+      <ModelViewer
+        url="/copies.3mf"
+        fileType="3mf"
+        rotationEditing
+        objectRotations={rotations}
+        selectedInstanceIndex={1}
+        selectedPlateId={1}
+        onEditableObjectsChange={onObjects}
+      />,
+    );
+    await waitFor(() => {
+      const rebuilt = mocks.scene!.children.find(
+        child => child instanceof THREE.Group
+          && child.children.some(instance => instance.userData.instanceIndex != null),
+      )!;
+      const current = rebuilt.children.filter(child => child instanceof THREE.Group) as THREE.Group[];
+      expect(current[1].quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1);
+      expect(current[0].quaternion.angleTo(new THREE.Quaternion())).toBe(0);
+    });
   });
 
   it('places and frames each selected 3MF plate using its bounds or offset', async () => {

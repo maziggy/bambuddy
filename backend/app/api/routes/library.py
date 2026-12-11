@@ -4794,6 +4794,22 @@ async def _run_slicer_with_fallback(
     # The process JSON before Bambuddy layers its own settings on the picked
     # preset, to tell which keys the output 3MF has to list as changed (#3497).
     process_as_picked = presets["process"]
+    # Manual per-instance rotations are model edits, not profile settings.
+    # Apply them once before the embedded/profile split so the normal,
+    # embedded, cross-class and error-fallback calls all receive the same
+    # geometry. The source library file / archive is never changed.
+    if request.object_rotations:
+        from backend.app.services.model_orientation import ObjectRotationError, apply_object_rotations
+
+        try:
+            primary_bytes = await asyncio.to_thread(
+                apply_object_rotations,
+                primary_bytes,
+                model_filename,
+                request.object_rotations,
+            )
+        except ObjectRotationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     if is_3mf:
         # Strip inherit/unset sentinels from Metadata/project_settings.config
         # so the CLI's StaticPrintConfig range validator accepts the file
@@ -5817,7 +5833,12 @@ async def slice_and_persist(
     # falls through to the unmodified bytes on any render error. In a thread:
     # a large plate renders for seconds, and on the event loop that stalled
     # every request and printer connection for as long (#3135).
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    if request.object_rotations:
+        result = result._replace(
+            content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, replace_existing=True)
+        )
+    else:
+        result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
     out_path.write_bytes(result.content)
 
     # Extract thumbnail from the produced 3MF so the library card shows a
@@ -5975,7 +5996,12 @@ async def slice_and_persist_as_archive(
     # at all. Server-side render fills the gap; no-op when the slicer did
     # embed (desktop Studio path) and best-effort on any render error. Off the
     # event loop, like the library-slice path (#3135).
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    if request.object_rotations:
+        result = result._replace(
+            content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, replace_existing=True)
+        )
+    else:
+        result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
     out_path.write_bytes(result.content)
 
     # Extract a thumbnail for the new archive card. Priority order:
@@ -5998,7 +6024,11 @@ async def slice_and_persist_as_archive(
     parsed_metadata: dict = {}
 
     src_3mf_path = app_settings.base_dir / source_archive.file_path
-    source_plate_bytes = _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
+    # A source plate image shows its old orientation. Rotated results were
+    # re-rendered above, so do not overwrite that fresh image with the source.
+    source_plate_bytes = (
+        None if request.object_rotations else _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
+    )
     if source_plate_bytes:
         thumb_dest = archive_dir / "thumbnail.png"
         thumb_dest.write_bytes(source_plate_bytes)

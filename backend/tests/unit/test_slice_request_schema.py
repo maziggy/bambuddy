@@ -178,3 +178,42 @@ class TestLayoutFlags:
         )
         assert req.auto_orient is True
         assert req.auto_arrange is False
+
+
+class TestObjectRotations:
+    @staticmethod
+    def _request(**overrides) -> SliceRequest:
+        values = {
+            "printer_preset_id": 1,
+            "process_preset_id": 2,
+            "filament_preset_id": 3,
+            **overrides,
+        }
+        return SliceRequest(**values)
+
+    def test_default_preserves_legacy_requests(self):
+        assert self._request().object_rotations == []
+
+    def test_accepts_instance_rotations(self):
+        req = self._request(object_rotations=[{"instance_index": 2, "x": 15, "y": -90, "z": 180}])
+        assert req.object_rotations[0].instance_index == 2
+        assert (req.object_rotations[0].x, req.object_rotations[0].y, req.object_rotations[0].z) == (15, -90, 180)
+
+    def test_duplicate_instances_are_rejected(self):
+        with pytest.raises(ValidationError, match="at most one entry"):
+            self._request(
+                object_rotations=[
+                    {"instance_index": 1, "x": 90},
+                    {"instance_index": 1, "z": 45},
+                ]
+            )
+
+    def test_auto_orient_cannot_overwrite_manual_choices(self):
+        with pytest.raises(ValidationError, match="cannot be combined"):
+            self._request(auto_orient=True, object_rotations=[{"instance_index": 0, "x": 90}])
+
+    @pytest.mark.parametrize("axis", ["x", "y", "z"])
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_non_finite_angles_are_rejected(self, axis: str, value: float):
+        with pytest.raises(ValidationError):
+            self._request(object_rotations=[{"instance_index": 0, axis: value}])

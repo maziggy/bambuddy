@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { SliceModal } from '../../components/SliceModal';
@@ -17,6 +17,19 @@ import { pickFilamentForSlot } from '../../utils/slicePresetPicker';
 import { buildCompatibilityIndex } from '../../utils/slicerPrinterMatch';
 import { SliceJobTrackerProvider } from '../../contexts/SliceJobTrackerContext';
 import { api, type UnifiedPresetsResponse } from '../../api/client';
+
+const orientationMock = vi.hoisted(() => ({
+  onChange: null as null | ((rotations: Readonly<Record<number, { x: number; y: number; z: number }>>) => void),
+}));
+
+vi.mock('../../components/SliceObjectOrientation', () => ({
+  SliceObjectOrientation: (props: {
+    onRotationsChange: (rotations: Readonly<Record<number, { x: number; y: number; z: number }>>) => void;
+  }) => {
+    orientationMock.onChange = props.onRotationsChange;
+    return null;
+  },
+}));
 
 vi.mock('../../api/client', () => ({
   api: {
@@ -109,6 +122,7 @@ function presetSelects(): HTMLSelectElement[] {
 describe('SliceModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.getSliceJob.mockResolvedValue({
@@ -854,6 +868,55 @@ describe('SliceModal', () => {
       const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
       expect(body).not.toHaveProperty('auto_orient');
       expect(body).not.toHaveProperty('auto_arrange');
+    });
+  });
+
+  it('sends original instance rotations and disables global auto-orient', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    const autoOrient = await screen.findByRole('checkbox', { name: /Auto-orient objects/ });
+    await userEvent.setup().click(autoOrient);
+    await waitFor(() => expect(orientationMock.onChange).toBeTypeOf('function'));
+
+    act(() => orientationMock.onChange!({ 7: { x: 12.5, y: -45, z: 90 } }));
+
+    expect(autoOrient).not.toBeChecked();
+    expect(autoOrient).toBeDisabled();
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body).toHaveProperty('object_rotations', [
+        { instance_index: 7, x: 12.5, y: -45, z: 90 },
+      ]);
+      expect(body).not.toHaveProperty('auto_orient');
+    });
+  });
+
+  it('omits object_rotations after the edits are reset', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    await waitFor(() => expect(orientationMock.onChange).toBeTypeOf('function'));
+    act(() => orientationMock.onChange!({ 3: { x: 90, y: 0, z: 0 } }));
+    act(() => orientationMock.onChange!({}));
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body).not.toHaveProperty('object_rotations');
     });
   });
 
@@ -2271,6 +2334,7 @@ describe('SliceModal', () => {
 describe('SliceModal — process settings in "slice as designed" mode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
@@ -2358,6 +2422,7 @@ describe('SliceModal — process settings layout', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
@@ -2434,6 +2499,7 @@ describe('SliceModal — presets filtered by the selected printer', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(presets);
     mockApi.getSlicerPrinterModels.mockResolvedValue({ 'Bambu Lab X1 Carbon': 'X1C' });
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
@@ -2704,6 +2770,7 @@ describe('SliceModal — material and printer filtering (#2982)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.getSlicerPrinterModels.mockResolvedValue({
       'Bambu Lab A1': 'A1',
@@ -2997,6 +3064,7 @@ describe('SliceModal — preset list order, stock duplicates and search (#3386)'
 
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(presets);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });

@@ -924,6 +924,7 @@ export default {
       spoolInSlot: '{{spool}} w gnieździe {{slot}}',
       spoolSlot: '{{spool}} (gniazdo {{slot}})',
       clickToAssign: 'Kliknij, aby przypisać szpulę',
+      unassignSpool: 'Cofnij przypisanie: {{spool}}',
       slotEmpty: 'Pusty',
       notLoaded: 'niezaładowana',
       notLoadedTitle: 'Niezaładowana: drukarka zgłasza to gniazdo jako puste, ale suszenie nadal uwzględnia przypisaną szpulę',

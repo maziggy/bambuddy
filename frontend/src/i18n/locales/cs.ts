@@ -924,6 +924,7 @@ export default {
       spoolInSlot: '{{spool}} ve slotu {{slot}}',
       spoolSlot: '{{spool}} (slot {{slot}})',
       clickToAssign: 'Kliknutím přiřadíte cívku',
+      unassignSpool: 'Zrušit přiřazení {{spool}}',
       slotEmpty: 'Prázdný',
       notLoaded: 'nezavedeno',
       notLoadedTitle: 'Nezavedeno: tiskárna hlásí tento slot jako prázdný, ale sušení přiřazenou cívku stále započítává',

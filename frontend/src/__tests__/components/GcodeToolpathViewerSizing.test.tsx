@@ -17,7 +17,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 
 // Everything three.js does here is arithmetic except creating a GL context,
 // which jsdom has no answer for -- so only WebGLRenderer is replaced. Keeping
@@ -34,22 +34,33 @@ vi.mock('three', async (importOriginal) => {
       this.domElement.style.height = `${height}px`;
     }
     setPixelRatio() {}
+    getDrawingBufferSize(size: InstanceType<typeof actual.Vector2>) {
+      return size.set(this.domElement.width, this.domElement.height);
+    }
     render() {}
     dispose() {}
+    forceContextLoss() {}
   }
   return { ...actual, WebGLRenderer: FakeWebGLRenderer };
 });
 
 vi.mock('three/examples/jsm/controls/OrbitControls.js', () => ({
   OrbitControls: class {
+    target = { copy() {} };
     enableDamping = false;
     dampingFactor = 0;
     update() {}
     dispose() {}
+    addEventListener() {}
+    removeEventListener() {}
   },
 }));
 
 import { GcodeToolpathViewer } from '../../components/GcodeToolpathViewer';
+import PrintPlaybackModal from '../../components/PrintPlaybackModal';
+import { preparePrintPlayback } from '../../lib/printPlayback';
+import type { PlaybackResult } from '../../lib/printPlayback.worker';
+import type { PlaybackControls } from '../../hooks/usePrintPlaybackScene';
 
 const canvas = () => document.querySelector('canvas') as HTMLCanvasElement;
 
@@ -123,5 +134,46 @@ describe('GcodeToolpathViewer sizing', () => {
     // shrank the canvas, which removed the scrollbar -- forever, on lg+ screens.
     const pane = container.firstElementChild as HTMLElement;
     expect(pane.className.split(/\s+/)).toContain('overflow-hidden');
+  });
+
+  it('uses the same canvas for an already prepared playback without fetching a second copy', () => {
+    const path = preparePrintPlayback('M83\nG1 X1 Y2 Z0.2\nM73 L1\nG1 X20 E1');
+    const controller: PlaybackControls['controller'] = { current: null };
+    const { container, unmount } = render(<GcodeToolpathViewer playbackPath={path}
+      playbackControls={{ controller, slider: { current: null },
+        current: { current: { playing: false, speed: 1, minimized: false, layerDetail: 'auto' } }, onCompleted: vi.fn() }}
+      onWebglError={vi.fn()} />);
+    expect(container.querySelectorAll('canvas')).toHaveLength(1);
+    expect(controller.current).not.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+    unmount();
+    expect(controller.current).toBeNull();
+  });
+
+  it('switches layer detail in the 3D window without reloading the toolpath', () => {
+    let receiveResult: (result: PlaybackResult) => void = () => {};
+    const request = vi.fn();
+    vi.stubGlobal('Worker', class {
+      onmessage?: (event: MessageEvent<PlaybackResult>) => void;
+      constructor() {
+        receiveResult = (data) => this.onmessage?.(new MessageEvent('message', { data }));
+      }
+      postMessage = request;
+      terminate() {}
+    });
+    const path = preparePrintPlayback('M83\nG1 X1 Y2 Z0.2\nM73 L1\nG1 X20 E1');
+    render(<PrintPlaybackModal title="Test print" url="/archive/gcode" onClose={vi.fn()} />);
+    act(() => receiveResult({ path }));
+
+    const group = within(screen.getByRole('group', { name: 'Layer display' }));
+    const initialCanvas = canvas();
+    expect(group.getByRole('button', { name: 'Auto', pressed: true })).toBeVisible();
+    for (const [label, mode] of [['Layers', 'layers'], ['Smooth', 'smooth'], ['Auto', 'auto']]) {
+      fireEvent.click(group.getByRole('button', { name: label }));
+      expect(group.getByRole('button', { name: label, pressed: true })).toBeVisible();
+      expect(localStorage.setItem).toHaveBeenLastCalledWith('print-playback-layer-detail', mode);
+      expect(canvas()).toBe(initialCanvas);
+    }
+    expect(request).toHaveBeenCalledTimes(1);
   });
 });

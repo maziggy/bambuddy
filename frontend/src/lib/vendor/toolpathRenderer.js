@@ -1,7 +1,7 @@
 /*
  * GPU-instanced volumetric toolpath renderer.
  *
- * Vendored verbatim from `three-slicer@0.1.1` (`three-slicer/viewer/toolpath`,
+ * Based on `three-slicer@0.1.1` (`three-slicer/viewer/toolpath`,
  * i.e. viewer/dist/toolpath_gpu.js), which is itself a port of OrcaSlicer's
  * `libvgcode` -- the renderer the desktop slicer draws its own G-code preview
  * with. The diamond segment cross-section, the feature palette and the
@@ -16,7 +16,7 @@
  * imports nothing -- `makeToolpath` takes the THREE namespace as an argument --
  * so it runs against our own three.js version.
  *
- * Do not edit. To update, re-copy from a newer three-slicer release.
+ * Bambuddy changes include segment ranges and adaptive layer relief for playback.
  */
 const le = [
   0,
@@ -231,6 +231,11 @@ uniform sampler2D position_tex;
 uniform sampler2D height_width_angle_tex;
 uniform int layer_lo;   // 25단계: 이중 슬라이더 하한(레이어). 범위 밖 세그먼트는 셰이더가 O(1) 클립.
 uniform int layer_hi;   //          상한은 instanceCount 로 컷(레이어 순 정렬).
+#ifdef SMOOTH_DISTANT_LAYERS
+uniform float viewport_height;
+uniform float layer_relief;
+uniform int detailed_layer;
+#endif
 in float vertex_id_float;
 in uint seg_id_a_u;     // 인스턴스 어트리뷰트(구 segment_index_tex.r) — 어트리뷰트 fetch 가 texelFetch 보다 쌈
 in uint seg_layer_u;    // 인스턴스 어트리뷰트(구 segment_index_tex.g)
@@ -309,6 +314,24 @@ void main() {
   vec3 vertical_dir = half_height * line_up_dir;
   float horizontal_sign = signs.x * view_right_sign;
   float vertical_sign = signs.y * view_top_sign;
+#ifdef SMOOTH_DISTANT_LAYERS
+  // Filter subpixel relief while keeping the outline of exposed top surfaces.
+  float view_above = abs(dot(camera_view_dir, line_up_dir));
+  float side_visibility = abs(dot(camera_view_dir, line_right_dir)) * height_width_angle.x;
+  float top_visibility = view_above * height_width_angle.y;
+  float side_weight = smoothstep(0.0, 0.7, (side_visibility - top_visibility) / max(side_visibility, 0.0001));
+  float eye_depth = -(view_matrix * vec4(endpoint_pos, 1.0)).z;
+  float pixels_per_unit = 0.5 * viewport_height * projection_matrix[1][1] / max(eye_depth, 0.001);
+  float feature_pixels = pixels_per_unit * max(height_width_angle.x, top_visibility);
+  bool show_active_detail = layer_relief < 0.0 && seg_layer == detailed_layer;
+  float relief = layer_relief;
+  if (layer_relief < 0.0) relief = show_active_detail ? 1.0 : smoothstep(1.5, 5.0, feature_pixels);
+  vec3 surface_normal = mix(view_top_sign * line_up_dir, view_right_sign * line_right_dir, side_weight);
+  if (!is_vertical_view && vertex_id != 2 && vertex_id != 7) {
+    // Soften the side-wall bevel without flattening the top face or the joins.
+    horizontal_sign = mix(horizontal_sign, view_right_sign, 0.85 * side_weight * (1.0 - relief));
+  }
+#endif
   vec3 pos = endpoint_pos + horizontal_sign * horizontal_dir + vertical_sign * vertical_dir;
   if (vertex_id == 2 || vertex_id == 7) {
     float line_dir_sign = (vertex_id == 2) ? -1.0 : 1.0;
@@ -323,9 +346,18 @@ void main() {
     }
   }
   vec3 eye_position = (view_matrix * vec4(pos, 1.0)).xyz;
+#ifdef SMOOTH_DISTANT_LAYERS
+  vec3 surface_eye_normal = (view_matrix * vec4(surface_normal, 0.0)).xyz;
+  vec3 detailed_eye_normal = (view_matrix * vec4(normalize(pos - endpoint_pos), 0.0)).xyz;
+  vec3 eye_normal = normalize(mix(surface_eye_normal, detailed_eye_normal, relief));
+#else
   vec3 eye_normal = (view_matrix * vec4(normalize(pos - endpoint_pos), 0.0)).xyz;
+#endif
   vec3 color_base = decode_color(hwa_color.w);
   color = color_base * lighting(eye_position, eye_normal);
+#ifdef SMOOTH_DISTANT_LAYERS
+  if (show_active_detail) color = mix(color, vec3(1.0), 0.28);
+#endif
   gl_Position = projection_matrix * vec4(eye_position, 1.0);
 }
 `, pe = `
@@ -336,7 +368,7 @@ void main() {
   fragment_color = vec4(color, 1.0);
 }
 `;
-function me(t, i) {
+function me(t, i, { smoothDistantLayers = false } = {}) {
   const s = (c, d) => {
     const u = Math.min(2048, Math.max(1, d)), f = Math.max(1, Math.ceil(d / u)), C = new Float32Array(u * f * 4);
     C.set(c.subarray(0, Math.min(c.length, u * f * 4)));
@@ -348,10 +380,14 @@ function me(t, i) {
   a.setAttribute("seg_id_a_u", new t.InterleavedBufferAttribute(h, 1, 0)), a.setAttribute("seg_layer_u", new t.InterleavedBufferAttribute(h, 1, 1)), a.instanceCount = 0;
   const _ = new t.RawShaderMaterial({
     glslVersion: t.GLSL3,
+    defines: smoothDistantLayers ? { SMOOTH_DISTANT_LAYERS: 1 } : {},
     uniforms: {
       view_matrix: { value: new t.Matrix4() },
       projection_matrix: { value: new t.Matrix4() },
       camera_position: { value: new t.Vector3() },
+      viewport_height: { value: 0 },
+      layer_relief: { value: -1 },
+      detailed_layer: { value: -1 },
       position_tex: { value: n },
       height_width_angle_tex: { value: l },
       layer_lo: { value: 0 },
@@ -368,22 +404,37 @@ function me(t, i) {
   }
   y.frustumCulled = !!v, v && (a.boundingSphere = v);
   const r = new t.Matrix4(), x = new t.Vector3();
+  const viewport = smoothDistantLayers ? new t.Vector4() : null;
   y.onBeforeRender = (c, d, u) => {
     _.uniforms.projection_matrix.value.copy(u.projectionMatrix), _.uniforms.view_matrix.value.multiplyMatrices(u.matrixWorldInverse, y.matrixWorld), r.copy(y.matrixWorld).invert(), u.getWorldPosition(x).applyMatrix4(r), _.uniforms.camera_position.value.copy(x);
+    if (viewport) _.uniforms.viewport_height.value = c.getCurrentViewport(viewport).w;
   };
   const b = new t.BufferGeometry();
   b.setAttribute("position", new t.BufferAttribute(i.travelPos, 3)), b.setDrawRange(0, 0);
   const A = new t.LineSegments(b, new t.LineBasicMaterial({ color: 7041658 }));
   A.frustumCulled = !!v, A.visible = !1, v && (b.boundingSphere = v);
+  let segmentStart = 0;
+  const setSegmentRange = (start, end) => {
+    if (start !== segmentStart) {
+      segmentStart = start;
+      a.setAttribute("seg_id_a_u", new t.InterleavedBufferAttribute(h, 1, start * 4));
+      a.setAttribute("seg_layer_u", new t.InterleavedBufferAttribute(h, 1, start * 4 + 1));
+    }
+    a.instanceCount = end - start;
+  };
   let M = !1, L = 0, P = i.layerCount - 1;
   const k = () => {
     const c = i.travelPrefix[L], d = i.travelPrefix[P + 1];
     b.setDrawRange(M ? c * 2 : 0, M ? (d - c) * 2 : 0);
   }, W = (c, d) => {
     const u = i.layerCount;
-    L = Math.max(0, Math.min(u - 1, c | 0)), P = Math.max(L, Math.min(u - 1, d | 0)), _.uniforms.layer_lo.value = L, _.uniforms.layer_hi.value = P, a.instanceCount = i.layerSegPrefix[P + 1], k();
+    L = Math.max(0, Math.min(u - 1, c | 0)), P = Math.max(L, Math.min(u - 1, d | 0)), _.uniforms.layer_lo.value = L, _.uniforms.layer_hi.value = P, setSegmentRange(0, i.layerSegPrefix[P + 1]), k();
   };
-  return { mesh: y, travLines: A, setVisibleLayers: (c) => W(0, (c | 0) - 1), setLayerRange: W, setTravelVisible: (c) => {
+  return { mesh: y, travLines: A, setVisibleLayers: (c) => W(0, (c | 0) - 1), setLayerRange: W, setSegmentRange, setLayerDetail: (mode) => {
+    _.uniforms.layer_relief.value = mode === "auto" ? -1 : mode === "layers" ? 1 : 0;
+  }, setDetailedLayer: (layer) => {
+    _.uniforms.detailed_layer.value = layer;
+  }, setTravelVisible: (c) => {
     M = !!c, A.visible = M, k();
   }, setColors: (c) => {
     const d = l.image.data, u = Math.min(c.length, d.length) / 4;

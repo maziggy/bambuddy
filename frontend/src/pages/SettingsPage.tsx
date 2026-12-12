@@ -68,6 +68,7 @@ import { defaultNavItems, getDefaultView, setDefaultView } from '../components/L
 import { availableLanguages } from '../i18n/languages';
 import { useToast } from '../contexts/ToastContext';
 import { useTheme, type ThemeStyle, type DarkBackground, type LightBackground, type ThemeAccent } from '../contexts/ThemeContext';
+import { getPrintPlaybackLimit, PRINT_PLAYBACK_LIMITS, savePrintPlaybackLimit } from '../lib/printPlaybackLimits';
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { Gauge, Link2, Palette, type LucideIcon } from 'lucide-react';
 import { registerSettingsSearch, getSettingsSearchEntries } from '../lib/settingsSearch';
@@ -87,6 +88,7 @@ interface SettingsTabEntry { tab: TabType; icon: LucideIcon; label: string; extr
 // own component file, call registerSettingsSearch at that file's module scope).
 registerSettingsSearch({ labelKey: 'settings.general', tab: 'general', keywords: 'language date time format printer model printers cards', anchor: 'card-general' });
 registerSettingsSearch({ labelKey: 'settings.appearance', tab: 'general', keywords: 'theme dark light mode colors', anchor: 'card-appearance' });
+registerSettingsSearch({ labelKey: 'printPlayback.limits', tab: 'general', keywords: '3d g-code preview playback memory limit', anchor: 'card-print-playback' });
 registerSettingsSearch({ labelKey: 'settings.archiveSettings', tab: 'general', keywords: 'archive auto save thumbnails captures', anchor: 'card-archive' });
 registerSettingsSearch({ labelKey: 'settings.camera', tab: 'camera', keywords: 'camera external video stream rtsp mjpeg usb snapshot rotation chamber light led lamp', anchor: 'card-camera' });
 registerSettingsSearch({ labelKey: 'settings.costTracking', tab: 'general', keywords: 'currency filament cost energy kwh price', anchor: 'card-cost' });
@@ -317,6 +319,7 @@ function clampPauseWarningMinutes(minutes: number | undefined): number {
 
 export function SettingsPage() {
   const [cameraTokenRevision, setCameraTokenRevision] = useState(0);
+  const [playbackLimit, setPlaybackLimit] = useState(getPrintPlaybackLimit);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -2290,6 +2293,34 @@ export function SettingsPage() {
                   </div>
                 </div>
               )}
+            </CardContent>
+          </Card>
+
+          <Card id="card-print-playback">
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-white">{t('printPlayback.live')}</h2>
+            </CardHeader>
+            <CardContent>
+              <label className="flex flex-wrap items-center justify-between gap-3">
+                <span>{t('printPlayback.limits')}</span>
+                <select
+                  className="bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg px-3 py-2 text-sm text-white"
+                  value={playbackLimit.id}
+                  aria-describedby="print-playback-limit-hint"
+                  onChange={(event) => {
+                    const limit = getPrintPlaybackLimit(event.target.value);
+                    savePrintPlaybackLimit(limit);
+                    setPlaybackLimit(limit);
+                  }}
+                >
+                  {PRINT_PLAYBACK_LIMITS.map(({ id, mib, moves }) => (
+                    <option key={id} value={id}>{t(`printPlayback.limitOption_${id}`, { mib, moves })}</option>
+                  ))}
+                </select>
+              </label>
+              <p id="print-playback-limit-hint" className="mt-2 text-sm text-bambu-gray">
+                {t('printPlayback.limitHint')}
+              </p>
             </CardContent>
           </Card>
 

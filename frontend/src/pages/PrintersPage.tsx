@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { useOpenLivePrintWindow } from '../contexts/LivePrintWindowContext';
 import { PreheatStartNowButton, PreheatTemperatures } from '../components/QueuePreheat';
 import {
   formatCountdown,
@@ -2974,6 +2975,8 @@ function PrinterCard({
   const activePrintName = status?.current_print && isPrintingOrPaused
     ? formatPrintName(status.subtask_name || status.current_print || null, status.gcode_file, t, activePlateLabel)
     : null;
+  const openPlayback = useOpenLivePrintWindow();
+  const canReadPlaybackArchive = hasPermission('archives:read_all') || hasPermission('archives:read_own');
   const [retainedPrintJob, setRetainedPrintJob] = useState<{ name: string; coverUrl: string | null } | null>(null);
   useEffect(() => {
     if (activePrintName) {
@@ -5079,6 +5082,16 @@ function PrinterCard({
           </div>
         )}
 
+        {openPlayback && canOpenCamera && canReadPlaybackArchive && status?.connected && isPrintingOrPaused && (
+          <button
+            type="button"
+            className="mb-2 inline-flex items-center gap-1.5 rounded px-2 py-1 text-xs text-bambu-green hover:bg-bambu-dark-tertiary"
+            onClick={() => openPlayback({ printerId: printer.id, archiveId: activeArchiveId, plate: status.current_plate_id ?? null, title: activePrintName ?? printer.name })}
+          >
+            <Box className="w-4 h-4" />
+            {t('printPlayback.live')}
+          </button>
+        )}
         {/* Status — see the equivalent defensive `=== false` check on the
             header pill above for why this is not `!printer.is_active`. */}
         {printer.is_active === false ? (

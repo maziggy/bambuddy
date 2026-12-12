@@ -2022,7 +2022,7 @@ export default {
       resumeAfterFailureFailed: 'Nie udało się wznowić kolejki',
     },
     resumeModelAfterFailure: {
-      banner: 'Zadania dla dowolnej {{model}} czekają ({{count}}): ostatni wydruk nie powiódł się na każdej wolnej {{model}}',
+      banner: 'Zadania dla dowolnej {{model}} czekają ({{count}}): ostatni wydruk nie powiódł się na wolnej {{model}}',
       bannerHint: 'Napraw drukarki, a potem wznów, aby zdjąć blokadę. Zadania uruchomią się wtedy na następnej wolnej {{model}}.',
       confirmMessage: 'Zdejmij blokadę po poprzednim wydruku na każdej drukarce {{model}}, której możesz używać. Przed kontynuowaniem upewnij się, że drukarki są gotowe.',
     },

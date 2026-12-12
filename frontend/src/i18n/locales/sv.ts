@@ -2020,7 +2020,7 @@ export default {
       resumeAfterFailureFailed: 'Kunde inte återuppta kö',
     },
     resumeModelAfterFailure: {
-      banner: 'Jobb för valfri {{model}} väntar ({{count}}): den senaste utskriften misslyckades på varje ledig {{model}}',
+      banner: 'Jobb för valfri {{model}} väntar ({{count}}): den senaste utskriften misslyckades på en ledig {{model}}',
       bannerHint: 'Åtgärda skrivarna och återuppta sedan för att häva spärren. Jobben startar då på nästa lediga {{model}}.',
       confirmMessage: 'Häv spärren efter misslyckad utskrift på alla {{model}}-skrivare du får använda. Se till att skrivarna är redo innan du fortsätter.',
     },

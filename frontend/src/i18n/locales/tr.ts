@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: 'Kuyruk devam ettirilemedi',
     },
     resumeModelAfterFailure: {
-      banner: 'Herhangi bir {{model}} için işler bekliyor ({{count}}): son baskı her boş {{model}} üzerinde başarısız oldu',
+      banner: 'Herhangi bir {{model}} için işler bekliyor ({{count}}): son baskı boş bir {{model}} üzerinde başarısız oldu',
       bannerHint: 'Yazıcılardaki sorunu giderin, ardından engeli kaldırmak için devam edin. İşler bir sonraki boş {{model}} üzerinde başlar.',
       confirmMessage: 'Kullanabileceğiniz tüm {{model}} yazıcılarında önceki baskı engelini kaldırın. Devam etmeden önce yazıcıların hazır olduğundan emin olun.',
     },

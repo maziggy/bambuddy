@@ -2020,7 +2020,7 @@ export default {
       resumeAfterFailureFailed: 'Wachtrij hervatten mislukt',
     },
     resumeModelAfterFailure: {
-      banner: 'Opdrachten voor elke {{model}} wachten ({{count}}): de laatste print is op elke vrije {{model}} mislukt',
+      banner: 'Opdrachten voor elke {{model}} wachten ({{count}}): de laatste print is op een vrije {{model}} mislukt',
       bannerHint: 'Los het probleem met de printers op en hervat om de blokkade op te heffen. De opdrachten starten dan op de volgende vrije {{model}}.',
       confirmMessage: 'De blokkade na een mislukte print opheffen op alle {{model}}-printers die je mag gebruiken. Zorg dat de printers klaar zijn voordat je doorgaat.',
     },

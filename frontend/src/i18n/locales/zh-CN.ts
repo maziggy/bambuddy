@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: '恢复队列失败',
     },
     resumeModelAfterFailure: {
-      banner: '任意 {{model}} 的任务正在等待 ({{count}})：每台空闲 {{model}} 的上一次打印均失败',
+      banner: '任意 {{model}} 的任务正在等待 ({{count}})：有空闲 {{model}} 的上一次打印失败',
       bannerHint: '修复打印机后继续以解除阻止。任务将在下一台空闲的 {{model}} 上开始。',
       confirmMessage: '解除你可使用的所有 {{model}} 打印机上的前次打印阻止。继续之前请确认打印机已就绪。',
     },

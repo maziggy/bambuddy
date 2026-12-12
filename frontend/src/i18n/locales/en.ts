@@ -2022,7 +2022,7 @@ export default {
       resumeAfterFailureFailed: 'Failed to resume queue',
     },
     resumeModelAfterFailure: {
-      banner: 'Jobs for any {{model}} wait ({{count}}): the last print failed on every free {{model}}',
+      banner: 'Jobs for any {{model}} wait ({{count}}): the last print failed on a free {{model}}',
       bannerHint: 'Fix the printers, then resume to clear the gate. The jobs then start on the next free {{model}}.',
       confirmMessage: 'Clear the previous-print gate on every {{model}} printer you can use. Make sure the printers are ready before continuing.',
     },

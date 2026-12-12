@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: 'Ripresa della coda non riuscita',
     },
     resumeModelAfterFailure: {
-      banner: "Lavori per qualsiasi {{model}} in attesa ({{count}}): l'ultima stampa non è riuscita su ogni {{model}} libera",
+      banner: "Lavori per qualsiasi {{model}} in attesa ({{count}}): l'ultima stampa non è riuscita su una {{model}} libera",
       bannerHint: 'Risolvi il problema delle stampanti, poi riprendi per rimuovere il blocco. I lavori partiranno sulla prossima {{model}} libera.',
       confirmMessage: 'Rimuovi il blocco della stampa precedente su tutte le stampanti {{model}} che puoi usare. Assicurati che le stampanti siano pronte prima di continuare.',
     },

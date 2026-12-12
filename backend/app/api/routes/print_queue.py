@@ -611,6 +611,20 @@ def _preheat_note(raw: str | None) -> dict | None:
     return note if isinstance(note, dict) else None
 
 
+def _gate_failed_models(item: PrintQueueItem) -> list[str]:
+    """The models the scheduler's last pass found holding this waiting model job (#3965).
+
+    Kept by the scheduler rather than read from the waiting text: a job with
+    alternatives names the model of the version it checked last on the row,
+    not the one whose printer failed.
+    """
+    if item.status != "pending" or item.printer_id is not None:
+        return []
+    from backend.app.services.print_scheduler import scheduler as _scheduler
+
+    return list(_scheduler._gate_models.get(item.id, ()))
+
+
 def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
     """Add nested archive/printer/library_file info to response."""
     # Parse ams_mapping from JSON string BEFORE model_validate
@@ -737,6 +751,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         # async session raises rather than degrading. An empty list is the
         # correct answer for the ordinary item this would most likely be.
         "variants": _variant_summaries(item),
+        "gate_failed_models": _gate_failed_models(item),
     }
     response = PrintQueueItemResponse(**item_dict)
     if item.archive:

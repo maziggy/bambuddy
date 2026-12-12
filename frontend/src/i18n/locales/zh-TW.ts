@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: '恢復佇列失敗',
     },
     resumeModelAfterFailure: {
-      banner: '任意 {{model}} 的工作正在等待 ({{count}})：每台閒置 {{model}} 的上一次列印皆失敗',
+      banner: '任意 {{model}} 的工作正在等待 ({{count}})：有閒置 {{model}} 的上一次列印失敗',
       bannerHint: '修復印表機後繼續以解除阻擋。工作將在下一台閒置的 {{model}} 上開始。',
       confirmMessage: '解除你可使用的所有 {{model}} 印表機上的前次列印阻擋。繼續之前請確認印表機已就緒。',
     },

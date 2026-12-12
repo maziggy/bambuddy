@@ -530,6 +530,11 @@ def _trashed_file_hold_reason(filename: str) -> str:
     return f"'{filename}' is in the library trash — restore it to print this job"
 
 
+def _last_print_failed_clause(names: list[str]) -> str:
+    """The waiting-reason clause naming printers held by a failed last print (#3965)."""
+    return f"{LAST_PRINT_FAILED_PREFIX}{', '.join(names)}"
+
+
 def _without_trays(state: tuple) -> tuple:
     """A hold state (``PrintScheduler._hold_state``) without the printer's trays (#3968)."""
     return state[:3] + state[4:]
@@ -842,6 +847,8 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
 # Why a job for any printer of a model waits when every free one's last print
 # failed. The queue page matches it to offer Resume for the model.
 MODEL_GATE_WAIT_REASON = "The last print failed on every free matching printer"
+# The clause naming them next to what else a model job waits for (#3965).
+LAST_PRINT_FAILED_PREFIX = "Last print failed: "
 
 
 def _collapse_waiting_reasons(per_model: list[tuple[str | None, str]]) -> str | None:
@@ -1959,6 +1966,11 @@ class PrintScheduler:
         # swapped in when the pass ends; None outside a pass.
         self._filament_holds: dict[int, list[FilamentHold]] = {}
         self._pass_holds: dict[int, list[FilamentHold]] | None = None
+        # Models whose printers a waiting "any model" job is held from by their
+        # failed last print (#3965), for the queue's Resume banner. Swapped the
+        # same way.
+        self._gate_models: dict[int, list[str]] = {}
+        self._pass_gate_models: dict[int, list[str]] | None = None
         # Printers a pinned job could not switch on this pass, swapped the same way.
         self._power_failed_pinned: set[int] = set()
         self._pass_power_failed: set[int] | None = None
@@ -2605,8 +2617,10 @@ class PrintScheduler:
         """Run one queue pass and keep the "To do" records of it (#3615)."""
         holds: dict[int, list[FilamentHold]] = {}
         power_failed: set[int] = set()
+        gate_models: dict[int, list[str]] = {}
         self._pass_holds = holds
         self._pass_power_failed = power_failed
+        self._pass_gate_models = gate_models
         self._rebuild_seen = set()
         failed = False
         try:
@@ -2617,11 +2631,14 @@ class PrintScheduler:
         finally:
             self._pass_holds = None
             self._pass_power_failed = None
+            self._pass_gate_models = None
             if failed:
                 # A pass that stopped early did not look at every job: keep what
                 # was known about the rest.
                 holds = {**self._filament_holds, **holds}
                 power_failed |= self._power_failed_pinned
+                gate_models = {**self._gate_models, **gate_models}
+            self._gate_models = gate_models
             self._filament_holds = holds
             self._power_failed_pinned = power_failed
             if not failed:
@@ -3453,6 +3470,25 @@ class PrintScheduler:
 
                     # Check condition (previous print success)
                     if item.require_previous_success:
+                        if item.target_model and not await self._check_previous_success(db, item):
+                            # An "any model" job the scheduler put on this printer
+                            # (staged there for a short spool, then started): it
+                            # goes back to its model, which passes this printer
+                            # over for another (#3965). A job the user pinned has
+                            # no model and is skipped as before.
+                            logger.info(
+                                "Queue item %s: last print failed on printer %s — back to any %s",
+                                item.id,
+                                item.printer_id,
+                                item.target_model,
+                            )
+                            item.printer_id = None
+                            # Resolved against the printer it leaves (#3239).
+                            drop_printer_resolved(item)
+                            item.filament_short = False
+                            item.waiting_reason = None
+                            await db.commit()
+                            continue
                         if not await self._check_previous_success(db, item):
                             item.status = "skipped"
                             item.error_message = "Previous print failed or was aborted"
@@ -3628,8 +3664,12 @@ class PrintScheduler:
                     # printer for a file that can never legally run on it is
                     # worse than not waking at all (#2786).
                     wakeable_candidates: list[_ModelCandidate] = []
-                    # Printers passed over because their last print failed.
-                    gate_blocked: set[int] = set()
+                    # Printers of the candidates whose last print failed, for a
+                    # job that needs it passed (#3965): the matcher names them,
+                    # the wake step leaves them off.
+                    failed_printers: set[int] = set()
+                    # The models those printers are of, for the Resume banner.
+                    failed_models: list[str] = []
                     # What each printer lacks for this job, from the matcher's
                     # filament waits: printer id -> (model, filaments) (#3615).
                     model_holds: dict[int, tuple[str | None, list[TodoFilament]]] = {}
@@ -3703,46 +3743,51 @@ class PrintScheduler:
                             self._resolve_variant(item, candidate)
                             return await self._short_filaments_on(db, item, pid)
 
-                        while True:
-                            call_holds: dict[int, list[TodoFilament]] = {}
-                            match_id, match_reason = await self._find_idle_printer_for_model(
-                                db,
-                                candidate.target_model,
-                                # Sensor-held printers are unavailable to the
-                                # matcher but stay out of busy_printers itself
-                                # (#1148) — see where `interlocked` is built.
-                                busy_printers | interlocked.keys() | gate_blocked | drying_held,
-                                effective_types,
-                                item.target_location,
-                                filament_overrides=filament_overrides,
-                                require_plate_clear=require_plate_clear,
-                                wakeable_ids=wakeable_printer_ids,
-                                printer_scope=item_scope,
-                                is_short=is_short,
-                                drying_ids=drying_held,
-                                unmatched_on=unmatched_on,
-                                refused_uploads={pid: self._upload_refusal_kind.get(pid) for pid in backoff_printers},
-                                sliced_nozzle=candidate.sliced_nozzle,
-                                extruder_nozzles=candidate.extruder_nozzles,
-                                holds_out=call_holds,
-                                unmatched_todo=lambda pid, item=item: self._unmatched_todo_memo.get(
-                                    self._unmatched_key(item, pid), []
-                                ),
-                                short_is_missing=filament_first,
-                                short_filaments=short_filaments,
-                                out_of_stock=out_of_stock,
-                            )
-                            # "Only if the previous print succeeded" is about the
-                            # printer the job lands on: one whose last print failed
-                            # is passed over for another of the model.
-                            if (
-                                match_id
-                                and item.require_previous_success
-                                and not await self._check_previous_success(db, item, printer_id=match_id)
-                            ):
-                                gate_blocked.add(match_id)
-                                continue
-                            break
+                        # "Only if the previous print succeeded" is about the
+                        # printer the job lands on: one whose last print failed
+                        # is passed over for another of the model (#3965).
+                        # Set on every candidate that reaches here: a version's
+                        # model is NOT NULL, and a job with neither a model nor
+                        # versions never enters this branch.
+                        model = candidate.target_model or ""
+                        candidate_failed = (
+                            await self._failed_printers_for_model(db, item, model, item.target_location, item_scope)
+                            if item.require_previous_success and model
+                            else set()
+                        )
+                        failed_printers |= candidate_failed
+                        if candidate_failed and model not in failed_models:
+                            failed_models.append(model)
+
+                        call_holds: dict[int, list[TodoFilament]] = {}
+                        match_id, match_reason = await self._find_idle_printer_for_model(
+                            db,
+                            model,
+                            # Sensor-held printers are unavailable to the
+                            # matcher but stay out of busy_printers itself
+                            # (#1148) — see where `interlocked` is built.
+                            busy_printers | interlocked.keys() | drying_held,
+                            effective_types,
+                            item.target_location,
+                            filament_overrides=filament_overrides,
+                            require_plate_clear=require_plate_clear,
+                            wakeable_ids=wakeable_printer_ids,
+                            printer_scope=item_scope,
+                            is_short=is_short,
+                            drying_ids=drying_held,
+                            unmatched_on=unmatched_on,
+                            refused_uploads={pid: self._upload_refusal_kind.get(pid) for pid in backoff_printers},
+                            sliced_nozzle=candidate.sliced_nozzle,
+                            extruder_nozzles=candidate.extruder_nozzles,
+                            holds_out=call_holds,
+                            unmatched_todo=lambda pid, item=item: self._unmatched_todo_memo.get(
+                                self._unmatched_key(item, pid), []
+                            ),
+                            short_is_missing=filament_first,
+                            short_filaments=short_filaments,
+                            out_of_stock=out_of_stock,
+                            failed_ids=candidate_failed,
+                        )
                         if match_id:
                             printer_id = match_id
                             chosen = candidate
@@ -3751,6 +3796,10 @@ class PrintScheduler:
                         for held_pid, held_fils in call_holds.items():
                             known = model_holds.setdefault(held_pid, (candidate.target_model, []))[1]
                             known.extend(f for f in held_fils if f not in known)
+
+                    # The models whose failed printers hold it, for the Resume banner (#3965).
+                    if printer_id is None and failed_models and self._pass_gate_models is not None:
+                        self._pass_gate_models[item.id] = failed_models
 
                     # Nothing is available and nothing has been woken this pass:
                     # switch one matching printer on. Assignment is left to the
@@ -3761,7 +3810,9 @@ class PrintScheduler:
                             db,
                             wakeable_candidates,
                             item.target_location,
-                            busy_printers | interlocked.keys(),
+                            # A printer whose last print failed is not switched
+                            # on only for the gate to refuse it (#3965).
+                            busy_printers | interlocked.keys() | failed_printers,
                             wakeable_printer_ids,
                             require_plate_clear,
                             printer_scope=item_scope,
@@ -3780,15 +3831,10 @@ class PrintScheduler:
                             # printer whose AMS has not reported yet. Its
                             # filament waits on the other printers still stand,
                             # so they are recorded as on any other pass (#3615).
-                            if not gate_blocked:
-                                self._record_model_holds(item.id, model_holds)
+                            self._record_model_holds(item.id, model_holds)
                             skip_reasons["powered_on_printer"] = skip_reasons.get("powered_on_printer", 0) + 1
                             continue
 
-                    if printer_id is None and gate_blocked:
-                        # The matcher reports the printers passed over as busy;
-                        # what holds the job is their failed last print.
-                        per_model_reasons = [(item.target_model, MODEL_GATE_WAIT_REASON)]
                     waiting_reason = None if printer_id else _collapse_waiting_reasons(per_model_reasons)
 
                     # Fold the winning variant's file and settings onto the item
@@ -3834,7 +3880,7 @@ class PrintScheduler:
                         waiting_reason += suffix
 
                     # Record the filament waits next to the reason they back (#3615).
-                    if printer_id is None and not gate_blocked and not scope_held:
+                    if printer_id is None and not scope_held:
                         self._record_model_holds(item.id, model_holds)
 
                     # Update waiting_reason if changed and send notification when first waiting
@@ -3893,7 +3939,7 @@ class PrintScheduler:
                         reserved = await self._reservable_printer_for_model(
                             db,
                             wakeable_candidates,
-                            busy_printers | interlocked.keys() | gate_blocked | drying_held,
+                            busy_printers | interlocked.keys() | drying_held,
                             item,
                             item_scope,
                             require_plate_clear,
@@ -5063,6 +5109,7 @@ class PrintScheduler:
         short_is_missing: bool = False,
         short_filaments: Callable[[int], Awaitable[list[TodoFilament]]] | None = None,
         out_of_stock: list[str] | None = None,
+        failed_ids: set[int] | None = None,
     ) -> tuple[int | None, str | None]:
         """Find an idle, connected printer matching the model with compatible filaments.
 
@@ -5112,6 +5159,12 @@ class PrintScheduler:
                              printer, read only for a printer that is (#3587, #3615).
             out_of_stock: Out parameter (#3590). Receives the bare text of each forced
                           filament the reason marks with ``_NO_STOCK_SUFFIX``.
+            failed_ids: Printers whose last print failed, for a job set to "Only if the
+                        previous print succeeded" (#3965). An idle or switched-off one
+                        is named "Last print failed" and never returned, held for
+                        filament or woken; one that is printing stays "Busy", as the
+                        print it runs becomes its last. When nothing else is in the
+                        way the reason is ``MODEL_GATE_WAIT_REASON``.
 
         Returns:
             Tuple of (printer_id, waiting_reason):
@@ -5143,6 +5196,8 @@ class PrintScheduler:
         printers_wrong_nozzle: list[str] = []
         # Plate changers with no plate left (#3575): out of dispatch until refilled.
         printers_plate_empty: list[str] = []
+        # Idle or switched off with a failed last print, for a job that needs it passed (#3965).
+        printers_failed: list[str] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
         names_by_id = {p.id: p.name for p in printers}
         # The first eligible printer that is short on filament, kept in case
@@ -5230,6 +5285,13 @@ class PrintScheduler:
 
             is_connected = printer_manager.is_connected(printer.id)
             is_idle = self._is_printer_idle(printer.id, require_plate_clear) if is_connected else False
+
+            if failed_ids and printer.id in failed_ids and (is_idle or not is_connected):
+                # Its failed last print holds it, whatever is loaded (#3965): a
+                # filament wait would be asked for and then refused by the gate,
+                # and switching it on would only wake it to be refused.
+                printers_failed.append(printer.name)
+                continue
 
             if not is_connected:
                 # An offline printer whose last known filament cannot run this
@@ -5382,6 +5444,7 @@ class PrintScheduler:
         if printers_wrong_nozzle and not (
             printers_busy
             or printers_refused
+            or printers_failed
             or printers_plate_empty
             or printers_offline
             or printers_offline_no_plug
@@ -5435,6 +5498,8 @@ class PrintScheduler:
                         no_match = f"No matching material/color. Waiting on {', '.join(all_missing)}"
                         if short_only:
                             no_match += f" | {_waiting_clause(short_only)}"
+                        if printers_failed:
+                            no_match += f" | {_last_print_failed_clause(printers_failed)}"
                         return None, no_match
                     reasons.append(_waiting_clause(short_only))
                 elif short_only:
@@ -5464,6 +5529,11 @@ class PrintScheduler:
         if printers_plate_empty:
             # Needs a person to refill the plate changer, so it never reads as "Busy".
             reasons.append(f"Plate changer empty: {', '.join(printers_plate_empty)}")
+        if printers_failed:
+            if not reasons and not (printers_busy or printers_offline or printers_offline_no_plug):
+                # Only failed printers are free: the wording the Resume banner was built on.
+                return None, MODEL_GATE_WAIT_REASON
+            reasons.append(_last_print_failed_clause(printers_failed))
         if printers_busy:
             reasons.append(f"Busy: {', '.join(printers_busy)}")
         if printers_offline:
@@ -10733,6 +10803,21 @@ class PrintScheduler:
         logger.warning("Printer %s did not connect within %ss after power on", printer_id, self._power_on_wait_time)
         return False
 
+    async def _failed_printers_for_model(
+        self,
+        db: AsyncSession,
+        item: PrintQueueItem,
+        model: str,
+        target_location: str | None,
+        printer_scope: PrinterScope,
+    ) -> set[int]:
+        """The printers of ``model`` ``item`` could go to whose last print failed (#3965)."""
+        return {
+            printer.id
+            for printer in await self._printers_for_model(db, model, target_location, printer_scope)
+            if not await self._check_previous_success(db, item, printer_id=printer.id)
+        }
+
     async def _check_previous_success(
         self, db: AsyncSession, item: PrintQueueItem, printer_id: int | None = None
     ) -> bool:
@@ -11299,10 +11384,18 @@ class PrintScheduler:
             async def unmatched_on(pid: int) -> list[str]:
                 return await self._unmatched_on(db, item, pid)
 
+            # Moved only to a printer that passed its last print, as the model
+            # branch would pick (#3965): the fixed-printer branch would skip it there.
+            failed = (
+                await self._failed_printers_for_model(db, item, item.target_model, item.target_location, printer_scope)
+                if item.require_previous_success
+                else set()
+            )
+
             match_id, _ = await self._find_idle_printer_for_model(
                 db,
                 item.target_model,
-                unavailable | {item.printer_id},
+                unavailable | {item.printer_id} | failed,
                 effective_types,
                 item.target_location,
                 filament_overrides=filament_overrides,

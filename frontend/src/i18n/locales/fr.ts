@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: 'Échec de la reprise de la file',
     },
     resumeModelAfterFailure: {
-      banner: "Des tâches pour n'importe quelle {{model}} attendent ({{count}}) : la dernière impression a échoué sur chaque {{model}} libre",
+      banner: "Des tâches pour n'importe quelle {{model}} attendent ({{count}}) : la dernière impression a échoué sur une {{model}} libre",
       bannerHint: 'Corrigez les imprimantes, puis reprenez pour lever le blocage. Les tâches démarreront sur la prochaine {{model}} libre.',
       confirmMessage: "Lever le blocage lié à l'impression précédente sur toutes les imprimantes {{model}} que vous pouvez utiliser. Vérifiez que les imprimantes sont prêtes avant de continuer.",
     },

@@ -2889,8 +2889,8 @@ describe('QueuePage', () => {
   });
 });
 
-describe('QueuePage: jobs held by failed prints on every printer of their model', () => {
-  it('offers Resume for the model', async () => {
+describe('QueuePage: jobs held by failed prints on printers of their model', () => {
+  it('offers Resume for the model the scheduler names', async () => {
     let resumed: string | null = null;
     server.use(
       http.get('/api/v1/queue/', () =>
@@ -2899,9 +2899,11 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
             ...mockQueueItems[0],
             printer_id: null,
             printer_name: null,
-            target_model: 'X1C',
+            // The version checked last, not the one whose printer failed (#3965).
+            target_model: 'P1S',
             require_previous_success: true,
-            waiting_reason: 'The last print failed on every free matching printer',
+            waiting_reason: 'X1C: Last print failed: X1C-1; P1S: Busy: P1S-1',
+            gate_failed_models: ['X1C'],
           },
         ]),
       ),
@@ -2919,6 +2921,28 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
     await user.click(screen.getAllByRole('button', { name: /resume after failure/i })[1]);
 
     await waitFor(() => expect(resumed).toBe('X1C'));
+  });
+
+  it('offers nothing for a job no failed printer holds', async () => {
+    server.use(
+      http.get('/api/v1/queue/', () =>
+        HttpResponse.json([
+          {
+            ...mockQueueItems[0],
+            printer_id: null,
+            printer_name: null,
+            target_model: 'X1C',
+            require_previous_success: true,
+            waiting_reason: 'Busy: X1C-1',
+            gate_failed_models: [],
+          },
+        ]),
+      ),
+    );
+    render(<QueuePage />);
+
+    expect(await screen.findByText('Busy: X1C-1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /resume after failure/i })).toBeNull();
   });
 });
 

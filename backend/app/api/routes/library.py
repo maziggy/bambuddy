@@ -4791,6 +4791,7 @@ async def _run_slicer_with_fallback(
     # the embedded plate / model definitions remain intact.
     is_3mf = model_filename.lower().endswith(".3mf")
     primary_bytes = model_bytes
+    manual_edits = []
     # The process JSON before Bambuddy layers its own settings on the picked
     # preset, to tell which keys the output 3MF has to list as changed (#3497).
     process_as_picked = presets["process"]
@@ -4801,12 +4802,28 @@ async def _run_slicer_with_fallback(
     if request.object_rotations:
         from backend.app.services.model_orientation import ObjectRotationError, apply_object_rotations
 
+        # Automatic layout options take precedence over the *corresponding*
+        # manual controls. Independent controls stay manual: orient still allows
+        # placement edits, while arrange still allows rotation edits. This is
+        # the same precedence as the controls' locked state in the UI.
+        manual_edits = [
+            rotation.model_copy(
+                update={
+                    "x": 0.0 if request.auto_orient else rotation.x,
+                    "y": 0.0 if request.auto_orient else rotation.y,
+                    "z": 0.0 if request.auto_orient else rotation.z,
+                    "translate_x_mm": 0.0 if request.auto_arrange else rotation.translate_x_mm,
+                    "translate_y_mm": 0.0 if request.auto_arrange else rotation.translate_y_mm,
+                }
+            )
+            for rotation in request.object_rotations
+        ]
         try:
             primary_bytes = await asyncio.to_thread(
                 apply_object_rotations,
                 primary_bytes,
                 model_filename,
-                request.object_rotations,
+                manual_edits,
             )
         except ObjectRotationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -5049,6 +5066,46 @@ async def _run_slicer_with_fallback(
     # from crashing — while orient is user-driven only.
     arrange_flag = cross_class_arrange or request.auto_arrange
     orient_flag = request.auto_orient
+    manual_placement_active = any(
+        rotation.x != 0
+        or rotation.y != 0
+        or rotation.z != 0
+        or rotation.translate_x_mm != 0
+        or rotation.translate_y_mm != 0
+        for rotation in manual_edits
+    )
+    if manual_placement_active and not arrange_flag:
+        from backend.app.services.printer_bed import bed_bounds_from_3mf, bed_bounds_from_profile
+
+        bed_bounds = bed_bounds_from_3mf(primary_bytes) if embedded_mode else None
+        if bed_bounds is None and not embedded_mode:
+            bed_bounds = bed_bounds_from_profile(presets["printer"])
+            if bed_bounds is None:
+                # Standard presets are often only inheritance stubs. Resolve
+                # against the chosen sidecar, rather than assuming 256 mm.
+                resolved_printer = await service.resolve_profile(presets["printer"], "machine")
+                bed_bounds = bed_bounds_from_profile(resolved_printer.values)
+        if bed_bounds is None:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Manual placement needs the selected printer's printable_area or bed_shape, "
+                    "but it could not be resolved. Supply a complete printer profile or enable Auto arrange."
+                ),
+            )
+        from backend.app.services.model_layout import ModelLayoutError, validate_model_layout
+
+        try:
+            await asyncio.to_thread(
+                validate_model_layout,
+                primary_bytes,
+                model_bytes,
+                model_filename,
+                bed_bounds=bed_bounds,
+                plate=request.plate,
+            )
+        except ModelLayoutError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     # When this slice is dispatcher-tracked, generate a request_id so
     # the sidecar publishes progress under it, and wire a callback that
     # forwards each frame onto SliceDispatchService.set_progress for the
@@ -5350,6 +5407,10 @@ async def _run_slicer_with_fallback(
             return await slice_call(**kwargs)
         except SlicerApiServerError as exc:
             if not (arrange_forced and kwargs.get("arrange") and _is_arrange_failure(str(exc))):
+                raise
+            if manual_placement_active:
+                # The preflight was skipped only because arrange was going to
+                # own the layout. Never turn it off again for manual placement.
                 raise
             logger.warning(
                 "Automatic arrange for the %s -> %s re-slice failed (%s); slicing the original layout",
@@ -6280,6 +6341,78 @@ async def slice_library_file(
         "status": job.status,
         "status_url": f"/api/v1/slice-jobs/{job.id}",
     }
+
+
+@router.post("/files/{file_id}/geometry-preview")
+async def preview_library_file_geometry(
+    file_id: int,
+    request: SliceRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
+    api_key_cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
+    actor: User | ApiKeyActor | None = RequestActor,
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """Return actual slicer-generated geometry, without creating a slice job or file."""
+    from backend.app.services.geometry_preview import geometry_preview_cache
+
+    src_result = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
+    can_read_all = actor is None or actor.has_permission(Permission.LIBRARY_READ_ALL.value)
+    lib_file = _ensure_library_file_visible(src_result.scalar_one_or_none(), actor, can_read_all)
+    src_lower = (lib_file.filename or "").lower()
+    if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
+        raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
+    src_path = safe_join_under(Path(app_settings.base_dir), lib_file.file_path)
+    if not src_path.exists():
+        raise HTTPException(status_code=404, detail="Source file missing on disk")
+
+    src_print_name = None
+    if lib_file.file_metadata:
+        candidate = lib_file.file_metadata.get("print_name")
+        if isinstance(candidate, str) and candidate.strip():
+            src_print_name = candidate.strip()
+    src_ext = Path(lib_file.filename).suffix.lower() or ".3mf"
+    model_filename = f"{src_print_name}{src_ext}" if src_print_name else lib_file.filename
+    cloud_token_user = current_user or api_key_cloud_owner
+    user_id = cloud_token_user.id if cloud_token_user else None
+    await guard_nozzle_class_reslice(
+        db,
+        cloud_token_user,
+        request,
+        (lib_file.file_metadata or {}).get("sliced_for_model"),
+    )
+
+    model_bytes = src_path.read_bytes()
+    preview_request = request.model_copy(update={"export_3mf": True})
+    key = geometry_preview_cache.key(
+        source_kind="library_file",
+        source_id=file_id,
+        user_id=user_id,
+        model_bytes=model_bytes,
+        model_filename=model_filename,
+        request=preview_request,
+    )
+
+    async def compute() -> bytes:
+        result, _ = await _run_slicer_with_fallback(
+            db,
+            model_bytes=model_bytes,
+            model_filename=model_filename,
+            request=preview_request,
+            current_user_id=user_id,
+            printer_scope=printer_scope,
+        )
+        return result.content
+
+    content, cache_hit = await geometry_preview_cache.get_or_compute(key, compute)
+    return Response(
+        content,
+        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel",
+        headers={
+            "Content-Disposition": 'inline; filename="orientation-preview.3mf"',
+            "X-Geometry-Preview-Cache": "hit" if cache_hit else "miss",
+        },
+    )
 
 
 @router.post("/files/{file_id}/print")

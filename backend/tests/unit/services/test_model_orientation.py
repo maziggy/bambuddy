@@ -45,12 +45,13 @@ def _three_mf(
     model: str,
     *,
     entries: dict[str, bytes] | None = None,
+    unit: str = "millimeter",
 ) -> bytes:
     out = BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "3D/3dmodel.model",
-            f'<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="{_CORE}" '
+            f'<?xml version="1.0" encoding="UTF-8"?><model unit="{unit}" xmlns="{_CORE}" '
             f'xmlns:p="{_PRODUCTION}">{model}</model>',
         )
         for name, data in (entries or {}).items():
@@ -104,6 +105,147 @@ def test_rotates_one_build_item_but_not_its_shared_mesh_sibling():
     np.testing.assert_allclose(first.max(axis=0), [2, 3, 4], atol=1e-9)
     np.testing.assert_allclose(second.min(axis=0), [50, 20, 0], atol=1e-9)
     np.testing.assert_allclose(second.max(axis=0), [52, 24, 2], atol=1e-9)
+
+
+def test_rotates_only_build_items_and_preserves_assemble_metadata():
+    metadata = (
+        b'<config><assemble><assemble_item object_id="1" instance_id="0" '
+        b'transform="1 0 0 0 1 0 0 0 1 120 120 0"/></assemble></config>'
+    )
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}</resources>"
+        '<!-- <item objectid="1" transform="9 9 9 9 9 9 9 9 9 9 9 9"/> -->'
+        '<build><item objectid="1"/></build>',
+        entries={"Metadata/model_settings.config": metadata},
+    )
+    result = apply_object_rotations(source, "cube.3mf", [ObjectRotation(instance_index=0, z=90)])
+    with zipfile.ZipFile(BytesIO(result)) as original, zipfile.ZipFile(BytesIO(source)) as untouched:
+        assert b'<item objectid="1" transform="' in original.read("3D/3dmodel.model")
+        assert original.read("Metadata/model_settings.config") == metadata
+        assert b"9 9 9 9 9 9 9 9 9 9 9 9" in original.read("3D/3dmodel.model")
+        for name in untouched.namelist():
+            if name != "3D/3dmodel.model":
+                assert original.read(name) == untouched.read(name)
+
+
+def test_prefixed_build_comments_and_extension_subtree_survive():
+    source = _three_mf(f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/></build>')
+    out = BytesIO()
+    with zipfile.ZipFile(BytesIO(source)) as original, zipfile.ZipFile(out, "w") as target:
+        for info in original.infolist():
+            data = original.read(info)
+            if info.filename == "3D/3dmodel.model":
+                data = data.replace(b"<model unit=", f'<model xmlns:m="{_CORE}" unit='.encode())
+                data = data.replace(
+                    b'<build><item objectid="1"/></build>',
+                    b'<m:build><m:item objectid="1"><m:meta><m:value>KEEP</m:value>'
+                    b'<![CDATA[</build><item objectid="not-an-item">]]></m:meta></m:item></m:build>'
+                    b"<!-- trailing </build> is just a comment -->",
+                )
+            target.writestr(info, data)
+    result = apply_object_rotations(out.getvalue(), "prefixed.3mf", [ObjectRotation(instance_index=0, z=45)])
+    with zipfile.ZipFile(BytesIO(result)) as archive:
+        model = archive.read("3D/3dmodel.model")
+    assert model.endswith(b"<!-- trailing </build> is just a comment --></model>")
+    assert len(_build_items(result)) == 1
+    root = ET.fromstring(model)
+    assert root.find(f".//{{{_CORE}}}meta/{{{_CORE}}}value").text == "KEEP"
+    assert root.find(f".//{{{_CORE}}}meta/{{{_CORE}}}value").tail == '</build><item objectid="not-an-item">'
+
+
+def test_latin1_build_metadata_keeps_its_original_encoding():
+    out = BytesIO()
+    model = (
+        '<?xml version="1.0" encoding="ISO-8859-1"?>'
+        f'<model xmlns="{_CORE}" unit="millimeter"><resources>{_object_mesh("1")}</resources>'
+        '<build><item objectid="1" partnumber="café"/></build></model>'
+    ).encode("iso-8859-1")
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("3D/3dmodel.model", model)
+    result = apply_object_rotations(out.getvalue(), "latin1.3mf", [ObjectRotation(instance_index=0, z=45)])
+    with zipfile.ZipFile(BytesIO(result)) as archive:
+        edited = archive.read("3D/3dmodel.model")
+    assert b'encoding="ISO-8859-1"' in edited
+    assert ET.fromstring(edited).find(f".//{{{_CORE}}}item").get("partnumber") == "café"
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-be"])
+def test_utf16_model_is_rejected_instead_of_corrupting_the_package(encoding: str):
+    source = _three_mf(f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/></build>')
+    out = BytesIO()
+    with zipfile.ZipFile(BytesIO(source)) as original, zipfile.ZipFile(out, "w") as target:
+        for info in original.infolist():
+            data = original.read(info)
+            if info.filename == "3D/3dmodel.model":
+                data = data.decode("utf-8").replace('encoding="UTF-8"', f'encoding="{encoding}"').encode(encoding)
+            target.writestr(info, data)
+    with pytest.raises(ObjectRotationError, match="UTF-16|UTF-32"):
+        apply_object_rotations(out.getvalue(), "utf16.3mf", [ObjectRotation(instance_index=0, z=90)])
+
+
+def test_mismatched_build_items_are_rejected_instead_of_retargeted():
+    source = _three_mf(
+        f'<resources>{_object_mesh("1")}{_object_mesh("99")}<note><item objectid="99"/></note></resources>'
+        '<build><item objectid="1"/></build>'
+    )
+    with pytest.raises(ObjectRotationError, match="build list|build items"):
+        apply_object_rotations(source, "nested-items.3mf", [ObjectRotation(instance_index=0, z=90)])
+    source = _three_mf(f"<resources>{_object_mesh('1')}</resources><build><item/></build>")
+    with pytest.raises(ObjectRotationError, match="build list|build items"):
+        apply_object_rotations(source, "missing-id.3mf", [ObjectRotation(instance_index=0, z=90)])
+
+
+def test_rejects_an_already_sliced_3mf_instead_of_ignoring_gcode():
+    source = _three_mf(
+        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/></build>',
+        entries={"Metadata/plate_1.gcode": b"; already sliced\nG1 X0 Y0\n"},
+    )
+    with pytest.raises(ObjectRotationError, match="already contains G-code"):
+        apply_object_rotations(source, "already-sliced.3mf", [ObjectRotation(instance_index=0, z=90)])
+
+
+def test_translation_moves_one_instance_without_touching_its_sibling_or_bed_height():
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}</resources>"
+        '<build><item objectid="1"/><item objectid="1" transform="1 0 0 0 1 0 0 0 1 50 20 0"/></build>'
+    )
+    result = apply_object_rotations(
+        source,
+        "cube.3mf",
+        [ObjectRotation(instance_index=0, translate_x_mm=12.5, translate_y_mm=-8)],
+    )
+    items = _build_items(result)
+    moved = _transform(_CUBE, _matrix(items[0]))
+    untouched = _transform(_CUBE, _matrix(items[1]))
+    np.testing.assert_allclose(moved.min(axis=0), [12.5, -8, 0], atol=1e-9)
+    np.testing.assert_allclose(untouched.min(axis=0), [50, 20, 0], atol=1e-9)
+
+
+@pytest.mark.parametrize(("unit", "expected"), [("micron", [12000, -4000]), ("centimeter", [1.2, -0.4])])
+def test_translations_are_millimetres_regardless_of_document_units(unit: str, expected: list[float]):
+    source = _three_mf(
+        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/></build>',
+        unit=unit,
+    )
+    result = apply_object_rotations(
+        source,
+        "cube.3mf",
+        [ObjectRotation(instance_index=0, translate_x_mm=12, translate_y_mm=-4)],
+    )
+    moved = _transform(_CUBE, _matrix(_build_items(result)[0]))
+    np.testing.assert_allclose(moved.min(axis=0)[:2], expected, atol=1e-9)
+
+
+def test_rotation_and_translation_compose_with_the_same_center():
+    source = _three_mf(f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/></build>')
+    result = apply_object_rotations(
+        source,
+        "cube.3mf",
+        [ObjectRotation(instance_index=0, z=90, translate_x_mm=10, translate_y_mm=20)],
+    )
+    points = _transform(_CUBE, _matrix(_build_items(result)[0]))
+    np.testing.assert_allclose(points.min(axis=0), [9, 21, 0], atol=1e-9)
+    np.testing.assert_allclose(points.max(axis=0), [13, 23, 2], atol=1e-9)
 
 
 def test_composes_with_source_transform_and_preserves_minimum_z():
@@ -257,6 +399,19 @@ def test_stl_rotation_uses_the_single_instance_contract():
     np.testing.assert_allclose(np.ptp(rotated.vertices, axis=0), [2, 6, 4], atol=1e-6)
     with pytest.raises(ObjectRotationError, match="index 0"):
         apply_object_rotations(source, "cube.stl", [ObjectRotation(instance_index=1, x=90)])
+
+
+def test_stl_translations_preserve_bed_height_and_existing_normals():
+    mesh = trimesh.creation.box(extents=[2, 4, 6])
+    source = mesh.export(file_type="stl")
+    result = apply_object_rotations(
+        source,
+        "cube.stl",
+        [ObjectRotation(instance_index=0, translate_x_mm=12, translate_y_mm=-4)],
+    )
+    rotated = trimesh.load(BytesIO(result), file_type="stl", force="mesh", process=False)
+    np.testing.assert_allclose(rotated.bounds[0], mesh.bounds[0] + [12, -4, 0], atol=1e-6)
+    np.testing.assert_allclose(rotated.bounds[1], mesh.bounds[1] + [12, -4, 0], atol=1e-6)
 
 
 def test_ascii_stl_rotation_stays_ascii():

@@ -651,15 +651,20 @@ class TestModelJobs:
         assert (await _get(ctx, second)).printer_id == 3
 
     @pytest.mark.asyncio
-    async def test_a_busy_fleet_is_no_filament_wait_even_past_the_limit(self, ctx):
+    async def test_a_busy_short_fleet_waits_for_filament_past_the_limit(self, ctx):
         await _mode(ctx)
         waiting_item = await _add_item(ctx, age_hours=49)
 
         result = await _run(ctx, PrintScheduler(), short={1, 2, 3}, idle=lambda pid: False)
 
         assert _dispatched(result) == []
-        # Nothing idle: the matcher only sees busy printers, which is no filament wait.
-        assert (await _get(ctx, waiting_item)).waiting_reason == "Busy: X1C-1, X1C-2, X1C-3"
+        # Every printer is busy and short: once free each would only hold the
+        # job again, so it waits for filament with its "Busy" (#3964). Nothing
+        # idle to keep free.
+        assert (await _get(ctx, waiting_item)).waiting_reason == (
+            "Waiting for filament: X1C-1 (needs more filament); X1C-2 (needs more filament); "
+            "X1C-3 (needs more filament) | Busy: X1C-1, X1C-2, X1C-3 · has priority"
+        )
 
     @pytest.mark.asyncio
     async def test_an_item_pinned_behind_a_reserved_printer_reads_busy(self, ctx):

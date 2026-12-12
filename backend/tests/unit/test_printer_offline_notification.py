@@ -74,6 +74,8 @@ def _state(connected: bool, state: str = "IDLE") -> SimpleNamespace:
         firmware_version=None,
         developer_mode=None,
         airduct_mode=0,
+        liveview_camera=None,
+        liveview_cameras=[],
         print_ams_mapping=None,
     )
 

@@ -93,6 +93,8 @@ def _state(trays: list[dict], ams_extra: dict | None = None) -> SimpleNamespace:
         developer_mode=None,
         print_ams_mapping=None,
         airduct_mode=0,
+        liveview_camera=None,
+        liveview_cameras=[],
     )
 
 

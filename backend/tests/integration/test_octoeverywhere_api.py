@@ -226,6 +226,28 @@ async def test_printer_status_respects_error_permissions(can_see_error):
     assert result["last_error_code"] == ("OE_FREE_USAGE_LIMIT_REACHED" if can_see_error else None)
 
 
+@pytest.mark.parametrize("can_see_error", [False, True])
+async def test_camera_not_live_code_reaches_every_user(can_see_error):
+    from backend.app.api.routes.octoeverywhere import get_printer_status
+
+    user = MagicMock()
+    user.has_permission.return_value = can_see_error
+    entry = {
+        "class": "error",
+        "print_quality": None,
+        "frame_count": 0,
+        "error": "Detection reads the chamber camera, but the birdseye camera is live.",
+        "error_code": "camera_not_live",
+    }
+    with (
+        patch.object(service, "_load_settings", return_value={"enabled": True, "enabled_printers": None}),
+        patch.object(service, "get_per_printer", return_value={1: entry}),
+    ):
+        result = await get_printer_status(user=user, printer_scope=ALL_PRINTERS, actor=user)
+    assert result["per_printer"][1]["error_code"] == "camera_not_live"
+    assert result["per_printer"][1]["error"] == (entry["error"] if can_see_error else None)
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("can_see_error", [False, True])
 async def test_printer_status_checks_api_key_owner_permissions(async_client, can_see_error):

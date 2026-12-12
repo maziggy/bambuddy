@@ -9,7 +9,9 @@ import { Button } from './Button';
 import { Toggle } from './Toggle';
 import { useToast } from '../contexts/ToastContext';
 import { NumberInput } from './NumberInput';
+import { DetectionPrinterList } from './DetectionCameraPicker';
 import { SECRET_PLACEHOLDER, selectPlaceholderOnFocus } from '../utils/secrets';
+import { detectionCameras, isPausedForCamera } from '../utils/aiDetection';
 
 type TestResult = { ok: boolean; message: string } | null;
 
@@ -368,20 +370,14 @@ export function ObicoSettings() {
               />
               <span className="text-white">{t('failureDetection.monitorAll')}</span>
             </label>
-            {enabledPrinters !== null && printers && (
-              <div className="pl-5 space-y-1 border-l border-gray-700">
-                {printers.map((p) => (
-                  <label key={p.id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={enabledPrinters.includes(p.id)}
-                      onChange={(e) => togglePrinter(p.id, e.target.checked)}
-                      disabled={!enabled}
-                    />
-                    <span className="text-white">{p.name}</span>
-                  </label>
-                ))}
-              </div>
+            {printers && (
+              <DetectionPrinterList
+                printers={printers}
+                enabledPrinters={enabledPrinters}
+                onToggle={togglePrinter}
+                toggleDisabled={!enabled}
+                enabled={enabled}
+              />
             )}
           </CardContent>
         </Card>
@@ -432,6 +428,25 @@ export function ObicoSettings() {
                     <div className="space-y-1">
                       {Object.entries(status.per_printer).map(([pid, info]) => {
                         const printer = printers?.find((p) => String(p.id) === pid);
+                        if (isPausedForCamera(info)) {
+                          // A choice, not a fault: worded like the OctoEverywhere
+                          // list and the card badge, translated (#3870).
+                          const cams = detectionCameras(printer?.detection_camera);
+                          return (
+                            <div key={pid}>
+                              <div className="flex justify-between gap-2">
+                                <span className="text-white">{printer?.name ?? t('failureDetection.printerFallback', { id: pid })}</span>
+                                <span className="text-amber-700 dark:text-amber-400">{t('printers.aiDetection.paused')}</span>
+                              </div>
+                              <p className="text-xs text-amber-700 dark:text-amber-400 break-words">
+                                {t('printers.aiDetection.cameraNotLive', {
+                                  wanted: t(`camera.switch.names.${cams.wanted}`),
+                                  live: t(`camera.switch.names.${cams.other}`),
+                                })}
+                              </p>
+                            </div>
+                          );
+                        }
                         const colorClass =
                           info.class === 'failure'
                             ? 'text-red-700 dark:text-red-400'

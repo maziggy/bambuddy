@@ -6048,6 +6048,23 @@ async def _run_migrations(conn):
         await conn.execute(
             text("UPDATE printers SET camera_light_auto = :off WHERE camera_light_auto IS NULL"), {"off": False}
         )
+    # Migration: which camera AI failure detection reads on a printer with two
+    # (#3870). Nullable (None = chamber), so no backfill.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN detection_camera VARCHAR(16)")
+    # Migration: switch to that camera at print start (#3870). Off by default,
+    # so no printer's view changes on upgrade; backfilled as camera_light_auto.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN detection_camera_at_print_start BOOLEAN DEFAULT FALSE")
+    async with conn.begin_nested():
+        await conn.execute(
+            text(
+                "UPDATE printers SET detection_camera_at_print_start = :off "
+                "WHERE detection_camera_at_print_start IS NULL"
+            ),
+            {"off": False},
+        )
+    # Migration: the plate check's BirdsEye detection area (#3870). Nullable
+    # (None = no area), so no backfill; the four ROI columns stay the chamber's.
+    await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN plate_detection_roi_birdseye JSON")
     # Migration: optional per-printer WLED preset configuration (#1528).
     await _safe_execute(conn, "ALTER TABLE printers ADD COLUMN wled_config JSON")
 
@@ -6608,6 +6625,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("print_queue", "preheat_override"),
     ("print_queue", "skip_filament_check"),
     ("printers", "camera_light_auto"),
+    ("printers", "detection_camera_at_print_start"),
     ("smart_plugs", "auto_off_after_drying"),
     ("smart_plugs", "controls_printer_power"),
     ("smart_plugs", "off_delay_after_drying_minutes"),

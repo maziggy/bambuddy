@@ -10,11 +10,14 @@ import { useStreamTokenSync } from '../hooks/useCameraStreamToken';
 import { ChamberLight } from '../components/icons/ChamberLight';
 import { SkipObjectsModal, SkipObjectsIcon } from '../components/SkipObjectsModal';
 import { CameraDiagnoseModal } from '../components/CameraDiagnoseModal';
+import { CameraSwitch, CameraSwitchingOverlay, LiveCameraLabel } from '../components/CameraSwitch';
+import { useCameraSwitching } from '../hooks/useLiveviewCamera';
+import { useIsMobile } from '../hooks/useIsMobile';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
 import { useOwnPrintCamera } from '../hooks/useOwnPrintCamera';
 import { isSideways, useSidewaysBox } from '../hooks/useSidewaysBox';
-import { isStandaloneWebApp, readOpenerTabId, requestCameraPopIn } from '../utils/camera';
+import { hasExternalCamera, isStandaloneWebApp, readOpenerTabId, requestCameraPopIn } from '../utils/camera';
 
 const MAX_RECONNECT_ATTEMPTS = 5;
 // The server's Retry-After for a snapshot while a live view starts.
@@ -115,7 +118,9 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
   const { data: status } = useQuery({
     queryKey: ['printerStatus', id],
     queryFn: () => api.getPrinterStatus(id),
-    refetchInterval: 30000,
+    // This window has no websocket. With two cameras, a switch made in Bambu
+    // Studio or Handy must show here within seconds, not half a minute (#3870).
+    refetchInterval: (query) => ((query.state.data?.cameras?.length ?? 0) > 1 ? 5000 : 30000),
     enabled: id > 0,
   });
 
@@ -143,6 +148,10 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
   });
 
   const isPrintingWithObjects = (status?.state === 'RUNNING' || status?.state === 'PAUSE') && (status?.printable_objects_count ?? 0) >= 2;
+  // Chamber / BirdsEye is the printer's own camera: not offered for an external one (#3870).
+  const externalCamera = hasExternalCamera(printer);
+  // Phones and narrow windows: the camera label on the video is the switch (#3870).
+  const compactSwitch = useIsMobile();
 
   // Update document title
   useEffect(() => {
@@ -386,6 +395,7 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
   };
 
   const handleStreamLoad = () => {
+    frameShown();
     snapshotRetriedRef.current = false;
     setStreamLoading(false);
     setStreamError(false);
@@ -427,6 +437,22 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
       }
     }
   };
+
+  // A confirmed camera switch (#3870): the backend restarted the stream with
+  // the other camera. Reopened without a /camera/stop (the backend's restart
+  // must not be torn down), so the new camera's first frame fires load.
+  const reopenForSwitch = () => {
+    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+    snapshotRetriedRef.current = false;
+    setIsReconnecting(false);
+    setStreamError(false);
+    setReconnectAttempts(0);
+    setStreamLoading(true);
+    if (imgRef.current) imgRef.current.src = '';
+    setImageKey(Date.now());
+  };
+  const { switchingTo, elsewhere, frameShown } = useCameraSwitching(id, status?.active_camera, reopenForSwitch);
 
   const stopStream = () => {
     if (id > 0) {
@@ -685,6 +711,8 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
       : appendToken(`/api/v1/printers/${id}/camera/snapshot?t=${imageKey}`);
   // The img gets its src from here, at commit, never from a prop (#3431).
   const attachImg = useStreamImgRef(imgRef, currentUrl);
+  // The img's and the camera label's (#3870), which follows the picture.
+  const imgTransform = `scale(${zoomLevel}) translate(${panOffset.x / zoomLevel}px, ${panOffset.y / zoomLevel}px) rotate(${printer?.camera_rotation || 0}deg)`;
 
   const isDisabled = streamLoading || transitioning || isReconnecting;
 
@@ -784,6 +812,10 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
               {t('camera.snapshot')}
             </button>
           </div>
+          {/* Below md the toolbar has no room for a second group (a long
+              printer name collides at 640-760 px): the label on the video
+              is the switch there (#3870). */}
+          {!compactSwitch && <CameraSwitch printerId={id} status={status} externalCamera={externalCamera} variant="segmented" />}
           <button
             onClick={() => chamberLightMutation.mutate(!status?.chamber_light)}
             disabled={!status?.connected || chamberLightMutation.isPending || !hasPermission('printers:control')}
@@ -862,7 +894,8 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
         style={{ touchAction: 'none' }}
       >
         <div ref={videoAreaRef} className="relative w-full h-full flex items-center justify-center">
-          {(streamLoading || transitioning) && !isReconnecting && (
+          {switchingTo && <CameraSwitchingOverlay camera={switchingTo} elsewhere={elsewhere} />}
+          {(streamLoading || transitioning) && !isReconnecting && !switchingTo && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/50 z-10">
               <div className="text-center">
                 <RefreshCw className="w-8 h-8 text-bambu-gray animate-spin mx-auto mb-2" />
@@ -927,7 +960,7 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
             alt={t('camera.cameraStream')}
             className="max-w-full max-h-full object-contain select-none"
             style={{
-              transform: `scale(${zoomLevel}) translate(${panOffset.x / zoomLevel}px, ${panOffset.y / zoomLevel}px) rotate(${printer?.camera_rotation || 0}deg)`,
+              transform: imgTransform,
               ...(sideways
                 ? videoArea
                   ? { maxWidth: videoArea.height, maxHeight: videoArea.width }
@@ -939,6 +972,14 @@ function CameraView({ onPoppedIn }: { onPoppedIn: () => void }) {
             onLoad={currentUrl ? handleStreamLoad : undefined}
             onMouseDown={handleImageMouseDown}
             draggable={false}
+          />
+          {/* After the img, which its transform would otherwise paint over (#3870). */}
+          <LiveCameraLabel
+            status={status}
+            externalCamera={externalCamera}
+            anchorRef={imgRef}
+            anchorTransform={imgTransform}
+            switchPrinterId={compactSwitch ? id : undefined}
           />
 
           {/* Zoom controls */}

@@ -677,3 +677,40 @@ describe('CameraTile with a camera turned sideways', () => {
     expect(img.style.width).toBe('');
   });
 });
+
+// Which camera is live, on every tile of a two-camera printer (#3870): a
+// printer left on BirdsEye went unnoticed without it.
+describe('CameraTile live-view camera label (#3870)', () => {
+  beforeEach(() => {
+    vi.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('names the live camera of a two-camera printer', async () => {
+    render(
+      <CameraTile
+        printerId={42}
+        printerName="H2D"
+        mode="live"
+        snapshotIntervalMs={5000}
+        connected
+        cameras={['chamber', 'birdseye']}
+        activeCamera="birdseye"
+      />,
+    );
+    await flushMicrotasks();
+    expect(screen.getByTestId('live-camera-label')).toHaveTextContent('BirdsEye');
+  });
+
+  it.each([
+    ['one camera', { cameras: ['chamber' as const], activeCamera: 'chamber' as const }],
+    ['an external camera', { cameras: ['chamber' as const, 'birdseye' as const], activeCamera: 'birdseye' as const, externalCamera: true }],
+  ])('shows none for %s', async (_name, props) => {
+    render(<CameraTile printerId={42} printerName="H2D" mode="live" snapshotIntervalMs={5000} connected {...props} />);
+    await flushMicrotasks();
+    expect(screen.queryByTestId('live-camera-label')).toBeNull();
+  });
+});

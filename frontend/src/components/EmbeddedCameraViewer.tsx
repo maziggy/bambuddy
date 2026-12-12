@@ -8,10 +8,12 @@ import { useAuth } from '../contexts/AuthContext';
 import { ChamberLight } from './icons/ChamberLight';
 import { SkipObjectsModal, SkipObjectsIcon } from './SkipObjectsModal';
 import { CameraDiagnoseModal } from './CameraDiagnoseModal';
+import { CameraSwitch, CameraSwitchingOverlay, LiveCameraLabel } from './CameraSwitch';
+import { switchAvailable, useCameraSwitching } from '../hooks/useLiveviewCamera';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
 import { isSideways, useSidewaysBox } from '../hooks/useSidewaysBox';
-import { isStandaloneWebApp, openCameraWindow } from '../utils/camera';
+import { hasExternalCamera, isStandaloneWebApp, openCameraWindow } from '../utils/camera';
 import { useIsSidebarCompact } from '../hooks/useIsSidebarCompact';
 import { useOwnPrintCamera } from '../hooks/useOwnPrintCamera';
 
@@ -27,6 +29,10 @@ const MAX_RECONNECT_ATTEMPTS = 5;
 const INITIAL_RECONNECT_DELAY = 2000;
 const MAX_RECONNECT_DELAY = 30000;
 const STALL_CHECK_INTERVAL = 5000;
+// Narrower than this, the camera label on the video is the switch (#3870).
+const SEGMENTED_SWITCH_MIN_WIDTH = 480;
+// What the minimized bar grows by for the camera chip ("BirdsEye ⇄").
+const MINIMIZED_CHIP_WIDTH = 84;
 
 interface CameraState {
   x: number;
@@ -179,6 +185,12 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
   });
 
   const isPrintingWithObjects = (status?.state === 'RUNNING' || status?.state === 'PAUSE') && (status?.printable_objects_count ?? 0) >= 2;
+  // Chamber / BirdsEye is the printer's own camera: not offered for an external one (#3870).
+  const externalCamera = hasExternalCamera(printer);
+  // The minimized bar shows the camera switch as a chip (#3870).
+  const minimizedChip = switchAvailable(status, externalCamera) && hasPermission('printers:control');
+  // Too narrow for the segmented switch in the header (#3870).
+  const narrowHeader = !isFullscreen && state.width < SEGMENTED_SWITCH_MIN_WIDTH;
 
   // Save state to localStorage (printer-specific)
   useEffect(() => {
@@ -477,6 +489,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
   };
 
   const handleStreamLoad = () => {
+    frameShown();
     setStreamLoading(false);
     setStreamError(false);
     setReconnectAttempts(0);
@@ -484,6 +497,26 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
     if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
     if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
   };
+
+  // A confirmed camera switch (#3870): the backend restarted the stream with
+  // the other camera. Reopened without a /camera/stop (the backend's restart
+  // must not be torn down), so the new camera's first frame fires load.
+  const reopenForSwitch = () => {
+    if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
+    setIsReconnecting(false);
+    setStreamError(false);
+    setReconnectAttempts(0);
+    setStreamLoading(true);
+    if (imgRef.current) imgRef.current.src = '';
+    setImageKey(Date.now());
+  };
+  const { switchingTo, elsewhere, frameShown } = useCameraSwitching(
+    printerId,
+    status?.active_camera,
+    reopenForSwitch,
+    !isMinimized,
+  );
 
   const refresh = () => {
     setStreamLoading(true);
@@ -595,6 +628,8 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
   const streamUrl = withStreamToken(`/api/v1/printers/${printerId}/camera/stream?fps=15&t=${imageKey}&viewer=${viewerId}`);
   // The img gets its src from here, at commit, never from a prop (#3431).
   const attachImg = useStreamImgRef(imgRef, streamUrl);
+  // The img's and the camera label's (#3870), which follows the picture.
+  const imgTransform = `scale(${zoomLevel}) translate(${panOffset.x / zoomLevel}px, ${panOffset.y / zoomLevel}px) rotate(${printer?.camera_rotation || 0}deg)`;
 
   return (
     <div
@@ -603,7 +638,8 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
       style={isFullscreen ? undefined : {
         left: state.x,
         top: state.y,
-        width: isMinimized ? 200 : state.width,
+        // The minimized bar's camera chip (#3870) takes its own room, not the other buttons'.
+        width: isMinimized ? (minimizedChip ? 200 + MINIMIZED_CHIP_WIDTH : 200) : state.width,
         height: isMinimized ? 40 : state.height,
         cursor: isDragging ? 'grabbing' : 'default',
       }}
@@ -619,6 +655,24 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
           <span className="truncate">{printer?.name || printerName}</span>
         </div>
         <div className="flex items-center gap-1 no-drag">
+          {/* Narrow, the group would leave the printer's name a letter or
+              two: the label on the video is the switch then. Minimized there
+              is no video, so the bar names the live camera itself (#3870). */}
+          {isMinimized ? (
+            <CameraSwitch printerId={printerId} status={status} externalCamera={externalCamera} variant="chip" size="sm" />
+          ) : (
+            !narrowHeader && (
+              <CameraSwitch
+                printerId={printerId}
+                status={status}
+                externalCamera={externalCamera}
+                variant="segmented"
+                size="sm"
+                // The header is bambu-dark too: the track needs a step to read as a control.
+                trackClassName="bg-bambu-dark-tertiary"
+              />
+            )
+          )}
           <button
             onClick={() => chamberLightMutation.mutate(!status?.chamber_light)}
             disabled={!status?.connected || chamberLightMutation.isPending || !hasPermission('printers:control')}
@@ -718,7 +772,8 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
           onTouchEnd={handleTouchEnd}
           style={{ touchAction: 'none' }}
         >
-          {streamLoading && !isReconnecting && (
+          {switchingTo && <CameraSwitchingOverlay camera={switchingTo} elsewhere={elsewhere} compact />}
+          {streamLoading && !isReconnecting && !switchingTo && (
             <div className="absolute inset-0 flex items-center justify-center bg-black/50 z-10">
               <RefreshCw className="w-6 h-6 text-bambu-gray animate-spin" />
             </div>
@@ -768,7 +823,7 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
             alt={t('camera.cameraStream')}
             className="max-w-full max-h-full object-contain select-none"
             style={{
-              transform: `scale(${zoomLevel}) translate(${panOffset.x / zoomLevel}px, ${panOffset.y / zoomLevel}px) rotate(${printer?.camera_rotation || 0}deg)`,
+              transform: imgTransform,
               ...(sideways
                 ? videoArea
                   ? { maxWidth: videoArea.height, maxHeight: videoArea.width }
@@ -780,6 +835,14 @@ export function EmbeddedCameraViewer({ printerId, printerName, viewerIndex = 0, 
             onLoad={handleStreamLoad}
             onMouseDown={handleImageMouseDown}
             draggable={false}
+          />
+          {/* After the img, which its transform would otherwise paint over (#3870). */}
+          <LiveCameraLabel
+            status={status}
+            externalCamera={externalCamera}
+            anchorRef={imgRef}
+            anchorTransform={imgTransform}
+            switchPrinterId={narrowHeader ? printerId : undefined}
           />
 
           {/* Zoom controls */}

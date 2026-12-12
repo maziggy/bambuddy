@@ -4,7 +4,9 @@ import { useQueries } from '@tanstack/react-query';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { DEFAULT_CAM_WALL_TILE_SIZE, camWallGridClasses } from './camWallTileSize';
 import { CameraTile, type CameraTileMode, type CameraTilePreheat, type CameraTileStatusMode } from './CameraTile';
-import { CameraTileControls } from './CameraTileControls';
+import { CameraTileControls, TILE_CONTROL_BUTTON } from './CameraTileControls';
+import { CameraSwitch } from './CameraSwitch';
+import { hasExternalCamera } from '../utils/camera';
 import type { CamWallControlsMode } from './camWallControls';
 import { filterKnownHMSErrors } from './HMSErrorModal';
 import { api, type PrinterStatus } from '../api/client';
@@ -18,6 +20,9 @@ export interface CameraWallPrinter {
   id: number;
   name: string;
   camera_rotation?: number;
+  // Not in the kiosk feed. An external camera has no Chamber / BirdsEye (#3870).
+  external_camera_enabled?: boolean;
+  external_camera_url?: string | null;
 }
 
 // What a tile draws from a printer's status. PrinterStatus satisfies it; so
@@ -38,6 +43,9 @@ export interface CameraWallStatus {
   chamber_light?: boolean;
   // A queue job heating the printer before it is sent (#3839).
   queue_preheat?: CameraTilePreheat | null;
+  // Chamber / BirdsEye (#3870).
+  cameras?: PrinterStatus['cameras'];
+  active_camera?: PrinterStatus['active_camera'];
 }
 
 interface CameraWallProps {
@@ -334,6 +342,7 @@ export function CameraWall({
         {printers.map((p) => {
           const mode = modeByPrinter.get(p.id) ?? 'paused';
           const status = statusByPrinter.get(p.id);
+          const externalCamera = hasExternalCamera(p);
           return (
             <div
               key={p.id}
@@ -367,6 +376,9 @@ export function CameraWall({
                 queuePreheat={status?.queue_preheat ?? null}
                 temperatures={status?.temperatures ?? null}
                 timeFormat={timeFormat}
+                cameras={status?.cameras}
+                activeCamera={status?.active_camera}
+                externalCamera={externalCamera}
                 onClick={onTileClick ? () => onTileClick(p.id, p.name) : undefined}
               />
               {/* Beside the tile, not in it: the tile is a button. Shown on
@@ -381,13 +393,23 @@ export function CameraWall({
                       : 'opacity-0 transition-opacity focus-within:opacity-100 group-hover/tile:opacity-100 [@media(hover:none)]:opacity-100'
                   }`}
                 >
-                  <CameraTileControls
-                    printerId={p.id}
-                    printerName={p.name}
-                    connected={status?.connected ?? false}
-                    printerState={status?.state ?? null}
-                    chamberLight={status?.chamber_light ?? null}
-                  />
+                  <div className="flex gap-1">
+                    <CameraTileControls
+                      printerId={p.id}
+                      printerName={p.name}
+                      connected={status?.connected ?? false}
+                      printerState={status?.state ?? null}
+                      chamberLight={status?.chamber_light ?? null}
+                    />
+                    {/* Behind printers:control (#3870). */}
+                    <CameraSwitch
+                      printerId={p.id}
+                      status={status}
+                      externalCamera={externalCamera}
+                      variant="icon"
+                      buttonClassName={TILE_CONTROL_BUTTON}
+                    />
+                  </div>
                 </div>
               )}
             </div>

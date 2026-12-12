@@ -16,7 +16,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncGenerator, Awaitable, Callable
+
+from backend.app.services import camera_switch
 
 logger = logging.getLogger(__name__)
 
@@ -53,9 +56,18 @@ UpstreamFactory = Callable[[asyncio.Event], AsyncGenerator[bytes, None]]
 class MjpegBroadcaster:
     """Single upstream MJPEG stream, fanned out to N subscribers."""
 
-    def __init__(self, key: str, factory: UpstreamFactory, predecessor: MjpegBroadcaster | None = None) -> None:
+    def __init__(
+        self,
+        key: str,
+        factory: UpstreamFactory,
+        predecessor: MjpegBroadcaster | None = None,
+        printer_id: int | None = None,
+    ) -> None:
         self._key = key
         self._factory = factory
+        # The printer whose own camera feeds this upstream, if any: its
+        # live-view switches make the last chunk stale (#3870).
+        self._printer_id = printer_id
         self._subscribers: list[asyncio.Queue[bytes]] = []
         self._lock = asyncio.Lock()
         self._pump_task: asyncio.Task | None = None
@@ -69,6 +81,7 @@ class MjpegBroadcaster:
         # waiting for the next upstream frame — critical on slow chamber-image
         # cams where the wait looked like a permanent black screen (#2521).
         self._last_chunk: bytes | None = None
+        self._last_chunk_at: float | None = None
         # Set once teardown is fully complete (pump cancelled AND the upstream
         # socket closed). A successor broadcaster waits on this before dialing
         # so a single-connection printer never sees two sockets at once — the
@@ -109,8 +122,11 @@ class MjpegBroadcaster:
 
             # Prime a late joiner with the last frame so it renders instantly
             # (#2521). The very first subscriber has nothing to prime yet — it
-            # starts the pump below.
-            if self._last_chunk is not None:
+            # starts the pump below. Not with a frame from before a live-view
+            # switch, which shows the old camera (#3870).
+            if self._last_chunk is not None and not (
+                self._printer_id is not None and camera_switch.is_stale(self._printer_id, self._last_chunk_at)
+            ):
                 try:
                     queue.put_nowait(self._last_chunk)
                 except asyncio.QueueFull:  # pragma: no cover — fresh queue
@@ -233,6 +249,7 @@ class MjpegBroadcaster:
                 # prime a late joiner with a consistent last-chunk value (#2521).
                 async with self._lock:
                     self._last_chunk = chunk
+                    self._last_chunk_at = time.time()
                     targets = list(self._subscribers)
                 for queue in targets:
                     try:
@@ -262,7 +279,9 @@ _broadcasters: dict[str, MjpegBroadcaster] = {}
 _registry_lock = asyncio.Lock()
 
 
-async def get_or_create_broadcaster(key: str, factory: UpstreamFactory) -> MjpegBroadcaster:
+async def get_or_create_broadcaster(
+    key: str, factory: UpstreamFactory, printer_id: int | None = None
+) -> MjpegBroadcaster:
     """Return the live broadcaster for `key`, creating one if needed.
 
     A broadcaster that has been stopped (force shutdown or grace timeout) is
@@ -280,7 +299,7 @@ async def get_or_create_broadcaster(key: str, factory: UpstreamFactory) -> Mjpeg
             return existing
         # `existing` (if any) is stopped/tearing down — chain the new pump
         # behind its socket close.
-        new_bc = MjpegBroadcaster(key, factory, predecessor=existing)
+        new_bc = MjpegBroadcaster(key, factory, predecessor=existing, printer_id=printer_id)
         _broadcasters[key] = new_bc
         return new_bc
 

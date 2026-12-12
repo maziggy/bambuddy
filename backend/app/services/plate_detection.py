@@ -98,6 +98,18 @@ class PlateDetectionResult:
         }
 
 
+def _no_reference_for_camera(camera: str) -> PlateDetectionResult:
+    """A check that could not run: no reference of the camera it reads (#3870)."""
+    return PlateDetectionResult(
+        is_empty=True,
+        confidence=0.0,
+        difference_percent=0.0,
+        message=f"No reference for the {camera} camera yet - add one with the plate empty",
+        needs_calibration=True,
+        failure_reason="no_reference_for_camera",
+    )
+
+
 class PlateDetector:
     """Detects if the build plate is empty using calibration-based difference detection."""
 
@@ -161,36 +173,57 @@ class PlateDetector:
         with open(meta_path, "w") as f:
             json.dump(metadata, f, indent=2)
 
-    def _get_reference_paths(self, printer_id: int) -> list[Path]:
-        """Get all existing reference image paths for a printer."""
+    def _get_reference_paths(self, printer_id: int, camera: str | None = None) -> list[Path]:
+        """Get existing reference image paths for a printer.
+
+        With ``camera`` set, only references taken with that camera. Untagged
+        ones count as "chamber": they all predate BirdsEye support (#3870).
+        ``camera=None`` returns every reference.
+        """
         _get_calibration_dir().mkdir(parents=True, exist_ok=True)
+        refs = self._load_metadata(printer_id).get("references", {}) if camera else {}
         paths = []
         for i in range(self.MAX_REFERENCES):
             path = _get_calibration_dir() / f"printer_{printer_id}_ref_{i}.jpg"
-            if path.exists():
-                paths.append(path)
+            if not path.exists():
+                continue
+            if camera and (refs.get(str(i), {}).get("camera") or "chamber") != camera:
+                continue
+            paths.append(path)
         return paths
 
-    def _rotate_references(self, printer_id: int) -> None:
-        """Rotate references: delete oldest (0), shift others down."""
-        # Delete slot 0
-        slot0 = _get_calibration_dir() / f"printer_{printer_id}_ref_0.jpg"
-        if slot0.exists():
-            logger.info("Rotating references: removing oldest %s", slot0)
-            slot0.unlink()
-        # Shift others down
-        for i in range(1, self.MAX_REFERENCES):
+    def _rotate_references(self, printer_id: int, camera: str | None = None) -> None:
+        """Rotate references: delete the oldest, shift newer ones down.
+
+        With ``camera`` set, the oldest reference of that camera goes, so
+        recalibrating one camera never evicts the other's references (#3870).
+        Falls back to the overall oldest when that camera has none.
+        """
+        victim = 0
+        if camera:
+            by_camera = self._get_reference_paths(printer_id, camera)
+            if by_camera:
+                victim = int(by_camera[0].stem.rsplit("_", 1)[1])
+
+        slot = _get_calibration_dir() / f"printer_{printer_id}_ref_{victim}.jpg"
+        if slot.exists():
+            logger.info("Rotating references: removing oldest %s", slot)
+            slot.unlink()
+        # Shift newer ones down over the gap
+        for i in range(victim + 1, self.MAX_REFERENCES):
             old_path = _get_calibration_dir() / f"printer_{printer_id}_ref_{i}.jpg"
             new_path = _get_calibration_dir() / f"printer_{printer_id}_ref_{i - 1}.jpg"
             if old_path.exists():
                 old_path.rename(new_path)
 
-        # Also rotate metadata
+        # Also rotate metadata (tags move with their images)
         metadata = self._load_metadata(printer_id)
         refs = metadata.get("references", {})
         new_refs = {}
-        for i in range(1, self.MAX_REFERENCES):
-            if str(i) in refs:
+        for i in range(self.MAX_REFERENCES):
+            if i < victim and str(i) in refs:
+                new_refs[str(i)] = refs[str(i)]
+            elif i > victim and str(i) in refs:
                 new_refs[str(i - 1)] = refs[str(i)]
         metadata["references"] = new_refs
         self._save_metadata(printer_id, metadata)
@@ -198,7 +231,7 @@ class PlateDetector:
     def get_references(self, printer_id: int) -> list[dict]:
         """Get all references with metadata for a printer.
 
-        Returns list of dicts with: index, label, timestamp, has_image
+        Returns list of dicts with: index, label, timestamp, has_image, camera
         """
 
         metadata = self._load_metadata(printer_id)
@@ -215,6 +248,7 @@ class PlateDetector:
                         "label": ref_meta.get("label", ""),
                         "timestamp": ref_meta.get("timestamp", ""),
                         "has_image": True,
+                        "camera": ref_meta.get("camera"),
                     }
                 )
 
@@ -333,7 +367,9 @@ class PlateDetector:
         normalized = cv2.normalize(blurred, None, 0, 255, cv2.NORM_MINMAX)
         return normalized
 
-    def calibrate(self, image_data: bytes, printer_id: int, label: str | None = None) -> tuple[bool, str, int]:
+    def calibrate(
+        self, image_data: bytes, printer_id: int, label: str | None = None, camera: str | None = None
+    ) -> tuple[bool, str, int]:
         """Calibrate by saving a reference image of the empty plate.
 
         Stores up to MAX_REFERENCES (5) images per printer. When all slots are full,
@@ -343,6 +379,8 @@ class PlateDetector:
             image_data: JPEG image data as bytes
             printer_id: Printer database ID
             label: Optional label for this reference (e.g., "High Temp Plate")
+            camera: Live-view camera the image came from ("chamber", "birdseye");
+                None on a single-camera printer or external camera (#3870)
 
         Returns:
             Tuple of (success, message, index) where index is the slot used
@@ -363,7 +401,7 @@ class PlateDetector:
 
             # If all slots are full, rotate (remove oldest)
             if num_existing >= self.MAX_REFERENCES:
-                self._rotate_references(printer_id)
+                self._rotate_references(printer_id, camera)
                 num_existing = self.MAX_REFERENCES - 1
 
             # Save to next available slot
@@ -392,10 +430,14 @@ class PlateDetector:
             metadata = self._load_metadata(printer_id)
             if "references" not in metadata:
                 metadata["references"] = {}
-            metadata["references"][str(slot_index)] = {
+            entry = {
                 "label": label or "",
                 "timestamp": datetime.now().isoformat(),
             }
+            # Only tagged when known, so single-camera metadata is unchanged.
+            if camera is not None:
+                entry["camera"] = camera
+            metadata["references"][str(slot_index)] = entry
             self._save_metadata(printer_id, metadata)
 
             logger.info(
@@ -409,16 +451,21 @@ class PlateDetector:
             error_type = type(e).__name__
             return False, f"Calibration error: {error_type}", -1
 
-    def get_calibration_count(self, printer_id: int) -> int:
-        """Get the number of calibration references for a printer."""
-        return len(self._get_reference_paths(printer_id))
+    def get_calibration_count(self, printer_id: int, camera: str | None = None) -> int:
+        """Get the number of calibration references for a printer (for a camera, if given)."""
+        return len(self._get_reference_paths(printer_id, camera))
 
-    def has_calibration(self, printer_id: int, plate_type: str | None = None) -> bool:
-        """Check if a printer has any calibration reference images."""
-        return len(self._get_reference_paths(printer_id)) > 0
+    def has_calibration(self, printer_id: int, plate_type: str | None = None, camera: str | None = None) -> bool:
+        """Check if a printer has any calibration reference images (for a camera, if given)."""
+        return len(self._get_reference_paths(printer_id, camera)) > 0
 
     def analyze_frame(
-        self, image_data: bytes, printer_id: int, plate_type: str | None = None, include_debug_image: bool = False
+        self,
+        image_data: bytes,
+        printer_id: int,
+        plate_type: str | None = None,
+        include_debug_image: bool = False,
+        camera: str | None = None,
     ) -> PlateDetectionResult:
         """Analyze a camera frame to detect if the plate is empty.
 
@@ -430,14 +477,18 @@ class PlateDetector:
             printer_id: Printer database ID (for reference lookup)
             plate_type: Unused - kept for API compatibility
             include_debug_image: If True, include annotated image in result
+            camera: Only compare against references taken with this camera;
+                None compares against all of them (#3870)
 
         Returns:
             PlateDetectionResult with analysis results
         """
         try:
             # Check for calibration
-            reference_paths = self._get_reference_paths(printer_id)
+            reference_paths = self._get_reference_paths(printer_id, camera)
             if not reference_paths:
+                if camera and self._get_reference_paths(printer_id):
+                    return _no_reference_for_camera(camera)
                 return PlateDetectionResult(
                     is_empty=True,  # Default to empty when not calibrated
                     confidence=0.0,
@@ -467,6 +518,7 @@ class PlateDetector:
             best_difference_percent = float("inf")
             best_ref_idx = -1
             best_diff = None
+            other_size = 0
 
             for idx, ref_path in enumerate(reference_paths):
                 # Load reference image
@@ -476,6 +528,19 @@ class PlateDetector:
 
                 # Ensure same dimensions
                 if current_frame.shape != reference_frame.shape:
+                    if camera:
+                        # Another camera's picture, untagged from before the
+                        # upgrade: stretched over this frame it can only fail
+                        # the check (#3870).
+                        logger.debug(
+                            "Plate check: skipping reference %s, %s is not the %s frame's size %s",
+                            ref_path.name,
+                            reference_frame.shape[:2],
+                            camera,
+                            current_frame.shape[:2],
+                        )
+                        other_size += 1
+                        continue
                     reference_frame = cv2.resize(reference_frame, (current_frame.shape[1], current_frame.shape[0]))
 
                 # Extract ROI and preprocess
@@ -494,6 +559,8 @@ class PlateDetector:
                     best_ref_idx = idx
                     best_diff = diff
 
+            if best_ref_idx == -1 and other_size and camera:
+                return _no_reference_for_camera(camera)
             if best_ref_idx == -1:
                 return PlateDetectionResult(
                     is_empty=True,
@@ -651,19 +718,25 @@ async def capture_camera_image(
     if image_data is None:
         # First, check if there's an active stream with a buffered frame
         # This avoids blocking when camera viewer is open
+        # A running stream's camera allows one connection: with no frame to
+        # give (starting, or restarting after a live-view switch), wait briefly
+        # for one, and skip rather than compete (#1348, #3870).
+        defer = False
         try:
-            from backend.app.api.routes.camera import get_buffered_frame
+            from backend.app.api.routes.camera import wait_for_live_frame
 
-            buffered = get_buffered_frame(printer_id)
+            defer, buffered = await wait_for_live_frame(printer_id)
             if buffered:
                 image_data = buffered
                 camera_source = "built-in (buffered)"
                 logger.debug("Using buffered frame from active stream for printer %s", printer_id)
+            elif defer:
+                logger.info("Live view has no frame yet for printer %s; not opening a second connection", printer_id)
         except Exception as e:
             logger.debug("Could not get buffered frame: %s", e)
 
-        # If no buffered frame, try to capture a new one
-        if image_data is None:
+        # No stream: capture a new frame
+        if image_data is None and not defer:
             import tempfile
 
             from backend.app.services.camera import capture_camera_frame
@@ -701,6 +774,7 @@ async def check_plate_empty(
     use_external: bool = False,
     roi: tuple[float, float, float, float] | None = None,
     external_camera_snapshot_url: str | None = None,
+    camera: str | None = None,
 ) -> PlateDetectionResult:
     """Check if the build plate is empty for a printer.
 
@@ -715,6 +789,7 @@ async def check_plate_empty(
         external_camera_type: Type of external camera (mjpeg, rtsp, snapshot)
         use_external: If True, prefer external camera over built-in
         roi: Region of interest as (x%, y%, w%, h%) - percentages of image size
+        camera: Live-view camera of a built-in capture (None: single camera or external)
 
     Returns:
         PlateDetectionResult with analysis results
@@ -750,7 +825,7 @@ async def check_plate_empty(
 
     # Analyze the captured frame
     detector = PlateDetector(roi=roi)
-    result = detector.analyze_frame(image_data, printer_id, plate_type, include_debug_image)
+    result = detector.analyze_frame(image_data, printer_id, plate_type, include_debug_image, camera=camera)
 
     # Add camera source to message
     result.message = f"[{camera_source}] {result.message}"
@@ -768,6 +843,7 @@ async def calibrate_plate(
     external_camera_type: str | None = None,
     use_external: bool = False,
     external_camera_snapshot_url: str | None = None,
+    camera: str | None = None,
 ) -> tuple[bool, str, int]:
     """Calibrate plate detection by capturing a reference image of the empty plate.
 
@@ -802,7 +878,7 @@ async def calibrate_plate(
         return False, "Failed to capture camera frame for calibration", -1
 
     detector = PlateDetector()
-    success, message, index = detector.calibrate(image_data, printer_id, label)
+    success, message, index = detector.calibrate(image_data, printer_id, label, camera=camera)
 
     if success:
         message = f"[{camera_source}] {message}"
@@ -810,7 +886,7 @@ async def calibrate_plate(
     return success, message, index
 
 
-def get_calibration_status(printer_id: int, plate_type: str | None = None) -> dict:
+def get_calibration_status(printer_id: int, plate_type: str | None = None, camera: str | None = None) -> dict:
     """Get calibration status for a printer.
 
     Returns:
@@ -826,8 +902,8 @@ def get_calibration_status(printer_id: int, plate_type: str | None = None) -> di
         }
 
     detector = PlateDetector()
-    calibrated = detector.has_calibration(printer_id)
-    ref_count = detector.get_calibration_count(printer_id)
+    calibrated = detector.has_calibration(printer_id, camera=camera)
+    ref_count = detector.get_calibration_count(printer_id, camera)
 
     if calibrated:
         message = f"Calibrated with {ref_count}/{detector.MAX_REFERENCES} reference(s)"

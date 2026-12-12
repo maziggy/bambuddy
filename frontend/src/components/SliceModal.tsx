@@ -23,12 +23,19 @@ import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { PlatePickerModal } from './PlatePickerModal';
+import { SliceObjectOrientation } from './SliceObjectOrientation';
 import { SliceSpoolPicker } from './SliceSpoolPicker';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
 import SliceFilamentSettings from './SliceFilamentSettings';
 import type { DesignOverride, PlateFilament } from '../types/plates';
 import type { SettingValue } from '../types/slicerSettings';
 import { effectiveProcessValues, processFilamentSlots } from '../utils/processFilamentSlots';
+import {
+  hasPosition,
+  hasRotation,
+  type ObjectPositionMap,
+  type ObjectRotationMap,
+} from '../utils/objectRotation';
 import {
   designFilamentSettingKeysPayload,
   filamentSettingOverridesPayload,
@@ -424,6 +431,16 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // them — these act on the geometry, whichever config drives the slice.
   const [autoOrient, setAutoOrient] = useState(false);
   const [autoArrange, setAutoArrange] = useState(defaultAutoArrange);
+  // Per-source-instance rotations, keyed by the raw 3MF build-item index.
+  // Kept across plate visits so Slice all includes every edit; the viewer
+  // itself selects and filters the objects visible on the current plate.
+  const [rotationEdits, setRotationEdits] = useState<ObjectRotationMap>({});
+  const [positionEdits, setPositionEdits] = useState<ObjectPositionMap>({});
+  useEffect(() => {
+    setRotationEdits({});
+    setPositionEdits({});
+  }, [source.kind, source.id]);
+  const changeRotationEdits = (next: ObjectRotationMap) => setRotationEdits(next);
 
   // #2622: process settings the designer changed away from the stock preset,
   // carried onto the picked process profile so a cross-printer re-slice keeps
@@ -1235,6 +1252,29 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     ) {
       throw new Error(t('slice.allPresetsRequired'));
     }
+    const instanceIndexes = new Set([
+      ...Object.keys(rotationEdits),
+      ...Object.keys(positionEdits),
+    ]);
+    const objectRotations = [...instanceIndexes]
+      .map(Number)
+      .sort((a, b) => a - b)
+      .flatMap((index) => {
+        const rotation = rotationEdits[index];
+        const hasAngles = hasRotation(rotation);
+        const hasMotion = hasPosition(positionEdits[index]);
+        if (!hasAngles && !hasMotion) return [];
+        return [{
+          instance_index: index,
+          x: rotation?.x ?? 0,
+          y: rotation?.y ?? 0,
+          z: rotation?.z ?? 0,
+          ...(hasMotion ? {
+            translate_x_mm: positionEdits[index].x,
+            translate_y_mm: positionEdits[index].y,
+          } : {}),
+        }];
+      });
     return {
       printer_preset: printerPreset,
       process_preset: processPreset,
@@ -1280,6 +1320,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       // Sent only when on. The backend defaults both to false, so omitting
       // them keeps the request identical to what older clients send.
       ...(autoOrient ? { auto_orient: true } : {}),
+      ...(objectRotations.length > 0 ? { object_rotations: objectRotations } : {}),
       ...(autoArrange ? { auto_arrange: true } : {}),
       ...(sendNozzleFlows ? { nozzle_volume_type: nozzleFlows } : {}),
       // Sent only when a side was picked; all Auto is the same as none.
@@ -1304,6 +1345,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   const isEnqueuing = enqueueMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
+  // Automatic previews use the exact same body as a real slice. The semantic
+  // signature preserves object identity across renders without hiding any
+  // rotation, position, preset, or automatic-option changes from the endpoint.
+  const previewRequest = (autoOrient || autoArrange) && isReady && !needsPlatePicker
+    ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate)
+    : null;
+  const previewSignature = previewRequest ? JSON.stringify(previewRequest) : '';
 
   // Step 1: plate picker for multi-plate 3MF sources. Cancelling closes the
   // entire flow (matches the existing PlatePickerModal contract used by the
@@ -1400,6 +1448,21 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                   status === 'ok' (returns null in that case), but the Refresh
                   button stays visible regardless so users can pick up cloud /
                   bundled changes even when sign-in is healthy. */}
+              <SliceObjectOrientation
+                key={`${source.kind}-${source.id}`}
+                source={source}
+                selectedPlateId={selectedPlate}
+                sliceAllPlates={sliceAllPlates}
+                rotations={rotationEdits}
+                positions={positionEdits}
+                autoOrient={autoOrient}
+                autoArrange={autoArrange}
+                disabled={isEnqueuing}
+                onRotationsChange={changeRotationEdits}
+                onPositionsChange={setPositionEdits}
+                getPreviewRequest={() => previewRequest}
+                previewSignature={previewSignature}
+              />
               {/* Two columns once there is room for them. The left keeps the
                   "what am I slicing with" decisions together; the right gives
                   the process-settings panel a column of its own, which is the

@@ -15,6 +15,10 @@ import { SliceJobTrackerProvider } from '../../contexts/SliceJobTrackerContext';
 import { api, type UnifiedPresetsResponse } from '../../api/client';
 import { loadMixRecipes } from '../../utils/filamentMixer';
 
+vi.mock('../../components/SliceObjectOrientation', () => ({
+  SliceObjectOrientation: () => null,
+}));
+
 vi.mock('../../api/client', () => ({
   api: {
     getSlicerPresets: vi.fn(),

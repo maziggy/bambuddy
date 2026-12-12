@@ -2356,6 +2356,17 @@ export interface SliceRequest {
   // Design settings carried from the source 3MF (#2622) — a list of keys the
   // file flags as changed from the system preset, not values.
   design_overrides?: string[];
+  // Additional printer-space angles per original 3MF build item (STL index 0).
+  // Omitted until edited; Auto-orient overrides rotation fields and
+  // Auto-arrange overrides translation fields independently.
+  object_rotations?: Array<{
+    instance_index: number;
+    x: number;
+    y: number;
+    z: number;
+    translate_x_mm?: number;
+    translate_y_mm?: number;
+  }>;
   // Layout passes the slicer runs before slicing (#2548), both off by
   // default because they move or rotate the objects the user laid out.
   // Unlike the fields above these are CLI actions rather than profile
@@ -9371,6 +9382,12 @@ export const api = {
     }),
   getSliceJob: (jobId: number) =>
     request<SliceJobState>(`/slice-jobs/${jobId}`),
+  // Actual slicer output 3MF, held only in memory. These are previews, not
+  // background slice jobs and never create a file or archive in Bambuddy.
+  previewLibraryGeometry: (fileId: number, body: SliceRequest, signal?: AbortSignal) =>
+    postForBlob(`/library/files/${fileId}/geometry-preview`, body, signal),
+  previewArchiveGeometry: (archiveId: number, body: SliceRequest, signal?: AbortSignal) =>
+    postForBlob(`/archives/${archiveId}/geometry-preview`, body, signal),
 
   // Unified slicer-preset listing — cloud + local + standard, deduped by name.
   // Used by the SliceModal; see UnifiedPresetsResponse for the shape and

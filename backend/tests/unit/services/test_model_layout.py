@@ -1,0 +1,321 @@
+"""Geometry-only layout preflight for STL and 3MF inputs."""
+
+from __future__ import annotations
+
+import zipfile
+from io import BytesIO
+
+import numpy as np
+import pytest
+import trimesh
+
+import backend.app.services.model_layout as model_layout
+from backend.app.schemas.slicer import ObjectRotation
+from backend.app.services.model_layout import (
+    ModelLayoutError,
+    _InstanceBounds,
+    _three_mf_instances,
+    _validate_plate,
+    validate_model_layout,
+)
+from backend.app.services.model_orientation import apply_object_rotations
+from backend.tests.unit.services.test_model_orientation import _CUBE, _build_items, _matrix, _object_mesh, _three_mf
+
+_BED = (0.0, 0.0, 256.0, 256.0)
+
+
+def _translation(x: float = 0, y: float = 0, z: float = 0) -> str:
+    return f"1 0 0 0 1 0 0 0 1 {x} {y} {z}"
+
+
+def _one_object(*, points: np.ndarray = _CUBE, transform: str | None = None, unit: str = "millimeter") -> bytes:
+    transform_attribute = f' transform="{transform}"' if transform is not None else ""
+    return _three_mf(
+        f"<resources>{_object_mesh('1', points=points)}</resources>"
+        f'<build><item objectid="1"{transform_attribute}/></build>',
+        unit=unit,
+    )
+
+
+def _two_shared_items(second_transform: str) -> bytes:
+    return _three_mf(
+        f"<resources>{_object_mesh('1')}</resources>"
+        f'<build><item objectid="1"/><item objectid="1" transform="{second_transform}"/></build>'
+    )
+
+
+def _plate_settings(plates: list[tuple[int, list[tuple[str, int]]]]) -> bytes:
+    blocks = []
+    for plate_id, instances in plates:
+        model_instances = "".join(
+            "<model_instance>"
+            f'<metadata key="object_id" value="{object_id}"/>'
+            f'<metadata key="instance_id" value="{instance_id}"/>'
+            "</model_instance>"
+            for object_id, instance_id in instances
+        )
+        blocks.append(f'<plate><metadata key="plater_id" value="{plate_id}"/>{model_instances}</plate>')
+    return f"<config>{''.join(blocks)}</config>".encode()
+
+
+def _validate(model: bytes, *, source: bytes | None = None, plate: int | None = None, bed=_BED) -> None:
+    validate_model_layout(model, model if source is None else source, "objects.3mf", bed_bounds=bed, plate=plate)
+
+
+def test_simple_object_within_bed_including_exact_bed_edges():
+    _validate(_one_object())
+    # The cube is 2 x 4 mm. Exact contact with every bed edge is inside.
+    _validate(_one_object(transform=_translation(0, 0)), bed=(0.0, 0.0, 2.0, 4.0))
+
+
+def test_negative_outside_bounds_report_object_and_bed_dimensions():
+    with pytest.raises(ModelLayoutError) as caught:
+        _validate(_one_object(transform=_translation(-1, 3)))
+
+    message = str(caught.value)
+    assert "Plate 1: object #1" in message
+    assert "X=-1.000..1.000 mm" in message
+    assert "Y=3.000..7.000 mm" in message
+    assert "selected-printer bed bounds: X=0.000..256.000 mm" in message
+    assert "Move it inside the bed or enable Auto arrange" in message
+
+
+def test_too_large_object_does_not_suggest_arrange_as_a_fix():
+    points = _CUBE * np.array([200.0, 100.0, 1.0])
+    with pytest.raises(ModelLayoutError) as caught:
+        _validate(_one_object(points=points))
+
+    message = str(caught.value)
+    assert "X=0.000..400.000 mm" in message
+    assert "Y=0.000..400.000 mm" in message
+    assert "Auto arrange cannot make it fit" in message
+    assert "enable Auto arrange" not in message
+    assert "larger printer" in message
+
+
+def test_two_objects_separated_intersecting_and_touching():
+    _validate(_two_shared_items(_translation(10, 20)))
+
+    with pytest.raises(ModelLayoutError, match="X/Y bounding boxes intersect") as caught:
+        _validate(_two_shared_items(_translation(1, 1)))
+    message = str(caught.value)
+    assert "Plate 1: objects #1 and #2" in message
+    assert "Move them apart or enable Auto arrange" in message
+
+    # One shared edge, then only one shared corner: neither has positive-area
+    # XY overlap and both are deliberately valid.
+    _validate(_two_shared_items(_translation(2, 0)))
+    _validate(_two_shared_items(_translation(2, 4)))
+
+
+def test_duplicates_sharing_one_mesh_keep_distinct_instance_identity():
+    separated = _two_shared_items(_translation(10, 0))
+    _validate(separated)
+
+    # Both raw build items reference object 1. Moving occurrence 1 back onto
+    # occurrence 0 must still be diagnosed as objects #1 and #2, not deduped.
+    with pytest.raises(ModelLayoutError) as caught:
+        _validate(_two_shared_items(_translation(0, 0)))
+    assert "objects #1 and #2" in str(caught.value)
+
+
+def test_conservative_error_names_bounds_not_triangle_exact_mesh_collision():
+    # These two triangles only share their diagonal x+y=10; their interiors
+    # do not overlap. Their root AABBs do overlap, which is the intentionally
+    # conservative condition this service rejects. The unused fourth vertex on
+    # each gives the test object a non-degenerate Z bound.
+    first = _object_mesh(
+        "1",
+        points=np.array([[0, 0, 0], [10, 0, 0], [0, 10, 0], [0, 0, 1]], dtype=float),
+    )
+    second = _object_mesh(
+        "2",
+        points=np.array([[10, 0, 0], [10, 10, 0], [0, 10, 0], [10, 10, 1]], dtype=float),
+    )
+    model = _three_mf(f'<resources>{first}{second}</resources><build><item objectid="1"/><item objectid="2"/></build>')
+
+    with pytest.raises(ModelLayoutError) as caught:
+        _validate(model)
+    message = str(caught.value)
+    assert "X/Y bounding boxes intersect" in message
+    assert "triangle-exact mesh collision" not in message
+    assert "meshes intersect" not in message
+
+
+def test_empty_and_degenerate_geometry_are_rejected():
+    with pytest.raises(ModelLayoutError, match="no object instances"):
+        _validate(_three_mf("<resources/><build/>"))
+
+    with pytest.raises(ModelLayoutError, match="contains no vertices"):
+        _validate(_one_object(points=np.empty((0, 3))))
+
+    with pytest.raises(ModelLayoutError, match="degenerate"):
+        _validate(_one_object(points=np.ones((8, 3))))
+
+
+def test_nonfinite_geometry_is_rejected():
+    points = _CUBE.copy()
+    points[3, 0] = np.nan
+    with pytest.raises(ModelLayoutError, match="non-finite"):
+        _validate(_one_object(points=points))
+
+
+def test_model_settings_reject_an_unresolved_or_missing_instance_mapping():
+    source = _three_mf(
+        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/></build>',
+        entries={"Metadata/model_settings.config": _plate_settings([(1, [("1", 1)])])},
+    )
+    with pytest.raises(ModelLayoutError, match="does not match any 3MF build item"):
+        _validate(source)
+
+    malformed = _three_mf(
+        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/></build>',
+        entries={
+            "Metadata/model_settings.config": (
+                b'<config><plate><metadata key="plater_id" value="1"/>'
+                b'<model_instance><metadata key="object_id" value="1"/></model_instance>'
+                b"</plate></config>"
+            )
+        },
+    )
+    with pytest.raises(ModelLayoutError, match="no valid object_id/instance_id pair"):
+        _validate(malformed)
+
+
+def test_twin_plates_with_identical_coordinates_are_independent():
+    model = _three_mf(
+        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/><item objectid="1"/></build>',
+        entries={
+            "Metadata/model_settings.config": _plate_settings(
+                [
+                    (1, [("1", 0)]),
+                    (2, [("1", 1)]),
+                ]
+            )
+        },
+    )
+    _validate(model, plate=0)
+    _validate(model, plate=1)
+    _validate(model, plate=2)
+
+
+def test_selected_plate_does_not_compare_instances_on_another_plate():
+    model = _three_mf(
+        f"<resources>{_object_mesh('1')}</resources>"
+        f'<build><item objectid="1"/><item objectid="1" transform="20 0 0 0 1 0 0 0 1 0 0 0"/>'
+        f'<item objectid="1" transform="{_translation(20, 0)}"/></build>',
+        entries={
+            "Metadata/model_settings.config": _plate_settings(
+                [
+                    (1, [("1", 0), ("1", 2)]),
+                    (2, [("1", 1)]),
+                ]
+            )
+        },
+    )
+    _validate(model, plate=1)
+    _validate(model, plate=2)
+    # Object #2 overlaps both other AABBs globally, but it is alone on plate 2:
+    # slice-all must retain that independence rather than compare across plates.
+    _validate(model, plate=0)
+
+
+def test_centimeter_document_bounds_are_converted_to_millimetres():
+    _validate(_one_object(unit="centimeter"), bed=(0.0, 0.0, 20.0, 40.0))
+
+    with pytest.raises(ModelLayoutError) as caught:
+        _validate(_one_object(transform=_translation(2, 0), unit="centimeter"), bed=(0.0, 0.0, 30.0, 40.0))
+    assert "X=20.000..40.000 mm" in str(caught.value)
+
+
+@pytest.mark.parametrize("external_build_item", [False, True])
+def test_external_part_units_scale_into_the_millimetre_root(external_build_item: bool):
+    packed_part = _three_mf(_object_mesh("7"), unit="centimeter")
+    with zipfile.ZipFile(BytesIO(packed_part)) as archive:
+        part = archive.read("3D/3dmodel.model")
+    if external_build_item:
+        resources = "<resources/>"
+        build = '<item objectid="7" p:path="/3D/Objects/part.model" transform="1 0 0 0 1 0 0 0 1 100 0 0"/>'
+        expected = [[100.0, 0.0, 0.0], [120.0, 40.0, 20.0]]
+    else:
+        resources = (
+            '<resources><object id="1" type="model"><components>'
+            '<component objectid="7" p:path="/3D/Objects/part.model" transform="1 0 0 0 1 0 0 0 1 30 0 0"/>'
+            "</components></object></resources>"
+        )
+        build = '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 100 0 0"/>'
+        expected = [[130.0, 0.0, 0.0], [150.0, 40.0, 20.0]]
+    model = _three_mf(
+        f"{resources}<build>{build}</build>",
+        entries={"3D/Objects/part.model": part},
+    )
+    # The centimetre part is 20 x 40 mm. Its parent-space translations stay 100
+    # (and 30) mm, rather than also being multiplied by ten.
+    bounds = _three_mf_instances(model, None)
+    np.testing.assert_allclose([bounds[0].low, bounds[0].high], expected, atol=1e-9)
+    _validate(model, bed=(0.0, 0.0, 200.0, 40.0))
+    with pytest.raises(ModelLayoutError) as caught:
+        _validate(model, bed=(0.0, 0.0, 10.0, 10.0))
+    assert "larger than the bed" in str(caught.value)
+
+
+def test_repeated_moves_never_embed_external_unit_conversion_in_root_transform():
+    packed_part = _three_mf(_object_mesh("7"), unit="centimeter")
+    with zipfile.ZipFile(BytesIO(packed_part)) as archive:
+        part = archive.read("3D/3dmodel.model")
+    model = _three_mf(
+        '<resources/><build><item objectid="7" p:path="/3D/Objects/part.model" '
+        'transform="1 0 0 0 1 0 0 0 1 100 0 0"/></build>',
+        entries={"3D/Objects/part.model": part},
+    )
+    for offset in (101.0, 102.0):
+        model = apply_object_rotations(model, "external.3mf", [ObjectRotation(instance_index=0, translate_x_mm=1)])
+        matrix = _matrix(_build_items(model)[0])
+        np.testing.assert_allclose(matrix[:3, :3], np.eye(3), atol=1e-9)  # no embedded 10x / 100x scale
+        bounds = _three_mf_instances(model, None)[0]
+        np.testing.assert_allclose([bounds.low, bounds.high], [[offset, 0, 0], [offset + 20, 40, 20]], atol=1e-9)
+
+
+def test_many_separated_instances_use_a_sweep_instead_of_all_pairs():
+    instances = [
+        _InstanceBounds(
+            plate_id=1,
+            instance_index=index,
+            low=np.array([index * 5.0, 0.0, 0.0]),
+            high=np.array([index * 5.0 + 2.0, 2.0, 2.0]),
+        )
+        for index in range(20_000)
+    ]
+    _validate_plate(1, instances, (0.0, 0.0, 100_000.0, 2.0))
+
+
+def test_selected_instance_budget_fails_before_expanding_a_huge_project(monkeypatch):
+    monkeypatch.setattr(model_layout, "_MAX_LAYOUT_INSTANCES", 3)
+    model = _three_mf(f"<resources>{_object_mesh('1')}</resources><build>" + '<item objectid="1"/>' * 4 + "</build>")
+    with pytest.raises(ModelLayoutError, match="at most 3 instances"):
+        _validate(model)
+
+
+def test_origin_centred_stl_is_normalized_onto_the_target_bed():
+    source = trimesh.creation.box(extents=[20, 20, 20]).export(file_type="stl")
+    assert isinstance(source, bytes)
+    # Raw bounds are -10..10 on X/Y and would fail a naive absolute-coordinate
+    # check. Plain-STL centre-on-bed import places them at 40..60 instead.
+    validate_model_layout(source, source, "centred.stl", bed_bounds=(0, 0, 100, 100), plate=None)
+
+
+def test_stl_manual_translation_survives_import_centering_and_can_fail():
+    source = trimesh.creation.box(extents=[20, 20, 20]).export(file_type="stl")
+    assert isinstance(source, bytes)
+    placed = apply_object_rotations(
+        source,
+        "centred.stl",
+        [ObjectRotation(instance_index=0, translate_x_mm=60)],
+    )
+
+    with pytest.raises(ModelLayoutError) as caught:
+        validate_model_layout(placed, source, "centred.stl", bed_bounds=(0, 0, 100, 100), plate=None)
+    message = str(caught.value)
+    assert "Plate 1: object #1" in message
+    assert "X=100.000..120.000 mm" in message
+    assert "enable Auto arrange" in message

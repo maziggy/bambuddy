@@ -10084,6 +10084,7 @@ export default {
       startStaged: "Avvia il lavoro in attesa",
       sensorInterlock: "Bloccato da un sensore",
       powerOnFailed: "La stampante non si è accesa",
+      restoreFile: "Ripristina il file dal cestino",
       loadFilamentOn: "Carica il filamento su",
       plateChangerEmpty: "Cambio piatto vuoto",
       replaceSpool: "Sostituisci la bobina",
@@ -10100,6 +10101,7 @@ export default {
     },
     openPrinter: "Apri stampante",
     openQueue: "Apri coda",
+    openTrash: "Apri cestino",
     actionFailed: "Azione non riuscita",
   },
 };

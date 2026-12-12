@@ -245,6 +245,21 @@ describe('QueueTodoList', () => {
     expect(await screen.findByText(/PLA Red/)).toBeInTheDocument();
   });
 
+  it('asks to restore a file from the trash and links to it (#3968)', () => {
+    const trashed: QueueTodo = {
+      count: 1,
+      groups: [{
+        printer_id: 1, printer_name: 'Alpha', target_model: null,
+        entries: [{ kind: 'restore_file', jobs: [{ id: 30, name: 'Benchy', can_start: false }], filaments: [], printers: [], detail: 'benchy.3mf' }],
+      }],
+    };
+    render(<QueueTodoList todo={trashed} />);
+    const entry = screen.getByTestId('todo-entry-restore_file');
+    expect(entry).toHaveTextContent('Restore the file from the trash');
+    expect(entry).toHaveTextContent('benchy.3mf');
+    expect(screen.getByRole('link', { name: 'Open trash' })).toHaveAttribute('href', '/files/trash');
+  });
+
   it('renders a model-group load entry with links to the printers', () => {
     render(<QueueTodoList todo={todo} />);
     const entry = screen.getAllByTestId('todo-entry-load_filament')[1];

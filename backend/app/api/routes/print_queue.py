@@ -1061,6 +1061,7 @@ async def queue_todo(
     from backend.app.services.print_scheduler import (
         _could_take_printer,
         _scheduled_later,
+        _trashed_library_file,
         plate_changer_reads_empty,
         scheduler as _scheduler,
     )
@@ -1073,7 +1074,7 @@ async def queue_todo(
                 PrintArchive.id, PrintArchive.deleted_at, PrintArchive.print_name, PrintArchive.filename
             ),
             selectinload(PrintQueueItem.library_file).load_only(
-                LibraryFile.id, LibraryFile.filename, LibraryFile.file_metadata
+                LibraryFile.id, LibraryFile.filename, LibraryFile.file_metadata, LibraryFile.deleted_at
             ),
             selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
         )
@@ -1146,6 +1147,7 @@ async def queue_todo(
                 label,
                 bool(item.manual_start),
                 can_start,
+                _trashed_library_file(item),
             )
         )
 

@@ -10150,6 +10150,7 @@ export default {
       startStaged: "Gereedstaande opdracht starten",
       sensorInterlock: "Geblokkeerd door een sensor",
       powerOnFailed: "Printer is niet ingeschakeld",
+      restoreFile: "Bestand uit de prullenbak terugzetten",
       loadFilamentOn: "Filament laden op",
       plateChangerEmpty: "Plaatwisselaar leeg",
       replaceSpool: "Spoel vervangen",
@@ -10166,6 +10167,7 @@ export default {
     },
     openPrinter: "Printer openen",
     openQueue: "Wachtrij openen",
+    openTrash: "Prullenbak openen",
     actionFailed: "Actie mislukt",
   },
 };

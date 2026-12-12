@@ -9704,6 +9704,7 @@ export default {
       startStaged: "Запустить подготовленное задание",
       sensorInterlock: "Заблокировано датчиком",
       powerOnFailed: "Принтер не включился",
+      restoreFile: "Восстановить файл из корзины",
       loadFilamentOn: "Загрузите филамент в",
       plateChangerEmpty: "Устройство смены пластин пусто",
       replaceSpool: "Заменить катушку",
@@ -9720,6 +9721,7 @@ export default {
     },
     openPrinter: "Открыть принтер",
     openQueue: "Открыть очередь",
+    openTrash: "Открыть корзину",
     actionFailed: "Не удалось выполнить действие",
   },
 };

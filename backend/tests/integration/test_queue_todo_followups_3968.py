@@ -92,3 +92,30 @@ async def test_wake_ends_the_sleep():
     scheduler.wake()
     assert scheduler._wake.is_set()
     scheduler._wake.clear()
+
+
+class TestTrashedFile:
+    async def test_a_job_whose_file_is_in_the_trash_asks_for_the_restore(
+        self, async_client, db_session, printer_factory, make_item
+    ):
+        from backend.app.models.library import LibraryFile
+
+        printer = await printer_factory(name="A")
+        lib = LibraryFile(filename="benchy.3mf", file_path="/library/benchy.3mf", file_size=1, file_type="3mf")
+        lib.deleted_at = datetime.now(timezone.utc)
+        db_session.add(lib)
+        await db_session.commit()
+        item = await make_item(printer.id, manual_start=True, archive_id=None, library_file_id=lib.id)
+
+        with patch(
+            "backend.app.api.routes.print_queue.printer_manager.is_awaiting_plate_clear", MagicMock(return_value=True)
+        ):
+            body = (await async_client.get(URL)).json()
+
+        assert body["count"] == 1
+        (entry,) = body["groups"][0]["entries"]
+        assert (entry["kind"], entry["detail"], [j["id"] for j in entry["jobs"]]) == (
+            "restore_file",
+            "benchy.3mf",
+            [item.id],
+        )

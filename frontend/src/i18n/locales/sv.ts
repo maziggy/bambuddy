@@ -10181,6 +10181,7 @@ errors: {
       startStaged: "Starta det förberedda jobbet",
       sensorInterlock: "Blockerad av en sensor",
       powerOnFailed: "Skrivaren slogs inte på",
+      restoreFile: "Återställ filen från papperskorgen",
       loadFilamentOn: "Ladda filament i",
       plateChangerEmpty: "Plattbytaren är tom",
       replaceSpool: "Byt spole",
@@ -10197,6 +10198,7 @@ errors: {
     },
     openPrinter: "Öppna skrivare",
     openQueue: "Öppna kön",
+    openTrash: "Öppna papperskorgen",
     actionFailed: "Åtgärden misslyckades",
   },
 };

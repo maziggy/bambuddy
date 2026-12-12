@@ -10107,6 +10107,7 @@ export default {
       startStaged: "Iniciar el trabajo en espera",
       sensorInterlock: "Bloqueado por un sensor",
       powerOnFailed: "La impresora no se encendió",
+      restoreFile: "Restaurar el archivo de la papelera",
       loadFilamentOn: "Cargar filamento en",
       plateChangerEmpty: "Cambiador de placas vacío",
       replaceSpool: "Cambiar bobina",
@@ -10123,6 +10124,7 @@ export default {
     },
     openPrinter: "Abrir impresora",
     openQueue: "Abrir cola",
+    openTrash: "Abrir papelera",
     actionFailed: "La acción falló",
   },
 };

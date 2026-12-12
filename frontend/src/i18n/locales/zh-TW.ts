@@ -10082,6 +10082,7 @@ export default {
       startStaged: "啟動待命的工作",
       sensorInterlock: "被感測器阻擋",
       powerOnFailed: "印表機未能開機",
+      restoreFile: "從垃圾桶還原檔案",
       loadFilamentOn: "裝入耗材到",
       plateChangerEmpty: "換板器已空",
       replaceSpool: "更換料盤",
@@ -10098,6 +10099,7 @@ export default {
     },
     openPrinter: "開啟印表機",
     openQueue: "開啟佇列",
+    openTrash: "開啟垃圾桶",
     actionFailed: "操作失敗",
   },
 };

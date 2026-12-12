@@ -9722,6 +9722,7 @@ export default {
       startStaged: "대기 중인 작업 시작",
       sensorInterlock: "센서에 의해 차단됨",
       powerOnFailed: "프린터 전원이 켜지지 않았습니다",
+      restoreFile: "휴지통에서 파일 복원",
       loadFilamentOn: "필라멘트 넣기:",
       plateChangerEmpty: "플레이트 체인저 비어 있음",
       replaceSpool: "스풀 교체",
@@ -9738,6 +9739,7 @@ export default {
     },
     openPrinter: "프린터 열기",
     openQueue: "대기열 열기",
+    openTrash: "휴지통 열기",
     actionFailed: "작업에 실패했습니다",
   },
 };

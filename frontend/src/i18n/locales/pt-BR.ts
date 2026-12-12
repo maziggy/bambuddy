@@ -10084,6 +10084,7 @@ export default {
       startStaged: "Iniciar o trabalho em espera",
       sensorInterlock: "Bloqueado por um sensor",
       powerOnFailed: "A impressora não ligou",
+      restoreFile: "Restaurar o arquivo da lixeira",
       loadFilamentOn: "Carregar filamento em",
       plateChangerEmpty: "Trocador de placas vazio",
       replaceSpool: "Trocar o carretel",
@@ -10100,6 +10101,7 @@ export default {
     },
     openPrinter: "Abrir impressora",
     openQueue: "Abrir fila",
+    openTrash: "Abrir lixeira",
     actionFailed: "A ação falhou",
   },
 };

@@ -329,28 +329,36 @@ class TestRebuildAfterRestart:
         text = f"{_UNMATCHED_HOLD_PREFIX}PLA #FF0000"
         item_id = await _add_item(queue_db, printer_id=1, manual_start=True, waiting_reason=text)
         scheduler._filament_holds = {item_id: [FilamentHold(item_id, 1, "X1C", (RED,))]}
+        # Read from what is there now (#3968): nothing changed since.
+        async with queue_db.session_maker() as db:
+            scheduler._hold_states = {item_id: await scheduler._hold_state(db, await db.get(PrintQueueItem, item_id))}
         with patch.object(scheduler, "_unmatched_requirements", AsyncMock(side_effect=AssertionError)):
             await _run(queue_db, scheduler, short=set(), launched=MagicMock())
         assert scheduler.filament_holds_snapshot()[item_id] == [FilamentHold(item_id, 1, "X1C", (RED,))]
 
 
 class TestCarryRekey:
+    """A moved job's hold is read again where it is now (#3968), not carried there."""
+
     @pytest.mark.asyncio
-    async def test_a_moved_job_carries_its_hold_to_its_current_printer(self, queue_db):
+    async def test_a_job_moved_to_another_printer_is_read_there(self, queue_db):
         scheduler = PrintScheduler()
         item_id = await _add_item(queue_db, printer_id=2, target_model=None, manual_start=True, filament_short=True)
         scheduler._filament_holds = {item_id: [FilamentHold(item_id, 1, "X1C", (RED,))]}
-        await _run(queue_db, scheduler, short=set(), launched=MagicMock())
-        assert scheduler.filament_holds_snapshot()[item_id] == [FilamentHold(item_id, 2, None, (RED,))]
+        await _run(queue_db, scheduler, short={2}, launched=MagicMock())
+        assert scheduler.filament_holds_snapshot()[item_id] == [
+            FilamentHold(item_id, 2, None, (TodoFilament("PLA", ""),))
+        ]
 
     @pytest.mark.asyncio
-    async def test_a_job_moved_to_its_model_carries_it_to_the_model_group(self, queue_db):
+    async def test_a_job_moved_to_its_model_is_read_for_the_model_group(self, queue_db):
         scheduler = PrintScheduler()
         item_id = await _add_item(queue_db, printer_id=None, manual_start=True, filament_short=True)
         scheduler._filament_holds = {item_id: [FilamentHold(item_id, 1, "X1C", (RED,))]}
         with patch.object(scheduler, "_release_short_model_hold", AsyncMock(return_value=False)):
             await _run(queue_db, scheduler, short=set(), launched=MagicMock())
-        assert scheduler.filament_holds_snapshot()[item_id] == [FilamentHold(item_id, None, "X1C", (RED,))]
+        # Short on no printer now: the old printer's spool is nothing to replace.
+        assert item_id not in scheduler.filament_holds_snapshot()
 
 
 class TestTodoForTypes:

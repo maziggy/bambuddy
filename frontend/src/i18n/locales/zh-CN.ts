@@ -10082,6 +10082,7 @@ export default {
       startStaged: "启动已暂存的任务",
       sensorInterlock: "被传感器阻止",
       powerOnFailed: "打印机未能开机",
+      restoreFile: "从回收站恢复文件",
       loadFilamentOn: "装入耗材到",
       plateChangerEmpty: "换板器已空",
       replaceSpool: "更换料盘",
@@ -10098,6 +10099,7 @@ export default {
     },
     openPrinter: "打开打印机",
     openQueue: "打开队列",
+    openTrash: "打开回收站",
     actionFailed: "操作失败",
   },
 };

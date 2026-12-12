@@ -10098,6 +10098,7 @@ export default {
       startStaged: "待機中のジョブを開始",
       sensorInterlock: "センサーによりブロック中",
       powerOnFailed: "プリンターの電源が入りませんでした",
+      restoreFile: "ゴミ箱からファイルを復元",
       loadFilamentOn: "フィラメントをセット:",
       plateChangerEmpty: "プレートチェンジャーが空です",
       replaceSpool: "スプールを交換",
@@ -10114,6 +10115,7 @@ export default {
     },
     openPrinter: "プリンターを開く",
     openQueue: "キューを開く",
+    openTrash: "ゴミ箱を開く",
     actionFailed: "操作に失敗しました",
   },
 };

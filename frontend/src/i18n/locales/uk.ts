@@ -10140,6 +10140,7 @@ export default {
       startStaged: "Запустити підготовлене завдання",
       sensorInterlock: "Заблоковано датчиком",
       powerOnFailed: "Принтер не ввімкнувся",
+      restoreFile: "Відновити файл із кошика",
       loadFilamentOn: "Завантажте філамент у",
       plateChangerEmpty: "Змінювач пластин порожній",
       replaceSpool: "Замінити котушку",
@@ -10156,6 +10157,7 @@ export default {
     },
     openPrinter: "Відкрити принтер",
     openQueue: "Відкрити чергу",
+    openTrash: "Відкрити кошик",
     actionFailed: "Не вдалося виконати дію",
   },
 };

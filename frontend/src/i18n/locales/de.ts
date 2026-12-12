@@ -10099,6 +10099,7 @@ export default {
       startStaged: "Bereitgestellten Auftrag starten",
       sensorInterlock: "Von einem Sensor blockiert",
       powerOnFailed: "Drucker hat sich nicht eingeschaltet",
+      restoreFile: "Datei aus dem Papierkorb wiederherstellen",
       loadFilamentOn: "Filament einlegen in",
       plateChangerEmpty: "Plattenwechsler leer",
       replaceSpool: "Spule ersetzen",
@@ -10115,6 +10116,7 @@ export default {
     },
     openPrinter: "Drucker öffnen",
     openQueue: "Warteschlange öffnen",
+    openTrash: "Papierkorb öffnen",
     actionFailed: "Aktion fehlgeschlagen",
   },
 };

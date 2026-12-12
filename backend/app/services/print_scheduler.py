@@ -513,6 +513,28 @@ def _rfid_read_hold_reason(printer_label: str) -> str:
     return f"Busy: {printer_label} (reading AMS spools)"
 
 
+def _trashed_library_file(item: PrintQueueItem) -> str | None:
+    """The name of ``item``'s library file when it is in the trash (#3968), else None.
+
+    Read from the loaded relationship, which keeps a trashed row (library
+    deletes are soft). A file that is gone altogether is left to dispatch.
+    """
+    library_file = item.library_file
+    if library_file is None or library_file.deleted_at is None:
+        return None
+    return library_file.filename or ""
+
+
+def _trashed_file_hold_reason(filename: str) -> str:
+    """The waiting text of a job whose file is in the library trash (#3968)."""
+    return f"'{filename}' is in the library trash — restore it to print this job"
+
+
+def _without_trays(state: tuple) -> tuple:
+    """A hold state (``PrintScheduler._hold_state``) without the printer's trays (#3968)."""
+    return state[:3] + state[4:]
+
+
 def _scheduled_later(item: PrintQueueItem, now: datetime) -> bool:
     """Whether ``item`` is scheduled for later than ``now`` (stored as UTC)."""
     sched = item.scheduled_time
@@ -1947,6 +1969,10 @@ class PrintScheduler:
         # depends on; keys of jobs the pass did not ask about are dropped.
         self._rebuild_tried: set[tuple] = set()
         self._rebuild_seen: set[tuple] = set()
+        # What each staged job's filament hold was read from (#3968): the job,
+        # its printer's trays and the spools assigned there. A carried hold
+        # whose inputs changed is read again rather than carried.
+        self._hold_states: dict[int, tuple] = {}
         self._wake_failure_cooloff = 600  # seconds
         # Printers whose last upload never reached them, mapped to the monotonic
         # time they may be dispatched to again (#3210). Same expire-on-read shape
@@ -2415,15 +2441,90 @@ class PrintScheduler:
         for printer_id, (target_model, filaments) in model_holds.items():
             self._record_hold(item_id, printer_id, target_model, filaments)
 
-    def _carry_filament_hold(self, item: PrintQueueItem) -> bool:
+    async def _hold_state(self, db: AsyncSession, item: PrintQueueItem) -> tuple:
+        """What a staged job's filament hold depends on (#3968).
+
+        The job's printer, model and filament overrides, the filaments its
+        printer reports (not their remaining amount, which moves while the
+        printer prints something else) and the spools assigned there with
+        their weights. A Spoolman spool counts by its id only: its weight
+        would take a call to Spoolman on every pass. The trays are None while
+        the printer reports none (switched off, not connected yet).
+        """
+        from backend.app.models.spool import Spool
+
+        trays: tuple | None = None
+        internal: tuple = ()
+        spoolman: tuple = ()
+        if (printer_id := item.printer_id) is not None:
+            status = printer_manager.get_status(printer_id)
+            loaded = self._build_loaded_filaments(status) if status is not None else []
+            if loaded:
+                trays = tuple(
+                    sorted(
+                        (f["global_tray_id"], f["type"], f["color"], f.get("tray_info_idx"), f.get("extruder_id"))
+                        for f in loaded
+                    )
+                )
+            internal = tuple(
+                sorted(
+                    tuple(row)
+                    for row in await db.execute(
+                        select(
+                            SpoolAssignment.ams_id,
+                            SpoolAssignment.tray_id,
+                            Spool.id,
+                            Spool.label_weight,
+                            Spool.weight_used,
+                        )
+                        .join(Spool, Spool.id == SpoolAssignment.spool_id)
+                        .where(SpoolAssignment.printer_id == printer_id)
+                    )
+                )
+            )
+            spoolman = tuple(
+                sorted(
+                    tuple(row)
+                    for row in await db.execute(
+                        select(
+                            SpoolmanSlotAssignment.ams_id,
+                            SpoolmanSlotAssignment.tray_id,
+                            SpoolmanSlotAssignment.spoolman_spool_id,
+                        ).where(SpoolmanSlotAssignment.printer_id == printer_id)
+                    )
+                )
+            )
+        return (item.printer_id, item.target_model, item.filament_overrides, trays, internal, spoolman)
+
+    async def _note_hold_state(self, db: AsyncSession, item: PrintQueueItem) -> None:
+        """Remember what a hold just written was read from, to carry it while that stays (#3968)."""
+        try:
+            self._hold_states[item.id] = await self._hold_state(db, item)
+        except Exception as e:
+            # Without it the next pass reads the hold again: the safe side.
+            self._hold_states.pop(item.id, None)
+            logger.debug("Queue item %s: hold state not read: %s", item.id, e)
+
+    def _carry_filament_hold(self, item: PrintQueueItem, state: tuple | None = None) -> bool:
         """Keep a staged job's earlier hold: it never reaches the writers again (#3615).
 
         Re-keyed to where the job is now (its printer, or its model's group),
         one record for the filaments of all the earlier ones. False when there
-        was nothing to carry.
+        was nothing to carry, or when ``state`` is not what the hold was read
+        from (#3968): a filament loaded, a spool assigned, the job edited or
+        moved. The caller then reads it again.
         """
         if self._pass_holds is None or not (previous := self._filament_holds.get(item.id)):
             return False
+        if state is not None:
+            stored = self._hold_states.get(item.id)
+            if state[3] is None:
+                # No trays reported (a switched-off printer): nothing to read
+                # the hold against, so the trays are left out of the comparison.
+                if stored is None or _without_trays(stored) != _without_trays(state):
+                    return False
+            elif stored != state:
+                return False
         filaments: list[TodoFilament] = []
         seen: set[tuple] = set()
         for hold in previous:
@@ -2436,7 +2537,9 @@ class PrintScheduler:
         self._pass_holds[item.id] = [FilamentHold(item.id, item.printer_id, item.target_model, tuple(filaments))]
         return True
 
-    async def _rebuild_filament_hold(self, db: AsyncSession, item: PrintQueueItem, printer_name: str = "") -> None:
+    async def _rebuild_filament_hold(
+        self, db: AsyncSession, item: PrintQueueItem, printer_name: str = "", state: tuple | None = None
+    ) -> None:
         """Structured filaments for a staged job that has none, e.g. after a restart (#3615).
 
         Read from the same sources as the writers and leaves the waiting text
@@ -2444,10 +2547,12 @@ class PrintScheduler:
         not repeated while its inputs stay the same. A pinned job's printer
         must have reported its trays first; until then nothing is remembered.
 
-        Known limits (#3615): a hold carried over from the previous pass is not
-        re-validated while the job stays staged, and a rebuilt hold for a
-        released model job lists all of the plate's filaments, as no printer
-        is there to narrow it.
+        Also run when what a carried hold was read from changed (#3968):
+        ``state`` is that, and part of the key, so a change is read again even
+        after a rebuild that found nothing.
+
+        Known limit (#3615): a rebuilt hold for a released model job lists all
+        of the plate's filaments, as no printer is there to narrow it.
         """
         key = (
             item.id,
@@ -2455,6 +2560,7 @@ class PrintScheduler:
             item.filament_short,
             item.filament_overrides,
             item.printer_id,
+            state,
         )
         self._rebuild_seen.add(key)
         if key in self._rebuild_tried:
@@ -2489,6 +2595,8 @@ class PrintScheduler:
                     for r in unmatched
                 ]
             self._record_hold(item.id, item.printer_id, item.target_model, filaments)
+            if state is not None:
+                self._hold_states[item.id] = state
         except Exception as e:
             logger.debug("Queue item %s: filament hold not rebuilt: %s", item.id, e)
         self._rebuild_tried.add(key)
@@ -2518,6 +2626,8 @@ class PrintScheduler:
             self._power_failed_pinned = power_failed
             if not failed:
                 self._rebuild_tried &= self._rebuild_seen
+                # Only a job with a hold has one to carry.
+                self._hold_states = {k: v for k, v in self._hold_states.items() if k in holds}
 
     async def _check_queue_pass(self) -> bool:
         """Check for prints ready to start.
@@ -3076,6 +3186,15 @@ class PrintScheduler:
                         skip_reasons["scheduled_future"] = skip_reasons.get("scheduled_future", 0) + 1
                         continue
 
+                # Its file is in the library trash (#3968): it cannot start until
+                # the file is restored, so it says so now and asks for nothing
+                # else, rather than waiting for filament and a plate like any
+                # other job and failing at dispatch.
+                if (trashed := _trashed_library_file(item)) is not None:
+                    await hold_item(item, _trashed_file_hold_reason(trashed))
+                    skip_reasons["file_in_trash"] = skip_reasons.get("file_in_trash", 0) + 1
+                    continue
+
                 # Skip items that require manual start, except an "any model"
                 # job held for low filament that another idle printer can now
                 # run: that one is moved there and carries on below (#3137).
@@ -3099,8 +3218,15 @@ class PrintScheduler:
                     # clears manual_start, and the branches below overwrite it.
                     held_on = pinned_printers.get(item.printer_id, ("", ""))[0] if item.printer_id else ""
                     keep = item.waiting_reason if _is_unmatched_hold_reason(item.waiting_reason, held_on) else None
-                    if (keep or item.filament_short) and not self._carry_filament_hold(item):
-                        await self._rebuild_filament_hold(db, item, held_on)
+                    if keep or item.filament_short:
+                        try:
+                            hold_state: tuple | None = await self._hold_state(db, item)
+                        except Exception as e:
+                            # Not known: carry the hold as before rather than drop it.
+                            logger.debug("Queue item %s: hold state not read: %s", item.id, e)
+                            hold_state = None
+                        if not self._carry_filament_hold(item, hold_state):
+                            await self._rebuild_filament_hold(db, item, held_on, hold_state)
                     await hold_item(item, keep)
                     skip_reasons["manual_start"] = skip_reasons.get("manual_start", 0) + 1
                     continue
@@ -11359,6 +11485,7 @@ class PrintScheduler:
             self._record_hold(
                 item.id, item.printer_id, item.target_model, await self._deficit_todo_filaments(db, item, deficit)
             )
+            await self._note_hold_state(db, item)
             job_name = await self._get_job_name(db, item)
             printer = await self._get_printer(db, item.printer_id) if item.printer_id else None
             logger.info(
@@ -11662,6 +11789,7 @@ class PrintScheduler:
             item.printer_id = None
             drop_printer_resolved(item)
         await db.commit()
+        await self._note_hold_state(db, item)
 
         job_name = await self._get_job_name(db, item)
         logger.info(

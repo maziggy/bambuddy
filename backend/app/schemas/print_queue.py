@@ -673,6 +673,7 @@ class QueueTodoEntry(BaseModel):
         "start_staged",
         "sensor_interlock",
         "power_on_failed",
+        "restore_file",
     ]
     jobs: list[QueueTodoJob]
     # What a load_filament entry waits for: filaments to load, or spools that are too short.

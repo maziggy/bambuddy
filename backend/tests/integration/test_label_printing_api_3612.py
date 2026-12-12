@@ -65,14 +65,21 @@ class FakeDriver:
         self.is_generator = inspect.isgenerator(images)
         refs, pages = [], 0
         iterator = iter(images)
-        while (image := next(iterator, None)) is not None:
-            refs.append(weakref.ref(image))
-            if self.track_alive:
-                gc.collect()
-                self.max_alive = max(self.max_alive, sum(r() is not None for r in refs))
-            self.sizes.append(image.size)
-            pages += 1
-            del image
+        # Only what the pages make is collected below: without this every
+        # collect walks the worker's whole heap, which in a CI worker that has
+        # run hundreds of tests took the six pages past the test's wait.
+        gc.freeze()
+        try:
+            while (image := next(iterator, None)) is not None:
+                refs.append(weakref.ref(image))
+                if self.track_alive:
+                    gc.collect()
+                    self.max_alive = max(self.max_alive, sum(r() is not None for r in refs))
+                self.sizes.append(image.size)
+                pages += 1
+                del image
+        finally:
+            gc.unfreeze()
         self.calls.append(("prepare", config, cut))
         return PreparedJob(b"job", pages, 10 * pages)
 

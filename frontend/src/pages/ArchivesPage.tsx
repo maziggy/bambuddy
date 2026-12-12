@@ -1331,7 +1331,7 @@ function ArchiveCard({
                 </div>
               )}
               {(totals.cost != null || totals.energyCost != null || totals.wearCost != null) && (
-                <div className="flex items-center gap-3 text-bambu-gray">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-bambu-gray" data-testid="archive-costs">
                   {totals.cost != null && (
                     <div
                       className="flex items-center gap-1.5"
@@ -1378,7 +1378,7 @@ function ArchiveCard({
             </div>
           )}
           {(archive.cost != null || archive.energy_cost != null || archive.wear_cost != null) && (
-            <div className="flex items-center gap-3 text-bambu-gray">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-bambu-gray" data-testid="archive-costs">
               {archive.cost != null && (
                 // A running print's cost is an estimate until completion re-prices it (#3261).
                 // A run that did not finish leaves one full print's figure; its

@@ -133,4 +133,13 @@ describe('ArchivesPage run totals (#3609)', () => {
     expect(card.getByTestId('archive-cost').textContent).toMatch(/2\.40$/);
     expect(card.queryByTestId('archive-energy-cost')).toBeNull();
   });
+
+  // Three amounts in a long currency (IDR) do not fit half a card on a phone:
+  // the row wraps inside its cell instead of running over the next one (#3963).
+  it.each(['Snowman', 'Single'])('wraps the cost row of %s inside its cell', async (name) => {
+    render(<ArchivesPage />);
+    await waitFor(() => expect(screen.getAllByTestId('archive-cost')).toHaveLength(3));
+
+    expect(within(cardOf(name)).getByTestId('archive-costs')).toHaveClass('flex-wrap');
+  });
 });

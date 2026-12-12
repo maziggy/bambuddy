@@ -1368,7 +1368,7 @@ function SortableQueueItem({
                 {/* Waiting for a spool that is too short (Loaded filament
                     first, #3587) is not staged, so there is no Start: this
                     asks the same "Insufficient filament" question (#3659). */}
-                {!item.manual_start && isShortFilamentWaitingReason(item.waiting_reason) && (
+                {!item.manual_start && isShortFilamentWaitingReason(item.waiting_reason, { pinned: item.printer_id != null }) && (
                   <Button
                     variant="ghost"
                     size="sm"

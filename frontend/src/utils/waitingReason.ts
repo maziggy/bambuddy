@@ -78,15 +78,31 @@ export function formatWaitingReason(reason: string, t: Translate): string {
 // reads "PLA #FFFFFF" or "P1 (needs PLA #FFFFFF)" and is not one.
 const SHORT_SPOOL = /\(needs more filament\)|\(\d+ g left, needs \d+ g\)|\(needs \d+ g\)/;
 
+// One short spool of a job on its own printer, as `_describe_deficit` words it.
+const PINNED_SHORT_ENTRY = /[^,]*? \((?:\d+ g left, )?needs \d+ g\)/g;
+
 /**
  * Does this reason say the job waits because a spool is too short (#3659)?
  *
  * Such a job can be released with "Print anyway", as a staged one can (#1496);
- * one whose filament is not loaded at all cannot.
+ * one whose filament is not loaded at all cannot. A job on its own printer
+ * (`pinned`) names its missing filaments next to its short spools (#3966), and
+ * "Print anyway" would print without them, so it only qualifies when every
+ * filament it waits for is a short spool. A job for any printer of a model
+ * qualifies with one short printer: a printer that lacks a filament is still
+ * passed over for it.
  */
-export function isShortFilamentWaitingReason(reason: string | null | undefined): boolean {
+export function isShortFilamentWaitingReason(
+  reason: string | null | undefined,
+  { pinned = false }: { pinned?: boolean } = {},
+): boolean {
   if (!reason) return false;
-  return reason
-    .split(' | ')
-    .some(part => part.includes(FILAMENT_PREFIX) && SHORT_SPOOL.test(part));
+  const parts = reason.split(' | ').filter(part => part.includes(FILAMENT_PREFIX) && SHORT_SPOOL.test(part));
+  if (!pinned) return parts.length > 0;
+  return parts.some(part => {
+    const body = part
+      .slice(part.indexOf(FILAMENT_PREFIX) + FILAMENT_PREFIX.length)
+      .replace(/ · (?:has priority|priority in \d+ h)$/, '');
+    return body.replace(PINNED_SHORT_ENTRY, '').replace(/[,\s]/g, '') === '';
+  });
 }

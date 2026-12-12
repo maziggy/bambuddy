@@ -23,7 +23,7 @@ export function useStartQueueItem(overlayZIndex?: string) {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [short, setShort] = useState<{ itemId: number; deficit: Deficit[] } | null>(null);
-  const [missing, setMissing] = useState<{ itemId: number; missing: string[] } | null>(null);
+  const [missing, setMissing] = useState<{ itemId: number; missing: string[]; deficit: Deficit[] } | null>(null);
 
   const startMutation = useMutation({
     mutationFn: ({ id, skipFilamentCheck }: { id: number; skipFilamentCheck?: boolean }) =>
@@ -41,7 +41,12 @@ export function useStartQueueItem(overlayZIndex?: string) {
         return;
       }
       if (error instanceof ApiError && error.status === 409 && error.code === 'unmatched_filament') {
-        setMissing({ itemId: variables.id, missing: (error.detail?.missing ?? []) as string[] });
+        // The short spools come along (#3966): "Print Anyway" skips both checks.
+        setMissing({
+          itemId: variables.id,
+          missing: (error.detail?.missing ?? []) as string[],
+          deficit: (error.detail?.deficit ?? []) as Deficit[],
+        });
         return;
       }
       // The translated failure, plus the backend's own reason when it sent
@@ -55,28 +60,29 @@ export function useStartQueueItem(overlayZIndex?: string) {
     },
   });
 
+  const shortLines = (deficit: Deficit[]) =>
+    t('queue.filamentShort.confirmIntro') + '\n\n' +
+    deficit
+      .map((d) => {
+        const line = t('queue.filamentShort.lineItem', {
+          slot: d.slot_id,
+          required: Math.round(d.required_grams),
+          remaining:
+            d.remaining_grams == null
+              ? t('queue.filamentShort.unknown')
+              : Math.round(d.remaining_grams),
+        });
+        // An "any model" job lists each printer of the model (#3659).
+        return d.printer_name ? `${d.printer_name}: ${line}` : line;
+      })
+      .join('\n');
+
   const modals = (
     <>
       {short && (
         <ConfirmModal
           title={t('queue.filamentShort.confirmTitle')}
-          message={
-            t('queue.filamentShort.confirmIntro') + '\n\n' +
-            short.deficit
-              .map((d) => {
-                const line = t('queue.filamentShort.lineItem', {
-                  slot: d.slot_id,
-                  required: Math.round(d.required_grams),
-                  remaining:
-                    d.remaining_grams == null
-                      ? t('queue.filamentShort.unknown')
-                      : Math.round(d.remaining_grams),
-                });
-                // An "any model" job lists each printer of the model (#3659).
-                return d.printer_name ? `${d.printer_name}: ${line}` : line;
-              })
-              .join('\n')
-          }
+          message={shortLines(short.deficit)}
           confirmText={t('queue.filamentShort.printAnyway')}
           variant="warning"
           overlayZIndex={overlayZIndex}
@@ -87,7 +93,10 @@ export function useStartQueueItem(overlayZIndex?: string) {
       {missing && (
         <ConfirmModal
           title={t('queue.filamentMissing.confirmTitle')}
-          message={t('queue.filamentMissing.confirmIntro') + '\n\n' + missing.missing.join('\n')}
+          message={
+            t('queue.filamentMissing.confirmIntro') + '\n\n' + missing.missing.join('\n') +
+            (missing.deficit.length ? '\n\n' + shortLines(missing.deficit) : '')
+          }
           confirmText={t('queue.filamentShort.printAnyway')}
           variant="warning"
           overlayZIndex={overlayZIndex}

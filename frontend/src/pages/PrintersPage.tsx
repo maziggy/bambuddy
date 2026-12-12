@@ -4594,9 +4594,17 @@ function PrinterCard({
       // Assign where the card's slot offers it: on a loaded slot only while no
       // spool is assigned and the spool has no RFID tag (whose tag decides
       // which spool it is); on a blank slot only while it shows no assigned
-      // spool. Elsewhere the card offers Unassign instead.
-      const canAssign = assignable && inventoryReady && hasPermission('inventory:update')
-        && (material ? !assigned && !isBambuLabSpool(tray) : !spool);
+      // spool. Elsewhere the card offers Unassign, and so does the row
+      // (onUnassign): on a loaded slot for an assigned spool without an RFID
+      // tag, on a blank slot for any assigned spool.
+      const canEdit = assignable && inventoryReady && hasPermission('inventory:update');
+      const canAssign = canEdit && (material ? !assigned && !isBambuLabSpool(tray) : !spool);
+      const mayUnassign = material ? !isBambuLabSpool(tray) : notLoaded;
+      const onUnassign = canEdit && mayUnassign
+        ? spoolmanEnabled
+          ? (spool ? () => onUnassignSpoolmanSpool?.(spool.id) : undefined)
+          : (inventoryAssignment ? () => onUnassignSpool?.(printer.id, assignAmsId, assignTrayId) : undefined)
+        : undefined;
       return {
         slot,
         material: notLoaded ? spool!.material : material,
@@ -4621,6 +4629,7 @@ function PrinterCard({
                 : { type: '', material: undefined, profile: '', color: '', location, emptyKind: getEmptySlotKind(tray) },
             })
           : undefined,
+        onUnassign,
       };
     });
   };
@@ -8601,7 +8610,7 @@ function PrinterCard({
           <>
             {/* Backdrop */}
             <div
-              className="fixed inset-0 z-[100]"
+              className="fixed inset-0 z-[100] cursor-default"
               data-testid="drying-popover-backdrop"
               onMouseDown={() => {
                 // The click that dismisses the native datetime picker lands
@@ -8631,7 +8640,7 @@ function PrinterCard({
               tabIndex={-1}
               role="dialog"
               aria-label={`${cycleRunning ? t('printers.drying.active') : t('printers.drying.start')}${popoverAmsLabel ? ` · ${popoverAmsLabel}` : ''}`}
-              className="fixed z-[101] flex flex-col w-[280px] outline-none bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl overflow-hidden"
+              className="fixed z-[101] flex flex-col w-[280px] cursor-default outline-none bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl overflow-hidden"
               style={{
                 left: dryingPopoverPos.left,
                 ...(dryingPopoverPos.placement === 'above'

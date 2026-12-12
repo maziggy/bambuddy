@@ -880,6 +880,8 @@ export default {
       spoolInSlot: '슬롯 {{slot}}의 {{spool}}',
       spoolSlot: '{{spool}}(슬롯 {{slot}})',
       clickToAssign: '클릭하여 스풀 할당',
+      unassignSpool: '{{spool}} 할당 해제',
+      clickToUnassign: '클릭하여 스풀 할당 해제',
       slotEmpty: '비어 있음',
       notLoaded: '미장착',
       notLoadedTitle: '미장착: 프린터는 이 슬롯이 비어 있다고 보고하지만, 건조에는 할당된 스풀도 포함됩니다',

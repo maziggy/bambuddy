@@ -918,6 +918,8 @@ export default {
       spoolInSlot: '{{spool}} dans l\'emplacement {{slot}}',
       spoolSlot: '{{spool}} (emplacement {{slot}})',
       clickToAssign: 'Cliquer pour assigner une bobine',
+      unassignSpool: 'Retirer {{spool}}',
+      clickToUnassign: 'Cliquer pour désassigner la bobine',
       slotEmpty: 'Vide',
       notLoaded: 'non chargée',
       notLoadedTitle: 'Non chargée : l\'imprimante signale cet emplacement comme vide, mais le séchage tient tout de même compte de la bobine assignée',

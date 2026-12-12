@@ -918,6 +918,8 @@ export default {
       spoolInSlot: '{{slot}} numaralı yuvadaki {{spool}}',
       spoolSlot: '{{spool}} (yuva {{slot}})',
       clickToAssign: 'Makara atamak için tıklayın',
+      unassignSpool: '{{spool}} atamasını kaldır',
+      clickToUnassign: 'Makara atamasını kaldırmak için tıklayın',
       slotEmpty: 'Boş',
       notLoaded: 'yüklenmedi',
       notLoadedTitle: 'Yüklenmedi: yazıcı bu yuvayı boş bildiriyor, ancak kurutma atanan makarayı yine de hesaba katıyor',

@@ -918,6 +918,8 @@ export default {
       spoolInSlot: '槽位 {{slot}} 中的 {{spool}}',
       spoolSlot: '{{spool}}（槽位 {{slot}}）',
       clickToAssign: '点击分配料盘',
+      unassignSpool: '取消分配 {{spool}}',
+      clickToUnassign: '点击取消分配料盘',
       slotEmpty: '空',
       notLoaded: '未装入',
       notLoadedTitle: '未装入：打印机报告此槽位为空，但烘干仍会计入已分配的料盘',

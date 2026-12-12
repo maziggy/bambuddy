@@ -918,6 +918,8 @@ export default {
       spoolInSlot: '{{spool}} in Slot {{slot}}',
       spoolSlot: '{{spool}} (Slot {{slot}})',
       clickToAssign: 'Klicken, um eine Spule zuzuweisen',
+      unassignSpool: '{{spool}} Zuweisung aufheben',
+      clickToUnassign: 'Klicken, um die Spule freizugeben',
       slotEmpty: 'Leer',
       notLoaded: 'nicht geladen',
       notLoadedTitle: 'Nicht geladen: Der Drucker meldet diesen Slot als leer, beim Trocknen zählt die zugewiesene Spule trotzdem',

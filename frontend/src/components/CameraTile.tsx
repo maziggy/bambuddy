@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { QueuePreheat } from '../api/client';
+import type { LiveviewCamera, QueuePreheat } from '../api/client';
 
 /** What a tile needs of the preheat stage: the kiosk feed sends no job name. */
 export type CameraTilePreheat = Pick<QueuePreheat, 'stage' | 'soak_seconds' | 'soak_ends_at'> & {
@@ -14,6 +14,8 @@ import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useFrozenFrame } from '../hooks/useFrozenFrame';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
 import { isSideways, useSidewaysBox } from '../hooks/useSidewaysBox';
+import { useCameraSwitching } from '../hooks/useLiveviewCamera';
+import { CameraSwitchingOverlay, LiveCameraLabel } from './CameraSwitch';
 
 export type CameraTileMode = 'live' | 'snapshot' | 'paused';
 export type CameraTileStatusMode = 'off' | 'compact' | 'full';
@@ -50,6 +52,10 @@ interface CameraTileProps {
   // finish time beside the time left while printing.
   temperatures?: CameraTileTemperatures | null;
   timeFormat?: TimeFormat;
+  // Chamber / BirdsEye (#3870): which camera is live, named on the tile.
+  cameras?: LiveviewCamera[];
+  activeCamera?: LiveviewCamera | null;
+  externalCamera?: boolean;
 }
 
 // Tiles render lighter than EmbeddedCameraViewer's full window: lower fps,
@@ -121,6 +127,9 @@ export function CameraTile({
   queuePreheat = null,
   temperatures = null,
   timeFormat = 'system',
+  cameras,
+  activeCamera = null,
+  externalCamera = false,
 }: CameraTileProps) {
   const { t } = useTranslation();
   const [bust, setBust] = useState(0);
@@ -265,6 +274,20 @@ export function CameraTile({
     };
   }, [mode, connected, reopenAfter, clearFirstFrameTimer, freeze, releaseFrozen]);
 
+  // A confirmed camera switch (#3870): the backend restarted the stream with
+  // the other camera. A live tile reopens it as a renewal would (no frame of
+  // the old camera kept), so the new camera's first frame fires load; a
+  // snapshot tile takes its next snapshot now.
+  const { switchingTo, elsewhere, frameShown } = useCameraSwitching(printerId, activeCamera, () => {
+    if (mode === 'live' && connected && !errored) {
+      renewalRef.current = 'renewed';
+      reopenAfter(RENEWAL_GAP_MS);
+    } else if (mode === 'snapshot') {
+      setBust((b) => b + 1);
+    }
+    // A paused tile shows no video: nothing to say about a switch (#3870).
+  }, mode !== 'paused');
+
   const liveUrl = withStreamToken(
     `/api/v1/printers/${printerId}/camera/stream?fps=${LIVE_FPS}&t=${bust}&viewer=${viewerId}`,
   );
@@ -349,6 +372,7 @@ export function CameraTile({
           className="h-full w-full select-none object-contain"
           style={imgStyle}
           onLoad={() => {
+            frameShown();
             clearFirstFrameTimer();
             releaseFrozen();
             renewalRef.current = 'none';
@@ -371,13 +395,15 @@ export function CameraTile({
           className="absolute inset-0 h-full w-full select-none object-contain"
           style={imgStyle}
         />
+        {switchingTo && <CameraSwitchingOverlay camera={switchingTo} elsewhere={elsewhere} compact />}
         </>
       )}
 
-      {/* Status chip (top-left) */}
+      {/* Status chip and live camera (top-left) */}
+      <div className="absolute left-2 top-2 flex items-center gap-1">
       {showChip && (
         <span
-          className={`absolute left-2 top-2 flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${BUCKET_CHIP_CLASS[bucket]}`}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${BUCKET_CHIP_CLASS[bucket]}`}
         >
           {hmsErrorCount > 0 && (
             <AlertTriangle
@@ -388,6 +414,12 @@ export function CameraTile({
           <span>{t(`printers.status.${bucket}`)}</span>
         </span>
       )}
+      <LiveCameraLabel
+        status={{ connected, cameras, active_camera: activeCamera }}
+        externalCamera={externalCamera}
+        className=""
+      />
+      </div>
 
       {/* Mode indicator (top-right) */}
       <span

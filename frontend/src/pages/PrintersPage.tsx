@@ -15,6 +15,7 @@ import { isBedSlinger } from '../utils/bedSlinger';
 import { FLOW_NAME_KEYS, normaliseFlow } from '../utils/nozzleFlow';
 import { computePopoverPosition, type PopoverPosition } from '../utils/popoverPosition';
 import {
+  hasExternalCamera,
   isStandaloneWebApp,
   openCameraWindow,
   readStoredCameraViewMode,
@@ -195,7 +196,7 @@ import { ConfirmOutcomeDialog } from '../components/ConfirmOutcomeDialog';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { api, discoveryApi, firmwareApi, withMediaToken, ApiError } from '../api/client';
 import { formatDateOnly, formatDateTime, formatETA, formatDuration, formatDurationFromHours, parseUTCDate } from '../utils/date';
-import type { Printer, PrinterCreate, PrinterStatus, PandaBreathCommand, PandaBreathMode, PandaBreathState, AMSUnit, AMSTray, DiscoveredPrinter, FirmwareUpdateInfo, FirmwareUploadStatus, LinkedSpoolInfo, SpoolAssignment, HMSError, InventorySpool, SmartPlug, PrinterDiagnosticResult } from '../api/client';
+import type { LiveviewCamera, Printer, PrinterCreate, PrinterStatus, PandaBreathCommand, PandaBreathMode, PandaBreathState, AMSUnit, AMSTray, DiscoveredPrinter, FirmwareUpdateInfo, FirmwareUploadStatus, LinkedSpoolInfo, SpoolAssignment, HMSError, InventorySpool, SmartPlug, PrinterDiagnosticResult } from '../api/client';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
 import { ConfirmModal } from '../components/ConfirmModal';
@@ -209,7 +210,14 @@ import { ContextMenu, type ContextMenuItem } from '../components/ContextMenu';
 import { MQTTDebugModal } from '../components/MQTTDebugModal';
 import { HMSErrorModal, filterKnownHMSErrors, isSevereHMSError } from '../components/HMSErrorModal';
 import { AiDetectionModal } from '../components/AiDetectionModal';
-import { aiDetectionClass, OCTOEVERYWHERE_USAGE_LIMIT, type AiDetection } from '../utils/aiDetection';
+import {
+  aiDetectionClass,
+  aiDetectionLabel,
+  detectionCameras,
+  isPausedForCamera,
+  OCTOEVERYWHERE_USAGE_LIMIT,
+  type AiDetection,
+} from '../utils/aiDetection';
 import { PrinterQueueWidget } from '../components/PrinterQueueWidget';
 import { PrinterHASensorRow } from '../components/PrinterHASensorRow';
 import { AMSHistoryModal } from '../components/AMSHistoryModal';
@@ -2584,10 +2592,13 @@ function PrinterCard({
     reference_count?: number;
     max_references?: number;
     roi?: { x: number; y: number; w: number; h: number };
+    camera?: LiveviewCamera | null;
   } | null>(null);
   const [isCheckingPlate, setIsCheckingPlate] = useState(false);
   const [isCalibrating, setIsCalibrating] = useState(false);
   const [editingRoi, setEditingRoi] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  // The camera whose area is being edited: kept if the live view switches meanwhile (#3870).
+  const [editingRoiCamera, setEditingRoiCamera] = useState<LiveviewCamera | null>(null);
   const [isSavingRoi, setIsSavingRoi] = useState(false);
   const [plateCheckLightWasOff, setPlateCheckLightWasOff] = useState(false);
 
@@ -3935,10 +3946,44 @@ function PrinterCard({
 
   // Plate references state
   const [plateReferences, setPlateReferences] = useState<{
-    references: Array<{ index: number; label: string; timestamp: string; has_image: boolean; thumbnail_url: string }>;
+    references: Array<{ index: number; label: string; timestamp: string; has_image: boolean; thumbnail_url: string; camera?: LiveviewCamera | null }>;
     max_references: number;
   } | null>(null);
   const [editingRefLabel, setEditingRefLabel] = useState<{ index: number; label: string } | null>(null);
+
+  // References are kept per camera and the check compares only against the live one's (#3870);
+  // untagged references are the chamber's. Whether that applies is the check's answer: it
+  // names the camera it used, or null when it read one camera (a single or external one; an
+  // external camera saved without a type is external to the live view but not to the check).
+  // Until a check has answered, the live view's rule: two cameras, no external one.
+  const plateCamerasApply =
+    plateCheckResult?.camera !== undefined
+      ? plateCheckResult.camera !== null
+      : !hasExternalCamera(printer) && (status?.cameras?.length ?? 0) > 1;
+  // The camera new references come from: the one live now, which a switch since the check changes.
+  const plateRefCamera: LiveviewCamera | null = plateCamerasApply
+    ? (status?.active_camera ?? plateCheckResult?.camera ?? 'chamber')
+    : null;
+  // The camera the shown check read (the header badge, the detection area).
+  const plateCheckCamera: LiveviewCamera | null = plateRefCamera && (plateCheckResult?.camera ?? plateRefCamera);
+
+  // Each camera has its own detection area (#3870): the one of the camera the shown check read,
+  // which was live then. The editor keeps the camera it started with.
+  const roiCamera: LiveviewCamera | null = editingRoi ? editingRoiCamera : plateCheckCamera;
+
+  // References of the live camera: the check compares only against these, while the slot cap is shared.
+  const plateRefLiveCount = plateRefCamera
+    ? (plateReferences?.references ?? []).filter((r) => (r.camera ?? 'chamber') === plateRefCamera).length
+    : 0;
+
+  // Beside Saved References, where Add Reference adds to (#3870): which camera a new one
+  // comes from, and that the slots are shared.
+  const plateRefHint = plateRefCamera && (
+    <p className="mt-2 text-xs text-bambu-gray">
+      {t('printers.plateDetection.referenceCameraHint', { camera: t(`camera.switch.names.${plateRefCamera}`), count: plateRefLiveCount })}{' '}
+      {t('printers.plateDetection.referenceSlotsShared', { count: plateReferences?.max_references ?? 5 })}
+    </p>
+  );
 
   // Fetch plate references
   const fetchPlateReferences = async () => {
@@ -4047,7 +4092,20 @@ function PrinterCard({
     if (!editingRoi) return;
     setIsSavingRoi(true);
     try {
-      await api.updatePrinter(printer.id, { plate_detection_roi: editingRoi });
+      const saved = await api.updatePrinter(
+        printer.id,
+        editingRoiCamera === 'birdseye' ? { plate_detection_roi_birdseye: editingRoi } : { plate_detection_roi: editingRoi },
+      );
+      // The modal reads the printer's areas (a BirdsEye one never saved says so, #3870):
+      // written before the refetch, so it never shows the old state meanwhile.
+      queryClient.setQueryData<Printer[]>(['printers'], (old) =>
+        old?.map((p) =>
+          p.id === saved.id
+            ? { ...p, plate_detection_roi: saved.plate_detection_roi, plate_detection_roi_birdseye: saved.plate_detection_roi_birdseye }
+            : p,
+        ),
+      );
+      queryClient.invalidateQueries({ queryKey: ['printers'] });
       showToast(t('printers.toast.detectionAreaSaved'), 'success');
       setEditingRoi(null);
       // Re-check to see new ROI in action
@@ -4903,11 +4961,17 @@ function PrinterCard({
                 const title =
                   cls === 'error'
                     ? t('printers.aiDetection.tooltipError', {
-                        reason: hasPermission('settings:read')
-                          ? aiDetection?.error_code === OCTOEVERYWHERE_USAGE_LIMIT
-                            ? t('octoeverywhere.limitReached')
-                            : aiDetection?.error ?? t('printers.aiDetection.error')
-                          : t('printers.aiDetection.error'),
+                        // A pause for the camera is worded here for every
+                        // viewer; the backend's reason is English (#3870).
+                        reason: isPausedForCamera(aiDetection)
+                          ? t('printers.aiDetection.cameraNotLiveReason', {
+                              camera: t(`camera.switch.names.${detectionCameras(printer.detection_camera).other}`),
+                            })
+                          : hasPermission('settings:read')
+                            ? aiDetection?.error_code === OCTOEVERYWHERE_USAGE_LIMIT
+                              ? t('octoeverywhere.limitReached')
+                              : aiDetection?.error ?? t('printers.aiDetection.error')
+                            : t('printers.aiDetection.error'),
                       })
                     : cls === 'unknown'
                       ? t('printers.aiDetection.tooltipUnknown')
@@ -4922,7 +4986,11 @@ function PrinterCard({
                               score: aiDetection.score.toFixed(3),
                             })
                         : t('printers.aiDetection.tooltipIdle');
-                const Icon = cls === 'error' ? EyeOff : ScanEye;
+                // A pause for the camera keeps the detection icon and names its
+                // subject: a bare "Paused" with a pause icon read as the print's
+                // state, an amber Pause button below it (#3870).
+                const pausedForCamera = isPausedForCamera(aiDetection);
+                const Icon = cls === 'error' && !pausedForCamera ? EyeOff : ScanEye;
                 return (
                   <button
                     onClick={() => setShowAiModal(true)}
@@ -4930,7 +4998,10 @@ function PrinterCard({
                     title={title}
                   >
                     <Icon className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
-                    {t(`printers.aiDetection.${cls}`)}
+                    {/* M cards (S has no badge row) wrap the full label onto its own line. */}
+                    {pausedForCamera && cardSize <= 2
+                      ? t('printers.aiDetection.pausedShort')
+                      : t(`printers.aiDetection.${aiDetectionLabel(aiDetection)}`)}
                   </button>
                 );
               })()}
@@ -7981,8 +8052,11 @@ function PrinterCard({
                   {t('printers.plateDetection.checkTitle')}
                 </h2>
                 {plateCheckResult.reference_count !== undefined && plateCheckResult.max_references && (
-                  <span className="text-xs text-bambu-gray bg-bambu-dark-tertiary px-2 py-1 rounded">
-                    {t('printers.plateDetection.refsCount', { count: plateCheckResult.reference_count, max: plateCheckResult.max_references })}
+                  // The modal's one camera scope line (#3870): the camera the check read and its count.
+                  <span className="text-xs text-bambu-gray-light bg-bambu-dark-tertiary px-2 py-1 rounded">
+                    {plateCheckCamera
+                      ? t('printers.plateDetection.refsCountCamera', { camera: t(`camera.switch.names.${plateCheckCamera}`), count: plateCheckResult.reference_count })
+                      : t('printers.plateDetection.refsCount', { count: plateCheckResult.reference_count, max: plateCheckResult.max_references })}
                   </span>
                 )}
               </div>
@@ -8001,6 +8075,11 @@ function PrinterCard({
                       {t('printers.plateDetection.calibrationRequired')}
                     </p>
                     <p className="text-sm text-bambu-gray mt-1" dangerouslySetInnerHTML={{ __html: t('printers.plateDetection.calibrationInstructions') }} />
+                    {plateCheckResult.failure_reason === 'no_reference_for_camera' && plateRefCamera && (
+                      <p className="text-sm text-bambu-gray mt-1">
+                        {t('printers.plateDetection.noReferenceForCamera', { camera: t(`camera.switch.names.${plateRefCamera}`) })}
+                      </p>
+                    )}
                   </div>
                   <div className="text-sm text-bambu-gray space-y-2">
                     <p>{t('printers.plateDetection.calibrationDescription')}</p>
@@ -8051,12 +8130,29 @@ function PrinterCard({
                     <div className="flex-1 h-[2px] bg-bambu-dark-tertiary" />
                   </div>
                   <div className="grid grid-cols-5 gap-2">
-                    {plateReferences.references.map((ref) => (
-                      <div key={ref.index} className="relative group">
+                    {/* The references of the camera the shown check read first, at full
+                        strength: it compared only against those (#3870). The header names
+                        that camera too, even if the live view switched since. */}
+                    {(plateCheckCamera
+                      ? [...plateReferences.references].sort(
+                          (a, b) =>
+                            Number((b.camera ?? 'chamber') === plateCheckCamera) - Number((a.camera ?? 'chamber') === plateCheckCamera),
+                        )
+                      : plateReferences.references
+                    ).map((ref) => {
+                      const refCamera: LiveviewCamera = ref.camera ?? 'chamber';
+                      const otherCamera = !!plateCheckCamera && refCamera !== plateCheckCamera;
+                      return (
+                      <div
+                        key={ref.index}
+                        className="relative group"
+                        data-ref-camera={plateCheckCamera ? refCamera : undefined}
+                        title={otherCamera ? t('printers.plateDetection.usedWhenLive', { camera: t(`camera.switch.names.${refCamera}`) }) : undefined}
+                      >
                         <img
                           src={api.getPlateReferenceThumbnailUrl(printer.id, ref.index)}
                           alt={ref.label || t('printers.plateDetection.referenceAlt', { n: ref.index + 1 })}
-                          className="w-full aspect-video object-cover rounded border border-bambu-dark-tertiary"
+                          className={`w-full aspect-video object-cover rounded border border-bambu-dark-tertiary ${otherCamera ? 'opacity-50' : ''}`}
                         />
                         {/* Delete button */}
                         <button
@@ -8066,6 +8162,15 @@ function PrinterCard({
                         >
                           <X className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)] text-white" />
                         </button>
+                        {/* Captions a step less dimmed than the picture: still readable. */}
+                        <div className={otherCamera ? 'opacity-70' : undefined}>
+                        {/* The camera, in full on a line of its own: on the thumbnail it was
+                            cut to "Cham…" on a phone, and beside the label it cut the label (#3870). */}
+                        {plateCheckCamera && (
+                          <p className="text-xs text-bambu-gray-light mt-1 whitespace-nowrap">
+                            {t(`camera.switch.names.${refCamera}`)}
+                          </p>
+                        )}
                         {/* Label */}
                         {editingRefLabel?.index === ref.index ? (
                           <input
@@ -8077,13 +8182,13 @@ function PrinterCard({
                               if (e.key === 'Enter') handleUpdateRefLabel(ref.index, editingRefLabel.label);
                               if (e.key === 'Escape') setEditingRefLabel(null);
                             }}
-                            className="w-full mt-1 px-1 py-0.5 text-xs bg-bambu-dark-tertiary border border-bambu-green rounded text-white"
+                            className={`w-full ${plateCheckCamera ? 'mt-0.5' : 'mt-1'} px-1 py-0.5 text-xs bg-bambu-dark-tertiary border border-bambu-green rounded text-white`}
                             autoFocus
                             placeholder={t('printers.plateDetection.labelPlaceholder')}
                           />
                         ) : (
                           <p
-                            className="text-xs text-bambu-gray mt-1 truncate cursor-pointer hover:text-white"
+                            className={`text-xs text-bambu-gray ${plateCheckCamera ? '' : 'mt-1'} truncate cursor-pointer hover:text-white`}
                             onClick={() => setEditingRefLabel({ index: ref.index, label: ref.label })}
                             title={ref.label ? t('printers.plateDetection.clickToEdit', { label: ref.label }) : t('printers.plateDetection.clickToAddLabel')}
                           >
@@ -8094,11 +8199,15 @@ function PrinterCard({
                         <p className="text-[length:var(--pc-t10,10px)] text-bambu-gray/60">
                           {ref.timestamp ? parseUTCDate(ref.timestamp)?.toLocaleDateString() ?? '' : ''}
                         </p>
+                        </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
+                  {plateRefHint}
                 </div>
               )}
+              {!(plateReferences && plateReferences.references.length > 0) && plateRefHint}
 
               {/* ROI Editor */}
               {!plateCheckResult.needs_calibration && (
@@ -8106,13 +8215,22 @@ function PrinterCard({
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       <p className="text-sm font-medium text-white shrink-0">{t('printers.roi.title')}</p>
+                      {/* Only when it is not the live camera's: then the name says something (#3870). */}
+                      {roiCamera && roiCamera !== plateRefCamera && (
+                        <span className="shrink-0 px-1.5 leading-tight rounded bg-bambu-dark-tertiary text-[length:var(--pc-t10,10px)] text-white/90">
+                          {t(`camera.switch.names.${roiCamera}`)}
+                        </span>
+                      )}
                       <div className="flex-1 h-[2px] bg-bambu-dark-tertiary" />
                     </div>
                     {!editingRoi ? (
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => setEditingRoi(plateCheckResult.roi || { x: 0.15, y: 0.35, w: 0.70, h: 0.55 })}
+                        onClick={() => {
+                          setEditingRoiCamera(roiCamera);
+                          setEditingRoi(plateCheckResult.roi || { x: 0.15, y: 0.35, w: 0.70, h: 0.55 });
+                        }}
                       >
                         <Pencil className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)] mr-1" />
                         {t('common.edit')}
@@ -8197,6 +8315,11 @@ function PrinterCard({
                         {t('printers.roi.instruction')}
                       </p>
                     </div>
+                  ) : roiCamera === 'birdseye' && !printer.plate_detection_roi_birdseye ? (
+                    // Never saved for BirdsEye: the backend's default, not a value someone set (#3870).
+                    <p className="text-xs text-bambu-gray">
+                      {t('printers.roi.defaultNotSet', { camera: t('camera.switch.names.birdseye') })}
+                    </p>
                   ) : (
                     <p className="text-xs text-bambu-gray">
                       {t('printers.roi.current', {
@@ -8439,6 +8562,10 @@ function PrinterCard({
           detection={aiDetection}
           lastError={aiLastError}
           lastErrorCode={aiLastErrorCode}
+          printerId={printer.id}
+          status={status}
+          detectionCamera={printer.detection_camera}
+          externalCamera={hasExternalCamera(printer)}
           onClose={() => setShowAiModal(false)}
         />
       )}

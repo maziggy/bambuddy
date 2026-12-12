@@ -12,7 +12,7 @@ import time
 import uuid
 import zlib
 from collections.abc import AsyncGenerator
-from typing import Annotated
+from typing import Annotated, Literal
 
 import anyio.lowlevel
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -39,6 +39,7 @@ from backend.app.core.permissions import Permission
 from backend.app.models.api_key import APIKey
 from backend.app.models.printer import Printer
 from backend.app.models.user import User
+from backend.app.services import camera_switch
 from backend.app.services.camera import (
     capture_camera_frame,
     close_tls_proxy,
@@ -68,6 +69,12 @@ from backend.app.utils.ffmpeg_output import (
     refuse_rtsp_redirect,
     rtsp_log_event,
     summarize_ffmpeg_stderr,
+)
+from backend.app.utils.printer_cameras import (
+    camera_id,
+    captures_from_external_camera,
+    live_camera_for,
+    plate_roi_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -110,6 +117,11 @@ _RTSP_FROZEN_SECONDS = 20.0
 # still scene costs one reconnect every few minutes instead of every 20 s, and a
 # real freeze on it is still recovered.
 _RTSP_STILL_RECHECK_SECONDS = 300.0
+# How long ffmpeg may write nothing before its session is restarted.
+_RTSP_READ_TIMEOUT = 30.0
+# How often a silent session re-checks for a live-view switch, which ends it
+# at once instead of after the read timeout (#3870).
+_RTSP_SWITCH_POLL_SECONDS = 1.0
 
 # Track active ffmpeg processes for cleanup
 _active_streams: dict[str, asyncio.subprocess.Process] = {}
@@ -122,6 +134,11 @@ _last_frames: dict[int, bytes] = {}
 
 # Track last frame timestamp for each printer (for stall detection)
 _last_frame_times: dict[int, float] = {}
+
+# Printers whose buffered frame came from an external camera: a live-view
+# switch changes only the built-in camera's picture, so it never makes that
+# frame stale (#3870).
+_external_frame_printers: set[int] = set()
 
 # Track stream start times for each printer
 _stream_start_times: dict[int, float] = {}
@@ -173,9 +190,32 @@ _FFMPEG_REDIRECT_SETTLE = 2.0
 def get_buffered_frame(printer_id: int) -> bytes | None:
     """Get the last buffered frame for a printer from an active stream.
 
-    Returns the JPEG frame data if available, or None if no active stream.
+    Returns the JPEG frame data if available, or None if no active stream, or
+    if the frame is the built-in camera's from before a live-view switch: it
+    shows the other camera (#3870).
     """
+    return _current_frame(printer_id)
+
+
+def _current_frame(printer_id: int) -> bytes | None:
+    """The buffered frame, unless it predates a live-view switch (#3870).
+
+    An external camera's frame is never stale: the switch is the built-in
+    camera's, and Studio or Handy can make it on a printer streaming from an
+    external camera.
+    """
+    if printer_id not in _external_frame_printers and camera_switch.is_stale(
+        printer_id, _last_frame_times.get(printer_id)
+    ):
+        return None
     return _last_frames.get(printer_id)
+
+
+def _store_built_in_frame(printer_id: int, frame: bytes, at: float) -> None:
+    """Buffer a frame from the printer's own camera (RTSP or chamber image)."""
+    _last_frames[printer_id] = frame
+    _last_frame_times[printer_id] = at
+    _external_frame_printers.discard(printer_id)
 
 
 def is_stream_active(printer_id: int) -> bool:
@@ -220,7 +260,7 @@ def try_get_active_buffered_frame(printer_id: int) -> bytes | None:
     """
     if not is_stream_active(printer_id):
         return None
-    return _last_frames.get(printer_id)
+    return _current_frame(printer_id)
 
 
 async def get_printer_or_404(printer_id: int, db: AsyncSession) -> Printer:
@@ -285,8 +325,7 @@ async def generate_chamber_mjpeg_stream(
 
             # Save frame to buffer for photo capture and track timestamp
             if printer_id is not None:
-                _last_frames[printer_id] = frame
-                _last_frame_times[printer_id] = time.time()
+                _store_built_in_frame(printer_id, frame, time.time())
 
             # Rate limiting - skip frames if needed to maintain target FPS
             current_time = asyncio.get_event_loop().time()
@@ -363,7 +402,36 @@ def live_frame_for_capture(printer_id: int) -> tuple[bool, bytes | None]:
     """
     if not is_stream_active(printer_id):
         return False, None
-    return True, _last_frames.get(printer_id)
+    return True, _current_frame(printer_id)
+
+
+# How long a one-shot capture waits for the live view's next frame when the
+# stream runs but has none to give: it is starting, or restarting after a
+# live-view switch made the buffered frame stale (1-3 s, #3870).
+LIVE_FRAME_WAIT_SECONDS = 3.0
+_LIVE_FRAME_POLL_SECONDS = 0.2
+
+
+async def wait_for_live_frame(printer_id: int) -> tuple[bool, bytes | None]:
+    """``live_frame_for_capture``, waiting briefly for a frame the stream lacks.
+
+    Same answer and the same rule: ``defer`` True means do not open a capture
+    of your own, and a None frame means skip this one. Before, captures that
+    found the buffer empty opened a second connection; a switch now empties it
+    for every restart, so they would compete with the restarting stream on a
+    printer that allows one connection (#3870). A stream that ends during the
+    wait frees the camera, so ``(False, None)``.
+    """
+    defer, frame = live_frame_for_capture(printer_id)
+    if not defer or frame:
+        return defer, frame
+    deadline = time.monotonic() + LIVE_FRAME_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        await asyncio.sleep(_LIVE_FRAME_POLL_SECONDS)
+        defer, frame = live_frame_for_capture(printer_id)
+        if not defer or frame:
+            return defer, frame
+    return True, None
 
 
 def _release_printer_frame_state(printer_id: int | None) -> None:
@@ -387,6 +455,7 @@ def _release_printer_frame_state(printer_id: int | None) -> None:
         return
     _last_frames.pop(printer_id, None)
     _last_frame_times.pop(printer_id, None)
+    _external_frame_printers.discard(printer_id)
     _stream_start_times.pop(printer_id, None)
 
 
@@ -644,6 +713,30 @@ async def _read_ffmpeg_stderr(process: asyncio.subprocess.Process) -> str | None
     return _summarize_ffmpeg_stderr(b"".join(chunks).decode(errors="replace")) or None
 
 
+async def _read_rtsp_chunk(
+    stdout: asyncio.StreamReader, printer_id: int | None, session_started: float
+) -> bytes | None:
+    """ffmpeg's next output, or None once a live-view switch ends the session.
+
+    Read in short polls, so a switch also ends a session whose ffmpeg has gone
+    silent instead of after the read timeout (#3870). A timed-out read is
+    cancelled while still waiting for data, before it takes anything from the
+    StreamReader's buffer, so no bytes are lost between polls. Raises
+    TimeoutError after _RTSP_READ_TIMEOUT without output, as before.
+    """
+    deadline = time.monotonic() + _RTSP_READ_TIMEOUT
+    while True:
+        try:
+            return await asyncio.wait_for(
+                stdout.read(8192), timeout=min(_RTSP_SWITCH_POLL_SECONDS, deadline - time.monotonic())
+            )
+        except TimeoutError:
+            if printer_id is not None and camera_switch.is_stale(printer_id, session_started):
+                return None
+            if time.monotonic() >= deadline:
+                raise
+
+
 async def generate_rtsp_mjpeg_stream(
     ip_address: str,
     access_code: str,
@@ -779,6 +872,7 @@ async def generate_rtsp_mjpeg_stream(
                     break
 
             # Spawn ffmpeg
+            session_started = time.time()
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdout=asyncio.subprocess.PIPE,
@@ -819,6 +913,8 @@ async def generate_rtsp_mjpeg_stream(
             stderr_tail = _FfmpegStderrTail(process)
 
             # Read JPEG frames from ffmpeg stdout
+            stdout = process.stdout
+            assert stdout is not None  # spawned with stdout=PIPE
             buffer = b""
             stream_ended = False
             client_gone = False
@@ -830,6 +926,7 @@ async def generate_rtsp_mjpeg_stream(
             last_change = time.time()
             identical_frames = 0
             frozen = False
+            switched = False
             refused = False
 
             while True:
@@ -838,7 +935,10 @@ async def generate_rtsp_mjpeg_stream(
                     break
 
                 try:
-                    chunk = await asyncio.wait_for(process.stdout.read(8192), timeout=30.0)
+                    chunk = await _read_rtsp_chunk(stdout, printer_id, session_started)
+                    if chunk is None:
+                        switched = True
+                        break
 
                     if not chunk:
                         # ffmpeg exited — log stderr and break to reconnect
@@ -853,6 +953,15 @@ async def generate_rtsp_mjpeg_stream(
 
                     # Extract complete JPEG frames from buffer
                     while True:
+                        # A live-view switch since this session started: its
+                        # picture is the old camera's, or about to freeze on it
+                        # (#3870). Restart now instead of waiting for the
+                        # frozen-output watchdog (~20 s). Checked per frame, as
+                        # the switch can land while a frame is being yielded.
+                        if printer_id is not None and camera_switch.is_stale(printer_id, session_started):
+                            switched = True
+                            break
+
                         start_idx = buffer.find(jpeg_start)
                         if start_idx == -1:
                             buffer = buffer[-2:] if len(buffer) > 2 else buffer
@@ -905,8 +1014,7 @@ async def generate_rtsp_mjpeg_stream(
                             identical_frames += 1
 
                         if printer_id is not None:
-                            _last_frames[printer_id] = frame
-                            _last_frame_times[printer_id] = now
+                            _store_built_in_frame(printer_id, frame, now)
                             if stream_id:
                                 _stream_last_frame_times[stream_id] = now
 
@@ -928,6 +1036,9 @@ async def generate_rtsp_mjpeg_stream(
                             ip_address,
                             stream_id,
                         )
+                        break
+
+                    if switched:
                         break
 
                     if frozen:
@@ -992,6 +1103,14 @@ async def generate_rtsp_mjpeg_stream(
             if stream_id and stream_id not in _active_streams:
                 logger.info("Stream %s removed from active streams, stopping reconnect", stream_id)
                 break
+
+            if switched:
+                logger.info("Live view switched camera for %s (stream_id=%s), restarting ffmpeg", ip_address, stream_id)
+                # Not a failure: no backoff, no budget, no still-scene memory.
+                reconnect_count = 0
+                frozen_crc = None
+                still_scene = False
+                continue
 
             if stream_ended:
                 # The budget is for failures in a row. A session that
@@ -1192,6 +1311,7 @@ async def _external_upstream(
         """
         if not disconnect_event.is_set():
             _last_frames[printer_id] = frame
+            _external_frame_printers.add(printer_id)
 
     try:
         async with contextlib.aclosing(
@@ -1424,11 +1544,11 @@ async def camera_stream(
     # lookup and our subscribe call. The retry forces the registry to mint a
     # fresh broadcaster (since the now-stopped one is replaced), and the second
     # subscribe is guaranteed to land on it before any teardown can fire.
-    broadcaster: MjpegBroadcaster = await get_or_create_broadcaster(fanout_key, _factory)
+    broadcaster: MjpegBroadcaster = await get_or_create_broadcaster(fanout_key, _factory, printer_id=printer_id)
     try:
         queue = await broadcaster.subscribe()
     except RuntimeError:
-        broadcaster = await get_or_create_broadcaster(fanout_key, _factory)
+        broadcaster = await get_or_create_broadcaster(fanout_key, _factory, printer_id=printer_id)
         queue = await broadcaster.subscribe()
     logger.info(
         "Camera viewer attached to %s (subscribers=%d)",
@@ -1523,6 +1643,7 @@ async def forget_printer(printer_id: int) -> None:
             event.set()
     _last_frames.pop(printer_id, None)
     _last_frame_times.pop(printer_id, None)
+    _external_frame_printers.discard(printer_id)
     _stream_start_times.pop(printer_id, None)
     _active_external_streams.pop(printer_id, None)
     _external_live_readers.pop(printer_id, None)
@@ -1780,6 +1901,58 @@ async def camera_access(
     return {"allowed": allowed}
 
 
+# How long the switch waits for the printer's report to show the new camera.
+LIVEVIEW_CONFIRM_TIMEOUT = 5.0
+
+
+@router.post("/{printer_id}/camera/liveview")
+async def switch_liveview_camera(
+    printer_id: int,
+    camera: Literal["chamber", "birdseye"] = Query(..., description='"chamber" or "birdseye"'),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+):
+    """Pick which camera feeds the printer's live view (#3870).
+
+    Global: Bambu Studio and Handy switch too. Answers once the printer's
+    report confirms it, so the caller's status shows the right camera.
+    """
+    from backend.app.services.printer_manager import printer_manager
+
+    # A short session, released before the wait for the report.
+    async with database.async_session() as db:
+        printer = await get_printer_or_404(printer_id, db)
+    # The live view's rule (enabled and a URL), as the UI hides the switch by,
+    # not captures_from_external_camera's (which also needs a type): see there
+    # for why they differ.
+    if printer.external_camera_enabled and printer.external_camera_url:
+        raise HTTPException(409, "This printer's live view uses an external camera")
+    client = printer_manager.get_client(printer_id)
+    if not client or not client.state.connected:
+        raise HTTPException(400, "Printer not connected")
+    target = camera_id(camera)
+    if target is None or target not in client.state.liveview_cameras:
+        raise HTTPException(400, f"This printer has no {camera} camera to switch to")
+    if client.state.liveview_camera == target:
+        return {"active_camera": camera}
+    sent_at = time.time()
+    if not client.set_liveview_camera(target):
+        raise HTTPException(500, "Failed to send the camera switch")
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + LIVEVIEW_CONFIRM_TIMEOUT
+    while client.state.liveview_camera != target:
+        if loop.time() > deadline:
+            raise HTTPException(504, "The printer did not confirm the camera switch")
+        await asyncio.sleep(0.1)
+    # The MQTT callback normally records the switch on the confirming report.
+    # Recording it again here, after a stream already restarted on the first
+    # record, would restart it a second time. Only when the callback did not
+    # (it skips a printer's first report, whose previous camera is unknown).
+    noted = camera_switch.switched_at(printer_id)
+    if noted is None or noted < sent_at:
+        camera_switch.note_switch(printer_id)
+    return {"active_camera": camera}
+
+
 @router.get("/{printer_id}/camera/status")
 async def camera_status(
     printer_id: int,
@@ -1959,9 +2132,7 @@ async def check_plate_empty(
         printer = await get_printer_or_404(printer_id, db)
 
     if use_external is None:
-        use_external = bool(
-            printer.external_camera_enabled and printer.external_camera_url and printer.external_camera_type
-        )
+        use_external = captures_from_external_camera(printer)
 
     if not is_plate_detection_available():
         raise HTTPException(
@@ -1975,24 +2146,15 @@ async def check_plate_empty(
     if state and not state.chamber_light:
         light_warning = True
 
+    # References are per camera on a printer with two live-view cameras (#3870).
+    # use_external=true without a usable external camera still captures from
+    # the built-in one, so that one's camera decides.
+    camera = None if use_external and captures_from_external_camera(printer) else live_camera_for(state)
+
     from backend.app.services.plate_detection import PlateDetector
 
-    # Build ROI tuple from printer settings if available
-    roi = None
-    if all(
-        [
-            printer.plate_detection_roi_x is not None,
-            printer.plate_detection_roi_y is not None,
-            printer.plate_detection_roi_w is not None,
-            printer.plate_detection_roi_h is not None,
-        ]
-    ):
-        roi = (
-            printer.plate_detection_roi_x,
-            printer.plate_detection_roi_y,
-            printer.plate_detection_roi_w,
-            printer.plate_detection_roi_h,
-        )
+    # The detection area of the camera the check reads (#3870).
+    roi = plate_roi_for(printer, camera)
 
     result = await do_check(
         printer_id=printer.id,
@@ -2006,16 +2168,19 @@ async def check_plate_empty(
         use_external=use_external,
         roi=roi,
         external_camera_snapshot_url=printer.external_camera_snapshot_url if printer.external_camera_enabled else None,
+        camera=camera,
     )
 
     # Get reference count for the response
     detector = PlateDetector()
-    ref_count = detector.get_calibration_count(printer.id)
+    ref_count = detector.get_calibration_count(printer.id, camera)
 
     response = result.to_dict()
     response["light_warning"] = light_warning
     response["reference_count"] = ref_count
     response["max_references"] = detector.MAX_REFERENCES
+    # Whose references and area the check used, None for a single camera (#3870).
+    response["camera"] = camera
     # Include current ROI in response
     if roi:
         response["roi"] = {"x": roi[0], "y": roi[1], "w": roi[2], "h": roi[3]}
@@ -2076,9 +2241,7 @@ async def calibrate_plate_detection(
         printer = await get_printer_or_404(printer_id, db)
 
     if use_external is None:
-        use_external = bool(
-            printer.external_camera_enabled and printer.external_camera_url and printer.external_camera_type
-        )
+        use_external = captures_from_external_camera(printer)
 
     if not is_plate_detection_available():
         raise HTTPException(
@@ -2090,6 +2253,8 @@ async def calibrate_plate_detection(
     state = printer_manager.get_status(printer_id)
     light_warning = state and not state.chamber_light
 
+    # As in the check: the camera the capture really reads (#3870).
+    camera = None if use_external and captures_from_external_camera(printer) else live_camera_for(state)
     success, message, index = await calibrate_plate(
         printer_id=printer.id,
         ip_address=printer.ip_address,
@@ -2100,12 +2265,15 @@ async def calibrate_plate_detection(
         external_camera_type=printer.external_camera_type if printer.external_camera_enabled else None,
         use_external=use_external,
         external_camera_snapshot_url=printer.external_camera_snapshot_url if printer.external_camera_enabled else None,
+        camera=camera,
     )
 
     if light_warning and success:
         message += " (Warning: Chamber light was off)"
 
-    return {"success": success, "message": message, "index": index}
+    # The camera the reference is tagged with, None for one camera or an
+    # external one; the UI shows it rather than deriving it (#3870).
+    return {"success": success, "message": message, "index": index, "camera": camera}
 
 
 @router.get("/{printer_id}/camera/plate-detection/status")
@@ -2124,6 +2292,8 @@ async def get_plate_detection_status(
         - plate_type: str - The plate type queried
         - chamber_light: bool - Whether chamber light is on
         - message: str - Status message
+        - camera: str | None - The camera a check would read ("chamber",
+          "birdseye"), None for one camera or an external one (#3870)
     """
     from backend.app.services.plate_detection import (
         get_calibration_status,
@@ -2132,7 +2302,12 @@ async def get_plate_detection_status(
     from backend.app.services.printer_manager import printer_manager
 
     # Verify printer exists first (before OpenCV check)
-    await get_printer_or_404(printer_id, db)
+    printer = await get_printer_or_404(printer_id, db)
+    state = printer_manager.get_status(printer_id)
+    # The camera a check would read, and whose references count (#3870). The
+    # UI shows this rather than deriving it: its external-camera rule differs
+    # for a printer without a saved type (see captures_from_external_camera).
+    camera = None if captures_from_external_camera(printer) else live_camera_for(state)
 
     if not is_plate_detection_available():
         return {
@@ -2141,14 +2316,15 @@ async def get_plate_detection_status(
             "plate_type": plate_type,
             "chamber_light": False,
             "message": "OpenCV not installed",
+            "camera": camera,
         }
 
     # Get chamber light status
-    state = printer_manager.get_status(printer_id)
     chamber_light = state.chamber_light if state else False
 
-    status = get_calibration_status(printer_id, plate_type)
+    status = get_calibration_status(printer_id, plate_type, camera=camera)
     status["chamber_light"] = chamber_light
+    status["camera"] = camera
 
     return status
 

@@ -3,7 +3,12 @@
 //   2. Each leaf's {{placeholder}} set is identical
 //   3. Plural suffixes: every en key ending in _plural / _one / _other must
 //      exist in every other locale, and other locales must not introduce an
-//      _one key that en does not have.
+//      _one key that en does not have. Plural forms English has no use for
+//      (_zero / _two / _few / _many: Polish, Russian, Ukrainian need few and
+//      many) may stand beside an en `_other` key, with its placeholders,
+//      and are held to check 4 against that key. Polish, Russian and
+//      Ukrainian must have _few and _many for every en `_other` key, except
+//      the keys listed in SLAVIC_PLURALS_PENDING (older than this rule).
 //   4. NEW: leaves in a non-English locale must not be identical to en, unless
 //      the value is a brand name / technical token / pure punctuation, OR the
 //      key+locale pair is explicitly listed in IDENTICAL_TO_EN_ALLOWED below.
@@ -111,6 +116,18 @@ function loadLocale(filePath) {
 
 const placeholderRe = /\{\{[^{}]+\}\}/g;
 
+// A plural form a language needs and English does not (pl/ru/uk: few, many;
+// without them i18next shows the English text for 2-4 and 5+). Allowed only
+// beside the en key's `_other`, whose placeholders it must have. Returns that
+// en key, or null.
+const EXTRA_PLURAL_RE = /_(zero|two|few|many)$/;
+function extraPluralOf(key, enKeys) {
+  const m = key.match(EXTRA_PLURAL_RE);
+  if (!m) return null;
+  const other = `${key.slice(0, -m[0].length)}_other`;
+  return enKeys.has(other) ? other : null;
+}
+
 // Heuristic: values that are ALWAYS allowed to match en, regardless of locale.
 // Brand names, technical tokens, pure punctuation, very short strings, version
 // numbers, hex codes, and ALL-CAPS acronyms. Cognates that happen to be the
@@ -129,7 +146,7 @@ function isAlwaysAllowedIdentical(value) {
   if (/^https?:\/\//.test(value)) return true;          // URL
   if (/^ON,\s+true,\s+1$/.test(value)) return true;     // literal example "ON, true, 1"
   // Brand / technical names that ship verbatim everywhere.
-  if (/^(Bambuddy|BamBuddy|3D Filament Profiles|Obico|OctoEverywhere|SpoolBuddy|Bambu Lab|Bambu Studio|Bambu Studio 2\.6\+|Bambu Studio sidecar URL|OrcaSlicer|OrcaSlicer sidecar URL|MakerWorld|Manyfold|Spoolman|\(Spoolman\)|Spoolman URL|Tailscale|Python|Ethernet|GitHub|GitLab|Gitea|Forgejo|Discord|MQTT|FTP|HTTPS?|JSON|YAML|RTSP|TLS|SSL|CSRF|OIDC|SSO|SSO \/ OIDC|LDAP|TOTP|2FA|MFA|API|AMS|CRC|SHA256|SHA-256|kWh|MB|GB|KB|RGBA?|HSL|RGB|UTC|ISO|UI|HTTP|HTTP Method|H2D|H2D Pro|X1C|X1E|P1S|P1P|A1|A1 Mini|H2C|N3F|N3S|PETG|PLA|ABS|PA|TPU|PEI|PA-CF|PVA|HIPS|ASA|PC|PETG-HF|G\.code|G-code|gcode|cm³|°C|°F|GCODE|SOURCE|ntfy|Notify!|Pushover|Bark|Gotify|Telegram|Webhook|Webhook URL|Home Assistant|Home Assistant URL|CallMeBot\/WhatsApp|Bambuddy URL|Cool Plate|Cool Plate SuperTack|Engineering Plate|High Temp Plate|Smooth PEI Plate|Smooth PEI Plate \/ High Temp Plate|Textured PEI Plate|Ext-L|Ext-R|ISO \(YYYY-MM-DD\))$/.test(value)) return true;
+  if (/^(Bambuddy|BamBuddy|3D Filament Profiles|Obico|OctoEverywhere|SpoolBuddy|Bambu Lab|Bambu Studio|Bambu Studio 2\.6\+|Bambu Studio sidecar URL|BirdsEye|OrcaSlicer|OrcaSlicer sidecar URL|MakerWorld|Manyfold|Spoolman|\(Spoolman\)|Spoolman URL|Tailscale|Python|Ethernet|GitHub|GitLab|Gitea|Forgejo|Discord|MQTT|FTP|HTTPS?|JSON|YAML|RTSP|TLS|SSL|CSRF|OIDC|SSO|SSO \/ OIDC|LDAP|TOTP|2FA|MFA|API|AMS|CRC|SHA256|SHA-256|kWh|MB|GB|KB|RGBA?|HSL|RGB|UTC|ISO|UI|HTTP|HTTP Method|H2D|H2D Pro|X1C|X1E|P1S|P1P|A1|A1 Mini|H2C|N3F|N3S|PETG|PLA|ABS|PA|TPU|PEI|PA-CF|PVA|HIPS|ASA|PC|PETG-HF|G\.code|G-code|gcode|cm³|°C|°F|GCODE|SOURCE|ntfy|Notify!|Pushover|Bark|Gotify|Telegram|Webhook|Webhook URL|Home Assistant|Home Assistant URL|CallMeBot\/WhatsApp|Bambuddy URL|Cool Plate|Cool Plate SuperTack|Engineering Plate|High Temp Plate|Smooth PEI Plate|Smooth PEI Plate \/ High Temp Plate|Textured PEI Plate|Ext-L|Ext-R|ISO \(YYYY-MM-DD\))$/.test(value)) return true;
   return false;
 }
 
@@ -607,6 +624,70 @@ const IDENTICAL_TO_EN_ALLOWED = {
 // without going through file IO or the TypeScript parser.
 // Input:  locales = { code: Map<leafKey, leafString> }  (must contain 'en')
 // Output: { failed, reports: Array<{ label, items }> }
+// Locales whose plurals need _few and _many beside _one and _other (#3870).
+const SLAVIC_PLURAL_LOCALES = ['pl', 'ru', 'uk'];
+
+// en `_other` keys that predate the few/many rule (#3870) and still lack those
+// forms in pl/ru/uk: there i18next shows the English text for 2-4 and 5+.
+// Frozen: a new plural key gets its forms; a key whose forms are added in
+// all three locales must leave this list (the check says so).
+const SLAVIC_PLURALS_PENDING = new Set([
+  'archivePurge.favoritesKept_other',
+  'archives.batchProject.added_other',
+  'archives.batchProject.archiveCount_other',
+  'archives.batchProject.assignSelected_other',
+  'archives.batchProject.removed_other',
+  'archives.card.reprintCount_other',
+  'archives.page.archivesDeletedCount_other',
+  'archives.page.toggledFavoritesCount_other',
+  'batchTag.addDescription_other',
+  'batchTag.archiveCount_other',
+  'batchTag.removeDescription_other',
+  'batchTag.tagCount_other',
+  'compareArchivesModal.differencesFound_other',
+  'fileManager.details.photoCount_other',
+  'fileManager.variants.deleteGroupElsewhere_other',
+  'fileManager.variants.fileCount_other',
+  'fileManager.variants.groupCount_other',
+  'forecast.addNSpools_other',
+  'forecast.alertCount_other',
+  'forecast.moreSpools_other',
+  'forecast.shoppingListItems_other',
+  'forecast.spoolCount_other',
+  'inventory.labels.direct.printed_other',
+  'inventory.labels.direct.printing_other',
+  'inventory.profileDefaults.applied_other',
+  'modelViewer.filamentCount_other',
+  'modelViewer.objectCount_other',
+  'modelViewer.plateCount_other',
+  'pipelineRuns.totalCount_other',
+  'printCalendar.dayTooltip_other',
+  'printModal.printerSelector.hiddenPrinters_other',
+  'printModal.printerSelector.printersSelected_other',
+  'printerFiles.zipStarted_other',
+  'printers.drying.aboveLimit_other',
+  'printers.drying.timeBy_other',
+  'queue.plateQuantityTotal_other',
+  'queueTodo.jobCount_other',
+  'settings.second_other',
+  'settings.spoolmanSyncResult.errorCount_other',
+  'settings.spoolmanSyncResult.skipped_other',
+  'settings.spoolmanSyncResult.success_other',
+  'settings.spoolmanSyncResult.withErrors_other',
+  'settings.time_other',
+  'settings.userItemArchives_other',
+  'settings.userItemLibraryFiles_other',
+  'settings.userItemQueueItems_other',
+  'stats.heatmapCellTitle_other',
+  'tagManagement.confirmDelete_other',
+  'tagManagement.deleted_other',
+  'tagManagement.renamed_other',
+  'tagManagement.tagCount_other',
+  'tagManagement.usageCount_other',
+  'uploadModal.filesFailed_other',
+  'uploadModal.filesUploaded_other',
+]);
+
 export function compareLocales(locales) {
   if (!locales.en) throw new Error("compareLocales requires a locales.en entry");
   const reports = [];
@@ -621,7 +702,7 @@ export function compareLocales(locales) {
     if (code === 'en') continue;
     const keys = new Set(map.keys());
     const missing = [...enKeys].filter((k) => !keys.has(k)).sort();
-    const extra = [...keys].filter((k) => !enKeys.has(k)).sort();
+    const extra = [...keys].filter((k) => !enKeys.has(k) && !extraPluralOf(k, enKeys)).sort();
     add(`${code}: missing keys vs en`, missing);
     add(`${code}: extra keys vs en`, extra);
   }
@@ -639,6 +720,17 @@ export function compareLocales(locales) {
       const extraPh = [...otherPlaceholders].filter((p) => !enPlaceholders.has(p));
       if (missingPh.length || extraPh.length) {
         mismatches.push(`${key}: en=${[...enPlaceholders].join(',') || '∅'} vs ${code}=${[...otherPlaceholders].join(',') || '∅'}`);
+      }
+    }
+    for (const [key, otherValue] of map) {
+      const enKey = enKeys.has(key) ? null : extraPluralOf(key, enKeys);
+      if (!enKey) continue;
+      const enPlaceholders = new Set((locales.en.get(enKey).match(placeholderRe) ?? []));
+      const otherPlaceholders = new Set((otherValue.match(placeholderRe) ?? []));
+      const missingPh = [...enPlaceholders].filter((p) => !otherPlaceholders.has(p));
+      const extraPh = [...otherPlaceholders].filter((p) => !enPlaceholders.has(p));
+      if (missingPh.length || extraPh.length) {
+        mismatches.push(`${key}: en ${enKey}=${[...enPlaceholders].join(',') || '∅'} vs ${code}=${[...otherPlaceholders].join(',') || '∅'}`);
       }
     }
     add(`${code}: placeholder mismatch vs en`, mismatches);
@@ -661,6 +753,32 @@ export function compareLocales(locales) {
     add(`${code}: plural key mismatch`, pluralIssues);
   }
 
+  // Check 3b: the few / many forms pl, ru and uk need for every en plural.
+  const slavic = SLAVIC_PLURAL_LOCALES.filter((code) => locales[code]);
+  if (slavic.length) {
+    const stillPending = new Set();
+    for (const code of slavic) {
+      const map = locales[code];
+      const missing = [];
+      for (const key of enKeys) {
+        if (!key.endsWith('_other')) continue;
+        const base = key.slice(0, -'_other'.length);
+        const lacks = ['few', 'many'].filter((form) => !map.has(`${base}_${form}`));
+        if (!lacks.length) continue;
+        if (SLAVIC_PLURALS_PENDING.has(key)) {
+          stillPending.add(key);
+          continue;
+        }
+        missing.push(`${base}: no ${lacks.map((f) => `_${f}`).join(' / ')}`);
+      }
+      add(`${code}: plural forms missing (few / many)`, missing);
+    }
+    if (slavic.length === SLAVIC_PLURAL_LOCALES.length) {
+      const stale = [...SLAVIC_PLURALS_PENDING].filter((key) => enKeys.has(key) && !stillPending.has(key));
+      add('SLAVIC_PLURALS_PENDING: has its forms now, remove from the list', stale.sort());
+    }
+  }
+
   // Check 4: identical-to-en leaks. A non-English leaf whose value exactly
   // matches en.ts must either pass the always-allowed heuristic OR be listed
   // in IDENTICAL_TO_EN_ALLOWED[code]. Otherwise it's almost certainly an
@@ -669,9 +787,12 @@ export function compareLocales(locales) {
     if (code === 'en') continue;
     const allowed = IDENTICAL_TO_EN_ALLOWED[code] ?? new Set();
     const leaks = [];
-    for (const [key, enValue] of locales.en) {
-      const localeValue = map.get(key);
-      if (localeValue === undefined) continue;
+    // Each leaf against en's, and an extra plural form (few / many) against
+    // the en `_other` it stands beside.
+    for (const [key, localeValue] of map) {
+      const enKey = enKeys.has(key) ? key : extraPluralOf(key, enKeys);
+      if (!enKey) continue;
+      const enValue = locales.en.get(enKey);
       if (localeValue !== enValue) continue;
       if (isAlwaysAllowedIdentical(enValue)) continue;
       if (allowed.has(enValue)) continue;

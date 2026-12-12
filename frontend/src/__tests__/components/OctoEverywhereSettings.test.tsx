@@ -494,6 +494,152 @@ describe('OctoEverywhere settings', () => {
     expect(screen.queryByText('Print quality: 0/10')).not.toBeInTheDocument();
   });
 
+  describe('detection camera per printer (#3870)', () => {
+    let patches: Record<string, unknown>[];
+
+    beforeEach(() => {
+      patches = [];
+      let h2d = { id: 3, name: 'H2D', detection_camera: 'birdseye', external_camera_enabled: false, external_camera_url: null };
+      server.use(
+        http.get('/api/v1/printers/', () => HttpResponse.json([{ id: 1, name: 'X1 Carbon' }, h2d])),
+        http.get('/api/v1/printers/:id/status', ({ params }) => HttpResponse.json(
+          params.id === '3'
+            ? { connected: true, cameras: ['chamber', 'birdseye'], active_camera: 'chamber' }
+            : { connected: true, cameras: [], active_camera: null },
+        )),
+        http.patch('/api/v1/printers/:id', async ({ request }) => {
+          const body = await request.json() as Record<string, unknown>;
+          patches.push(body);
+          h2d = { ...h2d, ...body } as typeof h2d;
+          return HttpResponse.json(h2d);
+        }),
+        http.get('/api/v1/obico/status', () => HttpResponse.json({
+          is_running: false,
+          last_error: null,
+          per_printer: {},
+          thresholds: { low: 0.38, high: 0.78, pause: null },
+          history: [],
+        })),
+      );
+    });
+
+    it('shows the picker for the two-camera printer even while monitoring all printers', async () => {
+      render(<FailureDetectionSettings />);
+      await waitForForm();
+
+      const select = await screen.findByLabelText('Camera');
+      expect(select).toHaveValue('birdseye');
+      expect(screen.getAllByLabelText('Camera')).toHaveLength(1);
+      expect(screen.getByRole('checkbox', { name: /monitor all/i })).toBeChecked();
+      // Titled, so the row does not read as "only this printer is monitored".
+      expect(screen.getByText('Camera per printer')).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox', { name: 'H2D' })).not.toBeInTheDocument();
+      // Watched and BirdsEye is not live: the setting's effect shows where it is made.
+      expect(screen.getByText('Paused now: Chamber is live.')).toBeInTheDocument();
+    });
+
+    it('keeps the picker in the printer rows of a chosen subset', async () => {
+      render(<FailureDetectionSettings />);
+      const user = userEvent.setup();
+      await waitForForm();
+      await user.click(screen.getByRole('checkbox', { name: /monitor all/i }));
+
+      expect(screen.getByRole('checkbox', { name: 'H2D' })).toBeChecked();
+      expect(screen.getAllByLabelText('Camera')).toHaveLength(1);
+      expect(screen.queryByText('Camera per printer')).not.toBeInTheDocument();
+      await user.click(screen.getByRole('checkbox', { name: 'H2D' }));
+      // No longer watched: nothing to pause.
+      await waitFor(() => expect(screen.queryByText(/Paused now/)).not.toBeInTheDocument());
+    });
+
+    it('shows the same printer setting in both providers', async () => {
+      render(<FailureDetectionSettings />);
+      const user = userEvent.setup();
+      await waitForForm();
+
+      await user.selectOptions(await screen.findByLabelText('Camera'), 'chamber');
+      await waitFor(() => expect(patches).toEqual([{ detection_camera: 'chamber' }]));
+
+      await user.selectOptions(screen.getByLabelText('Provider'), 'obico');
+      expect(await screen.findByText('Obico ML API URL')).toBeInTheDocument();
+      expect(await screen.findByLabelText('Camera')).toHaveValue('chamber');
+    });
+
+    // What the backend sends a settings user for a paused printer: its English
+    // reason next to the code. The service-wide error is not the pause (#3870).
+    const PAUSE_REASON = 'Detection reads the birdseye camera, but the chamber camera is live. It resumes when the birdseye camera is live again.';
+    const paused = { class: 'error', print_quality: null, frame_count: 0, error: PAUSE_REASON, error_code: 'camera_not_live' };
+
+    it('labels a printer waiting for its camera as paused in the status list', async () => {
+      server.use(
+        http.get('/api/v1/octoeverywhere/status', () => HttpResponse.json({
+          ...baseStatus,
+          per_printer: { '3': paused, '1': { class: 'safe', print_quality: 9, frame_count: 20, error: null, error_code: null } },
+          last_error: null,
+          last_error_code: null,
+        })),
+      );
+      render(<FailureDetectionSettings />);
+
+      expect(await screen.findByText('Detection paused')).toBeInTheDocument();
+      expect(
+        screen.getByText('It reads the BirdsEye camera, but Chamber is live. It resumes once BirdsEye is live again.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(PAUSE_REASON)).not.toBeInTheDocument();
+      expect(screen.queryByText('Not checking')).not.toBeInTheDocument();
+      // The user's choice, not trouble with the service.
+      expect(screen.queryByText('Monitoring needs attention')).not.toBeInTheDocument();
+      expect(screen.getByText('Detection results available')).toBeInTheDocument();
+    });
+
+    it('still reports another printer\'s real error next to a pause', async () => {
+      server.use(
+        http.get('/api/v1/octoeverywhere/status', () => HttpResponse.json({
+          ...baseStatus,
+          per_printer: {
+            '3': paused,
+            '1': { class: 'error', print_quality: null, frame_count: 0, error: 'Camera unavailable', error_code: null },
+          },
+          last_error: 'Camera unavailable',
+          last_error_code: null,
+        })),
+      );
+      render(<FailureDetectionSettings />);
+
+      expect(await screen.findByText('Monitoring needs attention')).toBeInTheDocument();
+      expect(screen.getByText('Detection paused')).toBeInTheDocument();
+      expect(screen.getByText('Not checking')).toBeInTheDocument();
+      expect(screen.getAllByText('Camera unavailable').length).toBeGreaterThan(0);
+      expect(screen.queryByText(PAUSE_REASON)).not.toBeInTheDocument();
+    });
+
+    it('labels a paused printer in Obico\'s status list too', async () => {
+      server.use(
+        http.get('/api/v1/obico/status', () => HttpResponse.json({
+          is_running: true,
+          last_error: null,
+          per_printer: {
+            '3': { class: 'error', frame_count: 0, score: 0, error: PAUSE_REASON, error_code: 'camera_not_live' },
+            '1': { class: 'safe', frame_count: 12, score: 0.1 },
+          },
+          thresholds: { low: 0.38, high: 0.78, pause: null },
+          history: [],
+        })),
+      );
+      render(<FailureDetectionSettings />);
+      const user = userEvent.setup();
+      await waitForForm();
+      await user.selectOptions(screen.getByLabelText('Provider'), 'obico');
+
+      expect(await screen.findByText('Detection paused')).toBeInTheDocument();
+      expect(
+        screen.getByText('It reads the BirdsEye camera, but Chamber is live. It resumes once BirdsEye is live again.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/^error \(/)).not.toBeInTheDocument();
+      expect(screen.getByText('safe (0.100, 12f)')).toBeInTheDocument();
+    });
+  });
+
   it('links to notification setup even when the selected action pauses the printer', async () => {
     savedSettings.octoeverywhere_action = 'pause';
     server.use(

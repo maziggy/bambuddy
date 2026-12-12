@@ -227,6 +227,49 @@ describe('tile controls', () => {
   });
 });
 
+// Chamber / BirdsEye on a tile (#3870): one icon, behind printers:control.
+describe('tile camera switch (#3870)', () => {
+  const TWO_CAMERAS: CameraWallStatus = { ...PRINTING, cameras: ['chamber', 'birdseye'], active_camera: 'birdseye' };
+
+  it('switches to the other camera', async () => {
+    let asked: string | null = null;
+    server.use(
+      http.post('/api/v1/printers/:id/camera/liveview', ({ request }) => {
+        asked = new URL(request.url).searchParams.get('camera');
+        return HttpResponse.json({ active_camera: 'chamber' });
+      }),
+    );
+    renderWall(TWO_CAMERAS);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Switch to Chamber' }));
+
+    await waitFor(() => expect(asked).toBe('chamber'));
+    expect(await screen.findByText('Live view: Chamber. Bambu Studio and Handy switched too.')).toBeInTheDocument();
+  });
+
+  it('is not there for a user without printers:control', async () => {
+    canControl = false;
+    renderWall(TWO_CAMERAS);
+
+    await screen.findByText('0 live, 0 snapshots, 1 total');
+    expect(screen.queryByRole('button', { name: 'Switch to Chamber' })).not.toBeInTheDocument();
+  });
+
+  it('is not on a single-camera printer', async () => {
+    renderWall(PRINTING);
+    await screen.findByRole('button', { name: 'Turn on chamber light' });
+    expect(screen.queryByRole('button', { name: /Switch to/ })).not.toBeInTheDocument();
+  });
+
+  it('is not on a wall without controls (the kiosk)', async () => {
+    renderWall(TWO_CAMERAS, { showControls: false });
+    await screen.findByTitle('Bed');
+    expect(screen.queryByRole('button', { name: /Switch to/ })).not.toBeInTheDocument();
+    // The label is information, also on a kiosk.
+    expect(screen.getByTestId('live-camera-label')).toHaveTextContent('BirdsEye');
+  });
+});
+
 describe('kiosk wall', () => {
   it('has no controls, also where the browser could control printers', async () => {
     vi.spyOn(api, 'getCamWallPrinters').mockResolvedValue([

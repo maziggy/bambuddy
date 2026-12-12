@@ -84,6 +84,8 @@ def _fake_state(**overrides):
         "big_fan1_speed": None,
         "big_fan2_speed": None,
         "chamber_light": None,
+        "liveview_camera": None,
+        "liveview_cameras": [],
         "cooling_fan_speed": None,
         "current_print": None,
         "door_open": None,

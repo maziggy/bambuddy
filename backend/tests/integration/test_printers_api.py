@@ -471,6 +471,20 @@ class TestPrintersAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_delete_printer_forgets_its_camera_switch(self, async_client: AsyncClient, printer_factory):
+        """The live-view switch time goes with the printer (#3870), not with a reconnect."""
+        from backend.app.services import camera_switch
+
+        printer = await printer_factory()
+        camera_switch.note_switch(printer.id, at=100.0)
+
+        response = await async_client.delete(f"/api/v1/printers/{printer.id}")
+
+        assert response.status_code == 200
+        assert camera_switch.switched_at(printer.id) is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_delete_printer_removes_it_from_home_assistant_discovery(
         self, async_client: AsyncClient, printer_factory
     ):
@@ -914,6 +928,37 @@ class TestPrintersAPI:
 
         assert unbound.json()["fila_switch"]["ready"] is False
         assert bound.json()["fila_switch"]["ready"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_status_reports_the_live_view_cameras(self, async_client: AsyncClient, printer_factory):
+        """The REST status names the cameras the printer can switch between (#3870)."""
+        from unittest.mock import MagicMock, patch
+
+        from backend.app.services.bambu_mqtt import PrinterState
+
+        printer = await printer_factory()
+
+        two = PrinterState()
+        two.connected = True
+        two.state = "IDLE"
+        two.liveview_cameras = [5, 4]
+        two.liveview_camera = 5
+        default = PrinterState()
+        default.connected = True
+        default.state = "IDLE"
+
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.is_awaiting_plate_clear = MagicMock(return_value=False)
+            mock_pm.get_status = MagicMock(return_value=two)
+            with_two = (await async_client.get(f"/api/v1/printers/{printer.id}/status")).json()
+            mock_pm.get_status = MagicMock(return_value=default)
+            plain = (await async_client.get(f"/api/v1/printers/{printer.id}/status")).json()
+
+        assert with_two["cameras"] == ["chamber", "birdseye"]
+        assert with_two["active_camera"] == "birdseye"
+        assert plain["cameras"] == []
+        assert plain["active_camera"] is None
 
     @pytest.mark.asyncio
     @pytest.mark.integration

@@ -8,9 +8,18 @@ import { Card, CardContent, CardHeader } from './Card';
 import { Button } from './Button';
 import { Toggle } from './Toggle';
 import { OctoEverywhereLimitNotice } from './OctoEverywhereLimitNotice';
+import { DetectionPrinterList } from './DetectionCameraPicker';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
-import { aiDetectionClass, hasVerdict, OCTOEVERYWHERE_USAGE_LIMIT, type AiDetectionClass } from '../utils/aiDetection';
+import {
+  aiDetectionClass,
+  aiDetectionLabel,
+  detectionCameras,
+  hasVerdict,
+  isPausedForCamera,
+  OCTOEVERYWHERE_USAGE_LIMIT,
+  type AiDetectionClass,
+} from '../utils/aiDetection';
 
 type TestResult = { ok: boolean; message: string; errorCode?: string | null } | null;
 
@@ -167,7 +176,9 @@ export function OctoEverywhereSettings() {
       ? 'monitoringMissingKey'
       : !status.is_running
         ? 'monitoringStopped'
-        : status.last_error || status.last_error_code || Object.values(status.per_printer).some((info) => info.class === 'error')
+        : status.last_error || status.last_error_code
+          // A pause for the camera is the user's choice, not trouble (#3870).
+          || Object.values(status.per_printer).some((info) => info.class === 'error' && !isPausedForCamera(info))
           ? 'monitoringError'
           : Object.values(status.per_printer).some((info) => hasVerdict(aiDetectionClass(info)))
             ? 'monitoringObserved'
@@ -354,20 +365,14 @@ export function OctoEverywhereSettings() {
               />
               <span className="text-white">{t('failureDetection.monitorAll')}</span>
             </label>
-            {enabledPrinters !== null && printers && (
-              <div className="pl-5 space-y-1 border-l border-gray-700">
-                {printers.map((p) => (
-                  <label key={p.id} className="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={enabledPrinters.includes(p.id)}
-                      onChange={(e) => togglePrinter(p.id, e.target.checked)}
-                      disabled={!enabled || busy || !canUpdate}
-                    />
-                    <span className="text-white">{p.name}</span>
-                  </label>
-                ))}
-              </div>
+            {printers && (
+              <DetectionPrinterList
+                printers={printers}
+                enabledPrinters={enabledPrinters}
+                onToggle={togglePrinter}
+                toggleDisabled={!enabled || busy || !canUpdate}
+                enabled={enabled}
+              />
             )}
           </CardContent>
         </Card>
@@ -409,11 +414,12 @@ export function OctoEverywhereSettings() {
                       {Object.entries(status.per_printer).map(([pid, info]) => {
                         const printer = printers?.find((p) => String(p.id) === pid);
                         const cls = aiDetectionClass(info);
+                        const cams = detectionCameras(printer?.detection_camera);
                         return (
                           <div key={pid}>
                             <div className="flex justify-between gap-2">
                               <span className="text-white">{printer?.name ?? `#${pid}`}</span>
-                              <span className={detectionColor(cls)}>{t(`printers.aiDetection.${cls}`)}</span>
+                              <span className={detectionColor(cls)}>{t(`printers.aiDetection.${aiDetectionLabel(info)}`)}</span>
                             </div>
                             {hasVerdict(cls) && info.print_quality !== null && (
                               <div className="text-xs text-bambu-gray">
@@ -422,6 +428,14 @@ export function OctoEverywhereSettings() {
                             )}
                             {info.error_code === OCTOEVERYWHERE_USAGE_LIMIT ? (
                               <OctoEverywhereLimitNotice />
+                            ) : isPausedForCamera(info) ? (
+                              // Worded here, translated: the backend's reason is English (#3870).
+                              <p className="text-xs text-amber-700 dark:text-amber-400 break-words">
+                                {t('printers.aiDetection.cameraNotLive', {
+                                  wanted: t(`camera.switch.names.${cams.wanted}`),
+                                  live: t(`camera.switch.names.${cams.other}`),
+                                })}
+                              </p>
                             ) : info.error && <p className="text-xs text-amber-700 dark:text-amber-400 break-words">{info.error}</p>}
                           </div>
                         );

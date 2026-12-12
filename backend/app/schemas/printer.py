@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_serializer, field_validator, model_
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
 from backend.app.schemas.printer_location import normalize_location_name
+from backend.app.utils.printer_cameras import stored_roi
 
 
 def _mask_url_login(url: str | None) -> str | None:
@@ -143,6 +144,8 @@ class PrinterBase(BaseModel):
     external_camera_snapshot_url: str | None = None  # Optional single-frame override; #1177
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655, used when camera_light_mode is "selected"
+    detection_camera: Literal["chamber", "birdseye"] | None = None  # #3870, None = chamber
+    detection_camera_at_print_start: bool = False  # #3870, switch to it at print start
 
 
 class PrinterCreate(PrinterBase):
@@ -198,13 +201,16 @@ class PrinterUpdate(IgnoresNullForRequiredColumns):
     external_camera_snapshot_url: str | None = None  # #1177
     camera_rotation: int | None = None  # 0, 90, 180, 270 degrees
     camera_light_auto: bool | None = None  # #1655
+    detection_camera: Literal["chamber", "birdseye"] | None = None  # #3870
+    detection_camera_at_print_start: bool | None = None  # #3870
     # Plate changer capacity (#3575); null capacity turns counting off. The count
     # is normally reset through POST /printers/{id}/refill-plates.
     plate_capacity: int | None = Field(default=None, ge=1, le=999)
     plates_remaining: int | None = Field(default=None, ge=0, le=999)
     plate_changer_show_count: bool | None = None  # #3575
     plate_detection_enabled: bool | None = None
-    plate_detection_roi: PlateDetectionROI | None = None
+    plate_detection_roi: PlateDetectionROI | None = None  # the chamber's area
+    plate_detection_roi_birdseye: PlateDetectionROI | None = None  # #3870, null clears it
     wled_config: WLEDConfig | None = None
 
     @model_validator(mode="after")
@@ -240,8 +246,11 @@ class PrinterResponse(PrinterBase):
     external_camera_snapshot_url: str | None = None  # #1177
     camera_rotation: int = 0  # 0, 90, 180, 270 degrees
     camera_light_auto: bool = False  # #1655
+    detection_camera: Literal["chamber", "birdseye"] | None = None  # #3870
+    detection_camera_at_print_start: bool = False  # #3870
     plate_detection_enabled: bool = False
     plate_detection_roi: PlateDetectionROI | None = None
+    plate_detection_roi_birdseye: PlateDetectionROI | None = None  # #3870
     plate_capacity: int | None = None  # #3575
     plates_remaining: int | None = None  # #3575
     plate_changer_show_count: bool = True  # #3575
@@ -250,6 +259,16 @@ class PrinterResponse(PrinterBase):
 
     class Config:
         from_attributes = True
+
+    @field_validator("plate_detection_roi_birdseye", mode="before")
+    @classmethod
+    def _stored_birdseye_roi(cls, value: object) -> object:
+        """A malformed stored area reads as none, as the check treats it, so
+        one bad row cannot break GET /printers (#3870)."""
+        if isinstance(value, PlateDetectionROI):
+            return value
+        roi = stored_roi(value)
+        return dict(zip(("x", "y", "w", "h"), roi, strict=True)) if roi else None
 
     @field_validator("external_camera_url", "external_camera_snapshot_url", mode="after")
     @classmethod
@@ -701,6 +720,9 @@ class PrinterStatus(BaseModel):
     store_to_sdcard: bool = False  # Store sent files on SD card
     timelapse: bool = False  # Timelapse recording active
     ipcam: bool = False  # Live view enabled
+    # Live-view cameras (#3870): "chamber" / "birdseye", the one live now.
+    cameras: list[str] = []
+    active_camera: str | None = None
     wifi_signal: int | None = None  # WiFi signal strength in dBm
     wired_network: bool = False  # Ethernet connection detected
     door_open: bool = False  # Enclosure door open (X1/P1S/P2S/H2*)

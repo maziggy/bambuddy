@@ -28,6 +28,7 @@ from backend.app.services.slot_filament_weight import FilamentWeight
 from backend.app.utils.ams_drying import ACTIVE_DRY_STATUSES, DRY_COUNTDOWN_STALL_SECONDS
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.paho_teardown import discard_queued_publishes, retire_paho_client
+from backend.app.utils.printer_cameras import exposed_cameras, parse_camera_ids
 from backend.app.utils.tray_ids import (
     RACK_UNIT_IDS,
     AmsType,
@@ -1378,6 +1379,10 @@ class PrinterState:
     last_project_url: str | None = None
     timelapse: bool = False  # Timelapse recording active
     ipcam: bool = False  # Live view / camera streaming enabled
+    # The camera feeding the live view and the ones it can switch to (#3870),
+    # printer ids (4 chamber, 5 BirdsEye); None / [] until the printer says.
+    liveview_camera: int | None = None
+    liveview_cameras: list[int] = field(default_factory=list)
     wifi_signal: int | None = None  # WiFi signal strength in dBm
     wired_network: bool = False  # Ethernet connection detected (home_flag bit 18)
     # Enclosure door open (home_flag bit 23; models with a door sensor: X1/X1C/X1E/X2D/P2S/P3C/H2*)
@@ -1720,6 +1725,7 @@ class BambuMQTTClient:
         on_tray_change: Callable[[int, int], None] | None = None,
         on_fts_inlet_change: Callable[[int, str], None] | None = None,
         on_ams_presence_change: Callable[[int, int, bool], None] | None = None,
+        on_liveview_change: Callable[[int | None], None] | None = None,
     ):
         self.ip_address = ip_address
         self.serial_number = serial_number
@@ -1789,6 +1795,8 @@ class BambuMQTTClient:
         # historic fire-and-forget silence that made the AMS/Studio hand-off
         # feel random. See _check_assignment_verifications.
         self.on_assignment_verified = on_assignment_verified
+        # The live-view camera switched (#3870); see _update_state's ipcam branch.
+        self.on_liveview_change = on_liveview_change
         # Pending read-back verifications, keyed by (ams_id, tray_id). Each
         # value is the desired end-state we just pushed plus a monotonic
         # deadline. Populated by register_assignment_verification, drained by
@@ -6262,6 +6270,26 @@ class BambuMQTTClient:
                     if self.state.timelapse and self._was_running:
                         self._timelapse_during_print = True
                         logger.debug("[%s] Timelapse detected during print (from ipcam)", self.serial_number)
+                # Which camera feeds the live view, and which it can switch to (#3870).
+                if "support_liveview_cams" in ipcam_data:
+                    self.state.liveview_cameras = parse_camera_ids(ipcam_data.get("support_liveview_cams"))
+                if "current_liveview" in ipcam_data:
+                    current = ipcam_data.get("current_liveview")
+                    new_camera = current if isinstance(current, int) and not isinstance(current, bool) else None
+                    previous = self.state.liveview_camera
+                    if new_camera != previous:
+                        self.state.liveview_camera = new_camera
+                        logger.info("[%s] live view camera: %s -> %s", self.serial_number, previous, new_camera)
+                        # The first report is not a switch: nothing was streaming
+                        # from another camera that needs dropping. Nor is a change
+                        # on a printer with one live-view camera: nothing to
+                        # switch between, so no stream restart.
+                        if (
+                            previous is not None
+                            and len(exposed_cameras(self.state.liveview_cameras)) >= 2
+                            and self.on_liveview_change
+                        ):
+                            self.on_liveview_change(new_camera)
             else:
                 self.state.ipcam = ipcam_data is True
 
@@ -8697,6 +8725,29 @@ class BambuMQTTClient:
         self._airduct_mode_sent = mode_id
         self._airduct_mode_sent_at = time.time()
         logger.info("[%s] Set airduct mode to %s (modeId=%s, seq=%s)", self.serial_number, mode, mode_id, seq_id)
+        return True
+
+    def set_liveview_camera(self, camera_id: int) -> bool:
+        """Pick which camera feeds the live view (#3870).
+
+        As Bambu Studio sends it (DeviceManager.cpp command_switch_camera). It
+        is global: every viewer, Studio and Handy follow. The printer confirms
+        through ipcam.current_liveview in its next report (~1 s on an H3C).
+        """
+        if not self._client or not self.state.connected:
+            logger.warning("[%s] Cannot switch live view camera: not connected", self.serial_number)
+            return False
+        command = {
+            "camera": {
+                "command": "change_liveview_cam_idx",
+                "sequence_id": self._next_sequence_id(),
+                "camera_id": camera_id,
+                "peer_name": "studio",  # the value Studio sends; others untested
+                "version": 1,
+            }
+        }
+        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        logger.info("[%s] Live view camera -> %s", self.serial_number, camera_id)
         return True
 
     def set_chamber_light(self, on: bool) -> bool:

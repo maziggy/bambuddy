@@ -199,6 +199,13 @@ from backend.app.utils.filament_types import printer_filament_type, support_fila
 from backend.app.utils.fts_routing import extruder_for_inlet
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 from backend.app.utils.print_jobs import is_internal_printer_job
+from backend.app.utils.printer_cameras import (
+    CHAMBER,
+    camera_id,
+    captures_from_external_camera,
+    live_camera_for,
+    plate_roi_for,
+)
 from backend.app.utils.timelapse_baseline import baseline_names_now, video_sizes
 from backend.app.utils.tray_ids import AmsType, TrayLayout, external_tray_id, unit_ams_type, unit_label
 
@@ -2612,6 +2619,11 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         # Cooling/heating, switched on the printer's screen too: on an idle
         # printer nothing else moves the key (PSF-4).
         state.airduct_mode,
+        # The live-view camera, switched from Studio, Handy or the screen too:
+        # a discrete event, so no traffic, but an idle printer's open clients
+        # would otherwise see it only on the 30 s fallback poll (#3870).
+        state.liveview_camera,
+        tuple(state.liveview_cameras),
     )
     status_key = f"{status_key}:{machine_key}"
 
@@ -4662,17 +4674,18 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
                 logger.info("[SNAPSHOT] External camera frame: %s bytes", len(frame_data))
                 return _apply_camera_rotation(frame_data, printer, logger)
 
-        # Try buffered frame from active stream
-        from backend.app.api.routes.camera import _active_chamber_streams, _active_streams, get_buffered_frame
+        # A running stream's frame. Its camera allows one connection, so with
+        # none to give (starting, or restarting after a live-view switch) wait
+        # briefly for one, then skip rather than compete (#1348, #3870).
+        from backend.app.api.routes.camera import wait_for_live_frame
 
-        active_for_printer = [k for k in _active_streams if k.startswith(f"{printer_id}-")]
-        active_chamber = [k for k in _active_chamber_streams if k.startswith(f"{printer_id}-")]
-        buffered_frame = get_buffered_frame(printer_id)
-
-        if (active_for_printer or active_chamber) and buffered_frame:
-            logger.info("[SNAPSHOT] Using buffered frame for printer %s: %s bytes", printer_id, len(buffered_frame))
-            if len(buffered_frame) <= 2_500_000:
+        defer, buffered_frame = await wait_for_live_frame(printer_id)
+        if defer:
+            if buffered_frame and len(buffered_frame) <= 2_500_000:
+                logger.info("[SNAPSHOT] Using buffered frame for printer %s: %s bytes", printer_id, len(buffered_frame))
                 return _apply_camera_rotation(buffered_frame, printer, logger)
+            logger.info("[SNAPSHOT] Live view has no usable frame for printer %s; skipping", printer_id)
+            return None
 
         # Fresh capture from printer camera
         logger.info("[SNAPSHOT] Capturing fresh frame for printer %s", printer_id)
@@ -5956,6 +5969,43 @@ async def _start_slicer_resend_run(
     return archive
 
 
+def _switch_to_detection_camera(printer_id: int, printer, logger) -> None:
+    """Put the live view on the camera failure detection reads, once (#3870).
+
+    Opt-in per printer (``detection_camera_at_print_start``): detection pauses
+    while the other camera is live, so a view left on it in Studio or Handy
+    would leave the print unwatched. Only at print start, never at any other
+    time. The command is sent and not waited on, so it never holds up the
+    start; the MQTT callback picks up the confirming report like any switch.
+    Not for an external camera (failure detection's rule: enabled and a URL),
+    which the live-view switch does not move.
+    """
+    try:
+        if printer.detection_camera_at_print_start is not True:
+            return
+        if printer.external_camera_enabled and printer.external_camera_url:
+            return
+        state = printer_manager.get_status(printer_id)
+        live = live_camera_for(state)
+        if state is None or not state.connected or live is None:
+            return
+        wanted = printer.detection_camera or CHAMBER
+        target = camera_id(wanted)
+        if live == wanted or target is None or target not in state.liveview_cameras:
+            return
+        client = printer_manager.get_client(printer_id)
+        sent = bool(client and client.set_liveview_camera(target))
+        logger.info(
+            "[DETECTION CAMERA] Print start on printer %s: %s -> %s, %s",
+            printer_id,
+            live,
+            wanted,
+            "switch sent" if sent else "switch could not be sent",
+        )
+    except Exception:
+        logger.warning("[DETECTION CAMERA] Switch at print start failed for printer %s", printer_id, exc_info=True)
+
+
 # camera:view_own streams (#3854) end with every print start and end, whoever
 # calls the handler (the printer manager, reconcile_stale_active_prints).
 @ends_own_camera_views(starts_print=True)
@@ -6074,6 +6124,9 @@ async def on_print_start(printer_id: int, data: dict):
         logger.info(
             f"[PLATE CHECK] printer_id={printer_id}, plate_detection_enabled={printer.plate_detection_enabled if printer else 'NO PRINTER'}"
         )
+        # Objects found on the plate paused the print (#3870: then the view is
+        # left alone, see _switch_to_detection_camera below).
+        plate_check_paused = False
         if printer and printer.plate_detection_enabled:
             logger.info("[PLATE CHECK] ENTERING plate detection code for printer %s", printer_id)
             # Release the pooled DB connection before the plate-detection camera
@@ -6087,23 +6140,6 @@ async def on_print_start(printer_id: int, data: dict):
             try:
                 from backend.app.services.plate_detection import check_plate_empty
 
-                # Build ROI tuple from printer settings if available
-                roi = None
-                if all(
-                    [
-                        printer.plate_detection_roi_x is not None,
-                        printer.plate_detection_roi_y is not None,
-                        printer.plate_detection_roi_w is not None,
-                        printer.plate_detection_roi_h is not None,
-                    ]
-                ):
-                    roi = (
-                        printer.plate_detection_roi_x,
-                        printer.plate_detection_roi_y,
-                        printer.plate_detection_roi_w,
-                        printer.plate_detection_roi_h,
-                    )
-
                 # The light is held, not switched, so a live view opened
                 # meanwhile keeps it when the check lets go (SP-C11). Every
                 # printer, whatever the camera light mode: detection needs it.
@@ -6112,6 +6148,10 @@ async def on_print_start(printer_id: int, data: dict):
                 check_failure: str | None = None
                 async with camera_light(printer, any_mode=True, settle=2.5):
                     logger.info("[PLATE CHECK] Running plate detection for printer %s", printer_id)
+                    # References are per camera; an external camera has no BirdsEye.
+                    # The manual check's rule: the camera the capture really reads (#3870).
+                    use_external = captures_from_external_camera(printer)
+                    plate_camera = None if use_external else live_camera_for(printer_manager.get_status(printer_id))
                     plate_result = await check_plate_empty(
                         printer_id=printer_id,
                         ip_address=printer.ip_address,
@@ -6120,9 +6160,10 @@ async def on_print_start(printer_id: int, data: dict):
                         include_debug_image=False,
                         external_camera_url=printer.external_camera_url,
                         external_camera_type=printer.external_camera_type,
-                        use_external=printer.external_camera_enabled,
-                        roi=roi,
+                        use_external=use_external,
+                        roi=plate_roi_for(printer, plate_camera),  # the camera's own area (#3870)
                         external_camera_snapshot_url=printer.external_camera_snapshot_url,
+                        camera=plate_camera,
                     )
 
                     # No reference to compare against is a check that did not
@@ -6152,6 +6193,7 @@ async def on_print_start(printer_id: int, data: dict):
                             )
 
                 if objects_detected:
+                    plate_check_paused = True
                     # Send notification about plate not empty
                     await ws_manager.broadcast(
                         {
@@ -6222,6 +6264,12 @@ async def on_print_start(printer_id: int, data: dict):
                 data.get("subtask_name", ""),
             )
             return
+
+        # After the plate check, which must not capture mid-switch, and only for
+        # a user's print: the printer's own jobs keep their view. Not when the
+        # check paused the print: someone is about to look at the plate (#3870).
+        if not plate_check_paused:
+            _switch_to_detection_camera(printer_id, printer, logger)
 
         # The global switch is the master: off, no printer archives prints
         # started outside Bambuddy; on, each printer's own switch decides.
@@ -9792,15 +9840,18 @@ async def on_finish_photo_moment(printer_id: int, data: dict):
                         len(frame_bytes),
                     )
             elif frame_bytes is None:
-                from backend.app.api.routes.camera import get_buffered_frame
+                from backend.app.api.routes.camera import wait_for_live_frame
 
-                buffered = get_buffered_frame(printer_id)
-                if buffered:
+                # Never a second connection beside a running stream, also while
+                # it restarts after a live-view switch (#1348, #3870).
+                defer, buffered = await wait_for_live_frame(printer_id)
+                if defer:
                     frame_bytes = buffered
-                    logger.info(
-                        "[FINISH-PHOTO-MOMENT] used buffered RTSP frame (%d bytes)",
-                        len(frame_bytes),
-                    )
+                    if frame_bytes:
+                        logger.info(
+                            "[FINISH-PHOTO-MOMENT] used buffered RTSP frame (%d bytes)",
+                            len(frame_bytes),
+                        )
                 else:
                     from backend.app.services.camera import capture_camera_frame_bytes
 
@@ -11526,7 +11577,7 @@ async def _close_out_print(printer_id: int, data: dict):
         try:
             logger.info("[PHOTO-BG] Starting finish photo capture for archive %s", archive_id)
 
-            from backend.app.api.routes.camera import _active_chamber_streams, _active_streams, get_buffered_frame
+            from backend.app.api.routes.camera import wait_for_live_frame
 
             # Read phase: settings + printer + archive in a short session, released
             # BEFORE the capture pipeline below. The capture (timelapse last-frame,
@@ -11693,15 +11744,14 @@ async def _close_out_print(printer_id: int, data: dict):
                             await asyncio.to_thread(photo_path.write_bytes, frame_data)
                             logger.info("[PHOTO-BG] Saved external camera frame: %s", photo_filename)
                     else:
-                        # Check if camera stream is active - use buffered frame to avoid freeze
-                        # Check both RTSP streams (_active_streams) and chamber image streams (_active_chamber_streams)
-                        active_for_printer = [k for k in _active_streams if k.startswith(f"{printer_id}-")]
-                        active_chamber_for_printer = [
-                            k for k in _active_chamber_streams if k.startswith(f"{printer_id}-")
-                        ]
-                        buffered_frame = get_buffered_frame(printer_id)
+                        # A running stream's frame, waiting briefly when it has
+                        # none (starting, or restarting after a live-view switch):
+                        # never a second connection beside it (#1348, #3870).
+                        defer, buffered_frame = await wait_for_live_frame(printer_id)
 
-                        if (active_for_printer or active_chamber_for_printer) and buffered_frame:
+                        if defer and not buffered_frame:
+                            logger.info("[PHOTO-BG] Live view has no frame yet; no photo rather than competing")
+                        elif buffered_frame:
                             # Use frame from active stream
                             logger.info("[PHOTO-BG] Using buffered frame from active stream")
                             buffered_frame = _apply_camera_rotation(buffered_frame, printer, logger)

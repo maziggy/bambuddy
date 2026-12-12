@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { render } from '../utils';
@@ -371,5 +371,103 @@ describe('EmbeddedCameraViewer with camera:view_own only (#3854)', () => {
     });
 
     expect(await screen.findByText(/Reconnecting in/)).toBeInTheDocument();
+  });
+});
+
+// Chamber / BirdsEye in the overlay viewer (#3870).
+describe('EmbeddedCameraViewer live-view camera (#3870)', () => {
+  const savedViewer = (width: number) =>
+    vi.mocked(localStorage.getItem).mockImplementation((key: string) =>
+      key === 'embeddedCameraState_7' ? JSON.stringify({ x: 0, y: 64, width, height: 400 }) : null,
+    );
+
+  let stops = 0;
+
+  afterEach(() => {
+    vi.mocked(localStorage.getItem).mockReset();
+  });
+
+  beforeEach(() => {
+    localStorage.clear();
+    // Wide enough for the group; in a narrower one the label is the switch.
+    savedViewer(600);
+    stops = 0;
+    server.use(
+      http.post('/api/v1/printers/:id/camera/stop', () => {
+        stops += 1;
+        return HttpResponse.json({ success: true });
+      }),
+      http.get('/api/v1/printers/:id/camera/status', () => HttpResponse.json({ active: true, stalled: false })),
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json({ connected: true, state: 'IDLE', cameras: ['chamber', 'birdseye'], active_camera: 'birdseye' }),
+      ),
+      http.post('/api/v1/printers/:id/camera/liveview', () => HttpResponse.json({ active_camera: 'chamber' })),
+    );
+  });
+
+  it('shows the switch in its header and the live camera on the video', async () => {
+    render(viewer());
+    const group = await screen.findByRole('group', { name: 'Live view camera' });
+    expect(within(group).getByRole('button', { name: 'BirdsEye' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('live-camera-label')).toHaveTextContent('BirdsEye');
+    // A plain label beside the header's group.
+    expect(within(screen.getByTestId('live-camera-label')).queryByRole('button')).toBeNull();
+  });
+
+  it('makes the label on the video the switch in a narrow viewer, where the group would crowd out the name', async () => {
+    savedViewer(400);
+    render(viewer());
+    const chip = await screen.findByRole('button', { name: 'Switch to Chamber' });
+    expect(screen.getByTestId('live-camera-label')).toContainElement(chip);
+    expect(screen.queryByRole('group', { name: 'Live view camera' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Switch to/ })).toHaveLength(1);
+  });
+
+  it('names the live camera on the switch when minimized, with no video to label', async () => {
+    render(viewer());
+    await screen.findByRole('group', { name: 'Live view camera' });
+    fireEvent.click(screen.getByTitle('Minimize'));
+    const chip = await screen.findByRole('button', { name: 'Switch to Chamber' });
+    expect(chip).toHaveTextContent('BirdsEye');
+    expect(screen.queryByRole('group', { name: 'Live view camera' })).toBeNull();
+  });
+
+  it('covers the video from the click until the new camera\'s first frame', async () => {
+    render(viewer());
+    const group = await screen.findByRole('group', { name: 'Live view camera' });
+    const first = screen.getByAltText('Camera stream');
+    fireEvent.load(first);
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Chamber' }));
+    expect(await screen.findByText('Switching to Chamber…')).toBeInTheDocument();
+
+    // Reopened once confirmed: the old img fires no load for the new camera.
+    await waitFor(() => expect(screen.getByAltText('Camera stream')).not.toBe(first));
+    expect(screen.getByText('Switching to Chamber…')).toBeInTheDocument();
+    fireEvent.load(screen.getByAltText('Camera stream'));
+    await waitFor(() => expect(screen.queryByText('Switching to Chamber…')).toBeNull());
+    // Reopened, not stopped: the backend restarted the stream itself.
+    expect(stops).toBe(0);
+  });
+
+  it('drops the overlay at once when the printer does not confirm', async () => {
+    server.use(
+      http.post('/api/v1/printers/:id/camera/liveview', () =>
+        HttpResponse.json({ detail: 'The printer did not confirm the camera switch' }, { status: 504 }),
+      ),
+    );
+    render(viewer());
+    const group = await screen.findByRole('group', { name: 'Live view camera' });
+    const img = screen.getByAltText('Camera stream');
+    fireEvent.load(img);
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Chamber' }));
+
+    expect(
+      await screen.findByText('The printer did not confirm the camera switch. It may be busy; try again in a moment.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Switching to Chamber…')).toBeNull();
+    expect(screen.getByAltText('Camera stream')).toBe(img);
+    expect(stops).toBe(0);
   });
 });

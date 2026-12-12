@@ -43,6 +43,7 @@ from backend.app.services.log_reader import (
 from backend.app.services.network_utils import get_network_interfaces
 from backend.app.services.printer_manager import printer_manager
 from backend.app.utils.local_time import utcnow_naive
+from backend.app.utils.printer_cameras import camera_name, exposed_cameras
 
 router = APIRouter(prefix="/support", tags=["support"])
 logger = logging.getLogger(__name__)
@@ -976,6 +977,11 @@ async def _collect_support_info() -> dict:
                     "has_vt_tray": has_vt_tray,
                     "external_camera_configured": bool(printer.external_camera_url),
                     "camera_light_auto": bool(printer.camera_light_auto),
+                    "detection_camera": printer.detection_camera,
+                    "detection_camera_at_print_start": bool(printer.detection_camera_at_print_start),
+                    # Live-view cameras and the one live now (#3870), as the status has them
+                    "cameras": exposed_cameras(state.liveview_cameras) if state else [],
+                    "active_camera": camera_name(state.liveview_camera) if state else None,
                     "plate_detection_enabled": printer.plate_detection_enabled,
                     "obico_enabled": obico_globally_enabled
                     and (obico_enabled_set is None or printer.id in obico_enabled_set),

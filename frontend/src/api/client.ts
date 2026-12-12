@@ -525,12 +525,15 @@ export interface Printer {
   external_camera_enabled: boolean;
   external_camera_snapshot_url: string | null;  // optional single-frame override (#1177)
   camera_rotation: number;  // 0, 90, 180, 270 degrees
+  detection_camera?: LiveviewCamera | null;  // the camera failure detection reads; null = chamber (#3870)
+  detection_camera_at_print_start?: boolean;  // switch the live view to that camera when a print starts (#3870)
   camera_light_auto: boolean;  // picked for the chamber light when camera_light_mode is 'selected' (#1655)
   plate_capacity: number | null;  // plates the plate changer holds; null = no counting (#3575)
   plate_changer_show_count: boolean;  // show the plate count on the printer card (#3575)
   plates_remaining: number | null;  // plates left before a refill / bin emptying is due (#3575)
   plate_detection_enabled: boolean;  // Check plate before print
-  plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection
+  plate_detection_roi?: PlateDetectionROI;  // ROI for plate detection (the chamber camera's on a two-camera printer)
+  plate_detection_roi_birdseye?: PlateDetectionROI | null;  // the BirdsEye camera's own area (#3870)
   wear_cost_per_hour: number | null;  // Wear cost per printing hour (#694)
   abrasive_wear_cost_per_hour: number | null;  // Wear cost per printing hour for abrasive filament, null = the normal rate (#3911)
   dispatch_priority: number | null;  // Place in the pick order of any-model jobs, lowest first (#2915)
@@ -789,6 +792,9 @@ export interface PreheatNote {
   chamber_target: number;
 }
 
+/** A camera that can feed a printer's live view (#3870). */
+export type LiveviewCamera = 'chamber' | 'birdseye';
+
 export interface PrinterStatus {
   id: number;
   name: string;
@@ -826,6 +832,8 @@ export interface PrinterStatus {
   store_to_sdcard: boolean;  // Store sent files on SD card
   timelapse: boolean;  // Timelapse recording active
   ipcam: boolean;  // Live view enabled
+  cameras?: LiveviewCamera[];  // live-view cameras the printer can switch between, chamber first; [] for one (#3870)
+  active_camera?: LiveviewCamera | null;  // the one feeding the live view now (#3870)
   wifi_signal: number | null;  // WiFi signal strength in dBm
   wired_network: boolean;  // Ethernet connection detected
   door_open: boolean;  // Enclosure door open (models with a door sensor: X1/X1C/X1E/X2D/P2S/H2*)
@@ -967,12 +975,15 @@ export interface PrinterCreate {
   external_camera_enabled?: boolean;
   external_camera_snapshot_url?: string | null;
   camera_rotation?: number;
+  detection_camera?: LiveviewCamera | null;
+  detection_camera_at_print_start?: boolean;
   camera_light_auto?: boolean;
   plate_capacity?: number | null;
   plates_remaining?: number | null;
   plate_changer_show_count?: boolean;
   plate_detection_enabled?: boolean;
   plate_detection_roi?: PlateDetectionROI;
+  plate_detection_roi_birdseye?: PlateDetectionROI | null;  // #3870, null clears it
   wear_cost_per_hour?: number | null;
   abrasive_wear_cost_per_hour?: number | null;
   dispatch_priority?: number | null;
@@ -1000,6 +1011,7 @@ export interface PlateDetectionResult {
   reference_count?: number;
   max_references?: number;
   roi?: PlateDetectionROI;
+  camera?: LiveviewCamera | null;  // whose references and area the check used; null for one camera (#3870)
 }
 
 export interface PlateDetectionStatus {
@@ -1008,11 +1020,13 @@ export interface PlateDetectionStatus {
   reference_count: number;
   max_references: number;
   message: string;
+  camera?: LiveviewCamera | null;  // the camera the plate check uses; null for one camera (#3870)
 }
 
 export interface CalibrationResult {
   success: boolean;
   message: string;
+  camera?: LiveviewCamera | null;  // the camera the reference was taken from (#3870)
 }
 
 export interface PlateReference {
@@ -1021,6 +1035,7 @@ export interface PlateReference {
   timestamp: string;
   has_image: boolean;
   thumbnail_url: string;
+  camera?: LiveviewCamera | null;  // untagged = chamber (#3870)
 }
 
 // Archive types
@@ -4120,7 +4135,8 @@ export interface ObicoDetectionEvent {
 export interface ObicoStatus {
   is_running: boolean;
   last_error: string | null;
-  per_printer: Record<string, { class: string; frame_count: number; score: number }>;
+  // error_code 'camera_not_live': paused while the other camera is live (#3870)
+  per_printer: Record<string, { class: string; frame_count: number; score: number; error?: string | null; error_code?: string | null }>;
   thresholds: { low: number; high: number; pause?: number };
   history: ObicoDetectionEvent[];
   enabled: boolean;
@@ -4136,7 +4152,8 @@ export interface ObicoPrinterStatus {
   enabled: boolean;
   // null = all printers are monitored
   monitored_printers: number[] | null;
-  per_printer: Record<string, { class: string; frame_count: number; score: number }>;
+  // error_code 'camera_not_live': paused while the other camera is live (#3870)
+  per_printer: Record<string, { class: string; frame_count: number; score: number; error?: string | null; error_code?: string | null }>;
   // null = no error, or the viewer lacks settings:read (error strings can embed config URLs)
   last_error: string | null;
 }
@@ -6222,6 +6239,12 @@ export const api = {
   // Chamber Light Control
   setChamberLight: (printerId: number, on: boolean) =>
     request<{ success: boolean; message: string }>(`/printers/${printerId}/chamber-light?on=${on}`, {
+      method: 'POST',
+    }),
+
+  // Live-view camera (#3870): answers once the printer confirms the switch.
+  setLiveviewCamera: (printerId: number, camera: LiveviewCamera) =>
+    request<{ active_camera: LiveviewCamera }>(`/printers/${printerId}/camera/liveview?camera=${camera}`, {
       method: 'POST',
     }),
 

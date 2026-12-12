@@ -30,7 +30,12 @@ import SliceFilamentSettings from './SliceFilamentSettings';
 import type { DesignOverride, PlateFilament } from '../types/plates';
 import type { SettingValue } from '../types/slicerSettings';
 import { effectiveProcessValues, processFilamentSlots } from '../utils/processFilamentSlots';
-import { hasRotation, type ObjectRotationMap } from '../utils/objectRotation';
+import {
+  hasPosition,
+  hasRotation,
+  type ObjectPositionMap,
+  type ObjectRotationMap,
+} from '../utils/objectRotation';
 import {
   designFilamentSettingKeysPayload,
   filamentSettingOverridesPayload,
@@ -430,12 +435,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // Kept across plate visits so Slice all includes every edit; the viewer
   // itself selects and filters the objects visible on the current plate.
   const [rotationEdits, setRotationEdits] = useState<ObjectRotationMap>({});
-  useEffect(() => setRotationEdits({}), [source.kind, source.id]);
-  const hasObjectRotations = Object.values(rotationEdits).some(hasRotation);
-  const changeRotationEdits = (next: ObjectRotationMap) => {
-    setRotationEdits(next);
-    if (Object.values(next).some(hasRotation)) setAutoOrient(false);
-  };
+  const [positionEdits, setPositionEdits] = useState<ObjectPositionMap>({});
+  useEffect(() => {
+    setRotationEdits({});
+    setPositionEdits({});
+  }, [source.kind, source.id]);
+  const changeRotationEdits = (next: ObjectRotationMap) => setRotationEdits(next);
 
   // #2622: process settings the designer changed away from the stock preset,
   // carried onto the picked process profile so a cross-printer re-slice keeps
@@ -1247,14 +1252,29 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     ) {
       throw new Error(t('slice.allPresetsRequired'));
     }
-    const objectRotations = Object.entries(rotationEdits)
-      .filter(([, rotation]) => hasRotation(rotation))
-      .map(([index, rotation]) => ({
-        instance_index: Number(index),
-        x: rotation.x,
-        y: rotation.y,
-        z: rotation.z,
-      }));
+    const instanceIndexes = new Set([
+      ...Object.keys(rotationEdits),
+      ...Object.keys(positionEdits),
+    ]);
+    const objectRotations = [...instanceIndexes]
+      .map(Number)
+      .sort((a, b) => a - b)
+      .flatMap((index) => {
+        const rotation = rotationEdits[index];
+        const hasAngles = hasRotation(rotation);
+        const hasMotion = hasPosition(positionEdits[index]);
+        if (!hasAngles && !hasMotion) return [];
+        return [{
+          instance_index: index,
+          x: rotation?.x ?? 0,
+          y: rotation?.y ?? 0,
+          z: rotation?.z ?? 0,
+          ...(hasMotion ? {
+            translate_x_mm: positionEdits[index].x,
+            translate_y_mm: positionEdits[index].y,
+          } : {}),
+        }];
+      });
     return {
       printer_preset: printerPreset,
       process_preset: processPreset,
@@ -1325,6 +1345,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   const isEnqueuing = enqueueMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
+  // Automatic previews use the exact same body as a real slice. The semantic
+  // signature preserves object identity across renders without hiding any
+  // rotation, position, preset, or automatic-option changes from the endpoint.
+  const previewRequest = (autoOrient || autoArrange) && isReady && !needsPlatePicker
+    ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate)
+    : null;
+  const previewSignature = previewRequest ? JSON.stringify(previewRequest) : '';
 
   // Step 1: plate picker for multi-plate 3MF sources. Cancelling closes the
   // entire flow (matches the existing PlatePickerModal contract used by the
@@ -1427,8 +1454,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 selectedPlateId={selectedPlate}
                 sliceAllPlates={sliceAllPlates}
                 rotations={rotationEdits}
+                positions={positionEdits}
+                autoOrient={autoOrient}
+                autoArrange={autoArrange}
                 disabled={isEnqueuing}
                 onRotationsChange={changeRotationEdits}
+                onPositionsChange={setPositionEdits}
+                getPreviewRequest={() => previewRequest}
+                previewSignature={previewSignature}
               />
               {/* Two columns once there is room for them. The left keeps the
                   "what am I slicing with" decisions together; the right gives
@@ -1776,13 +1809,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     type="checkbox"
                     checked={autoOrient}
                     onChange={(e) => setAutoOrient(e.target.checked)}
-                    disabled={isEnqueuing || hasObjectRotations}
+                    disabled={isEnqueuing}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>
                     {t('slice.autoOrient')}
                     <span className="block text-xs text-bambu-gray/70">
-                      {hasObjectRotations ? t('slice.orientation.autoOrientConflict') : t('slice.autoOrientHint')}
+                      {t('slice.autoOrientHint')}
                     </span>
                   </span>
                 </label>

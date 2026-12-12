@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Box, RotateCcw } from 'lucide-react';
-import { api } from '../api/client';
+import { Box, Loader2, RotateCcw } from 'lucide-react';
+import { api, type SliceRequest } from '../api/client';
 import {
+  hasPosition,
   hasRotation,
   normalizeAngle,
+  ZERO_POSITION,
   ZERO_ROTATION,
+  type ObjectPosition,
+  type ObjectPositionMap,
   type ObjectRotationMap,
   type RotationAngles,
 } from '../utils/objectRotation';
@@ -19,8 +23,15 @@ interface SliceObjectOrientationProps {
   selectedPlateId: number | null;
   sliceAllPlates: boolean;
   rotations: ObjectRotationMap;
+  positions: ObjectPositionMap;
+  autoOrient: boolean;
+  autoArrange: boolean;
   disabled?: boolean;
   onRotationsChange: (rotations: ObjectRotationMap) => void;
+  onPositionsChange: (positions: ObjectPositionMap) => void;
+  /** Body for the exact automatic-preview endpoint and its semantic hash. */
+  getPreviewRequest: () => SliceRequest | null;
+  previewSignature: string;
 }
 
 export function SliceObjectOrientation({
@@ -28,17 +39,37 @@ export function SliceObjectOrientation({
   selectedPlateId,
   sliceAllPlates,
   rotations,
+  positions = {},
+  autoOrient = false,
+  autoArrange = false,
   disabled = false,
   onRotationsChange,
+  onPositionsChange = () => undefined,
+  getPreviewRequest = () => null,
+  previewSignature = '',
 }: SliceObjectOrientationProps) {
   const { t } = useTranslation();
   const [objects, setObjects] = useState<EditableModelObject[]>([]);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [interactionMode, setInteractionMode] = useState<'rotate' | 'move'>('rotate');
   const [url, setUrl] = useState<string | null>(
     source.kind === 'libraryFile' ? api.getLibraryFileDownloadUrl(source.id) : null,
   );
+  const [automaticUrl, setAutomaticUrl] = useState<string | null>(null);
+  const [previewPending, setPreviewPending] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewGeneration = useRef(0);
+  const previewAbort = useRef<AbortController | null>(null);
+  const previewRequestRef = useRef(getPreviewRequest);
+  const automaticUrlRef = useRef<string | null>(null);
+  previewRequestRef.current = getPreviewRequest;
   const fileType = source.filename.toLowerCase().endsWith('.stl') ? 'stl' : '3mf';
+
+  const replaceAutomaticUrl = (next: string | null) => {
+    if (automaticUrlRef.current) URL.revokeObjectURL(automaticUrlRef.current);
+    automaticUrlRef.current = next;
+    setAutomaticUrl(next);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -65,6 +96,54 @@ export function SliceObjectOrientation({
     return () => { cancelled = true; };
   }, [source.kind, source.id]);
 
+  useEffect(() => {
+    // While a new result is computing, return to the source editor. Completed
+    // slicer geometry is never shown with a second manual-transform overlay.
+    replaceAutomaticUrl(null);
+    if (!autoOrient && !autoArrange) {
+      previewGeneration.current += 1;
+      previewAbort.current?.abort();
+      setPreviewPending(false);
+      replaceAutomaticUrl(null);
+      return;
+    }
+    const timeout = window.setTimeout(async () => {
+      const previewRequest = previewRequestRef.current();
+      if (!previewRequest) {
+        setPreviewPending(false);
+        return;
+      }
+      const generation = ++previewGeneration.current;
+      previewAbort.current?.abort();
+      const controller = new AbortController();
+      previewAbort.current = controller;
+      setPreviewPending(true);
+      setPreviewError(null);
+      try {
+        const blob = source.kind === 'libraryFile'
+          ? await api.previewLibraryGeometry(source.id, previewRequest, controller.signal)
+          : await api.previewArchiveGeometry(source.id, previewRequest, controller.signal);
+        if (generation !== previewGeneration.current) return;
+        replaceAutomaticUrl(URL.createObjectURL(blob));
+      } catch (error: unknown) {
+        if (generation !== previewGeneration.current || (error instanceof Error && error.name === 'AbortError')) return;
+        setPreviewError(error instanceof Error ? error.message : String(error));
+      } finally {
+        if (generation === previewGeneration.current) setPreviewPending(false);
+      }
+    }, 750);
+    return () => {
+      window.clearTimeout(timeout);
+      previewGeneration.current += 1;
+      previewAbort.current?.abort();
+    };
+  }, [autoOrient, autoArrange, previewSignature, source.kind, source.id]);
+
+  useEffect(() => () => {
+    previewAbort.current?.abort();
+    if (automaticUrlRef.current) URL.revokeObjectURL(automaticUrlRef.current);
+  }, []);
+
   const activeObjects = useMemo(() => {
     if (sliceAllPlates || selectedPlateId == null || !objects.some((object) => object.plateId != null)) {
       return objects;
@@ -85,8 +164,18 @@ export function SliceObjectOrientation({
     onRotationsChange(next);
   };
 
+  const changePosition = (index: number, position: ObjectPosition) => {
+    const next = { ...positions };
+    if (hasPosition(position)) next[index] = position;
+    else delete next[index];
+    onPositionsChange(next);
+  };
+
+  const rotationLocked = disabled || autoOrient;
+  const movementLocked = disabled || autoArrange;
   const selectedObject = activeObjects.find((object) => object.instanceIndex === selectedIndex);
   const selectedRotation = (selectedIndex == null ? undefined : rotations[selectedIndex]) ?? ZERO_ROTATION;
+  const selectedPosition = (selectedIndex == null ? undefined : positions[selectedIndex]) ?? ZERO_POSITION;
   const objectLabel = (object: EditableModelObject) => object.name
     || t('slice.orientation.objectFallback', { index: object.instanceIndex + 1 });
 
@@ -100,8 +189,11 @@ export function SliceObjectOrientation({
           </h4>
           <p className="text-xs text-bambu-gray/80 mt-1">{t('slice.orientation.hint')}</p>
         </div>
-        {Object.keys(rotations).length > 0 && (
-          <Button variant="secondary" size="sm" disabled={disabled} onClick={() => onRotationsChange({})}>
+        {(Object.keys(rotations).length > 0 || Object.keys(positions).length > 0) && (
+          <Button variant="secondary" size="sm" disabled={disabled} onClick={() => {
+            onRotationsChange({});
+            onPositionsChange({});
+          }}>
             <RotateCcw className="w-3.5 h-3.5" />
             {t('slice.orientation.resetAll')}
           </Button>
@@ -115,18 +207,29 @@ export function SliceObjectOrientation({
             </div>
           ) : url ? (
             <ModelViewer
-              url={url}
-              fileType={fileType}
+              url={automaticUrl ?? url}
+              fileType={automaticUrl ? '3mf' : fileType}
               selectedPlateId={sliceAllPlates ? null : selectedPlateId}
-              rotationEditing={!disabled}
-              objectRotations={rotations}
+              geometryEditing={!automaticUrl}
+              rotationEditing={!automaticUrl && !rotationLocked && interactionMode === 'rotate'}
+              positionEditing={!automaticUrl && !movementLocked && interactionMode === 'move'}
+              objectRotations={!automaticUrl && !autoOrient ? rotations : {}}
+              objectPositions={!automaticUrl && !autoArrange ? positions : {}}
+              interactionMode={interactionMode}
               selectedInstanceIndex={selectedIndex}
               onSelectInstance={setSelectedIndex}
               onObjectRotationChange={changeRotation}
+              onObjectPositionChange={changePosition}
               onEditableObjectsChange={setObjects}
               className="h-[400px]"
             />
           ) : null}
+          {previewPending && (
+            <div role="status" className="absolute left-3 top-3 flex items-center gap-2 rounded bg-bambu-dark/85 px-2 py-1 text-xs text-bambu-gray">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              {t('slice.orientation.previewUpdating')}
+            </div>
+          )}
         </div>
         <div className="min-w-0 flex flex-col gap-3">
           <div className="max-h-40 overflow-y-auto flex flex-wrap gap-1.5" aria-label={t('slice.orientation.objects')}>
@@ -145,7 +248,9 @@ export function SliceObjectOrientation({
               >
                 {objectLabel(object)}
                 <span className="ml-1 text-bambu-gray/70">#{object.instanceIndex + 1}</span>
-                {hasRotation(rotations[object.instanceIndex]) && <span className="ml-1 text-bambu-green">●</span>}
+                {(hasRotation(rotations[object.instanceIndex]) || hasPosition(positions[object.instanceIndex])) && (
+                  <span className="ml-1 text-bambu-green">●</span>
+                )}
               </button>
             ))}
             {activeObjects.length === 0 && !previewError && (
@@ -160,13 +265,39 @@ export function SliceObjectOrientation({
                 </span>
                 <button
                   type="button"
-                  disabled={disabled || !hasRotation(rotations[selectedIndex])}
-                  onClick={() => changeRotation(selectedIndex, ZERO_ROTATION)}
+                  disabled={disabled || (!hasRotation(rotations[selectedIndex]) && !hasPosition(positions[selectedIndex]))}
+                  onClick={() => {
+                    changeRotation(selectedIndex, ZERO_ROTATION);
+                    changePosition(selectedIndex, ZERO_POSITION);
+                  }}
                   className="text-xs text-bambu-gray hover:text-white disabled:opacity-40"
                 >
                   {t('slice.orientation.resetObject')}
                 </button>
               </div>
+              <div className="flex gap-2" role="group" aria-label={t('slice.orientation.interactionMode')}>
+                <Button
+                  variant={interactionMode === 'rotate' ? 'primary' : 'secondary'}
+                  size="sm"
+                  disabled={rotationLocked}
+                  aria-pressed={interactionMode === 'rotate'}
+                  onClick={() => setInteractionMode('rotate')}
+                >
+                  {t('slice.orientation.modeRotate')}
+                </Button>
+                <Button
+                  variant={interactionMode === 'move' ? 'primary' : 'secondary'}
+                  size="sm"
+                  disabled={movementLocked}
+                  aria-pressed={interactionMode === 'move'}
+                  onClick={() => setInteractionMode('move')}
+                >
+                  {t('slice.orientation.modeMove')}
+                </Button>
+              </div>
+              {rotationLocked && interactionMode === 'rotate' ? (
+                <p className="text-xs text-bambu-gray/70">{t('slice.orientation.autoOrientLocked')}</p>
+              ) : null}
               {(['x', 'y', 'z'] as const).map((axis) => (
                 <div key={`${selectedIndex}-${axis}`} className="grid grid-cols-[1.25rem_minmax(5rem,1fr)_auto_auto] items-center gap-1.5">
                   <label className="uppercase text-xs font-medium text-bambu-gray" htmlFor={`rotation-${selectedIndex}-${axis}`}>
@@ -179,13 +310,13 @@ export function SliceObjectOrientation({
                     integer={false}
                     step={1}
                     fallback={0}
-                    disabled={disabled}
+                    disabled={rotationLocked}
                     onChange={(value) => changeRotation(selectedIndex, { ...selectedRotation, [axis]: value })}
                     className="w-full px-2 py-1.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm"
                   />
                   <button
                     type="button"
-                    disabled={disabled}
+                    disabled={rotationLocked}
                     aria-label={t('slice.orientation.rotateMinus', { axis: axis.toUpperCase(), degrees: 90 })}
                     onClick={() => changeRotation(selectedIndex, {
                       ...selectedRotation,
@@ -197,7 +328,7 @@ export function SliceObjectOrientation({
                   </button>
                   <button
                     type="button"
-                    disabled={disabled}
+                    disabled={rotationLocked}
                     aria-label={t('slice.orientation.rotatePlus', { axis: axis.toUpperCase(), degrees: 90 })}
                     onClick={() => changeRotation(selectedIndex, {
                       ...selectedRotation,
@@ -209,6 +340,33 @@ export function SliceObjectOrientation({
                   </button>
                 </div>
               ))}
+              {interactionMode === 'move' && (
+                <div className="space-y-2 border-t border-bambu-dark-tertiary pt-3">
+                  {movementLocked ? (
+                    <p className="text-xs text-bambu-gray/70">{t('slice.orientation.autoArrangeLocked')}</p>
+                  ) : (
+                    (['x', 'y'] as const).map((axis) => (
+                      <div key={`${selectedIndex}-position-${axis}`} className="grid grid-cols-[2.5rem_minmax(5rem,1fr)_2.5rem] items-center gap-1.5">
+                        <label className="uppercase text-xs font-medium text-bambu-gray" htmlFor={`position-${selectedIndex}-${axis}`}>
+                          {axis}
+                        </label>
+                        <NumberInput
+                          id={`position-${selectedIndex}-${axis}`}
+                          aria-label={t('slice.orientation.positionAxisLabel', { axis: axis.toUpperCase() })}
+                          value={selectedPosition[axis as 'x' | 'y']}
+                          integer={false}
+                          step={1}
+                          fallback={0}
+                          disabled={movementLocked}
+                          onChange={(value) => changePosition(selectedIndex, { ...selectedPosition, [axis]: value })}
+                          className="w-full px-2 py-1.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm"
+                        />
+                        <span className="text-xs text-bambu-gray">{t('slice.orientation.millimetres')}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
               <p className="text-xs text-bambu-gray/70">{t('slice.orientation.degreesHint')}</p>
             </div>
           )}

@@ -81,6 +81,7 @@ vi.mock('three/examples/jsm/controls/TransformControls.js', () => ({
     setMode() {}
     setSpace() {}
     setRotationSnap() {}
+    setTranslationSnap() {}
     getHelper() { return this.helper; }
     attach(object: THREE.Object3D) { this.attached = object; }
     detach() { this.attached = null; }
@@ -107,11 +108,11 @@ import { ModelViewer } from '../../components/ModelViewer';
 import { viewerQuaternion } from '../../utils/objectRotation';
 
 // Binary STL of one triangle, enough for a bounding box.
-function tinyStl(): ArrayBuffer {
+function tinyStl(width = 20): ArrayBuffer {
   const buffer = new ArrayBuffer(84 + 50);
   const view = new DataView(buffer);
   view.setUint32(80, 1, true);
-  const floats = [0, 0, 1, 0, 0, 0, 20, 0, 0, 0, 20, 10];
+  const floats = [0, 0, 1, 0, 0, 0, width, 0, 0, 0, width, 10];
   floats.forEach((value, i) => view.setFloat32(84 + i * 4, value, true));
   return buffer;
 }
@@ -196,6 +197,30 @@ describe('ModelViewer controls', () => {
     expect(mesh.geometry.getAttribute('normal').getY(0)).toBe(1);
   });
 
+  it('keeps source instances editable when automatic options lock both gizmos', async () => {
+    const onObjects = vi.fn();
+    render(
+      <ModelViewer
+        url="/model.stl"
+        fileType="stl"
+        geometryEditing
+        objectPositions={{ 0: { x: 8, y: -3 } }}
+        onEditableObjectsChange={onObjects}
+      />,
+    );
+    await waitFor(() => expect(document.querySelector('.lucide-zoom-in')).not.toBeNull());
+    const model = mocks.scene!.children.find(
+      child => child instanceof THREE.Group
+        && child.children.some(instance => instance.userData.instanceIndex === 0),
+    )!;
+    const instance = model.children.find(child => child.userData.instanceIndex === 0) as THREE.Group;
+    expect(onObjects).toHaveBeenCalledWith([{ instanceIndex: 0, name: null, plateId: null }]);
+    expect(mocks.transformInstances).toHaveLength(0);
+    const pivot = instance.userData.rotationPivot as THREE.Vector3;
+    expect(instance.position.x - pivot.x).toBeCloseTo(8, 6);
+    expect(pivot.z - instance.position.z).toBeCloseTo(-3, 6);
+  });
+
   it('edits an STL through the same indexed instance group as 3MF', async () => {
     const onRotation = vi.fn();
     const { rerender } = render(
@@ -246,6 +271,49 @@ describe('ModelViewer controls', () => {
     });
     act(() => transform.emit('dragging-changed', { value: false }));
     expect(orbit.enabled).toBe(true);
+
+    // Moving does not mean "stop applying rotations": the other edit remains
+    // visible and attached to the same independently selectable STL instance.
+    rerender(
+      <ModelViewer
+        url="/model.stl"
+        fileType="stl"
+        positionEditing
+        objectRotations={{ 0: { x: 90, y: 0, z: 0 } }}
+        objectPositions={{ 0: { x: 8, y: -3 } }}
+        interactionMode="move"
+        selectedInstanceIndex={0}
+      />,
+    );
+    await waitFor(() => {
+      const current = mocks.scene!.children.find(
+        child => child instanceof THREE.Group
+          && child.children.some(instance => instance.userData.instanceIndex === 0),
+      )!;
+      const moved = current.children.find(child => child.userData.instanceIndex === 0) as THREE.Group;
+      expect(moved.quaternion.angleTo(viewerQuaternion({ x: 90, y: 0, z: 0 }))).toBeCloseTo(0, 6);
+      expect(moved.position.x - (moved.userData.rotationPivot as THREE.Vector3).x).toBeCloseTo(8, 6);
+      expect(mocks.transformInstances.at(-1)!.attached).toBe(moved);
+    });
+  });
+
+  it('ignores a stale model fetch that resolves after a newer model', async () => {
+    const pending = new Map<string, { resolve: (response: Response) => void; signal?: AbortSignal }>();
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => (
+      new Promise<Response>((resolve) => {
+        pending.set(String(input), { resolve, signal: init?.signal ?? undefined });
+      })
+    )));
+    const view = render(<ModelViewer url="/old.stl" fileType="stl" />);
+    view.rerender(<ModelViewer url="/new.stl" fileType="stl" />);
+    expect(pending.get('/old.stl')!.signal!.aborted).toBe(true);
+
+    await act(async () => pending.get('/new.stl')!.resolve(new Response(tinyStl(20))));
+    await waitFor(() => expect(document.querySelector('.lucide-zoom-in')).not.toBeNull());
+    await act(async () => pending.get('/old.stl')!.resolve(new Response(tinyStl(100))));
+    const mesh = previewMesh();
+    const bounds = new THREE.Box3().setFromObject(mesh);
+    expect(bounds.max.x - bounds.min.x).toBeCloseTo(20, 6);
   });
 
   it('rotates only the selected build instance in the editable scene', async () => {
@@ -320,6 +388,90 @@ describe('ModelViewer controls', () => {
       expect(current[1].quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1);
       expect(current[0].quaternion.angleTo(new THREE.Quaternion())).toBe(0);
     });
+  });
+
+  it('moves one selected build instance in the bed plane and preserves bed contact', async () => {
+    const zip = new JSZip();
+    zip.file('3D/3dmodel.model', `<model><resources><object id="1" name="Cube"><mesh><vertices>
+      <vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/><vertex x="0" y="3" z="1"/>
+      </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>
+      <build><item objectid="1"/><item objectid="1" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></build></model>`);
+    const data = await zip.generateAsync({ type: 'arraybuffer' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(data)));
+    const onPosition = vi.fn();
+    const props = {
+      url: '/copies.3mf',
+      fileType: '3mf',
+      rotationEditing: false,
+      positionEditing: true,
+      interactionMode: 'move' as const,
+      selectedInstanceIndex: 1,
+      onObjectPositionChange: onPosition,
+    };
+    const rotations = { 1: { x: 0, y: 0, z: 90 } };
+    const { rerender } = render(<ModelViewer {...props} objectRotations={rotations} objectPositions={{}} />);
+    await waitFor(() => expect(document.querySelector('.lucide-zoom-in')).not.toBeNull());
+    const model = mocks.scene!.children.find(
+      child => child instanceof THREE.Group
+        && child.children.some(instance => instance.userData.instanceIndex != null),
+    )!;
+    const instances = model.children.filter(child => child instanceof THREE.Group) as THREE.Group[];
+    const original = instances.map(instance => instance.position.clone());
+
+    rerender(<ModelViewer {...props} objectRotations={rotations} objectPositions={{ 1: { x: 5, y: -10 } }} />);
+    await waitFor(() => {
+      const moved = instances[1].position;
+      expect(moved.x - original[1].x).toBeCloseTo(5, 6);
+      expect(moved.z - original[1].z).toBeCloseTo(10, 6);
+    });
+    mocks.scene!.updateMatrixWorld(true);
+    expect(instances[0].position.toArray()).toEqual(original[0].toArray());
+    expect(new THREE.Box3().setFromObject(instances[1]).min.y).toBeCloseTo(0, 6);
+
+    const transform = mocks.transformInstances[0];
+    act(() => transform.emit('objectChange'));
+    expect(onPosition).toHaveBeenCalledWith(1, { x: 5, y: -10 });
+    expect(onPosition).toHaveBeenLastCalledWith(1, { x: 5, y: -10 });
+  });
+
+  it('maps duplicate mesh instances to separate plates by object occurrence', async () => {
+    const zip = new JSZip();
+    zip.file('3D/3dmodel.model', `<model><resources><object id="7" name="Shared"><mesh><vertices>
+      <vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/><vertex x="0" y="3" z="1"/>
+      </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>
+      <build><item objectid="7"/><item objectid="7" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></build></model>`);
+    zip.file('Metadata/model_settings.config', `<config>
+      <plate><metadata key="plater_id" value="1"/><model_instance>
+        <metadata key="object_id" value="7"/><metadata key="instance_id" value="0"/>
+      </model_instance></plate>
+      <plate><metadata key="plater_id" value="2"/><model_instance>
+        <metadata key="object_id" value="7"/><metadata key="instance_id" value="1"/>
+      </model_instance></plate>
+    </config>`);
+    const data = await zip.generateAsync({ type: 'arraybuffer' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(data)));
+    const onObjects = vi.fn();
+    const props = {
+      url: '/shared-plates.3mf',
+      fileType: '3mf',
+      rotationEditing: true,
+      objectRotations: {},
+      onEditableObjectsChange: onObjects,
+    };
+    const view = render(<ModelViewer {...props} selectedPlateId={1} />);
+    await waitFor(() => expect(document.querySelector('.lucide-zoom-in')).not.toBeNull());
+    expect(onObjects).toHaveBeenCalledWith([
+      { instanceIndex: 0, name: 'Shared', plateId: 1 },
+      { instanceIndex: 1, name: 'Shared', plateId: 2 },
+    ]);
+    const visibleInstance = () => mocks.scene!.children
+      .filter(child => child instanceof THREE.Group)
+      .flatMap(group => group.children)
+      .find(child => child.userData.instanceIndex != null);
+    expect(visibleInstance()!.userData.instanceIndex).toBe(0);
+
+    view.rerender(<ModelViewer {...props} selectedPlateId={2} />);
+    await waitFor(() => expect(visibleInstance()!.userData.instanceIndex).toBe(1));
   });
 
   it('places and frames each selected 3MF plate using its bounds or offset', async () => {

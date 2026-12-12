@@ -208,9 +208,23 @@ class TestObjectRotations:
                 ]
             )
 
-    def test_auto_orient_cannot_overwrite_manual_choices(self):
-        with pytest.raises(ValidationError, match="cannot be combined"):
-            self._request(auto_orient=True, object_rotations=[{"instance_index": 0, "x": 90}])
+    def test_auto_options_are_allowed_to_take_precedence(self):
+        req = self._request(
+            auto_orient=True,
+            auto_arrange=True,
+            object_rotations=[{"instance_index": 0, "x": 90, "translate_x_mm": 4}],
+        )
+        assert req.auto_orient is True
+        assert req.auto_arrange is True
+
+    def test_accepts_millimetre_translations_and_rejects_non_finite_values(self):
+        req = self._request(object_rotations=[{"instance_index": 0, "translate_x_mm": 4.5, "translate_y_mm": -2.25}])
+        assert req.object_rotations[0].translate_x_mm == 4.5
+        assert req.object_rotations[0].translate_y_mm == -2.25
+        with pytest.raises(ValidationError):
+            self._request(object_rotations=[{"instance_index": 0, "translate_x_mm": float("nan")}])
+        with pytest.raises(ValidationError):
+            self._request(object_rotations=[{"instance_index": 0, "translate_y_mm": float("inf")}])
 
     @pytest.mark.parametrize("axis", ["x", "y", "z"])
     @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])

@@ -60,8 +60,8 @@ def _make_3mf_with_settings(settings_payload: dict | None = None) -> bytes:
     return buf.getvalue()
 
 
-def _make_rotatable_3mf() -> bytes:
-    """Minimal one-instance project for checking pre-dispatch rotations."""
+def _make_rotatable_3mf(instance_count: int = 1) -> bytes:
+    """Minimal Bambu project shape for checking pre-dispatch rotations."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
@@ -71,10 +71,26 @@ def _make_rotatable_3mf() -> bytes:
             '<vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/>'
             '<vertex x="0" y="4" z="0"/><vertex x="0" y="0" z="2"/>'
             '</vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles>'
-            '</mesh></object></resources><build><item objectid="1"/></build></model>',
+            "</mesh></object></resources><build>" + '<item objectid="1"/>' * instance_count + "</build></model>",
         )
-        zf.writestr("Metadata/project_settings.config", json.dumps({"printer_model": "Bambu Lab X1 Carbon"}))
-        zf.writestr("Metadata/model_settings.config", '<config><object id="1"/></config>')
+        zf.writestr(
+            "Metadata/project_settings.config",
+            json.dumps(
+                {
+                    "printer_model": "Bambu Lab X1 Carbon",
+                    "printable_area": ["0x0", "256x0", "256x256", "0x256"],
+                }
+            ),
+        )
+        model_instances = "".join(
+            '<model_instance><metadata key="object_id" value="1"/>'
+            f'<metadata key="instance_id" value="{index}"/></model_instance>'
+            for index in range(instance_count)
+        )
+        zf.writestr(
+            "Metadata/model_settings.config",
+            f'<config><object id="1"/><plate><metadata key="plater_id" value="1"/>{model_instances}</plate></config>',
+        )
         zf.writestr("Metadata/slice_info.config", '<config><plate><metadata key="index" value="1"/></plate></config>')
     return buf.getvalue()
 
@@ -820,7 +836,13 @@ class TestSliceLibraryFile:
             name="Target X1C",
             preset_type="printer",
             source="orcaslicer",
-            setting=json.dumps({"name": "Target X1C", "printer_model": "Bambu Lab X1 Carbon"}),
+            setting=json.dumps(
+                {
+                    "name": "Target X1C",
+                    "printer_model": "Bambu Lab X1 Carbon",
+                    "printable_area": ["0x0", "256x0", "256x256", "0x256"],
+                }
+            ),
         )
         db_session.add_all([source, target])
         await db_session.commit()
@@ -848,7 +870,9 @@ class TestSliceLibraryFile:
                 "printer_preset_id": target.id,
                 "process_preset_id": slice_test_setup["process_id"],
                 "filament_preset_id": slice_test_setup["filament_id"],
-                "object_rotations": [{"instance_index": 0, "x": 90, "y": 0, "z": 0}],
+                "object_rotations": [
+                    {"instance_index": 0, "x": 90, "y": 0, "z": 0, "translate_x_mm": 8, "translate_y_mm": 4}
+                ],
                 **({"use_embedded_settings": True} if embedded else {}),
             },
         )
@@ -865,6 +889,84 @@ class TestSliceLibraryFile:
                 model = archive.read("3D/3dmodel.model")
             assert b'<item objectid="1" transform="' in model
             assert b"6.12323399574e-17" in model
+            assert b'8 7 0"' in model
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("kind", "auto_arrange", "expected_error"),
+        [
+            ("overlap", False, "bounding boxes intersect"),
+            ("outside", False, "outside the selected-printer bed"),
+            ("overlap", True, None),
+        ],
+    )
+    async def test_manual_layout_is_checked_before_any_slicer_dispatch(
+        self,
+        async_client: AsyncClient,
+        db_session,
+        slice_test_setup,
+        kind: str,
+        auto_arrange: bool,
+        expected_error: str | None,
+    ):
+        model = _make_rotatable_3mf(instance_count=2 if kind == "overlap" else 1)
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / f"layout-{kind}-{auto_arrange}.3mf"
+        src_path.write_bytes(model)
+        source = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(model),
+        )
+        db_session.add(source)
+        await db_session.commit()
+        await db_session.refresh(source)
+        slice_calls = 0
+        resolve_calls = 0
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            nonlocal slice_calls, resolve_calls
+            if request.url.path == "/profiles/resolve":
+                assert json.loads(request.content)["category"] == "machine"
+                resolve_calls += 1
+                return httpx.Response(
+                    200,
+                    json={"profile": {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}},
+                )
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            slice_calls += 1
+            return httpx.Response(
+                200,
+                content=_make_rotatable_3mf(),
+                headers={"x-print-time-seconds": "1", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+            )
+
+        _install_mock_sidecar(handler)
+        edit = {"instance_index": 0, "x": 90} if kind == "overlap" else {"instance_index": 0, "translate_y_mm": -4}
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "object_rotations": [edit],
+                **({"auto_arrange": True} if auto_arrange else {}),
+            },
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        if expected_error:
+            assert final["status"] == "failed", final
+            assert expected_error in str(final)
+            assert slice_calls == 0
+            assert resolve_calls == 1
+        else:
+            assert final["status"] == "completed", final
+            assert slice_calls == 1
+            assert resolve_calls == 0
+        assert src_path.read_bytes() == model
 
     @pytest.mark.asyncio
     @pytest.mark.integration

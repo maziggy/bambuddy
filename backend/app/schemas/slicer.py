@@ -122,6 +122,11 @@ class ObjectRotation(BaseModel):
     x: float = Field(default=0, allow_inf_nan=False)
     y: float = Field(default=0, allow_inf_nan=False)
     z: float = Field(default=0, allow_inf_nan=False)
+    # Optional additive translations in millimetres, relative to the source
+    # instance's current centre. Z is deliberately not movable: print objects
+    # keep their existing relationship to the bed and its minimum-Z repair.
+    translate_x_mm: float = Field(default=0, allow_inf_nan=False)
+    translate_y_mm: float = Field(default=0, allow_inf_nan=False)
 
 
 class SliceRequest(BaseModel):
@@ -365,13 +370,15 @@ class SliceRequest(BaseModel):
         default_factory=list,
         max_length=1000,
         description=(
-            "Additional printer XYZ rotations, in degrees, for individual "
-            "build-plate object instances. Applied to a copy of the model "
-            "before either slicer runs, including embedded-settings and "
-            "fallback paths. ``instance_index`` identifies a 3MF build item, "
-            "not its shared mesh object id. Mutually exclusive with the global "
-            "auto_orient pass, which would otherwise rotate these instances "
-            "again. An empty list leaves the source geometry untouched."
+            "Additional printer XYZ rotations, in degrees, and X/Y translations, "
+            "in millimetres, for individual build-plate object instances. "
+            "Applied to a copy of the model before either slicer runs, including "
+            "embedded-settings and fallback paths. ``instance_index`` identifies "
+            "a 3MF build item, not its shared mesh object id. With auto_orient, "
+            "the slicer's automatic orientation takes precedence over the Euler "
+            "angles; user translations still apply. With auto_arrange, automatic "
+            "placement takes precedence over translations. Empty values leave the "
+            "source geometry untouched."
         ),
     )
     auto_orient: bool = Field(
@@ -473,8 +480,6 @@ class SliceRequest(BaseModel):
         instance_indexes = [rotation.instance_index for rotation in self.object_rotations]
         if len(set(instance_indexes)) != len(instance_indexes):
             raise ValueError("object_rotations must contain at most one entry per object instance")
-        if self.auto_orient and self.object_rotations:
-            raise ValueError("auto_orient cannot be combined with per-object rotations")
         return self
 
 

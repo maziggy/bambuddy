@@ -1,0 +1,345 @@
+"""Geometry-only preflight for an already-placed STL or 3MF.
+
+This deliberately validates conservative root-build-item AABBs, not exact
+triangle intersections. Components within one build item contribute to that
+item's single AABB; they are not compared with one another. The caller resolves
+the selected printer's bed and decides whether automatic arrangement makes this
+check unnecessary.
+"""
+
+from __future__ import annotations
+
+import math
+import zipfile
+from dataclasses import dataclass
+from io import BytesIO
+
+import lxml.etree as etree
+import numpy as np
+
+from backend.app.services.model_orientation import _ThreeMFRotator
+
+_EPSILON_MM = 1e-6
+_MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
+_MAX_LAYOUT_INSTANCES = 2000
+
+
+class ModelLayoutError(ValueError):
+    """The placed model cannot be checked or does not fit the selected bed."""
+
+
+@dataclass(frozen=True)
+class _InstanceBounds:
+    plate_id: int
+    instance_index: int
+    low: np.ndarray
+    high: np.ndarray
+
+
+def _local_name(element: etree._Element) -> str:
+    return etree.QName(element).localname if isinstance(element.tag, str) else ""
+
+
+def _plate_assignments(archive: zipfile.ZipFile, rotator: _ThreeMFRotator) -> dict[int, set[int]]:
+    """Return strict plate-to-raw-build-item assignments.
+
+    Bambu's ``instance_id`` is the zero-based occurrence of an object ID, not
+    the build list's global index. Every reference must resolve: retaining the
+    thumbnail parser's best-effort fallbacks could compare objects from
+    different plates or miss a collision on the selected plate.
+    """
+    if _MODEL_SETTINGS_PATH not in rotator.names:
+        # A mesh-only 3MF has no independent Bambu plate definitions.
+        return {1: set(range(len(rotator.build)))}
+
+    occurrence: dict[str, int] = {}
+    by_pair: dict[tuple[str, int], int] = {}
+    for index, (_reference, object_id, _transform) in enumerate(rotator.build):
+        instance_id = occurrence.get(object_id, 0)
+        occurrence[object_id] = instance_id + 1
+        by_pair[(object_id, instance_id)] = index
+
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    root = etree.fromstring(archive.read(_MODEL_SETTINGS_PATH), parser=parser)
+    assignments: dict[int, set[int]] = {}
+    plate_elements = [element for element in root.iter() if _local_name(element) == "plate"]
+    if not plate_elements:
+        raise ModelLayoutError("The 3MF model settings contain no plate assignments; the plate mapping is ambiguous")
+
+    for plate in plate_elements:
+        metadata = [child for child in plate if _local_name(child) == "metadata"]
+        plate_ids: list[int] = []
+        for element in metadata:
+            if element.get("key") not in ("plater_id", "plate_id"):
+                continue
+            try:
+                plate_id = int(element.get("value", ""))
+            except (TypeError, ValueError) as exc:
+                raise ModelLayoutError(
+                    "A 3MF plate has an invalid plate number; the plate mapping is ambiguous"
+                ) from exc
+            if plate_id <= 0:
+                raise ModelLayoutError("A 3MF plate has an invalid plate number; the plate mapping is ambiguous")
+            plate_ids.append(plate_id)
+        if not plate_ids or any(value != plate_ids[0] for value in plate_ids):
+            raise ModelLayoutError("A 3MF plate has no unambiguous plate number; the plate mapping is ambiguous")
+        plate_id = plate_ids[0]
+        if plate_id in assignments:
+            raise ModelLayoutError(f"Plate {plate_id} is defined more than once; the plate mapping is ambiguous")
+
+        indexes: set[int] = set()
+        for instance in (child for child in plate if _local_name(child) == "model_instance"):
+            values = {
+                child.get("key"): child.get("value")
+                for child in instance
+                if _local_name(child) == "metadata" and child.get("key") is not None
+            }
+            object_id = values.get("object_id")
+            raw_instance_id = values.get("instance_id")
+            try:
+                instance_id = int(raw_instance_id) if raw_instance_id is not None else None
+            except (TypeError, ValueError):
+                instance_id = None
+            if not object_id or instance_id is None or instance_id < 0:
+                raise ModelLayoutError(
+                    f"Plate {plate_id}: a model instance has no valid object_id/instance_id pair; "
+                    "the plate mapping is ambiguous"
+                )
+            index = by_pair.get((object_id, instance_id))
+            if index is None:
+                raise ModelLayoutError(
+                    f"Plate {plate_id}: model instance (object_id={object_id!r}, instance_id={instance_id}) "
+                    "does not match any 3MF build item; the plate mapping is ambiguous"
+                )
+            indexes.add(index)
+        assignments[plate_id] = indexes
+    return assignments
+
+
+def _selected_plates(assignments: dict[int, set[int]], plate: int | None) -> list[tuple[int, set[int]]]:
+    if plate == 0:
+        return [(plate_id, assignments[plate_id]) for plate_id in sorted(assignments)]
+    plate_id = 1 if plate is None else plate
+    if plate_id not in assignments:
+        raise ModelLayoutError(f"Plate {plate_id} does not exist in the 3MF plate assignments")
+    return [(plate_id, assignments[plate_id])]
+
+
+def _checked_instance(plate_id: int, instance_index: int, low: np.ndarray, high: np.ndarray) -> _InstanceBounds:
+    """Check shape, finiteness and non-zero extents on the millimetre bounds."""
+    low = np.asarray(low, dtype=float)
+    high = np.asarray(high, dtype=float)
+    label = f"Plate {plate_id}: object #{instance_index + 1}"
+    if low.shape != (3,) or high.shape != (3,):
+        raise ModelLayoutError(f"{label} has invalid geometry bounds")
+    if not np.isfinite(low).all() or not np.isfinite(high).all():
+        raise ModelLayoutError(f"{label} has non-finite geometry coordinates")
+    if np.any(high <= low):
+        raise ModelLayoutError(f"{label} has degenerate (zero-size) geometry bounds")
+    return _InstanceBounds(plate_id, instance_index, low, high)
+
+
+def _three_mf_instances(model_bytes: bytes, plate: int | None) -> list[_InstanceBounds]:
+    try:
+        with zipfile.ZipFile(BytesIO(model_bytes)) as archive:
+            rotator = _ThreeMFRotator(archive)
+            selected = _selected_plates(_plate_assignments(archive, rotator), plate)
+            checked_indexes = {index for _plate_id, indexes in selected for index in indexes}
+            if len(checked_indexes) > _MAX_LAYOUT_INSTANCES:
+                raise ModelLayoutError(
+                    "Manual placement validation supports at most "
+                    f"{_MAX_LAYOUT_INSTANCES:,} instances across the selected plates. "
+                    "Split the model or enable Auto arrange."
+                )
+            instances: list[_InstanceBounds] = []
+            # A raw build item can be named by more than one plate. Compute its
+            # world bounds once, while retaining its independent identity on
+            # each plate for collision checks and diagnostics.
+            cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+            for plate_id, indexes in selected:
+                if not indexes:
+                    raise ModelLayoutError(f"Plate {plate_id} contains no object instances to validate")
+                for index in sorted(indexes):
+                    if index not in cache:
+                        reference, object_id, transform = rotator.build[index]
+                        document_path = rotator._child_path(rotator.main_path, reference)
+                        transform = rotator._reference_transform(rotator.main_path, reference, transform)
+                        placements: list[tuple[np.ndarray, np.ndarray]] = []
+                        low = np.full(3, np.inf)
+                        high = np.full(3, -np.inf)
+                        rotator._collect_placements(
+                            document_path,
+                            object_id,
+                            transform,
+                            frozenset(),
+                            placements,
+                            low,
+                            high,
+                        )
+                        if not placements:
+                            raise ModelLayoutError(f"Plate {plate_id}: object #{index + 1} contains no vertices")
+                        # _collect_placements applies the complete build/component
+                        # transforms with model_orientation._apply_transform.
+                        cache[index] = (
+                            low / rotator.document_units_per_mm,
+                            high / rotator.document_units_per_mm,
+                        )
+                    low_mm, high_mm = cache[index]
+                    instances.append(_checked_instance(plate_id, index, low_mm, high_mm))
+            return instances
+    except ModelLayoutError:
+        raise
+    except Exception as exc:
+        raise ModelLayoutError(f"Could not read 3MF geometry for layout validation: {exc}") from exc
+
+
+def _stl_vertices(model_bytes: bytes, role: str) -> np.ndarray:
+    import trimesh
+
+    try:
+        mesh = trimesh.load(BytesIO(model_bytes), file_type="stl", force="mesh", process=False)
+    except Exception as exc:
+        raise ModelLayoutError(f"Could not read {role} STL geometry: {exc}") from exc
+    if not isinstance(mesh, trimesh.Trimesh):
+        raise ModelLayoutError(f"The {role} STL contains no triangle mesh")
+    vertices = np.asarray(mesh.vertices, dtype=float)
+    faces = np.asarray(mesh.faces)
+    if vertices.ndim != 2 or vertices.shape[1:] != (3,) or len(vertices) == 0 or len(faces) == 0:
+        raise ModelLayoutError(f"The {role} STL contains no printable geometry")
+    if not np.isfinite(vertices).all():
+        raise ModelLayoutError(f"The {role} STL contains non-finite geometry coordinates")
+    return vertices
+
+
+def _stl_instance(
+    placed_bytes: bytes,
+    source_bytes: bytes,
+    bed_bounds: tuple[float, float, float, float],
+) -> _InstanceBounds:
+    """Match plain-STL centre-on-bed import without erasing manual movement.
+
+    ThreeMF build transforms carry absolute placement. STL instead reaches the
+    slicer as a plain mesh and is centred on import, as it is in ModelViewer.
+    Offset the edited bounds by source-centre -> bed-centre, rather than
+    recentring the edited bounds (which would discard the user's translation).
+    """
+    source_vertices = _stl_vertices(source_bytes, "source")
+    placed_vertices = _stl_vertices(placed_bytes, "placed")
+    source_low = source_vertices.min(axis=0)
+    source_high = source_vertices.max(axis=0)
+    placed_low = placed_vertices.min(axis=0)
+    placed_high = placed_vertices.max(axis=0)
+    source_centre = (source_low + source_high) / 2
+    if not np.isfinite(source_centre).all():
+        raise ModelLayoutError("The source STL has non-finite geometry coordinates")
+
+    min_x, min_y, max_x, max_y = bed_bounds
+    offset = np.array([(min_x + max_x) / 2 - source_centre[0], (min_y + max_y) / 2 - source_centre[1], 0.0])
+    return _checked_instance(1, 0, placed_low + offset, placed_high + offset)
+
+
+def _format_xy_bounds(bounds: tuple[float, float, float, float]) -> str:
+    min_x, min_y, max_x, max_y = bounds
+    return f"X={min_x:.3f}..{max_x:.3f} mm, Y={min_y:.3f}..{max_y:.3f} mm"
+
+
+def _validate_bed_bounds(bed_bounds: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    try:
+        values = tuple(float(value) for value in bed_bounds)
+    except (TypeError, ValueError) as exc:
+        raise ModelLayoutError("The selected-printer bed bounds are invalid") from exc
+    if len(values) != 4:
+        raise ModelLayoutError("The selected-printer bed bounds are invalid")
+    min_x, min_y, max_x, max_y = values
+    if not all(math.isfinite(value) for value in values) or min_x >= max_x or min_y >= max_y:
+        raise ModelLayoutError("The selected-printer bed bounds are invalid")
+    return min_x, min_y, max_x, max_y
+
+
+def _validate_plate(
+    plate_id: int,
+    instances: list[_InstanceBounds],
+    bed_bounds: tuple[float, float, float, float],
+) -> None:
+    if not instances:
+        raise ModelLayoutError(f"Plate {plate_id} contains no mesh geometry to validate")
+    min_x, min_y, max_x, max_y = bed_bounds
+    bed_width = max_x - min_x
+    bed_depth = max_y - min_y
+    bed_text = _format_xy_bounds(bed_bounds)
+
+    for instance in instances:
+        dx, dy = instance.high[:2] - instance.low[:2]
+        object_text = _format_xy_bounds((instance.low[0], instance.low[1], instance.high[0], instance.high[1]))
+        outside = (
+            instance.low[0] < min_x - _EPSILON_MM
+            or instance.low[1] < min_y - _EPSILON_MM
+            or instance.high[0] > max_x + _EPSILON_MM
+            or instance.high[1] > max_y + _EPSILON_MM
+        )
+        if not outside:
+            continue
+        prefix = (
+            f"Plate {plate_id}: object #{instance.instance_index + 1} is outside the selected-printer bed. "
+            f"Object bounds: {object_text}; selected-printer bed bounds: {bed_text}. "
+        )
+        if dx > bed_width + _EPSILON_MM or dy > bed_depth + _EPSILON_MM:
+            raise ModelLayoutError(
+                prefix + "The object's X/Y footprint is larger than the bed, so Auto arrange cannot make it fit. "
+                "Rotate or resize the object, or choose a larger printer."
+            )
+        raise ModelLayoutError(prefix + "Move it inside the bed or enable Auto arrange.")
+
+    # Edge and corner touching are valid. Reject only positive-area XY overlap
+    # beyond numerical noise; Z does not separate or join build-plate footprints.
+    active: list[_InstanceBounds] = []
+    for current in sorted(instances, key=lambda item: (item.low[0], item.instance_index)):
+        # Discard rectangles ending at or to the left of this object's left
+        # edge. They cannot contribute any positive X intersection now or later.
+        active = [other for other in active if other.high[0] - current.low[0] > _EPSILON_MM]
+        for other in active:
+            overlap_y = min(other.high[1], current.high[1]) - max(other.low[1], current.low[1])
+            if overlap_y > _EPSILON_MM:
+                first, second = sorted((other, current), key=lambda item: item.instance_index)
+                raise ModelLayoutError(
+                    f"Plate {plate_id}: objects #{first.instance_index + 1} and #{second.instance_index + 1} "
+                    "may overlap after placement: their X/Y bounding boxes intersect (conservative AABB check, "
+                    "not triangle-exact). Move them apart or enable Auto arrange."
+                )
+        active.append(current)
+
+
+def validate_model_layout(
+    placed_bytes: bytes,
+    source_bytes: bytes,
+    model_filename: str,
+    *,
+    bed_bounds: tuple[float, float, float, float],
+    plate: int | None,
+) -> None:
+    """Validate an already-transformed model against an absolute XY bed.
+
+    ``source_bytes`` is used only for the plain-STL import-centred reference.
+    ``plate=None`` selects plate 1, ``plate=0`` validates every plate separately,
+    and a positive value selects that plate. Raises :class:`ModelLayoutError`
+    for unreadable, non-finite or degenerate geometry, an ambiguous plate map,
+    an object outside the bed, or intersecting root-object XY AABBs.
+    """
+    checked_bed = _validate_bed_bounds(bed_bounds)
+    if plate is not None and plate < 0:
+        raise ModelLayoutError("Plate number must be zero (all plates) or a positive plate number")
+
+    lower_name = model_filename.lower()
+    if lower_name.endswith(".3mf"):
+        instances = _three_mf_instances(placed_bytes, plate)
+        for plate_id in sorted({instance.plate_id for instance in instances}):
+            _validate_plate(
+                plate_id, [instance for instance in instances if instance.plate_id == plate_id], checked_bed
+            )
+        return
+    if lower_name.endswith(".stl"):
+        if plate not in (None, 0, 1):
+            raise ModelLayoutError(f"STL has exactly one plate (plate 1), not plate {plate}")
+        _validate_plate(1, [_stl_instance(placed_bytes, source_bytes, checked_bed)], checked_bed)
+        return
+    raise ModelLayoutError("Layout validation supports STL and 3MF models")

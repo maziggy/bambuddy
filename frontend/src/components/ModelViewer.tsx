@@ -16,8 +16,11 @@ import {
   instanceBounds,
   viewerQuaternion,
   ZERO_ROTATION,
+  type ObjectPosition,
+  type ObjectPositionMap,
   type ObjectRotationMap,
   type RotationAngles,
+  ZERO_POSITION,
 } from '../utils/objectRotation';
 
 export interface EditableModelObject {
@@ -147,12 +150,19 @@ interface ModelViewerProps {
   filamentColors?: string[];
   selectedPlateId?: number | null;
   className?: string;
-  /** Opt into per-instance rotation editing (Slice dialog only). */
+  /** Keep source objects independently editable even when their gizmo is locked. */
+  geometryEditing?: boolean;
+  /** Opt into the per-instance rotation gizmo (Slice dialog only). */
   rotationEditing?: boolean;
   objectRotations?: ObjectRotationMap;
+  /** Independent X/Y movement, locked separately from rotation. */
+  positionEditing?: boolean;
+  objectPositions?: ObjectPositionMap;
+  interactionMode?: 'rotate' | 'move';
   selectedInstanceIndex?: number | null;
   onSelectInstance?: (index: number) => void;
   onObjectRotationChange?: (index: number, rotation: RotationAngles) => void;
+  onObjectPositionChange?: (index: number, position: ObjectPosition) => void;
   onEditableObjectsChange?: (objects: EditableModelObject[]) => void;
   /** Called once with a 256px PNG of the first render — used by the file
    * manager to persist a thumbnail for formats the server cannot render
@@ -319,7 +329,8 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
   const extruderMapById = new Map<string, number>();
   const partExtruderMap = new Map<string, number>(); // Key: "objectId:partId"
   const objectNameById = new Map<string, string>();
-  const plateAssignmentsByObjectId = new Map<string, number>();
+  const plateAssignmentsByObjectId = new Map<string, Set<number>>();
+  const plateAssignmentsByInstance = new Map<string, number>();
   const modelSettingsFile = zip.files['Metadata/model_settings.config'];
   if (modelSettingsFile) {
     try {
@@ -410,16 +421,23 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
 
         const modelInstances = plateEl.getElementsByTagName('model_instance');
         for (let j = 0; j < modelInstances.length; j++) {
-          const instanceEl = modelInstances[j];
-          const instanceMetadata = instanceEl.getElementsByTagName('metadata');
-          for (let k = 0; k < instanceMetadata.length; k++) {
-            const metaEl = instanceMetadata[k];
-            if (metaEl.getAttribute('key') === 'object_id') {
-              const value = metaEl.getAttribute('value');
-              if (value) {
-                plateAssignmentsByObjectId.set(value, plateId);
-              }
-            }
+          const values = new Map<string, string>();
+          for (const metaEl of Array.from(modelInstances[j].children)) {
+            if (metaEl.tagName !== 'metadata') continue;
+            const key = metaEl.getAttribute('key');
+            const value = metaEl.getAttribute('value');
+            if (key && value != null) values.set(key, value);
+          }
+          const objectId = values.get('object_id');
+          if (!objectId) continue;
+          const legacyPlates = plateAssignmentsByObjectId.get(objectId) ?? new Set<number>();
+          legacyPlates.add(plateId);
+          plateAssignmentsByObjectId.set(objectId, legacyPlates);
+          const instanceId = Number.parseInt(values.get('instance_id') ?? '', 10);
+          if (Number.isFinite(instanceId)) {
+            // instance_id is the zero-based occurrence of this object ID in
+            // the raw build list, not the build item's global index.
+            plateAssignmentsByInstance.set(`${objectId}:${instanceId}`, plateId);
           }
         }
       }
@@ -429,7 +447,7 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
   }
 
   // Parse plate_*.json for plate assignments by object name (source-only / unsliced files)
-  const plateAssignmentsByName = new Map<string, number>();
+  const plateAssignmentsByName = new Map<string, number | null>();
   const plateJsonNames = Object.keys(zip.files).filter(
     (name) => name.startsWith('Metadata/plate_') && name.endsWith('.json')
   );
@@ -444,7 +462,13 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
       const objectsList = json.bbox_objects ?? [];
       for (const entry of objectsList) {
         if (entry?.name) {
-          plateAssignmentsByName.set(entry.name, plateIndex);
+          const previous = plateAssignmentsByName.get(entry.name);
+          // A repeated object name can refer to more than one build item.
+          // Equal assignments are safe; differing plates are ambiguous.
+          plateAssignmentsByName.set(
+            entry.name,
+            previous === undefined || previous === plateIndex ? plateIndex : null,
+          );
         }
       }
       if (Array.isArray(json.bbox_all) && json.bbox_all.length >= 4) {
@@ -497,7 +521,7 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
       objectNameById.set(objectId, objEl.getAttribute('name')!);
     }
 
-    const objectPlateId = parsePlateIdFromAttributes(objEl) ?? plateAssignmentsByObjectId.get(objectId) ?? null;
+    const objectPlateId = parsePlateIdFromAttributes(objEl);
 
     // Get default extruder from model_settings.config map, falling back to attribute or default
     let defaultExtruder = extruderMapById.get(objectId) ?? -1;
@@ -587,14 +611,29 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
   const buildElements = mainDoc.getElementsByTagName('build');
   if (buildElements.length > 0) {
     const itemElements = buildElements[0].getElementsByTagName('item');
+    const occurrencesByObjectId = new Map<string, number>();
+    const totalOccurrences = new Map<string, number>();
+    for (const itemEl of Array.from(itemElements)) {
+      const objectId = itemEl.getAttribute('objectid');
+      if (objectId) totalOccurrences.set(objectId, (totalOccurrences.get(objectId) ?? 0) + 1);
+    }
     for (let i = 0; i < itemElements.length; i++) {
       const itemEl = itemElements[i];
       const objectId = itemEl.getAttribute('objectid');
       if (!objectId) continue;
 
+      const instanceId = occurrencesByObjectId.get(objectId) ?? 0;
+      occurrencesByObjectId.set(objectId, instanceId + 1);
       const transform = parseTransform3MF(itemEl.getAttribute('transform'));
       const itemPlateId = parsePlateIdFromAttributes(itemEl);
       const objectPlateId = objects.get(objectId)?.plateId ?? null;
+      const legacyPlates = plateAssignmentsByObjectId.get(objectId);
+      const unambiguousObjectPlateId = totalOccurrences.get(objectId) === 1 && legacyPlates?.size === 1
+        ? [...legacyPlates][0]
+        : null;
+      const settingsPlateId = plateAssignmentsByInstance.get(`${objectId}:${instanceId}`)
+        ?? unambiguousObjectPlateId
+        ?? null;
       const objectName = objectNameById.get(objectId);
       const namePlateId = objectName ? plateAssignmentsByName.get(objectName) ?? null : null;
       buildItems.push({
@@ -602,7 +641,7 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
         objectId,
         name: objectName ?? null,
         transform,
-        plateId: itemPlateId ?? objectPlateId ?? namePlateId ?? null,
+        plateId: itemPlateId ?? settingsPlateId ?? objectPlateId ?? namePlateId ?? null,
       });
     }
   }
@@ -820,6 +859,20 @@ function prepareEditableInstances(root: THREE.Group): void {
   }
 }
 
+function applyManualTransforms(
+  instance: THREE.Group,
+  rotation: RotationAngles,
+  position: ObjectPosition,
+): void {
+  const centre = (instance.userData.rotationPivot as THREE.Vector3).clone();
+  centre.x += position.x;
+  centre.z -= position.y;
+  instance.position.copy(centre);
+  instance.quaternion.copy(viewerQuaternion(rotation));
+  const bounds = instanceBounds(instance);
+  instance.position.y += (instance.userData.originalMinY as number) - bounds.min.y;
+}
+
 // One mesh per STEP shape so per-part colours survive; parts without a colour
 // fall back to the same filament colour the STL path uses.
 function buildStepGroup(meshes: StepMeshData[], filamentColors?: string[]): THREE.Group {
@@ -862,14 +915,20 @@ export function ModelViewer({
   filamentColors,
   selectedPlateId = null,
   className = '',
+  geometryEditing = false,
+  positionEditing = false,
+  objectPositions = {},
+  interactionMode = 'rotate',
   rotationEditing = false,
   objectRotations = {},
   selectedInstanceIndex = null,
   onSelectInstance,
   onObjectRotationChange,
+  onObjectPositionChange,
   onEditableObjectsChange,
   onSnapshot,
 }: ModelViewerProps) {
+  const editableGeometry = geometryEditing || rotationEditing || positionEditing;
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -890,6 +949,7 @@ export function ModelViewer({
   const transformDraggingRef = useRef(false);
   const onSelectInstanceRef = useRef(onSelectInstance);
   const onRotationChangeRef = useRef(onObjectRotationChange);
+  const onPositionChangeRef = useRef(onObjectPositionChange);
   const onEditableObjectsChangeRef = useRef(onEditableObjectsChange);
   const plateRef = useRef<THREE.Mesh | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
@@ -936,6 +996,7 @@ export function ModelViewer({
     selectedInstanceIndexRef.current = selectedInstanceIndex;
     onSelectInstanceRef.current = onSelectInstance;
     onRotationChangeRef.current = onObjectRotationChange;
+    onPositionChangeRef.current = onObjectPositionChange;
     onEditableObjectsChangeRef.current = onEditableObjectsChange;
   });
 
@@ -1067,6 +1128,8 @@ export function ModelViewer({
     setStlGeometry(null);
     setStepMeshes(null);
     snapshotSentRef.current = false;
+    let cancelled = false;
+    const modelFetch = new AbortController();
 
     const normalizedType = (fileType || url.split('?')[0].split('.').pop() || '').toLowerCase();
 
@@ -1077,51 +1140,67 @@ export function ModelViewer({
       headers['Authorization'] = `Bearer ${token}`;
     }
 
+    const ignoreCancelledError = (err: unknown) => {
+      if (cancelled || (err instanceof Error && err.name === 'AbortError')) return true;
+      return false;
+    };
+
     if (normalizedType === 'stl') {
-      fetch(url, { headers })
+      fetch(url, { headers, signal: modelFetch.signal })
         .then((res) => {
           if (!res.ok) throw new Error(t('modelViewer.errors.failedToLoad'));
           return res.arrayBuffer();
         })
         .then((buffer) => {
+          if (cancelled) return;
           const loader = new STLLoader();
           const geometry = loader.parse(buffer);
+          if (cancelled) {
+            geometry.dispose();
+            return;
+          }
           geometry.computeVertexNormals();
           geometry.rotateX(-Math.PI / 2);
           setStlGeometry(geometry);
         })
         .catch((err) => {
+          if (ignoreCancelledError(err)) return;
           setError(err.message);
           setLoading(false);
         });
     } else if (normalizedType === '3mf') {
-      fetch(url, { headers })
+      fetch(url, { headers, signal: modelFetch.signal })
         .then((res) => {
           if (!res.ok) throw new Error(t('modelViewer.errors.failedToLoad'));
           return res.arrayBuffer();
         })
-        .then(parse3MF)
+        .then((buffer) => cancelled ? null : parse3MF(buffer))
         .then((parsed) => {
+          if (!parsed || cancelled) return;
           if (parsed.objects.size === 0) {
             throw new Error(t('modelViewer.errors.noMeshes'));
           }
           setParsedData(parsed);
         })
         .catch((err) => {
+          if (ignoreCancelledError(err)) return;
           setError(err.message);
           setLoading(false);
         });
     } else if (normalizedType === 'step' || normalizedType === 'stp') {
       // STEP has no three.js loader; triangulation happens in the dedicated
       // OpenCascade worker (#2976), off the UI thread.
-      fetch(url, { headers })
+      fetch(url, { headers, signal: modelFetch.signal })
         .then((res) => {
           if (!res.ok) throw new Error(t('modelViewer.errors.failedToLoad'));
           return res.arrayBuffer();
         })
-        .then(parseStepInWorker)
-        .then(setStepMeshes)
+        .then((buffer) => cancelled ? null : parseStepInWorker(buffer))
+        .then((meshes) => {
+          if (meshes && !cancelled) setStepMeshes(meshes);
+        })
         .catch((err: Error) => {
+          if (ignoreCancelledError(err)) return;
           // Worker rejections carry machine reasons; everything else already
           // is a translated message from the fetch step above.
           const message = err.message === 'no-meshes'
@@ -1158,6 +1237,8 @@ export function ModelViewer({
     resizeObserver.observe(container);
 
     return () => {
+      cancelled = true;
+      modelFetch.abort();
       window.removeEventListener('resize', handleResize);
       document.removeEventListener('fullscreenchange', handleResize);
       resizeObserver.disconnect();
@@ -1185,7 +1266,7 @@ export function ModelViewer({
   }, [url, fileType, t]);
 
   useEffect(() => {
-    if (!rotationEditing) return;
+    if (!editableGeometry) return;
     if (parsedData) {
       onEditableObjectsChangeRef.current?.(parsedData.buildItems.map((item) => ({
         instanceIndex: item.instanceIndex,
@@ -1197,7 +1278,7 @@ export function ModelViewer({
     } else {
       onEditableObjectsChangeRef.current?.([]);
     }
-  }, [rotationEditing, parsedData, stlGeometry]);
+  }, [editableGeometry, parsedData, stlGeometry]);
 
   // --- The bed follows the build volume without reloading the model (#3813) --
   // Declared before the placement effect, which moves the new grid to the
@@ -1260,7 +1341,7 @@ export function ModelViewer({
           const mesh = new THREE.Mesh(stlGeometry, material);
           mesh.castShadow = true;
           const stlGroup = new THREE.Group();
-          if (rotationEditing) {
+          if (editableGeometry) {
             // Editing needs an indexed pivot Group just like a 3MF build item;
             // the ordinary preview keeps its original lightweight Mesh shape.
             const instance = new THREE.Group();
@@ -1274,12 +1355,12 @@ export function ModelViewer({
         })()
       : stepMeshes
         ? buildStepGroup(stepMeshes, filamentColors)
-        : rotationEditing
+        : editableGeometry
           ? buildEditableModelGroup(parsedData!, selectedPlateId ?? null, filamentColors)
           : buildModelGroup(parsedData!, selectedPlateId ?? null, filamentColors);
-    if (rotationEditing && (parsedData || stlGeometry)) prepareEditableInstances(group);
+    if (editableGeometry && (parsedData || stlGeometry)) prepareEditableInstances(group);
     editableInstancesRef.current.clear();
-    if (rotationEditing) {
+    if (editableGeometry) {
       for (const child of group.children) {
         if (child instanceof THREE.Group && typeof child.userData.instanceIndex === 'number') {
           editableInstancesRef.current.set(child.userData.instanceIndex, child);
@@ -1374,18 +1455,18 @@ export function ModelViewer({
         }
       });
     }
-  }, [parsedData, stlGeometry, stepMeshes, selectedPlateId, filamentColors, volume, rotationEditing]);
+  }, [parsedData, stlGeometry, stepMeshes, selectedPlateId, filamentColors, volume, editableGeometry]);
 
   // Numeric edits are separate from geometry loading: changing an angle must
   // move a group, never reparse a model or rebuild the renderer.
   useEffect(() => {
-    if (!rotationEditing || transformDraggingRef.current) return;
+    if (!editableGeometry || transformDraggingRef.current) return;
     for (const [index, instance] of editableInstancesRef.current) {
-      const rotation = objectRotations[index] ?? ZERO_ROTATION;
-      instance.position.copy(instance.userData.rotationPivot as THREE.Vector3);
-      instance.quaternion.copy(viewerQuaternion(rotation));
-      const bounds = instanceBounds(instance);
-      instance.position.y += (instance.userData.originalMinY as number) - bounds.min.y;
+      applyManualTransforms(
+        instance,
+        objectRotations[index] ?? ZERO_ROTATION,
+        objectPositions[index] ?? ZERO_POSITION,
+      );
       instance.traverse((child) => {
         if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial) {
           child.material.emissive.set(index === selectedInstanceIndex ? '#17452b' : '#000000');
@@ -1407,8 +1488,9 @@ export function ModelViewer({
       transform?.detach();
     }
   }, [
-    rotationEditing,
+    editableGeometry,
     objectRotations,
+    objectPositions,
     selectedInstanceIndex,
     parsedData,
     stlGeometry,
@@ -1418,7 +1500,7 @@ export function ModelViewer({
   ]);
 
   useEffect(() => {
-    if (!rotationEditing) return;
+    if (!(rotationEditing || positionEditing)) return;
     const scene = sceneRef.current;
     const camera = cameraRef.current;
     const renderer = rendererRef.current;
@@ -1427,9 +1509,14 @@ export function ModelViewer({
 
     const transform = new TransformControls(camera, renderer.domElement);
     transformControlsRef.current = transform;
-    transform.setMode('rotate');
+    const effectiveMode = rotationEditing ? interactionMode : 'move';
+    transform.setMode(effectiveMode === 'move' ? 'translate' : 'rotate');
     transform.setSpace('world');
     transform.setRotationSnap(THREE.MathUtils.degToRad(1));
+    if (effectiveMode === 'move') transform.setTranslationSnap(1);
+    // Never move printer Z: the up/down axis in the viewport (Y) stays
+    // excluded, so only the build-plate X/Z directions are draggable.
+    transform.showY = effectiveMode === 'rotate';
     const helper = transform.getHelper();
     scene.add(helper);
     const initialSelected = selectedInstanceIndexRef.current == null
@@ -1446,7 +1533,15 @@ export function ModelViewer({
       if (!instance || typeof index !== 'number') return;
       const bounds = instanceBounds(instance);
       instance.position.y += (instance.userData.originalMinY as number) - bounds.min.y;
-      onRotationChangeRef.current?.(index, anglesFromViewerQuaternion(instance.quaternion));
+      if (effectiveMode === 'move') {
+        const pivot = instance.userData.rotationPivot as THREE.Vector3;
+        onPositionChangeRef.current?.(index, {
+          x: instance.position.x - pivot.x,
+          y: pivot.z - instance.position.z,
+        });
+      } else if (rotationEditing) {
+        onRotationChangeRef.current?.(index, anglesFromViewerQuaternion(instance.quaternion));
+      }
       if (modelGroupRef.current) fitBoxRef.current = new THREE.Box3().setFromObject(modelGroupRef.current);
     };
     const onDraggingChanged = (event: { value: unknown }) => {
@@ -1496,7 +1591,7 @@ export function ModelViewer({
       transformDraggingRef.current = false;
       orbit.enabled = true;
     };
-  }, [rotationEditing, url, fileType]);
+  }, [rotationEditing, positionEditing, interactionMode, url, fileType]);
 
   const resetView = () => {
     const camera = cameraRef.current;

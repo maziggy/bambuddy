@@ -2805,16 +2805,59 @@ class PrintScheduler:
                     logger.debug("Waiting notification failed for item %s: %s", item.id, e)
 
             async def hold_for_printer(
-                item: PrintQueueItem, printer_id: int, log_reason: str, item_reason: str
+                item: PrintQueueItem,
+                printer_id: int,
+                log_reason: str,
+                item_reason: str,
+                *,
+                name_short_spool: bool = False,
             ) -> None:
-                """Take *printer_id* out of this pass and tell the item's owner why."""
+                """Take *printer_id* out of this pass and tell the item's owner why.
+
+                With *name_short_spool* the item's own reason also names a spool
+                too short for it (#3964); the printer's reason for the items
+                behind it stays *item_reason*.
+                """
                 mark_busy(printer_id, log_reason)
                 item_hold_reasons.setdefault(printer_id, item_reason)
+                if name_short_spool and await hold_naming_short_spool(item, item_reason):
+                    return
                 await hold_item(item, item_reason)
 
             def filament_wait_suffix(item: PrintQueueItem) -> tuple[str, bool]:
                 """``(suffix, has_priority)`` of a job skipped for filament (#3587)."""
                 return _filament_wait_suffix(item, datetime.now(timezone.utc), max_wait_hours)
+
+            async def hold_naming_short_spool(item: PrintQueueItem, reason: str) -> bool:
+                """Hold a pinned job whose printer is taken, naming its short spool first (#3964).
+
+                Its printer printing, waiting for its plate, out of plates or
+                held by a sensor would otherwise be the whole reason: the To do
+                list would lose the spool, and the job, once the printer is
+                free, would only wait again. With Loaded filament first on only,
+                where the short spool is what the job waits for. False, and
+                nothing written, when no spool is short. The filament wait was
+                announced once already when it began on an idle printer.
+                """
+                if not filament_first:
+                    return False
+                wanted = await self._short_on_taken_printer(db, item)
+                if not wanted:
+                    return False
+                suffix, _has_priority = filament_wait_suffix(item)
+                combined = f"{_FILAMENT_WAIT_PREFIX}{wanted} | {reason}{suffix}"
+                previous_reason = item.waiting_reason
+                await hold_item(item, combined, notify=False)
+                await self._notify_filament_wait_once(
+                    db,
+                    item,
+                    previous_reason,
+                    combined,
+                    item.printer_id,
+                    pinned_printers.get(item.printer_id, ("", ""))[1] if item.printer_id else "",
+                )
+                skip_reasons["filament_wait"] = skip_reasons.get("filament_wait", 0) + 1
+                return True
 
             # Printers kept free for a prioritised job waiting for filament
             # (#3587). Apart from busy_printers so keep-warm can leave them out:
@@ -3127,7 +3170,8 @@ class PrintScheduler:
                         # as a hold that shows on the row, never as an alert, and
                         # routing it through the shared writer must not quietly
                         # turn every open door into a notification.
-                        await hold_item(item, f"Waiting on {interlock_reason}", notify=False)
+                        if not await hold_naming_short_spool(item, f"Waiting on {interlock_reason}"):
+                            await hold_item(item, f"Waiting on {interlock_reason}", notify=False)
                         skip_reasons["sensor_interlock"] = skip_reasons.get("sensor_interlock", 0) + 1
                         continue
 
@@ -3140,6 +3184,7 @@ class PrintScheduler:
                             item.printer_id,
                             "its plate changer is empty",
                             f"Plate changer empty: {printer_label(item.printer_id)}",
+                            name_short_spool=True,
                         )
                         skip_reasons["plate_changer_empty"] = skip_reasons.get("plate_changer_empty", 0) + 1
                         continue
@@ -3153,11 +3198,11 @@ class PrintScheduler:
                         # taken and this item is in line for it. The exceptions
                         # that do not (an offline printer, say) recorded their own
                         # wording in `item_hold_reasons` when they held it.
-                        await hold_item(
-                            item,
-                            item_hold_reasons.get(item.printer_id) or f"Busy: {printer_label(item.printer_id)}",
-                            notify=item.printer_id not in backoff_printers,
+                        taken_reason = (
+                            item_hold_reasons.get(item.printer_id) or f"Busy: {printer_label(item.printer_id)}"
                         )
+                        if not await hold_naming_short_spool(item, taken_reason):
+                            await hold_item(item, taken_reason, notify=item.printer_id not in backoff_printers)
                         continue
 
                     # Check if printer is idle
@@ -3256,6 +3301,7 @@ class PrintScheduler:
                             self._pinned_hold_reason(
                                 item.printer_id, printer_label(item.printer_id), require_plate_clear
                             ),
+                            name_short_spool=True,
                         )
                         continue
 
@@ -4994,6 +5040,25 @@ class PrintScheduler:
                 if pname in names and pid in missing_todo:
                     missing_todo[pid] = [replace(f, no_stock=True) if f in marked else f for f in missing_todo[pid]]
 
+        async def short_while_taken(printer_id: int, printer_name: str) -> bool:
+            """Name a busy or claimed printer whose spools are too short, next to its "Busy" (#3964).
+
+            "Busy" alone says the job starts once the printer is free, which a
+            short spool would then hold again. Only with Loaded filament first
+            on, as for an idle printer, and only where the job's types are
+            loaded: a printer that lacks one may be given it before it is free.
+            """
+            if not short_is_missing or is_short is None:
+                return False
+            if required_filament_types and self._get_missing_filament_types(printer_id, required_filament_types):
+                return False
+            if not await is_short(printer_id):
+                return False
+            printers_missing_filament.append((printer_name, [_SHORT_FILAMENT_NEED]))
+            short_ids.add(printer_id)
+            missing_todo[printer_id] = await short_filaments(printer_id) if short_filaments else []
+            return True
+
         for printer in printers:
             # #3536: the pick ignored the nozzle, so a job sliced for 0.6 mm went to a
             # 0.4 mm printer and the #1899 guard then failed it in _start_print instead
@@ -5024,6 +5089,7 @@ class PrintScheduler:
                         printers_missing_filament.append((printer.name, missing_colors))
                         missing_todo[printer.id] = missing_colors_todo
                         continue
+                await short_while_taken(printer.id, printer.name)
                 printers_busy.append(f"{printer.name} (drying)" if printer.id in (drying_ids or ()) else printer.name)
                 continue
 
@@ -5066,6 +5132,7 @@ class PrintScheduler:
                             missing_colors,
                         )
                         continue
+                await short_while_taken(printer.id, printer.name)
                 printers_busy.append(printer.name)
                 continue
 
@@ -11160,6 +11227,32 @@ class PrintScheduler:
             entries = self._cached_filament_shortfall_entries(item.printer_id, required_types, forced or None)
             self._record_hold(item.id, item.printer_id, item.target_model, [todo for _, todo in entries])
         return ", ".join(shortfall) if shortfall else None
+
+    async def _short_on_taken_printer(self, db: AsyncSession, item: PrintQueueItem) -> str | None:
+        """The short spools of a pinned job on its printer while that printer is taken, for the row (#3964).
+
+        Asked before the job's mapping is settled, so it uses the mapping the
+        job would get there, as the model matcher does (``_filament_short_on``),
+        and writes nothing to the item: settling it here could fail or rewrite
+        a job that is not about to start. Records the spools for the "To do"
+        list. None for "Print Anyway", when nothing is short or it cannot be told.
+        """
+        if item.printer_id is None or item.skip_filament_check:
+            return None
+        try:
+            mapping = await self._compute_ams_mapping_for_printer(db, item.printer_id, item)
+            if not mapping:
+                return None
+            deficit = await compute_deficit_for_queue_item(db, item, ams_mapping=mapping)
+            if not deficit:
+                return None
+            self._record_hold(
+                item.id, item.printer_id, item.target_model, await self._deficit_todo_filaments(db, item, deficit)
+            )
+        except Exception as e:
+            logger.debug("Queue item %s: short spools on taken printer %s not read: %s", item.id, item.printer_id, e)
+            return None
+        return _describe_deficit(deficit)
 
     async def _filament_wait_wanted(self, db: AsyncSession, item: PrintQueueItem) -> str | None:
         """What ``item`` waits for on its printer, worded for the queue row (#3587).

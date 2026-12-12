@@ -232,6 +232,15 @@ function LogEntryRow({ entry, timeFormat, onDelete }: LogEntryRowProps) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <span className="font-medium text-white">{entry.maintenance_type_name}</span>
         <span className="flex items-center gap-2">
+          {entry.recorded_at && (
+            // Logged after the fact (#3923): say when, beside when it was done.
+            <span
+              className="rounded bg-bambu-dark-tertiary px-1.5 py-0.5 text-[11px] text-bambu-gray"
+              title={t('maintenance.loggedLaterTitle', { date: formatDateTime(entry.recorded_at, timeFormat) })}
+            >
+              {t('maintenance.loggedLater', { date: formatDateTime(entry.recorded_at, timeFormat) })}
+            </span>
+          )}
           <time dateTime={entry.performed_at} className="text-xs text-bambu-gray">
             {formatDateTime(entry.performed_at, timeFormat)}
           </time>

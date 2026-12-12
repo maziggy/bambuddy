@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: 'Falha ao retomar a fila',
     },
     resumeModelAfterFailure: {
-      banner: 'Trabalhos para qualquer {{model}} aguardando ({{count}}): a última impressão falhou em cada {{model}} livre',
+      banner: 'Trabalhos para qualquer {{model}} aguardando ({{count}}): a última impressão falhou em uma {{model}} livre',
       bannerHint: 'Corrija as impressoras e retome para remover o bloqueio. Os trabalhos começarão na próxima {{model}} livre.',
       confirmMessage: 'Remover o bloqueio de impressão anterior em todas as impressoras {{model}} que você pode usar. Verifique se as impressoras estão prontas antes de continuar.',
     },
@@ -10084,6 +10084,7 @@ export default {
       startStaged: "Iniciar o trabalho em espera",
       sensorInterlock: "Bloqueado por um sensor",
       powerOnFailed: "A impressora não ligou",
+      restoreFile: "Restaurar o arquivo da lixeira",
       loadFilamentOn: "Carregar filamento em",
       plateChangerEmpty: "Trocador de placas vazio",
       replaceSpool: "Trocar o carretel",
@@ -10100,6 +10101,7 @@ export default {
     },
     openPrinter: "Abrir impressora",
     openQueue: "Abrir fila",
+    openTrash: "Abrir lixeira",
     actionFailed: "A ação falhou",
   },
 };

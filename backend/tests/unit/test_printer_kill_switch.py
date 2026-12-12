@@ -16,6 +16,7 @@ def clear_kill_switch_state():
     main_module._active_prints.clear()
     main_module._expected_print_registered_at.clear()
     main_module._printer_reconciled_since_connect.clear()
+    main_module._empty_subtask_id_since.clear()
     yield
     for task in main_module._kill_switch_notification_tasks.values():
         if not task.done():
@@ -27,6 +28,7 @@ def clear_kill_switch_state():
     main_module._active_prints.clear()
     main_module._expected_print_registered_at.clear()
     main_module._printer_reconciled_since_connect.clear()
+    main_module._empty_subtask_id_since.clear()
     main_module._kill_switch_setting_cache = None
 
 
@@ -331,9 +333,12 @@ async def test_unauthorized_print_state_is_cleared_when_print_ends(monkeypatch):
     assert stop_calls == [7]
     assert 7 in main_module._unauthorized_print_kill_sent
 
+    # A print that never reported a subtask_id left its grace period running (#3957).
+    main_module._empty_subtask_id_since[7] = 1.0
     await main_module.on_printer_status_change(7, idle_state)
 
     assert 7 not in main_module._unauthorized_print_kill_sent
+    assert 7 not in main_module._empty_subtask_id_since
 
 
 @pytest.mark.asyncio
@@ -534,3 +539,107 @@ async def test_foreign_print_with_no_archive_and_no_dispatch_is_unauthorized(mon
     db = _authorization_db(None, dispatched_queue_item_id=None)
 
     assert await main_module._is_bambuddy_authorized_print(9, _running_state(), db) is False
+
+
+def _history_reprint_state(subtask_id=""):
+    """A print started from the printer's own print history: no subtask_id for its whole run (#3957)."""
+    return SimpleNamespace(
+        current_print=None,
+        subtask_name="Greifbacke_rechts",
+        subtask_id=subtask_id,
+        gcode_file="/data/Metadata/plate_1.gcode",
+    )
+
+
+def _empty_id_db(archive=None, dispatched_queue_item_id=None):
+    """Fake session for the "0" path: the archive lookup by name, then the queue."""
+    archives = [] if archive is None else [archive]
+    return SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(scalars=lambda: iter(archives))),
+        scalar=AsyncMock(return_value=dispatched_queue_item_id),
+    )
+
+
+def _clock(monkeypatch, start=1000.0):
+    now = [start]
+    monkeypatch.setattr(main_module.time, "monotonic", lambda: now[0])
+    return now
+
+
+@pytest.mark.asyncio
+async def test_empty_subtask_id_defers_within_the_grace_period(monkeypatch):
+    monkeypatch.setattr(main_module.printer_manager, "get_current_print_user", lambda printer_id: None)
+    now = _clock(monkeypatch)
+    db = _empty_id_db()
+
+    assert await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), db) is None
+    now[0] += main_module._KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS - 1
+    assert await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), db) is None
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_empty_subtask_id_after_the_grace_period_is_a_foreign_print(monkeypatch):
+    """A reprint from the printer's history never reports an id; it must still be stopped (#3957)."""
+    monkeypatch.setattr(main_module.printer_manager, "get_current_print_user", lambda printer_id: None)
+    now = _clock(monkeypatch)
+    db = _empty_id_db()
+
+    assert await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), db) is None
+    now[0] += main_module._KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS
+    assert await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), db) is False
+
+
+@pytest.mark.asyncio
+async def test_empty_subtask_id_after_the_grace_period_keeps_bambuddy_prints(monkeypatch):
+    """Past the grace period an empty id is decided like "0": Bambuddy's own print, found by its name, runs on."""
+    monkeypatch.setattr(main_module.printer_manager, "get_current_print_user", lambda printer_id: None)
+    now = _clock(monkeypatch)
+    archive = SimpleNamespace(
+        id=88,
+        filename="Greifbacke_rechts.gcode.3mf",
+        print_name="Greifbacke_rechts",
+        billing_run_id="9f0c2b6e-0000-4000-8000-00000000abcd",
+        created_by_id=None,
+    )
+    db = _empty_id_db(archive)
+
+    await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), db)
+    now[0] += main_module._KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS
+    assert await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), db) is True
+    assert main_module._active_prints[(9, "Greifbacke_rechts.gcode.3mf")] == 88
+
+
+@pytest.mark.asyncio
+async def test_empty_subtask_id_after_the_grace_period_defers_for_a_queue_job(monkeypatch):
+    monkeypatch.setattr(main_module.printer_manager, "get_current_print_user", lambda printer_id: None)
+    now = _clock(monkeypatch)
+    db = _empty_id_db(dispatched_queue_item_id=310)
+
+    await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), db)
+    now[0] += main_module._KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS
+    assert await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), db) is None
+
+
+@pytest.mark.asyncio
+async def test_a_reported_subtask_id_restarts_the_grace_period(monkeypatch):
+    monkeypatch.setattr(main_module.printer_manager, "get_current_print_user", lambda printer_id: None)
+    now = _clock(monkeypatch)
+
+    await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), _empty_id_db())
+    now[0] += main_module._KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS - 1
+    await main_module._is_bambuddy_authorized_print(9, _running_state(), _authorization_db(None))
+    assert 9 not in main_module._empty_subtask_id_since
+
+    now[0] += 1
+    assert await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), _empty_id_db()) is None
+
+
+@pytest.mark.asyncio
+async def test_the_grace_period_is_per_printer(monkeypatch):
+    monkeypatch.setattr(main_module.printer_manager, "get_current_print_user", lambda printer_id: None)
+    now = _clock(monkeypatch)
+
+    await main_module._is_bambuddy_authorized_print(9, _history_reprint_state(), _empty_id_db())
+    now[0] += main_module._KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS
+    assert await main_module._is_bambuddy_authorized_print(10, _history_reprint_state(), _empty_id_db()) is None

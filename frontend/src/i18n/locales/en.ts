@@ -2022,7 +2022,7 @@ export default {
       resumeAfterFailureFailed: 'Failed to resume queue',
     },
     resumeModelAfterFailure: {
-      banner: 'Jobs for any {{model}} wait ({{count}}): the last print failed on every free {{model}}',
+      banner: 'Jobs for any {{model}} wait ({{count}}): the last print failed on a free {{model}}',
       bannerHint: 'Fix the printers, then resume to clear the gate. The jobs then start on the next free {{model}}.',
       confirmMessage: 'Clear the previous-print gate on every {{model}} printer you can use. Make sure the printers are ready before continuing.',
     },
@@ -10153,6 +10153,7 @@ export default {
       startStaged: "Start the staged job",
       sensorInterlock: "Blocked by a sensor",
       powerOnFailed: "Printer did not power on",
+      restoreFile: "Restore the file from the trash",
       loadFilamentOn: "Load filament on",
       plateChangerEmpty: "Plate changer empty",
       replaceSpool: "Replace spool",
@@ -10169,6 +10170,7 @@ export default {
     },
     openPrinter: "Open printer",
     openQueue: "Open queue",
+    openTrash: "Open trash",
     actionFailed: "Action failed",
   },
 };

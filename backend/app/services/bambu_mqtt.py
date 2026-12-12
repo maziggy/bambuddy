@@ -8576,9 +8576,15 @@ class BambuMQTTClient:
         Returns:
             True if command was sent, False otherwise
         """
-        # Use M104 for non-blocking
-        # Always use T parameter for H2D compatibility
-        result = self.send_gcode(f"M104 T{nozzle} S{target}")
+        from backend.app.utils.printer_models import is_dual_nozzle_model
+
+        # M104 is non-blocking. On a two-nozzle printer T picks the nozzle; a
+        # single-nozzle printer gets the plain form its slicer profile sends,
+        # as the H3C ignores "M104 T0 S..." (#3962).
+        if nozzle != 0 or self._is_dual_nozzle or is_dual_nozzle_model(self.model):
+            result = self.send_gcode(f"M104 T{nozzle} S{target}")
+        else:
+            result = self.send_gcode(f"M104 S{target}")
         # H2D quirk: left nozzle (nozzle=1) target isn't reported in MQTT
         # Track it locally so we can display it correctly
         if result and nozzle == 1:

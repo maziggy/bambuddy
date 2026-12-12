@@ -2022,7 +2022,7 @@ export default {
       resumeAfterFailureFailed: 'Nie udało się wznowić kolejki',
     },
     resumeModelAfterFailure: {
-      banner: 'Zadania dla dowolnej {{model}} czekają ({{count}}): ostatni wydruk nie powiódł się na każdej wolnej {{model}}',
+      banner: 'Zadania dla dowolnej {{model}} czekają ({{count}}): ostatni wydruk nie powiódł się na wolnej {{model}}',
       bannerHint: 'Napraw drukarki, a potem wznów, aby zdjąć blokadę. Zadania uruchomią się wtedy na następnej wolnej {{model}}.',
       confirmMessage: 'Zdejmij blokadę po poprzednim wydruku na każdej drukarce {{model}}, której możesz używać. Przed kontynuowaniem upewnij się, że drukarki są gotowe.',
     },
@@ -10152,6 +10152,7 @@ export default {
       startStaged: "Uruchom przygotowane zadanie",
       sensorInterlock: "Zablokowane przez czujnik",
       powerOnFailed: "Drukarka nie włączyła się",
+      restoreFile: "Przywróć plik z kosza",
       loadFilamentOn: "Załaduj filament do",
       plateChangerEmpty: "Zmieniarka płyt pusta",
       replaceSpool: "Wymień szpulę",
@@ -10168,6 +10169,7 @@ export default {
     },
     openPrinter: "Otwórz drukarkę",
     openQueue: "Otwórz kolejkę",
+    openTrash: "Otwórz kosz",
     actionFailed: "Akcja nie powiodła się",
   },
 };

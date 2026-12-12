@@ -2444,6 +2444,19 @@ def _pg_ddl_if_not_exists(conn, cursor, statement, parameters, context, executem
     return _pg_if_not_exists(statement), parameters
 
 
+async def _widen_postgres_columns(conn) -> None:
+    """Widen columns PostgreSQL enforces and SQLite never did (PostgreSQL only).
+
+    A run copies its archive's colour list, so both columns must take the
+    same length: at 50 a print with seven colours lost its Print Log run on
+    PostgreSQL, and with it its project totals (#3972).
+    """
+    await _safe_execute(conn, "ALTER TABLE api_keys ALTER COLUMN key_hash TYPE VARCHAR(255)")
+    await _safe_execute(conn, "ALTER TABLE api_keys ALTER COLUMN key_prefix TYPE VARCHAR(20)")
+    await _safe_execute(conn, "ALTER TABLE print_archives ALTER COLUMN filament_color TYPE VARCHAR(200)")
+    await _safe_execute(conn, "ALTER TABLE print_log_entries ALTER COLUMN filament_color TYPE VARCHAR(200)")
+
+
 async def run_migrations(conn):
     """Run _run_migrations; on PostgreSQL, with the IF NOT EXISTS rewrite in place.
 
@@ -4371,9 +4384,7 @@ async def _run_migrations(conn):
 
     # Migration: Widen columns where SQLite allowed data beyond the declared VARCHAR limit
     if not is_sqlite():
-        await _safe_execute(conn, "ALTER TABLE api_keys ALTER COLUMN key_hash TYPE VARCHAR(255)")
-        await _safe_execute(conn, "ALTER TABLE api_keys ALTER COLUMN key_prefix TYPE VARCHAR(20)")
-        await _safe_execute(conn, "ALTER TABLE print_archives ALTER COLUMN filament_color TYPE VARCHAR(200)")
+        await _widen_postgres_columns(conn)
 
     # Migration: Create GIN index for full-text search on PostgreSQL
     # (SQLite uses FTS5 virtual table instead, set up above)

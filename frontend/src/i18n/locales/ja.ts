@@ -2003,7 +2003,7 @@ export default {
       resumeAfterFailureFailed: 'キューの再開に失敗しました',
     },
     resumeModelAfterFailure: {
-      banner: '任意の {{model}} 向けのジョブが待機中です ({{count}}): 空いているすべての {{model}} で最後の印刷が失敗しました',
+      banner: '任意の {{model}} 向けのジョブが待機中です ({{count}}): 空いている {{model}} で最後の印刷が失敗しました',
       bannerHint: 'プリンターの問題を解決してから再開し、ブロックを解除してください。ジョブは次に空いた {{model}} で開始されます。',
       confirmMessage: '使用できるすべての {{model}} プリンターで前回の印刷によるブロックを解除します。続行する前にプリンターの準備ができていることを確認してください。',
     },
@@ -10098,6 +10098,7 @@ export default {
       startStaged: "待機中のジョブを開始",
       sensorInterlock: "センサーによりブロック中",
       powerOnFailed: "プリンターの電源が入りませんでした",
+      restoreFile: "ゴミ箱からファイルを復元",
       loadFilamentOn: "フィラメントをセット:",
       plateChangerEmpty: "プレートチェンジャーが空です",
       replaceSpool: "スプールを交換",
@@ -10114,6 +10115,7 @@ export default {
     },
     openPrinter: "プリンターを開く",
     openQueue: "キューを開く",
+    openTrash: "ゴミ箱を開く",
     actionFailed: "操作に失敗しました",
   },
 };

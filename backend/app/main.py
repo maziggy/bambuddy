@@ -564,6 +564,12 @@ _first_layer_notified: dict[int, bool] = {}
 # Track whether we already sent a kill-switch stop for the current unauthorized print
 _unauthorized_print_kill_sent: set[int] = set()
 
+# When each printer was first seen running a print with no subtask_id. A print
+# started from the printer's own print history reports none for its whole run
+# (#3957), so the kill switch waits for the id only this long.
+_empty_subtask_id_since: dict[int, float] = {}
+_KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS = 60.0
+
 # The MQTT status callback is a hot path. Cache the two-setting kill-switch
 # lookup briefly so an unknown active print does not query the database on
 # every status frame. A short TTL keeps settings changes responsive.
@@ -1224,8 +1230,17 @@ async def _is_bambuddy_authorized_print(printer_id: int, state: PrinterState, db
     raw_subtask_id = getattr(state, "subtask_id", None)
     subtask_id = str(raw_subtask_id).strip() if raw_subtask_id is not None else ""
     if subtask_id == "":
-        # Not reported yet: the first frames after a restart can lack it.
-        return None
+        # Not reported yet: the first frames after a restart can lack it. A
+        # print started from the printer's own print history never reports one
+        # (#3957), so once the grace period is over it is decided like "0", a
+        # print started outside the cloud.
+        now = time.monotonic()
+        first_seen = _empty_subtask_id_since.setdefault(printer_id, now)
+        if now - first_seen < _KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS:
+            return None
+        subtask_id = "0"
+    else:
+        _empty_subtask_id_since.pop(printer_id, None)
 
     from backend.app.models.archive import PrintArchive
 
@@ -1498,6 +1513,7 @@ async def forget_printer(printer_id: int) -> None:
         _last_progress_milestone,
         _first_layer_notified,
         _kill_switch_notification_tasks,
+        _empty_subtask_id_since,
         _notified_hms_errors,
         _hms_print_state,
         _hms_forget_when_gone,
@@ -2602,6 +2618,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     is_active_print = state.state in _ACTIVE_PRINT_STATES
     if not is_active_print:
         _unauthorized_print_kill_sent.discard(printer_id)
+        _empty_subtask_id_since.pop(printer_id, None)
     elif printer_id in _unauthorized_print_kill_sent:
         # stop_print() was already sent for this print; avoid all further
         # ownership and settings work until the printer leaves an active state.

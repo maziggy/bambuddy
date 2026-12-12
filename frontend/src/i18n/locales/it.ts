@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: 'Ripresa della coda non riuscita',
     },
     resumeModelAfterFailure: {
-      banner: "Lavori per qualsiasi {{model}} in attesa ({{count}}): l'ultima stampa non è riuscita su ogni {{model}} libera",
+      banner: "Lavori per qualsiasi {{model}} in attesa ({{count}}): l'ultima stampa non è riuscita su una {{model}} libera",
       bannerHint: 'Risolvi il problema delle stampanti, poi riprendi per rimuovere il blocco. I lavori partiranno sulla prossima {{model}} libera.',
       confirmMessage: 'Rimuovi il blocco della stampa precedente su tutte le stampanti {{model}} che puoi usare. Assicurati che le stampanti siano pronte prima di continuare.',
     },
@@ -10084,6 +10084,7 @@ export default {
       startStaged: "Avvia il lavoro in attesa",
       sensorInterlock: "Bloccato da un sensore",
       powerOnFailed: "La stampante non si è accesa",
+      restoreFile: "Ripristina il file dal cestino",
       loadFilamentOn: "Carica il filamento su",
       plateChangerEmpty: "Cambio piatto vuoto",
       replaceSpool: "Sostituisci la bobina",
@@ -10100,6 +10101,7 @@ export default {
     },
     openPrinter: "Apri stampante",
     openQueue: "Apri coda",
+    openTrash: "Apri cestino",
     actionFailed: "Azione non riuscita",
   },
 };

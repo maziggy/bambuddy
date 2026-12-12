@@ -162,7 +162,7 @@ jobs:
           pip install -r requirements-dev.txt
 
       - name: Run tests (shard ${{ matrix.shard }}/4)
-        timeout-minutes: 15
+        timeout-minutes: 20
         run: |
           cd backend
           # -v dropped: 5300+ "PASSED foo::bar" lines per worker eat 30-60s
@@ -434,7 +434,8 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        timeout-minutes: 10
+        # 1.4.0 has 543 test files; the run took longer than 10 minutes
+        timeout-minutes: 20
         working-directory: frontend
         run: npm run test:run
 
@@ -476,7 +477,7 @@ jobs:
     name: Docker Backend Tests (shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.user.login != github.repository_owner
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

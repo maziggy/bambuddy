@@ -107,8 +107,6 @@ import { useExternalSlots } from '../utils/externalSlot';
 import { hasGcodeSnippets, useUiSettings } from '../hooks/useUiSettings';
 import { formatWaitingReason, isShortFilamentWaitingReason } from '../utils/waitingReason';
 
-// The scheduler's MODEL_GATE_WAIT_REASON (print_scheduler.py).
-const MODEL_GATE_WAIT_REASON = 'The last print failed on every free matching printer';
 
 type QueueFilamentDisplay = {
   slotId: number;
@@ -1368,7 +1366,7 @@ function SortableQueueItem({
                 {/* Waiting for a spool that is too short (Loaded filament
                     first, #3587) is not staged, so there is no Start: this
                     asks the same "Insufficient filament" question (#3659). */}
-                {!item.manual_start && isShortFilamentWaitingReason(item.waiting_reason) && (
+                {!item.manual_start && isShortFilamentWaitingReason(item.waiting_reason, { pinned: item.printer_id != null }) && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -2938,18 +2936,15 @@ export function QueuePage() {
       .sort((a, b) => a.printerName.localeCompare(b.printerName));
   }, [queue]);
 
-  // Models whose "any printer" jobs wait because the last print failed on
-  // every free printer of the model (the scheduler's MODEL_GATE_WAIT_REASON).
+  // Models whose "any printer" jobs wait on a printer whose last print failed.
+  // Named by the scheduler per job (#3965): the job's own target_model is the
+  // version it checked last, and its reason may name other waits too.
   const gateBlockedModels = useMemo<Array<{ model: string; waitingCount: number }>>(() => {
     const counts = new Map<string, number>();
     queue?.forEach((item) => {
-      if (
-        item.status === 'pending' &&
-        !item.printer_id &&
-        item.target_model &&
-        item.waiting_reason === MODEL_GATE_WAIT_REASON
-      ) {
-        counts.set(item.target_model, (counts.get(item.target_model) ?? 0) + 1);
+      if (item.status !== 'pending' || item.printer_id) return;
+      for (const model of item.gate_failed_models ?? []) {
+        counts.set(model, (counts.get(model) ?? 0) + 1);
       }
     });
     return Array.from(counts.entries())

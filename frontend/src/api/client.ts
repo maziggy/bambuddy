@@ -2216,6 +2216,14 @@ export interface ColorCatalogEntry {
   effect_type?: string | null;
 }
 
+/** A FilamentColors.xyz manufacturer the color catalog can be synced for. */
+export interface ColorSyncManufacturer {
+  id: number;
+  name: string;
+  /** The local color catalog already has entries for this manufacturer. */
+  in_catalog: boolean;
+}
+
 export interface SlicerSettingsResponse {
   filament: SlicerSetting[];
   printer: SlicerSetting[];
@@ -8267,6 +8275,8 @@ export const api = {
     request<{ deleted: number }>('/inventory/colors/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) }),
   resetColorCatalog: () =>
     request<{ status: string }>('/inventory/colors/reset', { method: 'POST' }),
+  getColorSyncManufacturers: () =>
+    request<ColorSyncManufacturer[]>('/inventory/colors/sync/manufacturers'),
   searchColors: (manufacturer?: string, material?: string) =>
     request<ColorCatalogEntry[]>(`/inventory/colors/search?${manufacturer ? `manufacturer=${encodeURIComponent(manufacturer)}` : ''}${manufacturer && material ? '&' : ''}${material ? `material=${encodeURIComponent(material)}` : ''}`),
   // move: take the tag from the spool that has it instead of a 409. A slot:

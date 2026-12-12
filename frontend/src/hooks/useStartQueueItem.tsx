@@ -49,6 +49,9 @@ export function useStartQueueItem(overlayZIndex?: string) {
         });
         return;
       }
+      // Refused: the list may be out of date, so read it again (#3968).
+      queryClient.invalidateQueries({ queryKey: ['queue'] });
+      queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
       // The translated failure, plus the backend's own reason when it sent
       // a plain-string detail with a 4xx (not a structured or server error).
       const base = t('queue.toast.startFailed');
@@ -86,6 +89,7 @@ export function useStartQueueItem(overlayZIndex?: string) {
           confirmText={t('queue.filamentShort.printAnyway')}
           variant="warning"
           overlayZIndex={overlayZIndex}
+          isLoading={startMutation.isPending}
           onConfirm={() => startMutation.mutate({ id: short.itemId, skipFilamentCheck: true })}
           onCancel={() => setShort(null)}
         />
@@ -100,6 +104,7 @@ export function useStartQueueItem(overlayZIndex?: string) {
           confirmText={t('queue.filamentShort.printAnyway')}
           variant="warning"
           overlayZIndex={overlayZIndex}
+          isLoading={startMutation.isPending}
           onConfirm={() => startMutation.mutate({ id: missing.itemId, skipFilamentCheck: true })}
           onCancel={() => setMissing(null)}
         />

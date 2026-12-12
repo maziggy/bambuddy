@@ -383,6 +383,169 @@ describe('QueueTodoLauncher panel behaviour', () => {
   });
 });
 
+// #3968: the panel as a phone sheet with questions on top of it.
+describe('QueueTodoLauncher panel with a question on top (#3968)', () => {
+  const staged: QueueTodo = {
+    count: 1,
+    groups: [{
+      printer_id: 1, printer_name: 'Alpha', target_model: null,
+      entries: [{ kind: 'start_staged', jobs: [{ id: 14, name: 'Staged job', can_start: true }], filaments: [], printers: [], detail: null }],
+    }],
+  };
+  const short = () =>
+    HttpResponse.json(
+      { detail: { code: 'insufficient_filament', deficit: [{ slot_id: 1, required_grams: 50, remaining_grams: 10 }] } },
+      { status: 409 },
+    );
+
+  async function openPanel(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+    withClient(<QueueTodoLauncher />, client);
+    fireEvent.click(await screen.findByTestId('queue-todo-badge'));
+    return screen.findByRole('dialog');
+  }
+
+  it('Escape closes the question only, the next one the panel', async () => {
+    server.use(
+      http.get('/api/v1/queue/todo', () => HttpResponse.json(staged)),
+      http.post('/api/v1/queue/14/start', () => short()),
+    );
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: /Start Print/ }));
+    await screen.findByRole('button', { name: /Print Anyway/i });
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Print Anyway/i })).toBeNull());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('Print anyway takes one click while the request runs', async () => {
+    const skipped: number[] = [];
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    server.use(
+      http.get('/api/v1/queue/todo', () => HttpResponse.json(staged)),
+      http.post('/api/v1/queue/14/start', async ({ request }) => {
+        if (!new URL(request.url).searchParams.get('skip_filament_check')) return short();
+        skipped.push(1);
+        await held;
+        return HttpResponse.json({ id: 14 });
+      }),
+    );
+    await openPanel();
+    fireEvent.click(screen.getByRole('button', { name: /Start Print/ }));
+    const confirm = await screen.findByRole('button', { name: /Print Anyway/i });
+
+    fireEvent.click(confirm);
+    await waitFor(() => expect(skipped).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Loading/i })).toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: /Loading/i }));
+    release();
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Loading/i })).toBeNull());
+    expect(skipped).toHaveLength(1);
+  });
+
+  it('shows its toasts above the panel', async () => {
+    server.use(http.get('/api/v1/queue/todo', () => HttpResponse.json(staged)));
+    const dialog = await openPanel();
+    const z = (el: Element) => Number(/z-\[(\d+)\]/.exec(el.className)?.[1]);
+
+    expect(z(screen.getByTestId('toast-viewport'))).toBeGreaterThan(z(dialog));
+  });
+
+  it('keeps clear of the home indicator and does not scroll the page behind', async () => {
+    server.use(http.get('/api/v1/queue/todo', () => HttpResponse.json(staged)));
+    const dialog = await openPanel();
+
+    expect(dialog.className).toContain('pb-[env(safe-area-inset-bottom)]');
+    expect(dialog.className).toContain('max-h-[85dvh]');
+    expect(dialog.querySelector('.overflow-y-auto')?.className).toContain('overscroll-contain');
+  });
+
+  it.each([
+    ['a start', 'Start Print', '/api/v1/queue/14/start', staged],
+    ['plate is clear', 'Plate is clear', '/api/v1/printers/1/clear-plate', {
+      count: 1,
+      groups: [{
+        printer_id: 1, printer_name: 'Alpha', target_model: null,
+        entries: [{ kind: 'plate_clear', jobs: [{ id: 10, name: 'Benchy', can_start: false }], filaments: [], printers: [], detail: null }],
+      }],
+    } as QueueTodo],
+  ])('reads the list again after %s is refused', async (_what, button, url, list) => {
+    let reads = 0;
+    server.use(
+      http.get('/api/v1/queue/todo', () => { reads += 1; return HttpResponse.json(list); }),
+      http.post(url, () => HttpResponse.json({ detail: 'Not any more' }, { status: 400 })),
+    );
+    await openPanel();
+    const before = reads;
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(button) }));
+
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+  });
+});
+
+describe('QueueTodoLauncher refused refill and the missing-filament question (#3968)', () => {
+  async function openPanel(list: QueueTodo) {
+    server.use(http.get('/api/v1/queue/todo', () => HttpResponse.json(list)));
+    withClient(<QueueTodoLauncher />, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    fireEvent.click(await screen.findByTestId('queue-todo-badge'));
+    return screen.findByRole('dialog');
+  }
+
+  it('reads the list again after a refill is refused', async () => {
+    let reads = 0;
+    const list: QueueTodo = {
+      count: 1,
+      groups: [{
+        printer_id: 1, printer_name: 'Alpha', target_model: null,
+        entries: [{ kind: 'plate_changer_empty', jobs: [{ id: 10, name: 'Benchy', can_start: false }], filaments: [], printers: [], detail: null, plate_capacity: 5 }],
+      }],
+    };
+    server.use(http.post('/api/v1/printers/1/refill-plates', () => HttpResponse.json({ detail: 'No' }, { status: 400 })));
+    await openPanel(list);
+    server.use(http.get('/api/v1/queue/todo', () => { reads += 1; return HttpResponse.json(list); }));
+    fireEvent.click(screen.getByRole('button', { name: /Refill/ }));
+    const buttons = await screen.findAllByRole('button', { name: /Refill/ });
+    fireEvent.click(buttons[buttons.length - 1]);
+
+    await waitFor(() => expect(reads).toBeGreaterThan(0));
+  });
+
+  it('the missing-filament question takes one click too', async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let skipped = 0;
+    server.use(
+      http.post('/api/v1/queue/14/start', async ({ request }) => {
+        if (!new URL(request.url).searchParams.get('skip_filament_check')) {
+          return HttpResponse.json({ detail: { code: 'unmatched_filament', missing: ['PLA Red'] } }, { status: 409 });
+        }
+        skipped += 1;
+        await held;
+        return HttpResponse.json({ id: 14 });
+      }),
+    );
+    await openPanel({
+      count: 1,
+      groups: [{
+        printer_id: 1, printer_name: 'Alpha', target_model: null,
+        entries: [{ kind: 'start_staged', jobs: [{ id: 14, name: 'Staged job', can_start: true }], filaments: [], printers: [], detail: null }],
+      }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Start Print/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Print Anyway/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /Loading/i })).toBeDisabled());
+    release();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Loading/i })).toBeNull());
+    expect(skipped).toBe(1);
+  });
+});
+
 describe('useQueueTodoAutoRefresh debounce', () => {
   it('coalesces a burst into one refetch and ignores per-printer card queries', async () => {
     vi.useFakeTimers();

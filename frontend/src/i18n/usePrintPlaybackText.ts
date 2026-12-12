@@ -4,7 +4,8 @@ export function usePrintPlaybackText() {
   const { t } = useTranslation();
   return {
     unavailable: t('printPlayback.unavailable'),
-    large: ({ mib, moves }: { mib: number; moves: number }) => t('printPlayback.large', { mib, moves }),
+    fileLimit: (mib: number) => t('printPlayback.fileLimit', { mib }),
+    moveLimit: (moves: number) => t('printPlayback.moveLimit', { moves }),
     webgl: t('printPlayback.webgl'),
     finished: t('printPlayback.finished'),
     ended: t('printPlayback.ended'),

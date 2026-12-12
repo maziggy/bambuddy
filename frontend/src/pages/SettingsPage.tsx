@@ -67,7 +67,7 @@ import { defaultNavItems, getDefaultView, setDefaultView } from '../components/L
 import { availableLanguages } from '../i18n/languages';
 import { useToast } from '../contexts/ToastContext';
 import { useTheme, type ThemeStyle, type DarkBackground, type LightBackground, type ThemeAccent } from '../contexts/ThemeContext';
-import { getPrintPlaybackLimit, PRINT_PLAYBACK_LIMITS, savePrintPlaybackLimit } from '../lib/printPlaybackLimits';
+import { getPrintPlaybackLimit, readPlaybackLimit, savePrintPlaybackLimit } from '../lib/printPlaybackLimits';
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { Gauge, Link2, Palette, type LucideIcon } from 'lucide-react';
 import { registerSettingsSearch, getSettingsSearchEntries } from '../lib/settingsSearch';
@@ -2300,26 +2300,30 @@ export function SettingsPage() {
               <h2 className="text-lg font-semibold text-white">{t('printPlayback.live')}</h2>
             </CardHeader>
             <CardContent>
-              <label className="flex flex-wrap items-center justify-between gap-3">
-                <span>{t('printPlayback.limits')}</span>
-                <select
-                  className="bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg px-3 py-2 text-sm text-white"
-                  value={playbackLimit.id}
-                  aria-describedby="print-playback-limit-hint"
-                  onChange={(event) => {
-                    const limit = getPrintPlaybackLimit(event.target.value);
-                    savePrintPlaybackLimit(limit);
-                    setPlaybackLimit(limit);
-                  }}
-                >
-                  {PRINT_PLAYBACK_LIMITS.map(({ id, mib, moves }) => (
-                    <option key={id} value={id}>{t(`printPlayback.limitOption_${id}`, { mib, moves })}</option>
+              <form className="space-y-3" onSubmit={(event) => {
+                event.preventDefault();
+                const values = new FormData(event.currentTarget);
+                const mib = readPlaybackLimit(String(values.get('mib') ?? ''));
+                const moves = readPlaybackLimit(String(values.get('moves') ?? ''));
+                if (mib === undefined || moves === undefined) return;
+                savePrintPlaybackLimit({ mib, moves });
+                setPlaybackLimit({ mib, moves });
+                showToast(t('settings.toast.settingsSaved'), 'success');
+              }}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(['mib', 'moves'] as const).map((field) => (
+                    <label className="flex flex-col gap-1 text-sm text-white" key={field}>
+                      {t(`printPlayback.limitField.${field}`)}
+                      <input name={field} type="number" min={0} max={Number.MAX_SAFE_INTEGER}
+                        step={1} required defaultValue={playbackLimit[field]}
+                        aria-describedby="print-playback-limit-hint"
+                        className="w-full rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary px-3 py-2" />
+                    </label>
                   ))}
-                </select>
-              </label>
-              <p id="print-playback-limit-hint" className="mt-2 text-sm text-bambu-gray">
-                {t('printPlayback.limitHint')}
-              </p>
+                </div>
+                <p id="print-playback-limit-hint" className="text-sm text-bambu-gray">{t('printPlayback.limitHint')}</p>
+                <Button type="submit">{t('common.save')}</Button>
+              </form>
             </CardContent>
           </Card>
 

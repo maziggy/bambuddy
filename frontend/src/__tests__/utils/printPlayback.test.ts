@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { liveLayerBounds, moveAtTime, preparePrintPlayback } from '../../lib/printPlayback';
-import { getPrintPlaybackLimit, PRINT_PLAYBACK_LIMITS, savePrintPlaybackLimit } from '../../lib/printPlaybackLimits';
+import { getPrintPlaybackLimit, savePrintPlaybackLimit } from '../../lib/printPlaybackLimits';
 import { makeToolpath, TYPE_COLOR } from '../../lib/vendor/toolpathRenderer.js';
 import { ToolpathType } from '../../lib/gcodeToolpath';
 
@@ -22,12 +22,13 @@ G1 X6 E1 F360
 `;
 
 describe('print playback', () => {
-  it('uses the saved device limit and defaults to standard for unknown settings', () => {
-    expect(getPrintPlaybackLimit('unknown')).toBe(PRINT_PLAYBACK_LIMITS[0]);
-    savePrintPlaybackLimit(PRINT_PLAYBACK_LIMITS[1]);
-    expect(localStorage.setItem).toHaveBeenLastCalledWith('print-playback-limit', 'extended');
-    vi.mocked(localStorage.getItem).mockReturnValueOnce('extended');
-    expect(getPrintPlaybackLimit()).toBe(PRINT_PLAYBACK_LIMITS[1]);
+  it('uses custom limits independently and falls back to the old profile for invalid settings', () => {
+    expect(getPrintPlaybackLimit()).toEqual({ mib: 24, moves: 1_000_000 });
+    savePrintPlaybackLimit({ mib: 0, moves: 4_123_456 });
+    expect(localStorage.setItem).toHaveBeenCalledWith('print-playback-limit-mib', '0');
+    expect(localStorage.setItem).toHaveBeenCalledWith('print-playback-limit-moves', '4123456');
+    vi.mocked(localStorage.getItem).mockReturnValueOnce('extended').mockReturnValueOnce('0').mockReturnValueOnce('-1');
+    expect(getPrintPlaybackLimit()).toEqual({ mib: 0, moves: 2_000_000 });
   });
 
   it('rejects a toolpath only when it exceeds the supplied move limit', () => {
@@ -35,6 +36,7 @@ describe('print playback', () => {
     const moveCount = preparePrintPlayback(gcode).moves.length / 6;
     expect(() => preparePrintPlayback(gcode, moveCount - 1)).toThrow('move-limit');
     expect(preparePrintPlayback(gcode, moveCount).moves.length).toBe(moveCount * 6);
+    expect(preparePrintPlayback(gcode, 0).moves.length).toBe(moveCount * 6);
   });
 
   it('draws a suffix from the original instance buffer and resets the offset for static layer views', () => {

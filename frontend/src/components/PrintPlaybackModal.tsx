@@ -72,11 +72,9 @@ export default function PrintPlaybackModal({ url, awaitingSource, title, live, p
   const waitingForLayer = live && path && !live.layer && live.state !== 'ended' && live.state !== 'finished';
   const unmatchedLayers = live && path && (path.layers.length < 2 || live.layer > 0 && !liveLayerBounds(path, live.layer, live.total));
   const unavailable = !url && !awaitingSource;
-  const errorText = error === 'file-limit' || error === 'move-limit'
-    ? playbackText.large(limit)
-    : error === 'webgl'
-      ? playbackText.webgl
-      : playbackText.unavailable;
+  const errorText = error === 'file-limit' ? playbackText.fileLimit(limit.mib)
+    : error === 'move-limit' ? playbackText.moveLimit(limit.moves)
+    : error === 'webgl' ? playbackText.webgl : playbackText.unavailable;
 
   const liveStatus = live && (live.state === 'finished'
     ? playbackText.finished

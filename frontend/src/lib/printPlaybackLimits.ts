@@ -1,17 +1,27 @@
 export const MIB = 1024 * 1024;
-export const PRINT_PLAYBACK_LIMITS = [
-  { id: 'standard', mib: 24, moves: 1_000_000 },
-  { id: 'extended', mib: 64, moves: 2_000_000 },
-  { id: 'high', mib: 96, moves: 3_000_000 },
-] as const;
+export type PrintPlaybackLimit = { mib: number; moves: number };
+export const DEFAULT_PLAYBACK_LIMIT: PrintPlaybackLimit = { mib: 24, moves: 1_000_000 };
+const LEGACY_LIMITS = {
+  extended: { mib: 64, moves: 2_000_000 },
+  high: { mib: 96, moves: 3_000_000 },
+};
 
-const STORAGE_KEY = 'print-playback-limit';
-type PrintPlaybackLimit = (typeof PRINT_PLAYBACK_LIMITS)[number];
+export function getPrintPlaybackLimit(): PrintPlaybackLimit {
+  const previous = localStorage.getItem('print-playback-limit');
+  const fallback = previous === 'extended' || previous === 'high' ? LEGACY_LIMITS[previous] : DEFAULT_PLAYBACK_LIMIT;
+  return {
+    mib: readPlaybackLimit(localStorage.getItem('print-playback-limit-mib')) ?? fallback.mib,
+    moves: readPlaybackLimit(localStorage.getItem('print-playback-limit-moves')) ?? fallback.moves,
+  };
+}
 
-export function getPrintPlaybackLimit(id = localStorage.getItem(STORAGE_KEY)): PrintPlaybackLimit {
-  return PRINT_PLAYBACK_LIMITS.find((limit) => limit.id === id) ?? PRINT_PLAYBACK_LIMITS[0];
+export function readPlaybackLimit(value: string | null): number | undefined {
+  if (!value?.trim()) return undefined;
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= 0 ? number : undefined;
 }
 
 export function savePrintPlaybackLimit(limit: PrintPlaybackLimit) {
-  localStorage.setItem(STORAGE_KEY, limit.id);
+  localStorage.setItem('print-playback-limit-mib', String(limit.mib));
+  localStorage.setItem('print-playback-limit-moves', String(limit.moves));
 }

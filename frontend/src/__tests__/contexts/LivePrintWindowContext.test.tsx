@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { LivePrintWindowProvider, useOpenLivePrintWindow } from '../../contexts/LivePrintWindowContext';
 
 const { status, plates, access, permission, gcode } = vi.hoisted(() => ({
@@ -27,9 +28,11 @@ function showPrinters() {
       <button onClick={() => open?.({ printerId: 1, title: 'Printer one', archiveId: 10, plate: 2 })}>Open one</button>
       <button onClick={() => open?.({ printerId: 2, title: 'Printer two', archiveId: 20, plate: null })}>Open two</button>
       <button onClick={() => open?.({ printerId: 3, title: 'Printer three', archiveId: null, plate: null })}>Open three</button>
+      <Link to="/projects">Projects</Link>
+      <Link to="/">Printers</Link>
     </>;
   }
-  render(<QueryClientProvider client={queryClient}><LivePrintWindowProvider><Cards /></LivePrintWindowProvider></QueryClientProvider>);
+  render(<MemoryRouter><QueryClientProvider client={queryClient}><LivePrintWindowProvider><Cards /></LivePrintWindowProvider></QueryClientProvider></MemoryRouter>);
   return queryClient;
 }
 
@@ -66,6 +69,18 @@ describe('live print windows', () => {
     await waitFor(() => expect(plates).toHaveBeenCalledExactlyOnceWith(10));
     await waitFor(() => expect(screen.getAllByText('unavailable')).toHaveLength(2));
     expect(gcode).not.toHaveBeenCalled();
+  });
+
+  it('only shows live windows on the Printers page and restores them on return', async () => {
+    showPrinters();
+    fireEvent.click(screen.getByText('Open one'));
+    expect(await screen.findByText('/archives/10/gcode?plate=2')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Projects' }));
+    expect(screen.queryByRole('region', { name: 'Printer one' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Printers' }));
+    expect(await screen.findByText('/archives/10/gcode?plate=2')).toBeInTheDocument();
   });
 
   it('reads the active print status again when no push arrives', async () => {

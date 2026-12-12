@@ -1,16 +1,16 @@
 import { preparePrintPlayback, type PrintPlayback } from './printPlayback';
-import { MIB, PRINT_PLAYBACK_LIMITS } from './printPlaybackLimits';
+import { MIB, type PrintPlaybackLimit } from './printPlaybackLimits';
 
 export type PlaybackResult = { path: PrintPlayback } | { error: string };
 export type PlaybackRequest = {
   url: string;
   token: string | null;
-  limit: (typeof PRINT_PLAYBACK_LIMITS)[number];
+  limit: PrintPlaybackLimit;
 };
 
 self.onmessage = ({ data }: MessageEvent<PlaybackRequest>) => {
   const { url, token, limit } = data;
-  const maxBytes = limit.mib * MIB;
+  const maxBytes = limit.mib ? limit.mib * MIB : Infinity;
   async function load() {
     const response = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : undefined });
     if (!response.ok || !response.body) throw new Error(`http-${response.status}`);

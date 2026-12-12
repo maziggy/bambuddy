@@ -1,5 +1,6 @@
 import { createContext, lazy, Suspense, useCallback, useContext, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
 import { api } from '../api/client';
 import { useAuth } from './AuthContext';
 import type { LivePrintPlayback } from '../lib/printPlaybackTimeline';
@@ -20,6 +21,7 @@ export function useOpenLivePrintWindow() {
 }
 
 export function LivePrintWindowProvider({ children }: { children: ReactNode }) {
+  const onPrintersPage = useLocation().pathname === '/';
   const [jobs, setJobs] = useState<PrintJob[]>([]);
   const open = useCallback((job: PrintJob) => {
     setJobs((current) => [...current.filter((item) => item.printerId !== job.printerId), job]);
@@ -37,7 +39,7 @@ export function LivePrintWindowProvider({ children }: { children: ReactNode }) {
   return (
     <LivePrintWindowContext.Provider value={open}>
       {children}
-      {jobs.map((job) => <LivePrintWindow key={`${job.printerId}:${job.archiveId}:${job.plate}`}
+      {onPrintersPage && jobs.map((job) => <LivePrintWindow key={`${job.printerId}:${job.archiveId}:${job.plate}`}
         job={job} close={close} focus={focus} front={job === jobs.at(-1)} />)}
     </LivePrintWindowContext.Provider>
   );

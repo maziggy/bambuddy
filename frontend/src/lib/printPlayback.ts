@@ -1,7 +1,7 @@
 import { parseGcodeToolpath, RECORD_STRIDE, ToolpathType, type ToolpathLayer } from './gcodeToolpath';
 import { buildSegmentData, type ToolpathRenderData } from './vendor/toolpathRenderer.js';
 import { applyMotionTiming } from './printMotionTiming';
-import { PRINT_PLAYBACK_LIMITS } from './printPlaybackLimits';
+import { DEFAULT_PLAYBACK_LIMIT } from './printPlaybackLimits';
 
 export interface PrintPlayback {
   moves: Float32Array;
@@ -14,14 +14,14 @@ export interface PrintPlayback {
   progress: { percent: number; move: number }[];
 }
 
-export function preparePrintPlayback(gcode: string, maxMoves: number = PRINT_PLAYBACK_LIMITS[0].moves): PrintPlayback {
+export function preparePrintPlayback(gcode: string, maxMoves = DEFAULT_PLAYBACK_LIMIT.moves): PrintPlayback {
   const markers: number[] = [];
   const progress: PrintPlayback['progress'] = [];
   const feeds: number[] = [];
   const accelerations: number[] = [];
   const pauses = new Map<number, number>();
   const parsed = parseGcodeToolpath(gcode, {
-    maxMoves,
+    maxMoves: maxMoves || Infinity,
     onLayer: (layer, move) => {
       // Only a contiguous sequence of slicer-issued M73 L markers can sync live.
       if (layer === 1 && markers.length === 0) progress.length = 0;

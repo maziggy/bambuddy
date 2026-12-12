@@ -614,6 +614,17 @@ _bed_cool_waiters: dict[int, dict] = {}
 # When on_print_complete fires with status "failed" for these printers we treat it
 # as "cancelled" (stopped by user) so the correct notification email is sent.
 _user_stopped_printers: set[int] = set()
+# When the last such stop was sent, per printer (time.monotonic()). Unlike the
+# mark above, completion does not discard it, so the print-start watchdog can
+# tell a stop of its own job, sent after its print command, from a refusal
+# (#3886), whenever it reads it.
+_user_stop_sent_at: dict[int, float] = {}
+
+
+def user_stop_sent_at(printer_id: int) -> float | None:
+    """When a stop from Bambuddy was last sent to *printer_id*, if ever (time.monotonic())."""
+    return _user_stop_sent_at.get(printer_id)
+
 
 # Printers whose running print the kill switch stopped. Their completion is a
 # cancel with the reason "killSwitch", not the "failed" the printer reports.
@@ -1509,6 +1520,7 @@ async def forget_printer(printer_id: int) -> None:
         _timelapse_baselines,
         _timelapse_baseline_sizes,
         _bed_cool_waiters,
+        _user_stop_sent_at,
         _printer_last_connected,
         _unknown_tag_last_broadcast,
         _last_status_broadcast,
@@ -2099,6 +2111,7 @@ def mark_printer_stopped_by_user(printer_id: int) -> None:
     rather than a 'print failed' notification.
     """
     _user_stopped_printers.add(printer_id)
+    _user_stop_sent_at[printer_id] = time.monotonic()
     logging.getLogger(__name__).info("Marked printer %s as user-stopped from queue", printer_id)
 
 

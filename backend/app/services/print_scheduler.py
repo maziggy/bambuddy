@@ -463,6 +463,11 @@ class _UploadProgressBridge:
 # briefly in SLICING between PREPARE and RUNNING while parsing the g-code.
 _ACTIVE_PRINT_STATES: frozenset[str] = frozenset({"PREPARE", "SLICING", "RUNNING", "PAUSE"})
 
+# Active, but the print has not begun: a printer can still refuse the file here
+# (H3C HMS 0502-4014 a few seconds into PREPARE), so the start watchdog keeps
+# watching through these instead of taking them as a start (#3886).
+_PREPARING_STATES: frozenset[str] = frozenset({"PREPARE", "SLICING"})
+
 # How many times the start-watchdog may revert an item to 'pending' before it
 # gives up and fails the row instead (#2555). Each attempt costs a full 3MF
 # re-upload plus the watchdog's wait, so a wedged printer left to retry forever
@@ -4610,7 +4615,9 @@ class PrintScheduler:
         if printer_id is not None:
             printer_manager.clear_current_print_user_for_item(printer_id, item_id)
 
-    def _forget_unstarted_print(self, item_id: int, *, unless_printing: bool, keep_expected: bool = False) -> None:
+    def _forget_unstarted_print(
+        self, item_id: int, *, unless_printing: bool, keep_expected: bool = False, keep_print_user: bool = False
+    ) -> None:
         """Withdraw the expected print and print user of a sent print that never started.
 
         Both tell the rest of Bambuddy that the printer's next print is this
@@ -4621,6 +4628,10 @@ class PrintScheduler:
         ``keep_expected`` withdraws only the print user, which vouches for any
         print on the printer. The expected print names this item's file, so a
         late start of it is still matched to its archive.
+
+        ``keep_print_user`` withdraws only the expected print, for a failure
+        that print completion closes: it reads the print user for the print
+        log, then clears it itself.
         """
         sent = self._sent_unstarted_print.get(item_id)
         if sent is None:
@@ -4630,7 +4641,8 @@ class PrintScheduler:
             status = printer_manager.get_status(printer_id)
             if status is not None and status.state in _ACTIVE_PRINT_STATES:
                 return
-        printer_manager.clear_current_print_user_for_item(printer_id, item_id)
+        if not keep_print_user:
+            printer_manager.clear_current_print_user_for_item(printer_id, item_id)
         if keep_expected:
             return
         del self._sent_unstarted_print[item_id]
@@ -13177,6 +13189,10 @@ class PrintScheduler:
         # parses + injects it only for dual-nozzle models so a null on every
         # other model is a transparent pass-through. The rack fallback is
         # resolved down there too, where the live rack position is known.
+        # Read for the start watchdog just before the send, as nothing the
+        # printer reports in answer can have changed them yet (#3886).
+        sent_at = time.monotonic()
+        completion_pending = getattr(printer_manager.get_client(printer.id), "_completion_triggered", None) is False
         started = printer_manager.start_print(
             item.printer_id,
             remote_filename,
@@ -13253,6 +13269,8 @@ class PrintScheduler:
                         pre_gcode_file,
                         created_by_id=toast_uid,
                         pre_fault_codes=pre_fault_codes,
+                        sent_at=sent_at,
+                        completion_pending=completion_pending,
                     ),
                     name=f"watchdog-print-start-{item.id}",
                 )
@@ -13374,6 +13392,8 @@ class PrintScheduler:
         poll_interval: float = 3.0,
         created_by_id: int | None = None,
         pre_fault_codes: frozenset[str] = frozenset(),
+        sent_at: float | None = None,
+        completion_pending: bool | None = None,
     ) -> None:
         """Revert a queue item if the printer never acknowledges the start command.
 
@@ -13417,6 +13437,22 @@ class PrintScheduler:
         at once with the printer's own fault text. A FAILED left over from an
         earlier print does not count: when the printer was already FAILED
         before the send, it must show another state first.
+
+        PREPARE and SLICING are acked (dispatch hold released, toast sent) but
+        not taken as the start: an H3C refuses a file a few seconds into
+        PREPARE, so the watchdog keeps watching until RUNNING/PAUSE or FAILED.
+        A job still preparing when the window closes is left 'printing'
+        (heating and calibration can take minutes). The MQTT client's
+        ``states_since_start`` shows a PREPARE that fell between two polls, and
+        a FAILED after the user stopped the print from Bambuddy during setup
+        (a stop sent after this send) is not a refusal (#3886).
+
+        Each PREPARE -> FAILED has one owner. The MQTT client's completion
+        (#1111) closes one when its ``_completion_triggered`` is False as the
+        print command is sent (``completion_pending``), as after a restart:
+        the watchdog then leaves the row to it (auto-off, queue notification)
+        and only withdraws the expected print. Otherwise, as after a finished
+        print, completion does not fire and the watchdog fails the row.
         """
         last_status = None
         # The printer answered this send with FAILED (#3886). Latched like
@@ -13439,6 +13475,108 @@ class PrintScheduler:
         # The printer answered the start with a refusal: nothing will start,
         # and the command was not lost, so no reconnect either.
         start_refusal: tuple[str, str | None] | None = None
+        # The printer is preparing this job (#3886). Acked and the dispatch hold
+        # released as before, but the watchdog keeps going until the print runs
+        # or fails: a refusal during setup comes a few seconds into PREPARE.
+        preparing = False
+
+        async def _ack() -> None:
+            # Not the start yet: the expected print and print user stay
+            # registered as this send's (_sent_unstarted_print), so a refusal
+            # that follows can still withdraw them.
+            nonlocal preparing
+            if preparing:
+                return
+            preparing = True
+            scheduler._release_dispatch_hold(printer_id)
+            try:
+                await ws_manager.send_queue_item_acked(
+                    user_id=created_by_id,
+                    queue_item_id=queue_item_id,
+                    printer_id=printer_id,
+                )
+            except Exception:
+                pass
+
+        def _states_since_send() -> list[str]:
+            # Every state the printer reported since the send, from the MQTT
+            # client: a PREPARE that fell between two polls still counts.
+            seen = getattr(printer_manager.get_client(printer_id), "states_since_start", None)
+            return list(seen) if isinstance(seen, list) else []
+
+        async def _done_watching() -> None:
+            # The job is the printer's now (it runs, or setup outlasted the
+            # window): nothing left for a refusal to withdraw.
+            await _ack()
+            scheduler._sent_unstarted_print.pop(queue_item_id, None)
+
+        # A stop from Bambuddy sent since the print command is about this job;
+        # an older one is not. Without the send time, now: the send is just
+        # before this watchdog starts.
+        if sent_at is None:
+            sent_at = time.monotonic()
+        # Read when the FAILED is first seen: a Stop pressed after the refusal
+        # (the HMS dialog offers one for 0502-4014) must not turn it into a
+        # cancel, which would leave the job 'printing'.
+        stopped_by_user = False
+
+        def _cancelled_by_user() -> bool:
+            # Stopping a print from Bambuddy during setup can also end in
+            # FAILED. When the stop was sent tells it apart: a timestamp, not
+            # the stop mark, which completion discards before it has cancelled
+            # the row. The printer's print_error does not: an H3C refusing a
+            # file right after a stop reports 0300_400C ("The task was canceled").
+            try:
+                from backend.app.main import user_stop_sent_at
+
+                stopped_at = user_stop_sent_at(printer_id)
+            except Exception:
+                return False
+            return stopped_at is not None and stopped_at >= sent_at
+
+        # Whether the client's completion will close a PREPARE -> FAILED of this
+        # job (#1111): it does while _completion_triggered is False, as after a
+        # restart. Read before the send, as a FAILED in answer sets it; without
+        # it, now. Not a plain bool (no such client, a test double): the
+        # watchdog keeps it, as before.
+        if completion_pending is None:
+            completion_pending = getattr(printer_manager.get_client(printer_id), "_completion_triggered", None) is False
+        # Whether the FAILED came straight from PREPARE/SLICING, read when it is
+        # first seen: the printer may leave FAILED while its fault is awaited,
+        # before the stop check below reads it.
+        failed_from_setup = False
+
+        def _failed_from_setup() -> bool:
+            # The state before the FAILED was PREPARE/SLICING, the transition
+            # completion fires on (_previous_gcode_state).
+            seen = _states_since_send()
+            if len(seen) >= 2 and seen[-1] == "FAILED":
+                return seen[-2] in _PREPARING_STATES
+            return preparing
+
+        async def _started_or_preparing(status) -> str | None:
+            """'started' once the print runs, 'preparing' while it sets up, else None."""
+            nonlocal left_failed
+            if status.state in _PREPARING_STATES:
+                await _ack()
+                left_failed = True
+                return "preparing"
+            if status.state in _ACTIVE_PRINT_STATES:
+                await _done_watching()
+                return "started"
+            if status.state == "FAILED":
+                seen = _states_since_send()
+                if any(s in ("RUNNING", "PAUSE") for s in seen):
+                    # It ran and then failed: an ordinary failed print, which
+                    # the completion handler closes. Not a refused start.
+                    await _done_watching()
+                    return "started"
+                if any(s != "FAILED" for s in seen):
+                    # The printer left FAILED after the send even though no
+                    # poll saw it (PREPARE -> FAILED inside one interval).
+                    left_failed = True
+            return None
+
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             await asyncio.sleep(poll_interval)
@@ -13451,37 +13589,33 @@ class PrintScheduler:
                 scheduler._release_dispatch_hold(printer_id)
                 return
             last_status = status
-            if status.state in _ACTIVE_PRINT_STATES:
-                # Printer is actively processing the job — release the
-                # post-dispatch hold so the next pending item for this printer
-                # can be evaluated normally. We do NOT accept arbitrary state
-                # transitions: a printer going FINISH -> IDLE (user dismissed
-                # the post-print prompt without accepting our project_file)
-                # would otherwise look like "command landed" and leave the
-                # queue item stuck in 'printing' forever (#1370).
-                scheduler._release_dispatch_hold(printer_id)
-                scheduler._sent_unstarted_print.pop(queue_item_id, None)
-                try:
-                    await ws_manager.send_queue_item_acked(
-                        user_id=created_by_id,
-                        queue_item_id=queue_item_id,
-                        printer_id=printer_id,
-                    )
-                except Exception:
-                    pass
+            # A print that runs is done with; one that prepares is acked but
+            # watched until it runs or fails (#3886). Arbitrary state changes
+            # do not count: a printer going FINISH -> IDLE (user dismissed the
+            # post-print prompt without accepting our project_file) would
+            # otherwise look like "command landed" and leave the queue item
+            # stuck in 'printing' forever (#1370).
+            progress = await _started_or_preparing(status)
+            if progress == "started":
                 return
+            if progress == "preparing":
+                continue
             drying_ams_ids = drying_ams_ids or _drying_ams_ids(status)
             # Checked only after the active-state exit above: a stale HMS left
             # over from an earlier job must never abort a print that is visibly
             # running. An actually-refused command leaves the printer idle, so
             # this ordering costs the detection nothing.
-            if _mqtt_commands_rejected(status):
+            # A job the printer already took (PREPARE seen) was not rejected:
+            # a lingering 0500-0500-0001-0007 must not fail it now.
+            if not preparing and _mqtt_commands_rejected(status):
                 command_rejected = True
                 break
             if status.state != "FAILED":
                 left_failed = True
             elif left_failed:
                 start_failed_status = status
+                stopped_by_user = _cancelled_by_user()
+                failed_from_setup = _failed_from_setup()
                 break
             refusal = getattr(printer_manager.get_client(printer_id), "last_start_refusal", None)
             if isinstance(refusal, tuple):
@@ -13505,29 +13639,45 @@ class PrintScheduler:
                     scheduler._release_dispatch_hold(printer_id)
                     return
                 last_status = status
-                if status.state in _ACTIVE_PRINT_STATES:
-                    scheduler._release_dispatch_hold(printer_id)
-                    scheduler._sent_unstarted_print.pop(queue_item_id, None)
-                    try:
-                        await ws_manager.send_queue_item_acked(
-                            user_id=created_by_id,
-                            queue_item_id=queue_item_id,
-                            printer_id=printer_id,
-                        )
-                    except Exception:
-                        pass
+                progress = await _started_or_preparing(status)
+                if progress == "started":
                     return
+                if progress == "preparing":
+                    continue
                 drying_ams_ids = drying_ams_ids or _drying_ams_ids(status)
                 # Same ordering rule as Phase A: a running print wins over a
                 # lingering HMS.
-                if _mqtt_commands_rejected(status):
+                if not preparing and _mqtt_commands_rejected(status):
                     command_rejected = True
                     break
                 if status.state != "FAILED":
                     left_failed = True
                 elif left_failed:
                     start_failed_status = status
+                    stopped_by_user = _cancelled_by_user()
+                    failed_from_setup = _failed_from_setup()
                     break
+
+        if preparing and start_failed_status is None and start_refusal is None and not command_rejected:
+            # Still setting up when the window closed: heating, levelling and
+            # calibration can take minutes. The job was acked; nothing to undo.
+            await _done_watching()
+            return
+
+        if start_failed_status is not None and completion_pending and failed_from_setup:
+            # Completion closes this one (#1111): the row with auto-off and the
+            # queue notification, the print user too. Failing the row here as
+            # well would leave completion no printing row and send two alerts.
+            # The expected print is the watchdog's to withdraw: only a print
+            # that starts takes it.
+            scheduler._release_dispatch_hold(printer_id)
+            scheduler._forget_unstarted_print(queue_item_id, unless_printing=True, keep_print_user=True)
+            logger.info(
+                "Queue item %s: printer %d failed during setup, left to print completion to close",
+                queue_item_id,
+                printer_id,
+            )
+            return
 
         if start_failed_status is not None and not [
             err for err in _start_failure_faults(start_failed_status) if err.full_code not in pre_fault_codes
@@ -13540,22 +13690,29 @@ class PrintScheduler:
                 if status is None:
                     continue
                 if status.state in _ACTIVE_PRINT_STATES:
-                    # It started after all: a running print wins, as in the
-                    # polling phases above.
-                    scheduler._release_dispatch_hold(printer_id)
-                    scheduler._sent_unstarted_print.pop(queue_item_id, None)
-                    try:
-                        await ws_manager.send_queue_item_acked(
-                            user_id=created_by_id,
-                            queue_item_id=queue_item_id,
-                            printer_id=printer_id,
-                        )
-                    except Exception:
-                        pass
+                    # It moved on to the job after all (the FAILED was the old
+                    # one's): it wins, and the job is acked as in the phases above.
+                    await _done_watching()
                     return
                 if status.state == "FAILED" and _fault_codes(status) - pre_fault_codes:
                     start_failed_status = status
                     break
+
+        if start_failed_status is not None and stopped_by_user:
+            # Stopped from Bambuddy during setup, not refused: left to the
+            # stop's own handling, as before this watchdog watched PREPARE.
+            # The job will not start, so its expected print and print user go.
+            # A stop that completion closes (completion pending, FAILED straight
+            # from setup) never gets here: the branch above leaves it, and the
+            # print user it reads for the log, to completion.
+            scheduler._release_dispatch_hold(printer_id)
+            scheduler._forget_unstarted_print(queue_item_id, unless_printing=True)
+            logger.info(
+                "Queue item %s: printer %d was stopped by the user during setup, not a refusal",
+                queue_item_id,
+                printer_id,
+            )
+            return
 
         # No active-state transition. Revert the item so the scheduler can retry.
         # Drop the in-memory hold so the retry isn't blocked by it.

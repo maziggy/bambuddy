@@ -5771,6 +5771,22 @@ export default {
     tagValue: 'Tag : {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} bobines sur {{total}} sont dans un emplacement de stockage',
+    searchPlaceholder: 'Rechercher des bobines ou des emplacements...',
+    filterAlerts: 'Alertes de capteurs uniquement',
+    filterFree: 'Places libres uniquement',
+    unassigned: 'Sans emplacement',
+    freeSlot: 'Libre',
+    emptyBox: 'Aucune bobine ici pour le moment',
+    noLocations: 'Aucun emplacement de stockage pour le moment. Créez votre première étagère ou boîte de séchage pour commencer.',
+    noMatches: 'Aucun emplacement ne correspond à ces filtres',
+    remaining: '{{percent}} % restant',
+    moved: 'Bobine déplacée',
+    moveFailed: 'Impossible de déplacer la bobine',
+    moveTo: 'Déplacer vers…',
+    moveAria: 'Déplacer la bobine {{id}} vers un autre emplacement',
+  },
   locations: {
     title: 'Emplacements de stockage',
     subtitle: 'Gérez étagères, tiroirs et autres emplacements physiques pour vos bobines',
@@ -5782,6 +5798,13 @@ export default {
     sensors: 'Capteurs',
     empty: 'Aucun emplacement de stockage. Créez votre première étagère ou tiroir.',
     manage: 'Emplacements',
+    maxSpools: 'Nb max. de bobines',
+    maxSpoolsPlaceholder: 'Aucune limite',
+    maxSpoolsHint: 'Facultatif. Nombre de bobines que cet emplacement peut contenir ; la vue du stockage affiche les places libres.',
+    maxSpoolsInvalid: 'Le nombre max. de bobines doit être un entier de 1 à 1000',
+    slotsFree: '{{free}} libres',
+    slotsFull: 'plein',
+    overLimit: '{{count}} de plus que la limite autorisée',
     createPlaceholder: 'ex. Étagère A, Tiroir 1',
     nameRequired: 'Le nom de l\'emplacement est requis',
     created: 'Emplacement créé',
@@ -5799,6 +5822,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Inventaire',
+    tabStorage: 'Stockage',
     title: 'Inventaire de Bobines',
     subtitle: 'Gérez vos bobines',
     addToInventory: 'Ajouter à l\'inventaire',
@@ -6130,6 +6155,7 @@ export default {
     categoryPlaceholder: 'ex. Production, Prototype, Client A',
     categoryNone: 'Sans catégorie',
     storageLocationNone: 'Aucun emplacement défini',
+    openLocation: 'Ouvrir {{name}} dans les emplacements',
     lowStockThresholdOverride: 'Seuil bas (cette bobine)',
     lowStockThresholdOverrideHelp: 'Laisser vide pour utiliser le seuil global ({{global}} %).',
     nozzleTemp: 'Température de la buse',

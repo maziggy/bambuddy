@@ -13,6 +13,7 @@ import type {
   PresetChoice,
   PrinterWithCalibrations,
   SpoolFormData,
+  SpoolFormLocation,
   SpoolFormMode,
 } from './spool-form/types';
 import { defaultFormData, emptyNozzleTemps, validateForm, SPOOLMAN_LINKED_FIELDS } from './spool-form/types';
@@ -185,7 +186,7 @@ export function SpoolFormModal({
 
   // Spool catalog
   const [spoolCatalog, setSpoolCatalog] = useState<SpoolCatalogEntry[]>([]);
-  const [storageLocations, setStorageLocations] = useState<{ id: number; name: string }[]>([]);
+  const [storageLocations, setStorageLocations] = useState<SpoolFormLocation[]>([]);
 
   // Local presets (OrcaSlicer imports)
   const [localPresets, setLocalPresets] = useState<LocalPreset[]>([]);
@@ -354,7 +355,7 @@ export function SpoolFormModal({
       api.getLocalPresets().then(r => setLocalPresets(r.filament)).catch(console.error);
       api.getBuiltinFilaments().then(setBuiltinFilaments).catch(console.error);
       api.getLocations().then((locs) => {
-        setStorageLocations(locs.map((l) => ({ id: l.id, name: l.name })));
+        setStorageLocations(locs.map((l) => ({ id: l.id, name: l.name, max_spools: l.max_spools, spool_count: l.spool_count })));
         setLocationsLoaded(true);
       }).catch(console.error);
 
@@ -1878,12 +1879,19 @@ export function SpoolFormModal({
                   showLastDried={isEditing}
                   brand={formData.brand}
                   catalogColors={colorCatalog}
-                  onCreateLocation={async (name) => {
+                  savedLocationId={isEditing ? spool?.location_id ?? null : null}
+                  onCreateLocation={async (name, maxSpools) => {
                     try {
-                      const created = await api.createLocation({ name });
-                      setStorageLocations((prev) => [...prev, { id: created.id, name: created.name }].sort((a, b) => a.name.localeCompare(b.name)));
+                      const created = await api.createLocation({ name, max_spools: maxSpools });
+                      const option: SpoolFormLocation = {
+                        id: created.id,
+                        name: created.name,
+                        max_spools: created.max_spools,
+                        spool_count: created.spool_count,
+                      };
+                      setStorageLocations((prev) => [...prev, option].sort((a, b) => a.name.localeCompare(b.name)));
                       await invalidateInventoryLocations(queryClient);
-                      return { id: created.id, name: created.name };
+                      return option;
                     } catch (e) {
                       // Surface the backend's actual error so the user can
                       // distinguish 409 duplicate / 400 validation / 500 from

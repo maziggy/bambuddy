@@ -3,6 +3,7 @@ import { Scale } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../contexts/ToastContext';
 import { toDateTimeLocalValue } from '../../utils/date';
+import { locationLabelWithFreeSlots } from '../../utils/locationLabels';
 import type { AdditionalSectionProps } from './types';
 import { splitSuggested, brandSuggestedNames } from './utils';
 import { GroupHeading } from './GroupHeading';
@@ -201,6 +202,14 @@ function SpoolWeightPicker({
   );
 }
 
+/** Empty = no limit (null); a whole number 1-1000 = that limit; anything else = undefined (invalid). */
+function parseMaxSpools(raw: string): number | null | undefined {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : undefined;
+}
+
 export function AdditionalSection({
   formData,
   updateField,
@@ -210,6 +219,7 @@ export function AdditionalSection({
   availableMaterialNumbers,
   availableLocations = [],
   onCreateLocation,
+  savedLocationId = null,
   globalLowStockThreshold,
   spoolmanMode = false,
   showLastDried = false,
@@ -226,6 +236,7 @@ export function AdditionalSection({
   const [isRemainingFocused, setIsRemainingFocused] = useState(false);
   const [newLocationName, setNewLocationName] = useState('');
   const [creatingLocation, setCreatingLocation] = useState(false);
+  const [newLocationMax, setNewLocationMax] = useState('');
 
   const remainingWeight = Math.max(0, formData.label_weight - formData.weight_used);
   const measuredDefault = formData.core_weight + remainingWeight;
@@ -466,7 +477,7 @@ export function AdditionalSection({
         >
           <option value="">{t('inventory.storageLocationNone')}</option>
           {availableLocations.map((loc) => (
-            <option key={loc.id} value={loc.id}>{loc.name}</option>
+            <option key={loc.id} value={loc.id}>{locationLabelWithFreeSlots(loc, savedLocationId, t)}</option>
           ))}
         </select>
         {onCreateLocation && (
@@ -479,19 +490,33 @@ export function AdditionalSection({
               value={newLocationName}
               onChange={(e) => setNewLocationName(e.target.value)}
             />
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              step={1}
+              aria-label={t('locations.maxSpools')}
+              title={t('locations.maxSpoolsHint')}
+              className="w-28 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm placeholder:text-bambu-gray/50 focus:outline-none focus:border-bambu-green"
+              placeholder={t('locations.maxSpools')}
+              value={newLocationMax}
+              onChange={(e) => setNewLocationMax(e.target.value)}
+            />
             <button
               type="button"
               className="px-3 py-2 text-sm rounded-lg bg-bambu-dark-tertiary text-white hover:bg-bambu-gray-dark disabled:opacity-50"
-              disabled={!newLocationName.trim() || creatingLocation}
+              disabled={!newLocationName.trim() || creatingLocation || parseMaxSpools(newLocationMax) === undefined}
               onClick={async () => {
                 const trimmed = newLocationName.trim();
-                if (!trimmed || !onCreateLocation) return;
+                const maxSpools = parseMaxSpools(newLocationMax);
+                if (!trimmed || !onCreateLocation || maxSpools === undefined) return;
                 setCreatingLocation(true);
                 try {
-                  const created = await onCreateLocation(trimmed);
+                  const created = await onCreateLocation(trimmed, maxSpools);
                   if (created) {
                     updateField('location_id', created.id);
                     setNewLocationName('');
+                    setNewLocationMax('');
                   }
                 } finally {
                   setCreatingLocation(false);

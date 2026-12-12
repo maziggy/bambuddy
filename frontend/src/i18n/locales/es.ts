@@ -5785,6 +5785,22 @@ export default {
     tagValue: 'Etiqueta: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} de {{total}} bobinas están en una ubicación',
+    searchPlaceholder: 'Buscar bobinas o ubicaciones...',
+    filterAlerts: 'Solo alertas de sensores',
+    filterFree: 'Solo con huecos libres',
+    unassigned: 'Sin ubicación',
+    freeSlot: 'Libre',
+    emptyBox: 'Aún no hay bobinas aquí',
+    noLocations: 'Aún no hay ubicaciones de almacenamiento. Crea tu primera estantería o caja seca para empezar.',
+    noMatches: 'Ninguna ubicación coincide con estos filtros',
+    remaining: '{{percent}} % restante',
+    moved: 'Bobina movida',
+    moveFailed: 'No se pudo mover la bobina',
+    moveTo: 'Mover a…',
+    moveAria: 'Mover la bobina {{id}} a otra ubicación',
+  },
   locations: {
     title: 'Ubicaciones de almacenamiento',
     subtitle: 'Gestione estantes, cajones y otros lugares físicos para sus bobinas',
@@ -5796,6 +5812,13 @@ export default {
     sensors: 'Sensores',
     empty: 'Aún no hay ubicaciones de almacenamiento. Cree su primer estante o cajón.',
     manage: 'Ubicaciones',
+    maxSpools: 'Máx. de bobinas',
+    maxSpoolsPlaceholder: 'Sin límite',
+    maxSpoolsHint: 'Opcional. Cuántas bobinas caben aquí; la vista de almacenamiento muestra los huecos libres.',
+    maxSpoolsInvalid: 'Máx. de bobinas debe ser un número entero de 1 a 1000',
+    slotsFree: '{{free}} libres',
+    slotsFull: 'lleno',
+    overLimit: '{{count}} más de lo que permite el límite',
     createPlaceholder: 'p. ej. Estante A, Cajón 1',
     nameRequired: 'El nombre de la ubicación es obligatorio',
     created: 'Ubicación creada',
@@ -5813,6 +5836,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Inventario',
+    tabStorage: 'Almacenamiento',
     title: 'Inventario de bobinas',
     subtitle: 'Gestione sus bobinas',
     addToInventory: 'Añadir al inventario',
@@ -6145,6 +6170,7 @@ export default {
     categoryNone: 'Sin categoría',
     // #1400: storage-location filter chip
     storageLocationNone: 'Sin ubicación establecida',
+    openLocation: 'Abrir {{name}} en las ubicaciones',
     lowStockThresholdOverride: 'Umbral de existencias bajas (esta bobina)',
     lowStockThresholdOverrideHelp: 'Déjelo en blanco para usar el umbral global ({{global}}%).',
     nozzleTemp: 'Temperatura de la boquilla',

@@ -31,8 +31,8 @@ vi.mock('../../contexts/ToastContext', () => ({
 }));
 
 const locations = [
-  { id: 1, name: 'Shelf A', identifier: null, spool_count: 2, created_at: '2026-01-01', updated_at: '2026-01-01' },
-  { id: 2, name: 'Drawer 1', identifier: null, spool_count: 0, created_at: '2026-01-01', updated_at: '2026-01-01' },
+  { id: 1, name: 'Shelf A', identifier: null, max_spools: 6, spool_count: 2, created_at: '2026-01-01', updated_at: '2026-01-01' },
+  { id: 2, name: 'Drawer 1', identifier: null, max_spools: null, spool_count: 0, created_at: '2026-01-01', updated_at: '2026-01-01' },
 ];
 
 function renderModal(open = true) {
@@ -62,7 +62,7 @@ describe('LocationsModal', () => {
     renderModal();
     expect(await screen.findByText('Shelf A')).toBeInTheDocument();
     expect(screen.getByText('Drawer 1')).toBeInTheDocument();
-    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(screen.getByText('2 / 6')).toBeInTheDocument();
   });
 
   it('renders empty state when API returns no locations', async () => {
@@ -88,7 +88,7 @@ describe('LocationsModal', () => {
     await user.type(input, 'Garage');
     await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
     await waitFor(() => {
-      expect(api.createLocation).toHaveBeenCalledWith({ name: 'Garage' });
+      expect(api.createLocation).toHaveBeenCalledWith({ name: 'Garage', max_spools: null });
     });
     expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/created|locations\.created/i), 'success');
   });
@@ -109,7 +109,45 @@ describe('LocationsModal', () => {
     const input = screen.getByLabelText(/name|locations\.name/i);
     await user.type(input, 'Garage{Enter}');
     await waitFor(() => {
-      expect(api.createLocation).toHaveBeenCalledWith({ name: 'Garage' });
+      expect(api.createLocation).toHaveBeenCalledWith({ name: 'Garage', max_spools: null });
+    });
+  });
+
+  it('sends the slot count when one is entered and shows used / capacity in the list', async () => {
+    vi.mocked(api.createLocation).mockResolvedValue({
+      id: 3,
+      name: 'Drybox',
+      identifier: null,
+      max_spools: 8,
+      spool_count: 0,
+      created_at: '2026-01-01',
+      updated_at: '2026-01-01',
+    });
+    const user = userEvent.setup();
+    renderModal();
+    await screen.findByText('Shelf A');
+    expect(screen.getByText('2 / 6')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /add location|locations\.add/i }));
+    await user.type(screen.getByLabelText(/name|locations\.name/i), 'Drybox');
+    await user.type(screen.getByLabelText(/max\. spools|locations\.maxSpools/i), '8');
+    await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
+    await waitFor(() => {
+      expect(api.createLocation).toHaveBeenCalledWith({ name: 'Drybox', max_spools: 8 });
+    });
+  });
+
+  it('clears the slot count of an existing location with an explicit null', async () => {
+    vi.mocked(api.updateLocation).mockResolvedValue({ ...locations[0], max_spools: null });
+    const user = userEvent.setup();
+    renderModal();
+    await screen.findByText('Shelf A');
+    await user.click(screen.getAllByTitle(/edit|common\.edit/i)[0]);
+    const max = screen.getByLabelText(/max\. spools|locations\.maxSpools/i);
+    expect(max).toHaveValue(6);
+    await user.clear(max);
+    await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
+    await waitFor(() => {
+      expect(api.updateLocation).toHaveBeenCalledWith(1, { name: 'Shelf A', max_spools: null });
     });
   });
 
@@ -152,7 +190,7 @@ describe('LocationsModal', () => {
     await user.type(input, 'Drawer 2');
     await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
     await waitFor(() => {
-      expect(api.updateLocation).toHaveBeenCalledWith(2, { name: 'Drawer 2' });
+      expect(api.updateLocation).toHaveBeenCalledWith(2, { name: 'Drawer 2', max_spools: null });
     });
     expect(mockShowToast).toHaveBeenCalledWith(expect.stringMatching(/updated|locations\.updated/i), 'success');
   });
@@ -296,8 +334,51 @@ describe('LocationsModal — startCreating', () => {
     await user.type(input, 'Garage');
     await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
 
-    await waitFor(() => expect(api.createLocation).toHaveBeenCalledWith({ name: 'Garage' }));
+    await waitFor(() => expect(api.createLocation).toHaveBeenCalledWith({ name: 'Garage', max_spools: null }));
     await waitFor(() => expect(mockOnClose).toHaveBeenCalledTimes(1));
     expect(mockOnPickLocation).not.toHaveBeenCalled();
+  });
+});
+
+describe('LocationsModal — management only', () => {
+  const over = [
+    { id: 1, name: 'Shelf A', identifier: null, max_spools: 2, spool_count: 3, created_at: '2026-01-01', updated_at: '2026-01-01' },
+    { id: 2, name: 'Drybox', identifier: null, max_spools: 2, spool_count: 2, created_at: '2026-01-01', updated_at: '2026-01-01' },
+  ];
+
+  function renderEditing(editLocation?: (typeof over)[number]) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <LocationsModal open onClose={mockOnClose} editLocation={editLocation} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getLocations).mockResolvedValue(over);
+    vi.mocked(api.updateLocation).mockResolvedValue(over[0]);
+  });
+
+  it('marks a location over its limit, without spool lists or move pickers', async () => {
+    renderEditing();
+    const used = await screen.findByText('3 / 2');
+    expect(used.closest('span')?.getAttribute('title')).toMatch(/1/);
+    expect(screen.getByText('2 / 2').closest('span[title]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Show spools/i })).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('shows only the editor for one location and closes after saving', async () => {
+    const user = userEvent.setup();
+    renderEditing(over[0]);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(screen.getByLabelText(/name|locations\.name/i)).toHaveValue('Shelf A');
+    await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
+    await waitFor(() => expect(api.updateLocation).toHaveBeenCalledWith(1, { name: 'Shelf A', max_spools: 2 }));
+    await waitFor(() => expect(mockOnClose).toHaveBeenCalledTimes(1));
   });
 });

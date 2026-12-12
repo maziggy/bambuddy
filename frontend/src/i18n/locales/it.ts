@@ -5770,6 +5770,22 @@ export default {
     tagValue: 'Tag: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} bobine su {{total}} si trovano in una posizione di stoccaggio',
+    searchPlaceholder: 'Cerca bobine o posizioni...',
+    filterAlerts: 'Solo avvisi dei sensori',
+    filterFree: 'Solo con spazi liberi',
+    unassigned: 'Senza posizione',
+    freeSlot: 'Libero',
+    emptyBox: 'Ancora nessuna bobina qui',
+    noLocations: 'Ancora nessuna posizione di stoccaggio. Crea il tuo primo scaffale o la tua prima dry box per iniziare.',
+    noMatches: 'Nessuna posizione corrisponde a questi filtri',
+    remaining: '{{percent}}% rimanente',
+    moved: 'Bobina spostata',
+    moveFailed: 'Impossibile spostare la bobina',
+    moveTo: 'Sposta in…',
+    moveAria: 'Sposta la bobina {{id}} in un\'altra posizione',
+  },
   locations: {
     title: 'Ubicazioni di stoccaggio',
     subtitle: 'Gestisci scaffali, cassetti e altri posti fisici per le bobine',
@@ -5781,6 +5797,13 @@ export default {
     sensors: 'Sensori',
     empty: 'Nessuna ubicazione di stoccaggio. Crea il tuo primo scaffale o cassetto.',
     manage: 'Ubicazioni',
+    maxSpools: 'Max bobine',
+    maxSpoolsPlaceholder: 'Nessun limite',
+    maxSpoolsHint: 'Facoltativo. Quante bobine entrano qui; la panoramica del magazzino mostra gli spazi liberi.',
+    maxSpoolsInvalid: 'Il massimo di bobine deve essere un numero intero da 1 a 1000',
+    slotsFree: '{{free}} liberi',
+    slotsFull: 'pieno',
+    overLimit: '{{count}} in più rispetto al limite consentito',
     createPlaceholder: 'es. Scaffale A, Cassetto 1',
     nameRequired: 'Il nome dell\'ubicazione è obbligatorio',
     created: 'Ubicazione creata',
@@ -5798,6 +5821,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Inventario',
+    tabStorage: 'Magazzino',
     title: 'Inventario Bobine',
     subtitle: 'Gestisci le tue bobine',
     addToInventory: 'Aggiungi all\'inventario',
@@ -6129,6 +6154,7 @@ export default {
     categoryPlaceholder: 'es. Produzione, Prototipo, Cliente A',
     categoryNone: 'Senza categoria',
     storageLocationNone: 'Nessuna posizione impostata',
+    openLocation: 'Apri {{name}} nelle posizioni',
     lowStockThresholdOverride: 'Soglia scorte basse (questa bobina)',
     lowStockThresholdOverrideHelp: 'Lascia vuoto per usare la soglia globale ({{global}}%).',
     nozzleTemp: 'Temperatura ugello',

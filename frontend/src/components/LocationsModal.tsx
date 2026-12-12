@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { MapPin, Plus, Loader2, Pencil, Trash2, X } from 'lucide-react';
+import { AlertTriangle, MapPin, Plus, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { api, type StorageLocation } from '../api/client';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
@@ -16,9 +16,17 @@ interface LocationsModalProps {
   // The save always closes the modal regardless of whether this is set.
   onPickLocation?: (locationId: number) => void;
   startCreating?: boolean;
+  /** Show only the editor for this location; saving or cancelling closes. */
+  editLocation?: StorageLocation | null;
 }
 
-export function LocationsModal({ open, onClose, onPickLocation, startCreating }: LocationsModalProps) {
+export function LocationsModal({
+  open,
+  onClose,
+  onPickLocation,
+  startCreating,
+  editLocation = null,
+}: LocationsModalProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -26,8 +34,8 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<StorageLocation | null>(null);
   const [name, setName] = useState('');
+  const [maxSpools, setMaxSpools] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<StorageLocation | null>(null);
-
   const { data: locations = [], isLoading } = useQuery({
     queryKey: inventoryLocationsQueryKey,
     queryFn: api.getLocations,
@@ -57,10 +65,14 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
     mutationFn: async () => {
       const trimmed = name.trim();
       if (!trimmed) throw new Error(t('locations.nameRequired'));
-      if (editing) {
-        return api.updateLocation(editing.id, { name: trimmed });
+      const parsedMax = maxSpools.trim() === '' ? null : Number.parseInt(maxSpools, 10);
+      if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 1000)) {
+        throw new Error(t('locations.maxSpoolsInvalid'));
       }
-      return api.createLocation({ name: trimmed });
+      if (editing) {
+        return api.updateLocation(editing.id, { name: trimmed, max_spools: parsedMax });
+      }
+      return api.createLocation({ name: trimmed, max_spools: parsedMax });
     },
     onSuccess: (saved) => {
       showToast(t(editing ? 'locations.updated' : 'locations.created'), 'success');
@@ -77,9 +89,14 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
         onClose();
         return;
       }
+      if (editLocation) {
+        onClose();
+        return;
+      }
       setEditorOpen(false);
       setEditing(null);
       setName('');
+      setMaxSpools('');
     },
     onError: (err: Error) => {
       showToast(err.message || t('locations.saveFailed'), 'error');
@@ -101,6 +118,7 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
   const openCreate = () => {
     setEditing(null);
     setName('');
+    setMaxSpools('');
     setEditorOpen(true);
   };
 
@@ -108,6 +126,7 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
     if (open && startCreating) {
       setEditing(null);
       setName('');
+      setMaxSpools('');
       setEditorOpen(true);
     }
   }, [open, startCreating]);
@@ -115,19 +134,30 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
   const openEdit = (location: StorageLocation) => {
     setEditing(location);
     setName(location.name);
+    setMaxSpools(location.max_spools === null ? '' : String(location.max_spools));
     setEditorOpen(true);
   };
 
+  useEffect(() => {
+    if (open && editLocation) {
+      setEditing(editLocation);
+      setName(editLocation.name);
+      setMaxSpools(editLocation.max_spools === null ? '' : String(editLocation.max_spools));
+      setEditorOpen(true);
+    }
+  }, [open, editLocation]);
+
   const closeEditor = useCallback(() => {
     if (saveMutation.isPending) return;
-    if (startCreating) {
+    if (startCreating || editLocation) {
       onClose();
       return;
     }
     setEditorOpen(false);
     setEditing(null);
     setName('');
-  }, [saveMutation.isPending, startCreating, onClose]);
+    setMaxSpools('');
+  }, [saveMutation.isPending, startCreating, editLocation, onClose]);
 
   // Esc closes the inner editor first; if it's closed, Esc closes the outer
   // modal — but only when neither save nor delete is mid-flight, so a stray
@@ -173,6 +203,21 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
         onChange={(e) => setName(e.target.value)}
         autoFocus
       />
+      <label className="block text-sm font-medium text-bambu-gray mb-1" htmlFor="location-max-spools">
+        {t('locations.maxSpools')}
+      </label>
+      <input
+        id="location-max-spools"
+        type="number"
+        min={1}
+        max={1000}
+        step={1}
+        className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green mb-1"
+        placeholder={t('locations.maxSpoolsPlaceholder')}
+        value={maxSpools}
+        onChange={(e) => setMaxSpools(e.target.value)}
+      />
+      <p className="text-xs text-bambu-gray mb-4">{t('locations.maxSpoolsHint')}</p>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="secondary" onClick={closeEditor}>
           {t('common.cancel')}
@@ -185,7 +230,7 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
     </form>
   );
 
-  if (startCreating) {
+  if (startCreating || editLocation) {
     return editorOpen ? (
       <div className="fixed inset-0 z-50 flex items-center justify-center">
         <div className="absolute inset-0 bg-black/60" onClick={closeEditor} />
@@ -196,7 +241,7 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
           aria-labelledby={editorTitleId}
         >
           <h3 id={editorTitleId} className="text-lg font-semibold text-white mb-4">
-            {t('locations.add')}
+            {editing ? t('locations.edit') : t('locations.add')}
           </h3>
           {editorForm}
         </div>
@@ -214,7 +259,7 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
         }}
       />
       <div
-        className="relative w-full max-w-2xl mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl max-h-[90vh] flex flex-col"
+        className="relative w-full max-w-3xl mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl max-h-[90vh] flex flex-col"
         role="dialog"
         aria-modal="true"
         aria-labelledby={modalTitleId}
@@ -262,45 +307,62 @@ export function LocationsModal({ open, onClose, onPickLocation, startCreating }:
                 </tr>
               </thead>
               <tbody>
-                {locations.map((loc) => (
-                  <tr
-                    key={loc.id}
-                    className="border-b border-bambu-dark-tertiary/60 hover:bg-bambu-dark-tertiary/30 cursor-pointer"
-                    onClick={() => {
-                      if (onPickLocation) {
-                        onPickLocation(loc.id);
-                        onClose();
-                      }
-                    }}
-                  >
-                    <td className="px-4 py-3 text-white font-medium truncate">{loc.name}</td>
-                    <td className="px-2 py-3 text-right text-bambu-gray">{sensorCountByLocation[loc.id] ?? 0}</td>
-                    <td className="pl-[28px] pr-4 py-3 text-right text-bambu-gray">{loc.spool_count}</td>
-                    <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          type="button"
-                          className="p-1.5 text-bambu-gray hover:text-bambu-green rounded"
-                          onClick={() => openEdit(loc)}
-                          title={t('common.edit')}
-                          aria-label={t('locations.editAria', { name: loc.name, defaultValue: `Edit ${loc.name}` })}
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          className="p-1.5 text-bambu-gray hover:text-red-600 dark:hover:text-red-400 rounded disabled:opacity-40"
-                          disabled={loc.spool_count > 0}
-                          onClick={() => setDeleteTarget(loc)}
-                          title={loc.spool_count > 0 ? t('locations.deleteBlocked') : t('common.delete')}
-                          aria-label={t('locations.deleteAria', { name: loc.name, defaultValue: `Delete ${loc.name}` })}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {locations.map((loc) => {
+                  const overBy = loc.max_spools ? loc.spool_count - loc.max_spools : 0;
+                  return (
+                    <tr
+                      key={loc.id}
+                      className="border-b border-bambu-dark-tertiary/60 hover:bg-bambu-dark-tertiary/30 cursor-pointer"
+                      onClick={() => {
+                        if (onPickLocation) {
+                          onPickLocation(loc.id);
+                          onClose();
+                        }
+                      }}
+                    >
+                      <td className="px-4 py-3 text-white font-medium truncate">{loc.name}</td>
+                      <td className="px-2 py-3 text-right text-bambu-gray">{sensorCountByLocation[loc.id] ?? 0}</td>
+                      <td className="pl-[28px] pr-4 py-3 text-right text-bambu-gray">
+                        {overBy > 0 ? (
+                          <span
+                            className="inline-flex items-center gap-1 text-red-400"
+                            title={t('locations.overLimit', { count: overBy })}
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            {`${loc.spool_count} / ${loc.max_spools}`}
+                          </span>
+                        ) : loc.max_spools ? (
+                          `${loc.spool_count} / ${loc.max_spools}`
+                        ) : (
+                          loc.spool_count
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            className="p-1.5 text-bambu-gray hover:text-bambu-green rounded"
+                            onClick={() => openEdit(loc)}
+                            title={t('common.edit')}
+                            aria-label={t('locations.editAria', { name: loc.name, defaultValue: `Edit ${loc.name}` })}
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            className="p-1.5 text-bambu-gray hover:text-red-600 dark:hover:text-red-400 rounded disabled:opacity-40"
+                            disabled={loc.spool_count > 0}
+                            onClick={() => setDeleteTarget(loc)}
+                            title={loc.spool_count > 0 ? t('locations.deleteBlocked') : t('common.delete')}
+                            aria-label={t('locations.deleteAria', { name: loc.name, defaultValue: `Delete ${loc.name}` })}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}

@@ -5770,6 +5770,22 @@ export default {
     tagValue: 'Etiqueta: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} de {{total}} carretéis estão em um local de armazenamento',
+    searchPlaceholder: 'Buscar carretéis ou locais...',
+    filterAlerts: 'Somente alertas de sensores',
+    filterFree: 'Somente com espaços livres',
+    unassigned: 'Sem local',
+    freeSlot: 'Livre',
+    emptyBox: 'Ainda não há carretéis aqui',
+    noLocations: 'Ainda não há locais de armazenamento. Crie sua primeira prateleira ou caixa seca para começar.',
+    noMatches: 'Nenhum local corresponde a estes filtros',
+    remaining: '{{percent}}% restante',
+    moved: 'Carretel movido',
+    moveFailed: 'Não foi possível mover o carretel',
+    moveTo: 'Mover para…',
+    moveAria: 'Mover o carretel {{id}} para outro local',
+  },
   locations: {
     title: 'Locais de armazenamento',
     subtitle: 'Gerencie prateleiras, gavetas e outros locais físicos para bobinas',
@@ -5781,6 +5797,13 @@ export default {
     sensors: 'Sensores',
     empty: 'Nenhum local de armazenamento. Crie sua primeira prateleira ou gaveta.',
     manage: 'Locais',
+    maxSpools: 'Máx. de carretéis',
+    maxSpoolsPlaceholder: 'Sem limite',
+    maxSpoolsHint: 'Opcional. Quantos carretéis cabem aqui; a visão geral do armazenamento mostra os espaços livres.',
+    maxSpoolsInvalid: 'Máx. de carretéis deve ser um número inteiro de 1 a 1000',
+    slotsFree: '{{free}} livres',
+    slotsFull: 'cheio',
+    overLimit: '{{count}} a mais do que o limite permite',
     createPlaceholder: 'ex. Prateleira A, Gaveta 1',
     nameRequired: 'O nome do local é obrigatório',
     created: 'Local criado',
@@ -5798,6 +5821,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Inventário',
+    tabStorage: 'Armazenamento',
     title: 'Inventário de Carretéis',
     subtitle: 'Gerencie seus carretéis',
     addToInventory: 'Adicionar ao Inventário',
@@ -6129,6 +6154,7 @@ export default {
     categoryPlaceholder: 'ex. Produção, Protótipo, Cliente A',
     categoryNone: 'Sem categoria',
     storageLocationNone: 'Sem local definido',
+    openLocation: 'Abrir {{name}} nos locais de armazenamento',
     lowStockThresholdOverride: 'Limite de estoque baixo (este carretel)',
     lowStockThresholdOverrideHelp: 'Deixe em branco para usar o limite global ({{global}}%).',
     nozzleTemp: 'Temperatura do bico',

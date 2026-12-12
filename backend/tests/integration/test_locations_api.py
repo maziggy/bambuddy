@@ -235,3 +235,45 @@ async def test_spoolman_mode_deletes_a_location_no_spool_uses(async_client: Asyn
         resp = await async_client.delete(f"/api/v1/inventory/locations/{loc['id']}")
 
     assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_location_max_spools_create_update_and_clear(async_client: AsyncClient):
+    created = await async_client.post("/api/v1/inventory/locations", json={"name": "Drybox 1", "max_spools": 6})
+    assert created.status_code == 201, created.text
+    loc = created.json()
+    assert loc["max_spools"] == 6
+
+    # A rename that leaves max_spools out keeps the limit.
+    renamed = await async_client.patch(f"/api/v1/inventory/locations/{loc['id']}", json={"name": "Drybox 1b"})
+    assert renamed.status_code == 200
+    assert renamed.json()["max_spools"] == 6
+
+    changed = await async_client.patch(f"/api/v1/inventory/locations/{loc['id']}", json={"max_spools": 8})
+    assert changed.status_code == 200
+    assert changed.json()["max_spools"] == 8
+
+    # An explicit null removes the limit again.
+    cleared = await async_client.patch(f"/api/v1/inventory/locations/{loc['id']}", json={"max_spools": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["max_spools"] is None
+
+    listed = {item["id"]: item for item in (await async_client.get("/api/v1/inventory/locations")).json()}
+    assert listed[loc["id"]]["max_spools"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("bad", [0, -1, 1001])
+async def test_location_max_spools_rejects_out_of_range(async_client: AsyncClient, bad: int):
+    resp = await async_client.post("/api/v1/inventory/locations", json={"name": "Bad", "max_spools": bad})
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_location_without_max_spools_has_no_limit(async_client: AsyncClient):
+    resp = await async_client.post("/api/v1/inventory/locations", json={"name": "Shelf Z"})
+    assert resp.status_code == 201
+    assert resp.json()["max_spools"] is None

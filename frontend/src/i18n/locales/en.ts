@@ -5820,6 +5820,22 @@ export default {
     tagValue: 'Tag: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} of {{total}} spools are in a storage location',
+    searchPlaceholder: 'Search spools or locations...',
+    filterAlerts: 'Sensor alerts only',
+    filterFree: 'Free slots only',
+    unassigned: 'No location',
+    freeSlot: 'Free',
+    emptyBox: 'No spools here yet',
+    noLocations: 'No storage locations yet. Create your first shelf or drybox to get started.',
+    noMatches: 'No storage location matches these filters',
+    remaining: '{{percent}}% left',
+    moved: 'Spool moved',
+    moveFailed: 'Failed to move spool',
+    moveTo: 'Move to…',
+    moveAria: 'Move spool {{id}} to another location',
+  },
   locations: {
     title: 'Storage Locations',
     subtitle: 'Manage shelves, drawers, and other physical storage spots for your spools',
@@ -5831,6 +5847,13 @@ export default {
     sensors: 'Sensors',
     empty: 'No storage locations yet. Create your first shelf or drawer.',
     manage: 'Locations',
+    maxSpools: 'Max. spools',
+    maxSpoolsPlaceholder: 'No limit',
+    maxSpoolsHint: 'Optional. How many spools fit in here; the storage overview shows free slots.',
+    maxSpoolsInvalid: 'Max. spools must be a whole number from 1 to 1000',
+    slotsFree: '{{free}} free',
+    slotsFull: 'full',
+    overLimit: '{{count}} more than the limit allows',
     createPlaceholder: 'e.g. Shelf A, Drawer 1',
     nameRequired: 'Location name is required',
     created: 'Location created',
@@ -5849,6 +5872,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Inventory',
+    tabStorage: 'Storage',
     title: 'Spool Inventory',
     subtitle: 'Manage your spools',
     addToInventory: 'Add to Inventory',
@@ -6184,6 +6209,7 @@ export default {
     // dropdown header. `storageLocationNone` is new (the "no location set"
     // group, mirrors `categoryNone`).
     storageLocationNone: 'No location set',
+    openLocation: 'Open {{name}} in the storage locations',
     lowStockThresholdOverride: 'Low-stock threshold (this spool)',
     lowStockThresholdOverrideHelp: 'Leave blank to use the global threshold ({{global}}%).',
     // Optional nozzle temperature range, filled in from the slicer preset (#3769)

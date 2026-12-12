@@ -5818,6 +5818,22 @@ export default {
     tagValue: 'Tag: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} van {{total}} spoelen liggen op een opslaglocatie',
+    searchPlaceholder: 'Zoek spoelen of locaties...',
+    filterAlerts: 'Alleen sensormeldingen',
+    filterFree: 'Alleen met vrije plekken',
+    unassigned: 'Geen locatie',
+    freeSlot: 'Vrij',
+    emptyBox: 'Nog geen spoelen hier',
+    noLocations: 'Nog geen opslaglocaties. Maak je eerste plank of droogbox aan om te beginnen.',
+    noMatches: 'Geen locatie komt overeen met deze filters',
+    remaining: '{{percent}}% over',
+    moved: 'Spoel verplaatst',
+    moveFailed: 'Spoel verplaatsen mislukt',
+    moveTo: 'Verplaatsen naar…',
+    moveAria: 'Spoel {{id}} naar een andere opslaglocatie verplaatsen',
+  },
   locations: {
     title: 'Opslaglocaties',
     subtitle: 'Beheer planken, laden en andere fysieke opslagplekken voor je spoelen',
@@ -5829,6 +5845,13 @@ export default {
     sensors: 'Sensoren',
     empty: 'Nog geen opslaglocaties. Maak je eerste plank of lade.',
     manage: 'Locaties',
+    maxSpools: 'Max. spoelen',
+    maxSpoolsPlaceholder: 'Geen limiet',
+    maxSpoolsHint: 'Optioneel. Hoeveel spoelen hier passen; het opslagoverzicht toont vrije plekken.',
+    maxSpoolsInvalid: 'Max. spoelen moet een geheel getal van 1 tot 1000 zijn',
+    slotsFree: '{{free}} vrij',
+    slotsFull: 'vol',
+    overLimit: '{{count}} meer dan de limiet toestaat',
     createPlaceholder: 'bijv. Plank A, Lade 1',
     nameRequired: 'Locatienaam is verplicht',
     created: 'Locatie gemaakt',
@@ -5847,6 +5870,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Voorraad',
+    tabStorage: 'Opslag',
     title: 'Spoelvoorraad',
     subtitle: 'Beheer je spoelen',
     addToInventory: 'Aan voorraad toevoegen',
@@ -6182,6 +6207,7 @@ export default {
     // dropdown header. `storageLocationNone` is new (the "no location set"
     // group, mirrors `categoryNone`).
     storageLocationNone: 'Geen locatie ingesteld',
+    openLocation: '{{name}} openen in de opslaglocaties',
     lowStockThresholdOverride: 'Drempel lage voorraad (deze spoel)',
     lowStockThresholdOverrideHelp: 'Laat leeg om de globale drempel ({{global}}%) te gebruiken.',
     nozzleTemp: 'Nozzletemperatuur',

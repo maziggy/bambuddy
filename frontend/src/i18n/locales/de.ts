@@ -5783,6 +5783,22 @@ export default {
     tagValue: 'Tag: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} von {{total}} Spulen liegen in einem Lagerort',
+    searchPlaceholder: 'Spulen oder Lagerorte suchen...',
+    filterAlerts: 'Nur Sensor-Alarme',
+    filterFree: 'Nur mit freien Fächern',
+    unassigned: 'Ohne Lagerort',
+    freeSlot: 'Frei',
+    emptyBox: 'Noch keine Spulen hier',
+    noLocations: 'Noch keine Lagerorte. Lege dein erstes Regal oder deine erste Dry-Box an.',
+    noMatches: 'Kein Lagerort passt zu diesen Filtern',
+    remaining: '{{percent}} % übrig',
+    moved: 'Spule verschoben',
+    moveFailed: 'Spule konnte nicht verschoben werden',
+    moveTo: 'Verschieben nach…',
+    moveAria: 'Spule {{id}} an einen anderen Lagerort verschieben',
+  },
   locations: {
     title: 'Lagerorte',
     subtitle: 'Regale, Schubladen und andere physische Lagerplätze für Spulen verwalten',
@@ -5794,6 +5810,13 @@ export default {
     sensors: 'Sensoren',
     empty: 'Noch keine Lagerorte. Erstellen Sie Ihr erstes Regal oder Ihre erste Schublade.',
     manage: 'Lagerorte',
+    maxSpools: 'Max. Spulen',
+    maxSpoolsPlaceholder: 'Kein Limit',
+    maxSpoolsHint: 'Optional. Wie viele Spulen hier hineinpassen; die Lagerübersicht zeigt freie Fächer.',
+    maxSpoolsInvalid: 'Max. Spulen muss eine ganze Zahl von 1 bis 1000 sein',
+    slotsFree: '{{free}} frei',
+    slotsFull: 'voll',
+    overLimit: '{{count}} mehr als das Limit erlaubt',
     createPlaceholder: 'z. B. Regal A, Schublade 1',
     nameRequired: 'Name des Lagerorts ist erforderlich',
     created: 'Lagerort erstellt',
@@ -5811,6 +5834,8 @@ export default {
 
   // Inventar
   inventory: {
+    tabInventory: 'Bestand',
+    tabStorage: 'Lager',
     title: 'Spulen-Inventar',
     subtitle: 'Verwalten Sie Ihre Spulen',
     addToInventory: 'Zum Inventar hinzufügen',
@@ -6142,6 +6167,7 @@ export default {
     categoryPlaceholder: 'z. B. Produktion, Prototyp, Kunde A',
     categoryNone: 'Ohne Kategorie',
     storageLocationNone: 'Kein Lagerort',
+    openLocation: '{{name}} in den Lagerorten öffnen',
     lowStockThresholdOverride: 'Niedrigbestandsschwelle (diese Spule)',
     lowStockThresholdOverrideHelp: 'Leer lassen, um den globalen Schwellenwert ({{global}}%) zu verwenden.',
     nozzleTemp: 'Düsentemperatur',

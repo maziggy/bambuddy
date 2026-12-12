@@ -1,0 +1,26 @@
+export interface LocationWithSlots {
+  id: number;
+  name: string;
+  /** Slot limit; null/undefined = no limit set. */
+  max_spools?: number | null;
+  /** Spools currently stored there. */
+  spool_count?: number;
+}
+
+type TFn = (key: string, opts?: Record<string, unknown>) => string;
+
+/**
+ * "Drybox 1 · 2 free" / "Drybox 1 · full"; just the name when the location has no
+ * limit. A spool that already sits in `ownLocationId` does not use up a slot there
+ * for itself, so it is not counted in that location.
+ */
+export function locationLabelWithFreeSlots(
+  loc: LocationWithSlots,
+  ownLocationId: number | null,
+  t: TFn,
+): string {
+  if (!loc.max_spools) return loc.name;
+  const used = Math.max(0, (loc.spool_count ?? 0) - (loc.id === ownLocationId ? 1 : 0));
+  const free = loc.max_spools - used;
+  return `${loc.name} · ${free > 0 ? t('locations.slotsFree', { free }) : t('locations.slotsFull')}`;
+}

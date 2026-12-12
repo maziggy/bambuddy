@@ -5770,6 +5770,22 @@ export default {
     tagValue: '標籤：{{tag}}',
   },
 
+  storage: {
+    subtitle: '{{total}} 個線軸中有 {{placed}} 個已放入存放位置',
+    searchPlaceholder: '搜尋線軸或存放位置...',
+    filterAlerts: '僅顯示感測器警報',
+    filterFree: '僅顯示有空位的',
+    unassigned: '無存放位置',
+    freeSlot: '空閒',
+    emptyBox: '這裡還沒有線軸',
+    noLocations: '還沒有存放位置。建立第一個貨架或防潮箱開始使用。',
+    noMatches: '沒有符合這些篩選條件的存放位置',
+    remaining: '剩餘 {{percent}}%',
+    moved: '線軸已移動',
+    moveFailed: '無法移動線軸',
+    moveTo: '移動到…',
+    moveAria: '將線軸{{id}}移動到其他位置',
+  },
   locations: {
     title: '儲存位置',
     subtitle: '管理貨架、抽屜等線軸實體存放位置',
@@ -5781,6 +5797,13 @@ export default {
     sensors: '感測器',
     empty: '尚無儲存位置。建立第一個貨架或抽屜。',
     manage: '位置',
+    maxSpools: '最大線軸數',
+    maxSpoolsPlaceholder: '不限',
+    maxSpoolsHint: '選填。此處可容納的線軸數量；儲存概覽會顯示空閒位置。',
+    maxSpoolsInvalid: '最大線軸數必須是 1 到 1000 之間的整數',
+    slotsFree: '剩餘{{free}}個空位',
+    slotsFull: '已滿',
+    overLimit: '比上限多 {{count}} 個',
     createPlaceholder: '例如：A 架、抽屜 1',
     nameRequired: '位置名稱為必填',
     created: '位置已建立',
@@ -5798,6 +5821,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: '庫存',
+    tabStorage: '存放',
     title: '耗材庫存',
     subtitle: '管理您的料盤',
     addToInventory: '新增至庫存',
@@ -6129,6 +6154,7 @@ export default {
     categoryPlaceholder: '例如：生產、原型、客戶A',
     categoryNone: '未分類',
     storageLocationNone: '未設定位置',
+    openLocation: '在儲存位置中開啟{{name}}',
     lowStockThresholdOverride: '低庫存閾值（此料盤）',
     lowStockThresholdOverrideHelp: '留空以使用全域閾值（{{global}}%）。',
     nozzleTemp: '噴嘴溫度',

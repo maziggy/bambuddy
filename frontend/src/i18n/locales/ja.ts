@@ -5783,6 +5783,22 @@ export default {
     tagValue: 'タグ: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{total}}本中{{placed}}本のスプールが保管場所にあります',
+    searchPlaceholder: 'スプールや保管場所を検索...',
+    filterAlerts: 'センサーアラートのみ',
+    filterFree: '空きスロットのみ',
+    unassigned: '保管場所なし',
+    freeSlot: '空き',
+    emptyBox: 'まだスプールがありません',
+    noLocations: '保管場所がまだありません。最初の棚またはドライボックスを作成してください。',
+    noMatches: 'これらのフィルターに一致する保管場所はありません',
+    remaining: '残り{{percent}}%',
+    moved: 'スプールを移動しました',
+    moveFailed: 'スプールを移動できませんでした',
+    moveTo: '移動先…',
+    moveAria: 'スプール{{id}}を別の保管場所へ移動',
+  },
   locations: {
     title: '保管場所',
     subtitle: '棚・引き出しなど、スプールの物理的な保管場所を管理',
@@ -5794,6 +5810,13 @@ export default {
     sensors: 'センサー',
     empty: '保管場所がありません。最初の棚または引き出しを作成してください。',
     manage: '保管場所',
+    maxSpools: '最大スプール数',
+    maxSpoolsPlaceholder: '上限なし',
+    maxSpoolsHint: '任意。ここに収まるスプールの数です。ストレージ概要に空きスロットが表示されます。',
+    maxSpoolsInvalid: '最大スプール数は1〜1000の整数で指定してください',
+    slotsFree: '空き{{free}}',
+    slotsFull: '満杯',
+    overLimit: '上限より{{count}}本多くなっています',
     createPlaceholder: '例: 棚A、引き出し1',
     nameRequired: '場所名が必要です',
     created: '場所を作成しました',
@@ -5811,6 +5834,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: '在庫',
+    tabStorage: '保管',
     title: 'スプール在庫管理',
     subtitle: 'スプールを管理',
     addToInventory: '在庫に追加',
@@ -6142,6 +6167,7 @@ export default {
     categoryPlaceholder: '例：本番、試作、クライアントA',
     categoryNone: 'カテゴリなし',
     storageLocationNone: '保管場所未設定',
+    openLocation: '保管場所で{{name}}を開く',
     lowStockThresholdOverride: '在庫低下のしきい値（このスプール）',
     lowStockThresholdOverrideHelp: '空欄の場合、グローバル設定（{{global}}%）を使用します。',
     nozzleTemp: 'ノズル温度',

@@ -5772,6 +5772,22 @@ export default {
     tagValue: 'Etiket: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{total}} makaradan {{placed}} tanesi bir depolama konumunda',
+    searchPlaceholder: 'Makara veya konum ara...',
+    filterAlerts: 'Yalnızca sensör uyarıları',
+    filterFree: 'Yalnızca boş yeri olanlar',
+    unassigned: 'Konum yok',
+    freeSlot: 'Boş',
+    emptyBox: 'Burada henüz makara yok',
+    noLocations: 'Henüz depolama konumu yok. Başlamak için ilk rafınızı veya kurutma kutunuzu oluşturun.',
+    noMatches: 'Hiçbir konum bu filtrelerle eşleşmiyor',
+    remaining: '%{{percent}} kaldı',
+    moved: 'Makara taşındı',
+    moveFailed: 'Makara taşınamadı',
+    moveTo: 'Şuraya taşı…',
+    moveAria: '{{id}} numaralı makarayı başka bir konuma taşı',
+  },
   locations: {
     title: 'Depolama Konumları',
     subtitle: 'Makaralarınız için raf, çekmece ve diğer fiziksel depolama yerlerini yönetin',
@@ -5783,6 +5799,13 @@ export default {
     sensors: 'Sensörler',
     empty: 'Henüz depolama konumu yok. İlk rafınızı veya çekmecenizi oluşturun.',
     manage: 'Konumlar',
+    maxSpools: 'Maks. makara',
+    maxSpoolsPlaceholder: 'Sınır yok',
+    maxSpoolsHint: 'İsteğe bağlı. Buraya kaç makara sığar; depolama özeti boş yerleri gösterir.',
+    maxSpoolsInvalid: 'Maks. makara 1 ile 1000 arasında bir tam sayı olmalıdır',
+    slotsFree: '{{free}} boş',
+    slotsFull: 'dolu',
+    overLimit: 'Sınırın izin verdiğinden {{count}} fazla',
     createPlaceholder: 'örn. Raf A, Çekmece 1',
     nameRequired: 'Konum adı zorunludur',
     created: 'Konum oluşturuldu',
@@ -5800,6 +5823,8 @@ export default {
 
   // Envanter
   inventory: {
+    tabInventory: 'Envanter',
+    tabStorage: 'Depolama',
     title: 'Makara Envanteri',
     subtitle: 'Makaralarınızı yönetin',
     addToInventory: 'Envantere Ekle',
@@ -6130,6 +6155,7 @@ export default {
     categoryPlaceholder: 'örn. Üretim, Prototip, Müşteri A',
     categoryNone: 'Kategorisiz',
     storageLocationNone: 'Konum ayarlanmamış',
+    openLocation: '{{name}} konumunu depolama konumlarında aç',
     lowStockThresholdOverride: 'Düşük stok eşiği (bu makara)',
     lowStockThresholdOverrideHelp: 'Global eşiği kullanmak için boş bırakın (%{{global}}).',
     nozzleTemp: 'Nozul sıcaklığı',

@@ -2199,6 +2199,8 @@ export interface StorageLocation {
   id: number;
   name: string;
   identifier: string | null;
+  /** Spool slots the location holds; null = no limit set. */
+  max_spools: number | null;
   spool_count: number;
   created_at: string;
   updated_at: string;
@@ -8226,9 +8228,9 @@ export const api = {
   },
   getLocations: () =>
     request<StorageLocation[]>('/inventory/locations'),
-  createLocation: (data: { name: string; identifier?: string | null }) =>
+  createLocation: (data: { name: string; identifier?: string | null; max_spools?: number | null }) =>
     request<StorageLocation>('/inventory/locations', { method: 'POST', body: JSON.stringify(data) }),
-  updateLocation: (id: number, data: { name?: string; identifier?: string | null }) =>
+  updateLocation: (id: number, data: { name?: string; identifier?: string | null; max_spools?: number | null }) =>
     request<StorageLocation>(`/inventory/locations/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteLocation: (id: number) =>
     request<{ status: string }>(`/inventory/locations/${id}`, { method: 'DELETE' }),

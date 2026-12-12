@@ -785,6 +785,7 @@ def _location_to_response(location: Location, spool_count: int) -> LocationRespo
         id=location.id,
         name=location.name,
         identifier=location.identifier,
+        max_spools=location.max_spools,
         spool_count=spool_count,
         created_at=location.created_at,
         updated_at=location.updated_at,
@@ -816,7 +817,7 @@ async def create_location(
     existing = await get_location_by_name(db, data.name)
     if existing:
         raise HTTPException(status_code=409, detail=DUPLICATE_LOCATION_NAME)
-    location = Location(identifier=data.identifier)
+    location = Location(identifier=data.identifier, max_spools=data.max_spools)
     assign_location_name(location, data.name)
     db.add(location)
     try:
@@ -844,6 +845,8 @@ async def update_location(
     old_name = location.name
     if data.identifier is not None:
         location.identifier = data.identifier or None
+    if "max_spools" in data.model_fields_set:
+        location.max_spools = data.max_spools
 
     if data.name is not None and data.name != old_name:
         try:

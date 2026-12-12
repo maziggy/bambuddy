@@ -1,5 +1,6 @@
 
 import type { Printer, SpoolKProfile } from '../../api/client';
+import type { LocationWithSlots } from '../../utils/locationLabels';
 
 // Which operation the spool form is performing. Lives here (rather than in
 // SpoolFormModal) so validateForm can key off it without a circular import;
@@ -246,6 +247,9 @@ export interface ColorSectionProps extends SectionProps {
 }
 
 // Additional section props
+/** A storage location as offered in the spool form's picker. */
+export type SpoolFormLocation = LocationWithSlots;
+
 export interface AdditionalSectionProps extends SectionProps {
   spoolCatalog: { id: number; name: string; weight: number }[];
   currencySymbol: string;
@@ -259,8 +263,12 @@ export interface AdditionalSectionProps extends SectionProps {
   // Global low-stock threshold (%); shown as placeholder on the per-spool
   // override input so users see what they're overriding. #729
   globalLowStockThreshold: number;
-  availableLocations?: { id: number; name: string }[];
-  onCreateLocation?: (name: string) => Promise<{ id: number; name: string } | null>;
+  availableLocations?: SpoolFormLocation[];
+  /** Max. spools is optional (null = no limit). */
+  onCreateLocation?: (name: string, maxSpools: number | null) => Promise<SpoolFormLocation | null>;
+  /** Location the spool is saved in (edit mode). It already sits there, so the
+   *  free-slot count of that location does not take it into account. */
+  savedLocationId?: number | null;
   // When true the "Last dried" field is shown. Edit mode only: a new spool
   // has no drying record to correct (#2863).
   showLastDried?: boolean;

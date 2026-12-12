@@ -73,6 +73,7 @@ def _entries(printer_id: int) -> dict[str, tuple]:
         "_first_layer_notified": (printer_id, True),
         "_unauthorized_print_kill_sent": (printer_id, None),
         "_kill_switch_notification_tasks": (printer_id, _sleeper()),
+        "_empty_subtask_id_since": (printer_id, 1.0),
         "_notified_hms_errors": (printer_id, {"0300_0001": 1.0}),
         "_hms_print_state": (printer_id, "RUNNING"),
         "_hms_forget_when_gone": (printer_id, {"0300_0001"}),

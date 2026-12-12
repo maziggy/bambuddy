@@ -6631,6 +6631,11 @@ export default {
     overrideForFilament: '{{name}} için filament geçersiz kılma',
     sameTypeDifferentColorDetail: 'Aynı tür, farklı renk: {{required}} gerekiyor, yuvada {{loaded}} var',
     requiredTypeNotInPrinter: 'Gereken filament türü yazıcıda bulunamadı.',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "Yanlış hotend",
+    slotOnOtherHotend: "Bu yuva başka bir hotend'i besliyor; dosya şu hotend için dilimlendi: {{hotend}}",
+    noSlotOnHotend: "Şu hotend'in hiçbir yuvasında bu filament yok: {{hotend}}",
+    wrongHotendNotice: "Bu yazıcıda her yuva kendi hotend'ini besler. Filamenti, dosyanın dilimlendiği hotend'in yuvasına yükleyin; aksi halde iş onu bekler.",
     filamentBlockedSlot: 'Grubunuz {{filament}} kullanamaz',
     filamentBlockedFile: 'Bu dosya, grubunuzun baskı için kullanamayacağı bir filament kullanıyor: {{filaments}}',
     whenToPrint: 'Ne zaman yazdırılsın',
@@ -10034,6 +10039,9 @@ export default {
     plateIsClear: "Plaka boş",
     or: "veya",
     noStock: "envanterde kalmadı",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "hotend: {{diameter}} mm {{flow}}",
+    hotendAnyFlow: "hotend: {{diameter}} mm",
     short: {
       plain: "Yeterli {{filament}} yok",
       in: "{{slots}} içinde yeterli {{filament}} yok",

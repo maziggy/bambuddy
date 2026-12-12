@@ -6700,6 +6700,11 @@ export default {
     overrideForFilament: 'Filament overschrijven voor {{name}}',
     sameTypeDifferentColorDetail: 'Zelfde type, andere kleur: vereist {{required}}, sleuf bevat {{loaded}}',
     requiredTypeNotInPrinter: 'Vereist filamenttype niet gevonden in printer.',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "Verkeerde hotend",
+    slotOnOtherHotend: "Deze sleuf voedt een andere hotend; het bestand is gesliced voor de {{hotend}}",
+    noSlotOnHotend: "Geen sleuf van de {{hotend}} bevat dit filament",
+    wrongHotendNotice: "Op deze printer voedt elke sleuf zijn eigen hotend. Laad het filament in een sleuf waarvan de hotend die is waarvoor het bestand gesliced is, anders wacht de taak erop.",
     filamentBlockedSlot: 'Je groep mag {{filament}} niet gebruiken',
     filamentBlockedFile: 'Dit bestand gebruikt een filament waarmee je groep niet mag printen: {{filaments}}',
     whenToPrint: 'Wanneer afdrukken',
@@ -10158,6 +10163,9 @@ export default {
     plateIsClear: "Bouwplaat is leeg",
     or: "of",
     noStock: "niets meer in voorraad",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "hotend van {{diameter}} mm {{flow}}",
+    hotendAnyFlow: "hotend van {{diameter}} mm",
     short: {
       plain: "Te weinig {{filament}}",
       in: "Te weinig {{filament}} in {{slots}}",

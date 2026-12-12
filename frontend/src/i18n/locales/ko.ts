@@ -6425,6 +6425,11 @@ export default {
     overrideForFilament: '{{name}}의 필라멘트 재정의',
     sameTypeDifferentColorDetail: '같은 유형, 다른 색상: {{required}} 필요, 슬롯에는 {{loaded}}',
     requiredTypeNotInPrinter: '필요한 필라멘트 유형을 프린터에서 찾을 수 없습니다.',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "잘못된 핫엔드",
+    slotOnOtherHotend: "이 슬롯은 다른 핫엔드에 공급합니다. 파일은 {{hotend}}용으로 슬라이스되었습니다",
+    noSlotOnHotend: "{{hotend}}의 슬롯에 이 필라멘트가 없습니다",
+    wrongHotendNotice: "이 프린터에서는 각 슬롯이 자체 핫엔드에 공급합니다. 파일이 슬라이스된 핫엔드의 슬롯에 필라멘트를 넣으세요. 그렇지 않으면 작업이 대기합니다.",
     filamentBlockedSlot: '내 그룹은 {{filament}}을(를) 사용할 수 없습니다',
     filamentBlockedFile: '이 파일은 내 그룹이 인쇄에 사용할 수 없는 필라멘트를 사용합니다: {{filaments}}',
     whenToPrint: '인쇄 시점',
@@ -9730,6 +9735,9 @@ export default {
     plateIsClear: "플레이트 비움 확인",
     or: "또는",
     noStock: "재고 없음",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "{{diameter}} mm {{flow}} 핫엔드",
+    hotendAnyFlow: "{{diameter}} mm 핫엔드",
     short: {
       plain: "{{filament}}이(가) 부족합니다",
       in: "{{slots}}의 {{filament}}이(가) 부족합니다",

@@ -6655,6 +6655,11 @@ export default {
     overrideForFilament: '{{name}} のフィラメントオーバーライド',
     sameTypeDifferentColorDetail: '同じ種類、異なる色: 必要な色は {{required}}、スロットは {{loaded}}',
     requiredTypeNotInPrinter: '必要なフィラメントタイプがプリンターに見つかりません。',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "ホットエンドが違います",
+    slotOnOtherHotend: "このスロットは別のホットエンドに供給します。ファイルは {{hotend}} 用にスライスされています",
+    noSlotOnHotend: "{{hotend}} のスロットにこのフィラメントがありません",
+    wrongHotendNotice: "このプリンターでは各スロットが専用のホットエンドに供給します。ファイルのスライス先のホットエンドのスロットにフィラメントを装填してください。装填されるまでジョブは待機します。",
     filamentBlockedSlot: 'あなたのグループは {{filament}} を使用できません',
     filamentBlockedFile: 'このファイルには、あなたのグループが印刷に使用できないフィラメントが含まれています: {{filaments}}',
     whenToPrint: '印刷タイミング',
@@ -10106,6 +10111,9 @@ export default {
     plateIsClear: "プレートは空です",
     or: "または",
     noStock: "在庫なし",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "{{diameter}} mm {{flow}} ホットエンド",
+    hotendAnyFlow: "{{diameter}} mm ホットエンド",
     short: {
       plain: "{{filament}}が足りません",
       in: "{{slots}}の{{filament}}が足りません",

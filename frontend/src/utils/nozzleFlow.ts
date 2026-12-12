@@ -102,3 +102,18 @@ export function flowApplies(
   if (!stored || !fitted) return true;
   return stored === fitted;
 }
+
+/** A slice's `volume_type` and the flow a hotend reports for it; any other name is unknown. */
+const FLOW_BY_VOLUME_TYPE: Record<string, NozzleFlow> = {
+  standard: 'HS',
+  'high flow': 'HH',
+  'tpu high flow': 'HU',
+};
+
+/**
+ * The flow a slice's `volume_type` names (`"High Flow"` -> `HH`), or null.
+ * Mirrors `volume_type_flow` in the backend's `slot_nozzle.py` (#3883).
+ */
+export function volumeTypeFlow(volumeType: string | null | undefined): NozzleFlow | null {
+  return FLOW_BY_VOLUME_TYPE[(volumeType ?? '').trim().toLowerCase()] ?? null;
+}

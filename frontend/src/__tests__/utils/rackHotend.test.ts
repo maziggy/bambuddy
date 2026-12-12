@@ -6,7 +6,16 @@
 import { describe, it, expect } from 'vitest';
 
 import type { NozzleRackSlot } from '../../api/client';
-import { kProfileHotendNumber, rackHotendForSlot, rackHotends } from '../../utils/rackHotend';
+import {
+  feedsSlicedHotend,
+  formatRackHotend,
+  kProfileHotendNumber,
+  namesSlicedHotend,
+  rackHotendFits,
+  rackHotendForSlot,
+  rackHotendNozzle,
+  rackHotends,
+} from '../../utils/rackHotend';
 
 function hotend(id: number, diameter: string, type: string, addrId?: number): NozzleRackSlot {
   return {
@@ -105,5 +114,83 @@ describe('a spool\'s stored K profile on a rack printer', () => {
     const chosen = selectionFromKProfiles([{ printer_id: 1, k_value: 0.02, cali_idx: 4 }]);
 
     expect(chosen.get(hotendKey(1, 0, '0.4'))?.nozzle_pos).toBeNull();
+  });
+});
+
+describe('rackHotendNozzle (#3883)', () => {
+  it('gives the size and flow of the hotend a slot feeds', () => {
+    expect(rackHotendNozzle(H3C, 32, 3)).toEqual({ diameter: 0.6, flow: 'HH' });
+    expect(rackHotendNozzle(H3C, 32, 0)).toEqual({ diameter: 0.4, flow: 'HS' });
+  });
+
+  it('is undefined for an unlisted hotend, one without a size, and a printer without a rack', () => {
+    expect(rackHotendNozzle(H3C, 32, 5)).toBeUndefined();
+    expect(rackHotendNozzle({ ...H3C, nozzle_rack: [hotend(19, '', '')] }, 32, 3)).toBeUndefined();
+    expect(rackHotendNozzle({ ams: [{ id: 0, ams_type: 3 }], nozzle_rack: [hotend(16, '0.6', 'HH01')] }, 0, 0)).toBeUndefined();
+  });
+});
+
+describe('rackHotendFits (#3883)', () => {
+  it.each([
+    [{ diameter: 0.6, flow: 'HH' as const }, '0.60', 'High Flow', true],
+    [{ diameter: 0.6, flow: 'HH' as const }, '0.6', 'Standard', false],
+    [{ diameter: 0.4, flow: 'HS' as const }, '0.60', 'High Flow', false],
+    [{ diameter: 0.4, flow: 'HT' as const }, '0.4', 'Standard', false],
+    [{ diameter: 0.6, flow: null }, '0.6', 'High Flow', true],
+    [{ diameter: 0.6, flow: 'HH' as const }, '0.6', 'Hybrid', true],
+    [undefined, '0.6', 'High Flow', true],
+    [{ diameter: 0.4, flow: 'HS' as const }, '', '', true],
+  ])('%o for %s %s fits: %s', (hotend, diameter, volumeType, fits) => {
+    expect(rackHotendFits(hotend, diameter, volumeType)).toBe(fits);
+  });
+});
+
+describe('the mounted hotend (#3883)', () => {
+  it('reads the toolhead entry for the mounted hotend', () => {
+    const status = { ...H3C, nozzle_rack: [hotend(0, '0.6', 'HH01', 3)] };
+    expect(rackHotendNozzle(status, 32, 3)).toEqual({ diameter: 0.6, flow: 'HH' });
+  });
+});
+
+describe('feedsSlicedHotend (#3883)', () => {
+  const hs04 = { diameter: 0.4, flow: 'HS' as const };
+
+  it('takes any hotend of the size and flow (#3895)', () => {
+    const req = { nozzle_diameter: '0.40', volume_type: 'Standard' };
+    expect(feedsSlicedHotend(req, { rackHotend: hs04 })).toBe(true);
+  });
+
+  it('refuses another size', () => {
+    const req = { nozzle_diameter: '0.60', volume_type: 'High Flow' };
+    expect(feedsSlicedHotend(req, { rackHotend: hs04 })).toBe(false);
+  });
+
+  it('does not filter on what either side leaves unknown', () => {
+    expect(feedsSlicedHotend({ nozzle_diameter: '0.60' }, {})).toBe(true);
+    expect(feedsSlicedHotend({}, { rackHotend: hs04 })).toBe(true);
+    expect(namesSlicedHotend({})).toBe(false);
+    expect(namesSlicedHotend({ nozzle_diameter: '0.40' })).toBe(true);
+  });
+});
+
+describe('formatRackHotend (#3883)', () => {
+  const t = (key: string, options?: Record<string, unknown>) => `${key}:${JSON.stringify(options ?? {})}`;
+
+  it('names the size and the flow', () => {
+    expect(formatRackHotend(t, { diameter: '0.60', volumeType: 'High Flow' })).toBe(
+      'queueTodo.hotend:{"diameter":"0.6","flow":"printers.nozzleHighFlow:{}"}',
+    );
+  });
+
+  it('is empty without a size', () => {
+    expect(formatRackHotend(t, {})).toBe('');
+    expect(formatRackHotend(t, { volumeType: 'High Flow' })).toBe('');
+  });
+
+  it('keeps an unknown flow name and leaves out a missing one', () => {
+    expect(formatRackHotend(t, { diameter: '0.4', volumeType: 'Hybrid' })).toBe(
+      'queueTodo.hotend:{"diameter":"0.4","flow":"Hybrid"}',
+    );
+    expect(formatRackHotend(t, { diameter: '0.4', volumeType: '' })).toBe('queueTodo.hotendAnyFlow:{"diameter":"0.4"}');
   });
 });

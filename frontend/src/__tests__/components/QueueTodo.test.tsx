@@ -112,6 +112,34 @@ describe('QueueTodoList', () => {
     expect(screen.getAllByTestId('todo-nozzle').map((n) => n.textContent)).toEqual(['(Right nozzle)', '(Left nozzle)']);
   });
 
+  it('names the rack hotend an H3C filament was sliced for (#3883)', () => {
+    const petg = { type: 'PETG', color: '#61C680', color_name: '', no_stock: false };
+    const h3c: QueueTodo = {
+      count: 1,
+      groups: [{
+        printer_id: 1,
+        printer_name: 'H3C',
+        target_model: null,
+        entries: [{
+          kind: 'load_filament',
+          jobs: [{ id: 31, name: 'Bracket', can_start: false }],
+          filaments: [
+            { ...petg, hotend_diameter: '0.6', hotend_volume_type: 'High Flow' },
+            { ...petg, hotend_diameter: '0.4', hotend_volume_type: '' },
+            petg,
+          ],
+          printers: [],
+          detail: null,
+        }],
+      }],
+    };
+    render(<QueueTodoList todo={h3c} />);
+    expect(screen.getAllByTestId('todo-hotend').map((n) => n.textContent)).toEqual([
+      '(0.6 mm High Flow hotend)',
+      '(0.4 mm hotend)',
+    ]);
+  });
+
   it('renders nothing when empty', () => {
     const { container } = render(<QueueTodoList todo={{ count: 0, groups: [] }} />);
     expect(container.querySelector('[data-testid="queue-todo-list"]')).toBeNull();

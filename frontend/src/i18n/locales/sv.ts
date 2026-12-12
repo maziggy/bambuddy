@@ -6731,6 +6731,11 @@ errors: {
     overrideForFilament: 'Åsidosätt filament för {{name}}',
     sameTypeDifferentColorDetail: 'Samma typ, annan färg: behöver {{required}}, facket har {{loaded}}',
     requiredTypeNotInPrinter: 'Krävd filamenttyp hittades inte i skrivaren.',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "Fel hotend",
+    slotOnOtherHotend: "Den här platsen matar en annan hotend; filen slicades för {{hotend}}",
+    noSlotOnHotend: "Ingen plats på {{hotend}} har det här filamentet",
+    wrongHotendNotice: "På den här skrivaren matar varje plats sin egen hotend. Ladda filamentet i en plats vars hotend är den som filen slicades för, annars väntar jobbet på det.",
     filamentBlockedSlot: 'Din grupp får inte använda {{filament}}',
     filamentBlockedFile: 'Den här filen använder ett filament som din grupp inte får skriva ut med: {{filaments}}',
     whenToPrint: 'När utskriften ska starta',
@@ -10189,6 +10194,9 @@ errors: {
     plateIsClear: "Plattan är tom",
     or: "eller",
     noStock: "inget kvar i lagret",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "hotend på {{diameter}} mm {{flow}}",
+    hotendAnyFlow: "hotend på {{diameter}} mm",
     short: {
       plain: "För lite {{filament}}",
       in: "För lite {{filament}} i {{slots}}",

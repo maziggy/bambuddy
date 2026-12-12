@@ -67,6 +67,10 @@ from backend.app.utils.tray_ids import (
 
 logger = logging.getLogger(__name__)
 
+# How far two nozzle sizes may differ and still be one size: "0.4" against
+# "0.40" and float noise, well inside the 0.2 mm between real sizes.
+NOZZLE_DIAMETER_TOLERANCE = 0.05
+
 # What a printer that has told us nothing is assumed to have fitted. Matches
 # the default every call site used before this module existed.
 DEFAULT_NOZZLE_DIAMETER = "0.4"
@@ -293,6 +297,71 @@ def rack_hotend_for_slot(state, ams_id: int, tray_id: int) -> dict | None:
         ):
             return entry
     return None
+
+
+@dataclass(frozen=True)
+class RackHotend:
+    """The size and flow of the rack hotend a slot feeds, as the matcher compares them (#3883)."""
+
+    diameter: float
+    # As ``normalise_flow`` gives it, or None when the printer does not say.
+    flow: str | None = None
+
+
+def rack_hotend_nozzle(state, ams_id: int, tray_id: int) -> RackHotend | None:
+    """The size and flow of the hotend a slot feeds on a printer with a hotend rack.
+
+    None wherever ``rack_hotend_for_slot`` is, and while the printer lists that
+    hotend without a size: unknown, which the matcher does not filter on.
+    """
+    hotend = rack_hotend_for_slot(state, ams_id, tray_id)
+    if hotend is None:
+        return None
+    try:
+        diameter = float(str(hotend.get("diameter") or hotend.get("nozzle_diameter") or "").strip())
+    except ValueError:
+        return None
+    if diameter <= 0:
+        return None
+    return RackHotend(diameter=diameter, flow=normalise_flow(hotend.get("type") or hotend.get("nozzle_type")))
+
+
+# A slice's ``volume_type`` and the flow code a hotend reports for it. Only the
+# names the slicer is known to write; any other leaves the flow unknown.
+_FLOW_BY_VOLUME_TYPE = {
+    "standard": "HS",
+    "high flow": "HH",
+    "tpu high flow": "HU",
+}
+
+
+def volume_type_flow(volume_type: str | None) -> str | None:
+    """The flow code (``normalise_flow``'s) a slice's ``volume_type`` names, or None."""
+    if not isinstance(volume_type, str):
+        return None
+    return _FLOW_BY_VOLUME_TYPE.get(volume_type.strip().lower())
+
+
+def rack_hotend_fits(hotend: RackHotend | None, diameter: object, volume_type: object = None) -> bool:
+    """Whether a slot's rack hotend is the nozzle a filament was sliced for (#3883).
+
+    Unknown on either side fits: a slot whose hotend the printer has not
+    reported, a printer without a rack, and a file that names no nozzle all
+    keep the matcher's behaviour from before. The flow counts only when both
+    sides name one, as in ``SlotNozzle.flow_matches``.
+    """
+    if hotend is None:
+        return True
+    try:
+        wanted = float(str(diameter).strip())
+    except (TypeError, ValueError):
+        return True
+    if wanted <= 0:
+        return True
+    if abs(hotend.diameter - wanted) >= NOZZLE_DIAMETER_TOLERANCE:
+        return False
+    wanted_flow = volume_type_flow(volume_type if isinstance(volume_type, str) else None)
+    return not wanted_flow or not hotend.flow or wanted_flow == hotend.flow
 
 
 def rack_nozzle_pos_for_serial(state, serial: str | None) -> int | None:

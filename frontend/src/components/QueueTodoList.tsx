@@ -77,7 +77,11 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
       queryClient.invalidateQueries({ queryKey: ['printers'] });
       queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
     },
-    onError: (error: Error) => showToast(error.message || t('printers.plateChanger.refillFailed'), 'error'),
+    onError: (error: Error) => {
+      showToast(error.message || t('printers.plateChanger.refillFailed'), 'error');
+      // Refused: the entry may no longer be true (#3968).
+      queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
+    },
   });
 
   // Same call and permission as the Plate-is-clear button on the printer card.
@@ -88,8 +92,11 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
       queryClient.invalidateQueries({ queryKey: ['printerStatus', group.printer_id] });
       queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
     },
-    onError: (error: unknown) =>
-      showToast(error instanceof ApiError && error.message ? error.message : t('queueTodo.actionFailed'), 'error'),
+    onError: (error: unknown) => {
+      showToast(error instanceof ApiError && error.message ? error.message : t('queueTodo.actionFailed'), 'error');
+      // Refused: the entry may no longer be true (#3968).
+      queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
+    },
   });
 
   const canClearPlate = hasPermission('printers:clear_plate');

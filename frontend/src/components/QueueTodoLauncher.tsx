@@ -35,7 +35,11 @@ export function QueueTodoLauncher({
     if (!open) return;
     const trigger = triggerRef.current;
     closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    // Escape closes the top dialog only (#3968): a question asked from the
+    // list (Refill, Print anyway) closes itself and leaves the panel open.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[data-confirm-modal]')) setOpen(false);
+    };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
@@ -72,7 +76,7 @@ export function QueueTodoLauncher({
             role="dialog"
             aria-modal="true"
             aria-label={t('queueTodo.title')}
-            className={`fixed z-[61] inset-x-0 bottom-0 max-h-[85vh] rounded-t-2xl md:inset-x-auto md:w-[28rem] md:max-w-[calc(100vw-2rem)] md:max-h-[80vh] md:rounded-2xl bg-bambu-dark border border-bambu-dark-tertiary shadow-xl flex flex-col ${
+            className={`fixed z-[61] inset-x-0 bottom-0 max-h-[85dvh] pb-[env(safe-area-inset-bottom)] md:pb-0 rounded-t-2xl md:inset-x-auto md:w-[28rem] md:max-w-[calc(100vw-2rem)] md:max-h-[80vh] md:rounded-2xl bg-bambu-dark border border-bambu-dark-tertiary shadow-xl flex flex-col ${
               compactHeader ? 'md:bottom-auto md:top-16 md:right-4' : sidebarExpanded ? 'md:bottom-4 md:left-[17rem]' : 'md:bottom-4 md:left-[5rem]'
             }`}
           >
@@ -88,7 +92,7 @@ export function QueueTodoLauncher({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="overflow-y-auto p-4 min-w-0">
+            <div className="overflow-y-auto overscroll-contain p-4 min-w-0">
               <QueueTodoList todo={data} onNavigate={() => setOpen(false)} overlayZIndex="z-[70]" />
             </div>
           </div>

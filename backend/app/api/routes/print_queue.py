@@ -1060,6 +1060,7 @@ async def queue_todo(
     from backend.app.api.routes.settings import get_setting, setting_is_true
     from backend.app.services.print_scheduler import (
         _could_take_printer,
+        _scheduled_later,
         plate_changer_reads_empty,
         scheduler as _scheduler,
     )
@@ -1083,7 +1084,10 @@ async def queue_todo(
         query = query.where(PrintQueueItem.created_by_id == user.id)
     if (clause := printer_scope.where(PrintQueueItem.printer_id)) is not None:
         query = query.where(clause)
-    items = list((await db.execute(query)).scalars().all())
+    # A job scheduled for later waits for the clock, not for a person: the
+    # scheduler does not look at it before then (#3968).
+    now = datetime.now(timezone.utc)
+    items = [item for item in (await db.execute(query)).scalars().all() if not _scheduled_later(item, now)]
 
     # Printers the caller may see, read once.
     printer_query = select(

@@ -4168,6 +4168,15 @@ class PrintScheduler:
                 sleeper.cancel()
         self._wake.clear()
 
+    def wake(self) -> None:
+        """Run the next pass now instead of after the interval (#3968).
+
+        For a change the user just made that lets a job start: a plate marked
+        clear, a plate changer refilled. Otherwise the To do list says there is
+        nothing left to do while the job waits up to a full interval.
+        """
+        self._wake.set()
+
     def _end_rfid_read(self, printer_id: int) -> None:
         self._rfid_reads.pop(printer_id, None)
         self._wake.set()

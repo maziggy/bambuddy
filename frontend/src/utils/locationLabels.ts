@@ -24,3 +24,11 @@ export function locationLabelWithFreeSlots(
   const free = loc.max_spools - used;
   return `${loc.name} · ${free > 0 ? t('locations.slotsFree', { free }) : t('locations.slotsFull')}`;
 }
+
+/** Empty = no limit (null); a whole number 1-1000 = that limit; anything else = undefined (invalid). */
+export function parseMaxSpools(raw: string): number | null | undefined {
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  const n = Number(trimmed);
+  return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : undefined;
+}

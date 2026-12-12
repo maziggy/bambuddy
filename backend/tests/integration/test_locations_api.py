@@ -277,3 +277,18 @@ async def test_location_without_max_spools_has_no_limit(async_client: AsyncClien
     resp = await async_client.post("/api/v1/inventory/locations", json={"name": "Shelf Z"})
     assert resp.status_code == 201
     assert resp.json()["max_spools"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.parametrize("bad", [0, -1, 1001])
+async def test_location_update_rejects_out_of_range_max_spools(async_client: AsyncClient, bad: int):
+    created = await async_client.post("/api/v1/inventory/locations", json={"name": "Shelf R", "max_spools": 6})
+    assert created.status_code == 201
+    loc_id = created.json()["id"]
+
+    resp = await async_client.patch(f"/api/v1/inventory/locations/{loc_id}", json={"max_spools": bad})
+    assert resp.status_code == 422
+
+    listed = {item["id"]: item for item in (await async_client.get("/api/v1/inventory/locations")).json()}
+    assert listed[loc_id]["max_spools"] == 6

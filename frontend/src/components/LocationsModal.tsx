@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, MapPin, Plus, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { api, type StorageLocation } from '../api/client';
+import { parseMaxSpools } from '../utils/locationLabels';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
@@ -65,8 +66,8 @@ export function LocationsModal({
     mutationFn: async () => {
       const trimmed = name.trim();
       if (!trimmed) throw new Error(t('locations.nameRequired'));
-      const parsedMax = maxSpools.trim() === '' ? null : Number.parseInt(maxSpools, 10);
-      if (parsedMax !== null && (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 1000)) {
+      const parsedMax = parseMaxSpools(maxSpools);
+      if (parsedMax === undefined) {
         throw new Error(t('locations.maxSpoolsInvalid'));
       }
       if (editing) {

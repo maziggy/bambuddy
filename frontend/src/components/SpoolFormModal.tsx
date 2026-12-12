@@ -1879,7 +1879,8 @@ export function SpoolFormModal({
                   showLastDried={isEditing}
                   brand={formData.brand}
                   catalogColors={colorCatalog}
-                  savedLocationId={isEditing ? spool?.location_id ?? null : null}
+                  // An archived spool is not part of the location's spool_count.
+                  savedLocationId={isEditing && !spool?.archived_at ? spool?.location_id ?? null : null}
                   onCreateLocation={async (name, maxSpools) => {
                     try {
                       const created = await api.createLocation({ name, max_spools: maxSpools });

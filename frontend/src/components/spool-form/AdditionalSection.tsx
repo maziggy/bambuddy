@@ -3,7 +3,7 @@ import { Scale } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../contexts/ToastContext';
 import { toDateTimeLocalValue } from '../../utils/date';
-import { locationLabelWithFreeSlots } from '../../utils/locationLabels';
+import { locationLabelWithFreeSlots, parseMaxSpools } from '../../utils/locationLabels';
 import type { AdditionalSectionProps } from './types';
 import { splitSuggested, brandSuggestedNames } from './utils';
 import { GroupHeading } from './GroupHeading';
@@ -200,14 +200,6 @@ function SpoolWeightPicker({
       </div>
     </div>
   );
-}
-
-/** Empty = no limit (null); a whole number 1-1000 = that limit; anything else = undefined (invalid). */
-function parseMaxSpools(raw: string): number | null | undefined {
-  const trimmed = raw.trim();
-  if (trimmed === '') return null;
-  const n = Number(trimmed);
-  return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : undefined;
 }
 
 export function AdditionalSection({

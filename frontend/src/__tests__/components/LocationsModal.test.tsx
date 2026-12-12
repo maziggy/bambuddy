@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -380,5 +380,24 @@ describe('LocationsModal — management only', () => {
     await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
     await waitFor(() => expect(api.updateLocation).toHaveBeenCalledWith(1, { name: 'Shelf A', max_spools: 2 }));
     await waitFor(() => expect(mockOnClose).toHaveBeenCalledTimes(1));
+  });
+
+  it('reads Max. spools as a number, not as its leading digits', async () => {
+    const user = userEvent.setup();
+    renderEditing(over[0]);
+    const input = screen.getByLabelText('Max. spools');
+    fireEvent.change(input, { target: { value: '1e3' } });
+    await user.click(screen.getByRole('button', { name: /save|common\.save/i }));
+    await waitFor(() => expect(api.updateLocation).toHaveBeenCalledWith(1, { name: 'Shelf A', max_spools: 1000 }));
+  });
+
+  it('refuses a Max. spools value that is not a whole number', async () => {
+    renderEditing(over[0]);
+    const input = screen.getByLabelText('Max. spools');
+    fireEvent.change(input, { target: { value: '2.5' } });
+    // Submitted directly: the browser's own step check would stop a click first.
+    fireEvent.submit(input.closest('form') as HTMLFormElement);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(api.updateLocation).not.toHaveBeenCalled();
   });
 });

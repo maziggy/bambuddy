@@ -1518,6 +1518,9 @@ function InventoryPage({
 
   const setStorageLocationFilter = useCallback((value: string) => {
     setSearchParams((prev) => {
+      // Filtering is a matter of the table: a location picked while the Storage
+      // tab is open goes back to it.
+      prev.delete('tab');
       prev.delete('location_id');
       if (value) {
         prev.set('location_id', value);
@@ -2869,14 +2872,7 @@ function InventoryPage({
       <LocationsModal
         open={locationsModalOpen}
         onClose={() => setLocationsModalOpen(false)}
-        onPickLocation={(id) =>
-          // Picking a location filters the table, so leave the Storage tab too.
-          setSearchParams((prev) => {
-            prev.delete('tab');
-            prev.set('location_id', String(id));
-            return prev;
-          })
-        }
+        onPickLocation={(id) => setStorageLocationFilter(String(id))}
       />
       {editingLocation && (
         <LocationsModal open editLocation={editingLocation} onClose={() => setEditingLocation(null)} />

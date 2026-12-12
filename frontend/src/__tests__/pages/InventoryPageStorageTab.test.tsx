@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { render } from '../utils';
@@ -148,6 +148,60 @@ describe('InventoryPage — Storage tab', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Name')).toHaveValue('Drybox 1');
     expect(within(dialog).getByLabelText('Max. spools')).toHaveValue(4);
+  });
+});
+
+describe('InventoryPage — links to the Storage tab and filters', () => {
+  it.each(['#location-999', '#location-0'])('leaves the search and filters alone after a link to the missing card %s', async (hash) => {
+    server.use(http.get('/api/v1/inventory/spools', () => HttpResponse.json([SPOOLS[0], SPOOLS[1]])));
+    const user = userEvent.setup();
+    window.history.pushState({}, '', `/inventory?tab=storage${hash}`);
+    render(<InventoryPageRouter />);
+    await screen.findByTestId('storage-box-10');
+
+    await user.type(screen.getByRole('searchbox'), 'PLA');
+    await user.click(screen.getByRole('checkbox', { name: 'Free slots only' }));
+
+    expect(screen.getByRole('searchbox')).toHaveValue('PLA');
+    expect(screen.getByRole('checkbox', { name: 'Free slots only' })).toBeChecked();
+    expect(screen.queryByTestId('storage-box-11')).toBeNull();
+  });
+
+  it('clears the search and filters so the linked card cannot stay hidden', async () => {
+    const user = userEvent.setup();
+    await openStorageTab();
+    await user.type(screen.getByRole('searchbox'), 'ABS');
+    await user.click(screen.getByRole('checkbox', { name: 'Free slots only' }));
+    await waitFor(() => expect(screen.queryByTestId('storage-box-10')).toBeNull());
+
+    act(() => {
+      window.history.pushState({}, '', '/inventory?tab=storage#location-10-spool-1');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+    await waitFor(() => expect(screen.getByTestId('storage-box-10')).toHaveAttribute('data-highlighted', 'true'));
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getByRole('checkbox', { name: 'Free slots only' })).not.toBeChecked();
+  });
+
+  it('filters the table from page 1 without a history entry when a location is picked in the modal', async () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({ ...SPOOLS[0], id: 100 + i }));
+    server.use(http.get('/api/v1/inventory/spools', () => HttpResponse.json(many)));
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/inventory');
+    render(<InventoryPageRouter />);
+    await screen.findByText('Page 1 of 3');
+    await user.click(screen.getByText('Page 1 of 3').nextElementSibling as HTMLElement);
+    await screen.findByText('Page 2 of 3');
+    const historyLength = window.history.length;
+
+    await user.click(screen.getByRole('button', { name: 'Locations' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByText('Drybox 1'));
+
+    await waitFor(() => expect(window.location.search).toBe('?location_id=10'));
+    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
+    expect(window.history.length).toBe(historyLength);
   });
 });
 

@@ -189,6 +189,10 @@ export function StorageTab({
       setOnlyFree(false);
       return;
     }
+    // Handled also when there is no card to go to (a deleted location, or the
+    // "no location" box while it is empty), so the link does not keep clearing
+    // the filters afterwards.
+    jumpedLinkRef.current = linkKey;
     const boxEl = document.getElementById(`location-${targetId}`);
     if (!boxEl) return;
     // The spool only counts when it still sits in the linked location; if it
@@ -197,7 +201,6 @@ export function StorageTab({
       targetSpoolId !== null &&
       activeSpools.some((s) => s.id === targetSpoolId && (s.location_id ?? UNASSIGNED) === targetId);
     const spoolEl = spoolInBox ? document.getElementById(`storage-spool-${targetSpoolId}`) : null;
-    jumpedLinkRef.current = linkKey;
     (spoolEl ?? boxEl).scrollIntoView({ behavior: 'smooth', block: 'center' });
     setHighlightedId(targetId);
     setHighlightedSpoolId(spoolEl ? targetSpoolId : null);

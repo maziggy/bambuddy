@@ -10140,6 +10140,7 @@ export default {
       startStaged: "Uruchom przygotowane zadanie",
       sensorInterlock: "Zablokowane przez czujnik",
       powerOnFailed: "Drukarka nie włączyła się",
+      restoreFile: "Przywróć plik z kosza",
       loadFilamentOn: "Załaduj filament do",
       plateChangerEmpty: "Zmieniarka płyt pusta",
       replaceSpool: "Wymień szpulę",
@@ -10156,6 +10157,7 @@ export default {
     },
     openPrinter: "Otwórz drukarkę",
     openQueue: "Otwórz kolejkę",
+    openTrash: "Otwórz kosz",
     actionFailed: "Akcja nie powiodła się",
   },
 };

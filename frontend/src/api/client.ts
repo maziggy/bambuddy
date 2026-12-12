@@ -3171,7 +3171,8 @@ export type QueueTodoKind =
   | 'load_filament'
   | 'start_staged'
   | 'sensor_interlock'
-  | 'power_on_failed';
+  | 'power_on_failed'
+  | 'restore_file';
 export interface QueueTodoFilament {
   type: string;
   color: string;

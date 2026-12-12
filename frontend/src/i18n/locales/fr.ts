@@ -10073,6 +10073,7 @@ export default {
       startStaged: "Lancer la tâche en attente",
       sensorInterlock: "Bloqué par un capteur",
       powerOnFailed: "L'imprimante ne s'est pas allumée",
+      restoreFile: "Restaurer le fichier depuis la corbeille",
       loadFilamentOn: "Charger du filament sur",
       plateChangerEmpty: "Changeur de plateaux vide",
       replaceSpool: "Remplacer la bobine",
@@ -10089,6 +10090,7 @@ export default {
     },
     openPrinter: "Ouvrir l'imprimante",
     openQueue: "Ouvrir la file",
+    openTrash: "Ouvrir la corbeille",
     actionFailed: "Échec de l'action",
   },
 };

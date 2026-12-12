@@ -10014,6 +10014,7 @@ export default {
       startStaged: "Bekleyen işi başlat",
       sensorInterlock: "Bir sensör tarafından engellendi",
       powerOnFailed: "Yazıcı açılmadı",
+      restoreFile: "Dosyayı çöp kutusundan geri yükle",
       loadFilamentOn: "Filament yükleyin:",
       plateChangerEmpty: "Plaka değiştirici boş",
       replaceSpool: "Makarayı değiştir",
@@ -10030,6 +10031,7 @@ export default {
     },
     openPrinter: "Yazıcıyı aç",
     openQueue: "Kuyruğu aç",
+    openTrash: "Çöp kutusunu aç",
     actionFailed: "İşlem başarısız oldu",
   },
 };

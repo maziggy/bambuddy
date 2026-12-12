@@ -10141,6 +10141,7 @@ export default {
       startStaged: "Start the staged job",
       sensorInterlock: "Blocked by a sensor",
       powerOnFailed: "Printer did not power on",
+      restoreFile: "Restore the file from the trash",
       loadFilamentOn: "Load filament on",
       plateChangerEmpty: "Plate changer empty",
       replaceSpool: "Replace spool",
@@ -10157,6 +10158,7 @@ export default {
     },
     openPrinter: "Open printer",
     openQueue: "Open queue",
+    openTrash: "Open trash",
     actionFailed: "Action failed",
   },
 };

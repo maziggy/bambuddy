@@ -1884,6 +1884,12 @@ class BambuMQTTClient:
         # reason); cleared when the next start is sent. The start watchdog
         # reads it to stop waiting for a print that will not come.
         self.last_start_refusal: tuple[str, str | None] | None = None
+        # Every gcode_state the printer reported since the last print start was
+        # sent, in order; cleared when the next start is sent. The start
+        # watchdog polls every few seconds, and a printer that refuses a file
+        # during setup (H3C, HMS 0502-4014) can pass through PREPARE between
+        # two polls; this keeps that visible (#3886).
+        self.states_since_start: list[str] = []
         self._is_dual_nozzle: bool = False  # Set when device.extruder.info has >= 2 entries
         self._message_log: deque[MQTTLogEntry] = deque(maxlen=100)
         self._logging_enabled: bool = False
@@ -5252,6 +5258,8 @@ class BambuMQTTClient:
 
         # Update state fields
         if "gcode_state" in data:
+            if data["gcode_state"] != self.state.state and len(self.states_since_start) < 32:
+                self.states_since_start.append(data["gcode_state"])
             self.state.state = data["gcode_state"]
         if "gcode_file" in data:
             self.state.gcode_file = data["gcode_file"]
@@ -7312,6 +7320,7 @@ class BambuMQTTClient:
             # the archive even before the printer echoes subtask_id back (#1485).
             self.last_dispatch_subtask_id = submission_id
             self.last_start_refusal = None
+            self.states_since_start = []
 
             # Tri-state calibration options → BambuStudio's getValueInt encoding:
             # off=0 (never), on=1 (force every print), auto=2 (printer runs it

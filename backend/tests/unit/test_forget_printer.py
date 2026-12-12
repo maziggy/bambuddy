@@ -92,6 +92,7 @@ def _entries(printer_id: int) -> dict[str, tuple]:
         "_runtime_seen_connected": (printer_id, None),
         "_fallback_3mf_retry_tasks": (printer_id, _sleeper()),
         "_connection_watchdog_last_attempt": (printer_id, 1.0),
+        "_user_stop_sent_at": (printer_id, 1.0),
         "_connection_watchdog_port_closed_noted": (printer_id, None),
         "_ams_index_only_logged": ((printer_id, 0), None),
         "_ams_alarm_cooldown": (f"{printer_id}:0:humidity", None),

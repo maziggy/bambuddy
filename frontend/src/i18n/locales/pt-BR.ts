@@ -918,6 +918,8 @@ export default {
       spoolInSlot: '{{spool}} no slot {{slot}}',
       spoolSlot: '{{spool}} (slot {{slot}})',
       clickToAssign: 'Clique para atribuir um carretel',
+      unassignSpool: 'Desatribuir {{spool}}',
+      clickToUnassign: 'Clique para desatribuir o carretel',
       slotEmpty: 'Vazio',
       notLoaded: 'não carregado',
       notLoadedTitle: 'Não carregado: a impressora informa este slot como vazio, mas a secagem ainda considera o carretel atribuído',

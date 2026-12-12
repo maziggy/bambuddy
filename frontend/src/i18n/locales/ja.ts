@@ -917,6 +917,8 @@ export default {
       spoolInSlot: 'スロット {{slot}} の {{spool}}',
       spoolSlot: '{{spool}}（スロット {{slot}}）',
       clickToAssign: 'クリックしてスプールを割り当て',
+      unassignSpool: '{{spool}} の割り当てを解除',
+      clickToUnassign: 'クリックしてスプールの割り当てを解除',
       slotEmpty: '空',
       notLoaded: '未装填',
       notLoadedTitle: '未装填：プリンターはこのスロットを空と報告していますが、乾燥では割り当てられたスプールも考慮されます',

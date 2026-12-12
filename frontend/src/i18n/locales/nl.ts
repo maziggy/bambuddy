@@ -5707,6 +5707,8 @@ export default {
     autoOrientHint: 'Laat de slicer elk object eerst naar de beste afdrukzijde draaien. Overschrijft de oriëntatie uit het bestand.',
     autoArrange: 'Automatisch op de plaat rangschikken',
     autoArrangeHint: 'Laat de slicer de objecten positioneren zodat ze niet meer overlappen. Vervangt de indeling uit het bestand.',
+    copies: 'Kopieën van de plaat',
+    copiesHint: 'Print de plaat zo vaak op één bed. De slicer schikt de kopieën, en het slicen mislukt als ze niet allemaal passen.',
     enqueuing: 'Slicetaak indienen…',
     queued: 'In wachtrij…',
     failed: 'Slicen mislukt. Controleer de logboeken van de slicer-sidecar.',

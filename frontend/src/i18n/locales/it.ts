@@ -5659,6 +5659,8 @@ export default {
     autoOrientHint: "Lo slicer ruota ogni oggetto sul lato che si stampa meglio prima di affettare. Sostituisce l'orientamento salvato nel file.",
     autoArrange: 'Disponi automaticamente sul piatto',
     autoArrangeHint: 'Lo slicer dispone gli oggetti in modo che non si sovrappongano più. Sostituisce la disposizione del file.',
+    copies: 'Copie del piatto',
+    copiesHint: 'Stampa il contenuto del piatto questo numero di volte su un solo piatto. Lo slicer dispone le copie e lo slicing fallisce se non ci stanno tutte.',
     enqueuing: 'Invio lavoro di slicing…',
     queued: 'In coda…',
     failed: 'Slicing fallito. Controlla i log del sidecar.',

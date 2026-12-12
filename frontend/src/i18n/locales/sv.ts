@@ -922,6 +922,7 @@ export default {
       spoolInSlot: '{{spool}} i fack {{slot}}',
       spoolSlot: '{{spool}} (fack {{slot}})',
       clickToAssign: 'Klicka för att tilldela en rulle',
+      unassignSpool: 'Ta bort tilldelning av {{spool}}',
       slotEmpty: 'Tomt',
       notLoaded: 'inte laddad',
       notLoadedTitle: 'Inte laddad: skrivaren rapporterar facket som tomt, men torkningen räknar ändå med den tilldelade rullen',

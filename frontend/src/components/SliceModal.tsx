@@ -1,5 +1,5 @@
-import { Cloud, CloudOff, Cog, Grid2x2, Loader2, Plus, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Box, ChevronDown, Cloud, CloudOff, Cog, Grid2x2, Loader2, Plus, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MixedFilamentList } from './MixedFilamentList';
@@ -23,7 +23,6 @@ import { useSliceJobTracker } from '../contexts/SliceJobTrackerContext';
 import { useToast } from '../contexts/ToastContext';
 import { useIsWideLayout } from '../hooks/useIsWideLayout';
 import { PlatePickerModal } from './PlatePickerModal';
-import { SliceObjectOrientation } from './SliceObjectOrientation';
 import { SliceSpoolPicker } from './SliceSpoolPicker';
 import SlicerSettingsPanel, { type FilamentChoice } from './SlicerSettingsPanel';
 import SliceFilamentSettings from './SliceFilamentSettings';
@@ -35,7 +34,7 @@ import {
   hasRotation,
   type ObjectPositionMap,
   type ObjectRotationMap,
-} from '../utils/objectRotation';
+} from '../utils/objectPlacement';
 import {
   designFilamentSettingKeysPayload,
   filamentSettingOverridesPayload,
@@ -105,6 +104,12 @@ function writeFlag(key: string, value: boolean): void {
 }
 
 const NO_LOADED_PRINTERS: LoadedSpoolPrinter[] = [];
+
+// Most slices never open the geometry editor. Keep it, ModelViewer and Three
+// out of every page that can open this dialog until the disclosure is used.
+const SliceObjectOrientation = lazy(() =>
+  import('./SliceObjectOrientation').then((module) => ({ default: module.SliceObjectOrientation })),
+);
 
 // "Add filament" (#3826): the most filaments the dialog lets a slice carry,
 // the file's own included.
@@ -436,9 +441,11 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // itself selects and filters the objects visible on the current plate.
   const [rotationEdits, setRotationEdits] = useState<ObjectRotationMap>({});
   const [positionEdits, setPositionEdits] = useState<ObjectPositionMap>({});
+  const [orientationExpanded, setOrientationExpanded] = useState(false);
   useEffect(() => {
     setRotationEdits({});
     setPositionEdits({});
+    setOrientationExpanded(false);
   }, [source.kind, source.id]);
   const changeRotationEdits = (next: ObjectRotationMap) => setRotationEdits(next);
 
@@ -513,6 +520,20 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     },
     staleTime: 60_000,
   });
+
+  // This lightweight capability read belongs here, rather than in the lazy
+  // editor: a G-code-only archive must disable all geometry choices before the
+  // user can open a viewer, and the backend will refuse that re-slice as well.
+  const archiveCapabilitiesQuery = useQuery({
+    queryKey: ['sliceArchiveCapabilities', source.id],
+    queryFn: () => api.getArchiveCapabilities(source.id),
+    enabled: source.kind === 'archive',
+    staleTime: 60_000,
+  });
+  const archiveSourceUnavailable = source.kind === 'archive' && archiveCapabilitiesQuery.data?.has_source === false;
+  useEffect(() => {
+    if (archiveSourceUnavailable) setOrientationExpanded(false);
+  }, [archiveSourceUnavailable]);
 
   const isMultiPlate =
     !!platesQuery.data?.is_multi_plate && (platesQuery.data?.plates?.length ?? 0) > 1;
@@ -858,6 +879,19 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // plates query resolves before the presets query (the latter is gated on
   // it), so these are known by the time the pre-pick effects run.
   const embeddedPrinter = platesQuery.data?.embedded_printer ?? null;
+  const sourcePrinterModel = useMemo(
+    () => printerProfileModel(embeddedPrinter, printerModels, printerParents),
+    [embeddedPrinter, printerModels, printerParents],
+  );
+  // The backend unions its cross-nozzle-class arrange with the request flag.
+  // Mirror that effective lock only when both 3MF printer models resolve;
+  // custom/unknown presets stay fail-open just as the backend detector does.
+  const forcedAutoArrange =
+    /\.3mf$/i.test(source.filename) &&
+    sourcePrinterModel != null &&
+    profileModel != null &&
+    extruderCount(sourcePrinterModel) !== extruderCount(profileModel);
+  const effectiveAutoArrange = autoArrange || forcedAutoArrange;
   const designOverrides = useMemo<DesignOverride[]>(
     () => platesQuery.data?.design_overrides ?? [],
     [platesQuery.data],
@@ -1343,12 +1377,15 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     // A filament setting the backend would refuse is shown on its field.
     !filamentSettingsInvalid;
   const isEnqueuing = enqueueMutation.isPending;
+  // One count per edited source instance: rotation and placement on the same
+  // object still combine into the single object_rotations entry on the wire.
+  const orientationEditCount = new Set([...Object.keys(rotationEdits), ...Object.keys(positionEdits)]).size;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
   // Automatic previews use the exact same body as a real slice. The semantic
   // signature preserves object identity across renders without hiding any
   // rotation, position, preset, or automatic-option changes from the endpoint.
-  const previewRequest = (autoOrient || autoArrange) && isReady && !needsPlatePicker
+  const previewRequest = orientationExpanded && (autoOrient || effectiveAutoArrange) && isReady && !needsPlatePicker
     ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate)
     : null;
   const previewSignature = previewRequest ? JSON.stringify(previewRequest) : '';
@@ -1448,21 +1485,6 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                   status === 'ok' (returns null in that case), but the Refresh
                   button stays visible regardless so users can pick up cloud /
                   bundled changes even when sign-in is healthy. */}
-              <SliceObjectOrientation
-                key={`${source.kind}-${source.id}`}
-                source={source}
-                selectedPlateId={selectedPlate}
-                sliceAllPlates={sliceAllPlates}
-                rotations={rotationEdits}
-                positions={positionEdits}
-                autoOrient={autoOrient}
-                autoArrange={autoArrange}
-                disabled={isEnqueuing}
-                onRotationsChange={changeRotationEdits}
-                onPositionsChange={setPositionEdits}
-                getPreviewRequest={() => previewRequest}
-                previewSignature={previewSignature}
-              />
               {/* Two columns once there is room for them. The left keeps the
                   "what am I slicing with" decisions together; the right gives
                   the process-settings panel a column of its own, which is the
@@ -1809,7 +1831,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     type="checkbox"
                     checked={autoOrient}
                     onChange={(e) => setAutoOrient(e.target.checked)}
-                    disabled={isEnqueuing}
+                    disabled={isEnqueuing || archiveSourceUnavailable}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>
@@ -1824,7 +1846,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     type="checkbox"
                     checked={autoArrange}
                     onChange={(e) => setAutoArrange(e.target.checked)}
-                    disabled={isEnqueuing}
+                    disabled={isEnqueuing || archiveSourceUnavailable}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>
@@ -1834,6 +1856,58 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     </span>
                   </span>
                 </label>
+              </div>
+              <div className="rounded-md border border-bambu-dark-tertiary bg-bambu-dark/20">
+                <button
+                  type="button"
+                  onClick={() => setOrientationExpanded((open) => !open)}
+                  aria-expanded={orientationExpanded}
+                  aria-controls="slice-orientation-editor"
+                  disabled={isEnqueuing || archiveSourceUnavailable}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-bambu-gray transition-colors hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Box className="h-4 w-4 shrink-0" aria-hidden />
+                  <span className="text-white">{t('slice.orientation.disclosure')}</span>
+                  <span className="ml-auto shrink-0 text-xs text-bambu-gray/70">
+                    {t('slice.orientation.editCount', { count: orientationEditCount })}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 transition-transform ${orientationExpanded ? 'rotate-180' : ''}`}
+                    aria-hidden
+                  />
+                </button>
+                {archiveSourceUnavailable && (
+                  <p className="border-t border-bambu-dark-tertiary px-3 py-2 text-xs text-bambu-gray/70" role="status">
+                    {t('slice.orientation.archiveSourceUnavailable')}
+                  </p>
+                )}
+                {orientationExpanded && (
+                  <div id="slice-orientation-editor" className="border-t border-bambu-dark-tertiary p-2">
+                    <Suspense fallback={(
+                      <div className="flex items-center gap-2 p-2 text-sm text-bambu-gray" role="status">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        {t('common.loading')}
+                      </div>
+                    )}>
+                      <SliceObjectOrientation
+                        key={`${source.kind}-${source.id}`}
+                        source={source}
+                        selectedPlateId={selectedPlate}
+                        sliceAllPlates={sliceAllPlates}
+                        rotations={rotationEdits}
+                        positions={positionEdits}
+                        autoOrient={autoOrient}
+                        autoArrange={effectiveAutoArrange}
+                        hasSource={archiveCapabilitiesQuery.data?.has_source}
+                        disabled={isEnqueuing || archiveSourceUnavailable}
+                        onRotationsChange={changeRotationEdits}
+                        onPositionsChange={setPositionEdits}
+                        getPreviewRequest={() => previewRequest}
+                        previewSignature={previewSignature}
+                      />
+                    </Suspense>
+                  </div>
+                )}
               </div>
               {/* Filament reqs may need a server-side preview-slice for
                   unsliced project files (single-pass, then cached). Show a

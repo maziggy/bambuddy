@@ -26,6 +26,8 @@ from backend.app.schemas.slicer import ObjectRotation
 from backend.app.services.plate_thumbnail import _Object3MF, _parse_model_file
 
 _MODEL_PATH = "3D/3dmodel.model"
+_MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
+_NON_PRINTED_PART_TYPES = {"modifier_part", "negative_part", "support_enforcer", "support_blocker"}
 _UNREADABLE_ZIP = (
     zipfile.BadZipFile,
     OSError,
@@ -176,6 +178,65 @@ def _model_units_per_mm(model_xml: bytes) -> float:
         raise ObjectRotationError(f"The 3MF uses unsupported model units: {unit}") from exc
 
 
+def _local_name(element: etree._Element) -> str:
+    return etree.QName(element).localname if isinstance(element.tag, str) else ""
+
+
+def _model_object_types(archive: zipfile.ZipFile, path: str) -> dict[str, str]:
+    """Read 3MF object types without changing the thumbnail parser's semantics.
+
+    Bambu writes a root ``type=model`` assembly whose component meshes may be
+    ``type=other``. Keep this small, independent streaming walk rather than
+    adding printable-volume policy to the common thumbnail loader.
+    """
+    object_types: dict[str, str] = {}
+    stream = etree.iterparse(
+        BytesIO(archive.read(path)),
+        events=("end",),
+        resolve_entities=False,
+        no_network=True,
+        load_dtd=False,
+    )
+    for _event, element in stream:
+        if _local_name(element) == "object" and element.get("id") is not None:
+            object_types[element.get("id", "")] = element.get("type", "model")
+        element.clear()
+        while element.getprevious() is not None:
+            del element.getparent()[0]
+    return object_types
+
+
+def _model_part_types(archive: zipfile.ZipFile) -> dict[str, dict[str, str]]:
+    """Return Bambu root-object ID to component-ID volume-type mappings.
+
+    Part IDs are matched against each root's direct production components at
+    traversal time. Missing mappings intentionally fall back to the 3MF object
+    type: Bambu treats an unconfigured component as a normal part, and dropping
+    it would silently remove printed geometry.
+    """
+    if _MODEL_SETTINGS_PATH not in archive.namelist():
+        return {}
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    root = etree.fromstring(archive.read(_MODEL_SETTINGS_PATH), parser=parser)
+    part_types: dict[str, dict[str, str]] = {}
+    for config_object in (element for element in root if _local_name(element) == "object"):
+        object_id = config_object.get("id")
+        if not object_id:
+            continue
+        for part in (child for child in config_object if _local_name(child) == "part"):
+            part_id = part.get("id")
+            if part_id is None:
+                continue
+            part_type = part.get("subtype", "normal_part")
+            previous = part_types.setdefault(object_id, {}).get(part_id)
+            if previous is not None and previous != part_type:
+                raise ObjectRotationError(
+                    f"Object {object_id}: part {part_id} has conflicting volume types in the 3MF model settings"
+                )
+            part_types[object_id][part_id] = part_type
+    return part_types
+
+
 def _pivot_matrix(low: np.ndarray, high: np.ndarray, rotation: ObjectRotation) -> np.ndarray:
     """Rotation about the centre of the current bounds, in printer space."""
     centre = (low + high) / 2
@@ -205,7 +266,9 @@ class _ThreeMFRotator:
                 "This 3MF already contains G-code; manual placement requires an un-sliced source model"
             )
         self.documents: dict[str, dict[str, _Object3MF]] = {}
+        self.object_types: dict[str, dict[str, str]] = {}
         self.units_per_mm: dict[str, float] = {}
+        self.part_types = _model_part_types(archive)
         self.main_path = (
             _MODEL_PATH
             if _MODEL_PATH in self.names
@@ -235,6 +298,15 @@ class _ThreeMFRotator:
             self.documents[path] = objects
             self.units_per_mm[path] = _model_units_per_mm(self.archive.read(path))
         return self.documents[path]
+
+    def _object_type(self, path: str, object_id: str) -> str:
+        if path not in self.object_types:
+            try:
+                self.object_types[path] = _model_object_types(self.archive, path)
+            except (KeyError, ValueError, *_UNREADABLE_ZIP) as exc:
+                raise ObjectRotationError(f"Could not read 3MF object types in {path}") from exc
+        # The core 3MF default is ``model`` when the attribute is absent.
+        return self.object_types[path].get(object_id, "model")
 
     def _child_path(self, parent: str, reference: str | None) -> str:
         if not reference:
@@ -268,12 +340,16 @@ class _ThreeMFRotator:
         placements: list[tuple[np.ndarray, np.ndarray]],
         low: np.ndarray,
         high: np.ndarray,
+        *,
+        part_types: dict[str, str] | None = None,
+        part_type: str | None = None,
     ) -> None:
-        """Collect mesh references and bounds without combining vertex arrays.
+        """Collect printable mesh references and bounds without joining arrays.
 
         A shared component is revisited for each placement, as the slicer does.
-        Both that work and its expanded vertex count are capped: a tiny cyclic
-        or heavily shared package must not consume unbounded CPU or memory.
+        Bambu root ``part_types`` apply only to that root's direct components;
+        nested generic 3MF components retain their own object-type semantics.
+        Both traversal work and expanded printable vertices are capped.
         """
         key = (document_path, object_id)
         if key in ancestry or len(ancestry) >= _MAX_COMPONENT_DEPTH:
@@ -284,6 +360,10 @@ class _ThreeMFRotator:
         obj = self._objects(document_path).get(object_id)
         if obj is None:
             raise ObjectRotationError(f"The 3MF has no object {object_id} in {document_path}")
+        if part_type in _NON_PRINTED_PART_TYPES or (
+            part_type is None and self._object_type(document_path, object_id) != "model"
+        ):
+            return
         ancestry = ancestry | {key}
         if isinstance(obj.vertices, np.ndarray) and obj.vertices.size:
             self.expanded_vertices_seen += len(obj.vertices)
@@ -297,6 +377,7 @@ class _ThreeMFRotator:
             placements.append((obj.vertices, transform.copy()))
         for reference, child_id, child_matrix in obj.components:
             child_path = self._child_path(document_path, reference)
+            child_part_type = part_types.get(child_id) if part_types is not None else None
             # Production references may point to a document in different units.
             # Scale both child vertices and its offset into the parent reference
             # space before composing any ancestor/build transforms.
@@ -308,6 +389,7 @@ class _ThreeMFRotator:
                 placements,
                 low,
                 high,
+                part_type=child_part_type,
             )
 
     def _edit_build_xml(self, replacements: dict[int, str]) -> bytes:
@@ -377,7 +459,16 @@ class _ThreeMFRotator:
             placements: list[tuple[np.ndarray, np.ndarray]] = []
             low = np.full(3, np.inf)
             high = np.full(3, -np.inf)
-            self._collect_placements(document_path, object_id, expanded_original, frozenset(), placements, low, high)
+            self._collect_placements(
+                document_path,
+                object_id,
+                expanded_original,
+                frozenset(),
+                placements,
+                low,
+                high,
+                part_types=self.part_types.get(object_id),
+            )
             if not placements:
                 raise ObjectRotationError(f"Object {object_id} contains no vertices to rotate")
             adjustment = _pivot_matrix(low, high, edit)

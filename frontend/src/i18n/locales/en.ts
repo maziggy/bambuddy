@@ -5710,6 +5710,9 @@ export default {
     autoArrange: 'Auto-arrange on the plate',
     autoArrangeHint: 'Let the slicer position the objects so they no longer overlap. Replaces the layout the file came with.',
     orientation: {
+      disclosure: 'Orientation & placement',
+      editCount: 'Edits: {{count}}',
+      archiveSourceUnavailable: 'No un-sliced source is stored for this archive. Geometry controls are unavailable.',
       title: 'Object orientation',
       hint: 'Select an object to rotate or move it. Automatic orient/arrange locks the corresponding manual controls. The source file is not changed.',
       objects: 'Objects to edit',

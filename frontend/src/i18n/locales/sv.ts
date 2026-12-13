@@ -5740,6 +5740,9 @@ errors: {
     autoArrange: 'Auto-placera på plattan',
     autoArrangeHint: 'Låt slicern positionera objekten så att de inte längre överlappar. Ersätter layouten som filen kom med.',
     orientation: {
+      disclosure: 'Orientering och placering',
+      editCount: 'Ändringar: {{count}}',
+      archiveSourceUnavailable: 'Ingen oslicerad källa finns sparad för det här arkivet. Geometrikontrollerna är inte tillgängliga.',
       title: 'Objektorientering',
       hint: 'Markera ett objekt för att rotera eller flytta det. Automatisk orientering och automatisk placering låser motsvarande manuella kontroller. Källfilen ändras inte.',
       objects: 'Objekt att redigera',

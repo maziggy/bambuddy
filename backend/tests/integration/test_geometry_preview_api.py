@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+from types import SimpleNamespace
+from typing import cast
+
 import httpx
 import pytest
+from fastapi import Request
 from httpx import AsyncClient
 from sqlalchemy import func, select
+from starlette.requests import ClientDisconnect
 
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
@@ -143,6 +149,51 @@ async def test_archive_geometry_preview_uses_source_without_persisting_or_retain
 
 @pytest.mark.asyncio
 @pytest.mark.integration
+async def test_library_preview_accepts_absolute_external_source_path(
+    async_client: AsyncClient, db_session, slice_test_setup
+):
+    model = _output()
+    external_dir = slice_test_setup["tmp_path"] / "linked-external"
+    external_dir.mkdir()
+    path = external_dir / "external.3mf"
+    path.write_bytes(model)
+    source = LibraryFile(
+        filename="external.3mf",
+        file_path=str(path),
+        file_type="3mf",
+        file_size=len(model),
+        is_external=True,
+    )
+    db_session.add(source)
+    await db_session.commit()
+    await db_session.refresh(source)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not _is_slice_post(request):
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            content=_output(),
+            headers={"x-print-time-seconds": "0", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+        )
+
+    _install_mock_sidecar(handler)
+    response = await async_client.post(
+        f"/api/v1/library/files/{source.id}/geometry-preview",
+        json={
+            "printer_preset_id": slice_test_setup["printer_id"],
+            "process_preset_id": slice_test_setup["process_id"],
+            "filament_preset_id": slice_test_setup["filament_id"],
+            "auto_orient": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.content == _output()
+    assert path.read_bytes() == model
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
 @pytest.mark.parametrize("source_kind", ["library", "archive"])
 async def test_preview_rejects_source_paths_outside_base_directory(
     async_client: AsyncClient, db_session, slice_test_setup, archive_factory, printer_factory, source_kind: str
@@ -175,3 +226,34 @@ async def test_preview_rejects_source_paths_outside_base_directory(
     )
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid path in upload"
+
+
+@pytest.mark.asyncio
+async def test_preview_helper_cancels_waiter_on_asgi_disconnect():
+    from backend.app.api.routes.library import _await_preview_or_disconnect
+
+    async def disconnected():
+        return {"type": "http.disconnect"}
+
+    request = cast(Request, SimpleNamespace(receive=disconnected))
+    pending = asyncio.create_task(asyncio.Event().wait())
+    with pytest.raises(ClientDisconnect):
+        await _await_preview_or_disconnect(request, pending)
+    with pytest.raises(asyncio.CancelledError):
+        await pending
+    assert pending.cancelled()
+
+
+@pytest.mark.asyncio
+async def test_preview_helper_returns_completed_computation():
+    from backend.app.api.routes.library import _await_preview_or_disconnect
+
+    async def unused_listener():
+        await asyncio.Event().wait()
+
+    request = cast(Request, SimpleNamespace(receive=unused_listener))
+
+    async def result():
+        return b"actual preview", False
+
+    assert await _await_preview_or_disconnect(request, result()) == (b"actual preview", False)

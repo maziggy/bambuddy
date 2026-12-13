@@ -22,6 +22,7 @@ from backend.app.services.model_orientation import _ThreeMFRotator
 _EPSILON_MM = 1e-6
 _MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
 _MAX_LAYOUT_INSTANCES = 2000
+_PLATE_STRIDE_FACTOR = 1.2  # Bambu PartPlateList::LOGICAL_PART_PLATE_GAP = 1/5
 
 
 class ModelLayoutError(ValueError):
@@ -139,11 +140,87 @@ def _checked_instance(plate_id: int, instance_index: int, low: np.ndarray, high:
     return _InstanceBounds(plate_id, instance_index, low, high)
 
 
-def _three_mf_instances(model_bytes: bytes, plate: int | None) -> list[_InstanceBounds]:
+def _plate_origin(
+    plate_id: int,
+    plate_count: int,
+    bed_bounds: tuple[float, float, float, float],
+) -> np.ndarray:
+    """Return Bambu's world-space origin for a one-based ``plater_id``.
+
+    PartPlateList lays plates out row-major with ``ceil(sqrt(count))`` columns.
+    The second row advances in negative Y; source (not target) bed dimensions
+    define the stride during a printer conversion.
+    """
+    columns = math.ceil(math.sqrt(plate_count))
+    index = plate_id - 1
+    min_x, min_y, max_x, max_y = bed_bounds
+    return np.array(
+        [
+            (index % columns) * _PLATE_STRIDE_FACTOR * (max_x - min_x),
+            -(index // columns) * _PLATE_STRIDE_FACTOR * (max_y - min_y),
+            0.0,
+        ]
+    )
+
+
+def _target_normalized_instances(
+    instances: list[_InstanceBounds],
+    *,
+    source_bed: tuple[float, float, float, float],
+    target_bed: tuple[float, float, float, float],
+) -> list[_InstanceBounds]:
+    """Apply BambuStudio.cpp's same-class ``translate_models`` XY policy.
+
+    A reduction in either source bed dimension centres each plate's complete
+    object bounding box on the target. Enlarging either dimension instead moves
+    the source bed centre to the target centre. Other printer-specific exclude
+    and shared-nozzle regions remain outside this rectangular-bed preflight.
+    """
+    source_width = source_bed[2] - source_bed[0]
+    source_depth = source_bed[3] - source_bed[1]
+    target_width = target_bed[2] - target_bed[0]
+    target_depth = target_bed[3] - target_bed[1]
+    shrunk = source_width > target_width + _EPSILON_MM or source_depth > target_depth + _EPSILON_MM
+    enlarged = source_width < target_width - _EPSILON_MM or source_depth < target_depth - _EPSILON_MM
+    if not shrunk and not enlarged:
+        return instances
+
+    normalized: list[_InstanceBounds] = []
+    target_centre = np.array([(target_bed[0] + target_bed[2]) / 2, (target_bed[1] + target_bed[3]) / 2, 0.0])
+    for plate_id in sorted({instance.plate_id for instance in instances}):
+        on_plate = [instance for instance in instances if instance.plate_id == plate_id]
+        if shrunk:
+            low = np.min(np.stack([instance.low for instance in on_plate]), axis=0)
+            high = np.max(np.stack([instance.high for instance in on_plate]), axis=0)
+            offset = target_centre - (low + high) / 2
+            offset[2] = 0.0
+        else:
+            source_centre = np.array([(source_bed[0] + source_bed[2]) / 2, (source_bed[1] + source_bed[3]) / 2, 0.0])
+            offset = target_centre - source_centre
+        normalized.extend(
+            _InstanceBounds(
+                instance.plate_id,
+                instance.instance_index,
+                instance.low + offset,
+                instance.high + offset,
+            )
+            for instance in on_plate
+        )
+    return normalized
+
+
+def _three_mf_instances(
+    model_bytes: bytes,
+    plate: int | None,
+    *,
+    source_bed_bounds: tuple[float, float, float, float] | None = None,
+    target_bed_bounds: tuple[float, float, float, float] | None = None,
+) -> list[_InstanceBounds]:
     try:
         with zipfile.ZipFile(BytesIO(model_bytes)) as archive:
             rotator = _ThreeMFRotator(archive)
-            selected = _selected_plates(_plate_assignments(archive, rotator), plate)
+            assignments = _plate_assignments(archive, rotator)
+            selected = _selected_plates(assignments, plate)
             checked_indexes = {index for _plate_id, indexes in selected for index in indexes}
             if len(checked_indexes) > _MAX_LAYOUT_INSTANCES:
                 raise ModelLayoutError(
@@ -158,6 +235,10 @@ def _three_mf_instances(model_bytes: bytes, plate: int | None) -> list[_Instance
             cache: dict[int, tuple[np.ndarray, np.ndarray]] = {}
             for plate_id, indexes in selected:
                 if not indexes:
+                    # ``--slice 0`` accepts an empty configured plate. A direct
+                    # request for one still has no geometry to validate.
+                    if plate == 0:
+                        continue
                     raise ModelLayoutError(f"Plate {plate_id} contains no object instances to validate")
                 for index in sorted(indexes):
                     if index not in cache:
@@ -175,6 +256,7 @@ def _three_mf_instances(model_bytes: bytes, plate: int | None) -> list[_Instance
                             placements,
                             low,
                             high,
+                            part_types=rotator.part_types.get(object_id),
                         )
                         if not placements:
                             raise ModelLayoutError(f"Plate {plate_id}: object #{index + 1} contains no vertices")
@@ -186,7 +268,23 @@ def _three_mf_instances(model_bytes: bytes, plate: int | None) -> list[_Instance
                         )
                     low_mm, high_mm = cache[index]
                     instances.append(_checked_instance(plate_id, index, low_mm, high_mm))
+
+        if source_bed_bounds is None:
+            if target_bed_bounds is not None:
+                raise ModelLayoutError("A source bed is required when target-local normalization is requested")
             return instances
+        source_bed = _validate_bed_bounds(source_bed_bounds)
+        target_bed = _validate_bed_bounds(target_bed_bounds) if target_bed_bounds is not None else source_bed
+        localized = [
+            _checked_instance(
+                instance.plate_id,
+                instance.instance_index,
+                instance.low - _plate_origin(instance.plate_id, len(assignments), source_bed),
+                instance.high - _plate_origin(instance.plate_id, len(assignments), source_bed),
+            )
+            for instance in instances
+        ]
+        return _target_normalized_instances(localized, source_bed=source_bed, target_bed=target_bed)
     except ModelLayoutError:
         raise
     except Exception as exc:
@@ -215,13 +313,16 @@ def _stl_instance(
     placed_bytes: bytes,
     source_bytes: bytes,
     bed_bounds: tuple[float, float, float, float],
+    *,
+    import_normalized: bool = False,
 ) -> _InstanceBounds:
-    """Match plain-STL centre-on-bed import without erasing manual movement.
+    """Match the actual STL import mode used by the signal-handling dispatch.
 
-    ThreeMF build transforms carry absolute placement. STL instead reaches the
-    slicer as a plain mesh and is centred on import, as it is in ModelViewer.
-    Offset the edited bounds by source-centre -> bed-centre, rather than
-    recentring the edited bounds (which would discard the user's translation).
+    With ``--arrange 0`` manual movement, the source-copy import normalization
+    already applies source-centre -> bed-centre, leaving the user's delta to
+    the edited geometry. Ordinary CLI imports instead centre the *edited* bounds,
+    which is what a rotation-only call does; relative centres can otherwise
+    move unexpectedly if the source is asymmetric and non-right-angle rotated.
     """
     source_vertices = _stl_vertices(source_bytes, "source")
     placed_vertices = _stl_vertices(placed_bytes, "placed")
@@ -233,9 +334,34 @@ def _stl_instance(
     if not np.isfinite(source_centre).all():
         raise ModelLayoutError("The source STL has non-finite geometry coordinates")
 
+    if not import_normalized:
+        placed_centre = (placed_low + placed_high) / 2
+        if not np.isfinite(placed_centre).all():
+            raise ModelLayoutError("The placed STL has non-finite geometry coordinates")
+        source_centre = placed_centre
     min_x, min_y, max_x, max_y = bed_bounds
     offset = np.array([(min_x + max_x) / 2 - source_centre[0], (min_y + max_y) / 2 - source_centre[1], 0.0])
     return _checked_instance(1, 0, placed_low + offset, placed_high + offset)
+
+
+def stl_bed_import_offset(
+    source_bytes: bytes, bed_bounds: tuple[float, float, float, float]
+) -> tuple[float, float, float]:
+    """Original XY bounds centre -> selected bed centre, in printer millimetres.
+
+    A plaintext/binary STL has no build-item placement. With ``--arrange 0``
+    both slicers retain raw coordinates, so put an in-memory import copy on
+    the bed before applying it. Validate against that same import copy rather
+    than adding this normalization a second time to the edited mesh.
+    """
+    source = _stl_vertices(source_bytes, "source")
+    centre = (source.min(axis=0) + source.max(axis=0)) / 2
+    min_x, min_y, max_x, max_y = _validate_bed_bounds(bed_bounds)
+    return (
+        float((min_x + max_x) / 2 - centre[0]),
+        float((min_y + max_y) / 2 - centre[1]),
+        0.0,
+    )
 
 
 def _format_xy_bounds(bounds: tuple[float, float, float, float]) -> str:
@@ -316,14 +442,33 @@ def validate_model_layout(
     *,
     bed_bounds: tuple[float, float, float, float],
     plate: int | None,
+    retarget_source_bed_bounds: tuple[float, float, float, float] | None = None,
+    stl_import_normalized: bool = False,
 ) -> None:
     """Validate an already-transformed model against an absolute XY bed.
 
-    ``source_bytes`` is used only for the plain-STL import-centred reference.
-    ``plate=None`` selects plate 1, ``plate=0`` validates every plate separately,
-    and a positive value selects that plate. Raises :class:`ModelLayoutError`
-    for unreadable, non-finite or degenerate geometry, an ambiguous plate map,
-    an object outside the bed, or intersecting root-object XY AABBs.
+    ``source_bytes`` supplies the original STL for its import-centred reference.
+    Ordinary imports centre the edited bounds; set ``stl_import_normalized`` only
+    when the dispatch path already applied ``stl_bed_import_offset`` to both the
+    source and edited copies for ``--arrange 0`` movement. That keeps the user's
+    delta without centering the edited mesh a second time.
+    ``plate=None`` selects the config's one-based ``plater_id=1``, a positive N
+    selects that exact ID (the CLI's ``--slice N`` plate), and ``plate=0`` checks
+    every configured nonempty plate separately, as ``--slice 0`` requires.
+
+    Bambu build coordinates may be dispersed over its multi-plate grid, so they
+    are localized with the source bed's 1.2x/1.2y stride before validation. For
+    a same-nozzle-class printer-model change only, pass the original file's
+    ``retarget_source_bed_bounds`` and the selected printer's ``bed_bounds``.
+    This opts into BambuStudio's target normalization using the edited geometry
+    in ``placed_bytes`` (rotation/translation may already have changed its
+    centre). Leave it ``None`` for ordinary direct-model validation. The
+    normalization models rectangular printable beds, not exclude regions or
+    changed shared-nozzle centres.
+
+    Raises :class:`ModelLayoutError` for unreadable, non-finite or degenerate
+    geometry, an ambiguous plate map, an object outside the bed, or intersecting
+    printed root-object XY AABBs.
     """
     checked_bed = _validate_bed_bounds(bed_bounds)
     if plate is not None and plate < 0:
@@ -331,7 +476,15 @@ def validate_model_layout(
 
     lower_name = model_filename.lower()
     if lower_name.endswith(".3mf"):
-        instances = _three_mf_instances(placed_bytes, plate)
+        source_bed = (
+            checked_bed if retarget_source_bed_bounds is None else _validate_bed_bounds(retarget_source_bed_bounds)
+        )
+        instances = _three_mf_instances(
+            placed_bytes,
+            plate,
+            source_bed_bounds=source_bed,
+            target_bed_bounds=checked_bed,
+        )
         for plate_id in sorted({instance.plate_id for instance in instances}):
             _validate_plate(
                 plate_id, [instance for instance in instances if instance.plate_id == plate_id], checked_bed
@@ -340,6 +493,10 @@ def validate_model_layout(
     if lower_name.endswith(".stl"):
         if plate not in (None, 0, 1):
             raise ModelLayoutError(f"STL has exactly one plate (plate 1), not plate {plate}")
-        _validate_plate(1, [_stl_instance(placed_bytes, source_bytes, checked_bed)], checked_bed)
+        _validate_plate(
+            1,
+            [_stl_instance(placed_bytes, source_bytes, checked_bed, import_normalized=stl_import_normalized)],
+            checked_bed,
+        )
         return
     raise ModelLayoutError("Layout validation supports STL and 3MF models")

@@ -5662,6 +5662,9 @@ export default {
     autoArrange: 'Tablaya otomatik yerleştir',
     autoArrangeHint: 'Dilimleyici nesneleri üst üste binmeyecek şekilde yerleştirir. Dosyadaki yerleşimin yerini alır.',
     orientation: {
+      disclosure: 'Yönlendirme ve yerleştirme',
+      editCount: 'Değişiklikler: {{count}}',
+      archiveSourceUnavailable: 'Bu arşivde dilimlenmemiş bir kaynak saklanmıyor. Geometri kontrolleri kullanılamaz.',
       title: 'Nesne yönlendirmesi',
       hint: 'Döndürmek veya taşımak için bir nesne seçin. Otomatik yönlendirme ve otomatik yerleştirme ilgili manuel denetimleri kilitler. Kaynak dosya değiştirilmez.',
       objects: 'Düzenlenecek nesneler',

@@ -50,6 +50,8 @@ interface HarnessProps {
   filename?: string;
   initialRotations?: ObjectRotationMap;
   initialPositions?: ObjectPositionMap;
+  archive?: boolean;
+  hasSource?: boolean;
 }
 
 function Harness({
@@ -61,6 +63,8 @@ function Harness({
   filename = 'copies.3mf',
   initialRotations = {},
   initialPositions = {},
+  archive = false,
+  hasSource,
 }: HarnessProps) {
   const [rotations, setRotations] = useState<ObjectRotationMap>(initialRotations);
   const [positions, setPositions] = useState<ObjectPositionMap>(initialPositions);
@@ -69,13 +73,16 @@ function Harness({
       <output data-testid="rotation-state">{JSON.stringify(rotations)}</output>
       <output data-testid="position-state">{JSON.stringify(positions)}</output>
       <SliceObjectOrientation
-        source={{ kind: 'libraryFile', id: 100, filename }}
+        source={archive
+          ? { kind: 'archive', id: 42, filename }
+          : { kind: 'libraryFile', id: 100, filename }}
         selectedPlateId={plate}
         sliceAllPlates={all}
         rotations={rotations}
         positions={positions}
         autoOrient={autoOrient}
         autoArrange={autoArrange}
+        hasSource={hasSource}
         onRotationsChange={setRotations}
         onPositionsChange={setPositions}
         getPreviewRequest={() => previewBody}
@@ -242,6 +249,22 @@ describe('SliceObjectOrientation', () => {
     act(() => viewerMock.props!.onEditableObjectsChange(instances));
     expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled();
     expect(screen.getByLabelText('X rotation in degrees')).toBeEnabled();
+  });
+
+  it('does not substitute G-code or request a preview when the archive has no source', async () => {
+    vi.useFakeTimers();
+    render(<Harness archive hasSource={false} autoArrange previewBody={{
+      printer_preset: { source: 'local', id: '1' },
+      process_preset: { source: 'local', id: '2' },
+      filament_presets: [{ source: 'local', id: '3' }],
+      auto_arrange: true,
+    }} />);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(800); });
+    expect(apiMocks.getArchiveCapabilities).not.toHaveBeenCalled();
+    expect(apiMocks.getArchiveDownload).not.toHaveBeenCalled();
+    expect(apiMocks.previewArchiveGeometry).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('orientation-viewer')).toBeNull();
   });
 
   it('ignores a stale preview response after an options change', async () => {

@@ -5708,6 +5708,9 @@ export default {
     autoArrange: 'Automatisch op de plaat rangschikken',
     autoArrangeHint: 'Laat de slicer de objecten positioneren zodat ze niet meer overlappen. Vervangt de indeling uit het bestand.',
     orientation: {
+      disclosure: 'Oriëntatie en plaatsing',
+      editCount: 'Wijzigingen: {{count}}',
+      archiveSourceUnavailable: 'Voor dit archief is geen ongesneden bron opgeslagen. De geometrie-instellingen zijn niet beschikbaar.',
       title: 'Objectoriëntatie',
       hint: 'Selecteer een object om het te roteren of te verplaatsen. Automatisch oriënteren of rangschikken vergrendelt de bijbehorende handmatige bediening. Het bronbestand wordt niet gewijzigd.',
       objects: 'Objecten om te bewerken',

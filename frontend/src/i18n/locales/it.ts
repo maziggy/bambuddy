@@ -5660,6 +5660,9 @@ export default {
     autoArrange: 'Disponi automaticamente sul piatto',
     autoArrangeHint: 'Lo slicer dispone gli oggetti in modo che non si sovrappongano più. Sostituisce la disposizione del file.',
     orientation: {
+      disclosure: 'Orientamento e posizionamento',
+      editCount: 'Modifiche: {{count}}',
+      archiveSourceUnavailable: 'Per questo archivio non è salvata una sorgente non sezionata. I controlli della geometria non sono disponibili.',
       title: "Orientamento dell'oggetto",
       hint: "Seleziona un oggetto per ruotarlo o spostarlo. L'orientamento o la disposizione automatica blocca i controlli manuali corrispondenti. Il file di origine non viene modificato.",
       objects: 'Oggetti da modificare',

@@ -5660,6 +5660,9 @@ export default {
     autoArrange: '自动排布在热床上',
     autoArrangeHint: '由切片器重新摆放模型，使其不再重叠，会替换文件自带的布局。',
     orientation: {
+      disclosure: '方向与放置',
+      editCount: '编辑数：{{count}}',
+      archiveSourceUnavailable: '此归档未保存切片前的源模型，几何控制不可用。',
       title: '模型朝向',
       hint: '选择要旋转或移动的模型。自动摆正或自动排布会锁定相应的手动控件。不会修改源文件。',
       objects: '要编辑的模型',

@@ -5710,6 +5710,9 @@ export default {
     autoArrange: 'Automatyczne rozmieszczenie na płycie',
     autoArrangeHint: 'Pozwól slicerowi rozmieścić obiekty tak, aby na siebie nie nachodziły. Zastępuje układ zapisany w pliku.',
     orientation: {
+      disclosure: 'Orientacja i rozmieszczenie',
+      editCount: 'Zmiany: {{count}}',
+      archiveSourceUnavailable: 'W tym archiwum nie zapisano źródła przed cięciem warstwowym. Sterowanie geometrią jest niedostępne.',
       title: 'Orientacja obiektu',
       hint: 'Wybierz obiekt, aby go obrócić lub przesunąć. Włączenie automatycznej orientacji lub automatycznego rozmieszczenia blokuje odpowiednie ręczne kontrolki. Plik źródłowy nie zostanie zmieniony.',
       objects: 'Obiekty do edycji',

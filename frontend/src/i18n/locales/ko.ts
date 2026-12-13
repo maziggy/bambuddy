@@ -5461,6 +5461,9 @@ export default {
     autoArrange: '플레이트에 자동 배치',
     autoArrangeHint: '개체가 겹치지 않도록 슬라이서가 다시 배치합니다. 파일의 배치를 대체합니다.',
     orientation: {
+      disclosure: '방향 및 배치',
+      editCount: '편집: {{count}}',
+      archiveSourceUnavailable: '이 아카이브에는 슬라이스되지 않은 소스가 저장되어 있지 않습니다. 지오메트리 컨트롤을 사용할 수 없습니다.',
       title: '개체 방향',
       hint: '회전하거나 이동할 개체를 선택하세요. 자동 방향 조정이나 자동 배치를 사용하면 해당 수동 컨트롤이 잠깁니다. 원본 파일은 변경되지 않습니다.',
       objects: '편집할 개체',

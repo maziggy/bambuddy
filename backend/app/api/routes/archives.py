@@ -5866,6 +5866,7 @@ async def slice_archive(
 async def preview_archive_geometry(
     archive_id: int,
     request: SliceRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_db, scope="function"),
     current_user: User | None = RequirePermissionIfAuthEnabled(Permission.LIBRARY_UPLOAD),
     printer_scope: PrinterScope = RequestPrinterScope,
@@ -5873,7 +5874,7 @@ async def preview_archive_geometry(
 ):
     """Preview exact slicer output without creating an archive or slice job."""
     from backend.app.api.routes.library import _run_slicer_with_fallback, guard_nozzle_class_reslice
-    from backend.app.services.geometry_preview import geometry_preview_cache
+    from backend.app.services.geometry_preview import GeometryPreviewQueueFull, geometry_preview_cache
 
     archive = await db.get(PrintArchive, archive_id)
     can_read_all = actor is None or actor.has_permission(Permission.ARCHIVES_READ_ALL.value)
@@ -5900,18 +5901,23 @@ async def preview_archive_geometry(
     user_id = current_user.id if current_user else None
     await guard_nozzle_class_reslice(db, current_user, request, archive.sliced_for_model)
     preview_request = request.model_copy(update={"export_3mf": True})
+    scope_key = (
+        f"{'anonymous' if actor is None else f'{type(actor).__name__}:{actor.id}'}"
+        f";printers={','.join(map(str, sorted(printer_scope.printer_ids))) if printer_scope.printer_ids is not None else 'all'}"
+    )
     key = geometry_preview_cache.key(
         source_kind="archive",
         source_id=archive.id,
         user_id=user_id,
+        scope_key=scope_key,
         model_bytes=model_bytes,
         model_filename=src_filename,
         request=preview_request,
     )
 
-    async def compute() -> bytes:
+    async def compute(owned_db: AsyncSession) -> bytes:
         result, _ = await _run_slicer_with_fallback(
-            db,
+            owned_db,
             model_bytes=model_bytes,
             model_filename=src_filename,
             request=preview_request,
@@ -5921,7 +5927,14 @@ async def preview_archive_geometry(
         )
         return result.content
 
-    content, cache_hit = await geometry_preview_cache.get_or_compute(key, compute)
+    try:
+        from backend.app.api.routes.library import _await_preview_or_disconnect
+
+        content, cache_hit = await _await_preview_or_disconnect(
+            http_request, geometry_preview_cache.get_or_compute(key, compute)
+        )
+    except GeometryPreviewQueueFull as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
     return Response(
         content,
         media_type="application/vnd.ms-package.3dmanufacturing-3dmodel",

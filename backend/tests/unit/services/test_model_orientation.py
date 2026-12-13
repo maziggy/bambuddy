@@ -84,6 +84,37 @@ def _transform(points: np.ndarray, matrix: np.ndarray) -> np.ndarray:
     return points @ matrix[:3, :3].T + matrix[:3, 3]
 
 
+def _assembly_with_nonprinted_parts(*, root_transform: str | None = None, component_type: str = "model") -> bytes:
+    """One root, two printed placements, and misleading auxiliary geometry."""
+    transform_attribute = f' transform="{root_transform}"' if root_transform is not None else ""
+    normal = _object_mesh("11", points=_CUBE + np.array([0, 0, 10]))
+    modifier = _object_mesh("20", points=_CUBE + np.array([-100, -100, -100])).replace(
+        'type="model"', f'type="{component_type}"', 1
+    )
+    negative = _object_mesh("21", points=_CUBE + np.array([-50, -50, -200])).replace(
+        'type="model"', f'type="{component_type}"', 1
+    )
+    root = (
+        '<object id="10" type="model"><components>'
+        '<component objectid="11"/><component objectid="11" transform="1 0 0 0 1 0 0 0 1 10 0 0"/>'
+        '<component objectid="20"/><component objectid="21"/>'
+        "</components></object>"
+    )
+    settings = (
+        b'<config><object id="10"><metadata key="name" value="ordinary printed assembly"/>'
+        b'<part id="11" subtype="normal_part"/><part id="20" subtype="modifier_part"/>'
+        b'<part id="21" subtype="negative_part"/></object>'
+        b'<plate><metadata key="plater_id" value="1"/><model_instance>'
+        b'<metadata key="object_id" value="10"/><metadata key="instance_id" value="0"/>'
+        b"</model_instance></plate></config>"
+    )
+    return _three_mf(
+        f"<resources>{root}{normal}{modifier}{negative}</resources>"
+        f'<build><item objectid="10"{transform_attribute}/></build>',
+        entries={"Metadata/model_settings.config": settings},
+    )
+
+
 def test_empty_edits_are_an_exact_passthrough():
     source = _three_mf("<resources/><build/>")
     assert apply_object_rotations(source, "cube.3mf", []) is source
@@ -262,6 +293,32 @@ def test_composes_with_source_transform_and_preserves_minimum_z():
     original = _transform(lifted, original_matrix)
     np.testing.assert_allclose(points.min(axis=0)[2], original.min(axis=0)[2], atol=1e-9)
     np.testing.assert_allclose(points.mean(axis=0)[:2], original.mean(axis=0)[:2], atol=1e-9)
+
+
+@pytest.mark.parametrize("component_type", ["model", "other"])
+def test_nonprinted_parts_do_not_change_pivot_or_minimum_z(component_type: str):
+    # The root already has Rz(90). Both duplicated normal placements must count;
+    # modifier/negative meshes reach far below and to the left of them but play
+    # no role in pivot selection or minimum-Z repair.
+    root_z90 = "0 1 0 -1 0 0 0 0 1 0 0 0"
+    source = _assembly_with_nonprinted_parts(root_transform=root_z90, component_type=component_type)
+    result = apply_object_rotations(source, "assembly.3mf", [ObjectRotation(instance_index=0, x=90)])
+
+    build_matrix = _matrix(_build_items(result)[0])
+    normal = _CUBE + np.array([0, 0, 10])
+    first = _transform(normal, build_matrix)
+    second_component = np.eye(4)
+    second_component[0, 3] = 10
+    second = _transform(normal, build_matrix @ second_component)
+    printed = np.concatenate([first, second])
+
+    np.testing.assert_allclose(printed.min(axis=0), [-4, 5, 10], atol=1e-9)
+    np.testing.assert_allclose(printed.max(axis=0), [0, 7, 22], atol=1e-9)
+    assert printed[:, 2].min() >= 0
+    np.testing.assert_allclose(printed[:, :2].mean(axis=0), [-2, 6], atol=1e-9)
+
+    with zipfile.ZipFile(BytesIO(source)) as original, zipfile.ZipFile(BytesIO(result)) as edited:
+        assert edited.read("Metadata/model_settings.config") == original.read("Metadata/model_settings.config")
 
 
 @pytest.mark.parametrize(

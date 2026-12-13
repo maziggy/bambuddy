@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import struct
 import zipfile
 from collections.abc import Callable
 
@@ -893,6 +894,116 @@ class TestSliceLibraryFile:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    @pytest.mark.parametrize("automatic", ["auto_orient", "auto_arrange"])
+    async def test_automatic_options_ignore_only_their_own_manual_fields(
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch, automatic: str
+    ):
+        import backend.app.services.model_orientation as model_orientation
+
+        model = _make_rotatable_3mf()
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / f"precedence-{automatic}.3mf"
+        src_path.write_bytes(model)
+        source = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(model),
+        )
+        db_session.add(source)
+        await db_session.commit()
+        await db_session.refresh(source)
+        captured = []
+        original = model_orientation.apply_object_rotations
+
+        def capture(model_bytes, model_filename, edits):
+            captured.extend(edits)
+            return original(model_bytes, model_filename, edits)
+
+        monkeypatch.setattr(model_orientation, "apply_object_rotations", capture)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/profiles/resolve":
+                return httpx.Response(200, json={"profile": {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}})
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            return httpx.Response(
+                200,
+                content=_make_rotatable_3mf(),
+                headers={"x-print-time-seconds": "1", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "object_rotations": [{"instance_index": 0, "x": 90, "translate_x_mm": 15, "translate_y_mm": 8}],
+                automatic: True,
+            },
+        )
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+        assert len(captured) == 1
+        edit = captured[0]
+        if automatic == "auto_orient":
+            assert (edit.x, edit.y, edit.z) == (0, 0, 0)
+            assert (edit.translate_x_mm, edit.translate_y_mm) == (15, 8)
+        else:
+            assert (edit.x, edit.y, edit.z) == (90, 0, 0)
+            assert (edit.translate_x_mm, edit.translate_y_mm) == (0, 0)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_profile_resolution_failure_is_502_and_closes_client(
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
+    ):
+        from backend.app.services.slicer_api import SlicerApiService
+
+        model = _make_rotatable_3mf()
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / "resolve-unavailable.3mf"
+        src_path.write_bytes(model)
+        source = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(model),
+        )
+        db_session.add(source)
+        await db_session.commit()
+        await db_session.refresh(source)
+        original_close = SlicerApiService.close
+        closed = 0
+
+        async def track_close(service):
+            nonlocal closed
+            closed += 1
+            await original_close(service)
+
+        monkeypatch.setattr(SlicerApiService, "close", track_close)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            assert request.url.path == "/profiles/resolve"
+            raise httpx.ConnectError("sidecar unavailable", request=request)
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "object_rotations": [{"instance_index": 0, "z": 90}],
+            },
+        )
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "failed", final
+        assert "unreachable" in str(final)
+        assert closed == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     @pytest.mark.parametrize(
         ("kind", "auto_arrange", "expected_error"),
         [
@@ -966,6 +1077,166 @@ class TestSliceLibraryFile:
             assert final["status"] == "completed", final
             assert slice_calls == 1
             assert resolve_calls == 0
+        assert src_path.read_bytes() == model
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_same_class_smaller_printer_allows_normalized_rotation(
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
+    ):
+        import backend.app.services.model_layout as geometry_layout
+        from backend.app.utils.printer_models import is_dual_nozzle_model
+
+        assert is_dual_nozzle_model("H2D") == is_dual_nozzle_model("X2D")
+        source_model = _make_rotatable_3mf()
+        packed = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(source_model)) as original, zipfile.ZipFile(packed, "w") as target:
+            for info in original.infolist():
+                data = original.read(info)
+                if info.filename == "3D/3dmodel.model":
+                    data = data.replace(
+                        b'<item objectid="1"/>',
+                        b'<item objectid="1" transform="1 0 0 0 1 0 0 0 1 270 150 0"/>',
+                    )
+                elif info.filename == "Metadata/project_settings.config":
+                    data = json.dumps(
+                        {
+                            "printer_model": "Bambu Lab H2D",
+                            "printable_area": ["0x0", "350x0", "350x320", "0x320"],
+                        }
+                    ).encode()
+                target.writestr(info, data)
+        source_model = packed.getvalue()
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / "retarget.3mf"
+        src_path.write_bytes(source_model)
+        source = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(source_model),
+        )
+        target_printer = LocalPreset(
+            name="Target X2D",
+            preset_type="printer",
+            source="orcaslicer",
+            setting=json.dumps(
+                {
+                    "name": "Target X2D",
+                    "printer_model": "Bambu Lab X2D",
+                    "printable_area": ["0x0", "256x0", "256x256", "0x256"],
+                }
+            ),
+        )
+        db_session.add_all([source, target_printer])
+        await db_session.commit()
+        await db_session.refresh(source)
+        await db_session.refresh(target_printer)
+
+        original_validate = geometry_layout.validate_model_layout
+        validated = []
+        monkeypatch.setattr(
+            geometry_layout,
+            "validate_model_layout",
+            lambda placed, original, filename, **kwargs: (
+                validated.append(kwargs),
+                original_validate(placed, original, filename, **kwargs),
+            )[1],
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            return httpx.Response(
+                200,
+                content=_make_rotatable_3mf(),
+                headers={"x-print-time-seconds": "1", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset_id": target_printer.id,
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "object_rotations": [{"instance_index": 0, "x": 180}],
+            },
+        )
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+        assert len(validated) == 1
+        assert validated[0]["bed_bounds"] == (0.0, 0.0, 256.0, 256.0)
+        assert validated[0]["retarget_source_bed_bounds"] == (0.0, 0.0, 350.0, 320.0)
+        assert src_path.read_bytes() == source_model
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_stl_manual_move_uploads_bed_centred_exact_offsets(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        import trimesh
+
+        mesh = trimesh.creation.box(extents=[80, 40, 10])
+        mesh.apply_translation([0, 0, 5])
+        model = mesh.export(file_type="stl")
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / "moved.stl"
+        src_path.write_bytes(model)
+        source = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="stl",
+            file_size=len(model),
+        )
+        printer = LocalPreset(
+            name="Small test bed",
+            preset_type="printer",
+            source="orcaslicer",
+            setting=json.dumps({"name": "Small test bed", "printable_area": ["0x0", "200x0", "200x200", "0x200"]}),
+        )
+        db_session.add_all([source, printer])
+        await db_session.commit()
+        await db_session.refresh(source)
+        await db_session.refresh(printer)
+        uploads = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            uploads.append(request.content)
+            return httpx.Response(
+                200,
+                content=_make_rotatable_3mf(),
+                headers={"x-print-time-seconds": "1", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset_id": printer.id,
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "object_rotations": [{"instance_index": 0, "translate_x_mm": 25, "translate_y_mm": -15}],
+            },
+        )
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final.get("error_detail", final)
+        assert len(uploads) == 1
+        body = uploads[0]
+        content_start = body.index(b"\x00" * 16)
+        payload = body[content_start : content_start + len(model)]
+        points = []
+        for record in range((len(payload) - 84) // 50):
+            for vertex in (12, 24, 36):
+                points.append(struct.unpack_from("<3f", payload, 84 + record * 50 + vertex))
+        # Raw STL is centred at (0,0). Import onto the 200mm bed at (100,100),
+        # then preserve (25,-15): exact bounds 85..165 by 65..105, Z unchanged.
+        for axis, expected_min, expected_max in ((0, 85, 165), (1, 65, 105), (2, 0, 10)):
+            assert min(point[axis] for point in points) == pytest.approx(expected_min, abs=1e-5)
+            assert max(point[axis] for point in points) == pytest.approx(expected_max, abs=1e-5)
+        for point in points:
+            assert 0 <= point[0] <= 200
+            assert 0 <= point[1] <= 200
         assert src_path.read_bytes() == model
 
     @pytest.mark.asyncio
@@ -1067,10 +1338,84 @@ class TestSliceLibraryFile:
         assert final["result"]["used_embedded_settings"] is False
         assert b"printerProfile" in captured["body"]  # profile path still ran
 
+    # ---------------------------------------------------------------------------
+    # GET /slice-jobs/{id}
+    # ---------------------------------------------------------------------------
 
-# ---------------------------------------------------------------------------
-# GET /slice-jobs/{id}
-# ---------------------------------------------------------------------------
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_slice_all_skips_empty_plates_without_enabling_arrange(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        byte_source = io.BytesIO()
+        with (
+            zipfile.ZipFile(io.BytesIO(_make_rotatable_3mf())) as original,
+            zipfile.ZipFile(byte_source, "w") as target,
+        ):
+            for info in original.infolist():
+                data = original.read(info)
+                if info.filename == "3D/3dmodel.model":
+                    data = data.replace(
+                        b'<build><item objectid="1"/></build>',
+                        b'<build><item objectid="1"/><item objectid="1" '
+                        b'transform="1 0 0 0 1 0 0 0 1 307.2 0 0"/></build>',
+                    )
+                elif info.filename == "Metadata/model_settings.config":
+                    data = (
+                        b'<config><object id="1"/>'
+                        b'<plate><metadata key="plater_id" value="1"/>'
+                        b'<model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/></model_instance></plate>'
+                        b'<plate><metadata key="plater_id" value="2"/>'
+                        b'<model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="1"/></model_instance></plate>'
+                        b'<plate><metadata key="plater_id" value="3"/></plate></config>'
+                    )
+                target.writestr(info, data)
+        model = byte_source.getvalue()
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / "empty-third-plate.3mf"
+        src_path.write_bytes(model)
+        source = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(model),
+        )
+        db_session.add(source)
+        await db_session.commit()
+        await db_session.refresh(source)
+        calls = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/profiles/resolve":
+                return httpx.Response(200, json={"profile": {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}})
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            body = request.content
+            marker = b'name="plate"\r\n\r\n'
+            start = body.index(marker) + len(marker)
+            plate = int(body[start : body.index(b"\r\n", start)])
+            calls.append((plate, b'name="arrange"' in body))
+            return httpx.Response(
+                200,
+                content=TestCrossClassSliceAllLoop._make_single_plate_sliced_output(plate),
+                headers={"x-print-time-seconds": "1", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "plate": 0,
+                "export_3mf": True,
+                "object_rotations": [{"instance_index": 1, "z": 180}],
+            },
+        )
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final.get("error_detail", final)
+        assert calls == [(1, False), (2, False)]
+        assert src_path.read_bytes() == model
 
 
 class TestSliceJobs:
@@ -1123,13 +1468,24 @@ class TestCrossClassSliceAllLoop:
 
     @staticmethod
     def _make_multi_plate_x1c_source(plate_count: int = 3) -> bytes:
-        """Source 3MF: X1C-stamped, N plates declared via model_settings."""
+        """Source 3MF: X1C-stamped, N genuinely occupied plates via model_settings."""
         plate_blocks = "\n".join(
-            f'<plate><metadata key="plater_id" value="{i}"/></plate>' for i in range(1, plate_count + 1)
+            f'<plate><metadata key="plater_id" value="{i}"/>'
+            f'<model_instance><metadata key="object_id" value="1"/>'
+            f'<metadata key="instance_id" value="{i - 1}"/></model_instance></plate>'
+            for i in range(1, plate_count + 1)
+        )
+        body = (
+            '<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
+            '<resources><object id="1" type="model"><mesh><vertices>'
+            '<vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/>'
+            '<vertex x="0" y="2" z="0"/><vertex x="0" y="0" z="2"/></vertices>'
+            '<triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources>'
+            "<build>" + '<item objectid="1"/>' * plate_count + "</build></model>"
         )
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr("3D/3dmodel.model", "<model/>")
+            zf.writestr("3D/3dmodel.model", body)
             zf.writestr(
                 "Metadata/project_settings.config",
                 json.dumps({"printer_model": "Bambu Lab X1 Carbon"}),
@@ -1573,6 +1929,7 @@ class TestCrossClassSliceAllLoop:
         monkeypatch,
         *,
         failure,
+        source_bytes: bytes | None = None,
         plate_count=1,
         **request_fields,
     ):
@@ -1585,7 +1942,7 @@ class TestCrossClassSliceAllLoop:
         src_dir = tmp_path / "archives" / "src_3945"
         src_dir.mkdir(parents=True, exist_ok=True)
         src_3mf = src_dir / "board.3mf"
-        src_3mf.write_bytes(self._make_multi_plate_x1c_source(plate_count=plate_count))
+        src_3mf.write_bytes(source_bytes or self._make_multi_plate_x1c_source(plate_count=plate_count))
         printer = await printer_factory()
         source = await archive_factory(
             printer.id,
@@ -1607,6 +1964,11 @@ class TestCrossClassSliceAllLoop:
         calls: list[tuple[int | None, bool, bool]] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/profiles/resolve":
+                return httpx.Response(
+                    200,
+                    json={"profile": {"printable_area": ["0x0", "350x0", "350x320", "0x320"]}},
+                )
             if not _is_slice_post(request):
                 return httpx.Response(404)
             body = bytes(request.content)
@@ -1662,6 +2024,49 @@ class TestCrossClassSliceAllLoop:
         )
         assert final["status"] == "completed", final
         assert calls == [(1, True, True), (1, False, True)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_rotation_only_failed_forced_arrange_retries_with_layout_check(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            source_bytes=_make_rotatable_3mf(),
+            plate=1,
+            auto_arrange=False,
+            object_rotations=[{"instance_index": 0, "z": 180}],
+        )
+        assert final["status"] == "completed", final
+        assert calls == [(1, True, True), (1, False, True)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_manual_moves_are_never_restored_by_failed_forced_arrange(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            source_bytes=_make_rotatable_3mf(),
+            plate=1,
+            auto_arrange=False,
+            object_rotations=[{"instance_index": 0, "translate_x_mm": 5}],
+        )
+        assert final["status"] == "failed", final
+        assert calls == [(1, True, True)]
+        assert "auto-arranging" in final["error_detail"]
 
     @pytest.mark.asyncio
     @pytest.mark.integration
@@ -2105,6 +2510,67 @@ class TestSliceArchiveReslicedThumbnail:
         assert thumb_full.read_bytes() == source_plate_marker, (
             "Re-sliced archive's thumbnail should be the source's per-plate render, not the Auxiliaries cover art."
         )
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_manual_geometry_edits_never_read_the_source_plate_image(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        import backend.app.api.routes.library as library_module
+
+        tmp_path = slice_test_setup["tmp_path"]
+        monkeypatch.setattr(app_settings, "archive_dir", tmp_path / "archive")
+        packed = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(_make_rotatable_3mf())) as original, zipfile.ZipFile(packed, "w") as target:
+            for info in original.infolist():
+                target.writestr(info, original.read(info))
+            target.writestr("Metadata/plate_1.png", b"STALE_SOURCE_IMAGE")
+        src_dir = tmp_path / "archives" / "edited"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        src_3mf = src_dir / "cube.3mf"
+        src_3mf.write_bytes(packed.getvalue())
+        printer = await printer_factory()
+        source = await archive_factory(
+            printer.id,
+            filename="cube.3mf",
+            file_path=str(src_3mf.relative_to(tmp_path)),
+            source_3mf_path=str(src_3mf.relative_to(tmp_path)),
+            sliced_for_model="X1C",
+            with_run=False,
+        )
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/profiles/resolve":
+                return httpx.Response(200, json={"profile": {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}})
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            return httpx.Response(
+                200,
+                content=_make_rotatable_3mf(),
+                headers={"x-print-time-seconds": "60", "x-filament-used-g": "1", "x-filament-used-mm": "100"},
+            )
+
+        _install_mock_sidecar(handler)
+        original_read = library_module._read_3mf_entry
+        source_image_reads = []
+
+        def spy_read(path, name):
+            source_image_reads.append((path, name))
+            return original_read(path, name)
+
+        monkeypatch.setattr(library_module, "_read_3mf_entry", spy_read)
+        response = await async_client.post(
+            f"/api/v1/archives/{source.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "object_rotations": [{"instance_index": 0, "z": 180}],
+            },
+        )
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final.get("error_detail", final)
+        assert source_image_reads == []
 
     @pytest.mark.asyncio
     @pytest.mark.integration

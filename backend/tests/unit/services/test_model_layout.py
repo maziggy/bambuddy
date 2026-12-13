@@ -16,10 +16,18 @@ from backend.app.services.model_layout import (
     _InstanceBounds,
     _three_mf_instances,
     _validate_plate,
+    stl_bed_import_offset,
     validate_model_layout,
 )
 from backend.app.services.model_orientation import apply_object_rotations
-from backend.tests.unit.services.test_model_orientation import _CUBE, _build_items, _matrix, _object_mesh, _three_mf
+from backend.tests.unit.services.test_model_orientation import (
+    _CUBE,
+    _assembly_with_nonprinted_parts,
+    _build_items,
+    _matrix,
+    _object_mesh,
+    _three_mf,
+)
 
 _BED = (0.0, 0.0, 256.0, 256.0)
 
@@ -58,8 +66,22 @@ def _plate_settings(plates: list[tuple[int, list[tuple[str, int]]]]) -> bytes:
     return f"<config>{''.join(blocks)}</config>".encode()
 
 
-def _validate(model: bytes, *, source: bytes | None = None, plate: int | None = None, bed=_BED) -> None:
-    validate_model_layout(model, model if source is None else source, "objects.3mf", bed_bounds=bed, plate=plate)
+def _validate(
+    model: bytes,
+    *,
+    source: bytes | None = None,
+    plate: int | None = None,
+    bed=_BED,
+    retarget_source_bed: tuple[float, float, float, float] | None = None,
+) -> None:
+    validate_model_layout(
+        model,
+        model if source is None else source,
+        "objects.3mf",
+        bed_bounds=bed,
+        plate=plate,
+        retarget_source_bed_bounds=retarget_source_bed,
+    )
 
 
 def test_simple_object_within_bed_including_exact_bed_edges():
@@ -182,9 +204,13 @@ def test_model_settings_reject_an_unresolved_or_missing_instance_mapping():
         _validate(malformed)
 
 
-def test_twin_plates_with_identical_coordinates_are_independent():
+def test_twin_plates_use_real_grid_offsets_and_remain_independent():
+    # Two plates use two grid columns. Their world transforms differ by the
+    # 1.2 * 256 mm plate stride, although their plate-local geometry is equal.
+    stride = 1.2 * _BED[2]
     model = _three_mf(
-        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/><item objectid="1"/></build>',
+        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/>'
+        f'<item objectid="1" transform="{_translation(stride, 10)}"/></build>',
         entries={
             "Metadata/model_settings.config": _plate_settings(
                 [
@@ -197,12 +223,15 @@ def test_twin_plates_with_identical_coordinates_are_independent():
     _validate(model, plate=0)
     _validate(model, plate=1)
     _validate(model, plate=2)
+    bounds = _three_mf_instances(model, 0, source_bed_bounds=_BED, target_bed_bounds=_BED)
+    np.testing.assert_allclose([bounds[0].low, bounds[1].low], [[0, 0, 0], [0, 10, 0]], atol=1e-9)
 
 
 def test_selected_plate_does_not_compare_instances_on_another_plate():
+    second_origin = 1.2 * _BED[2]
     model = _three_mf(
         f"<resources>{_object_mesh('1')}</resources>"
-        f'<build><item objectid="1"/><item objectid="1" transform="20 0 0 0 1 0 0 0 1 0 0 0"/>'
+        f'<build><item objectid="1"/><item objectid="1" transform="20 0 0 0 1 0 0 0 1 {second_origin} 0 0"/>'
         f'<item objectid="1" transform="{_translation(20, 0)}"/></build>',
         entries={
             "Metadata/model_settings.config": _plate_settings(
@@ -215,9 +244,59 @@ def test_selected_plate_does_not_compare_instances_on_another_plate():
     )
     _validate(model, plate=1)
     _validate(model, plate=2)
-    # Object #2 overlaps both other AABBs globally, but it is alone on plate 2:
-    # slice-all must retain that independence rather than compare across plates.
+    # Object #2's local 40 mm AABB overlaps both plate-1 local AABBs, but it is
+    # alone on plate 2: slice-all must retain that per-plate independence.
     _validate(model, plate=0)
+
+
+def test_five_plate_grid_shared_mesh_and_empty_plate_are_checked_independently():
+    bed = (0.0, 0.0, 400.0, 400.0)
+    stride = 1.2 * bed[2]
+    world_positions: list[tuple[float, float]] = [(5.0, 5.0), (509.0, 10.0), (1160.0, 250.0), (510.0, -440.0)]
+    settings = _plate_settings(
+        [
+            (1, [("1", 0)]),
+            (2, [("1", 1)]),
+            (3, [("1", 2)]),
+            (4, []),  # An arbitrary empty plate still occupies a grid position.
+            (5, [("1", 3)]),
+        ]
+    )
+
+    def make_model(positions: list[tuple[float, float]]) -> bytes:
+        items = "".join(f'<item objectid="1" transform="{_translation(x, y)}"/>' for x, y in positions)
+        return _three_mf(
+            f"<resources>{_object_mesh('1')}</resources><build>{items}</build>",
+            entries={"Metadata/model_settings.config": settings},
+        )
+
+    model = make_model(world_positions)
+    _validate(model, plate=0, bed=bed)
+    for nonempty_plate in (1, 2, 3, 5):
+        _validate(model, plate=nonempty_plate, bed=bed)
+    with pytest.raises(ModelLayoutError, match="Plate 4 contains no object instances"):
+        _validate(model, plate=4, bed=bed)
+
+    # Five plates use three columns. Plate 2 starts at X=480 and this shared
+    # cube's real X=509..511 is plate-local 29..31, not an automatic rejection.
+    raw_plate_two = _three_mf_instances(model, 2)[0]
+    np.testing.assert_allclose([raw_plate_two.low[:2], raw_plate_two.high[:2]], [[509, 10], [511, 14]])
+    localized = _three_mf_instances(model, 0, source_bed_bounds=bed, target_bed_bounds=bed)
+    expected_lows = {
+        1: [5, 5, 0],
+        2: [29, 10, 0],
+        3: [200, 250, 0],
+        5: [30, 40, 0],
+    }
+    assert stride == 480
+    for instance in localized:
+        np.testing.assert_allclose(instance.low, expected_lows[instance.plate_id], atol=1e-9)
+
+    # The empty plate must not stop slice-all before the nonempty fifth plate.
+    outside_fifth = world_positions.copy()
+    outside_fifth[-1] = (stride + 401, -440)
+    with pytest.raises(ModelLayoutError, match="Plate 5"):
+        _validate(make_model(outside_fifth), plate=0, bed=bed)
 
 
 def test_centimeter_document_bounds_are_converted_to_millimetres():
@@ -259,6 +338,16 @@ def test_external_part_units_scale_into_the_millimetre_root(external_build_item:
     assert "larger than the bed" in str(caught.value)
 
 
+def test_layout_bounds_use_only_printed_root_components():
+    model = _assembly_with_nonprinted_parts()
+    bounds = _three_mf_instances(model, None)
+    # The duplicate normal placement is retained. Auxiliary meshes at negative
+    # X/Y/Z cannot enlarge the root AABB or pull its minimum Z below the bed.
+    np.testing.assert_allclose(bounds[0].low, [0, 0, 10], atol=1e-9)
+    np.testing.assert_allclose(bounds[0].high, [12, 4, 12], atol=1e-9)
+    _validate(model)
+
+
 def test_repeated_moves_never_embed_external_unit_conversion_in_root_transform():
     packed_part = _three_mf(_object_mesh("7"), unit="centimeter")
     with zipfile.ZipFile(BytesIO(packed_part)) as archive:
@@ -296,12 +385,89 @@ def test_selected_instance_budget_fails_before_expanding_a_huge_project(monkeypa
         _validate(model)
 
 
+def test_same_class_smaller_target_normalizes_the_edited_geometry_not_stale_source():
+    source_bed = (0.0, 0.0, 300.0, 300.0)
+    target_bed = (0.0, 0.0, 200.0, 200.0)
+    source = _one_object(transform=_translation(280, 100))
+    edited = apply_object_rotations(
+        source,
+        "objects.3mf",
+        [ObjectRotation(instance_index=0, z=90, translate_x_mm=100)],
+    )
+    placed = _three_mf_instances(edited, None)[0]
+    np.testing.assert_allclose([placed.low[:2], placed.high[:2]], [[379, 101], [383, 103]], atol=1e-9)
+
+    # Ordinary direct validation remains strict: explicit retargeting is what
+    # opts into the slicer's larger-to-smaller translate_models normalization.
+    with pytest.raises(ModelLayoutError, match="outside the selected-printer bed"):
+        _validate(edited, source=source, bed=target_bed)
+    _validate(edited, source=source, bed=target_bed, retarget_source_bed=source_bed)
+
+    # The result centres the EDITED (381,102) full-plate AABB on (100,100).
+    # Normalizing stale source geometry instead would put the edit at X198..202.
+    normalized = _three_mf_instances(
+        edited,
+        None,
+        source_bed_bounds=source_bed,
+        target_bed_bounds=target_bed,
+    )[0]
+    np.testing.assert_allclose([normalized.low, normalized.high], [[98, 99, 0], [102, 101, 2]], atol=1e-9)
+
+    # Supplying source information is not permission to centre arbitrary models
+    # when the source and target beds are the same size.
+    with pytest.raises(ModelLayoutError, match="outside the selected-printer bed"):
+        _validate(source, bed=target_bed, retarget_source_bed=target_bed)
+
+
 def test_origin_centred_stl_is_normalized_onto_the_target_bed():
     source = trimesh.creation.box(extents=[20, 20, 20]).export(file_type="stl")
     assert isinstance(source, bytes)
     # Raw bounds are -10..10 on X/Y and would fail a naive absolute-coordinate
     # check. Plain-STL centre-on-bed import places them at 40..60 instead.
     validate_model_layout(source, source, "centred.stl", bed_bounds=(0, 0, 100, 100), plate=None)
+
+
+def test_stl_bed_import_offset_preserves_exact_requested_move_delta():
+    source = trimesh.creation.box(extents=[80, 40, 10]).export(file_type="stl")
+    assert isinstance(source, bytes)
+    offset = stl_bed_import_offset(source, _BED)
+    assert offset == (128.0, 128.0, 0.0)
+    normalized = apply_object_rotations(
+        source, "box.stl", [ObjectRotation(instance_index=0, translate_x_mm=25, translate_y_mm=-15)]
+    )
+    normalized = apply_object_rotations(
+        normalized, "box.stl", [ObjectRotation(instance_index=0, translate_x_mm=128, translate_y_mm=128)]
+    )
+    mesh = trimesh.load(BytesIO(normalized), file_type="stl", force="mesh", process=False)
+    assert isinstance(mesh, trimesh.Trimesh)
+    np.testing.assert_allclose((mesh.bounds[0] + mesh.bounds[1]) / 2, [153, 113, 0], atol=1e-9)
+
+
+def test_rotation_only_stl_validation_uses_its_actual_edited_centre():
+    source = trimesh.Trimesh(
+        vertices=np.array([[0, 0, 0], [2, 0, 0], [0, 4, 0], [0, 0, 2]], dtype=float),
+        faces=np.array([[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]),
+        process=False,
+    ).export(file_type="stl")
+    assert isinstance(source, bytes)
+    edited = apply_object_rotations(source, "asymmetric.stl", [ObjectRotation(instance_index=0, z=45)])
+    mesh = trimesh.load(BytesIO(edited), file_type="stl", force="mesh", process=False)
+    assert isinstance(mesh, trimesh.Trimesh)
+    span_x, span_y = (mesh.bounds[1] - mesh.bounds[0])[:2]
+    assert span_x == pytest.approx(4.242640687, abs=1e-6)
+    assert span_y == pytest.approx(2.828427125, abs=1e-6)
+    validate_model_layout(edited, source, "asymmetric.stl", bed_bounds=(0.0, 0.0, span_x, span_y), plate=None)
+    # The ordinary CLI centres the rotated triangle's edited bounds, so it fits
+    # this exact bed. Baking in the source centre too would incorrectly reject it.
+    with pytest.raises(ModelLayoutError, match="outside the selected-printer bed"):
+        validate_model_layout(
+            edited,
+            source,
+            "asymmetric.stl",
+            bed_bounds=(0.0, 0.0, span_x, span_y),
+            plate=None,
+            stl_import_normalized=True,
+        )
 
 
 def test_stl_manual_translation_survives_import_centering_and_can_fail():
@@ -314,7 +480,9 @@ def test_stl_manual_translation_survives_import_centering_and_can_fail():
     )
 
     with pytest.raises(ModelLayoutError) as caught:
-        validate_model_layout(placed, source, "centred.stl", bed_bounds=(0, 0, 100, 100), plate=None)
+        validate_model_layout(
+            placed, source, "centred.stl", bed_bounds=(0, 0, 100, 100), plate=None, stl_import_normalized=True
+        )
     message = str(caught.value)
     assert "Plate 1: object #1" in message
     assert "X=100.000..120.000 mm" in message

@@ -5660,6 +5660,9 @@ export default {
     autoArrange: 'Organizar automaticamente na mesa',
     autoArrangeHint: 'O fatiador posiciona os objetos para que não se sobreponham. Substitui a disposição do arquivo.',
     orientation: {
+      disclosure: 'Orientação e posicionamento',
+      editCount: 'Alterações: {{count}}',
+      archiveSourceUnavailable: 'Nenhuma fonte não fatiada está salva neste arquivo. Os controles de geometria estão indisponíveis.',
       title: 'Orientação do objeto',
       hint: 'Selecione um objeto para girá-lo ou movê-lo. A orientação ou a organização automática bloqueia os controles manuais correspondentes. O arquivo de origem não é alterado.',
       objects: 'Objetos para editar',

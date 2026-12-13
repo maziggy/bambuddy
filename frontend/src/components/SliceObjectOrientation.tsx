@@ -26,6 +26,8 @@ interface SliceObjectOrientationProps {
   positions: ObjectPositionMap;
   autoOrient: boolean;
   autoArrange: boolean;
+  /** Archive capability already read by the parent; avoids a duplicate fetch. */
+  hasSource?: boolean;
   disabled?: boolean;
   onRotationsChange: (rotations: ObjectRotationMap) => void;
   onPositionsChange: (positions: ObjectPositionMap) => void;
@@ -42,6 +44,7 @@ export function SliceObjectOrientation({
   positions = {},
   autoOrient = false,
   autoArrange = false,
+  hasSource,
   disabled = false,
   onRotationsChange,
   onPositionsChange = () => undefined,
@@ -78,29 +81,34 @@ export function SliceObjectOrientation({
     setSelectedIndex(null);
     if (source.kind === 'libraryFile') {
       setUrl(api.getLibraryFileDownloadUrl(source.id));
+    } else if (hasSource === false) {
+      // G-code alone is not an editable build-item source. The parent shows
+      // the capability note and never normally mounts this editor in that case.
+      setUrl(null);
+    } else if (hasSource === true) {
+      setUrl(api.getSource3mfDownloadUrl(source.id));
     } else {
       setUrl(null);
-      // Re-slicing uses the source 3MF when the archive has one. Besides being
-      // the geometry the backend reads, this preserves matching build indexes.
+      // Standalone callers may not have read capabilities yet. Re-slicing uses
+      // the source 3MF to preserve the backend's matching build-item indexes;
+      // never substitute the G-code archive when no source is available.
       api.getArchiveCapabilities(source.id)
         .then((capabilities) => {
           if (cancelled) return;
-          setUrl(capabilities.has_source
-            ? api.getSource3mfDownloadUrl(source.id)
-            : api.getArchiveDownload(source.id));
+          setUrl(capabilities.has_source ? api.getSource3mfDownloadUrl(source.id) : null);
         })
         .catch((error: unknown) => {
           if (!cancelled) setPreviewError(error instanceof Error ? error.message : String(error));
         });
     }
     return () => { cancelled = true; };
-  }, [source.kind, source.id]);
+  }, [source.kind, source.id, hasSource]);
 
   useEffect(() => {
     // While a new result is computing, return to the source editor. Completed
     // slicer geometry is never shown with a second manual-transform overlay.
     replaceAutomaticUrl(null);
-    if (!autoOrient && !autoArrange) {
+    if (hasSource === false || (!autoOrient && !autoArrange)) {
       previewGeneration.current += 1;
       previewAbort.current?.abort();
       setPreviewPending(false);
@@ -137,7 +145,7 @@ export function SliceObjectOrientation({
       previewGeneration.current += 1;
       previewAbort.current?.abort();
     };
-  }, [autoOrient, autoArrange, previewSignature, source.kind, source.id]);
+  }, [autoOrient, autoArrange, hasSource, previewSignature, source.kind, source.id]);
 
   useEffect(() => () => {
     previewAbort.current?.abort();

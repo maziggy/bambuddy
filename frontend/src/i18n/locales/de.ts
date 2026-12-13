@@ -5673,6 +5673,9 @@ export default {
     autoArrange: 'Objekte automatisch anordnen',
     autoArrangeHint: 'Der Slicer verteilt die Objekte so, dass sie sich nicht mehr überlappen. Ersetzt die Anordnung aus der Datei.',
     orientation: {
+      disclosure: 'Ausrichtung und Platzierung',
+      editCount: 'Änderungen: {{count}}',
+      archiveSourceUnavailable: 'Für dieses Archiv ist keine ungeslicte Quelldatei gespeichert. Die Geometriesteuerung ist nicht verfügbar.',
       title: 'Objektausrichtung',
       hint: 'Wählen Sie ein Objekt aus, um es zu drehen oder zu verschieben. Die automatische Ausrichtung bzw. Anordnung sperrt die jeweiligen manuellen Steuerelemente. Die Quelldatei bleibt unverändert.',
       objects: 'Zu bearbeitende Objekte',

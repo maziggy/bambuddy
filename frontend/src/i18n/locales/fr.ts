@@ -5661,6 +5661,9 @@ export default {
     autoArrange: 'Disposer automatiquement sur le plateau',
     autoArrangeHint: "Le trancheur place les objets pour qu'ils ne se chevauchent plus. Remplace la disposition du fichier.",
     orientation: {
+      disclosure: 'Orientation et placement',
+      editCount: 'Modifications : {{count}}',
+      archiveSourceUnavailable: 'Aucune source non découpée n’est enregistrée pour cette archive. Les commandes de géométrie sont indisponibles.',
       title: "Orientation de l'objet",
       hint: "Sélectionnez un objet pour le faire pivoter ou le déplacer. L'orientation ou la disposition automatique verrouille les commandes manuelles correspondantes. Le fichier source n'est pas modifié.",
       objects: 'Objets à modifier',

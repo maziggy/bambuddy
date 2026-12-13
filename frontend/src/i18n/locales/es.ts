@@ -5675,6 +5675,9 @@ export default {
     autoArrange: 'Organizar automáticamente en la base',
     autoArrangeHint: 'El laminador coloca los objetos para que dejen de solaparse. Sustituye la disposición del archivo.',
     orientation: {
+      disclosure: 'Orientación y colocación',
+      editCount: 'Cambios: {{count}}',
+      archiveSourceUnavailable: 'Este archivo no tiene guardado un modelo original sin laminar. Los controles de geometría no están disponibles.',
       title: 'Orientación del objeto',
       hint: 'Selecciona un objeto para girarlo o moverlo. La orientación o la organización automática bloquea los controles manuales correspondientes. El archivo de origen no se modifica.',
       objects: 'Objetos para editar',

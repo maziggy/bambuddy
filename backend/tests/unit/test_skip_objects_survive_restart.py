@@ -164,3 +164,72 @@ class TestExtractFromArchiveFile:
         objects, _bbox = extract_printable_objects_from_archive(path, plate_number=1)
 
         assert sorted(objects) == [101, 102]
+
+
+class TestSkippedObjectsKeptForTheSamePrint:
+    """#3980: after a restart mid-print the printer's first full status already
+    holds what it skips (``s_obj``). Reloading the object list must not empty
+    that again: a P1S sends ``s_obj`` only in a full status, so the dialog
+    showed nothing skipped for the rest of the print while the printer still
+    skipped five keychains."""
+
+    @staticmethod
+    def _loaded_client(skipped):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            state=SimpleNamespace(printable_objects={}, printable_objects_bbox_all=None, skipped_objects=list(skipped))
+        )
+
+    def _load(self, client, **kwargs):
+        from backend.app.main import _load_objects_from_archive
+
+        with (
+            patch("backend.app.main.printer_manager") as pm,
+            patch("backend.app.main.resolve_plate_id", return_value=1),
+            patch(
+                "backend.app.services.archive.extract_printable_objects_from_archive",
+                return_value=({458: {"name": "keychain"}, 480: {"name": "keychain"}}, [0, 0, 10, 10]),
+            ),
+        ):
+            pm.get_client.return_value = client
+            _load_objects_from_archive(
+                MagicMock(file_path="archive/7/job.3mf"), 7, logging.getLogger(__name__), **kwargs
+            )
+
+    def test_a_new_print_starts_with_nothing_skipped(self):
+        client = self._loaded_client([458, 480])
+        self._load(client)
+        assert client.state.skipped_objects == []
+        assert set(client.state.printable_objects) == {458, 480}
+
+    def test_the_same_print_keeps_what_the_printer_reports(self):
+        client = self._loaded_client([458, 480])
+        self._load(client, keep_skipped=True)
+        assert client.state.skipped_objects == [458, 480]
+        assert set(client.state.printable_objects) == {458, 480}
+
+    @pytest.mark.asyncio
+    async def test_restart_recovery_keeps_them(self):
+        from backend.app.main import _restore_printable_objects
+
+        client = self._loaded_client([458, 480])
+        client.state.pause_points = []
+        archive = MagicMock(id=360, file_path="archive/7/job/job.3mf")
+
+        with (
+            patch("backend.app.main.printer_manager") as pm,
+            patch("backend.app.main.resolve_plate_id", return_value=1),
+            patch(
+                "backend.app.services.archive.extract_printable_objects_from_archive",
+                return_value=({458: {"name": "keychain"}, 480: {"name": "keychain"}}, None),
+            ),
+            patch("backend.app.main._load_pauses_from_3mf"),
+        ):
+            pm.get_client.return_value = client
+            await _restore_printable_objects(
+                7, MagicMock(subtask_id="330151809"), _db(archive), logging.getLogger(__name__)
+            )
+
+        assert set(client.state.printable_objects) == {458, 480}
+        assert client.state.skipped_objects == [458, 480]

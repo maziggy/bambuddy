@@ -19,6 +19,7 @@ KIND_SENSOR_INTERLOCK = "sensor_interlock"
 KIND_POWER_ON_FAILED = "power_on_failed"
 KIND_LOAD_FILAMENT = "load_filament"
 KIND_START_STAGED = "start_staged"
+KIND_RESTORE_FILE = "restore_file"
 
 # Order of the entries inside one group: what keeps the printer from taking
 # any job first, then the filament, then the jobs that only wait for a start.
@@ -27,6 +28,7 @@ _KIND_ORDER = (
     KIND_PLATE_CHANGER_EMPTY,
     KIND_SENSOR_INTERLOCK,
     KIND_POWER_ON_FAILED,
+    KIND_RESTORE_FILE,
     KIND_LOAD_FILAMENT,
     KIND_START_STAGED,
 )
@@ -123,6 +125,10 @@ class TodoJob:
     manual_start: bool
     # Whether the caller may start it now (only read for staged jobs).
     can_start: bool = False
+    # The name of its library file when that is in the trash (#3968). Such a
+    # job cannot start until the file is restored, so restoring it is the one
+    # thing it asks for.
+    trashed_file: str | None = None
 
 
 @dataclass
@@ -245,7 +251,7 @@ def build_todo(
     for kind, pid, detail in printer_kinds:
         if pid not in printers:
             continue
-        waiting = [job for job in jobs if pid in job.printer_ids]
+        waiting = [job for job in jobs if pid in job.printer_ids and job.trashed_file is None]
         if not waiting:
             continue
         group = group_for(pid, None, None, index_of[waiting[0].id])
@@ -257,6 +263,11 @@ def build_todo(
 
     for job in jobs:
         index = index_of[job.id]
+        if job.trashed_file is not None:
+            if job.pinned_id is None or job.pinned_id in printers:
+                group = group_for(job.pinned_id, job.model_key, job.model_label, index)
+                add(group, KIND_RESTORE_FILE, (job.trashed_file,), job, detail=job.trashed_file)
+            continue
         holds_of_job = holds.get(job.id, [])
         if job.pinned_id is not None:
             if job.pinned_id not in printers:

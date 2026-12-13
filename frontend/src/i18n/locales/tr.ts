@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: 'Kuyruk devam ettirilemedi',
     },
     resumeModelAfterFailure: {
-      banner: 'Herhangi bir {{model}} için işler bekliyor ({{count}}): son baskı her boş {{model}} üzerinde başarısız oldu',
+      banner: 'Herhangi bir {{model}} için işler bekliyor ({{count}}): son baskı boş bir {{model}} üzerinde başarısız oldu',
       bannerHint: 'Yazıcılardaki sorunu giderin, ardından engeli kaldırmak için devam edin. İşler bir sonraki boş {{model}} üzerinde başlar.',
       confirmMessage: 'Kullanabileceğiniz tüm {{model}} yazıcılarında önceki baskı engelini kaldırın. Devam etmeden önce yazıcıların hazır olduğundan emin olun.',
     },
@@ -10026,6 +10026,7 @@ export default {
       startStaged: "Bekleyen işi başlat",
       sensorInterlock: "Bir sensör tarafından engellendi",
       powerOnFailed: "Yazıcı açılmadı",
+      restoreFile: "Dosyayı çöp kutusundan geri yükle",
       loadFilamentOn: "Filament yükleyin:",
       plateChangerEmpty: "Plaka değiştirici boş",
       replaceSpool: "Makarayı değiştir",
@@ -10042,6 +10043,7 @@ export default {
     },
     openPrinter: "Yazıcıyı aç",
     openQueue: "Kuyruğu aç",
+    openTrash: "Çöp kutusunu aç",
     actionFailed: "İşlem başarısız oldu",
   },
 };

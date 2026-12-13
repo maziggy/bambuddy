@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: 'Error al reanudar la cola',
     },
     resumeModelAfterFailure: {
-      banner: 'Hay trabajos para cualquier {{model}} esperando ({{count}}): la última impresión falló en cada {{model}} libre',
+      banner: 'Hay trabajos para cualquier {{model}} esperando ({{count}}): la última impresión falló en una {{model}} libre',
       bannerHint: 'Soluciona el problema de las impresoras y reanuda para quitar el bloqueo. Los trabajos empezarán en la próxima {{model}} libre.',
       confirmMessage: 'Quitar el bloqueo por impresión anterior fallida en todas las impresoras {{model}} que puedes usar. Asegúrate de que las impresoras estén listas antes de continuar.',
     },
@@ -10107,6 +10107,7 @@ export default {
       startStaged: "Iniciar el trabajo en espera",
       sensorInterlock: "Bloqueado por un sensor",
       powerOnFailed: "La impresora no se encendió",
+      restoreFile: "Restaurar el archivo de la papelera",
       loadFilamentOn: "Cargar filamento en",
       plateChangerEmpty: "Cambiador de placas vacío",
       replaceSpool: "Cambiar bobina",
@@ -10123,6 +10124,7 @@ export default {
     },
     openPrinter: "Abrir impresora",
     openQueue: "Abrir cola",
+    openTrash: "Abrir papelera",
     actionFailed: "La acción falló",
   },
 };

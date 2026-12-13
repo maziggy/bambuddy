@@ -564,6 +564,12 @@ _first_layer_notified: dict[int, bool] = {}
 # Track whether we already sent a kill-switch stop for the current unauthorized print
 _unauthorized_print_kill_sent: set[int] = set()
 
+# When each printer was first seen running a print with no subtask_id. A print
+# started from the printer's own print history reports none for its whole run
+# (#3957), so the kill switch waits for the id only this long.
+_empty_subtask_id_since: dict[int, float] = {}
+_KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS = 60.0
+
 # The MQTT status callback is a hot path. Cache the two-setting kill-switch
 # lookup briefly so an unknown active print does not query the database on
 # every status frame. A short TTL keeps settings changes responsive.
@@ -608,6 +614,17 @@ _bed_cool_waiters: dict[int, dict] = {}
 # When on_print_complete fires with status "failed" for these printers we treat it
 # as "cancelled" (stopped by user) so the correct notification email is sent.
 _user_stopped_printers: set[int] = set()
+# When the last such stop was sent, per printer (time.monotonic()). Unlike the
+# mark above, completion does not discard it, so the print-start watchdog can
+# tell a stop of its own job, sent after its print command, from a refusal
+# (#3886), whenever it reads it.
+_user_stop_sent_at: dict[int, float] = {}
+
+
+def user_stop_sent_at(printer_id: int) -> float | None:
+    """When a stop from Bambuddy was last sent to *printer_id*, if ever (time.monotonic())."""
+    return _user_stop_sent_at.get(printer_id)
+
 
 # Printers whose running print the kill switch stopped. Their completion is a
 # cancel with the reason "killSwitch", not the "failed" the printer reports.
@@ -1213,8 +1230,17 @@ async def _is_bambuddy_authorized_print(printer_id: int, state: PrinterState, db
     raw_subtask_id = getattr(state, "subtask_id", None)
     subtask_id = str(raw_subtask_id).strip() if raw_subtask_id is not None else ""
     if subtask_id == "":
-        # Not reported yet: the first frames after a restart can lack it.
-        return None
+        # Not reported yet: the first frames after a restart can lack it. A
+        # print started from the printer's own print history never reports one
+        # (#3957), so once the grace period is over it is decided like "0", a
+        # print started outside the cloud.
+        now = time.monotonic()
+        first_seen = _empty_subtask_id_since.setdefault(printer_id, now)
+        if now - first_seen < _KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS:
+            return None
+        subtask_id = "0"
+    else:
+        _empty_subtask_id_since.pop(printer_id, None)
 
     from backend.app.models.archive import PrintArchive
 
@@ -1487,12 +1513,14 @@ async def forget_printer(printer_id: int) -> None:
         _last_progress_milestone,
         _first_layer_notified,
         _kill_switch_notification_tasks,
+        _empty_subtask_id_since,
         _notified_hms_errors,
         _hms_print_state,
         _hms_forget_when_gone,
         _timelapse_baselines,
         _timelapse_baseline_sizes,
         _bed_cool_waiters,
+        _user_stop_sent_at,
         _printer_last_connected,
         _unknown_tag_last_broadcast,
         _last_status_broadcast,
@@ -2083,6 +2111,7 @@ def mark_printer_stopped_by_user(printer_id: int) -> None:
     rather than a 'print failed' notification.
     """
     _user_stopped_printers.add(printer_id)
+    _user_stop_sent_at[printer_id] = time.monotonic()
     logging.getLogger(__name__).info("Marked printer %s as user-stopped from queue", printer_id)
 
 
@@ -2589,6 +2618,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     is_active_print = state.state in _ACTIVE_PRINT_STATES
     if not is_active_print:
         _unauthorized_print_kill_sent.discard(printer_id)
+        _empty_subtask_id_since.pop(printer_id, None)
     elif printer_id in _unauthorized_print_kill_sent:
         # stop_print() was already sent for this print; avoid all further
         # ownership and settings work until the printer leaves an active state.

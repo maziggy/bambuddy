@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: 'Warteschlange konnte nicht fortgesetzt werden',
     },
     resumeModelAfterFailure: {
-      banner: 'Aufträge für beliebige {{model}} warten ({{count}}): Der letzte Druck ist auf jedem freien {{model}} fehlgeschlagen',
+      banner: 'Aufträge für beliebige {{model}} warten ({{count}}): Der letzte Druck ist auf einem freien {{model}} fehlgeschlagen',
       bannerHint: 'Beheben Sie das Problem an den Druckern und setzen Sie dann fort, um die Sperre aufzuheben. Die Aufträge starten dann auf dem nächsten freien {{model}}.',
       confirmMessage: 'Die Sperre nach fehlgeschlagenem Druck auf allen {{model}}-Druckern aufheben, die Sie nutzen dürfen. Stellen Sie sicher, dass die Drucker bereit sind.',
     },
@@ -10099,6 +10099,7 @@ export default {
       startStaged: "Bereitgestellten Auftrag starten",
       sensorInterlock: "Von einem Sensor blockiert",
       powerOnFailed: "Drucker hat sich nicht eingeschaltet",
+      restoreFile: "Datei aus dem Papierkorb wiederherstellen",
       loadFilamentOn: "Filament einlegen in",
       plateChangerEmpty: "Plattenwechsler leer",
       replaceSpool: "Spule ersetzen",
@@ -10115,6 +10116,7 @@ export default {
     },
     openPrinter: "Drucker öffnen",
     openQueue: "Warteschlange öffnen",
+    openTrash: "Papierkorb öffnen",
     actionFailed: "Aktion fehlgeschlagen",
   },
 };

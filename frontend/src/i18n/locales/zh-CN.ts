@@ -2004,7 +2004,7 @@ export default {
       resumeAfterFailureFailed: '恢复队列失败',
     },
     resumeModelAfterFailure: {
-      banner: '任意 {{model}} 的任务正在等待 ({{count}})：每台空闲 {{model}} 的上一次打印均失败',
+      banner: '任意 {{model}} 的任务正在等待 ({{count}})：有空闲 {{model}} 的上一次打印失败',
       bannerHint: '修复打印机后继续以解除阻止。任务将在下一台空闲的 {{model}} 上开始。',
       confirmMessage: '解除你可使用的所有 {{model}} 打印机上的前次打印阻止。继续之前请确认打印机已就绪。',
     },
@@ -10082,6 +10082,7 @@ export default {
       startStaged: "启动已暂存的任务",
       sensorInterlock: "被传感器阻止",
       powerOnFailed: "打印机未能开机",
+      restoreFile: "从回收站恢复文件",
       loadFilamentOn: "装入耗材到",
       plateChangerEmpty: "换板器已空",
       replaceSpool: "更换料盘",
@@ -10098,6 +10099,7 @@ export default {
     },
     openPrinter: "打开打印机",
     openQueue: "打开队列",
+    openTrash: "打开回收站",
     actionFailed: "操作失败",
   },
 };

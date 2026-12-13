@@ -6,13 +6,14 @@
  * the temperatures or the soak left, and offers Start now.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { render } from '../utils';
 import { server } from '../mocks/server';
 import { PrintersPage } from '../../pages/PrintersPage';
+import { setAuthToken } from '../../api/client';
 
 const printer = {
   id: 1,
@@ -129,5 +130,116 @@ describe('PrintersPage — queue preheat on the card (#3839)', () => {
 
     expect(await screen.findByText('No active job')).toBeInTheDocument();
     expect(screen.queryByText('Preheating')).not.toBeInTheDocument();
+  });
+});
+
+describe('PrintersPage — Stop during a queue preheat cancels the job (#3839)', () => {
+  let cancelled: string[];
+  let stopped: string[];
+
+  const serve = (body: Record<string, unknown>) =>
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json(body)));
+
+  const signInWith = (permissions: string[], userId = 7) => {
+    setAuthToken('test-token', 'session');
+    server.use(
+      http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
+      http.get('*/api/v1/auth/me', () =>
+        HttpResponse.json({ id: userId, username: 'member', is_admin: false, permissions }),
+      ),
+    );
+  };
+
+  const stopButton = async () => screen.findByRole('button', { name: /^Stop$/ });
+
+  beforeEach(() => {
+    vi.mocked(localStorage.getItem).mockImplementation(() => null);
+    cancelled = [];
+    stopped = [];
+    server.use(
+      http.get('/api/v1/printers/', () => HttpResponse.json([printer])),
+      http.post('/api/v1/queue/:id/cancel', ({ params }) => {
+        cancelled.push(String(params.id));
+        return HttpResponse.json({ message: 'Queue item cancelled' });
+      }),
+      http.post('/api/v1/printers/:id/print/stop', ({ params }) => {
+        stopped.push(String(params.id));
+        return HttpResponse.json({ success: true });
+      }),
+    );
+  });
+
+  afterEach(() => {
+    setAuthToken(null);
+  });
+
+  it.each([
+    ['preheat', preheat],
+    ['soak', { ...preheat, stage: 'soak', soak_ends_at: new Date(Date.now() + 192_000).toISOString() }],
+  ])('during %s Stop asks, then cancels the queued job', async (_stage, queuePreheat) => {
+    const user = userEvent.setup();
+    serve(status(queuePreheat));
+    render(<PrintersPage />);
+
+    const stop = await stopButton();
+    await waitFor(() => expect(stop).toBeEnabled());
+    await user.click(stop);
+
+    expect(await screen.findByText('Cancel "window-vent plate 14" on H3C? The preheat stops and the heaters are switched off.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel job' }));
+
+    await waitFor(() => expect(cancelled).toEqual(['40']));
+    expect(stopped).toEqual([]);
+  });
+
+  it('closing the question cancels nothing', async () => {
+    const user = userEvent.setup();
+    serve(status(preheat));
+    render(<PrintersPage />);
+
+    const stop = await stopButton();
+    await waitFor(() => expect(stop).toBeEnabled());
+    await user.click(stop);
+    await screen.findByText('Cancel "window-vent plate 14" on H3C? The preheat stops and the heaters are switched off.');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() => expect(screen.queryByText('Cancel "window-vent plate 14" on H3C? The preheat stops and the heaters are switched off.')).toBeNull());
+    expect(cancelled).toEqual([]);
+  });
+
+  it('is enabled for the job owner with queue:update_own and no printer control', async () => {
+    signInWith(['printers:read', 'queue:read', 'queue:update_own'], 7);
+    serve(status({ ...preheat, created_by_id: 7 }));
+    render(<PrintersPage />);
+
+    const stop = await stopButton();
+    await waitFor(() => expect(stop).toBeEnabled());
+    expect(stop).toHaveAttribute('title', 'Cancel the queued job and switch off the heaters');
+  });
+
+  it("is disabled for someone else's job with only queue:update_own", async () => {
+    signInWith(['printers:read', 'printers:control', 'queue:read', 'queue:update_own'], 7);
+    serve(status({ ...preheat, created_by_id: 8 }));
+    render(<PrintersPage />);
+
+    expect(await screen.findByText('Preheating')).toBeInTheDocument();
+    const stop = await stopButton();
+    expect(stop).toBeDisabled();
+    expect(stop).toHaveAttribute('title', "You can't cancel this queued job");
+  });
+
+  it('while printing, Stop still stops the print', async () => {
+    const user = userEvent.setup();
+    serve({ ...status(null), state: 'RUNNING', progress: 40, layer_num: 10, total_layers: 100, remaining_time: 30 });
+    render(<PrintersPage />);
+
+    const stop = await stopButton();
+    await waitFor(() => expect(stop).toBeEnabled());
+    await user.click(stop);
+    await screen.findByText(/Are you sure you want to stop the current print on "H3C"/);
+    await user.click(screen.getByRole('button', { name: 'Stop Print' }));
+
+    await waitFor(() => expect(stopped).toEqual(['1']));
+    expect(cancelled).toEqual([]);
   });
 });

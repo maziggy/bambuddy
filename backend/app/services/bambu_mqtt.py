@@ -32,6 +32,7 @@ from backend.app.utils.tray_ids import (
     RACK_UNIT_IDS,
     AmsType,
     TrayLayout,
+    ams_ht_from_flat_mapping,
     ams_type_from_info,
     decode_wire_slot,
     external_tray_id,
@@ -393,8 +394,10 @@ def resolve_external_spools_in_mapping(
     charged to the wrong spool. A rack AMS slot (``{ams_id: 32, slot_id: k}``)
     becomes its global tray 28+k, and on a rack printer each external input
     247-255 keeps its own id. Every other entry is left exactly as captured.
-    Without a usable ``ams_mapping2`` the input is returned unchanged.
+    Without a usable ``ams_mapping2`` the input is returned unchanged, except
+    for an AMS-HT tray given as ``ams_id * 4`` (#3947).
     """
+    ams_mapping = ams_ht_from_flat_mapping(ams_mapping)
     if not isinstance(ams_mapping, list) or not isinstance(ams_mapping2, list):
         return ams_mapping
     if len(ams_mapping2) != len(ams_mapping):
@@ -1002,6 +1005,8 @@ class DryingCycleEnd:
     ``remaining_minutes`` the last one before the drop to 0. ``start_seen`` says
     whether the countdown was watched from its first minute; when it was not
     (Bambuddy started mid-cycle) the peak is only a lower bound on the length.
+    ``interrupted`` carries the existing power-loss or sent-stop decision, so
+    consumers do not mistake a nearly exhausted countdown for a completed cycle.
     ``target_temp`` / ``target_hours`` are known only for cycles Bambuddy itself
     started, because the printer never echoes them.
 
@@ -1018,6 +1023,7 @@ class DryingCycleEnd:
     target_temp: int | None = None
     target_hours: int | None = None
     slots: tuple[int, ...] | None = None
+    interrupted: bool = False  # Detected power loss (#3662) or a stop sent by Bambuddy.
 
 
 @dataclass
@@ -1878,6 +1884,12 @@ class BambuMQTTClient:
         # reason); cleared when the next start is sent. The start watchdog
         # reads it to stop waiting for a print that will not come.
         self.last_start_refusal: tuple[str, str | None] | None = None
+        # Every gcode_state the printer reported since the last print start was
+        # sent, in order; cleared when the next start is sent. The start
+        # watchdog polls every few seconds, and a printer that refuses a file
+        # during setup (H3C, HMS 0502-4014) can pass through PREPARE between
+        # two polls; this keeps that visible (#3886).
+        self.states_since_start: list[str] = []
         self._is_dual_nozzle: bool = False  # Set when device.extruder.info has >= 2 entries
         self._message_log: deque[MQTTLogEntry] = deque(maxlen=100)
         self._logging_enabled: bool = False
@@ -4678,6 +4690,8 @@ class BambuMQTTClient:
             self._previous_dry_times[ams_id] = current
             cut_off = self._dry_end_was_cut_off(ams_id, previous, current)
             if current > 0:
+                if seen_before and previous == 0:
+                    self._drying_stops_sent.discard(ams_id)
                 cycle = self._dry_cycles.get(ams_id)
                 if cycle is None or previous == 0:
                     cycle = {
@@ -4707,6 +4721,7 @@ class BambuMQTTClient:
                 and now_mono - self._dry_time_changed_at[ams_id] > DRY_COUNTDOWN_STALL_SECONDS
             )
             if previous > 0 and current == 0:
+                stopped = ams_id in self._drying_stops_sent
                 if cut_off:
                     # Not a finished cycle: nothing may act on it as one, as
                     # the drying auto-off did by switching the plug off again
@@ -4729,7 +4744,11 @@ class BambuMQTTClient:
                 if self.on_drying_cycle_end:
                     self.on_drying_cycle_end(
                         self._drying_cycle_end(
-                            ams_id, previous, cycle, self._drying_cycle_slots(ams_id, ams_unit, cycle)
+                            ams_id,
+                            previous,
+                            cycle,
+                            self._drying_cycle_slots(ams_id, ams_unit, cycle),
+                            interrupted=cut_off or stopped,
                         )
                     )
 
@@ -4802,7 +4821,12 @@ class BambuMQTTClient:
 
     @staticmethod
     def _drying_cycle_end(
-        ams_id: int, remaining: int, cycle: dict[str, object], slots: tuple[int, ...] | None = None
+        ams_id: int,
+        remaining: int,
+        cycle: dict[str, object],
+        slots: tuple[int, ...] | None = None,
+        *,
+        interrupted: bool = False,
     ) -> DryingCycleEnd:
         """Build the cycle-end report from the record kept while it ran."""
         target = cycle.get("target")
@@ -4822,6 +4846,7 @@ class BambuMQTTClient:
             target_temp=target_temp,
             target_hours=target_hours,
             slots=slots,
+            interrupted=interrupted,
         )
 
     def _note_drying_out_of_sight(self, *, power_cut: bool = False, disconnected: bool = False) -> None:
@@ -5233,6 +5258,8 @@ class BambuMQTTClient:
 
         # Update state fields
         if "gcode_state" in data:
+            if data["gcode_state"] != self.state.state and len(self.states_since_start) < 32:
+                self.states_since_start.append(data["gcode_state"])
             self.state.state = data["gcode_state"]
         if "gcode_file" in data:
             self.state.gcode_file = data["gcode_file"]
@@ -7293,6 +7320,7 @@ class BambuMQTTClient:
             # the archive even before the printer echoes subtask_id back (#1485).
             self.last_dispatch_subtask_id = submission_id
             self.last_start_refusal = None
+            self.states_since_start = []
 
             # Tri-state calibration options → BambuStudio's getValueInt encoding:
             # off=0 (never), on=1 (force every print), auto=2 (printer runs it
@@ -8548,9 +8576,15 @@ class BambuMQTTClient:
         Returns:
             True if command was sent, False otherwise
         """
-        # Use M104 for non-blocking
-        # Always use T parameter for H2D compatibility
-        result = self.send_gcode(f"M104 T{nozzle} S{target}")
+        from backend.app.utils.printer_models import is_dual_nozzle_model
+
+        # M104 is non-blocking. On a two-nozzle printer T picks the nozzle; a
+        # single-nozzle printer gets the plain form its slicer profile sends,
+        # as the H3C ignores "M104 T0 S..." (#3962).
+        if nozzle != 0 or self._is_dual_nozzle or is_dual_nozzle_model(self.model):
+            result = self.send_gcode(f"M104 T{nozzle} S{target}")
+        else:
+            result = self.send_gcode(f"M104 S{target}")
         # H2D quirk: left nozzle (nozzle=1) target isn't reported in MQTT
         # Track it locally so we can display it correctly
         if result and nozzle == 1:

@@ -848,9 +848,16 @@ class TestSingleDeadline:
 
 
 class TestStatusResync:
-    @staticmethod
-    def reader_with(data: bytes) -> _StatusReader:
+    def setup_method(self):
+        self.sockets: list[socket.socket] = []
+
+    def teardown_method(self):
+        for sock in self.sockets:
+            sock.close()
+
+    def reader_with(self, data: bytes) -> _StatusReader:
         a, b = socket.socketpair()
+        self.sockets.append(a)
         b.sendall(data)
         b.close()
         return _StatusReader(a)

@@ -173,8 +173,12 @@ class MQTTSmartPlugService:
 
             self.client.loop_start()
 
-            # Wait briefly for connection
-            await asyncio.sleep(1.0)
+            # Wait for the connect callback, at most 1 s. A fixed 1 s sleep
+            # held up startup for a broker that answers in milliseconds.
+            for _ in range(50):
+                if self.connected:
+                    break
+                await asyncio.sleep(0.02)
 
             if self.connected:
                 logger.info("MQTT smart plug service connected to %s:%s", self._broker, self._port)

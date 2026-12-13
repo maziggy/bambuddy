@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Palette, Play, ShieldAlert, PowerOff, Loader2, SquareStack, PackagePlus } from 'lucide-react';
+import { Palette, Play, ShieldAlert, PowerOff, Loader2, SquareStack, PackagePlus, ArchiveRestore } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import type { QueueTodo, QueueTodoEntry, QueueTodoFilament, QueueTodoGroup, QueueTodoKind } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
@@ -21,6 +21,7 @@ const KIND_ICON: Record<QueueTodoKind, React.ComponentType<{ className?: string 
   start_staged: Play,
   sensor_interlock: ShieldAlert,
   power_on_failed: PowerOff,
+  restore_file: ArchiveRestore,
 };
 
 const KIND_TEXT_KEY: Record<QueueTodoKind, string> = {
@@ -30,6 +31,7 @@ const KIND_TEXT_KEY: Record<QueueTodoKind, string> = {
   start_staged: 'queueTodo.kind.startStaged',
   sensor_interlock: 'queueTodo.kind.sensorInterlock',
   power_on_failed: 'queueTodo.kind.powerOnFailed',
+  restore_file: 'queueTodo.kind.restoreFile',
 };
 
 // "Not enough PLA Red: A2 has 12 g, the job needs 30 g" for a spool that holds
@@ -77,7 +79,11 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
       queryClient.invalidateQueries({ queryKey: ['printers'] });
       queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
     },
-    onError: (error: Error) => showToast(error.message || t('printers.plateChanger.refillFailed'), 'error'),
+    onError: (error: Error) => {
+      showToast(error.message || t('printers.plateChanger.refillFailed'), 'error');
+      // Refused: the entry may no longer be true (#3968).
+      queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
+    },
   });
 
   // Same call and permission as the Plate-is-clear button on the printer card.
@@ -88,8 +94,11 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
       queryClient.invalidateQueries({ queryKey: ['printerStatus', group.printer_id] });
       queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
     },
-    onError: (error: unknown) =>
-      showToast(error instanceof ApiError && error.message ? error.message : t('queueTodo.actionFailed'), 'error'),
+    onError: (error: unknown) => {
+      showToast(error instanceof ApiError && error.message ? error.message : t('queueTodo.actionFailed'), 'error');
+      // Refused: the entry may no longer be true (#3968).
+      queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
+    },
   });
 
   const canClearPlate = hasPermission('printers:clear_plate');
@@ -154,6 +163,13 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
         <PackagePlus className="w-4 h-4" />
         {t('printers.plateChanger.refill')}
       </button>
+    );
+  } else if (entry.kind === 'restore_file') {
+    // The job cannot start until its file is back in the library (#3968).
+    action = (
+      <Link to="/files/trash" onClick={onNavigate} className="text-sm text-bambu-green hover:underline">
+        {t('queueTodo.openTrash')}
+      </Link>
     );
   } else if (entry.kind === 'start_staged') {
     action = (
@@ -222,7 +238,7 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
             t(shortOnly ? 'queueTodo.kind.replaceSpool' : KIND_TEXT_KEY[entry.kind])
           )}
         </div>
-        {entry.kind === 'sensor_interlock' && entry.detail && (
+        {(entry.kind === 'sensor_interlock' || entry.kind === 'restore_file') && entry.detail && (
           <div className="text-xs text-bambu-gray-light">{entry.detail}</div>
         )}
         {entry.kind === 'load_filament' && (

@@ -21,7 +21,13 @@ from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.services import spool_swaps
-from backend.app.utils.tray_ids import EXTERNAL_AMS_ID, TrayLayout, decode_wire_slot, external_slot_index
+from backend.app.utils.tray_ids import (
+    EXTERNAL_AMS_ID,
+    TrayLayout,
+    ams_ht_from_flat_mapping,
+    decode_wire_slot,
+    external_slot_index,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -458,7 +464,8 @@ async def get_persisted_ams_mapping(db: AsyncSession, printer_id: int) -> list[i
     from backend.app.models.active_print_session import ActivePrintSession
 
     row = await db.get(ActivePrintSession, printer_id)
-    return list(row.ams_mapping) if row is not None and row.ams_mapping else None
+    # A row written before #3947 can hold an AMS-HT tray as ams_id * 4.
+    return ams_ht_from_flat_mapping(list(row.ams_mapping)) if row is not None and row.ams_mapping else None
 
 
 async def restore_session(db: AsyncSession, printer_id: int, register_active: bool = True) -> list[list[int]] | None:
@@ -489,7 +496,7 @@ async def restore_session(db: AsyncSession, printer_id: int, register_active: bo
         tray_remain_start=_tray_map_from_json(row.tray_remain_start),
         tray_now_at_start=row.tray_now_at_start,
         spool_assignments=_tray_map_from_json(row.spool_assignments),
-        ams_mapping=list(row.ams_mapping) if row.ams_mapping else None,
+        ams_mapping=ams_ht_from_flat_mapping(list(row.ams_mapping)) if row.ams_mapping else None,
         plate_id=row.plate_id,
     )
     if register_active:

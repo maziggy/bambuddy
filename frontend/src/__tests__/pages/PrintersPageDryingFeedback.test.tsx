@@ -131,7 +131,10 @@ async function startDrying(user: ReturnType<typeof userEvent.setup>) {
     expect(screen.getAllByTitle('Start Drying').length).toBeGreaterThan(0);
   });
   await user.click(screen.getAllByTitle('Start Drying')[0]);
-  await user.click(await screen.findByTestId('drying-start-confirm'));
+  // Start waits for the drying plan (#3892).
+  const confirm = await screen.findByTestId('drying-start-confirm');
+  await waitFor(() => expect(confirm).toBeEnabled());
+  await user.click(confirm);
 }
 
 describe('PrintersPage - AMS drying feedback (#2533)', () => {
@@ -171,7 +174,8 @@ describe('PrintersPage - AMS drying feedback (#2533)', () => {
 
     render(<PrintersPage />);
 
-    // While a cycle is live the same button becomes Stop Drying.
+    // While a cycle is live the status badge carries a Stop control. The flame
+    // button opens the status view instead of stopping (#3892).
     await waitFor(() => {
       expect(screen.getAllByTitle('Stop Drying').length).toBeGreaterThan(0);
     });

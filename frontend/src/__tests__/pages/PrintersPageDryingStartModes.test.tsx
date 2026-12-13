@@ -1,7 +1,7 @@
 /**
  * UX for the scheduled-drying start modes.
  *
- * "After delay" and "At time" reveal an extra control at the bottom of the
+ * "Later" (after a delay) and "At time" reveal an extra control at the bottom of the
  * drying popover. These used to render below the fold of a height-capped,
  * scrollable body with no affordance; the delay options are now inline
  * chips and an above-placed popover grows upward from its anchored bottom
@@ -116,7 +116,9 @@ async function openDryingPopover(user: ReturnType<typeof userEvent.setup>) {
     expect(screen.getAllByTitle('Start Drying').length).toBeGreaterThan(0);
   });
   await user.click(screen.getAllByTitle('Start Drying')[0]);
-  await screen.findByTestId('drying-start-confirm');
+  // Start waits for the drying plan (#3892).
+  const confirm = await screen.findByTestId('drying-start-confirm');
+  await waitFor(() => expect(confirm).toBeEnabled());
 }
 
 describe('PrintersPage - drying start modes', () => {
@@ -136,8 +138,23 @@ describe('PrintersPage - drying start modes', () => {
     render(<PrintersPage />);
     await openDryingPopover(user);
 
-    const rotate = screen.getByRole('button', { name: 'Rotate spool during drying' });
-    expect((rotate as HTMLButtonElement).disabled).toBe(true);
+    const rotate = screen.getByRole('switch', { name: 'Rotate spool during drying' });
+    expect(rotate).toBeDisabled();
+    expect(rotate).toHaveAttribute('aria-checked', 'false');
+    // Why, under the row and read out with the switch, not only in a tooltip.
+    const reason = screen.getByTestId('drying-rotate-reason');
+    expect(reason).toBeVisible();
+    expect(reason.textContent).toMatch(/loaded to the toolhead/);
+    expect(rotate).toHaveAccessibleDescription(reason.textContent!);
+  });
+
+  it('says nothing under the rotate switch while it can be used', async () => {
+    const user = userEvent.setup();
+    render(<PrintersPage />);
+    await openDryingPopover(user);
+
+    expect(screen.getByRole('switch', { name: 'Rotate spool during drying' })).toBeEnabled();
+    expect(screen.queryByTestId('drying-rotate-reason')).not.toBeInTheDocument();
   });
 
   it('lets the temperature be retyped instead of snapping to the 45 °C minimum (#3182)', async () => {
@@ -159,12 +176,13 @@ describe('PrintersPage - drying start modes', () => {
     expect((screen.getAllByRole('slider')[0] as HTMLInputElement).value).toBe('60');
   });
 
-  it('reveals the delay chips when After delay is selected, with 2h preselected', async () => {
+  it('reveals the delay chips when Later is selected, with 2h preselected', async () => {
     const user = userEvent.setup();
     render(<PrintersPage />);
     await openDryingPopover(user);
 
-    await user.click(screen.getByRole('button', { name: 'After delay' }));
+    await user.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.getByRole('button', { name: 'Later' })).toHaveAttribute('aria-pressed', 'true');
 
     for (const label of ['30m', '1h', '2h', '4h', '8h', '12h', '24h']) {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();

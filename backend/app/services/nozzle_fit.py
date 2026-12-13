@@ -158,3 +158,22 @@ def fit_for_printers(
     if not fitted or any(f != fitted[0] for f in fitted[1:]):
         return filament_map
     return fitted[0]
+
+
+def side_open(
+    printer_json: str,
+    printers: Sequence[tuple[str, Sequence[FittedNozzle]]],
+    side: int,
+    model: str | None = None,
+) -> bool:
+    """Whether no printer the slice may print on has another size than the profile's on ``side``.
+
+    The loaded-spool placement of a single filament (#3814) decides only what
+    the sizes leave open: it never puts the filament on a nozzle of the
+    wrong size.
+    """
+    for _, nozzles in printers:
+        fits = side_fits(printer_json, nozzles, model)
+        if fits is not None and fits.get(side) is False:
+            return False
+    return True

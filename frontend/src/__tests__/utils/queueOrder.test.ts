@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { compareQueueOrder, queueLaneKey } from '../../utils/queueOrder';
+import { compareQueueOrder, queueLaneKey, schedulingPrintTime } from '../../utils/queueOrder';
 
 interface Item {
   id: number;
@@ -16,6 +16,8 @@ interface Item {
   been_jumped?: boolean;
   print_time_seconds?: number | null;
   position: number;
+  library_file_id?: number | null;
+  variants?: Array<{ print_time_seconds?: number | null; file_available?: boolean }>;
 }
 
 const item = (id: number, over: Partial<Item> = {}): Item => ({
@@ -128,5 +130,60 @@ describe('compareQueueOrder across printers and models (#3200)', () => {
       item(5, { printer_id: 1, position: 1 }),
     ];
     expect(idsInOrder(items, false)).toEqual([5, 7]);
+  });
+});
+
+describe('compareQueueOrder for a job with alternatives (#3823)', () => {
+  // The queue shows the longest version's time as the job's, but the scheduler
+  // orders it by the shortest: the order shown has to be the scheduler's.
+  const alternatives = (id: number, position: number, times: number[], over: Partial<Item> = {}) =>
+    item(id, {
+      printer_id: null,
+      target_model: 'H2D',
+      position,
+      print_time_seconds: Math.max(...times),
+      library_file_id: null,
+      variants: times.map((t) => ({ print_time_seconds: t })),
+      ...over,
+    });
+
+  it('orders by the shortest version under Shortest-Job-First', () => {
+    const items = [item(1, { printer_id: 1, position: 1, print_time_seconds: 7200 }), alternatives(2, 2, [32700, 3600])];
+    expect(idsInOrder(items, true)).toEqual([2, 1]);
+  });
+
+  it('still orders by the shortest while a checked version\'s file is on it and no printer took it', () => {
+    // The scheduler writes each version it checks onto the row; a job that
+    // does not start keeps that file, and still orders by its shortest.
+    const items = [
+      item(1, { printer_id: 1, position: 1, print_time_seconds: 7200 }),
+      alternatives(2, 2, [32700, 3600], { library_file_id: 99 }),
+    ];
+    expect(idsInOrder(items, true)).toEqual([2, 1]);
+  });
+
+  it('orders by the taken version\'s time once a printer took one', () => {
+    const items = [
+      item(1, { printer_id: 1, position: 1, print_time_seconds: 7200 }),
+      alternatives(2, 2, [32700, 3600], { printer_id: 2, library_file_id: 99 }),
+    ];
+    expect(idsInOrder(items, true)).toEqual([1, 2]);
+  });
+});
+
+describe('schedulingPrintTime counts only versions that can print (#3823)', () => {
+  const waiting = (variants: Item['variants']) => ({ position: 1, printer_id: null, print_time_seconds: 5000, variants });
+
+  it('leaves out a version in the trash, as the scheduler does', () => {
+    expect(schedulingPrintTime(waiting([{ print_time_seconds: 900, file_available: false }, { print_time_seconds: 1200 }]))).toBe(1200);
+  });
+
+  it('treats 0 or less as no time', () => {
+    expect(schedulingPrintTime(waiting([{ print_time_seconds: 0 }, { print_time_seconds: 1200 }]))).toBe(1200);
+    expect(schedulingPrintTime(waiting([{ print_time_seconds: -1 }, { print_time_seconds: 1200 }]))).toBe(1200);
+  });
+
+  it('has no time when every version is in the trash', () => {
+    expect(schedulingPrintTime(waiting([{ print_time_seconds: 900, file_available: false }]))).toBeNull();
   });
 });

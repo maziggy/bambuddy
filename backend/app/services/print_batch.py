@@ -30,6 +30,7 @@ from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_position import next_queue_position
+from backend.app.services.queue_print_time import job_print_time_sql
 
 logger = logging.getLogger(__name__)
 
@@ -264,7 +265,10 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
                 PrintQueueItem.plate_id,
                 PrintQueueItem.status,
                 func.count(PrintQueueItem.id),
-                func.sum(PrintQueueItem.print_time_seconds),
+                # Each job's time as its queue row shows it: a job with
+                # alternatives no printer has taken yet counts its longest
+                # version that can print, not the time stored on the row (#3823).
+                func.sum(job_print_time_sql()),
             )
             .where(PrintQueueItem.batch_id == batch.id)
             .group_by(PrintQueueItem.plate_id, PrintQueueItem.status)

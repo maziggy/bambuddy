@@ -161,7 +161,7 @@ jobs:
           # URLs and is useless without the API token above.
           organization-id: '4d7e5b59-d0fb-4a6b-b385-b861e18c6386'
           project-slug: 'bambuddy'
-          signing-policy-slug: 'test-signing'
+          signing-policy-slug: 'release-signing'
           github-artifact-id: ${{ needs.build.outputs.artifact-id }}
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: '3600'
@@ -182,12 +182,10 @@ jobs:
           Move-Item -Force $signed[0].FullName (Join-Path output $signed[0].Name)
           Write-Host "promoted signed installer: $($signed[0].Name)"
 
-      # Fail loudly rather than shipping an unsigned .exe under a signed
-      # release. The test certificate is self-signed, so Windows reports the
-      # signature as untrusted (`UnknownError`) -- that is expected and is not
-      # what this checks. Only the absence of a signature is treated as a
-      # failure; swap in a stricter assertion once the production certificate
-      # is imported.
+      # Fail loudly rather than shipping an .exe under a signed release that
+      # Windows would not trust. With the SignPath Foundation production
+      # certificate the signature must verify as `Valid` on the runner: an
+      # unsigned file, a broken chain or a tampered file all stop the release.
       - name: Verify signature
         if: env.SIGN == 'true'
         shell: pwsh
@@ -195,8 +193,8 @@ jobs:
         run: |
           Get-ChildItem -Filter *.exe | ForEach-Object {
             $sig = Get-AuthenticodeSignature $_.FullName
-            if ($sig.Status -eq 'NotSigned') {
-              throw "$($_.Name) carries no Authenticode signature"
+            if ($sig.Status -ne 'Valid') {
+              throw "$($_.Name): Authenticode signature is $($sig.Status), not Valid"
             }
             Write-Host "$($_.Name): $($sig.Status) / $($sig.SignerCertificate.Subject)"
           }

@@ -227,6 +227,13 @@ class QueueVariantSummary(BaseModel):
     filament_overrides: list[dict] | None = None
     # The plate this candidate prints, so the card can name it (#3846).
     plate_id: int | None = None
+    # This candidate's own estimate, of its chosen plate (#3823); the queue shows
+    # the longest of them as the job's time until a printer takes one.
+    print_time_seconds: int | None = None
+    # Its file is there to print: not deleted and not in the trash. The
+    # scheduler never dispatches one that is not, so its time counts for
+    # neither the job's time nor its Shortest Job First order (#3823).
+    file_available: bool = True
 
 
 class ColorSubstitution(BaseModel):
@@ -247,6 +254,9 @@ class PrintQueueItemResponse(BaseModel):
     required_filament_types: list[str] | None = None  # Required filament types for model-based assignment
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
     waiting_reason: str | None = None  # Why this job hasn't started yet (empty once it can)
+    # Models whose printers a waiting "any model" job is held from by their
+    # failed last print, for the Resume banner (#3965). Empty otherwise.
+    gate_failed_models: list[str] = []
     archive_id: int | None  # None if library_file_id is set (archive created at print start)
     library_file_id: int | None  # For queue items from library files
     cost_center_id: int | None = None
@@ -666,6 +676,7 @@ class QueueTodoEntry(BaseModel):
         "start_staged",
         "sensor_interlock",
         "power_on_failed",
+        "restore_file",
     ]
     jobs: list[QueueTodoJob]
     # What a load_filament entry waits for: filaments to load, or spools that are too short.

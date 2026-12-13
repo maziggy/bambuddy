@@ -91,6 +91,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   const [telegramVerdictMode, setTelegramVerdictMode] = useState<TelegramVerdictMode>(
     provider?.telegram_verdict_mode ?? 'buttons'
   );
+  const [onAmsDryingComplete, setOnAmsDryingComplete] = useState(provider?.on_ams_drying_complete ?? false);
   const [onBedCooled, setOnBedCooled] = useState(provider?.on_bed_cooled ?? false);
   const [onHaSensorAlert, setOnHaSensorAlert] = useState(provider?.on_ha_sensor_alert ?? false);
   const [onLocationHaSensorAlert, setOnLocationHaSensorAlert] = useState(
@@ -314,6 +315,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       on_print_confirm_request: onPrintConfirmRequest,
       on_filament_out_of_stock: onFilamentOutOfStock,
       telegram_verdict_mode: providerType === 'telegram' ? telegramVerdictMode : 'buttons',
+      on_ams_drying_complete: onAmsDryingComplete,
       on_bed_cooled: onBedCooled,
       on_ha_sensor_alert: onHaSensorAlert,
       on_location_ha_sensor_alert: onLocationHaSensorAlert,
@@ -1003,6 +1005,16 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               </div>
             </div>
 
+            <div className="space-y-2 p-3 bg-bambu-dark rounded-lg">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-sm text-white">{t('notifications.amsDryingComplete')}</span>
+                  <p className="text-xs text-bambu-gray">{t('notifications.amsDryingCompleteDescription')}</p>
+                </div>
+                <Toggle checked={onAmsDryingComplete} onChange={setOnAmsDryingComplete} />
+              </div>
+            </div>
+
             {/* Printer Status Events */}
             <div className="space-y-2 p-3 bg-bambu-dark rounded-lg">
               <p className="text-xs text-bambu-gray uppercase tracking-wide mb-2">{t('notifications.printerStatus')}</p>
@@ -1098,6 +1110,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               if (onPlateClearRequired) enabledEvents.push({ key: 'on_plate_clear_required', label: t('notifications.plateClearRequired') });
               if (onPlateChangerEmpty) enabledEvents.push({ key: 'on_plate_changer_empty', label: t('notifications.plateChangerEmpty') });
               if (onPrintConfirmRequest) enabledEvents.push({ key: 'on_print_confirm_request', label: t('notifications.printConfirmRequest') });
+              if (onAmsDryingComplete) enabledEvents.push({ key: 'on_ams_drying_complete', label: t('notifications.amsDryingComplete') });
               if (onFilamentOutOfStock) enabledEvents.push({ key: 'on_filament_out_of_stock', label: t('notifications.filamentOutOfStock') });
               if (onBedCooled) enabledEvents.push({ key: 'on_bed_cooled', label: t('notifications.bedCooled') });
               if (onFirstLayerComplete) enabledEvents.push({ key: 'on_first_layer_complete', label: t('notifications.firstLayerCompleteLabel') });

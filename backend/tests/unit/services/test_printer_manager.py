@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.app.schemas.printer import AMSUnit
 from backend.app.services.printer_manager import (
     PrinterManager,
     display_temperatures,
@@ -1542,6 +1543,28 @@ class TestDryingTargetExposure:
         result = printer_state_to_dict(state, drying_targets={0: {"filament": "PETG", "temp": 65}})
         assert result["ams"][0]["dry_filament"] == "PETG"
         assert result["ams"][0]["dry_target_temp"] == 65
+
+    def test_cycle_length_from_cache(self):
+        """The cycle's length we sent, for the popover's progress bar (#3892)."""
+        state = self._state_with_ams({"id": 0, "dry_time": 600, "tray": [{"id": 0}]})
+        result = printer_state_to_dict(state, drying_targets={0: {"filament": "PLA", "temp": 55, "duration_hours": 12}})
+        assert result["ams"][0]["dry_duration_hours"] == 12
+        AMSUnit(**result["ams"][0])  # the REST schema takes it
+
+    @pytest.mark.parametrize(
+        "targets",
+        [
+            None,  # started at the printer, or before Bambuddy restarted: nothing cached
+            {},
+            {0: {"filament": "PLA", "temp": 55}},  # a cache entry without a length
+            {0: {"filament": "PLA", "temp": 55, "duration_hours": "x"}},
+        ],
+    )
+    def test_cycle_length_unknown(self, targets):
+        """No known length: None, so the popover hides the bar and keeps the time left."""
+        state = self._state_with_ams({"id": 0, "dry_time": 600, "tray": [{"id": 0}]})
+        result = printer_state_to_dict(state, drying_targets=targets)
+        assert result["ams"][0]["dry_duration_hours"] is None
 
     def test_falls_back_to_loaded_tray_filament_when_no_cache(self):
         """No cached target → name the filament from the loaded trays when they

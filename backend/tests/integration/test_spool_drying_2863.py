@@ -304,3 +304,153 @@ class TestRackAmsDriesOnlyItsZone:
             assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 2
 
         assert [c.args[0] for c in client.merge_spool_extra.call_args_list] == [21, 22]
+
+
+NO_SPOOL = {"tray_type": "", "state": 9, "exists": False}
+
+
+def _live_h3c(slots: dict[int, dict], inputs: dict[int, str]) -> MagicMock:
+    """The H3C's live status at the end of the cycle: AMS 3H trays and external inputs 247-255."""
+    state = MagicMock()
+    state.raw_data = {
+        "ams": [
+            {
+                "id": 32,
+                "module_type": "n10a",
+                "dry_zone_slots": [5, 7],
+                "tray": [
+                    {"id": str(slot), **slots.get(slot, {"tray_type": "PLA", "exists": True})} for slot in range(9)
+                ],
+            }
+        ],
+        "vt_tray": [{"id": str(vt), "tray_type": inputs.get(vt, "")} for vt in range(247, 256)],
+    }
+    return state
+
+
+@pytest.fixture
+def live_status():
+    """Patches the printer's live status; set ``.return_value`` to a ``_live_h3c`` (None: no status)."""
+    with patch(
+        "backend.app.services.printer_manager.printer_manager.get_status", new=MagicMock(return_value=None)
+    ) as get_status:
+        yield get_status
+
+
+class TestBypassFedSpools:
+    """A spool in a drying-zone slot whose filament is fed through the hotend's bypass inlet (#3892).
+
+    The printer reports the slot empty and the filament on the hotend's external
+    input, so the spool is assigned to that input: ams_id 255, input 250 (hotend
+    6, slot 6) stored as tray_id 5, input 248 (slot 8) as tray_id 3. Stamped only
+    when the live status at the cycle's end still shows it fed that way.
+    """
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_loaded_inputs_spool_is_stamped(self, printer_factory, db_session, no_broadcast, live_status):
+        printer = await printer_factory(name="H3C")
+        live_status.return_value = _live_h3c({5: NO_SPOOL}, {250: "TPU", 247: "PLA"})
+        bypass = await _assign(db_session, printer.id, 255, 5)
+        in_slot_8 = await _assign(db_session, printer.id, 32, 7)
+        other_input = await _assign(db_session, printer.id, 255, 2)  # input 247, hotend 9: not in the dryer
+
+        assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 2
+
+        for spool in (bypass, in_slot_8):
+            await db_session.refresh(spool)
+            assert spool.last_dried_temp == 65
+        await db_session.refresh(other_input)
+        assert other_input.last_dried_at is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("slots", "inputs"),
+        [
+            ({5: NO_SPOOL}, {}),  # the input reports no filament
+            ({5: {"tray_type": "", "state": 11, "exists": True}}, {250: "TPU"}),  # a spool the AMS cannot identify
+            ({5: {"tray_type": "PETG", "exists": True}}, {250: "TPU"}),  # the slot feeds its own filament
+        ],
+    )
+    async def test_not_fed_through_the_bypass_is_not_stamped(
+        self, printer_factory, db_session, no_broadcast, live_status, slots, inputs
+    ):
+        printer = await printer_factory(name="H3C")
+        live_status.return_value = _live_h3c(slots, inputs)
+        assigned_to_input = await _assign(db_session, printer.id, 255, 5)
+
+        assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 0
+
+        await db_session.refresh(assigned_to_input)
+        assert assigned_to_input.last_dried_at is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_no_live_status_stamps_no_input(self, printer_factory, db_session, no_broadcast, live_status, caplog):
+        printer = await printer_factory(name="H3C")
+        assigned_to_input = await _assign(db_session, printer.id, 255, 5)
+        in_slot_8 = await _assign(db_session, printer.id, 32, 7)
+
+        with caplog.at_level("INFO", logger="backend.app.services.spool_drying"):
+            assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 1
+
+        await db_session.refresh(assigned_to_input)
+        await db_session.refresh(in_slot_8)
+        assert assigned_to_input.last_dried_at is None
+        assert in_slot_8.last_dried_at is not None
+        assert "no live status at the end of drying" in caplog.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_slots_own_spool_wins(self, printer_factory, db_session, no_broadcast, live_status):
+        """Slot 6 has its own spool, so input 250's is fed from somewhere else."""
+        printer = await printer_factory(name="H3C")
+        live_status.return_value = _live_h3c({5: NO_SPOOL}, {250: "TPU"})
+        in_slot_6 = await _assign(db_session, printer.id, 32, 5)
+        elsewhere = await _assign(db_session, printer.id, 255, 5)
+
+        assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 1
+
+        await db_session.refresh(in_slot_6)
+        await db_session.refresh(elsewhere)
+        assert in_slot_6.last_dried_at is not None
+        assert elsewhere.last_dried_at is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_whole_unit_dryer_stamps_no_external_spool(self, printer_factory, db_session, no_broadcast):
+        printer = await printer_factory(name="H2D")
+        in_ams = await _assign(db_session, printer.id, 0, 0)
+        external = await _assign(db_session, printer.id, 255, 1)
+
+        assert await record_drying_cycle(db_session, printer.id, FULL_CYCLE) == 1
+
+        await db_session.refresh(in_ams)
+        await db_session.refresh(external)
+        assert in_ams.last_dried_at is not None
+        assert external.last_dried_at is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_spoolman_stamps_a_loaded_inputs_spool(self, printer_factory, db_session, no_broadcast, live_status):
+        printer = await printer_factory(name="H3C")
+        # Slot 6 has its own spool (21); slot 8 is empty and fed through input 248; input 250 is loaded too.
+        live_status.return_value = _live_h3c({5: NO_SPOOL, 7: NO_SPOOL}, {250: "TPU", 248: "TPU", 247: "PLA"})
+        db_session.add(Settings(key="spoolman_enabled", value="true"))
+        for ams_id, tray, spool_id in ((32, 5, 21), (255, 5, 30), (255, 3, 31), (255, 2, 32)):
+            db_session.add(
+                SpoolmanSlotAssignment(printer_id=printer.id, ams_id=ams_id, tray_id=tray, spoolman_spool_id=spool_id)
+            )
+        await db_session.commit()
+        client = MagicMock()
+        client.merge_spool_extra = AsyncMock(return_value={})
+
+        with patch("backend.app.services.spoolman.get_spoolman_client", AsyncMock(return_value=client)):
+            assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 2
+            # Input 248 unloaded at the end: only slot 6's own spool.
+            live_status.return_value = _live_h3c({5: NO_SPOOL, 7: NO_SPOOL}, {250: "TPU"})
+            assert await record_drying_cycle(db_session, printer.id, AMS3H_CYCLE) == 1
+
+        # Slot 6's own spool (21) wins over input 250's (30); slot 8 has none, so input 248's (31).
+        assert [c.args[0] for c in client.merge_spool_extra.call_args_list] == [21, 31, 21]

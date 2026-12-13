@@ -176,6 +176,31 @@ export function rackExternalLabel(trayId: number): string {
 }
 
 /**
+ * The external input with filament that feeds rack AMS slot `slot`'s hotend.
+ * A physically empty rack slot shows it (#3927): its spool sits in the slot
+ * with the filament fed through the hotend's bypass inlet. The drying plan
+ * dries it as the slot's (backend drying_plan.bypass_trays, #3892).
+ */
+export function rackExternalForSlot<T extends { id?: number | null; tray_type?: string | null }>(
+  vtTrays: ReadonlyArray<T> | null | undefined,
+  slot: number,
+): T | undefined {
+  return vtTrays?.find((vt) => !!vt.tray_type && externalHotend(vt.id ?? 254) === slot);
+}
+
+/**
+ * Whether the unit's dryer heats `slot`, as the drying plan reads it (#3892):
+ * a rack AMS's drying-zone slots, every slot of an AMS 2 Pro or AMS HT.
+ */
+export function isDryerSlot(
+  unit: { id: number; ams_type?: number | null; module_type?: string | null; dryer_slots?: number[] | null },
+  slot: number,
+): boolean {
+  if (isAms3hUnit(unit) || isAms3pUnit(unit)) return (unit.dryer_slots ?? []).includes(slot);
+  return unit.module_type === 'n3f' || unit.module_type === 'n3s';
+}
+
+/**
  * Compact slot label for a spool assignment: "B3" / "HT-A" / "Ext", "3H-7" for
  * an AMS 3H slot, "3P-5" for an AMS 3P slot and "Ext-n" for a rack printer's external input.
  */

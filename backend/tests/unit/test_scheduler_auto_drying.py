@@ -2499,3 +2499,91 @@ class TestAmbientDryingSustainedDelay(_DryingTestBase):
         messages = [rec.getMessage() for rec in caplog.records]
         assert any("cannot dry reasons" in m for m in messages)
         assert not any("waiting" in m for m in messages)
+
+
+class TestSpoolsAssignedToBlankSlots:
+    """A spool put in a slot without feeding its filament is dried by the plan the popover shows (#3892).
+
+    The printer reports the slot blank; the built-in inventory's assignment
+    stands in for it, through the same ``assigned_trays`` the drying-plan
+    route reads.
+    """
+
+    @staticmethod
+    async def _run(db_session, printer_factory, unit: dict, spool_fields: dict, tray_id: int):
+        from backend.app.models.settings import Settings
+        from backend.app.models.spool import Spool
+        from backend.app.models.spool_assignment import SpoolAssignment
+        from backend.app.services.drying_plan import DEFAULT_MATERIAL_TABLE, assigned_trays
+
+        printer = await printer_factory(model="H3C")
+        spool = Spool(label_weight=1000, **spool_fields)
+        db_session.add(spool)
+        await db_session.flush()
+        db_session.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=unit["id"], tray_id=tray_id))
+        db_session.add_all(
+            [Settings(key="ambient_drying_enabled", value="true"), Settings(key="ams_humidity_fair", value="60")]
+        )
+        await db_session.commit()
+
+        state = MagicMock()
+        state.state = "IDLE"
+        state.firmware_version = "01.00.00.00"
+        state.raw_data = {"ams": [unit]}
+        scheduler = PrintScheduler()
+        scheduler._is_printer_idle = MagicMock(return_value=True)
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager") as mock_pm,
+            patch("backend.app.services.print_scheduler.supports_drying", return_value=True),
+        ):
+            mock_pm.get_status.return_value = state
+            mock_pm.is_connected.return_value = True
+            mock_pm.get_model.return_value = "H3C"
+            mock_pm.send_drying_command.return_value = True
+            await scheduler._check_auto_drying(db_session, [], set())
+
+        plan = plan_drying(
+            unit, DEFAULT_MATERIAL_TABLE, printing=False, assigned=await assigned_trays(db_session, printer.id, unit)
+        )
+        return printer, mock_pm.send_drying_command, plan
+
+    @pytest.mark.asyncio
+    async def test_an_unloaded_pla_lowers_the_ams_2_pro_cycle(self, db_session, printer_factory):
+        unit = {
+            "id": 0,
+            "module_type": "n3f",
+            "dry_time": 0,
+            "humidity_raw": "75",
+            "dry_sf_reason": [],
+            "tray": [
+                {"id": "0", "tray_type": "PETG", "tray_info_idx": "GFG00"},
+                *({"id": str(slot), "tray_type": ""} for slot in (1, 2, 3)),
+            ],
+        }
+
+        printer, send, plan = await self._run(
+            db_session, printer_factory, unit, {"material": "PLA", "subtype": "Matte", "slicer_filament": "GFA01"}, 3
+        )
+
+        # PETG alone would dry at 65 °C; the PLA in slot 4 holds the cycle at its 45.
+        send.assert_called_once_with(printer.id, 0, 45, 12, mode=1, filament="PLA")
+        assert (plan.inlet_safe_temp, plan.hours, plan.filament, plan.limiting_slots) == (45, 12, "PLA", (3,))
+
+    @pytest.mark.asyncio
+    async def test_an_unloaded_tpu_in_an_ams_ht_needs_nothing_pulled_out(self, db_session, printer_factory):
+        """Loaded, auto-drying would hold TPU at its 45 °C inlet-safe temperature; unloaded there is no end."""
+        unit = {
+            "id": 128,
+            "module_type": "n3s",
+            "dry_time": 0,
+            "humidity_raw": "75",
+            "dry_sf_reason": [],
+            "tray": [{"id": "0", "tray_type": ""}],
+        }
+
+        printer, send, plan = await self._run(
+            db_session, printer_factory, unit, {"material": "TPU", "slicer_filament": "GFU02"}, 0
+        )
+
+        send.assert_called_once_with(printer.id, 128, 75, 18, mode=1, filament="TPU")
+        assert (plan.temp, plan.inlet_safe_temp, plan.pull_out_slots) == (75, 75, ())

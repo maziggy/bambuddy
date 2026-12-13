@@ -99,6 +99,7 @@ import { CompactHistoryRow } from '../components/CompactHistoryRow';
 import { ColorSubstitutionNotes } from '../components/ColorSubstitutionNotes';
 import { QueueTimelineView } from '../components/QueueTimelineView';
 import { compareQueueOrder } from '../utils/queueOrder';
+import { alternativeTimes, comparePrintTime } from '../utils/queuePrintTime';
 import { BatchOrdersView } from '../components/BatchOrdersView';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { buildLoadedFilaments, type LoadedFilament } from '../hooks/useFilamentMapping';
@@ -106,8 +107,6 @@ import { useExternalSlots } from '../utils/externalSlot';
 import { hasGcodeSnippets, useUiSettings } from '../hooks/useUiSettings';
 import { formatWaitingReason, isShortFilamentWaitingReason } from '../utils/waitingReason';
 
-// The scheduler's MODEL_GATE_WAIT_REASON (print_scheduler.py).
-const MODEL_GATE_WAIT_REASON = 'The last print failed on every free matching printer';
 
 type QueueFilamentDisplay = {
   slotId: number;
@@ -865,6 +864,8 @@ function SortableQueueItem({
       ? formatETA((item.print_time_seconds + preheatWaitSeconds) / 60, timeFormat, t, preheat ? preheatNow : etaNow)
       : null;
   const preheatNote = preheatNoteText(item.preheat_note, t);
+  // A job with alternatives, before a printer picks one (#3823).
+  const itemAlternativeTimes = alternativeTimes(item);
 
   const isMobileSelectable = isPending && onToggleSelect;
   const thumbnailUrl = queueItemThumbnailUrl(item);
@@ -1037,9 +1038,23 @@ function SortableQueueItem({
               </span>
             </span>
             {item.print_time_seconds && (
-              <span className="flex items-center gap-1 sm:gap-1.5">
+              <span
+                className="flex items-center gap-1 sm:gap-1.5"
+                data-testid="queue-item-print-time"
+                // A job with alternatives lists each model's time (#3823).
+                title={itemAlternativeTimes
+                  ? [
+                      t('queue.time.perModel'),
+                      ...itemAlternativeTimes.times.map(
+                        (a) => `${a.model}: ${a.seconds != null ? formatDuration(a.seconds) : '—'}`,
+                      ),
+                    ].join('\n')
+                  : undefined}
+              >
                 <Timer className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                {formatDuration(item.print_time_seconds)}
+                {itemAlternativeTimes?.differs
+                  ? t('queue.time.upTo', { duration: formatDuration(item.print_time_seconds) })
+                  : formatDuration(item.print_time_seconds)}
               </span>
             )}
             {queueItemEta && (
@@ -1351,7 +1366,7 @@ function SortableQueueItem({
                 {/* Waiting for a spool that is too short (Loaded filament
                     first, #3587) is not staged, so there is no Start: this
                     asks the same "Insufficient filament" question (#3659). */}
-                {!item.manual_start && isShortFilamentWaitingReason(item.waiting_reason) && (
+                {!item.manual_start && isShortFilamentWaitingReason(item.waiting_reason, { pinned: item.printer_id != null }) && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -2002,9 +2017,9 @@ export function QueuePage() {
   // Reset happens only on a deliberate re-sort / filter change (below), NOT on
   // the periodic queue poll, so an expanded view doesn't snap back mid-scroll.
   const [historyVisibleCount, setHistoryVisibleCount] = useState(HISTORY_PAGE_SIZE);
-  const [pendingSortBy, setPendingSortBy] = useState<'position' | 'name' | 'printer' | 'time'>(() => {
+  const [pendingSortBy, setPendingSortBy] = useState<'position' | 'name' | 'printer' | 'time' | 'printTime'>(() => {
     const saved = localStorage.getItem('queue.pendingSortBy');
-    return (saved as 'position' | 'name' | 'printer' | 'time') || 'position';
+    return (saved as 'position' | 'name' | 'printer' | 'time' | 'printTime') || 'position';
   });
   const [pendingSortAsc, setPendingSortAsc] = useState(() => {
     const saved = localStorage.getItem('queue.pendingSortAsc');
@@ -2414,6 +2429,9 @@ export function QueuePage() {
         cmp = aName.localeCompare(bName);
       } else if (pendingSortBy === 'printer') {
         cmp = (a.printer_name || '').localeCompare(b.printer_name || '');
+      } else if (pendingSortBy === 'printTime') {
+        // How long each job prints (#3823); jobs without a time last either way.
+        return comparePrintTime(a, b, pendingSortAsc);
       } else if (pendingSortBy === 'time') {
         // Sort by scheduled start time (when print will begin)
         cmp = getScheduledTime(a) - getScheduledTime(b);
@@ -2918,18 +2936,15 @@ export function QueuePage() {
       .sort((a, b) => a.printerName.localeCompare(b.printerName));
   }, [queue]);
 
-  // Models whose "any printer" jobs wait because the last print failed on
-  // every free printer of the model (the scheduler's MODEL_GATE_WAIT_REASON).
+  // Models whose "any printer" jobs wait on a printer whose last print failed.
+  // Named by the scheduler per job (#3965): the job's own target_model is the
+  // version it checked last, and its reason may name other waits too.
   const gateBlockedModels = useMemo<Array<{ model: string; waitingCount: number }>>(() => {
     const counts = new Map<string, number>();
     queue?.forEach((item) => {
-      if (
-        item.status === 'pending' &&
-        !item.printer_id &&
-        item.target_model &&
-        item.waiting_reason === MODEL_GATE_WAIT_REASON
-      ) {
-        counts.set(item.target_model, (counts.get(item.target_model) ?? 0) + 1);
+      if (item.status !== 'pending' || item.printer_id) return;
+      for (const model of item.gate_failed_models ?? []) {
+        counts.set(model, (counts.get(model) ?? 0) + 1);
       }
     });
     return Array.from(counts.entries())
@@ -3312,12 +3327,13 @@ export function QueuePage() {
                   <select
                     className="px-2 sm:px-3 py-1.5 text-xs sm:text-sm bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
                     value={pendingSortBy}
-                    onChange={(e) => setPendingSortBy(e.target.value as 'position' | 'name' | 'printer' | 'time')}
+                    onChange={(e) => setPendingSortBy(e.target.value as 'position' | 'name' | 'printer' | 'time' | 'printTime')}
                   >
                     <option value="position">{t('queue.sort.byPosition')}</option>
                     <option value="name">{t('queue.sort.byName')}</option>
                     <option value="printer">{t('queue.sort.byPrinter')}</option>
                     <option value="time">{t('queue.sort.bySchedule')}</option>
+                    <option value="printTime">{t('queue.sort.byPrintTime')}</option>
                   </select>
                   <Button
                     variant="ghost"

@@ -209,7 +209,9 @@ def test_a_version_mismatch_produces_a_different_error(tmp_path):
                 ctx.maximum_version = ssl.TLSVersion.TLSv1_3
             raw = socket.create_connection(("127.0.0.1", port), 5)
             try:
-                ctx.wrap_socket(raw, server_hostname="printer").do_handshake()
+                # wrap_socket takes over raw's descriptor: close the TLS socket.
+                with ctx.wrap_socket(raw, server_hostname="printer") as tls:
+                    tls.do_handshake()
                 return None
             finally:
                 try:

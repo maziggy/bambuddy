@@ -179,6 +179,8 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             required_filament_types=_json_list(v.required_filament_types),
             filament_overrides=_json_list(v.filament_overrides),
             plate_id=v.plate_id,
+            print_time_seconds=v.print_time_seconds,
+            file_available=v.library_file is not None and v.library_file.deleted_at is None,
         )
         for v in item.variants
     ]
@@ -609,6 +611,20 @@ def _preheat_note(raw: str | None) -> dict | None:
     return note if isinstance(note, dict) else None
 
 
+def _gate_failed_models(item: PrintQueueItem) -> list[str]:
+    """The models the scheduler's last pass found holding this waiting model job (#3965).
+
+    Kept by the scheduler rather than read from the waiting text: a job with
+    alternatives names the model of the version it checked last on the row,
+    not the one whose printer failed.
+    """
+    if item.status != "pending" or item.printer_id is not None:
+        return []
+    from backend.app.services.print_scheduler import scheduler as _scheduler
+
+    return list(_scheduler._gate_models.get(item.id, ()))
+
+
 def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
     """Add nested archive/printer/library_file info to response."""
     # Parse ams_mapping from JSON string BEFORE model_validate
@@ -735,6 +751,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         # async session raises rather than degrading. An empty list is the
         # correct answer for the ordinary item this would most likely be.
         "variants": _variant_summaries(item),
+        "gate_failed_models": _gate_failed_models(item),
     }
     response = PrintQueueItemResponse(**item_dict)
     if item.archive:
@@ -819,6 +836,19 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
                     response.filament_used_grams = plate_meta.filament_used_grams
                 if plate_meta.bed_type:
                     response.bed_type = plate_meta.bed_type
+    # A job with alternatives runs whichever version a printer takes (#3823).
+    # Until one does, it shows the longest time of the versions that can
+    # print (a time of 0 or less is unknown), the worst case: the scheduler
+    # writes each version it checks against a printer onto the row, so the
+    # file read above may be one that never runs. Once a printer has taken
+    # one, as on the queue page, its file's time above stands.
+    if response.variants and item.printer_id is None:
+        estimates = [
+            v.print_time_seconds
+            for v in response.variants
+            if v.file_available and v.print_time_seconds is not None and v.print_time_seconds > 0
+        ]
+        response.print_time_seconds = max(estimates) if estimates else None
     if item.printer:
         response.printer_name = item.printer.name
     return response
@@ -1045,6 +1075,8 @@ async def queue_todo(
     from backend.app.api.routes.settings import get_setting, setting_is_true
     from backend.app.services.print_scheduler import (
         _could_take_printer,
+        _scheduled_later,
+        _trashed_library_file,
         plate_changer_reads_empty,
         scheduler as _scheduler,
     )
@@ -1057,7 +1089,7 @@ async def queue_todo(
                 PrintArchive.id, PrintArchive.deleted_at, PrintArchive.print_name, PrintArchive.filename
             ),
             selectinload(PrintQueueItem.library_file).load_only(
-                LibraryFile.id, LibraryFile.filename, LibraryFile.file_metadata
+                LibraryFile.id, LibraryFile.filename, LibraryFile.file_metadata, LibraryFile.deleted_at
             ),
             selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
         )
@@ -1068,7 +1100,10 @@ async def queue_todo(
         query = query.where(PrintQueueItem.created_by_id == user.id)
     if (clause := printer_scope.where(PrintQueueItem.printer_id)) is not None:
         query = query.where(clause)
-    items = list((await db.execute(query)).scalars().all())
+    # A job scheduled for later waits for the clock, not for a person: the
+    # scheduler does not look at it before then (#3968).
+    now = datetime.now(timezone.utc)
+    items = [item for item in (await db.execute(query)).scalars().all() if not _scheduled_later(item, now)]
 
     # Printers the caller may see, read once.
     printer_query = select(
@@ -1127,6 +1162,7 @@ async def queue_todo(
                 label,
                 bool(item.manual_start),
                 can_start,
+                _trashed_library_file(item),
             )
         )
 
@@ -2012,9 +2048,10 @@ async def add_to_queue(
             # An explicit job-level value applies to every alternative (#3576).
             for values in variant_values:
                 values["clears_plate"] = data.clears_plate
-        # SJF orders pending items before any printer is known, so the row carries
-        # the shortest candidate's estimate. Resolution replaces it with the one
-        # that actually runs.
+        # The row starts with the shortest candidate's estimate. Shortest Job
+        # First does not read it while no printer has taken a candidate (it
+        # works the shortest out from the candidates, see _sjf_print_time in
+        # the scheduler); the candidate a printer takes writes its own.
         estimates = [v["print_time_seconds"] for v in variant_values if v["print_time_seconds"]]
         for item in items:
             # Each copy in a quantity>1 batch gets its own candidate rows —
@@ -3768,13 +3805,30 @@ async def start_queue_item(
         exclude_queue_item_id=item.id,
     )
 
+    from backend.app.services.print_scheduler import _mapping_is_all_unresolved, scheduler as _scheduler
+
+    # The mapping dispatch would print with now (#3966). The questions below
+    # are about it, and it is stored on release: "Print Anyway" keeps a stored
+    # mapping unchecked, so a stale one (spools moved since) would print a
+    # slot from a tray nobody was asked about. None when it cannot be told,
+    # and for a job already released with "Print Anyway", whose mapping may be
+    # a deliberate pick. A convenience, so a failure must not break Start.
+    try:
+        start_mapping = await _scheduler.mapping_for_start(db, item)
+    except Exception:
+        logger.exception("Queue item %s: mapping check before start failed", item_id)
+        start_mapping = None
+
     # Live deficit check — re-evaluated against current spool state, so a
     # spool swap between scheduler flagging and the user clicking ▶ clears
     # the block automatically.
     if not skip_filament_check:
-        from backend.app.services.print_scheduler import scheduler as _scheduler
-
-        deficit_rows = [d.to_dict() for d in await compute_deficit_for_queue_item(db, item)]
+        deficit_rows = [
+            d.to_dict()
+            for d in await compute_deficit_for_queue_item(
+                db, item, ams_mapping=start_mapping if start_mapping else None
+            )
+        ]
         if not deficit_rows and item.printer_id is None:
             # An "any model" job that waits because the spools on its printers
             # are short (Loaded filament first, #3587) has no printer for the
@@ -3784,14 +3838,6 @@ async def start_queue_item(
                 deficit_rows = await _scheduler.model_job_filament_deficit(db, item)
             except Exception:
                 logger.exception("Queue item %s: filament check before start failed", item_id)
-        if deficit_rows:
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "code": "insufficient_filament",
-                    "deficit": deficit_rows,
-                },
-            )
 
         # A filament the printer has no tray for at all (#2799). Without this,
         # Start on an item the scheduler held for exactly that would release it
@@ -3804,14 +3850,33 @@ async def start_queue_item(
         except Exception:
             logger.exception("Queue item %s: filament check before start failed", item_id)
             missing = None
+        # Asked first, and with the short spools in the same question (#3966):
+        # "Print Anyway" skips both checks, so a confirmation that named only
+        # the short spool would print without a filament nobody was asked about.
         if missing:
             raise HTTPException(
                 status_code=409,
                 detail={
                     "code": "unmatched_filament",
                     "missing": missing,
+                    "deficit": deficit_rows,
                 },
             )
+        if deficit_rows:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "insufficient_filament",
+                    "deficit": deficit_rows,
+                },
+            )
+
+    if (
+        start_mapping
+        and not _mapping_is_all_unresolved(start_mapping)
+        and json.dumps(start_mapping) != item.ams_mapping
+    ):
+        item.ams_mapping = json.dumps(start_mapping)
 
     # Print Anyway / no deficit: clear the flags and let the scheduler dispatch.
     item.manual_start = False

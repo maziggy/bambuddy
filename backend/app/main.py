@@ -138,7 +138,7 @@ from backend.app.services.bambu_ftp import (
     normalize_3mf_name,
     with_ftp_retry,
 )
-from backend.app.services.bambu_mqtt import PrinterState
+from backend.app.services.bambu_mqtt import DryingCycleEnd, PrinterState
 from backend.app.services.camera_light import camera_light
 from backend.app.services.camera_own_view import ends_own_camera_views
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
@@ -564,6 +564,12 @@ _first_layer_notified: dict[int, bool] = {}
 # Track whether we already sent a kill-switch stop for the current unauthorized print
 _unauthorized_print_kill_sent: set[int] = set()
 
+# When each printer was first seen running a print with no subtask_id. A print
+# started from the printer's own print history reports none for its whole run
+# (#3957), so the kill switch waits for the id only this long.
+_empty_subtask_id_since: dict[int, float] = {}
+_KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS = 60.0
+
 # The MQTT status callback is a hot path. Cache the two-setting kill-switch
 # lookup briefly so an unknown active print does not query the database on
 # every status frame. A short TTL keeps settings changes responsive.
@@ -608,6 +614,17 @@ _bed_cool_waiters: dict[int, dict] = {}
 # When on_print_complete fires with status "failed" for these printers we treat it
 # as "cancelled" (stopped by user) so the correct notification email is sent.
 _user_stopped_printers: set[int] = set()
+# When the last such stop was sent, per printer (time.monotonic()). Unlike the
+# mark above, completion does not discard it, so the print-start watchdog can
+# tell a stop of its own job, sent after its print command, from a refusal
+# (#3886), whenever it reads it.
+_user_stop_sent_at: dict[int, float] = {}
+
+
+def user_stop_sent_at(printer_id: int) -> float | None:
+    """When a stop from Bambuddy was last sent to *printer_id*, if ever (time.monotonic())."""
+    return _user_stop_sent_at.get(printer_id)
+
 
 # Printers whose running print the kill switch stopped. Their completion is a
 # cancel with the reason "killSwitch", not the "failed" the printer reports.
@@ -1213,8 +1230,17 @@ async def _is_bambuddy_authorized_print(printer_id: int, state: PrinterState, db
     raw_subtask_id = getattr(state, "subtask_id", None)
     subtask_id = str(raw_subtask_id).strip() if raw_subtask_id is not None else ""
     if subtask_id == "":
-        # Not reported yet: the first frames after a restart can lack it.
-        return None
+        # Not reported yet: the first frames after a restart can lack it. A
+        # print started from the printer's own print history never reports one
+        # (#3957), so once the grace period is over it is decided like "0", a
+        # print started outside the cloud.
+        now = time.monotonic()
+        first_seen = _empty_subtask_id_since.setdefault(printer_id, now)
+        if now - first_seen < _KILL_SWITCH_EMPTY_SUBTASK_ID_GRACE_SECONDS:
+            return None
+        subtask_id = "0"
+    else:
+        _empty_subtask_id_since.pop(printer_id, None)
 
     from backend.app.models.archive import PrintArchive
 
@@ -1487,12 +1513,14 @@ async def forget_printer(printer_id: int) -> None:
         _last_progress_milestone,
         _first_layer_notified,
         _kill_switch_notification_tasks,
+        _empty_subtask_id_since,
         _notified_hms_errors,
         _hms_print_state,
         _hms_forget_when_gone,
         _timelapse_baselines,
         _timelapse_baseline_sizes,
         _bed_cool_waiters,
+        _user_stop_sent_at,
         _printer_last_connected,
         _unknown_tag_last_broadcast,
         _last_status_broadcast,
@@ -1686,7 +1714,9 @@ async def _report_recovered_charge_failed(run, error: Exception) -> None:
         )
 
 
-async def _run_wear_cost(db, printer_id: int, run, archive, completed_at, data: dict) -> float | None:
+async def _run_wear_cost(
+    db, printer_id: int, run, archive, completed_at, data: dict, plate_id: int | None = None
+) -> float | None:
     """The printer wear of the run that just ended at ``completed_at``, for
     its charge (#3581): from the same duration and rate as its print log
     entry. The charge is written before the entry is."""
@@ -1699,8 +1729,24 @@ async def _run_wear_cost(db, printer_id: int, run, archive, completed_at, data: 
         completed_at,
         reconciled=bool(data.get("_reconciled")) and not data.get("_reconciled_completed_at"),
     )
-    rate = await db.scalar(select(Printer.wear_cost_per_hour).where(Printer.id == printer_id))
-    return wear_cost_for_run(duration, rate)
+    rates = (
+        await db.execute(
+            select(Printer.wear_cost_per_hour, Printer.abrasive_wear_cost_per_hour).where(Printer.id == printer_id)
+        )
+    ).first()
+    rate, abrasive_rate = rates if rates is not None else (None, None)
+    share = _abrasive_share_of(archive, plate_id) if abrasive_rate else 0.0
+    return wear_cost_for_run(duration, rate, abrasive_rate, share)
+
+
+def _abrasive_share_of(archive, plate_id: int | None) -> float:
+    """The share of the archive plate's grams that are abrasive (#3911), as both wear costs of a run read it."""
+    from backend.app.services.abrasive_wear import abrasive_share
+
+    path = (
+        app_settings.base_dir / archive.file_path if archive.file_path else None
+    )  # SEC-PATH-OK: archive.file_path is DB-stored, internally generated
+    return abrasive_share(path, plate_id if plate_id is not None else archive.plate_id, archive.filament_type)
 
 
 def _printing_here(printer_id: int, archive_id: int) -> bool:
@@ -2065,6 +2111,7 @@ def mark_printer_stopped_by_user(printer_id: int) -> None:
     rather than a 'print failed' notification.
     """
     _user_stopped_printers.add(printer_id)
+    _user_stop_sent_at[printer_id] = time.monotonic()
     logging.getLogger(__name__).info("Marked printer %s as user-stopped from queue", printer_id)
 
 
@@ -2571,6 +2618,7 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     is_active_print = state.state in _ACTIVE_PRINT_STATES
     if not is_active_print:
         _unauthorized_print_kill_sent.discard(printer_id)
+        _empty_subtask_id_since.pop(printer_id, None)
     elif printer_id in _unauthorized_print_kill_sent:
         # stop_print() was already sent for this print; avoid all further
         # ownership and settings work until the printer leaves an active state.
@@ -4796,8 +4844,15 @@ async def _dispatch_user_print_email(
     )
 
 
-def _load_objects_from_archive(archive, printer_id: int, logger) -> None:
-    """Extract printable objects from an archive's 3MF file and store in printer state."""
+def _load_objects_from_archive(archive, printer_id: int, logger, *, keep_skipped: bool = False) -> None:
+    """Extract printable objects from an archive's 3MF file and store in printer state.
+
+    A new print starts with no skipped objects, so the list is emptied: a P1S
+    sends ``s_obj`` only in a full status, and the last print's skips would
+    otherwise stay until the next one. ``keep_skipped`` is for the same print
+    picked up again (a restart mid-print, a resume on its subtask_id): the
+    printer has already reported what it skips, and that stands (#3980).
+    """
     try:
         from backend.app.services.archive import extract_printable_objects_from_archive
 
@@ -4816,7 +4871,8 @@ def _load_objects_from_archive(archive, printer_id: int, logger) -> None:
         if printable_objects:
             client.state.printable_objects = printable_objects
             client.state.printable_objects_bbox_all = bbox_all
-            client.state.skipped_objects = []
+            if not keep_skipped:
+                client.state.skipped_objects = []
             logger.info("Loaded %s printable objects for printer %s", len(printable_objects), printer_id)
     except Exception as e:
         logger.debug("Failed to extract printable objects from archive: %s", e)
@@ -4910,7 +4966,8 @@ async def _restore_printable_objects(printer_id: int, state, db, logger) -> None
     archive = await running_print_archive(db, printer_id, state, printing_only=True, by_name=False)
     if archive is not None and archive.file_path:
         if not client.state.printable_objects:
-            _load_objects_from_archive(archive, printer_id, logger)
+            # The same print: keep what the printer reports skipped (#3980).
+            _load_objects_from_archive(archive, printer_id, logger, keep_skipped=True)
         # The slicer's pauses are in-memory only as well (#2984).
         if not client.state.pause_points:
             _load_pauses_from_3mf(
@@ -6518,7 +6575,8 @@ async def on_print_start(printer_id: int, data: dict):
                         "created_by_id": existing_archive.created_by_id,
                     }
                     await _send_print_start_notification(printer_id, data, archive_data, logger)
-                _load_objects_from_archive(existing_archive, printer_id, logger)
+                # The same print: keep what the printer reports skipped (#3980).
+                _load_objects_from_archive(existing_archive, printer_id, logger, keep_skipped=True)
                 if existing_archive.file_path:
                     _load_pauses_from_resumed_archive(existing_archive, printer_id)
                 return
@@ -10663,6 +10721,9 @@ async def _close_out_print(printer_id: int, data: dict):
     # update archive.cost with this run's measured cost; billing partial runs
     # against that already-partial value would discount the charge twice.
     billing_planned_grams: float | None = None
+    # The plate the run is charged for, read before the start's record of it
+    # is drained below; its abrasive share prices the wear (#3911).
+    billing_wear_plate_id: int | None = None
     billing_base_cost: float | None = None
     if archive_id:
         try:
@@ -10674,12 +10735,13 @@ async def _close_out_print(printer_id: int, data: dict):
                     billing_path = (
                         app_settings.base_dir / billing_archive.file_path if billing_archive.file_path else None
                     )  # SEC-PATH-OK: archive.file_path is DB-stored, internally generated
-                    billing_planned_grams, billing_base_cost = _plate_scoped_run_estimate(
-                        billing_archive,
-                        billing_path,
+                    billing_wear_plate_id = (
                         billing_plate_id
                         if billing_plate_id is not None
-                        else _get_start_plate_id(printer_id, archive_id),
+                        else _get_start_plate_id(printer_id, archive_id)
+                    )
+                    billing_planned_grams, billing_base_cost = _plate_scoped_run_estimate(
+                        billing_archive, billing_path, billing_wear_plate_id
                     )
         except Exception as e:
             logger.warning("[FINANCE] Failed to capture planned usage for archive %s: %s", archive_id, e)
@@ -11107,7 +11169,7 @@ async def _close_out_print(printer_id: int, data: dict):
                     charge["partial_filament"] = policy.partial_filament
                 if policy.wear and archive is not None:
                     charge["wear_cost"] = await _run_wear_cost(
-                        db, printer_id, charged_run, archive, run_completed_at, data
+                        db, printer_id, charged_run, archive, run_completed_at, data, billing_wear_plate_id
                     )
                 # A print that ended while the printer was offline: the plug
                 # is read now, at the reconnect, so its energy would include
@@ -11244,7 +11306,14 @@ async def _close_out_print(printer_id: int, data: dict):
 
             from backend.app.models.printer import Printer as _Printer
 
-            _wear_rate = await db.scalar(select(_Printer.wear_cost_per_hour).where(_Printer.id == printer_id))
+            _wear_rates = (
+                await db.execute(
+                    select(_Printer.wear_cost_per_hour, _Printer.abrasive_wear_cost_per_hour).where(
+                        _Printer.id == printer_id
+                    )
+                )
+            ).first()
+            _wear_rate, _abrasive_wear_rate = _wear_rates if _wear_rates is not None else (None, None)
             run_entry = await write_log_entry(
                 db,
                 archive_id=archive.id,
@@ -11266,6 +11335,8 @@ async def _close_out_print(printer_id: int, data: dict):
                 filament_used_grams=_run_grams,
                 cost=_run_cost,
                 wear_cost_per_hour=_wear_rate,
+                abrasive_wear_cost_per_hour=_abrasive_wear_rate,
+                abrasive_share=_abrasive_share_of(archive, _run_plate_id) if _abrasive_wear_rate else 0.0,
                 failure_reason=archive.failure_reason,
                 thumbnail_path=archive.thumbnail_path,
                 created_by_id=archive.created_by_id,
@@ -13237,6 +13308,32 @@ async def initialize_wled_printers(db: AsyncSession) -> None:
             wled_manager.handle_offline(printer_id)
 
 
+async def handle_drying_cycle_end(printer_id: int, cycle: DryingCycleEnd) -> None:
+    """Record drying on its spools and notify when the cycle ran to term."""
+    from backend.app.services.spool_drying import record_drying_cycle
+
+    try:
+        async with async_session() as db:
+            await record_drying_cycle(db, printer_id, cycle)
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Failed to record drying for printer %d (AMS %d): %s",
+            printer_id,
+            cycle.ams_id,
+            e,
+        )
+
+    try:
+        async with async_session() as db:
+            printer_info = printer_manager.get_printer(printer_id)
+            printer_name = printer_info.name if printer_info else f"Printer {printer_id}"
+            await notification_service.on_ams_drying_complete(printer_id, printer_name, cycle, db)
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Failed to notify drying completion for printer %d (AMS %d): %s", printer_id, cycle.ams_id, e
+        )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
@@ -13510,22 +13607,7 @@ async def lifespan(app: FastAPI):
 
     printer_manager.set_drying_complete_callback(on_drying_complete)
 
-    async def on_drying_cycle_end(printer_id: int, cycle):
-        """Mark the spools in an AMS that just finished drying as dried (#2863)."""
-        from backend.app.services.spool_drying import record_drying_cycle
-
-        try:
-            async with async_session() as db:
-                await record_drying_cycle(db, printer_id, cycle)
-        except Exception as e:
-            logging.getLogger(__name__).warning(
-                "Failed to record drying for printer %d (AMS %d): %s",
-                printer_id,
-                cycle.ams_id,
-                e,
-            )
-
-    printer_manager.set_drying_cycle_end_callback(on_drying_cycle_end)
+    printer_manager.set_drying_cycle_end_callback(handle_drying_cycle_end)
 
     async def on_assignment_verified(printer_id: int, ams_id: int, tray_id: int, verified: bool, detail: dict):
         """Surface the read-back result of a spool assignment to the UI (#2582).

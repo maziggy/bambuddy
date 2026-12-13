@@ -75,6 +75,7 @@ If you sponsor and your name isn't here within 48h, please write an email to mar
 - [@jsstone88-oss](https://github.com/jsstone88-oss)
 - [@meffertf](https://github.com/meffertf)
 - [@schaukel](https://github.com/schaukel)
+- [@joachimdalen](https://github.com/joachimdalen)
 ---
 
 ## One-time and historical supporters

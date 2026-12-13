@@ -4844,8 +4844,15 @@ async def _dispatch_user_print_email(
     )
 
 
-def _load_objects_from_archive(archive, printer_id: int, logger) -> None:
-    """Extract printable objects from an archive's 3MF file and store in printer state."""
+def _load_objects_from_archive(archive, printer_id: int, logger, *, keep_skipped: bool = False) -> None:
+    """Extract printable objects from an archive's 3MF file and store in printer state.
+
+    A new print starts with no skipped objects, so the list is emptied: a P1S
+    sends ``s_obj`` only in a full status, and the last print's skips would
+    otherwise stay until the next one. ``keep_skipped`` is for the same print
+    picked up again (a restart mid-print, a resume on its subtask_id): the
+    printer has already reported what it skips, and that stands (#3980).
+    """
     try:
         from backend.app.services.archive import extract_printable_objects_from_archive
 
@@ -4864,7 +4871,8 @@ def _load_objects_from_archive(archive, printer_id: int, logger) -> None:
         if printable_objects:
             client.state.printable_objects = printable_objects
             client.state.printable_objects_bbox_all = bbox_all
-            client.state.skipped_objects = []
+            if not keep_skipped:
+                client.state.skipped_objects = []
             logger.info("Loaded %s printable objects for printer %s", len(printable_objects), printer_id)
     except Exception as e:
         logger.debug("Failed to extract printable objects from archive: %s", e)
@@ -4958,7 +4966,8 @@ async def _restore_printable_objects(printer_id: int, state, db, logger) -> None
     archive = await running_print_archive(db, printer_id, state, printing_only=True, by_name=False)
     if archive is not None and archive.file_path:
         if not client.state.printable_objects:
-            _load_objects_from_archive(archive, printer_id, logger)
+            # The same print: keep what the printer reports skipped (#3980).
+            _load_objects_from_archive(archive, printer_id, logger, keep_skipped=True)
         # The slicer's pauses are in-memory only as well (#2984).
         if not client.state.pause_points:
             _load_pauses_from_3mf(
@@ -6566,7 +6575,8 @@ async def on_print_start(printer_id: int, data: dict):
                         "created_by_id": existing_archive.created_by_id,
                     }
                     await _send_print_start_notification(printer_id, data, archive_data, logger)
-                _load_objects_from_archive(existing_archive, printer_id, logger)
+                # The same print: keep what the printer reports skipped (#3980).
+                _load_objects_from_archive(existing_archive, printer_id, logger, keep_skipped=True)
                 if existing_archive.file_path:
                     _load_pauses_from_resumed_archive(existing_archive, printer_id)
                 return

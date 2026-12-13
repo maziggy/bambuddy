@@ -5337,6 +5337,7 @@ class PrintScheduler:
             printers_missing_filament.append((printer_name, [_SHORT_FILAMENT_NEED]))
             short_ids.add(printer_id)
             missing_todo[printer_id] = await short_filaments(printer_id) if short_filaments else []
+            note_missing(printer_id, self._short_notice_filaments(printer_id, missing_todo[printer_id]))
             return True
 
         for printer in printers:

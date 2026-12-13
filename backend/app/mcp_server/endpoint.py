@@ -44,6 +44,7 @@ from backend.app.core.auth import (
     validated_api_key_from_request,
 )
 from backend.app.core.config import APP_VERSION
+from backend.app.mcp_server.snapshot import CAMERA_SNAPSHOT_TOOL
 from backend.app.mcp_server.summaries import SUMMARY_TOOLS, SummaryTool
 from backend.app.mcp_server.tools import InvalidArguments, RouteTool, build_route_tools, check_arguments
 
@@ -65,7 +66,8 @@ _MAX_IMAGE = 5 * 1024 * 1024
 
 INSTRUCTIONS = (
     "Bambuddy manages Bambu Lab 3D printers: live status, the print queue, the print archive, "
-    "the file library and filament inventory. Start with printer_overview and queue_overview. "
+    "the file library and filament inventory. Start with printer_overview and queue_overview; "
+    "camera_snapshot shows what a printer's camera sees. "
     "The other tools are Bambuddy's REST API routes, one tool per route; the API key in use decides "
     "which ones are listed and the routes check it again on every call. Tools marked destructive "
     "act on a physical printer (start, stop, pause, heat, move, G-code) or change or delete data: "
@@ -86,7 +88,7 @@ class MCPEndpoint:
     def __init__(self, app: FastAPI):
         self._app = app
         self._route_tools: dict[str, RouteTool] | None = None
-        self._summaries: dict[str, SummaryTool] = {tool.name: tool for tool in SUMMARY_TOOLS}
+        self._summaries: dict[str, SummaryTool] = {tool.name: tool for tool in (*SUMMARY_TOOLS, CAMERA_SNAPSHOT_TOOL)}
         self._server = Server(
             "bambuddy",
             version=APP_VERSION,

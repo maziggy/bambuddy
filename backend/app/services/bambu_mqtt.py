@@ -8,6 +8,7 @@ but with qos=1 they respond instantly.
 """
 
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -24,6 +25,7 @@ import paho.mqtt.client as mqtt
 
 from backend.app.services.hms_actions import HMSAction, get_actions_for_error_code
 from backend.app.services.hms_errors import alert_level_from_print_error, describe_fault
+from backend.app.services.mqtt_ack import AckStatus, AckTracker
 from backend.app.services.slot_filament_weight import FilamentWeight
 from backend.app.utils.ams_drying import ACTIVE_DRY_STATUSES, DRY_COUNTDOWN_STALL_SECONDS
 from backend.app.utils.ams_humidity import ams_humidity_percent
@@ -1959,24 +1961,16 @@ class BambuMQTTClient:
         # An empty answer for a nozzle the printer doesn't have empties that
         # bucket alone.
         self._kprofiles_by_nozzle: dict[str, list] = {}
-        # Acks for K-profile *writes* (extrusion_cali_set / extrusion_cali_del),
-        # keyed by the sequence_id we sent. The printer echoes it back, measured
-        # on both an X1C and an H2D (#2718). Filled by the MQTT thread, drained
-        # by await_cali_ack.
-        self._pending_cali_acks: dict[str, dict | None] = {}
+        # The printer's answers to our commands, keyed by the sequence_id we
+        # sent: K-profile writes (#2718, await_cali_ack), RFID re-reads (#3206,
+        # _send_rfid_command) and the ams_filament_setting a slot weight waits
+        # for (#3586). Filled by the MQTT thread.
+        self._acks = AckTracker(serial_number)
         # Objects sent in skip_objects that the printer's s_obj list has not
         # shown yet: object id -> when it was sent. And the ids of each
         # command by its sequence_id, for its answer.
         self._unconfirmed_skips: dict[int, float] = {}
         self._skip_commands: dict[str, list[int]] = {}
-        # Acks for RFID re-reads (ams_get_rfid, and the M620 R gcode_line
-        # fallback), keyed the same way. Drained by ams_refresh_tray (#3206).
-        self._pending_rfid_acks: dict[str, dict | None] = {}
-        # Slot weights waiting for the printer to accept the ams_filament_setting
-        # sent before them, keyed by that command's sequence_id: (ams_id,
-        # tray_id, weight, deadline). Filled by ams_set_filament_setting, drained
-        # by the MQTT thread when the answer comes.
-        self._weights_after_setting: dict[str, tuple[int, int, FilamentWeight, float]] = {}
 
         # Identifies the one project_file *we* dispatched, so its echo on the
         # topic can be told apart from a slicer's. One-shot: consumed by the
@@ -2504,6 +2498,9 @@ class BambuMQTTClient:
         # waits on it — every callback path must fire it.
         if self._disconnection_event:
             self._disconnection_event.set()
+
+        # Nobody waiting on a command answer will get one over this session.
+        self._acks.fail_all(AckStatus.DISCONNECTED)
 
         # If we intentionally closed the socket for stale reconnect, don't broadcast
         # another state change — check_staleness() already set connected=False and
@@ -3155,9 +3152,7 @@ class BambuMQTTClient:
                         print_data.get("sequence_id"),
                     )
                     logger.debug("[%s] %s full response: %s", self.serial_number, cmd, print_data)
-                    ack_seq = str(print_data.get("sequence_id", ""))
-                    if ack_seq in self._pending_cali_acks:
-                        self._pending_cali_acks[ack_seq] = print_data
+                    self._acks.resolve(str(print_data.get("sequence_id", "")), cmd, print_data)
                 elif cmd == "skip_objects":
                     self._handle_skip_objects_answer(print_data)
                 elif cmd in ("extrusion_cali_sel", "ams_filament_setting"):
@@ -3203,7 +3198,8 @@ class BambuMQTTClient:
                             print_data.get("tray_id"),
                         )
                     if cmd == "ams_filament_setting":
-                        self._send_weight_after_setting(print_data)
+                        # A slot weight may be waiting for this answer (#3586).
+                        self._acks.resolve(str(print_data.get("sequence_id", "")), cmd, print_data)
                 # One per spool assignment at most, and the printer's verdict
                 # on the slot weight it was sent.
                 elif cmd == "set_filament_weight":
@@ -3227,8 +3223,8 @@ class BambuMQTTClient:
                 ack_seq = str(print_data.get("sequence_id", ""))
                 if (
                     cmd in ("ams_get_rfid", "gcode_line")
-                    and ack_seq in self._pending_rfid_acks
                     and "result" in print_data
+                    and self._acks.resolve(ack_seq, cmd, print_data)
                 ):
                     logger.info(
                         "[%s] %s response: result=%s reason=%s seq=%s",
@@ -3238,7 +3234,6 @@ class BambuMQTTClient:
                         print_data.get("reason", ""),
                         ack_seq,
                     )
-                    self._pending_rfid_acks[ack_seq] = print_data
                 # Check for developer mode probe response
                 if (
                     cmd == "ams_filament_setting"
@@ -8118,11 +8113,11 @@ class BambuMQTTClient:
         well under a second — measured at 70-150ms — which is comfortably
         before an async caller gets back to awaiting.
         """
-        self._pending_cali_acks[seq_id] = None
+        self._acks.arm(seq_id, command["print"]["command"])
         try:
             self._client.publish(self.topic_publish, json.dumps(command), qos=1)
         except Exception:
-            self._pending_cali_acks.pop(seq_id, None)
+            self._acks.discard(seq_id)
             raise
         return True
 
@@ -8134,25 +8129,12 @@ class BambuMQTTClient:
         detail string, because "no answer" is not evidence of rejection and
         older firmware may not answer at all. Callers that need certainty read
         the calibration table back.
-
-        Polled rather than event-driven on purpose: the ack is filled in by the
-        MQTT callback thread, and polling a dict costs one lookup every 50ms
-        for at most a few hundred milliseconds, against the cross-thread
-        event plumbing it would otherwise take.
         """
-        deadline = time.monotonic() + timeout
-        try:
-            while time.monotonic() < deadline:
-                ack = self._pending_cali_acks.get(seq_id)
-                if ack is not None:
-                    result = str(ack.get("result", "")).lower()
-                    reason = str(ack.get("reason", "") or "")
-                    if result == "fail":
-                        return (False, reason or "printer reported failure")
-                    return (True, reason)
-                await asyncio.sleep(0.05)
-        finally:
-            self._pending_cali_acks.pop(seq_id, None)
+        ack = await self._acks.wait(seq_id, timeout)
+        if ack.refused:
+            return (False, ack.reason)
+        if ack.status == AckStatus.ACCEPTED:
+            return (True, ack.reason)
         logger.warning("[%s] No ack for K-profile write seq=%s within %.1fs", self.serial_number, seq_id, timeout)
         return (True, CALI_ACK_UNCONFIRMED)
 
@@ -9231,23 +9213,14 @@ class BambuMQTTClient:
         timeout = self._rfid_ack_timeout
         seq_id = self._next_sequence_id()
         command = {"print": {**print_command, "sequence_id": seq_id}}
-        self._pending_rfid_acks[seq_id] = None
+        self._acks.arm(seq_id, print_command["command"])
         try:
             self._client.publish(self.topic_publish, json.dumps(command), qos=1)
-            deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline:
-                ack = self._pending_rfid_acks.get(seq_id)
-                if ack is not None:
-                    if str(ack.get("result", "")).lower() == "fail":
-                        return str(ack.get("reason", "") or "") or "printer reported failure"
-                    return None
-                await asyncio.sleep(0.05)
-        finally:
-            self._pending_rfid_acks.pop(seq_id, None)
-        logger.info(
-            "[%s] No answer to %s seq=%s within %.1fs", self.serial_number, print_command["command"], seq_id, timeout
-        )
-        return None
+        except Exception:
+            self._acks.discard(seq_id)
+            raise
+        ack = await self._acks.wait(seq_id, timeout)
+        return ack.reason if ack.refused else None
 
     def _filament_setting_wire_ids(self, ams_id: int, tray_id: int) -> tuple[int, int, int]:
         """The ``(ams_id, tray_id, slot_id)`` an ams_filament_setting names a slot by."""
@@ -9331,15 +9304,11 @@ class BambuMQTTClient:
             # the setting (CtrlSetFilamentWeightAfter). The answer is matched
             # by its sequence_id, so this command gets one of its own.
             sequence_id = self._next_sequence_id()
-            now = time.monotonic()
-            for seq in [s for s, pending in list(self._weights_after_setting.items()) if pending[3] <= now]:
-                self._weights_after_setting.pop(seq, None)
-            self._weights_after_setting[sequence_id] = (
-                ams_id,
-                tray_id,
-                then_weight,
-                now + self._weight_after_setting_timeout,
+            timeout = self._weight_after_setting_timeout
+            send_weight = functools.partial(
+                self._send_weight_after_setting, ams_id, tray_id, then_weight, time.monotonic() + timeout
             )
+            self._acks.arm(sequence_id, "ams_filament_setting", on_answer=send_weight, expires_in=max(timeout, 0.0))
 
         command = {
             "print": {
@@ -9455,16 +9424,15 @@ class BambuMQTTClient:
         self._client.publish(self.topic_publish, json.dumps(command), qos=1)
         return True
 
-    def _send_weight_after_setting(self, answer: dict) -> None:
+    def _send_weight_after_setting(
+        self, ams_id: int, tray_id: int, weight: FilamentWeight, deadline: float, answer: dict
+    ) -> None:
         """Send the slot weight that waited for this ams_filament_setting answer.
 
-        Only after an explicit ``success`` in time, as Bambu Studio: a refusal,
-        an answer without a result or a late one drops it.
+        Called by the ack tracker on the MQTT thread. Only after an explicit
+        ``success`` in time, as Bambu Studio: a refusal, an answer without a
+        result or a late one drops it.
         """
-        pending = self._weights_after_setting.pop(str(answer.get("sequence_id", "")), None)
-        if pending is None:
-            return
-        ams_id, tray_id, weight, deadline = pending
         result = answer.get("result")
         late = time.monotonic() > deadline
         if late or not isinstance(result, str) or result.lower() != "success":

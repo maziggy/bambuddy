@@ -8,6 +8,7 @@ import { recoverFromMissingChunk } from '../utils/lazyPage';
 import en from './locales/en';
 
 const LOCALE_LOADERS: Record<string, () => Promise<{ default: ResourceLanguage }>> = {
+  cs: () => import('./locales/cs'),
   de: () => import('./locales/de'),
   es: () => import('./locales/es'),
   fr: () => import('./locales/fr'),
@@ -25,6 +26,24 @@ const LOCALE_LOADERS: Record<string, () => Promise<{ default: ResourceLanguage }
   uk: () => import('./locales/uk'),
 };
 
+// The catalogs permit only _one/_other. i18next 26 does not fall back from
+// Czech _few (2–4) or _many (fractions) to _other within the same language.
+// Add runtime aliases when loading Czech; keep the canonical catalog intact.
+function withCzechPluralFallbacks(resource: ResourceLanguage): ResourceLanguage {
+  const result: ResourceLanguage = {};
+  for (const [key, value] of Object.entries(resource)) {
+    result[key] = value && typeof value === 'object'
+      ? withCzechPluralFallbacks(value)
+      : value;
+    if (key.endsWith('_other') && typeof value === 'string') {
+      const base = key.slice(0, -6);
+      result[`${base}_few`] = value;
+      result[`${base}_many`] = value;
+    }
+  }
+  return result;
+}
+
 /** Hands i18next a language's file when it needs that language. i18next
  *  loads it before switching, so the interface never shows a half-loaded
  *  language. */
@@ -38,7 +57,9 @@ export const localeBackend: BackendModule = {
       return;
     }
     load().then(
-      (module) => callback(null, module.default),
+      (module) => callback(null, language === 'cs'
+        ? withCzechPluralFallbacks(module.default)
+        : module.default),
       (error) => {
         // A tab from before an update asks for a file the update deleted.
         void recoverFromMissingChunk().then((reloading) => {
@@ -49,7 +70,7 @@ export const localeBackend: BackendModule = {
   },
 };
 
-const SUPPORTED_LNGS = ['en', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'sv', 'tr', 'uk', 'zh-CN', 'zh-TW'];
+const SUPPORTED_LNGS = ['en', 'cs', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'sv', 'tr', 'uk', 'zh-CN', 'zh-TW'];
 const APPLIANCE_CONSUMED_KEY = 'bambuddy_appliance_locale_consumed';
 
 /** Keep `<html lang>` on the language in use. Left at "en", a page shown in

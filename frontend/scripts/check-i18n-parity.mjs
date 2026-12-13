@@ -1,4 +1,4 @@
-// Verifies parity across locale files (en / de / fr / it / ja / pt-BR / zh-CN / zh-TW):
+// Verifies parity across locale files (en / cs / de / fr / it / ja / pt-BR / zh-CN / zh-TW):
 //   1. Leaf-key sets are identical
 //   2. Each leaf's {{placeholder}} set is identical
 //   3. Plural suffixes: every en key ending in _plural / _one / _other must
@@ -585,7 +585,26 @@ const PL_COGNATES = [
   'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
+// Czech technical terms, shared names, and language-neutral formats.
+// Prose is translated in cs.ts; each exception below is an exact value.
+const CS_COGNATES = [
+  'Finance', 'Filament', 'Model', 'Ext', 'Firmware', 'Interval',
+  'Disk', 'Cloud', 'Slicer', 'Data', 'Hex', 'Port', 'Slot',
+  'Commit', 'Proxy', 'Metadata', 'Test', 'Backend', 'Trend',
+  'Bambu Cloud', 'Orca Cloud', 'README', 'Letter',
+  'Filament (g)', 'Interval (min)', 'Interval ({{type}})',
+  'Filament {{n}}', 'Filament {{index}} ({{type}})',
+  'Slot {{slot}}', 'Slot {{n}}', '{{ams}} Slot {{slot}}',
+  '{{ams}} · Slot {{slot}}', '{{spool}} (slot {{slot}})',
+  '{{filament}} @ {{temp}}°C', '{{weight}}g', '{{count}}h',
+  'MakerWorld: {{designer}}', 'Hex: #{{hex}}',
+  'A4 (210 × 297 mm)', 'EU (DD/MM/YYYY)', 'URL *',
+  'email', '0.020', '({{count}}/8)', '(25%, 50%, 75%)',
+  'EC984C,#6CD4BC,A66EB9,D87694',
+];
+
 const IDENTICAL_TO_EN_ALLOWED = {
+  cs: new Set(CS_COGNATES),
   de: new Set(DE_COGNATES),
   fr: new Set(FR_COGNATES),
   it: new Set(IT_COGNATES),

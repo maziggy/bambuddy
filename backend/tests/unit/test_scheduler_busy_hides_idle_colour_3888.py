@@ -59,7 +59,16 @@ def _no_stock():
 
 class TestMatcher:
     async def _find(
-        self, ctx, *, idle, connected=lambda pid: True, exclude=frozenset(), scheduler=None, extra=(), about=None
+        self,
+        ctx,
+        *,
+        idle,
+        connected=lambda pid: True,
+        exclude=frozenset(),
+        scheduler=None,
+        extra=(),
+        about=None,
+        **kwargs,
     ):
         scheduler = scheduler or PrintScheduler()
         holds: dict[int, list[TodoFilament]] = {}
@@ -85,6 +94,7 @@ class TestMatcher:
                     holds_out=holds,
                     out_of_stock=out_of_stock,
                     about_to_print=about,
+                    **kwargs,
                 )
         return result, holds, out_of_stock
 
@@ -125,11 +135,38 @@ class TestMatcher:
 
     @pytest.mark.asyncio
     async def test_an_idle_printer_held_back_by_something_else_is_named_too(self, ctx):
-        # X1C-2 is interlocked (or drying, behind the gate) yet idle and lacks the colour.
+        # X1C-2 is interlocked (or drying) yet idle and lacks the colour.
         (_, reason), holds, _ = await self._find(ctx, idle=lambda pid: pid != 1, exclude={1, 2})
 
         assert reason == f"{WAITING} | Busy: X1C-1"
         assert set(holds) == {2, 3}
+
+    @pytest.mark.asyncio
+    async def test_an_idle_printer_whose_last_print_failed_is_not_asked_to_load_the_colour(self, ctx):
+        # "Only if the previous print succeeded" (#3965): the gate would refuse
+        # X1C-2 once the colour is loaded, held back by an interlock or not.
+        for exclude in ({1, 2}, {1}):
+            (_, reason), holds, _ = await self._find(ctx, idle=lambda pid: pid != 1, exclude=exclude, failed_ids={2})
+
+            assert "X1C-2 (needs" not in reason
+            assert reason.startswith("Waiting for filament: X1C-3 (needs PLA (Red)) | ")
+            assert set(holds) == {3}
+
+    @pytest.mark.asyncio
+    async def test_a_busy_printer_with_the_colour_and_a_short_spool_is_still_named(self, ctx):
+        # Loaded filament first (#3964): X1C-1 has the red but too little of it.
+        (_, reason), holds, _ = await self._find(
+            ctx,
+            idle=lambda pid: pid != 1,
+            is_short=AsyncMock(side_effect=lambda pid: pid == 1),
+            short_is_missing=True,
+        )
+
+        assert reason == (
+            "Waiting for filament: X1C-1 (needs more filament); X1C-2 (needs PLA (Red)); "
+            "X1C-3 (needs PLA (Red)) | Busy: X1C-1"
+        )
+        assert set(holds) == {1, 2, 3}
 
     @pytest.mark.asyncio
     async def test_a_name_two_printers_share_names_only_the_idle_one(self, ctx):

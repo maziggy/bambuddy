@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from backend.app.services.bambu_mqtt import CALI_ACK_UNCONFIRMED, BambuMQTTClient
+from backend.app.services.bambu_mqtt import CALI_ACK_UNCONFIRMED, SEQUENCE_ID_START, BambuMQTTClient
 
 
 def _client() -> BambuMQTTClient:
@@ -44,6 +44,43 @@ class TestKProfileWrites:
         # Silence is still not a refusal: the write may have reached the printer.
         assert ok and detail == CALI_ACK_UNCONFIRMED
         assert client._acks.pending_count == 0
+
+
+class TestDisconnect:
+    def test_a_spurious_disconnect_keeps_the_waits(self):
+        # paho can report a clean disconnect while messages still arrive.
+        client = _client()
+        client._last_message_time = time.time()
+        client._acks.arm("41", "ams_get_rfid")
+
+        client._on_disconnect(None, None, None, 0)
+
+        assert client._acks.is_pending("41") and client._acks.answer("41") is None
+
+    @pytest.mark.asyncio
+    async def test_a_stale_reconnect_keeps_the_waits(self):
+        client = _client()
+        client._stale_reconnecting = True
+        client._acks.arm("41", "ams_get_rfid")
+
+        client._on_disconnect(None, None, None, 0)
+
+        assert (await client._acks.wait("41", timeout=0.1)).status.value == "timeout"
+
+    @pytest.mark.asyncio
+    async def test_an_rfid_wait_ended_by_a_disconnect_is_not_a_refusal(self):
+        client = _client()
+        client._client.publish.side_effect = lambda *_a, **_kw: client._on_disconnect(None, None, None, 1)
+
+        assert await client._send_rfid_command({"command": "ams_get_rfid", "ams_id": 0, "slot_id": 1}) is None
+
+
+class TestSequenceIds:
+    def test_they_start_above_a_slicers_counter(self):
+        client = _client()
+        client.set_kprofile(filament_id="GFL99", name="test", k_value="0.022000")
+
+        assert int(_sent(client)["sequence_id"]) == SEQUENCE_ID_START + 1
 
 
 class TestRfidReRead:

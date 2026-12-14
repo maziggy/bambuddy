@@ -1214,6 +1214,12 @@ def nozzle_print_time_s(value: object) -> int | None:
 # in time. Not a refusal: firmware that predates the ack never answers.
 CALI_ACK_UNCONFIRMED = "no acknowledgement from printer"
 
+# Where this client's sequence_ids start. Answers are matched by sequence_id
+# and command, and Bambu Studio numbers its commands from a counter that
+# starts low on every connect, so ours start where a slicer session won't
+# reach. Well inside a signed 32-bit int, in case firmware parses it as one.
+SEQUENCE_ID_START = 1_000_000
+
 
 class KProfileReadError(Exception):
     """The printer's K-profile table could not be read: not connected, or no
@@ -1937,7 +1943,10 @@ class BambuMQTTClient:
         # keyed by the sequence_id we sent, so two concurrent requests for
         # different nozzle sizes can't steal each other's response (#1748).
         # Value: {"nozzle": str, "event": asyncio.Event, "profiles": list | None}.
-        self._sequence_id: int = 0
+        # Starts high, not at 0: Bambu Studio and other clients on the same
+        # report topic number their commands from a low counter too, and an
+        # answer is matched by sequence_id and command. See _next_sequence_id.
+        self._sequence_id: int = SEQUENCE_ID_START
         # Commands go out from the event loop and from paho's network thread (on
         # connect, and a slot weight once its setting is accepted), so the
         # counter is taken under a lock: see _next_sequence_id.
@@ -2499,9 +2508,6 @@ class BambuMQTTClient:
         if self._disconnection_event:
             self._disconnection_event.set()
 
-        # Nobody waiting on a command answer will get one over this session.
-        self._acks.fail_all(AckStatus.DISCONNECTED)
-
         # If we intentionally closed the socket for stale reconnect, don't broadcast
         # another state change — check_staleness() already set connected=False and
         # notified the UI.  Just log and let paho auto-reconnect.
@@ -2527,6 +2533,11 @@ class BambuMQTTClient:
             return
 
         self._note_drying_out_of_sight(disconnected=True)
+
+        # A real drop: end the waits for command answers now instead of after
+        # their timeout. They report "sent, unconfirmed", not a refusal: a
+        # qos=1 publish can still reach the printer after the reconnect.
+        self._acks.fail_all(AckStatus.DISCONNECTED)
 
         # Carry the last CONNACK refusal into the disconnect line. paho reports
         # the drop that follows a refused CONNACK as "Unspecified error", so on

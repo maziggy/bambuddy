@@ -2547,7 +2547,20 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     # the key — so the badge could sit unreachable indefinitely. The flag flips at
     # most once per drying cycle, so it costs no mid-print broadcast traffic.
     ams_dry_key = (
-        tuple((a.get("dry_time", 0), bool(a.get("dry_countdown_stalled"))) for a in (state.raw_data.get("ams") or []))
+        tuple(
+            (
+                a.get("dry_time", 0),
+                bool(a.get("dry_countdown_stalled")),
+                (
+                    ds.get("dry_filament"),
+                    ds.get("dry_temperature"),
+                    ds.get("dry_duration"),
+                )
+                if isinstance((ds := a.get("dry_setting")), dict)
+                else None,
+            )
+            for a in (state.raw_data.get("ams") or [])
+        )
         if state.raw_data
         else ()
     )

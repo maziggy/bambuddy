@@ -25,7 +25,11 @@ import paho.mqtt.client as mqtt
 from backend.app.services.hms_actions import HMSAction, get_actions_for_error_code
 from backend.app.services.hms_errors import alert_level_from_print_error, describe_fault
 from backend.app.services.slot_filament_weight import FilamentWeight
-from backend.app.utils.ams_drying import ACTIVE_DRY_STATUSES, DRY_COUNTDOWN_STALL_SECONDS
+from backend.app.utils.ams_drying import (
+    ACTIVE_DRY_STATUSES,
+    DRY_COUNTDOWN_STALL_SECONDS,
+    firmware_drying_target,
+)
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.paho_teardown import discard_queued_publishes, retire_paho_client
 from backend.app.utils.tray_ids import (
@@ -4692,6 +4696,8 @@ class BambuMQTTClient:
             if current > 0:
                 if seen_before and previous == 0:
                     self._drying_stops_sent.discard(ams_id)
+                cached_target = self._drying_targets.get(ams_id)
+                fw_target = firmware_drying_target(ams_unit)
                 cycle = self._dry_cycles.get(ams_id)
                 if cycle is None or previous == 0:
                     cycle = {
@@ -4699,11 +4705,17 @@ class BambuMQTTClient:
                         # A rise from an observed 0 is the cycle's first minute.
                         # A first sighting already counting down is not.
                         "start_seen": seen_before,
-                        "target": self._drying_targets.get(ams_id),
+                        "target": dict(cached_target) if cached_target else None,
                     }
                     self._dry_cycles[ams_id] = cycle
                 elif current > int(cycle["peak"]):
                     cycle["peak"] = current
+                if fw_target:
+                    existing = cycle.get("target")
+                    base = existing if isinstance(existing, dict) else (cached_target or {})
+                    cycle["target"] = {**base, **fw_target}
+                elif cycle.get("target") is None and cached_target:
+                    cycle["target"] = dict(cached_target)
                 # The slots this cycle dries, on a rack AMS: its drying zone's,
                 # from the first push that reports them (#3891).
                 if not cycle.get("slots"):
@@ -4722,6 +4734,7 @@ class BambuMQTTClient:
             )
             if previous > 0 and current == 0:
                 stopped = ams_id in self._drying_stops_sent
+                cycle = self._dry_cycles.pop(ams_id, None) or {"peak": previous, "start_seen": False, "target": None}
                 if cut_off:
                     # Not a finished cycle: nothing may act on it as one, as
                     # the drying auto-off did by switching the plug off again
@@ -4737,10 +4750,12 @@ class BambuMQTTClient:
                         previous,
                     )
                 else:
-                    self._log_drying_cycle_end(ams_id, previous, ams_unit, self._drying_targets.pop(ams_id, None))
+                    popped_target = self._drying_targets.pop(ams_id, None)
+                    cycle_target = cycle.get("target")
+                    log_target = cycle_target if isinstance(cycle_target, dict) else popped_target
+                    self._log_drying_cycle_end(ams_id, previous, ams_unit, log_target)
                     if self.on_drying_complete:
                         self.on_drying_complete(ams_id)
-                cycle = self._dry_cycles.pop(ams_id, None) or {"peak": previous, "start_seen": False, "target": None}
                 if self.on_drying_cycle_end:
                     self.on_drying_cycle_end(
                         self._drying_cycle_end(

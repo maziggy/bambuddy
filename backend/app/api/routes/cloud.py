@@ -69,6 +69,7 @@ from backend.app.services.bambu_cloud_credentials import (
     mark_cloud_token_invalid,
 )
 from backend.app.services.cloud_preset_refs import retarget_cloud_preset, retarget_spoolman_spools
+from backend.app.utils.cloud_base_presets import CLOUD_BASE_PRESETS
 from backend.app.utils.filament_ids import filament_id_to_setting_id
 from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
@@ -1316,6 +1317,29 @@ async def get_builtin_filaments(
     frontend when cloud and local profiles are unavailable.
     """
     return [{"filament_id": fid, "name": name} for fid, name in BUILTIN_FILAMENT_NAMES.items()]
+
+
+@router.get("/base-presets", response_model=SlicerSettingsResponse)
+async def get_base_presets(
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.CLOUD_AUTH),
+):
+    """Bambu's own presets a custom cloud preset can inherit from (#3982).
+
+    Bambu Cloud's preset list no longer returns them (its "public" part is
+    empty), so New Preset had nothing to offer as the base. These come from
+    Bambu Studio's profiles instead, with the setting_id the cloud takes as
+    ``base_id``. Static: no cloud call, no sign-in needed to read them.
+    """
+    slots = {"filament": "filament", "print": "process", "printer": "printer"}
+    return SlicerSettingsResponse(
+        **{
+            slot: [
+                SlicerSetting(setting_id=setting_id, name=name, type=slot)
+                for setting_id, name in CLOUD_BASE_PRESETS[preset_type]
+            ]
+            for preset_type, slot in slots.items()
+        }
+    )
 
 
 # filament_id → name mappings (resolved from cloud preset details), one per

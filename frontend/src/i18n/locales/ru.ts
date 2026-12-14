@@ -9695,6 +9695,7 @@ export default {
       restoreFile: "Восстановить файл из корзины",
       loadFilamentOn: "Загрузите филамент в",
       plateChangerEmpty: "Устройство смены пластин пусто",
+      noSdCard: "Вставьте SD-карту",
       replaceSpool: "Заменить катушку",
       replaceSpoolOn: "Заменить катушку в",
     },

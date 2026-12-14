@@ -1174,6 +1174,16 @@ async def queue_todo(
         # An interlock lookup that fails shows no interlock, as for the scheduler.
         interlock = {}
     power_failed = [pid for pid in _scheduler.power_on_failed_printers() if pid in printer_names]
+    # Printers that say their card slot is empty (#3993), as the scheduler reads them.
+    from backend.app.services.print_storage import reports_no_card
+
+    no_sd_card = [
+        row.id
+        for row in printer_rows
+        if row.id in printer_names
+        and printer_manager.is_connected(row.id)
+        and reports_no_card(printer_manager.get_status(row.id), row.model)
+    ]
 
     return build_todo(
         jobs,
@@ -1184,6 +1194,7 @@ async def queue_todo(
         power_failed,
         plate_changer_empty,
         {row.id: row.model for row in printer_rows},
+        no_sd_card,
     )
 
 

@@ -10073,6 +10073,7 @@ export default {
       restoreFile: "從垃圾桶還原檔案",
       loadFilamentOn: "裝入耗材到",
       plateChangerEmpty: "換板器已空",
+      noSdCard: "插入 SD 卡",
       replaceSpool: "更換料盤",
       replaceSpoolOn: "更換料盤：",
     },

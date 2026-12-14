@@ -3168,6 +3168,7 @@ export interface DiscoveredTasmotaDevice {
 export type QueueTodoKind =
   | 'plate_clear'
   | 'plate_changer_empty'
+  | 'no_sd_card'
   | 'load_filament'
   | 'start_staged'
   | 'sensor_interlock'

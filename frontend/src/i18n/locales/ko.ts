@@ -9713,6 +9713,7 @@ export default {
       restoreFile: "휴지통에서 파일 복원",
       loadFilamentOn: "필라멘트 넣기:",
       plateChangerEmpty: "플레이트 체인저 비어 있음",
+      noSdCard: "SD 카드를 넣으세요",
       replaceSpool: "스풀 교체",
       replaceSpoolOn: "스풀 교체:",
     },

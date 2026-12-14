@@ -224,6 +224,19 @@ def external_storage_present(state: object | None) -> bool:
     return not (getattr(state, "sdcard_reported", False) and not getattr(state, "sdcard", False))
 
 
+def reports_no_card(state: object | None, model: str | None) -> bool:
+    """Whether a printer has said its card slot is empty, so a print cannot be uploaded to it (#3993).
+
+    Measured: a P1S without its card refused every upload with 550, an H2D
+    with 553, internal eMMC or not. The A1 and A1 mini have no slot and print
+    from internal storage, so they never count. A printer that has not said
+    anything about its slot counts as having a card (#2780).
+    """
+    from backend.app.utils.printer_models import has_external_storage
+
+    return state is not None and has_external_storage(model) and not external_storage_present(state)
+
+
 def print_file_reachable_over_ftp(state: object | None) -> StorageVerdict:
     """Decide whether to run an FTPS sweep for the print *state* is running.
 

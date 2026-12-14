@@ -3127,7 +3127,7 @@ export default {
     financeBudgetResetDay: 'Resetdag',
     financeBudgetResetDayHelp: 'Voor korte maanden wordt op de laatste dag van de maand gereset.',
     financeBudgetResetTimezone: 'Tijdzone voor reset',
-    financeBudgetResetTimezoneHelp: 'Start van budgetperiode wordt in deze tijdzone berekend.")',
+    financeBudgetResetTimezoneHelp: 'Start van budgetperiode wordt in deze tijdzone berekend.',
     rebuildLedger: 'Portemonnee-grootboek opnieuw opbouwen',
     rebuildLedgerStarted: 'Opnieuw opbouwen van grootboek gestart',
     rebuildLedgerConfirmTitle: 'Portemonnee-grootboek opnieuw opbouwen?',

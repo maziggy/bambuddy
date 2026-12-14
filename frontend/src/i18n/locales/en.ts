@@ -3129,7 +3129,7 @@ export default {
     financeBudgetResetDay: 'Reset Day',
     financeBudgetResetDayHelp: 'For short months, reset uses the last day of the month.',
     financeBudgetResetTimezone: 'Reset timezone',
-    financeBudgetResetTimezoneHelp: 'Budget window start is calculated in this timezone.")',
+    financeBudgetResetTimezoneHelp: 'Budget window start is calculated in this timezone.',
     rebuildLedger: 'Rebuild wallet ledger',
     rebuildLedgerStarted: 'Ledger rebuild started',
     rebuildLedgerConfirmTitle: 'Rebuild wallet ledger?',

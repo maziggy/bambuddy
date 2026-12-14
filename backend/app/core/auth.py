@@ -16,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import PyJWTError as JWTError
 from passlib.context import CryptContext
 from passlib.exc import PasswordSizeError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -31,6 +31,7 @@ from backend.app.core.printer_scope import (
 )
 from backend.app.models.api_key import APIKey
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, TokenType
+from backend.app.models.connected_app import CLIENT_TYPE_NATIVE, ConnectedApp
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.services.camera_own_view import own_open_run, print_changes
@@ -617,7 +618,7 @@ def require_api_key_scope(
                 if username is None:
                     raise credentials_exception
                 jti: str | None = payload.get("jti")
-                if not jti or await is_jti_revoked(jti, db):
+                if not jti or await is_jti_revoked(jti, db, payload):
                     raise credentials_exception
                 iat: int | float | None = payload.get("iat")
             except JWTError:
@@ -633,6 +634,7 @@ def require_api_key_scope(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"Missing required permissions: {user_permission.value}",
                 )
+            _authenticated_user.set((credentials.credentials, user))
             return ScopedCaller(user=user)
 
     return permission_checker
@@ -1263,6 +1265,9 @@ class StreamOpener:
     # for a stream opened on camera:view.
     own_run_id: int | None = None
     own_print_changes: int = 0
+    # The connected app that minted the token with its login token (#3293):
+    # the stream ends once the app no longer holds access for the user.
+    app_id: int | None = None
 
 
 # The answer to a camera:view_own user whose credential is good but whose print
@@ -1342,6 +1347,7 @@ async def camera_stream_access(
                 started_at=minted,
                 own_run_id=own[0] if own is not None else None,
                 own_print_changes=own[1] if own is not None else 0,
+                app_id=row.provider_id,
             )
 
         # Long-lived path. Imported lazily so the auth module stays importable
@@ -1382,7 +1388,8 @@ async def stream_opener_still_allowed(opener: StreamOpener, printer_id: int) -> 
     token's owner for a long-lived one) and the printer must still be in scope.
     A user's stream opened on camera:view_own (#3854) may go on without
     camera:view while they hold camera:view_own and the run it was opened for
-    is still open on the printer and theirs.
+    is still open on the printer and theirs. A stream a connected app opened
+    ends once the app no longer holds access for the user (#3293).
     """
     from backend.app.models.long_lived_token import LongLivedToken
     from backend.app.services.long_lived_tokens import _is_expired
@@ -1428,6 +1435,10 @@ async def stream_opener_still_allowed(opener: StreamOpener, printer_id: int) -> 
                         return False
                     changed = user.password_changed_at
                     if changed is not None and changed.replace(tzinfo=None) > opener.started_at:
+                        return False
+                    if opener.app_id is not None and not await app_access_live(
+                        db, opener.app_id, username=opener.username
+                    ):
                         return False
                     scope = await principal_printer_scope(db, opener.username, None)
                 else:
@@ -1601,7 +1612,8 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
         expire = now + expires_delta
     else:
         expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    jti = secrets.token_hex(16)
+    # A connected app's login token comes with the jti already on record.
+    jti = to_encode.get("jti") or secrets.token_hex(16)
     to_encode.setdefault("auth_time", int(now.timestamp()))
     to_encode.update({"exp": expire, "jti": jti, "iat": now})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
@@ -1639,6 +1651,15 @@ async def revoke_jti(jti: str, expires_at: datetime, username: str | None = None
     from sqlalchemy.exc import IntegrityError
 
     async with async_session() as db:
+        # A connected app's login token takes its record along, so the user's
+        # connected apps no longer show it as signed in (#3293).
+        await db.execute(
+            delete(AuthEphemeralToken).where(
+                AuthEphemeralToken.token == f"ca_{jti}",
+                AuthEphemeralToken.token_type == TokenType.CONNECT_ACCESS,
+            )
+        )
+        await db.commit()
         revoked = AuthEphemeralToken(
             token=jti,
             token_type="revoked_jti",
@@ -1652,7 +1673,41 @@ async def revoke_jti(jti: str, expires_at: datetime, username: str | None = None
             await db.rollback()  # jti already revoked — desired state, ignore
 
 
-async def is_jti_revoked(jti: str, db: AsyncSession | None = None) -> bool:
+async def app_access_live(
+    db: AsyncSession, app_id: int, *, jti: str | None = None, username: str | None = None
+) -> bool:
+    """Whether a connected app still holds access (#3293): the app exists, is
+    enabled and may still act as the user, and the record of a login token
+    handed to it is still there -- the one with ``jti``, or with ``username``
+    any of that user's that has not expired.
+
+    Every way of taking access back deletes those records: the user revoking
+    the app, an admin disabling or deleting it or turning off "May act as the
+    user", and the user being deactivated or deleted. Checked on every
+    request, so a token minted while one of those commits dies with the
+    others instead of surviving it.
+    """
+    conditions = [
+        AuthEphemeralToken.token_type == TokenType.CONNECT_ACCESS,
+        AuthEphemeralToken.provider_id == app_id,
+        ConnectedApp.enabled.is_(True),
+        or_(ConnectedApp.client_type == CLIENT_TYPE_NATIVE, ConnectedApp.can_act_as_user.is_(True)),
+    ]
+    if jti is not None:
+        conditions.append(AuthEphemeralToken.token == f"ca_{jti}")
+    if username is not None:
+        conditions.append(func.lower(AuthEphemeralToken.username) == username.lower())
+        conditions.append(AuthEphemeralToken.expires_at > datetime.now(timezone.utc).replace(tzinfo=None))
+    row = await db.execute(
+        select(AuthEphemeralToken.id)
+        .join(ConnectedApp, ConnectedApp.id == AuthEphemeralToken.provider_id)
+        .where(*conditions)
+        .limit(1)
+    )
+    return row.first() is not None
+
+
+async def is_jti_revoked(jti: str, db: AsyncSession | None = None, claims: dict | None = None) -> bool:
     """Return True if the given jti has been revoked.
 
     Pass ``db`` to reuse the caller's session instead of opening a new one
@@ -1660,6 +1715,10 @@ async def is_jti_revoked(jti: str, db: AsyncSession | None = None) -> bool:
     second checkout per request doubled pool pressure — a login burst then
     exhausted the pool. With ``db`` omitted a short session is opened as before,
     for callers that check the jti before they have a session open.
+
+    Pass the token's ``claims`` too: a connected app's login token (``azp``)
+    also counts as revoked once the app no longer holds access
+    (app_access_live).
     """
 
     async def _query(session: AsyncSession) -> bool:
@@ -1669,7 +1728,12 @@ async def is_jti_revoked(jti: str, db: AsyncSession | None = None) -> bool:
                 AuthEphemeralToken.token_type == "revoked_jti",
             )
         )
-        return result.scalar_one_or_none() is not None
+        if result.scalar_one_or_none() is not None:
+            return True
+        if claims is not None and claims.get("azp"):
+            app_id = claims.get("app_id")
+            return not isinstance(app_id, int) or not await app_access_live(session, app_id, jti=jti)
+        return False
 
     if db is not None:
         return await _query(db)
@@ -1957,13 +2021,14 @@ async def get_current_user_optional(
         raise _unauthorized  # I6: revoked token → 401, not anonymous
 
     async with async_session() as db:
-        if await is_jti_revoked(jti, db):
+        if await is_jti_revoked(jti, db, payload):
             raise _unauthorized  # I6: revoked token → 401, not anonymous
         user = await get_user_by_username(db, username)
         if user is None or not user.is_active:
             raise _unauthorized
         if not _is_token_fresh(iat, user):
             raise _unauthorized
+        _authenticated_user.set((token, user))
         return user
 
 
@@ -1993,7 +2058,7 @@ async def get_current_user(
         raise credentials_exception
 
     async with async_session() as db:
-        if await is_jti_revoked(jti, db):
+        if await is_jti_revoked(jti, db, payload):
             raise credentials_exception
         user = await get_user_by_username(db, username)
         if user is None:
@@ -2071,7 +2136,7 @@ async def require_auth_if_enabled(
                         headers={"WWW-Authenticate": "Bearer"},
                     )
                 jti: str | None = payload.get("jti")
-                if not jti or await is_jti_revoked(jti, db):
+                if not jti or await is_jti_revoked(jti, db, payload):
                     raise HTTPException(
                         status_code=status.HTTP_401_UNAUTHORIZED,
                         detail="Could not validate credentials",
@@ -2168,7 +2233,7 @@ def require_admin_if_auth_enabled():
                         headers={"WWW-Authenticate": "Bearer"},
                     )
                 jti: str | None = payload.get("jti")
-                if not jti or await is_jti_revoked(jti, db):
+                if not jti or await is_jti_revoked(jti, db, payload):
                     raise HTTPException(
                         status_code=status.HTTP_401_UNAUTHORIZED,
                         detail="Could not validate credentials",
@@ -2200,6 +2265,7 @@ def require_admin_if_auth_enabled():
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="Requires admin role",
                 )
+            _authenticated_user.set((credentials.credentials, user))
             return user
 
     return admin_checker
@@ -2714,7 +2780,7 @@ def require_permission_if_auth_enabled(*permissions: str | Permission):
                             headers={"WWW-Authenticate": "Bearer"},
                         )
                     jti: str | None = payload.get("jti")
-                    if not jti or await is_jti_revoked(jti, db):
+                    if not jti or await is_jti_revoked(jti, db, payload):
                         raise HTTPException(
                             status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Could not validate credentials",
@@ -2841,7 +2907,7 @@ def require_any_permission_if_auth_enabled(*permissions: str | Permission):
                             headers={"WWW-Authenticate": "Bearer"},
                         )
                     jti: str | None = payload.get("jti")
-                    if not jti or await is_jti_revoked(jti, db):
+                    if not jti or await is_jti_revoked(jti, db, payload):
                         raise HTTPException(
                             status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Could not validate credentials",
@@ -3173,7 +3239,7 @@ def require_ownership_permission(
                             headers={"WWW-Authenticate": "Bearer"},
                         )
                     jti: str | None = payload.get("jti")
-                    if not jti or await is_jti_revoked(jti, db):
+                    if not jti or await is_jti_revoked(jti, db, payload):
                         raise HTTPException(
                             status_code=status.HTTP_401_UNAUTHORIZED,
                             detail="Could not validate credentials",
@@ -3201,9 +3267,13 @@ def require_ownership_permission(
                         headers={"WWW-Authenticate": "Bearer"},
                     )
 
+                # What this request mints (a download token) counts from this
+                # session, and a connected app's is bound to the app (#3293).
                 if user.has_permission(all_perm):
+                    _authenticated_user.set((token, user))
                     return user, True
                 if user.has_permission(own_perm):
+                    _authenticated_user.set((token, user))
                     return user, False
 
                 raise HTTPException(

@@ -14338,7 +14338,7 @@ async def auth_middleware(request, call_next):
         # Reject revoked tokens first (defense-in-depth gateway check), reusing
         # this session so the gateway adds a single pooled checkout, not two (#2572).
         async with async_session() as db:
-            if await is_jti_revoked(jti, db):
+            if await is_jti_revoked(jti, db, payload):
                 return JSONResponse(
                     status_code=401,
                     content={"detail": "Token has been revoked"},

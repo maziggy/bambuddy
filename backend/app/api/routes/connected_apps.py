@@ -47,7 +47,7 @@ from typing import Annotated
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -594,9 +594,10 @@ def _token_error(status_code: int, error: str) -> HTTPException:
 
 
 async def _mint_login_token(
-    db: AsyncSession, app: ConnectedApp, username: str, auth_time: datetime, session_expires_at: datetime
+    db: AsyncSession, app: ConnectedApp, username: str, jti: str, auth_time: datetime, session_expires_at: datetime
 ) -> tuple[str, datetime] | None:
-    """A login token for the user, capped by the session that consented.
+    """The login token recorded as ``jti`` (exchange_code), capped by the
+    session that consented.
 
     exp = min(now + the session lifetime setting, that session's exp), and
     auth_time is that session's, so a token minted from a token is never worth
@@ -609,6 +610,7 @@ async def _mint_login_token(
     token = create_access_token(
         data={
             "sub": username,
+            "jti": jti,
             "auth_time": int(auth_time.replace(tzinfo=timezone.utc).timestamp()),
             # Which app holds it, for whoever reads the token, and its id for
             # the tokens it mints with it (auth.app_bound)
@@ -626,7 +628,9 @@ async def _mint_login_token(
             AuthEphemeralToken.expires_at < now,
         )
     )
-    db.add(AuthEphemeralToken.new_connect_access(claims["jti"], username, app.id, expires_at))
+    await db.execute(
+        update(AuthEphemeralToken).where(AuthEphemeralToken.token == f"ca_{jti}").values(expires_at=expires_at)
+    )
     return token, expires_at
 
 
@@ -661,7 +665,13 @@ async def exchange_code(
             db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT, max_attempts=MAX_FAILED_TOKEN_EXCHANGES
         )
 
+    # The jti of the login token recorded for this exchange, if any.
+    jti: str | None = None
+
     async def fail(status_code: int, error: str, reason: str) -> HTTPException:
+        if jti is not None:
+            await db.execute(delete(AuthEphemeralToken).where(AuthEphemeralToken.token == f"ca_{jti}"))
+            await db.commit()
         if count_client:
             await record_failed_attempt(db, data.client_id, event_type=EventType.CONNECT_TOKEN_CLIENT)
         await record_failed_attempt(db, client_ip, event_type=EventType.CONNECT_TOKEN_IP)
@@ -709,6 +719,18 @@ async def exchange_code(
         )
     )
     row = consumed.one_or_none()
+    if row is not None and app.acts_as_user:
+        # The login token is on record in the same commit that spends its
+        # code. A revoke that commits after it deletes the record (the token
+        # dies, auth.app_access_live); one that commits before it has already
+        # spent the code, and this exchange finds none. Either way no token
+        # outlives a revoke (#3293).
+        jti = secrets.token_hex(16)
+        db.add(
+            AuthEphemeralToken.new_connect_access(
+                jti, row.username, app.id, row.session_expires_at or now.replace(tzinfo=None)
+            )
+        )
     await db.commit()
     if row is None:
         raise await fail(400, "invalid_grant", "unknown, expired, reused or foreign code")
@@ -729,7 +751,8 @@ async def exchange_code(
     if app.acts_as_user:
         if auth_time is None or session_expires_at is None:
             raise await fail(400, "invalid_grant", "code without a session to cap a login token")
-        login = await _mint_login_token(db, app, user.username, auth_time, session_expires_at)
+        assert jti is not None  # recorded with the code above, since the app acts as the user
+        login = await _mint_login_token(db, app, user.username, jti, auth_time, session_expires_at)
         if login is None:
             raise await fail(400, "invalid_grant", "the consenting session has ended")
 

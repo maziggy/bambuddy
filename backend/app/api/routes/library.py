@@ -5255,9 +5255,15 @@ async def _run_slicer_with_fallback(
     # from need the profile's nozzle size (#3814). The embedded-settings path
     # keeps the file's own flow, which the CLI leaves alone there.
     nozzle_volume_type: list[str] | None = None
+    # A printer with a hotend rack (H3C, #3987) is sliced for its hotends as
+    # the printer reports them, so a filament lands on a hotend of the type it
+    # needs; the extruder's flow then comes from the rack, in the sidecar,
+    # also when the request names one. Bambu Studio only: the OrcaSlicer
+    # sidecar does not take a rack.
+    hotend_rack = None
     if not embedded_mode:
         from backend.app.services.nozzle_fit import used_extruders
-        from backend.app.services.nozzle_volume_type import auto_nozzle_volume_type
+        from backend.app.services.nozzle_volume_type import auto_hotend_rack, auto_nozzle_volume_type
 
         if request.nozzle_volume_type is not None:
             extruders = _profile_extruder_count(presets["printer"])
@@ -5283,6 +5289,17 @@ async def _run_slicer_with_fallback(
                 if (not manual_plate_map or plate_map is not None) and not is_nozzle_rack_model(profile_model)
                 else None,
             )
+        if preferred == "bambu_studio":
+            hotend_rack = await auto_hotend_rack(
+                db,
+                target_model=profile_model,
+                printer_json=presets["printer"],
+                allows=_allows,
+            )
+            if hotend_rack is not None:
+                # The rack states each hotend's flow; the one flow the Slice
+                # dialog sends for the extruder would override it.
+                nozzle_volume_type = None
 
     async def _slice_with_profiles(**kwargs):
         """``service.slice_with_profiles`` plus the nozzle flow, and the filament map if there is one.
@@ -5300,7 +5317,7 @@ async def _run_slicer_with_fallback(
         Studio reads before the flags (see ``with_plate_filament_map``). The
         retry sends the 3MF exactly as it came.
         """
-        kwargs = {**kwargs, "nozzle_volume_type": nozzle_volume_type}
+        kwargs = {**kwargs, "nozzle_volume_type": nozzle_volume_type, "hotend_rack": hotend_rack}
         if not filament_map:
             return await service.slice_with_profiles(**kwargs)
         mapped = dict(kwargs)

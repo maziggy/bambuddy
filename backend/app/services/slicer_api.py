@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import httpx
 
 if TYPE_CHECKING:
+    from backend.app.services.nozzle_volume_type import HotendRack
     from backend.app.services.slicer_3mf_remap import FilamentRemap
 
 logger = logging.getLogger(__name__)
@@ -637,6 +638,7 @@ class SlicerApiService:
         on_progress: Callable[[dict], None] | None = None,
         filament_map: list[int] | None = None,
         nozzle_volume_type: list[str] | None = None,
+        hotend_rack: "HotendRack | None" = None,
     ) -> SliceResult:
         """POST /slice with model + printer/process/filament profiles.
 
@@ -684,6 +686,14 @@ class SlicerApiService:
         a Standard nozzle. ``None`` or empty sends nothing, and a sidecar too
         old to know the field slices for Standard as before.
 
+        ``hotend_rack``: the hotends of a printer with a hotend rack (H3C,
+        #3987), sent as the sidecar's ``extruderNozzleCount``,
+        ``extruderNozzleVolumeType`` and ``extruderNozzleDiameter``. The
+        sidecar derives the extruder's flow from it ("Hybrid" for mixed
+        hotends) when ``nozzle_volume_type`` is not sent, so callers leave that
+        out. A sidecar too old to know the fields ignores them and slices for
+        one hotend, as before.
+
         Raises:
             SlicerInputError: 4xx from sidecar (caller-supplied input is bad).
             SlicerApiUnavailableError: connection error or 5xx from sidecar.
@@ -716,6 +726,10 @@ class SlicerApiService:
             data["filamentMap"] = ",".join(str(extruder) for extruder in filament_map)
         if nozzle_volume_type:
             data["nozzleVolumeType"] = ",".join(nozzle_volume_type)
+        if hotend_rack is not None:
+            data["extruderNozzleCount"] = str(len(hotend_rack.volume_types))
+            data["extruderNozzleVolumeType"] = ",".join(hotend_rack.volume_types)
+            data["extruderNozzleDiameter"] = ",".join(hotend_rack.diameters)
 
         # When the caller supplied a request_id, kick off a parallel
         # poller that reads the sidecar's --pipe-fed progress endpoint

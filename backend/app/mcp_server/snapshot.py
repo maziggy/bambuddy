@@ -28,7 +28,7 @@ from PIL import Image
 
 from backend.app.core.config import settings as app_settings
 from backend.app.core.permissions import Permission
-from backend.app.mcp_server.summaries import SummaryTool
+from backend.app.mcp_server.summaries import SummaryTool, without_nulls
 from backend.app.mcp_server.tools import check_arguments
 
 if TYPE_CHECKING:
@@ -54,6 +54,7 @@ class ImageTool(SummaryTool):
     handler: Callable[[RestCaller, dict[str, Any]], Awaitable[types.CallToolResult]]
 
     async def run(self, caller: RestCaller, arguments: dict[str, Any]) -> types.CallToolResult:
+        arguments = without_nulls(arguments)
         check_arguments(self.input_schema, arguments)
         return await self.handler(caller, arguments)
 

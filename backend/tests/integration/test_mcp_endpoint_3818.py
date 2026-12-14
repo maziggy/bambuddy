@@ -223,6 +223,11 @@ class TestCalls:
         assert result["isError"] is True
         assert result["content"][0]["text"].startswith("Invalid arguments: printer_id:")
 
+    async def test_a_summary_tool_ignores_null_arguments(self, async_client, db_session, auth_on, printers):
+        # Some clients send null for an argument they leave out.
+        result = await _call(async_client, "printer_overview", {"printer_id": None}, await _key(db_session))
+        assert result["isError"] is False, result
+
     async def test_cost_centers_are_listed_for_a_queue_key(self, async_client, db_session, auth_on):
         assert "get_my_cost_centers" not in await _tools(async_client, await _key(db_session))
         key = await _key(db_session, queue=True)
@@ -279,7 +284,7 @@ class TestCalls:
         assert result["isError"] is True
         assert result["content"][0]["text"].startswith("Invalid arguments: limit:")
 
-    @pytest.mark.parametrize("printer_id", ["1", 0, 1.5, None, [1]])
+    @pytest.mark.parametrize("printer_id", ["1", 0, 1.5, [1]])
     async def test_printer_overview_checks_its_printer_id(self, async_client, db_session, auth_on, printer_id):
         result = await _call(async_client, "printer_overview", {"printer_id": printer_id}, await _key(db_session))
         assert result["isError"] is True
@@ -392,6 +397,16 @@ class TestCameraSnapshot:
                 async_client, "camera_snapshot", {"printer_id": printer.id, "max_size": 512}, await _key(db_session)
             )
         assert "512x329" in result["content"][1]["text"]
+
+    async def test_a_null_max_size_means_the_default(self, async_client, db_session, auth_on, printers):
+        printer = printers[0]
+        streams, frames = _live_frame(printer.id, _jpeg(1680, 1080))
+        with streams, frames:
+            result = await _call(
+                async_client, "camera_snapshot", {"printer_id": printer.id, "max_size": None}, await _key(db_session)
+            )
+        assert result["isError"] is False, result
+        assert "1024x658" in result["content"][1]["text"]
 
     async def test_printer_ids_limit_the_cameras(self, async_client, db_session, auth_on, printers):
         first, second = printers

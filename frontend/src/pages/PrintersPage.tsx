@@ -245,6 +245,7 @@ import { NumberInput } from '../components/NumberInput';
 import { getCurrencySymbol } from '../utils/currency';
 import { useUiSettings } from '../hooks/useUiSettings';
 import { isSlicedLibraryFile, mayBeSlicedFileName } from '../utils/libraryFiles';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 /** The spool Bambuddy has assigned to a slot the printer reports loaded but
  *  blank: typically one swapped in mid-print after a runout, which the printer
@@ -9065,6 +9066,7 @@ function AccessCodeInput({
   return (
     <div className="relative">
       <input
+        {...NO_AUTOFILL_SECRET}
         type={shown ? 'text' : 'password'}
         required={required}
         aria-label={t('printers.accessCode')}

@@ -9,6 +9,7 @@ import { Button } from './Button';
 import { Collapsible } from './Collapsible';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 const SECURITY_PORT_MAP: Record<string, string> = {
   starttls: '389',
@@ -312,6 +313,7 @@ export function LDAPSettings() {
                   {t('settings.ldap.bindDn') || 'Bind DN (Service Account)'}
                 </label>
                 <input
+                  {...NO_AUTOFILL}
                   type="text"
                   className={inputClasses}
                   placeholder="cn=service-account,ou=service,dc=example,dc=com"
@@ -324,6 +326,7 @@ export function LDAPSettings() {
                   {t('settings.ldap.bindPassword') || 'Bind Password'}
                 </label>
                 <input
+                  {...NO_AUTOFILL_SECRET}
                   type="password"
                   className={inputClasses}
                   placeholder={settings?.ldap_bind_dn ? '••••••••' : ''}

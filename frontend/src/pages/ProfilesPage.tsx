@@ -226,6 +226,7 @@ export function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunctio
                 <label className="block text-sm text-bambu-gray mb-1">{t('profiles.login.password')}</label>
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray-dark focus:border-bambu-green focus:outline-none"

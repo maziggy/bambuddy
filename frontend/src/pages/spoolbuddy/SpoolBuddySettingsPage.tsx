@@ -8,6 +8,7 @@ import { DiagnosticModal } from '../../components/spoolbuddy/DiagnosticModal';
 import { FileText, Wand2, Zap } from 'lucide-react';
 import { parseUTCDate } from '../../utils/date';
 import { useKioskDevice } from '../../hooks/useKioskDevice';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../../utils/noAutofill';
 
 
 function formatUptime(seconds: number): string {
@@ -174,6 +175,7 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
             {t('spoolbuddy.settings.systemConfig', 'Backend & Auth')}
           </h3>
           <input
+            {...NO_AUTOFILL}
             value={backendUrl}
             onChange={(e) => setBackendUrl(e.target.value)}
             placeholder="http://192.168.1.100:5000"
@@ -181,6 +183,7 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
           />
           <div className="flex gap-2">
             <input
+              {...NO_AUTOFILL_SECRET}
               type="password"
               value={apiToken}
               onChange={(e) => setApiToken(e.target.value)}

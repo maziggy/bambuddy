@@ -10087,6 +10087,7 @@ export default {
       restoreFile: "Ripristina il file dal cestino",
       loadFilamentOn: "Carica il filamento su",
       plateChangerEmpty: "Cambio piatto vuoto",
+      noSdCard: "Inserisci una scheda SD",
       replaceSpool: "Sostituisci la bobina",
       replaceSpoolOn: "Sostituisci la bobina su",
     },

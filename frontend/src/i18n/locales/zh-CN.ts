@@ -10085,6 +10085,7 @@ export default {
       restoreFile: "从回收站恢复文件",
       loadFilamentOn: "装入耗材到",
       plateChangerEmpty: "换板器已空",
+      noSdCard: "插入 SD 卡",
       replaceSpool: "更换料盘",
       replaceSpoolOn: "更换料盘：",
     },

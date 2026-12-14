@@ -10153,6 +10153,7 @@ export default {
       restoreFile: "Bestand uit de prullenbak terugzetten",
       loadFilamentOn: "Filament laden op",
       plateChangerEmpty: "Plaatwisselaar leeg",
+      noSdCard: "Plaats een SD-kaart",
       replaceSpool: "Spoel vervangen",
       replaceSpoolOn: "Spoel vervangen op",
     },

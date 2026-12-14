@@ -10,6 +10,7 @@ import { Toggle } from './Toggle';
 import { useToast } from '../contexts/ToastContext';
 import { NumberInput } from './NumberInput';
 import { SECRET_PLACEHOLDER, selectPlaceholderOnFocus } from '../utils/secrets';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 type TestResult = { ok: boolean; message: string } | null;
 
@@ -224,6 +225,7 @@ export function ObicoSettings() {
               </label>
               <div className="flex gap-2">
                 <input
+                  {...NO_AUTOFILL}
                   type="text"
                   value={mlUrl}
                   onChange={(e) => setMlUrl(e.target.value)}
@@ -244,11 +246,11 @@ export function ObicoSettings() {
                 {t('failureDetection.mlToken')}
               </label>
               <input
+                {...NO_AUTOFILL_SECRET}
                 type="password"
                 value={mlToken}
                 onChange={(e) => setMlToken(e.target.value)}
                 onFocus={selectPlaceholderOnFocus}
-                autoComplete="off"
                 placeholder={t('failureDetection.mlTokenPlaceholder')}
                 className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-white text-sm"
                 disabled={!enabled}

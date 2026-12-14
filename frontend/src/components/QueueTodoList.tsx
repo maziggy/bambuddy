@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Palette, Play, ShieldAlert, PowerOff, Loader2, SquareStack, PackagePlus, ArchiveRestore } from 'lucide-react';
+import { Palette, Play, ShieldAlert, PowerOff, Loader2, SquareStack, PackagePlus, ArchiveRestore, MemoryStick, ListTodo } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import type { QueueTodo, QueueTodoEntry, QueueTodoFilament, QueueTodoGroup, QueueTodoKind } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
@@ -17,6 +17,7 @@ import { formatAssignmentSlotLabel } from '../utils/amsHelpers';
 const KIND_ICON: Record<QueueTodoKind, React.ComponentType<{ className?: string }>> = {
   plate_clear: PlateClearedIcon,
   plate_changer_empty: SquareStack,
+  no_sd_card: MemoryStick,
   load_filament: Palette,
   start_staged: Play,
   sensor_interlock: ShieldAlert,
@@ -27,6 +28,7 @@ const KIND_ICON: Record<QueueTodoKind, React.ComponentType<{ className?: string 
 const KIND_TEXT_KEY: Record<QueueTodoKind, string> = {
   plate_clear: 'queueTodo.kind.plateClear',
   plate_changer_empty: 'queueTodo.kind.plateChangerEmpty',
+  no_sd_card: 'queueTodo.kind.noSdCard',
   load_filament: 'queueTodo.kind.loadFilament',
   start_staged: 'queueTodo.kind.startStaged',
   sensor_interlock: 'queueTodo.kind.sensorInterlock',
@@ -68,7 +70,9 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
   const { pathname } = useLocation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
-  const Icon = KIND_ICON[entry.kind];
+  // A kind this page does not know yet, from a backend updated while the tab
+  // was open, shows as a plain entry instead of crashing the list (#3993).
+  const Icon = KIND_ICON[entry.kind] ?? ListTodo;
 
   // Same call, permission and confirmation as the refill control on the printer card (#3575).
   const [showRefillConfirm, setShowRefillConfirm] = useState(false);
@@ -235,7 +239,7 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
               ))}
             </>
           ) : (
-            t(shortOnly ? 'queueTodo.kind.replaceSpool' : KIND_TEXT_KEY[entry.kind])
+            t(shortOnly ? 'queueTodo.kind.replaceSpool' : (KIND_TEXT_KEY[entry.kind] ?? 'queueTodo.title'))
           )}
         </div>
         {(entry.kind === 'sensor_interlock' || entry.kind === 'restore_file') && entry.detail && (

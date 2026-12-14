@@ -10,7 +10,7 @@ import { ToastProvider } from '../../contexts/ToastContext';
 import { http, HttpResponse } from 'msw';
 import { render } from '../utils';
 import { server } from '../mocks/server';
-import type { QueueTodo } from '../../api/client';
+import type { QueueTodo, QueueTodoEntry } from '../../api/client';
 
 const perms = { granted: new Set<string>() };
 
@@ -528,6 +528,31 @@ describe('QueueTodoLauncher refused refill and the missing-filament question (#3
     fireEvent.click(buttons[buttons.length - 1]);
 
     await waitFor(() => expect(reads).toBeGreaterThan(0));
+  });
+
+  it('names a printer without its SD card (#3993)', async () => {
+    await openPanel({
+      count: 1,
+      groups: [{
+        printer_id: 1, printer_name: 'Alpha', target_model: null,
+        entries: [{ kind: 'no_sd_card', jobs: [{ id: 10, name: 'Benchy', can_start: false }], filaments: [], printers: [], detail: null, plate_capacity: null }],
+      }],
+    });
+
+    expect(await screen.findByText('Insert an SD card')).toBeInTheDocument();
+    expect(screen.getByText('Benchy')).toBeInTheDocument();
+  });
+
+  it('a kind this page does not know does not crash the list', async () => {
+    await openPanel({
+      count: 1,
+      groups: [{
+        printer_id: 1, printer_name: 'Alpha', target_model: null,
+        entries: [{ kind: 'from_a_newer_backend' as QueueTodoEntry['kind'], jobs: [{ id: 10, name: 'Benchy', can_start: false }], filaments: [], printers: [], detail: null, plate_capacity: null }],
+      }],
+    });
+
+    expect(await screen.findByText('Benchy')).toBeInTheDocument();
   });
 
   it('the missing-filament question takes one click too', async () => {

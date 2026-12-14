@@ -109,6 +109,7 @@ body:
         - P1S
         - P1P
         - P2S
+        - P3C
         - A1
         - A1 Mini
         - A2L
@@ -116,6 +117,7 @@ body:
         - H2D Pro
         - H2C
         - H2S
+        - H3C
         - Multiple printers
         - Not printer-related
     validations:

@@ -10101,6 +10101,7 @@ export default {
       restoreFile: "ゴミ箱からファイルを復元",
       loadFilamentOn: "フィラメントをセット:",
       plateChangerEmpty: "プレートチェンジャーが空です",
+      noSdCard: "SDカードを挿入してください",
       replaceSpool: "スプールを交換",
       replaceSpoolOn: "スプールを交換:",
     },

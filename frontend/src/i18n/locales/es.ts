@@ -10110,6 +10110,7 @@ export default {
       restoreFile: "Restaurar el archivo de la papelera",
       loadFilamentOn: "Cargar filamento en",
       plateChangerEmpty: "Cambiador de placas vacío",
+      noSdCard: "Inserta una tarjeta SD",
       replaceSpool: "Cambiar bobina",
       replaceSpoolOn: "Cambiar bobina en",
     },

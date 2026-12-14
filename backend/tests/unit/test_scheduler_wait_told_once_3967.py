@@ -1,0 +1,648 @@
+"""A queue wait is told once per printer or model and kind of ask (#3967).
+
+"Queue Job Waiting" and "Filament Out of Stock" went out once per job, once per
+copy, again after every refused upload and again after every busy/idle change of
+a printer, for the same thing to do. One test per numbered case of the issue
+("Sent too often", cases 1-4), plus the cases that must still be told.
+"""
+
+import json
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from sqlalchemy import select, update
+
+from backend.app.models.print_queue import PrintQueueItem
+from backend.app.models.printer import Printer
+from backend.app.services.bambu_ftp import FtpFailureKind
+from backend.app.services.print_scheduler import (
+    _FILAMENT,
+    _HAS_PRIORITY,
+    _NO_STOCK_SUFFIX,
+    _STOCK,
+    PrintScheduler,
+    _wait_asks,
+    _WaitNotices,
+)
+from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
+    _add_item,
+    _get,
+    _mode,
+    _run,
+    _set,
+    ctx,  # noqa: F401 - fixture
+)
+from backend.tests.unit.test_scheduler_out_of_stock_3590 import FORCED, MISSING, _entries
+
+STOCK = "backend.app.services.notification_service.notification_service.on_filament_out_of_stock"
+WAITING = "backend.app.services.notification_service.notification_service.on_queue_job_waiting"
+PLATE = "Waiting for plate confirmation: X1C-1"
+
+
+def _told(mock) -> list[str]:
+    return [c.kwargs["waiting_reason"] for c in mock.await_args_list]
+
+
+# A forced colour and a preferred one: the waiting reason names the printer
+# lacking the forced colour even while another printer is busy.
+FORCED_AND_PREFERRED = json.dumps([FORCED[0], {"slot_id": 2, "type": "PETG", "color": "#0000FF", "color_name": "Blue"}])
+
+
+def _plate_on(pids):
+    return patch(
+        "backend.app.services.print_scheduler._plate_clear_holds",
+        MagicMock(side_effect=lambda pid, req: pid in pids),
+    )
+
+
+def _colour_missing_on(pids):
+    """The forced colour of FORCED is missing on the printers in *pids* and loaded elsewhere."""
+
+    def pairs(printer_id, overrides, raw=None):
+        return [(MISSING[0], FORCED[0])] if printer_id in pids else []
+
+    return MagicMock(side_effect=pairs)
+
+
+def _stock_patches(scheduler, missing_on, stock, left=(0, 0.0)):
+    """The forced colour missing on *missing_on*, *left* of it in the inventory, and the out-of-stock notice."""
+    return [
+        patch.object(scheduler, "_missing_force_color_pairs", _colour_missing_on(missing_on)),
+        # The printers with the forced colour have the preferred one too, and
+        # every printer has the types: only the forced colour is missing.
+        patch.object(scheduler, "_get_missing_filament_types", MagicMock(return_value=[])),
+        patch.object(
+            scheduler,
+            "_count_override_color_matches",
+            MagicMock(side_effect=lambda pid, *a, **k: 0 if pid in missing_on else 1),
+        ),
+        _entries(left),
+        patch(STOCK, stock),
+    ]
+
+
+async def _plates(ctx, pid, remaining):
+    async with ctx.session_maker() as db:
+        await db.execute(update(Printer).where(Printer.id == pid).values(plate_capacity=5, plates_remaining=remaining))
+        await db.commit()
+
+
+async def _status(ctx, item_id, status):
+    async with ctx.session_maker() as db:
+        await db.execute(update(PrintQueueItem).where(PrintQueueItem.id == item_id).values(status=status))
+        await db.commit()
+
+
+async def _refuse(ctx, scheduler, item_id, pid, waiting):
+    """The upload of *item_id* to printer *pid* was refused, as the dispatch reports it."""
+    async with ctx.session_maker() as db:
+        item = (await db.execute(select(PrintQueueItem).where(PrintQueueItem.id == item_id))).scalar_one()
+        printer = (await db.execute(select(Printer).where(Printer.id == pid))).scalar_one()
+        assert item.printer_id == pid, "the pass before must have matched the job to this printer"
+        with (
+            patch(WAITING, waiting),
+            patch("backend.app.services.print_scheduler.ws_manager.send_queue_item_failed", AsyncMock()),
+        ):
+            await scheduler._requeue_after_upload_refused(db, item, printer, "refused", None, FtpFailureKind.NETWORK)
+
+
+# ---------------------------------------------------------------------------
+# Case 1: one notice per job on the same printer
+# ---------------------------------------------------------------------------
+
+
+class TestCase1OnePerPrinter:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("filament_first", [False, True])
+    async def test_one_plate_is_told_once_for_five_jobs_on_the_printer(self, ctx, filament_first):
+        await _mode(ctx, on=filament_first, hours=None)
+        for position in range(1, 6):
+            await _add_item(ctx, printer_id=1, position=position)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False)
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+
+        assert _told(waiting) == [PLATE]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("position", [1, 9])
+    async def test_a_job_queued_later_in_front_or_behind_does_not_tell_the_plate_again(self, ctx, position):
+        await _mode(ctx, on=False, hours=None)
+        await _add_item(ctx, printer_id=1, position=5)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+
+        await _add_item(ctx, printer_id=1, position=position)
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+
+        assert _told(waiting) == [PLATE]
+
+    @pytest.mark.asyncio
+    async def test_each_plate_is_told_once(self, ctx):
+        """The printer prints in between: the next plate is something new to do."""
+        await _mode(ctx, on=False, hours=None)
+        for position in range(1, 5):
+            await _add_item(ctx, printer_id=1, position=position)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        per_plate = []
+        for _ in range(3):
+            await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False)
+            before = waiting.await_count
+            for _ in range(2):
+                await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+            per_plate.append(waiting.await_count - before)
+        assert per_plate == [1, 1, 1]
+
+    @pytest.mark.asyncio
+    async def test_a_printer_offline_twice_is_told_twice_as_before(self, ctx):
+        """The documented `hold_item` behaviour stays: it went wrong twice."""
+        await _mode(ctx, on=False, hours=None)
+        await _add_item(ctx, printer_id=1)
+        await _add_item(ctx, printer_id=1, position=2)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        for offline in (True, False, True):
+            await _run(
+                ctx, scheduler, waiting=waiting, idle=lambda pid: False, connected=lambda pid, off=offline: not off
+            )
+        assert _told(waiting) == ["Offline, no Auto On smart plug: X1C-1"] * 2
+
+    @pytest.mark.asyncio
+    async def test_another_printer_is_told_on_its_own(self, ctx):
+        await _mode(ctx, on=False, hours=None)
+        await _add_item(ctx, printer_id=1)
+        await _add_item(ctx, printer_id=2, position=2)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1, 2})])
+        assert sorted(_told(waiting)) == [PLATE, "Waiting for plate confirmation: X1C-2"]
+
+
+# ---------------------------------------------------------------------------
+# Case 2: one notice per copy
+# ---------------------------------------------------------------------------
+
+
+class TestCase2OnePerCopy:
+    @pytest.mark.asyncio
+    async def test_a_pinned_filament_wait_is_told_once_for_all_copies(self, ctx):
+        """Loaded filament first, no maximum wait: five copies on X1C-1 lacking the filament."""
+        await _mode(ctx, hours="None")
+        ids = [await _add_item(ctx, printer_id=1, position=n) for n in range(1, 6)]
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        for _ in range(2):
+            await _run(ctx, scheduler, waiting=waiting, unmatched_items=set(ids))
+        told = _told(waiting)
+        assert len(told) == 1 and told[0].startswith("Waiting for filament: "), told
+
+    @pytest.mark.asyncio
+    async def test_any_model_copies_with_every_printer_offline_are_told_once(self, ctx):
+        await _mode(ctx, on=False, hours=None)
+        for n in range(1, 6):
+            await _add_item(ctx, position=n)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        for _ in range(2):
+            await _run(ctx, scheduler, waiting=waiting, connected=lambda pid: pid > 3)
+        assert _told(waiting) == ["Offline, no Auto On smart plug: X1C-1, X1C-2, X1C-3"]
+
+    @pytest.mark.asyncio
+    async def test_out_of_stock_is_told_once_for_all_copies(self, ctx):
+        await _mode(ctx, on=False, hours=None)
+        await _set(ctx, "filament_override_inventory", "true")
+        for n in range(1, 4):
+            await _add_item(ctx, position=n, filament_overrides=json.dumps(FORCED))
+        scheduler = PrintScheduler()
+        stock, waiting = AsyncMock(), AsyncMock()
+        for _ in range(2):
+            await _run(
+                ctx,
+                scheduler,
+                waiting=waiting,
+                extra_patches=_stock_patches(scheduler, {1, 2, 3}, stock, (0, 0.0)),
+            )
+        assert stock.await_count == 1
+        assert stock.await_args.kwargs["filament"] == MISSING[0]
+        assert len(_told(waiting)) == 1
+
+    @pytest.mark.asyncio
+    async def test_copies_gaining_priority_in_one_pass_are_told_once(self, ctx):
+        await _mode(ctx, hours="48")
+        for n in range(1, 4):
+            await _add_item(ctx, position=n, age_hours=49)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, unmatched_on={1, 2, 3})
+        told = _told(waiting)
+        assert len(told) == 1 and told[0].endswith(_HAS_PRIORITY), told
+
+
+class TestStagedCopies:
+    @pytest.mark.asyncio
+    async def test_copies_staged_for_a_missing_filament_are_told_once(self, ctx):
+        """Loaded filament first off: each copy is staged for the user to start, the filament is told once."""
+        await _mode(ctx, on=False, hours=None)
+        first = await _add_item(ctx, printer_id=1, position=1)
+        lib_id = (await _get(ctx, first)).library_file_id
+        ids = [first] + [await _add_item(ctx, printer_id=1, position=n, library_file_id=lib_id) for n in (2, 3)]
+        waiting = AsyncMock()
+        await _run(ctx, PrintScheduler(), waiting=waiting, unmatched_items=set(ids))
+        assert all([(await _get(ctx, i)).manual_start for i in ids])
+        assert len(_told(waiting)) == 1, _told(waiting)
+
+
+class TestDifferentJobs:
+    """Copies share what they ask for; other jobs only where the ask says the same thing."""
+
+    @pytest.mark.asyncio
+    async def test_two_jobs_short_on_one_printer_are_each_told(self, ctx):
+        """A short spool does not say which spool: another job may need another one."""
+        await _mode(ctx, hours="None")
+        first = await _add_item(ctx, printer_id=1, position=1)
+        second = await _add_item(ctx, printer_id=1, position=2)
+        waiting = AsyncMock()
+        await _run(ctx, PrintScheduler(), waiting=waiting, deficit_items={first, second})
+        assert len(_told(waiting)) == 2, _told(waiting)
+
+    @pytest.mark.asyncio
+    async def test_copies_short_on_one_printer_are_told_once(self, ctx):
+        await _mode(ctx, hours="None")
+        first = await _add_item(ctx, printer_id=1, position=1)
+        lib_id = (await _get(ctx, first)).library_file_id
+        second = await _add_item(ctx, printer_id=1, position=2, library_file_id=lib_id)
+        waiting = AsyncMock()
+        await _run(ctx, PrintScheduler(), waiting=waiting, deficit_items={first, second})
+        assert len(_told(waiting)) == 1, _told(waiting)
+
+    @pytest.mark.asyncio
+    async def test_a_copy_tells_again_once_the_ask_ended_while_another_copy_uploads(self, ctx):
+        """X1C-3 (no plug) is told offline; copy A goes to X1C-1 with a slow upload, X1C-3 comes
+        back and prints, then goes off again: copy B tells it again, as a single job would."""
+        await _mode(ctx, on=False, hours=None)
+        first = await _add_item(ctx, position=1)
+        await _add_item(ctx, position=2)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, connected=lambda pid: pid != 3)
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid == 1, connected=lambda pid: pid != 3)
+        assert (await _get(ctx, first)).printer_id == 1
+        scheduler._inflight[first] = (MagicMock(), 1)
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False)
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, connected=lambda pid: pid != 3)
+        offline = "Busy: X1C-1, X1C-2 | Offline, no Auto On smart plug: X1C-3"
+        assert _told(waiting) == [offline, offline]
+
+
+class TestAskEndedByAPrint:
+    """What a printer that took a job asked for is done, so the same ask later is new."""
+
+    @pytest.mark.asyncio
+    async def test_a_filament_needed_again_after_a_job_printed_it_is_told_again(self, ctx):
+        """A and B wait for the brown on X1C-1; it is loaded and A prints it, B waits behind the
+        busy printer. The brown runs out and C needs it too: that is a new wait."""
+        await _mode(ctx, hours="None")
+        first = await _add_item(ctx, printer_id=1, position=1)
+        second = await _add_item(ctx, printer_id=1, position=2)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, unmatched_items={first, second})
+        assert len(_told(waiting)) == 1, _told(waiting)
+
+        await _run(ctx, scheduler, waiting=waiting)
+        assert (await _get(ctx, first)).printer_id == 1
+        await _status(ctx, first, "printing")
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False)
+        await _status(ctx, first, "completed")
+
+        third = await _add_item(ctx, printer_id=1, position=3)
+        await _run(ctx, scheduler, waiting=waiting, unmatched_items={second, third})
+        told = _told(waiting)
+        assert len(told) == 2 and told[-1].startswith("Waiting for filament: "), told
+
+    @pytest.mark.asyncio
+    async def test_a_filament_needed_again_after_a_copy_printed_it_is_told_again_for_a_model(self, ctx):
+        """Two "Any X1C" copies wait for the white on every X1C. It is loaded on X1C-1 and copy A
+        prints it while B waits behind busy printers. The white runs out: B's wait is new."""
+        await _mode(ctx, on=False, hours=None)
+        first = await _add_item(ctx, position=1)
+        await _add_item(ctx, position=2)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        every = {1, 2, 3}
+        await _run(ctx, scheduler, waiting=waiting, unmatched_on=every, idle=lambda pid: pid in every)
+        await _run(ctx, scheduler, waiting=waiting, unmatched_on={2, 3}, idle=lambda pid: pid == 1)
+        assert (await _get(ctx, first)).printer_id == 1
+        await _status(ctx, first, "printing")
+        await _run(ctx, scheduler, waiting=waiting, unmatched_on={2, 3}, idle=lambda pid: False)
+        await _status(ctx, first, "completed")
+        await _run(ctx, scheduler, waiting=waiting, unmatched_on=every, idle=lambda pid: pid in every)
+
+        told = _told(waiting)
+        assert len(told) == 2 and told[-1].startswith("Waiting for filament: X1C-1 (needs PLA #FFFFFF)"), told
+
+    @pytest.mark.asyncio
+    async def test_offline_again_after_a_refused_upload_is_told_again(self, ctx):
+        """X1C-1 is off and told; it comes back and takes the job, refuses the upload, and goes off again."""
+        await _mode(ctx, on=False, hours=None)
+        item_id = await _add_item(ctx, printer_id=1)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        offline = "Offline, no Auto On smart plug: X1C-1"
+        await _run(ctx, scheduler, waiting=waiting, connected=lambda pid: pid != 1)
+        await _run(ctx, scheduler, waiting=waiting)
+        await _refuse(ctx, scheduler, item_id, 1, waiting)
+        scheduler._upload_backoff.pop(1)  # the retry window has run out
+        await _run(ctx, scheduler, waiting=waiting, connected=lambda pid: pid != 1)
+
+        assert [r for r in _told(waiting) if r == offline] == [offline, offline], _told(waiting)
+
+
+# ---------------------------------------------------------------------------
+# Case 3: again after every refused upload
+# ---------------------------------------------------------------------------
+
+
+class TestCase3RefusedUpload:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("slow_upload", [False, True])
+    async def test_the_plate_changer_is_not_told_again_after_a_refusal(self, ctx, slow_upload):
+        """Plate changer empty on X1C-2, X1C-1 and X1C-3 print. X1C-3 frees up, takes the job, refuses it."""
+        await _mode(ctx, on=False, hours=None)
+        await _plates(ctx, 2, 0)
+        item_id = await _add_item(ctx)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid == 2)
+        assert _told(waiting) == ["Plate changer empty: X1C-2 | Busy: X1C-1, X1C-3"]
+
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid in (2, 3))
+        if slow_upload:
+            # The upload outlasts a pass, and the queue empties meanwhile.
+            scheduler._inflight[item_id] = (MagicMock(), 3)
+            await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid == 2)
+            del scheduler._inflight[item_id]
+        await _refuse(ctx, scheduler, item_id, 3, waiting)
+        refused = _told(waiting)[-1]
+        assert "X1C-3" in refused
+        for _ in range(3):
+            await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: pid in (2, 3))
+
+        assert "Plate changer empty: X1C-2" in (await _get(ctx, item_id)).waiting_reason
+        assert _told(waiting) == ["Plate changer empty: X1C-2 | Busy: X1C-1, X1C-3", refused]
+
+    @pytest.mark.asyncio
+    async def test_out_of_stock_is_not_told_again_after_a_refusal(self, ctx):
+        """Forced and preferred colours: X1C-2 lacks the forced one (none in stock), X1C-1 has it."""
+        await _mode(ctx, on=False, hours=None)
+        await _set(ctx, "filament_override_inventory", "true")
+        item_id = await _add_item(ctx, filament_overrides=FORCED_AND_PREFERRED)
+        scheduler = PrintScheduler()
+        stock, waiting = AsyncMock(), AsyncMock()
+
+        async def run(idle):
+            await _run(
+                ctx,
+                scheduler,
+                waiting=waiting,
+                idle=idle,
+                extra_patches=_stock_patches(scheduler, {2}, stock, (0, 0.0)),
+            )
+
+        await run(lambda pid: pid == 2)
+        assert _NO_STOCK_SUFFIX in (await _get(ctx, item_id)).waiting_reason
+        assert stock.await_count == 1
+        await run(lambda pid: pid in (1, 2))
+        await _refuse(ctx, scheduler, item_id, 1, waiting)
+        for _ in range(3):
+            await run(lambda pid: pid in (1, 2))
+
+        assert _NO_STOCK_SUFFIX in (await _get(ctx, item_id)).waiting_reason
+        assert stock.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_a_told_filament_wait_is_not_told_again_after_a_slow_refused_upload(self, ctx):
+        """Loaded filament first: X1C-1 and X1C-2 lack the filament, X1C-3 prints. X1C-3 takes the job."""
+        await _mode(ctx, hours="None")
+        item_id = await _add_item(ctx)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, unmatched_on={1, 2}, idle=lambda pid: pid != 3)
+        assert len(_told(waiting)) == 1
+
+        await _run(ctx, scheduler, waiting=waiting, unmatched_on={1, 2})
+        # The upload outlasts the next pass, in which no other job is pending.
+        scheduler._inflight[item_id] = (MagicMock(), 3)
+        await _run(ctx, scheduler, waiting=waiting, unmatched_on={1, 2})
+        del scheduler._inflight[item_id]
+        await _refuse(ctx, scheduler, item_id, 3, waiting)
+        refused = _told(waiting)[-1]
+        for _ in range(2):
+            await _run(ctx, scheduler, waiting=waiting, unmatched_on={1, 2})
+
+        assert (await _get(ctx, item_id)).waiting_reason.startswith("Waiting for filament: ")
+        assert len(_told(waiting)) == 2 and _told(waiting)[-1] == refused
+
+
+# ---------------------------------------------------------------------------
+# Case 4: "Filament Out of Stock" once per print
+# ---------------------------------------------------------------------------
+
+
+class TestCase4BusyFlaps:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("filament_first", [False, True])
+    async def test_out_of_stock_and_waiting_are_told_once_over_the_printers_jobs(self, ctx, filament_first):
+        """X1C-1 and X1C-3 have the forced colour and print; X1C-2 lacks it (none in stock) and prints other jobs."""
+        await _mode(ctx, on=filament_first, hours="None")
+        await _set(ctx, "filament_override_inventory", "true")
+        item_id = await _add_item(ctx, filament_overrides=FORCED_AND_PREFERRED)
+        scheduler = PrintScheduler()
+        stock, waiting = AsyncMock(), AsyncMock()
+        reasons = []
+        for idle2 in (True, False, True, False, True):
+            await _run(
+                ctx,
+                scheduler,
+                waiting=waiting,
+                idle=lambda pid, idle2=idle2: pid == 2 and idle2,
+                extra_patches=_stock_patches(scheduler, {2}, stock, (0, 0.0)),
+            )
+            reasons.append((await _get(ctx, item_id)).waiting_reason)
+        assert reasons[1].startswith("Busy: ") and _NO_STOCK_SUFFIX in reasons[-1], reasons
+        assert stock.await_count == 1, reasons
+        assert len(_told(waiting)) == 1, (_told(waiting), reasons)
+
+    @pytest.mark.asyncio
+    async def test_restocked_and_out_again_is_told_again(self, ctx):
+        await _mode(ctx, on=False, hours=None)
+        await _set(ctx, "filament_override_inventory", "true")
+        await _add_item(ctx, filament_overrides=FORCED_AND_PREFERRED)
+        scheduler = PrintScheduler()
+        stock = AsyncMock()
+        for left in ((0, 0.0), (2, 500.0), (0, 0.0)):
+            await _run(
+                ctx,
+                scheduler,
+                idle=lambda pid: pid == 2,
+                extra_patches=_stock_patches(scheduler, {2}, stock, left),
+            )
+        assert stock.await_count == 2
+
+
+# ---------------------------------------------------------------------------
+# Restarts and the reading of a reason
+# ---------------------------------------------------------------------------
+
+
+class TestRestart:
+    @pytest.mark.asyncio
+    async def test_after_a_restart_a_new_copy_does_not_tell_the_plate_again(self, ctx):
+        await _mode(ctx, on=False, hours=None)
+        await _add_item(ctx, printer_id=1)
+        waiting = AsyncMock()
+        await _run(ctx, PrintScheduler(), waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+
+        restarted = PrintScheduler()
+        await _add_item(ctx, printer_id=1, position=2)
+        await _run(ctx, restarted, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+
+        assert _told(waiting) == [PLATE]
+
+    @pytest.mark.asyncio
+    async def test_after_a_restart_out_of_stock_is_not_told_again_after_a_busy_flap(self, ctx):
+        await _mode(ctx, on=False, hours=None)
+        await _set(ctx, "filament_override_inventory", "true")
+        await _add_item(ctx, filament_overrides=FORCED_AND_PREFERRED)
+        stock = AsyncMock()
+
+        async def run(scheduler, idle2):
+            await _run(
+                ctx,
+                scheduler,
+                idle=lambda pid: pid == 2 and idle2,
+                extra_patches=_stock_patches(scheduler, {2}, stock, (0, 0.0)),
+            )
+
+        await run(PrintScheduler(), True)
+        restarted = PrintScheduler()
+        for idle2 in (True, False, True):
+            await run(restarted, idle2)
+        assert stock.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_after_a_restart_an_ask_never_told_is_still_told(self, ctx):
+        """A plate changer that ran empty while the job already asked for something else
+        was not told (#3967 case 6, left as it is). After a restart a new copy tells it."""
+        await _mode(ctx, on=False, hours=None)
+        await _add_item(ctx)
+        waiting = AsyncMock()
+        first = PrintScheduler()
+        await _run(ctx, first, waiting=waiting, idle=lambda pid: False, connected=lambda pid: pid != 1)
+        await _plates(ctx, 2, 0)
+        await _run(ctx, first, waiting=waiting, idle=lambda pid: pid == 2, connected=lambda pid: pid != 1)
+        assert len(_told(waiting)) == 1
+
+        await _add_item(ctx, position=2)
+        await _run(ctx, PrintScheduler(), waiting=waiting, idle=lambda pid: pid == 2, connected=lambda pid: pid != 1)
+
+        told = _told(waiting)
+        assert len(told) == 2 and "Plate changer empty: X1C-2" in told[1], told
+
+    def test_a_read_after_a_failed_one_keeps_what_was_told_meanwhile(self):
+        """The first read failed and the pass told a plate; the next read adds the saved row to it."""
+        saved = _WaitNotices()
+        saved.claim(1, ("printer", 2), {("ask", "Plate changer empty: X1C-2")})
+        notices = _WaitNotices()
+        notices.claim(3, ("printer", 1), {("ask", PLATE)})
+        notices.loads(saved.dumps(), keep=True)
+        assert notices.held_by(1) and notices.held_by(3)
+        assert notices.dumps() != notices.saved, "what was told meanwhile is still to be written"
+
+    @pytest.mark.asyncio
+    async def test_a_reason_nobody_shows_any_more_is_told_again(self, ctx):
+        """The only job waiting on the plate is deleted; a job queued later asks again."""
+        await _mode(ctx, on=False, hours=None)
+        first = await _add_item(ctx, printer_id=1)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+        async with ctx.session_maker() as db:
+            await db.execute(update(PrintQueueItem).where(PrintQueueItem.id == first).values(status="cancelled"))
+            await db.commit()
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+
+        await _add_item(ctx, printer_id=1, position=2)
+        await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=[_plate_on({1})])
+
+        assert _told(waiting) == [PLATE, PLATE]
+
+
+class TestWaitAsks:
+    def test_printer_names_busy_parts_and_refusals_are_left_out(self):
+        reason = (
+            "X1C-3 is not accepting files — Bambuddy will retry automatically | "
+            "Waiting for filament: X1C-2 (needs PLA (Red)); X1C-1 (needs PLA (Red), PETG Blue) | "
+            "Plate changer empty: X1C-4 | Busy: X1C-5"
+        )
+        assert _wait_asks(reason) == {
+            (_FILAMENT, "PLA (Red)"),
+            (_FILAMENT, "PETG Blue"),
+            ("ask", "Plate changer empty: X1C-4"),
+        }
+
+    def test_the_same_filament_on_another_printer_is_the_same_ask(self):
+        assert _wait_asks("Waiting for filament: X1C-2 (needs PLA (Red))") == _wait_asks(
+            "Waiting for filament: X1C-3 (needs PLA (Red)) | Busy: X1C-2"
+        )
+
+    def test_grams_and_countdown_hours_are_left_out(self):
+        first = _wait_asks("Waiting for filament: PLA (40 g left, needs 120 g) · priority in 38 h", job="file 1")
+        assert first == _wait_asks("Waiting for filament: PLA (-3 g left, needs 120 g) · priority in 2 h", job="file 1")
+        assert first != _wait_asks(f"Waiting for filament: PLA (40 g left, needs 120 g){_HAS_PRIORITY}", job="file 1")
+
+    def test_a_short_spool_is_the_jobs_own_ask(self):
+        short = "Waiting for filament: X1C-1 (needs more filament)"
+        assert _wait_asks(short, job="file 1") != _wait_asks(short, job="file 2")
+        assert _wait_asks("Waiting for filament: PLA (40 g left, needs 120 g), PLA #FFFFFF", job="file 1") == {
+            (_FILAMENT, "PLA [file 1]"),
+            (_FILAMENT, "PLA #FFFFFF"),
+        }
+
+    @pytest.mark.parametrize(
+        "reason",
+        [
+            "File was sliced for P1S, which is not compatible with X1C — move it to a printer of a compatible model",
+            "Its owner no longer has access to this printer — move it to another printer",
+            "It would print from a loaded spool the job creator's group can't print with: PLA (Red)",
+        ],
+    )
+    def test_a_hold_about_the_job_itself_is_the_jobs_own_ask(self, reason):
+        """Two different files sliced for another model each have to be moved: each is told."""
+        assert _wait_asks(reason, job="file 1") != _wait_asks(reason, job="file 2")
+        assert _wait_asks(reason, job="file 1") == _wait_asks(reason, job="file 1")
+        assert _wait_asks(PLATE, job="file 1") == _wait_asks(PLATE, job="file 2")
+
+    def test_out_of_stock(self):
+        reason = f"No matching material/color. Waiting on PLA (Red){_NO_STOCK_SUFFIX}, PETG (Blue)"
+        assert _wait_asks(reason) == {
+            (_FILAMENT, "PLA (Red)"),
+            (_STOCK, "PLA (Red)"),
+            (_FILAMENT, "PETG (Blue)"),
+        }
+
+    def test_a_cross_model_reason_keeps_each_models_asks(self):
+        reason = "X1C: Waiting for filament: X1C-1 (needs PLA) | Busy: X1C-2; P1S: Plate changer empty: P1S-4"
+        assert _wait_asks(reason, ("P1S", "X1C")) == {
+            (_FILAMENT, "X1C: PLA"),
+            ("ask", "P1S: Plate changer empty: P1S-4"),
+        }
+
+    def test_busy_only_asks_nothing(self):
+        assert _wait_asks("Busy: X1C-1, X1C-2 | Busy: P1S-4") == set()
+        assert _wait_asks(None) == set()

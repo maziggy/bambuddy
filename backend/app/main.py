@@ -200,7 +200,16 @@ from backend.app.utils.fts_routing import extruder_for_inlet
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 from backend.app.utils.print_jobs import is_internal_printer_job
 from backend.app.utils.timelapse_baseline import baseline_names_now, video_sizes
-from backend.app.utils.tray_ids import AmsType, TrayLayout, external_tray_id, unit_ams_type, unit_label
+from backend.app.utils.tray_ids import (
+    EXTERNAL_AMS_ID,
+    AmsType,
+    TrayLayout,
+    external_slot_index,
+    external_tray_id,
+    is_external_tray,
+    unit_ams_type,
+    unit_label,
+)
 
 
 # =============================================================================
@@ -3658,6 +3667,41 @@ async def _recheck_held_unlinks(printer_id: int) -> None:
 slot_unlink_grace.set_recheck(_recheck_held_unlinks)
 
 
+def _tagged_external_units(printer_id: int) -> list[dict]:
+    """The printer's external inputs whose spool has an RFID tag, as one unit (#3992).
+
+    An external input could not read tags until the H3C: a spool in an AMS 3H
+    dryer slot that feeds its hotend through the bypass inlet is reported on
+    that hotend's external input, tag and all, and the AMS slot reads empty.
+    The unit has id 255 and each tray the index the input is stored under, as
+    every external assignment is, so the AMS tray loops treat it like an AMS
+    slot. Inputs without a tag stay out: on every other printer they never
+    carry one, and matching untagged inventory spools to them is not wanted.
+    """
+    from backend.app.services.spool_tag_matcher import is_valid_tag
+
+    state = printer_manager.get_status(printer_id)
+    vt_tray = (getattr(state, "raw_data", None) or {}).get("vt_tray") if state else None
+    if isinstance(vt_tray, dict):
+        vt_tray = [vt_tray]
+    if not isinstance(vt_tray, list):
+        return []
+    trays = []
+    for vt in vt_tray:
+        if not isinstance(vt, dict) or not vt.get("tray_type"):
+            continue
+        try:
+            vt_id = int(vt.get("id", ""))
+        except (TypeError, ValueError):
+            continue
+        if not is_external_tray(vt_id, rack=True):
+            continue
+        if not is_valid_tag(vt.get("tag_uid") or "", vt.get("tray_uuid") or ""):
+            continue
+        trays.append({**vt, "id": external_slot_index(vt_id)})
+    return [{"id": EXTERNAL_AMS_ID, "tray": trays}] if trays else []
+
+
 async def on_ams_change(printer_id: int, ams_data: list):
     """Handle AMS data changes - sync to Spoolman if enabled and auto mode."""
     logger = logging.getLogger(__name__)
@@ -3749,7 +3793,7 @@ async def on_ams_change(printer_id: int, ams_data: list):
             _auto_add_raw = await get_setting(db, "auto_add_unknown_rfid")
             _auto_add_unknown = _auto_add_raw is None or _auto_add_raw.lower() == "true"
             if not _spoolman_on or _spoolman_on.lower() != "true":
-                for ams_unit in ams_data:
+                for ams_unit in [*ams_data, *_tagged_external_units(printer_id)]:
                     if not isinstance(ams_unit, dict):
                         continue
                     ams_id = int(ams_unit.get("id", 0))
@@ -4097,7 +4141,7 @@ async def on_ams_change(printer_id: int, ams_data: list):
             slot_changes: list[tuple[int, int, int]] = []  # (ams_id, tray_id, spoolman_spool_id) to upsert
             empty_slots: list[tuple[int, int]] = []  # (ams_id, tray_id) whose tray is now empty
             spoolman_held: set[tuple] = set()  # removals held for the grace period (#3186)
-            for ams_unit in ams_data:
+            for ams_unit in [*ams_data, *_tagged_external_units(printer_id)]:
                 if not isinstance(ams_unit, dict):
                     continue
                 ams_id = int(ams_unit.get("id", 0))

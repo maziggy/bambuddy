@@ -107,7 +107,7 @@ export interface ParsedToolpath {
   bounds: { min: [number, number, number]; max: [number, number, number] } | null;
 }
 
-const RECORD_STRIDE = 8;
+export const RECORD_STRIDE = 8;
 const TAU = Math.PI * 2;
 /** Chord flatness for arc interpolation, in mm. Below an extrusion width. */
 const ARC_TOLERANCE_MM = 0.02;
@@ -173,11 +173,13 @@ function modeOf(tally: Map<number, number>): number | undefined {
   return best;
 }
 
-/** Reads a named axis out of a `G0`/`G1` line without allocating per token. */
+/** Reads a parameter from a command with its inline comment already removed. */
 function readAxis(line: string, axis: string): number | undefined {
   const at = line.indexOf(axis);
   if (at < 0) return undefined;
-  const value = Number.parseFloat(line.slice(at + 1));
+  // In compact G-code, the E after a numeric value is an extrusion parameter.
+  const nextE = line.indexOf('E', at + 1);
+  const value = Number.parseFloat(line.slice(at + 1, nextE === -1 ? undefined : nextE));
   return Number.isFinite(value) ? value : undefined;
 }
 
@@ -188,7 +190,13 @@ function readAxis(line: string, axis: string): number | undefined {
  * Bambu writes relative and plenty of third-party files do not. Anything the
  * parser cannot make sense of is skipped rather than guessed at.
  */
-export function parseGcodeToolpath(gcode: string): ParsedToolpath {
+export function parseGcodeToolpath(gcode: string, playback?: {
+  maxMoves: number;
+  onLayer: (layer: number, move: number) => void;
+  onMove: (millimeters: number, feed: number, acceleration: number) => void;
+  onProgress?: (percent: number, move: number) => void;
+  onDwell?: (seconds: number, move: number) => void;
+}): ParsedToolpath {
   const layers: ToolpathLayer[] = [];
 
   let x = 0;
@@ -196,11 +204,10 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
   let z = 0;
   let e = 0;
   let relativePosition = false;
+  let offsetX = 0;
+  let offsetY = 0;
+  let offsetZ = 0;
   let relativeExtrusion = false;
-  const endpoint = (value: number | undefined, current: number) => {
-    if (value === undefined) return current;
-    return relativePosition ? current + value : value;
-  };
   let feature: number = ToolpathType.wall;
   let width = 0;
   // Tally of observed widths. The *typical* one is wanted, not the largest: a
@@ -209,6 +216,9 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
   const widthTally = new Map<number, number>();
   let segmentCount = 0;
   let travelCount = 0;
+  let feed = 1800;
+  let printAcceleration = 0;
+  let travelAcceleration = 0;
 
   let current = new PathBuffer();
   let currentZ = 0;
@@ -247,6 +257,10 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
    * by linear moves and by each chord an arc is flattened into.
    */
   const emit = (nx: number, ny: number, nz: number, extruding: boolean) => {
+    if (playback && hasPosition) {
+      if (segmentCount + travelCount >= playback.maxMoves) throw new RangeError('move-limit');
+      playback.onMove(Math.hypot(nx - x, ny - y, nz - z), feed, extruding ? printAcceleration : travelAcceleration);
+    }
     if (extruding) {
       if (!sawLayerMarker && layerHasExtrusion && nz !== currentZ) flushLayer();
       if (!layerHasExtrusion) {
@@ -278,16 +292,16 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
   };
 
   for (const rawLine of gcode.split('\n')) {
-    let line = rawLine.trim();
-    if (line.length === 0) continue;
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0) continue;
 
-    if (line.charCodeAt(0) === 59 /* ; */) {
+    if (trimmed.charCodeAt(0) === 59 /* ; */) {
       // Slicer annotations, in either dialect. BambuStudio writes
       // "; FEATURE: Outer wall" and "; CHANGE_LAYER"; OrcaSlicer and the
       // PrusaSlicer lineage write ";TYPE:Outer wall" and ";LAYER_CHANGE".
       // Reading only one of them is why an earlier version of this parser
       // rendered a Bambu file as a single undifferentiated colour.
-      const body = line.slice(1).trimStart();
+      const body = trimmed.slice(1).trimStart();
       const colon = body.indexOf(':');
       const key = (colon >= 0 ? body.slice(0, colon) : body).trim().toUpperCase();
       const value = colon >= 0 ? body.slice(colon + 1).trim() : '';
@@ -312,23 +326,48 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
       continue;
     }
 
-    const comment = line.indexOf(';');
-    if (comment >= 0) line = line.slice(0, comment).trimEnd();
+    const commentAt = trimmed.indexOf(';');
+    const line = commentAt === -1 ? trimmed : trimmed.slice(0, commentAt);
+    const command = /^[GMT]\d+(?:\.\d+)?/.exec(line)?.[0];
 
-    if (line === 'G90' || line === 'G91') {
-      relativePosition = line === 'G91';
+    if (playback && command === 'M73') {
+      const layer = readAxis(line, 'L');
+      const progress = readAxis(line, 'P');
+      const move = segmentCount + travelCount;
+      if (layer !== undefined && Number.isInteger(layer) && layer >= 0) playback.onLayer(layer, move);
+      if (progress !== undefined && progress >= 0 && progress <= 100) playback.onProgress?.(progress, move);
       continue;
     }
-    if (line.startsWith('M83')) {
-      relativeExtrusion = true;
+    if (playback && command === 'M204') {
+      const shared = readAxis(line, 'S');
+      const printing = readAxis(line, 'P') ?? shared;
+      const traveling = readAxis(line, 'T') ?? shared;
+      if (printing !== undefined && printing > 0) printAcceleration = printing;
+      if (traveling !== undefined && traveling > 0) travelAcceleration = traveling;
       continue;
     }
-    if (line.startsWith('M82')) {
-      relativeExtrusion = false;
+    if (playback && (command === 'G4' || command === 'M400')) {
+      const milliseconds = command === 'G4' ? readAxis(line, 'P') : undefined;
+      const seconds = readAxis(line, 'S') ?? (milliseconds ?? 0) / 1000;
+      if (seconds > 0) playback.onDwell?.(seconds, segmentCount + travelCount);
       continue;
     }
-    if (line.startsWith('G92')) {
+    if (command === 'G90' || command === 'G91') {
+      relativePosition = command === 'G91';
+      continue;
+    }
+    if (command === 'M82' || command === 'M83') {
+      relativeExtrusion = command === 'M83';
+      continue;
+    }
+    if (command === 'G92') {
+      const resetX = readAxis(line, 'X');
+      const resetY = readAxis(line, 'Y');
+      const resetZ = readAxis(line, 'Z');
       const resetE = readAxis(line, 'E');
+      if (resetX !== undefined) offsetX = x - resetX;
+      if (resetY !== undefined) offsetY = y - resetY;
+      if (resetZ !== undefined) offsetZ = z - resetZ;
       if (resetE !== undefined) e = resetE;
       continue;
     }
@@ -340,18 +379,21 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
       continue;
     }
 
-    const isArc = line.startsWith('G2 ') || line.startsWith('G3 ') || line.startsWith('G2') || line.startsWith('G3');
-    const isLinear = line.startsWith('G1') || line.startsWith('G0');
-    if (!isLinear && !isArc) continue;
-    // G20/G21/G28 etc. share the G-prefix; only the four move codes above are
-    // handled, and `startsWith('G2')` would otherwise swallow G20/G28.
-    if (isArc && !/^G[23](\s|$)/.test(line)) continue;
-    if (isLinear && !/^G[01](\s|$)/.test(line)) continue;
+    const isArc = command === 'G2' || command === 'G3';
+    if (!isArc && command !== 'G0' && command !== 'G1') continue;
 
-    const nx = endpoint(readAxis(line, 'X'), x);
-    const ny = endpoint(readAxis(line, 'Y'), y);
-    const nz = endpoint(readAxis(line, 'Z'), z);
+    if (playback) {
+      const nextFeed = readAxis(line, 'F');
+      if (nextFeed !== undefined && nextFeed > 0) feed = nextFeed;
+    }
+
+    const rawX = readAxis(line, 'X');
+    const rawY = readAxis(line, 'Y');
+    const rawZ = readAxis(line, 'Z');
     const rawE = readAxis(line, 'E');
+    const nx = rawX === undefined ? x : rawX + (relativePosition ? x : offsetX);
+    const ny = rawY === undefined ? y : rawY + (relativePosition ? y : offsetY);
+    const nz = rawZ === undefined ? z : rawZ + (relativePosition ? z : offsetZ);
 
     let extruded = 0;
     if (rawE !== undefined) {
@@ -374,7 +416,7 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
       if (radius > 0) {
         const startAngle = Math.atan2(y - cy, x - cx);
         const endAngle = Math.atan2(ny - cy, nx - cx);
-        const clockwise = line.charCodeAt(1) === 50; /* G2 */
+        const clockwise = command === 'G2';
 
         let sweep = endAngle - startAngle;
         if (clockwise) {
@@ -397,7 +439,7 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
         const steps = Math.max(1, Math.min(ARC_MAX_CHORDS, Math.ceil(Math.abs(sweep) / Math.max(maxStep, 1e-3))));
 
         const startZ = z;
-        for (let step = 1; step <= steps; step += 1) {
+        for (let step = 1; step < steps; step += 1) {
           const fraction = step / steps;
           const angle = startAngle + sweep * fraction;
           emit(
@@ -407,13 +449,19 @@ export function parseGcodeToolpath(gcode: string): ParsedToolpath {
             extruding,
           );
         }
+        emit(nx, ny, nz, extruding);
         continue;
       }
       // Degenerate arc (no radius): fall through and treat it as a straight
       // move rather than dropping the geometry.
     }
 
-    if (nx !== x || ny !== y || nz !== z) emit(nx, ny, nz, extruding);
+    const setsInitialPosition = !hasPosition && (rawX !== undefined || rawY !== undefined || rawZ !== undefined);
+    if (setsInitialPosition || nx !== x || ny !== y || nz !== z) {
+      emit(nx, ny, nz, extruding);
+    } else if (extruded !== 0) {
+      playback?.onDwell?.(Math.abs(extruded) * 60 / feed, segmentCount + travelCount);
+    }
   }
 
   flushLayer();

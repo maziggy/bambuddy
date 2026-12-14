@@ -35,9 +35,9 @@ export interface SegmentData {
   segIndex: Uint32Array
   nV: number
   nSeg: number
-  layerSegPrefix: Uint32Array
+  layerSegPrefix: Int32Array
   travelPos: Float32Array
-  travelPrefix: Uint32Array
+  travelPrefix: Int32Array
   nTrav: number
   layerCount: number
   maxAbs: number
@@ -87,12 +87,17 @@ export interface ColorResult {
 
 export function computeColors(data: SegmentData, viewType: ViewTypeDef['key'], ctx: ColorContext): ColorResult
 
+export type LayerDetail = 'layers' | 'smooth' | 'auto'
+
 export interface ToolpathHandle {
   /** THREE.Mesh — 인자로 넘긴 THREE 네임스페이스의 타입 */
   mesh: any
   /** THREE.LineSegments (travel) */
   travLines: any
   setLayerRange(lo: number, hi: number): void
+  setSegmentRange(start: number, end: number): void
+  setLayerDetail(mode: LayerDetail): void
+  setDetailedLayer(layer: number): void
   /** 하위호환 — setLayerRange(0, n-1) 과 같다. */
   setVisibleLayers(n: number): void
   setTravelVisible(visible: boolean): void
@@ -102,5 +107,8 @@ export interface ToolpathHandle {
   layerCount: number
 }
 
+export type ToolpathRenderData = Pick<SegmentData,
+  'position' | 'hwa' | 'segIndex' | 'nV' | 'nSeg' | 'layerSegPrefix' | 'travelPos' | 'travelPrefix' | 'layerCount' | 'bbox'>
+
 /** @param THREE - `import * as THREE from 'three'` 네임스페이스. 소비자 인스턴스를 그대로 쓴다. */
-export function makeToolpath(THREE: any, data: SegmentData): ToolpathHandle
+export function makeToolpath(THREE: any, data: ToolpathRenderData, options?: { smoothDistantLayers?: boolean }): ToolpathHandle

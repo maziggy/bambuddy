@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: 'Lagervisning', layers: 'Lager', smooth: 'Slät', auto: 'Automatiskt' },
+    limits: 'Gränser för 3D-förhandsvisning',
+    limitHint: 'Ange 0 för att inaktivera gränsen. Mycket stora förhandsvisningar kan använda mycket minne.',
+    limitField: { mib: 'G-kodens storlek (MiB)', moves: 'Antal rörelser' },
+    live: '3D-utskrift i realtid',
+    replay: 'Spela upp utskriften i 3D',
+    unavailable: '3D-förhandsvisning saknas för den här plattan.',
+    fileLimit: 'G-koden överskrider gränsen på {{mib}} MiB.',
+    moveLimit: 'Verktygsbanan överskrider gränsen på {{moves, number}} rörelser.',
+    webgl: 'WebGL är inte tillgängligt.',
+    finished: 'Utskrift klar',
+    ended: 'Den här utskriften är inte längre aktiv.',
+    unsynced: 'Realtidsvisning kräver matchande lagermarkörer i G-koden.',
+    waitingLayer: 'Väntar på det första lagret',
+    paused: 'Skrivaren är pausad',
+    waiting: 'Väntar på skrivardata',
+    layer: 'Lager {{layer}} / {{total}}',
+    estimated: 'Munstyckets position är uppskattad.',
+    play: 'Spela upp',
+    position: 'Uppspelningsposition',
+    speed: 'Uppspelningshastighet',
+    resetView: 'Återställ vyn',
+  },
   // Navigation
   nav: {
     printers: 'Skrivare',

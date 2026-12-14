@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: '层纹显示', layers: '显示层纹', smooth: '平滑', auto: '自动' },
+    limits: '3D 预览限制',
+    limitHint: '输入 0 可取消对应限制。预览超大模型可能占用大量内存。',
+    limitField: { mib: 'G-code 大小（MiB）', moves: '移动次数' },
+    live: '实时 3D 打印',
+    replay: '以 3D 方式回放打印',
+    unavailable: '此打印板不支持 3D 预览。',
+    fileLimit: 'G-code 超过 {{mib}} MiB 的预览限制。',
+    moveLimit: '路径超过 {{moves, number}} 次移动的预览限制。',
+    webgl: 'WebGL 不可用。',
+    finished: '打印完成',
+    ended: '此打印任务已停止运行。',
+    unsynced: '实时回放需要 G-code 中匹配的层标记。',
+    waitingLayer: '等待第一层',
+    paused: '打印机已暂停',
+    waiting: '正在等待打印机数据',
+    layer: '第 {{layer}} 层，共 {{total}} 层',
+    estimated: '喷嘴位置为估算值。',
+    play: '播放',
+    position: '播放位置',
+    speed: '播放速度',
+    resetView: '重置视角',
+  },
   // Navigation
   nav: {
     printers: '打印机',

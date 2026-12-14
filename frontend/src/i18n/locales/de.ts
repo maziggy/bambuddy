@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: 'Schichtdarstellung', layers: 'Schichten', smooth: 'Glatt', auto: 'Automatisch' },
+    limits: 'Grenzen der 3D-Vorschau',
+    limitHint: '0 hebt das jeweilige Limit auf. Sehr große Vorschauen können viel Speicher belegen.',
+    limitField: { mib: 'G-Code-Größe (MiB)', moves: 'Anzahl der Bewegungen' },
+    live: 'Live-3D-Druck',
+    replay: 'Druck in 3D wiedergeben',
+    unavailable: 'Für diese Platte ist keine 3D-Vorschau verfügbar.',
+    fileLimit: 'Der G-Code überschreitet das Limit von {{mib}} MiB.',
+    moveLimit: 'Der Werkzeugpfad überschreitet das Limit von {{moves, number}} Bewegungen.',
+    webgl: 'WebGL ist nicht verfügbar.',
+    finished: 'Druck abgeschlossen',
+    ended: 'Dieser Druck läuft nicht mehr.',
+    unsynced: 'Für die Live-Wiedergabe sind passende Schichtmarken im G-Code nötig.',
+    waitingLayer: 'Warten auf die erste Schicht',
+    paused: 'Drucker pausiert',
+    waiting: 'Warten auf Druckerdaten',
+    layer: 'Schicht {{layer}} / {{total}}',
+    estimated: 'Die Düsenposition ist geschätzt.',
+    play: 'Wiedergeben',
+    position: 'Wiedergabeposition',
+    speed: 'Wiedergabegeschwindigkeit',
+    resetView: 'Ansicht zurücksetzen',
+  },
   // Navigation
   nav: {
     printers: 'Drucker',

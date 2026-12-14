@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: 'Layer display', layers: 'Layers', smooth: 'Smooth', auto: 'Auto' },
+    live: 'Live 3D print',
+    replay: 'Replay print in 3D',
+    unavailable: '3D preview unavailable for this plate.',
+    fileLimit: 'G-code exceeds the {{mib}} MiB preview limit.',
+    moveLimit: 'Toolpath exceeds the preview limit of {{moves, number}} moves.',
+    limits: '3D preview limits',
+    limitHint: 'Use 0 for no limit. Very large previews can use a lot of memory.',
+    limitField: { mib: 'G-code size (MiB)', moves: 'Number of moves' },
+    webgl: 'WebGL is unavailable.',
+    finished: 'Print finished',
+    ended: 'This print is no longer active.',
+    unsynced: 'Live playback requires matching G-code layer markers.',
+    waitingLayer: 'Waiting for the first layer',
+    paused: 'Printer paused',
+    waiting: 'Waiting for printer data',
+    layer: 'Layer {{layer}} / {{total}}',
+    estimated: 'Nozzle position is estimated.',
+    play: 'Play',
+    position: 'Playback position',
+    speed: 'Playback speed',
+    resetView: 'Reset view',
+  },
   // Navigation
   nav: {
     printers: 'Printers',

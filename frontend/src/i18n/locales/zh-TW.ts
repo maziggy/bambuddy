@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: '層紋顯示', layers: '顯示層紋', smooth: '平滑', auto: '自動' },
+    limits: '3D 預覽限制',
+    limitHint: '輸入 0 可取消對應限制。預覽超大模型可能佔用大量記憶體。',
+    limitField: { mib: 'G-code 大小（MiB）', moves: '移動次數' },
+    live: '即時 3D 列印',
+    replay: '以 3D 方式重播列印',
+    unavailable: '此列印板無法使用 3D 預覽。',
+    fileLimit: 'G-code 超過 {{mib}} MiB 的預覽限制。',
+    moveLimit: '路徑超過 {{moves, number}} 次移動的預覽限制。',
+    webgl: '無法使用 WebGL。',
+    finished: '列印完成',
+    ended: '此列印工作已停止執行。',
+    unsynced: '即時重播需要 G-code 中相符的圖層標記。',
+    waitingLayer: '等待第一層',
+    paused: '印表機已暫停',
+    waiting: '正在等待印表機資料',
+    layer: '第 {{layer}} 層，共 {{total}} 層',
+    estimated: '噴嘴位置為估算值。',
+    play: '播放',
+    position: '播放位置',
+    speed: '播放速度',
+    resetView: '重設視角',
+  },
   // Navigation
   nav: {
     printers: '印表機',

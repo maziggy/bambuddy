@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: 'Exibição de camadas', layers: 'Camadas', smooth: 'Suave', auto: 'Automático' },
+    limits: 'Limites da visualização 3D',
+    limitHint: 'Use 0 para desativar o limite. Visualizações muito grandes podem consumir muita memória.',
+    limitField: { mib: 'Tamanho do G-code (MiB)', moves: 'Número de movimentos' },
+    live: 'Impressão 3D ao vivo',
+    replay: 'Reproduzir impressão em 3D',
+    unavailable: 'Visualização 3D indisponível para esta placa.',
+    fileLimit: 'O G-code excede o limite de {{mib}} MiB.',
+    moveLimit: 'A trajetória excede o limite de {{moves, number}} movimentos.',
+    webgl: 'WebGL está indisponível.',
+    finished: 'Impressão concluída',
+    ended: 'Esta impressão não está mais ativa.',
+    unsynced: 'A visualização ao vivo exige marcadores de camada correspondentes no G-code.',
+    waitingLayer: 'Aguardando a primeira camada',
+    paused: 'Impressora pausada',
+    waiting: 'Aguardando dados da impressora',
+    layer: 'Camada {{layer}} / {{total}}',
+    estimated: 'A posição do bico é estimada.',
+    play: 'Reproduzir',
+    position: 'Posição da reprodução',
+    speed: 'Velocidade da reprodução',
+    resetView: 'Redefinir visualização',
+  },
   // Navigation
   nav: {
     printers: 'Impressoras',

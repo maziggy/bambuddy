@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: 'Visualizzazione dei layer', layers: 'Layer', smooth: 'Liscio', auto: 'Automatico' },
+    limits: 'Limiti dell’anteprima 3D',
+    limitHint: 'Usa 0 per disattivare il limite. Le anteprime molto grandi possono occupare molta memoria.',
+    limitField: { mib: 'Dimensione del G-code (MiB)', moves: 'Numero di movimenti' },
+    live: 'Stampa 3D in diretta',
+    replay: 'Riproduci la stampa in 3D',
+    unavailable: 'Anteprima 3D non disponibile per questo piatto.',
+    fileLimit: 'Il G-code supera il limite di {{mib}} MiB.',
+    moveLimit: 'Il percorso supera il limite di {{moves, number}} movimenti.',
+    webgl: 'WebGL non è disponibile.',
+    finished: 'Stampa completata',
+    ended: 'Questa stampa non è più attiva.',
+    unsynced: 'La vista in diretta richiede marcatori di strato corrispondenti nel G-code.',
+    waitingLayer: 'In attesa del primo strato',
+    paused: 'Stampante in pausa',
+    waiting: 'In attesa dei dati della stampante',
+    layer: 'Strato {{layer}} / {{total}}',
+    estimated: 'La posizione dell’ugello è stimata.',
+    play: 'Riproduci',
+    position: 'Posizione di riproduzione',
+    speed: 'Velocità di riproduzione',
+    resetView: 'Ripristina vista',
+  },
   // Navigation
   nav: {
     printers: 'Stampanti',

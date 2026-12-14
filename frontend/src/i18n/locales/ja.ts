@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: 'レイヤー表示', layers: 'レイヤー', smooth: '滑らか', auto: '自動' },
+    limits: '3Dプレビューの上限',
+    limitHint: '0 で上限を解除します。大きなプレビューは多くのメモリを使用する場合があります。',
+    limitField: { mib: 'G-code のサイズ (MiB)', moves: '移動回数' },
+    live: 'ライブ3Dプリント',
+    replay: 'プリントを3Dで再生',
+    unavailable: 'このプレートの3Dプレビューは利用できません。',
+    fileLimit: 'G-code が {{mib}} MiB の上限を超えています。',
+    moveLimit: 'ツールパスが移動回数の上限（{{moves, number}} 回）を超えています。',
+    webgl: 'WebGLを利用できません。',
+    finished: 'プリント完了',
+    ended: 'このプリントは終了しました。',
+    unsynced: 'ライブ再生には対応するG-codeのレイヤーマーカーが必要です。',
+    waitingLayer: '最初のレイヤーを待機中',
+    paused: 'プリンターは一時停止中',
+    waiting: 'プリンターのデータを待機中',
+    layer: 'レイヤー {{layer}} / {{total}}',
+    estimated: 'ノズル位置は推定値です。',
+    play: '再生',
+    position: '再生位置',
+    speed: '再生速度',
+    resetView: '表示をリセット',
+  },
   // Navigation
   nav: {
     printers: 'プリンター',

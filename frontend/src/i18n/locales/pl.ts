@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: 'Wyświetlanie warstw', layers: 'Warstwy', smooth: 'Gładko', auto: 'Automatycznie' },
+    limits: 'Limity podglądu 3D',
+    limitHint: 'Wpisz 0, aby wyłączyć limit. Bardzo duże podglądy mogą zużywać dużo pamięci.',
+    limitField: { mib: 'Rozmiar G-code (MiB)', moves: 'Liczba ruchów' },
+    live: 'Druk 3D na żywo',
+    replay: 'Odtwórz druk w 3D',
+    unavailable: 'Podgląd 3D tej płyty jest niedostępny.',
+    fileLimit: 'G-code przekracza limit {{mib}} MiB.',
+    moveLimit: 'Ścieżka przekracza limit {{moves, number}} ruchów.',
+    webgl: 'WebGL jest niedostępny.',
+    finished: 'Druk zakończony',
+    ended: 'Ten wydruk nie jest już aktywny.',
+    unsynced: 'Podgląd na żywo wymaga zgodnych znaczników warstw w G-code.',
+    waitingLayer: 'Oczekiwanie na pierwszą warstwę',
+    paused: 'Drukarka wstrzymana',
+    waiting: 'Oczekiwanie na dane drukarki',
+    layer: 'Warstwa {{layer}} / {{total}}',
+    estimated: 'Pozycja dyszy jest szacowana.',
+    play: 'Odtwórz',
+    position: 'Pozycja odtwarzania',
+    speed: 'Szybkość odtwarzania',
+    resetView: 'Zresetuj widok',
+  },
   // Navigation
   nav: {
     printers: 'Drukarki',

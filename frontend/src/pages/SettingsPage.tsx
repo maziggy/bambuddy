@@ -68,6 +68,7 @@ import { defaultNavItems, getDefaultView, setDefaultView } from '../components/L
 import { availableLanguages } from '../i18n/languages';
 import { useToast } from '../contexts/ToastContext';
 import { useTheme, type ThemeStyle, type DarkBackground, type LightBackground, type ThemeAccent } from '../contexts/ThemeContext';
+import { getPrintPlaybackLimit, readPlaybackLimit, savePrintPlaybackLimit } from '../lib/printPlaybackLimits';
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { Gauge, Link2, Palette, type LucideIcon } from 'lucide-react';
 import { registerSettingsSearch, getSettingsSearchEntries } from '../lib/settingsSearch';
@@ -88,6 +89,7 @@ interface SettingsTabEntry { tab: TabType; icon: LucideIcon; label: string; extr
 // own component file, call registerSettingsSearch at that file's module scope).
 registerSettingsSearch({ labelKey: 'settings.general', tab: 'general', keywords: 'language date time format printer model printers cards', anchor: 'card-general' });
 registerSettingsSearch({ labelKey: 'settings.appearance', tab: 'general', keywords: 'theme dark light mode colors', anchor: 'card-appearance' });
+registerSettingsSearch({ labelKey: 'printPlayback.limits', tab: 'general', keywords: '3d g-code preview playback memory limit', anchor: 'card-print-playback' });
 registerSettingsSearch({ labelKey: 'settings.archiveSettings', tab: 'general', keywords: 'archive auto save thumbnails captures', anchor: 'card-archive' });
 registerSettingsSearch({ labelKey: 'settings.camera', tab: 'camera', keywords: 'camera external video stream rtsp mjpeg usb snapshot rotation chamber light led lamp', anchor: 'card-camera' });
 registerSettingsSearch({ labelKey: 'settings.costTracking', tab: 'general', keywords: 'currency filament cost energy kwh price', anchor: 'card-cost' });
@@ -318,6 +320,7 @@ function clampPauseWarningMinutes(minutes: number | undefined): number {
 
 export function SettingsPage() {
   const [cameraTokenRevision, setCameraTokenRevision] = useState(0);
+  const [playbackLimit, setPlaybackLimit] = useState(getPrintPlaybackLimit);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -2291,6 +2294,38 @@ export function SettingsPage() {
                   </div>
                 </div>
               )}
+            </CardContent>
+          </Card>
+
+          <Card id="card-print-playback">
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-white">{t('printPlayback.live')}</h2>
+            </CardHeader>
+            <CardContent>
+              <form className="space-y-3" onSubmit={(event) => {
+                event.preventDefault();
+                const values = new FormData(event.currentTarget);
+                const mib = readPlaybackLimit(String(values.get('mib') ?? ''));
+                const moves = readPlaybackLimit(String(values.get('moves') ?? ''));
+                if (mib === undefined || moves === undefined) return;
+                savePrintPlaybackLimit({ mib, moves });
+                setPlaybackLimit({ mib, moves });
+                showToast(t('settings.toast.settingsSaved'), 'success');
+              }}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {(['mib', 'moves'] as const).map((field) => (
+                    <label className="flex flex-col gap-1 text-sm text-white" key={field}>
+                      {t(`printPlayback.limitField.${field}`)}
+                      <input name={field} type="number" min={0} max={Number.MAX_SAFE_INTEGER}
+                        step={1} required defaultValue={playbackLimit[field]}
+                        aria-describedby="print-playback-limit-hint"
+                        className="w-full rounded-lg border border-bambu-dark-tertiary bg-bambu-dark-secondary px-3 py-2" />
+                    </label>
+                  ))}
+                </div>
+                <p id="print-playback-limit-hint" className="text-sm text-bambu-gray">{t('printPlayback.limitHint')}</p>
+                <Button type="submit">{t('common.save')}</Button>
+              </form>
             </CardContent>
           </Card>
 

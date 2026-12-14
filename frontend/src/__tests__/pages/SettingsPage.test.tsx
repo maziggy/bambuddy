@@ -92,6 +92,20 @@ describe('SettingsPage', () => {
   });
 
   describe('rendering', () => {
+    it('sets the 3D preview limit for this device from General settings', async () => {
+      render(<SettingsPage />);
+
+      const size = await screen.findByRole('spinbutton', { name: 'G-code size (MiB)' });
+      const moves = screen.getByRole('spinbutton', { name: 'Number of moves' });
+      expect(size).toHaveValue(24);
+      expect(moves).toHaveValue(1_000_000);
+      fireEvent.change(size, { target: { value: '173' } });
+      fireEvent.change(moves, { target: { value: '0' } });
+      await userEvent.click(within(size.closest('form')!).getByRole('button', { name: 'Save' }));
+      expect(localStorage.setItem).toHaveBeenCalledWith('print-playback-limit-mib', '173');
+      expect(localStorage.setItem).toHaveBeenCalledWith('print-playback-limit-moves', '0');
+    });
+
     it('opens notification settings from the OctoEverywhere readiness link', async () => {
       window.history.replaceState({}, '', '/settings?tab=failure-detection');
       server.use(

@@ -1,4 +1,28 @@
 export default {
+  printPlayback: {
+    layerDetail: { label: 'Affichage des couches', layers: 'Couches', smooth: 'Lisse', auto: 'Automatique' },
+    limits: 'Limites de l’aperçu 3D',
+    limitHint: 'Saisissez 0 pour désactiver la limite. Les très grands aperçus peuvent utiliser beaucoup de mémoire.',
+    limitField: { mib: 'Taille du G-code (Mio)', moves: 'Nombre de mouvements' },
+    live: 'Impression 3D en direct',
+    replay: 'Rejouer l’impression en 3D',
+    unavailable: 'Aperçu 3D indisponible pour ce plateau.',
+    fileLimit: 'Le G-code dépasse la limite de {{mib}} Mio.',
+    moveLimit: 'La trajectoire dépasse la limite de {{moves, number}} mouvements.',
+    webgl: 'WebGL est indisponible.',
+    finished: 'Impression terminée',
+    ended: 'Cette impression n’est plus en cours.',
+    unsynced: 'Le suivi en direct nécessite des marqueurs de couche correspondants dans le G-code.',
+    waitingLayer: 'En attente de la première couche',
+    paused: 'Imprimante en pause',
+    waiting: 'En attente des données de l’imprimante',
+    layer: 'Couche {{layer}} / {{total}}',
+    estimated: 'La position de la buse est estimée.',
+    play: 'Lire',
+    position: 'Position de lecture',
+    speed: 'Vitesse de lecture',
+    resetView: 'Réinitialiser la vue',
+  },
   // Navigation
   nav: {
     printers: 'Imprimantes',

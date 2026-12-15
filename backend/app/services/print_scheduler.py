@@ -9,7 +9,7 @@ import time
 import uuid
 import zipfile
 from collections import OrderedDict, deque
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Set
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1091,6 +1091,9 @@ _NO_MATCH_WAITING_ON = f"{_NO_MATCH_PREFIX}. Waiting on "
 _NEEDS = " (needs "
 _GRAMS_RE = re.compile(r" \((?:-?\d+ g left, )?needs -?\d+ g\)")
 _SHORT_MARK = "\x00"
+# "PLA (Lava Red)", as a switched-off printer's trays and the model matcher name
+# a colour, against "PLA Lava Red" from a live printer's mapping: one filament.
+_PAREN_COLOUR_RE = re.compile(r"^(\S+) \((?!(?:left|right) nozzle\))([^()]+)\)")
 # Holds about the job itself rather than its printer (its file, its owner, the
 # spools its owner may use): another job with the same words is another thing
 # to do, so these are the job's own ask, as a short spool is.
@@ -1100,7 +1103,11 @@ _JOB_OWN_ASKS = (
     "This file doesn't list its filaments",
     "Print anyway leaves ",
     "Its owner no longer has access",
+    "This file needs a filament ",
+    "Every file for this job has been deleted",
 )
+# The same for a hold that names the job's file first: "'x.3mf' is in the library trash ..." (#3968).
+_JOB_OWN_ASK_ENDS = (_trashed_file_hold_reason("")[len("''") :],)
 # Where what was told is kept across a restart (#3967), as the stock alerts are.
 _WAIT_NOTICES_SETTING_KEY = "queue_wait_notified"
 
@@ -1129,6 +1136,11 @@ def _filaments_named(body: str, printer: str | None = None) -> list[tuple[str, b
             if name := name.replace(_SHORT_MARK, "").strip():
                 names.append((name, short))
     return names
+
+
+def _one_spelling(name: str) -> str:
+    """*name* as one filament ask, whichever way the reason spelled its colour (#3967)."""
+    return _PAREN_COLOUR_RE.sub(lambda m: f"{m[1].upper()} {m[2]}", name, count=1)
 
 
 def _wait_asks(
@@ -1170,14 +1182,15 @@ def _wait_asks(
             elif on is not None:
                 continue
             else:
-                whose = f" [{job}]" if job and clause.startswith(_JOB_OWN_ASKS) else ""
+                own = clause.startswith(_JOB_OWN_ASKS) or clause.endswith(_JOB_OWN_ASK_ENDS)
+                whose = f" [{job}]" if job and own else ""
                 asks.add((_ASK, f"{label}{clause}{whose}"))
                 continue
             for name, short in names:
-                base = name.removesuffix(_NO_STOCK_SUFFIX)
+                base = _one_spelling(name.removesuffix(_NO_STOCK_SUFFIX))
                 whose = f" [{job}]" if short and job else ""
                 asks.add((_FILAMENT, f"{label}{base}{whose}{tag}"))
-                if base != name:
+                if name.endswith(_NO_STOCK_SUFFIX):
                     asks.add((_STOCK, f"{label}{base}"))
     return asks
 
@@ -1202,11 +1215,15 @@ def _names_printer(clause: str, name: str) -> bool:
 
 
 def _job_identity(item: PrintQueueItem) -> str:
-    """The file a job prints, which its copies share (#3967)."""
+    """The file and plate a job prints, which its copies share (#3967).
+
+    Another plate of the same 3MF is another job: it may need another spool.
+    """
+    plate = f" plate {item.plate_id}" if item.plate_id else ""
     if item.library_file_id:
-        return f"file {item.library_file_id}"
+        return f"file {item.library_file_id}{plate}"
     if item.archive_id:
-        return f"archive {item.archive_id}"
+        return f"archive {item.archive_id}{plate}"
     return f"job {item.id}"
 
 
@@ -1242,7 +1259,8 @@ class _WaitNotices:
     - a job matched to a printer lets go of what it asked of that printer, and
       a filament it waited for on that printer goes for every job;
     - a job leaving the queue lets go of everything, and a printer's job that
-      leaves takes that printer's filament asks with it for every job.
+      leaves having started takes that printer's filament asks with it for
+      every job; one deleted or cancelled before it started does not.
 
     Only what was sent, or shared by a job showing an ask that was sent, is
     kept. It is saved in a settings row and read back after a restart, so a
@@ -1341,15 +1359,26 @@ class _WaitNotices:
     def forget(self, item_id: int) -> None:
         self._held.pop(item_id, None)
 
-    def prune(self, pending_ids: set[int]) -> None:
+    def left(self, pending_ids: set[int]) -> set[int]:
+        """The jobs holding something that are no longer pending."""
+        return set(self._held) - pending_ids
+
+    def prune(self, pending_ids: set[int], printed: Set[int] = frozenset()) -> None:
         """Jobs that left the queue let go of what they held.
 
         A filament or out-of-stock ask for a printer goes for every job when one
-        of that printer's jobs that held it leaves: printed there, its filament
-        was there, so it running out again is new. A job for a model may have
+        of that printer's jobs that held it leaves having started (*printed*):
+        printed there, its filament was there, so it running out again is new.
+        A job deleted or cancelled before it started says nothing of the
+        filament, so the jobs still waiting keep it. A job for a model may have
         printed on another printer than the one still waiting, so its asks stay.
         """
-        gone = {key for item_id, keys in self._held.items() if item_id not in pending_ids for key in keys}
+        gone = {
+            key
+            for item_id, keys in self._held.items()
+            if item_id not in pending_ids and item_id in printed
+            for key in keys
+        }
         gone = {key for key in gone if key[1] != _ASK and key[0][0] == "printer"}
         self._held = {
             item_id: keys - gone for item_id, keys in self._held.items() if item_id in pending_ids and keys - gone
@@ -3097,7 +3126,7 @@ class PrintScheduler:
                 await self._check_stock_forecast(db)
                 # A job whose upload is still running is pending all the same.
                 await self._load_wait_notices(db)
-                self._wait_notices.prune(set(self._inflight))
+                await self._prune_wait_notices(db, set(self._inflight))
                 await self._save_wait_notices(db, commit=True)
                 return bool(self._inflight)
 
@@ -3114,7 +3143,7 @@ class PrintScheduler:
             # What was told stays with a job whose upload outlasts the pass: a
             # refusal hands it back, and it must not tell it all again (#3967).
             await self._load_wait_notices(db)
-            self._wait_notices.prune(pending_ids | set(self._inflight))
+            await self._prune_wait_notices(db, pending_ids | set(self._inflight))
             # Whom each job's waits were told for, and its reason, before this pass assigns printers.
             reasons_before = {i.id: (_notice_scope(i), i.waiting_reason) for i in items}
 
@@ -11680,7 +11709,7 @@ class PrintScheduler:
         matcher writes (the staged unmatched-filament hold).
         """
         if out_of_stock is not None:
-            asks = {(_STOCK, text) for text in out_of_stock}
+            asks = {(_STOCK, _one_spelling(text)) for text in out_of_stock}
         else:
             asks = {ask for ask in _asks_of(item, reason) if ask[0] == _STOCK}
         if asks and not self._wait_notices.claim(item.id, _notice_scope(item), asks):
@@ -11744,6 +11773,27 @@ class PrintScheduler:
                     asks = _wait_asks(before, _item_models(item), _job_identity(item), on=name)
                     met |= {(scope, kind, text) for kind, text in asks}
         self._wait_notices.settle(shown, sent_to, met)
+
+    async def _prune_wait_notices(self, db: AsyncSession, pending_ids: set[int]) -> None:
+        """Let jobs that left the queue go of what was told, reading which of them started (#3967)."""
+        printed: set[int] = set()
+        if left := self._wait_notices.left(pending_ids):
+            try:
+                async with db.begin_nested():
+                    rows = await db.execute(
+                        select(PrintQueueItem.id).where(
+                            PrintQueueItem.id.in_(left),
+                            or_(
+                                PrintQueueItem.started_at.is_not(None),
+                                PrintQueueItem.status.in_(("printing", "completed")),
+                            ),
+                        )
+                    )
+                    printed = set(rows.scalars().all())
+            except Exception as e:
+                # Read as not started: the waiting jobs keep the filament told.
+                logger.warning("Could not read which jobs that left the queue started: %s", e)
+        self._wait_notices.prune(pending_ids, printed)
 
     async def _load_wait_notices(self, db: AsyncSession) -> None:
         """Read what was told before a restart, once per process (#3967)."""

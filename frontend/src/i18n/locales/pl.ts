@@ -3991,6 +3991,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Pokaż hasło",
+    hidePassword: "Ukryj hasło",
     retrying: 'Nie można połączyć się z Bambuddy. Ponawianie…',
     title: 'Logowanie do Bambuddy',
     subtitle: 'Zaloguj się na swoje konto',
@@ -7577,6 +7579,7 @@ export default {
   modelViewer: {
     stepConverting: 'Konwertowanie modelu STEP… {{seconds}} s',
     stepSlowHint: 'Duże pliki STEP mogą wymagać minuty lub dłużej.',
+    webglUnavailable: "Podgląd 3D wymaga WebGL, a ta przeglądarka nie mogła go uruchomić. Sprawdź, czy akceleracja sprzętowa jest włączona, lub zamknij inne karty z podglądami 3D.",
     openInSlicer: 'Otwórz w slicerze',
     openInSlicerWith: 'Otwórz w {{slicer}}',
     moreSlicerOptions: 'Więcej opcji slicera',

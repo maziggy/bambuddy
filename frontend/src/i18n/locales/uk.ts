@@ -3986,6 +3986,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Показати пароль",
+    hidePassword: "Сховати пароль",
     retrying: "Bambuddy недоступний. Повторна спроба…",
     title: "Вхід у Bambuddy",
     subtitle: "Увійти у свій обліковий запис",
@@ -7565,6 +7567,7 @@ export default {
   modelViewer: {
     stepConverting: "Перетворення STEP-моделі… {{seconds}} с",
     stepSlowHint: "Великі файли STEP можуть оброблятися хвилину й довше.",
+    webglUnavailable: "Для 3D-перегляду потрібен WebGL, але цей браузер не зміг його запустити. Перевірте, чи ввімкнено апаратне прискорення, або закрийте інші вкладки з 3D-переглядом.",
     openInSlicer: "Відкрити у слайсері",
     openInSlicerWith: "Відкрити у {{slicer}}",
     moreSlicerOptions: "Більше варіантів слайсера",

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from backend.app.models.archive import PrintArchive
+from backend.tests.timelapse_listing import directories_from_files
 from backend.tests.unit.test_fallback_timelapse_baseline_2957 import (
     NEW_VIDEO,
     OLD_VIDEO,
@@ -83,7 +84,7 @@ async def test_the_poll_stops_once_a_newer_run_has_started(test_engine, tmp_path
                 return [_entry(OLD_VIDEO)]
             return [_entry(OLD_VIDEO), _entry(NEW_VIDEO)]
 
-        monkeypatch.setattr(bambu_ftp, "list_files_async", listing)
+        monkeypatch.setattr(bambu_ftp, "list_directories_result_async", directories_from_files(listing))
         await main_module._scan_for_timelapse_with_retries(archive_id, None)
 
     assert len(rounds) == 1, "the poll went on for a run that is not its own"

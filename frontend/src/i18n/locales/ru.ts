@@ -3791,6 +3791,8 @@ export default {
     clearQueue: "Очистить очередь печати?",
   },
   login: {
+    showPassword: "Показать пароль",
+    hidePassword: "Скрыть пароль",
     retrying: "Bambuddy недоступен. Повторная попытка…",
     title: "Вход в Bambuddy",
     subtitle: "Войдите в свою учётную запись",
@@ -7247,6 +7249,7 @@ export default {
   modelViewer: {
     stepConverting: "Преобразование STEP-модели… {{seconds}} с",
     stepSlowHint: "Большие STEP-файлы могут обрабатываться минуту и дольше.",
+    webglUnavailable: "Для 3D-просмотра нужен WebGL, но этот браузер не смог его запустить. Проверьте, включено ли аппаратное ускорение, или закройте другие вкладки с 3D-просмотром.",
     openInSlicer: "Открыть в слайсере",
     openInSlicerWith: "Открыть в {{slicer}}",
     moreSlicerOptions: "Другие варианты слайсера",
@@ -9707,6 +9710,7 @@ export default {
       restoreFile: "Восстановить файл из корзины",
       loadFilamentOn: "Загрузите филамент в",
       plateChangerEmpty: "Устройство смены пластин пусто",
+      noSdCard: "Вставьте SD-карту",
       replaceSpool: "Заменить катушку",
       replaceSpoolOn: "Заменить катушку в",
     },

@@ -3947,6 +3947,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Afficher le mot de passe",
+    hidePassword: "Masquer le mot de passe",
     retrying: 'Impossible de joindre Bambuddy. Nouvelle tentative…',
     title: 'Connexion Bambuddy',
     subtitle: 'Connectez-vous à votre compte',
@@ -7512,6 +7514,7 @@ export default {
   modelViewer: {
     stepConverting: 'Conversion du modèle STEP… {{seconds}} s',
     stepSlowHint: 'Les gros fichiers STEP peuvent prendre une minute ou plus.',
+    webglUnavailable: "L'aperçu 3D nécessite WebGL, et ce navigateur n'a pas pu le démarrer. Vérifiez que l'accélération matérielle est activée, ou fermez les autres onglets qui affichent des aperçus 3D.",
     openInSlicer: 'Ouvrir dans le Slicer',
     openInSlicerWith: 'Ouvrir dans {{slicer}}',
     moreSlicerOptions: "Plus d'options de slicer",
@@ -10088,6 +10091,7 @@ export default {
       restoreFile: "Restaurer le fichier depuis la corbeille",
       loadFilamentOn: "Charger du filament sur",
       plateChangerEmpty: "Changeur de plateaux vide",
+      noSdCard: "Insérez une carte SD",
       replaceSpool: "Remplacer la bobine",
       replaceSpoolOn: "Remplacer la bobine sur",
     },

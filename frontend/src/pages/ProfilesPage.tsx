@@ -226,6 +226,7 @@ export function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunctio
                 <label className="block text-sm text-bambu-gray mb-1">{t('profiles.login.password')}</label>
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray-dark focus:border-bambu-green focus:outline-none"
@@ -1425,18 +1426,27 @@ function CreatePresetModal({
     }
   }, [settingsObj, activeTab]);
 
+  // Bambu's own presets, from Bambu Studio's profiles: Bambu Cloud's list no
+  // longer returns them, which left nothing to inherit from (#3982).
+  const { data: bundledBasePresets } = useQuery({
+    queryKey: ['cloudBasePresets'],
+    queryFn: api.getCloudBasePresets,
+    staleTime: Infinity,
+  });
+
   // Get presets filtered by selected type - only built-in presets allowed as base
-  // (Bambu Cloud only allows custom presets to inherit from built-in presets)
+  // (Bambu Cloud only allows custom presets to inherit from built-in presets).
+  // The cloud's own built-in presets when it lists any, else Bambu Studio's.
   const availableBasePresets = useMemo(() => {
-    const typeMap: Record<string, SlicerSetting[]> = {
-      filament: allPresets.filament,
-      print: allPresets.process,
-      printer: allPresets.printer,
+    const ofType = (presets: SlicerSettingsResponse | undefined): SlicerSetting[] => {
+      if (!presets) return [];
+      if (presetType === 'print') return presets.process;
+      return presetType === 'printer' ? presets.printer : presets.filament;
     };
-    return (typeMap[presetType] || [])
-      .filter(p => !isUserPreset(p.setting_id)) // Only built-in presets
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [allPresets, presetType]);
+    const fromCloud = ofType(allPresets).filter(p => !isUserPreset(p.setting_id));
+    const base = fromCloud.length > 0 ? fromCloud : ofType(bundledBasePresets);
+    return [...base].sort((a, b) => a.name.localeCompare(b.name));
+  }, [allPresets, bundledBasePresets, presetType]);
 
   // Set inherits field when base preset changes (don't pre-fill all values - they show as placeholders)
   // In edit mode, don't reset settingsObj - keep the saved values

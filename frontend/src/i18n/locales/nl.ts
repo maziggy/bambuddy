@@ -3138,7 +3138,7 @@ export default {
     financeBudgetResetDay: 'Resetdag',
     financeBudgetResetDayHelp: 'Voor korte maanden wordt op de laatste dag van de maand gereset.',
     financeBudgetResetTimezone: 'Tijdzone voor reset',
-    financeBudgetResetTimezoneHelp: 'Start van budgetperiode wordt in deze tijdzone berekend.")',
+    financeBudgetResetTimezoneHelp: 'Start van budgetperiode wordt in deze tijdzone berekend.',
     rebuildLedger: 'Portemonnee-grootboek opnieuw opbouwen',
     rebuildLedgerStarted: 'Opnieuw opbouwen van grootboek gestart',
     rebuildLedgerConfirmTitle: 'Portemonnee-grootboek opnieuw opbouwen?',
@@ -3989,6 +3989,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Wachtwoord tonen",
+    hidePassword: "Wachtwoord verbergen",
     retrying: 'Bambuddy is niet bereikbaar. Opnieuw proberen…',
     title: 'Bambuddy-login',
     subtitle: 'Log in op je account',
@@ -7575,6 +7577,7 @@ export default {
   modelViewer: {
     stepConverting: 'STEP-model wordt geconverteerd… {{seconds}} s',
     stepSlowHint: 'Grote STEP-bestanden kunnen een minuut of langer duren.',
+    webglUnavailable: "De 3D-voorvertoning heeft WebGL nodig en deze browser kon het niet starten. Controleer of hardwareversnelling aan staat, of sluit andere tabbladen met 3D-voorvertoningen.",
     openInSlicer: 'Openen in slicer',
     openInSlicerWith: 'Openen in {{slicer}}',
     moreSlicerOptions: 'Meer sliceropties',
@@ -10153,6 +10156,7 @@ export default {
       restoreFile: "Bestand uit de prullenbak terugzetten",
       loadFilamentOn: "Filament laden op",
       plateChangerEmpty: "Plaatwisselaar leeg",
+      noSdCard: "Plaats een SD-kaart",
       replaceSpool: "Spoel vervangen",
       replaceSpoolOn: "Spoel vervangen op",
     },

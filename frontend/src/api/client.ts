@@ -3170,6 +3170,7 @@ export interface DiscoveredTasmotaDevice {
 export type QueueTodoKind =
   | 'plate_clear'
   | 'plate_changer_empty'
+  | 'no_sd_card'
   | 'load_filament'
   | 'start_staged'
   | 'sensor_interlock'
@@ -7354,6 +7355,10 @@ export const api = {
     }),
   getCloudSettings: (version = '02.04.00.70') =>
     request<SlicerSettingsResponse>(`/cloud/settings?version=${version}`),
+  // Bambu's own presets to inherit from, from Bambu Studio's profiles: the
+  // cloud list no longer has them (#3982).
+  getCloudBasePresets: () =>
+    request<SlicerSettingsResponse>('/cloud/base-presets'),
   getBuiltinFilaments: () =>
     request<BuiltinFilament[]>('/cloud/builtin-filaments'),
   getFilamentIdMap: () =>

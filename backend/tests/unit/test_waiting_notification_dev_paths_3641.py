@@ -1,4 +1,4 @@
-"""The filament waits added by #3964 and #3966 carry their filaments to the notification (#3641).
+"""The filament waits added by #3964, #3966 and #3993 carry their filaments to the notification (#3641).
 
 A short spool named next to "Busy", and a missing filament named next to a
 short spool, are filament waits like the others: the notification gets the
@@ -101,3 +101,24 @@ async def test_a_missing_filament_and_a_short_spool_are_both_carried_in_order(ct
     kwargs = result.waiting.await_args.kwargs
     assert kwargs["waiting_reason"] == f"Waiting for filament: {_BROWN_TEXT}, {_DEFICIT_TEXT}"
     assert kwargs["filaments"] == [BROWN, SHORT_SLOT]
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_short_spool_on_a_printer_without_its_card_names_the_slot(ctx):
+    """#3993: the "No SD card" hold names the short spool like the other printer holds."""
+    await _mode(ctx, hours="None")
+    item_id = await _add_item(ctx, printer_id=1)
+    scheduler = PrintScheduler()
+
+    async def no_card(db):
+        scheduler._no_sd_card = {1: "X1C-1"}
+
+    patches = [*_todo(scheduler), patch.object(scheduler, "_load_no_sd_card", AsyncMock(side_effect=no_card))]
+
+    result = await _run(ctx, scheduler, deficit_items={item_id}, extra_patches=patches)
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == f"Waiting for filament: {_DEFICIT_TEXT} | No SD card: X1C-1"
+    assert kwargs["printer_id"] == 1
+    assert kwargs["filaments"] == [SHORT_SLOT]

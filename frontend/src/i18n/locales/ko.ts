@@ -3799,6 +3799,8 @@ export default {
     clearQueue: '대기열을 지우시겠습니까?'
   },
   login: {
+    showPassword: "비밀번호 표시",
+    hidePassword: "비밀번호 숨기기",
     retrying: 'Bambuddy에 연결할 수 없습니다. 다시 시도하는 중…',
     title: 'Bambuddy 로그인',
     subtitle: '계정에 로그인하세요',
@@ -7259,6 +7261,7 @@ export default {
   modelViewer: {
     stepConverting: 'STEP 모델 변환 중… {{seconds}}초',
     stepSlowHint: '큰 STEP 파일은 1분 이상 걸릴 수 있습니다.',
+    webglUnavailable: "3D 미리보기에는 WebGL이 필요하지만 이 브라우저에서 시작할 수 없습니다. 하드웨어 가속이 켜져 있는지 확인하거나 3D 미리보기를 표시하는 다른 탭을 닫으세요.",
     openInSlicer: '슬라이서에서 열기',
     openInSlicerWith: '{{slicer}}에서 열기',
     moreSlicerOptions: '슬라이서 옵션 더 보기',
@@ -9725,6 +9728,7 @@ export default {
       restoreFile: "휴지통에서 파일 복원",
       loadFilamentOn: "필라멘트 넣기:",
       plateChangerEmpty: "플레이트 체인저 비어 있음",
+      noSdCard: "SD 카드를 넣으세요",
       replaceSpool: "스풀 교체",
       replaceSpoolOn: "스풀 교체:",
     },

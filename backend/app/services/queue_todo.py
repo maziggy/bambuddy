@@ -4,7 +4,8 @@ Two sources, neither parsed from ``waiting_reason`` text: the printers' live
 state (plate to clear, sensor interlock, failed power-on) and the jobs' own
 state (staged for a manual start, plus the structured filament holds the
 scheduler records next to the words it writes). A plate changer with no plate
-left (#3575) is printer state too. This module holds the shared records and
+left (#3575) and a printer that says its card slot is empty (#3993) are
+printer state too. This module holds the shared records and
 the pure part of the list; the route gathers the inputs.
 """
 
@@ -15,6 +16,7 @@ from dataclasses import dataclass, field, replace
 
 KIND_PLATE_CLEAR = "plate_clear"
 KIND_PLATE_CHANGER_EMPTY = "plate_changer_empty"
+KIND_NO_SD_CARD = "no_sd_card"
 KIND_SENSOR_INTERLOCK = "sensor_interlock"
 KIND_POWER_ON_FAILED = "power_on_failed"
 KIND_LOAD_FILAMENT = "load_filament"
@@ -26,6 +28,7 @@ KIND_RESTORE_FILE = "restore_file"
 _KIND_ORDER = (
     KIND_PLATE_CLEAR,
     KIND_PLATE_CHANGER_EMPTY,
+    KIND_NO_SD_CARD,
     KIND_SENSOR_INTERLOCK,
     KIND_POWER_ON_FAILED,
     KIND_RESTORE_FILE,
@@ -199,6 +202,7 @@ def build_todo(
     power_failed_ids: Iterable[int],
     plate_changer_empty: Mapping[int, int | None] | None = None,
     printer_models: Mapping[int, str | None] | None = None,
+    no_sd_card_ids: Iterable[int] = (),
 ) -> dict:
     """The response of GET /queue/todo.
 
@@ -206,6 +210,7 @@ def build_todo(
     visible printer ids to their names. Printer entries need a waiting job
     that could go to that printer. ``plate_changer_empty`` maps the printers
     whose plate changer has no plate left to their capacity (#3575).
+    ``no_sd_card_ids`` are the printers that say their card slot is empty (#3993).
     ``printer_models`` maps printer ids to their model, which names the slot
     of a short spool as the printer card does (the external inputs of a rack
     printer).
@@ -246,6 +251,7 @@ def build_todo(
     printer_kinds: list[tuple[str, int, str | None]] = []
     printer_kinds += [(KIND_PLATE_CLEAR, pid, None) for pid in plate_clear_ids]
     printer_kinds += [(KIND_PLATE_CHANGER_EMPTY, pid, None) for pid in (plate_changer_empty or {})]
+    printer_kinds += [(KIND_NO_SD_CARD, pid, None) for pid in no_sd_card_ids]
     printer_kinds += [(KIND_SENSOR_INTERLOCK, pid, reason) for pid, reason in interlock.items()]
     printer_kinds += [(KIND_POWER_ON_FAILED, pid, None) for pid in power_failed_ids]
     for kind, pid, detail in printer_kinds:

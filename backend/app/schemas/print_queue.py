@@ -672,6 +672,7 @@ class QueueTodoEntry(BaseModel):
     kind: Literal[
         "plate_clear",
         "plate_changer_empty",
+        "no_sd_card",
         "load_filament",
         "start_staged",
         "sensor_interlock",

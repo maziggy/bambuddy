@@ -2189,6 +2189,10 @@ class PrintScheduler:
         # queue check; both stay empty while no printer has a capacity.
         self._plate_changer_ids: set[int] = set()
         self._plate_changer_empty: dict[int, str] = {}
+        # Connected printers that say their card slot is empty (#3993): printer
+        # id -> name. Nothing can be uploaded to them, so they get no jobs.
+        # Refreshed once per queue check.
+        self._no_sd_card: dict[int, str] = {}
         # Preheat rollback registry: printer_id -> subset of
         # {"bed", "chamber", "airduct"} listing which preheat commands
         # actually fired for the in-flight dispatch. `_dispatch_one` unwinds
@@ -3102,6 +3106,7 @@ class PrintScheduler:
             # After the #2801 snapshot: that print is over, so auto-drying must
             # not treat the close-out as mid-print.
             await self._load_plate_changers(db)
+            await self._load_no_sd_card(db)
             for changer_pid in self._plate_changer_ids:
                 if is_count_pending(changer_pid):
                     mark_busy(changer_pid, "its last print is still being closed out")
@@ -3371,6 +3376,18 @@ class PrintScheduler:
                             name_short_spool=True,
                         )
                         skip_reasons["plate_changer_empty"] = skip_reasons.get("plate_changer_empty", 0) + 1
+                        continue
+
+                    # No card in its slot (#3993): every upload would be refused.
+                    if item.printer_id in self._no_sd_card:
+                        await hold_for_printer(
+                            item,
+                            item.printer_id,
+                            "it reports no SD card",
+                            f"No SD card: {printer_label(item.printer_id)}",
+                            name_short_spool=True,
+                        )
+                        skip_reasons["no_sd_card"] = skip_reasons.get("no_sd_card", 0) + 1
                         continue
 
                     # Specific printer assignment (existing behavior)
@@ -5273,6 +5290,8 @@ class PrintScheduler:
         printers_wrong_nozzle: list[str] = []
         # Plate changers with no plate left (#3575): out of dispatch until refilled.
         printers_plate_empty: list[str] = []
+        # Printers that say their card slot is empty (#3993): no upload can reach them.
+        printers_no_card: list[str] = []
         # Idle or switched off with a failed last print, for a job that needs it passed (#3965).
         printers_failed: list[str] = []
         candidates: list[tuple[int, int]] = []  # (printer_id, color_match_count)
@@ -5355,6 +5374,9 @@ class PrintScheduler:
                 continue
             if printer.id in self._plate_changer_empty:
                 printers_plate_empty.append(printer.name)
+                continue
+            if printer.id in self._no_sd_card:
+                printers_no_card.append(printer.name)
                 continue
             if printer.id in exclude_ids and refused_uploads and printer.id in refused_uploads:
                 printers_refused.append(_refused_upload_hold_reason(printer.name, refused_uploads[printer.id]))
@@ -5636,6 +5658,9 @@ class PrintScheduler:
         if printers_plate_empty:
             # Needs a person to refill the plate changer, so it never reads as "Busy".
             reasons.append(f"Plate changer empty: {', '.join(printers_plate_empty)}")
+        if printers_no_card:
+            # Needs someone at the printer, so it never reads as "Busy" either.
+            reasons.append(f"No SD card: {', '.join(printers_no_card)}")
         if printers_failed:
             if not reasons and not (printers_busy or printers_offline or printers_offline_no_plug):
                 # Only failed printers are free: the wording the Resume banner was built on.
@@ -7962,6 +7987,21 @@ class PrintScheduler:
             pid: name or f"printer {pid}" for pid, name, remaining in rows if plate_changer_reads_empty(pid, remaining)
         }
 
+    async def _load_no_sd_card(self, db: AsyncSession) -> None:
+        """Read which connected printers say their card slot is empty (#3993).
+
+        Every upload to one fails (550 on a P1S, 553 on an H2D), so a job sent
+        there only spent its retries and failed; it now waits, saying why.
+        """
+        from backend.app.services.print_storage import reports_no_card
+
+        rows = (await db.execute(select(Printer.id, Printer.name, Printer.model))).all()
+        self._no_sd_card = {
+            pid: name or f"printer {pid}"
+            for pid, name, model in rows
+            if printer_manager.is_connected(pid) and reports_no_card(printer_manager.get_status(pid), model)
+        }
+
     async def _plate_changer_blocks_dispatch(self, db: AsyncSession, printer_id: int) -> bool:
         """Check, between the upload and the print command, that a plate changer can take the job (#3575).
 
@@ -10105,7 +10145,9 @@ class PrintScheduler:
         warm_candidates = {
             pid
             for pid in (pending_printer_ids & busy_printers) - dispatched_printers
-            if plate_clear.applies(pid, require_plate_clear) and pid not in self._plate_changer_empty
+            if plate_clear.applies(pid, require_plate_clear)
+            and pid not in self._plate_changer_empty
+            and pid not in self._no_sd_card
         }
 
         keep_warm_enabled = await self._get_bool_setting(db, "queue_keep_bed_warm", default=False)
@@ -11438,7 +11480,7 @@ class PrintScheduler:
                     continue
                 # A plate changer with no plate left takes no work (#3575), so it
                 # is never the printer kept free.
-                if printer.id in self._plate_changer_empty:
+                if printer.id in self._plate_changer_empty or printer.id in self._no_sd_card:
                     continue
                 if not self._is_printer_idle(printer.id, require_plate_clear):
                     continue
@@ -12914,7 +12956,12 @@ class PrintScheduler:
             # things went wrong and logs each one differently; it just had no
             # way to say so here, so the card got named even for a TLS
             # handshake that never reached the printer's filesystem (#2899).
-            error_msg = upload_error or describe_upload_failure(upload_failure.failure)
+            from backend.app.services.print_storage import reports_no_card
+
+            error_msg = upload_error or describe_upload_failure(
+                upload_failure.failure,
+                no_card=reports_no_card(printer_manager.get_status(printer.id), printer.model),
+            )
             failure = upload_failure.failure
             if failure is not None and failure.kind is FtpFailureKind.STORAGE:
                 try:

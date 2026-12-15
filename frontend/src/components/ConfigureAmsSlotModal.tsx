@@ -17,6 +17,7 @@ import { catalogColorsForPreset } from '../utils/presetCatalogColors';
 import { kProfileHotendNumber, rackHotendForSlot } from '../utils/rackHotend';
 import { useToast } from '../contexts/ToastContext';
 import { ACTIVE_PRINT_STATES } from '../utils/printer';
+import { findPrinterFilamentType, isPrinterFilamentType } from '../utils/printerFilamentTypes';
 
 interface SlotInfo {
   amsId: number;
@@ -47,10 +48,8 @@ interface ConfigureAmsSlotModalProps {
   printerState?: string | null;
 }
 
-// Known filament material types
-const MATERIAL_TYPES = ['PLA', 'PETG', 'PCTG', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'NYLON', 'PVA', 'HIPS', 'PP', 'PET'];
-
-// Extract filament type from preset name by finding known material type
+// Extract filament type from preset name: the first slot type it names,
+// longest first, so "PETG-CF" is not read as PETG (#4006).
 function parsePresetName(name: string): { material: string; brand: string; variant: string } {
   // Remove printer/nozzle suffix first
   const withoutSuffix = name.replace(/@.+$/, '').trim();
@@ -60,27 +59,19 @@ function parsePresetName(name: string): { material: string; brand: string; varia
   // e.g. "PLA Support for PETG PETG Basic" → material is PETG
   const supportMatch = upperName.match(/\bSUPPORT\s+FOR\s+/);
   if (supportMatch) {
-    const afterSupport = upperName.slice(supportMatch.index! + supportMatch[0].length);
-    for (const mat of MATERIAL_TYPES) {
-      const regex = new RegExp(`\\b${mat}\\b`);
-      if (regex.test(afterSupport)) {
-        const brand = withoutSuffix.slice(0, supportMatch.index).trim();
-        return { material: mat, brand, variant: 'Support' };
-      }
+    const found = findPrinterFilamentType(upperName.slice(supportMatch.index! + supportMatch[0].length));
+    if (found) {
+      const brand = withoutSuffix.slice(0, supportMatch.index).trim();
+      return { material: found.type, brand, variant: 'Support' };
     }
   }
 
   // Try to find a known material type in the name
-  for (const mat of MATERIAL_TYPES) {
-    // Use word boundary to match whole words only
-    const regex = new RegExp(`\\b${mat}\\b`, 'i');
-    if (regex.test(upperName)) {
-      // Found material, extract brand (everything before material) and variant (after)
-      const parts = withoutSuffix.split(regex);
-      const brand = parts[0]?.trim() || '';
-      const variant = parts[1]?.trim() || '';
-      return { material: mat, brand, variant };
-    }
+  const found = findPrinterFilamentType(withoutSuffix);
+  if (found) {
+    const brand = withoutSuffix.slice(0, found.index).trim();
+    const variant = withoutSuffix.slice(found.index + found.length).trim();
+    return { material: found.type, brand, variant };
   }
 
   // Fallback: assume first word is brand, second is material
@@ -507,7 +498,7 @@ export function ConfigureAmsSlotModal({
       if (isLocal) {
         // Local presets have no Bambu Cloud setting_id, but need a valid
         // tray_info_idx for the printer to recognize the filament type.
-        const material = (MATERIAL_TYPES.includes(parsedMat) ? parsedMat : localPreset?.filament_type || parsed.material || '').toUpperCase();
+        const material = (isPrinterFilamentType(parsedMat) ? parsedMat : localPreset?.filament_type || parsed.material || '').toUpperCase();
         // Try exact match first, then base material (strip suffixes like "-CF", "+", " HF")
         trayInfoIdx = GENERIC_IDS[material]
           || GENERIC_IDS[material.replace(/[-\s]?CF$/, '')]
@@ -586,7 +577,7 @@ export function ConfigureAmsSlotModal({
       if (!isLocal || isBuiltin || isOrca || (!localPreset?.nozzle_temp_min && !localPreset?.nozzle_temp_max)) {
         // Fall back to material-based defaults (prefer parsed material for "Support for" handling)
         const material = (isLocal
-          ? (MATERIAL_TYPES.includes(parsedMat) ? parsedMat : localPreset?.filament_type || parsed.material || '')
+          ? (isPrinterFilamentType(parsedMat) ? parsedMat : localPreset?.filament_type || parsed.material || '')
           : parsed.material).toUpperCase();
         if (material.includes('PLA')) {
           tempMin = 190;
@@ -623,9 +614,9 @@ export function ConfigureAmsSlotModal({
       // Determine tray_type: prefer parsed material from preset name (handles "Support for"
       // patterns correctly) over stored filament_type which may have been parsed with old logic.
       const trayType = isLocal
-        ? (MATERIAL_TYPES.includes(parsedMat) ? parsedMat : localPreset?.filament_type || parsed.material || 'PLA')
+        ? (isPrinterFilamentType(parsedMat) ? parsedMat : localPreset?.filament_type || parsed.material || 'PLA')
         : isOrca
-          ? (MATERIAL_TYPES.includes(parsedMat) ? parsedMat : parsed.material || 'PLA')
+          ? (isPrinterFilamentType(parsedMat) ? parsedMat : parsed.material || 'PLA')
           : (parsed.material || 'PLA');
 
       // Configure the slot via MQTT

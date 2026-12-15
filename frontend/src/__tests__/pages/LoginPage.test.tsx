@@ -50,7 +50,7 @@ describe('LoginPage', () => {
       });
 
       expect(screen.getByLabelText(/Username/i)).toBeInTheDocument();
-      expect(screen.getByLabelText(/Password/i)).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Sign in/i })).toBeInTheDocument();
     });
 
@@ -87,10 +87,10 @@ describe('LoginPage', () => {
       });
 
       await user.type(screen.getByLabelText(/Username/i), 'testuser');
-      await user.type(screen.getByLabelText(/Password/i), 'testpassword');
+      await user.type(screen.getByLabelText(/^Password$/i), 'testpassword');
 
       expect(screen.getByLabelText(/Username/i)).toHaveValue('testuser');
-      expect(screen.getByLabelText(/Password/i)).toHaveValue('testpassword');
+      expect(screen.getByLabelText(/^Password$/i)).toHaveValue('testpassword');
     });
   });
 
@@ -130,7 +130,7 @@ describe('LoginPage', () => {
       });
 
       await user.type(screen.getByLabelText(/Username/i), 'validuser');
-      await user.type(screen.getByLabelText(/Password/i), 'validpass');
+      await user.type(screen.getByLabelText(/^Password$/i), 'validpass');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
       // Verify the login endpoint was called
@@ -169,7 +169,7 @@ describe('LoginPage', () => {
       });
 
       await user.type(screen.getByLabelText(/Username/i), 'testuser');
-      await user.type(screen.getByLabelText(/Password/i), 'testpass');
+      await user.type(screen.getByLabelText(/^Password$/i), 'testpass');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
       // Check for loading state - button text should change to "Logging in..."
@@ -204,7 +204,7 @@ describe('LoginPage', () => {
       });
 
       await user.type(screen.getByLabelText(/Username/i), 'mfa-user');
-      await user.type(screen.getByLabelText(/Password/i), 'mfa-password');
+      await user.type(screen.getByLabelText(/^Password$/i), 'mfa-password');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
       return user;
@@ -367,7 +367,7 @@ describe('LoginPage', () => {
       });
 
       await user.type(screen.getByLabelText(/Username/i), 'testuser');
-      await user.type(screen.getByLabelText(/Password/i), 'testpassword');
+      await user.type(screen.getByLabelText(/^Password$/i), 'testpassword');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
       // Token must be in sessionStorage (tab-only) but not in localStorage
@@ -387,7 +387,7 @@ describe('LoginPage', () => {
 
       await user.click(screen.getByRole('checkbox', { name: /Remember Me/i }));
       await user.type(screen.getByLabelText(/Username/i), 'testuser');
-      await user.type(screen.getByLabelText(/Password/i), 'testpassword');
+      await user.type(screen.getByLabelText(/^Password$/i), 'testpassword');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
       await waitFor(() => {
@@ -423,7 +423,7 @@ describe('LoginPage', () => {
       // Check Remember Me before submitting credentials
       await user.click(screen.getByRole('checkbox', { name: /Remember Me/i }));
       await user.type(screen.getByLabelText(/Username/i), 'testuser');
-      await user.type(screen.getByLabelText(/Password/i), 'testpassword');
+      await user.type(screen.getByLabelText(/^Password$/i), 'testpassword');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
       // Now on 2FA step — enter code and verify
@@ -459,7 +459,7 @@ describe('LoginPage', () => {
       });
 
       await user.type(screen.getByLabelText(/Username/i), 'testuser');
-      await user.type(screen.getByLabelText(/Password/i), 'testpassword');
+      await user.type(screen.getByLabelText(/^Password$/i), 'testpassword');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
       await waitFor(() => {
@@ -704,7 +704,7 @@ describe('LoginPage', () => {
 
       // Local username & password inputs should NOT be shown
       expect(screen.queryByLabelText(/Username/i)).not.toBeInTheDocument();
-      expect(screen.queryByLabelText(/Password/i)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText(/^Password$/i)).not.toBeInTheDocument();
 
       // SSO provider button should be shown
       expect(screen.getByRole('button', { name: /Authentik/i })).toBeInTheDocument();

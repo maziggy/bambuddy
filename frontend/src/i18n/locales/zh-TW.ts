@@ -3946,6 +3946,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "顯示密碼",
+    hidePassword: "隱藏密碼",
     retrying: '無法連線至 Bambuddy，正在重試…',
     title: 'Bambuddy 登入',
     subtitle: '登入您的帳戶',
@@ -7536,6 +7538,7 @@ export default {
   modelViewer: {
     stepConverting: '正在轉換 STEP 模型… {{seconds}} 秒',
     stepSlowHint: '較大的 STEP 檔案可能需要一分鐘或更長時間。',
+    webglUnavailable: "3D 預覽需要 WebGL，但此瀏覽器無法啟動它。請檢查是否已開啟硬體加速，或關閉其他顯示 3D 預覽的分頁。",
     openInSlicer: '在切片軟體中開啟',
     openInSlicerWith: '用{{slicer}}開啟',
     moreSlicerOptions: '更多切片軟體選項',

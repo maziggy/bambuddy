@@ -244,6 +244,13 @@ def _empty_slot_may_be_unlinked(state, tray_data: dict) -> bool:
     return spool_present(tray_data) is not True
 
 
+def _swapped_slot_may_be_unlinked(state) -> bool:
+    """A slot reporting a tag no Spoolman spool has holds another spool than the
+    one assigned to it (#4005), as in the automatic pass; not while the printer
+    prints, where the assignment books the print's usage (#1459)."""
+    return str(getattr(state, "state", "") or "").upper() not in PrinterManager.ACTIVE_PRINT_STATES
+
+
 async def _refresh_slot_preset(db: AsyncSession, spool: dict, tray, printer_id: int, ams_id: int) -> None:
     """The slot's preset row follows the spool synced into it, as in the
     automatic pass: the slot card reads that row ahead of the live tray, so it
@@ -445,6 +452,8 @@ async def sync_printer_ams(
                         "Synced %s from %s AMS %s tray %s", tray.tray_sub_brands, printer.name, ams_id, tray.tray_id
                     )
                 elif spool_tag and not auto_add_unknown_rfid:
+                    if (ams_id, tray.tray_id) in spoolman_slot_map and _swapped_slot_may_be_unlinked(state):
+                        empty_slots.append((ams_id, tray.tray_id))
                     skipped.append(
                         SkippedSpool(
                             location=f"AMS {ams_id} T{tray.tray_id}",
@@ -656,6 +665,8 @@ async def sync_all_printers(
                                 logger.debug("Added newly created spool %s to cache", sync_result["id"])
                             await _refresh_slot_preset(db, sync_result, tray, printer.id, ams_id)
                     elif spool_tag and not auto_add_unknown_rfid:
+                        if (printer.id, ams_id, tray.tray_id) in all_slot_map and _swapped_slot_may_be_unlinked(state):
+                            all_empty_slots.append((printer.id, ams_id, tray.tray_id))
                         all_skipped.append(
                             SkippedSpool(
                                 location=f"{printer.name} AMS {ams_id} T{tray.tray_id}",

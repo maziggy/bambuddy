@@ -4216,6 +4216,20 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 tray_sub_brands=tray.tray_sub_brands,
                                 tray_count=len(trays),
                             )
+                            # The tag is no Spoolman spool's, so not the assigned
+                            # spool's either: another spool went straight into the
+                            # slot, which never read empty (#4005). Its usage would
+                            # be booked to a spool that is no longer there. Not
+                            # while a print runs or is being charged: the
+                            # assignment books its usage (#1459).
+                            if not _print_active and (ams_id, tray.tray_id) in spoolman_slot_map:
+                                logger.info(
+                                    "Spoolman slot unlinked: AMS%d-T%d (spool %d) reports a tag no spool has",
+                                    ams_id,
+                                    tray.tray_id,
+                                    spoolman_slot_map[(ams_id, tray.tray_id)],
+                                )
+                                empty_slots.append((ams_id, tray.tray_id))
                         elif result:
                             _clear_unknown_tag_dedup(printer_id, ams_id, tray.tray_id)
                         if result:

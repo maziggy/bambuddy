@@ -3991,6 +3991,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Zobrazit heslo",
+    hidePassword: "Skrýt heslo",
     retrying: 'Bambuddy není dostupný. Opakuji pokus…',
     title: 'Přihlášení do Bambuddy',
     subtitle: 'Přihlaste se ke svému účtu',
@@ -7578,6 +7580,7 @@ export default {
   modelViewer: {
     stepConverting: 'Převádění modelu STEP… {{seconds}} s',
     stepSlowHint: 'Velké soubory STEP mohou trvat minutu i déle.',
+    webglUnavailable: "3D náhled potřebuje WebGL a tento prohlížeč ho nedokázal spustit. Zkontrolujte, zda je zapnutá hardwarová akcelerace, nebo zavřete jiné karty s 3D náhledy.",
     openInSlicer: 'Otevřít ve sliceru',
     openInSlicerWith: 'Otevřít v {{slicer}}',
     moreSlicerOptions: 'Další možnosti sliceru',

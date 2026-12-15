@@ -6597,6 +6597,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'Filamenti değiştir',
+    spoolFromInventory: 'Envanterden makara',
     title: 'AMS',
     slot: 'Yuva',
     empty: 'Boş',
@@ -8560,6 +8562,11 @@ export default {
 
   // AMS Yuva Yapılandırma Modali
   configureAmsSlot: {
+    quickBack: 'Geri',
+    quickPickMaterial: 'Malzeme',
+    quickMoreOptions: 'Diğer seçenekler',
+    quickInStock: 'Stokta {{n}}',
+    quickClose: 'Kapat',
     title: 'AMS Yuvasını Yapılandır',
     slotConfigured: 'Yuva Yapılandırıldı!',
     configuringSlot: 'Yuva yapılandırılıyor:',

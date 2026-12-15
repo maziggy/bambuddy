@@ -6669,6 +6669,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'Změnit filament',
+    spoolFromInventory: 'Cívka ze skladu',
     title: 'AMS',
     slot: 'Slot',
     empty: 'Prázdný',
@@ -8670,6 +8672,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: 'Zpět',
+    quickPickMaterial: 'Materiál',
+    quickMoreOptions: 'Další možnosti',
+    quickInStock: 'Skladem: {{n}}',
+    quickClose: 'Zavřít',
     title: 'Nastavit slot AMS',
     slotConfigured: 'Slot nastaven!',
     configuringSlot: 'Nastavuje se slot:',

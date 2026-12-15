@@ -6621,6 +6621,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'Filament wechseln',
+    spoolFromInventory: 'Spule aus dem Lager',
     title: 'AMS',
     slot: 'Slot',
     empty: 'Leer',
@@ -8616,6 +8618,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: 'Zurück',
+    quickPickMaterial: 'Material',
+    quickMoreOptions: 'Weitere Optionen',
+    quickInStock: '{{n}} auf Lager',
+    quickClose: 'Schließen',
     title: 'AMS-Slot konfigurieren',
     slotConfigured: 'Slot konfiguriert!',
     configuringSlot: 'Slot wird konfiguriert:',

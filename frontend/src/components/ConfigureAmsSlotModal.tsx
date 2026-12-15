@@ -18,6 +18,7 @@ import { kProfileHotendNumber, rackHotendForSlot } from '../utils/rackHotend';
 import { useToast } from '../contexts/ToastContext';
 import { ACTIVE_PRINT_STATES } from '../utils/printer';
 import { findPrinterFilamentType, isPrinterFilamentType } from '../utils/printerFilamentTypes';
+import { prefersTouchUi } from '../utils/touchUi';
 
 interface SlotInfo {
   amsId: number;
@@ -46,7 +47,12 @@ interface ConfigureAmsSlotModalProps {
   fullScreen?: boolean;
   // The printer's gcode state; a reset is refused while a print is loaded.
   printerState?: string | null;
+  // Spoolman is the inventory: touchscreen setup counts its spools.
+  spoolmanEnabled?: boolean;
 }
+
+// Quick setup: the generic profiles always offered after the ones in stock.
+const QUICK_GENERIC_FILAMENTS = ['GFL99', 'GFG99', 'GFB99', 'GFB98', 'GFU99', 'GFL96', 'GFC99'];
 
 // Extract filament type from preset name: the first slot type it names,
 // longest first, so "PETG-CF" is not read as PETG (#4006).
@@ -274,6 +280,7 @@ export function ConfigureAmsSlotModal({
   onSuccess,
   fullScreen,
   printerState,
+  spoolmanEnabled,
 }: ConfigureAmsSlotModalProps) {
   const { t } = useTranslation();
   const { showToast } = useToast();
@@ -370,6 +377,36 @@ export function ConfigureAmsSlotModal({
     enabled: isOpen,
     staleTime: Infinity,
   });
+
+  // Quick setup: pick a filament from large buttons, then a colour, and the
+  // slot is set. More options opens the full form. Only on a touchscreen, and
+  // never in the full-screen dialog, which SpoolBuddy lays out for itself.
+  const quickModeDefault = useCallback(() => !fullScreen && prefersTouchUi(), [fullScreen]);
+  const [quickMode, setQuickMode] = useState(quickModeDefault);
+  const [quickStep, setQuickStep] = useState<'material' | 'color'>('material');
+  const [quickSend, setQuickSend] = useState(false);
+  useEffect(() => {
+    if (!isOpen) {
+      setQuickMode(quickModeDefault());
+      setQuickStep('material');
+      setQuickSend(false);
+    }
+  }, [isOpen, quickModeDefault]);
+
+  // The inventory's spools, from Bambuddy's inventory or from Spoolman, as
+  // the Assign Spool dialog reads them. Quick setup offers the filaments with
+  // the most spools first, and the in-stock colours of the chosen filament.
+  const { data: localSpools } = useQuery({
+    queryKey: ['inventory-spools', 'configure-slot'],
+    queryFn: () => api.getSpools(false),
+    enabled: isOpen && quickMode && !spoolmanEnabled,
+  });
+  const { data: spoolmanSpools } = useQuery({
+    queryKey: ['spoolman-inventory-spools', 'configure-slot'],
+    queryFn: () => api.getSpoolmanInventorySpools(false),
+    enabled: isOpen && quickMode && !!spoolmanEnabled,
+  });
+  const inventorySpools = spoolmanEnabled ? spoolmanSpools : localSpools;
 
   // Backend Bambu printer-model registry — drives the @BBL short-code matcher
   // and (here) the reverse short-code → long-name lookup that lets us check
@@ -705,7 +742,9 @@ export function ConfigureAmsSlotModal({
   });
 
   // Unified preset item for the list (orca_cloud + cloud + local + builtin fallback)
-  type PresetItem = { id: string; name: string; source: 'orca_cloud' | 'cloud' | 'local' | 'builtin'; isUser: boolean };
+  // fids: the Bambu filament ids the preset stands for, so touchscreen setup
+  // can match it to the inventory; none for Orca and local presets.
+  type PresetItem = { id: string; name: string; source: 'orca_cloud' | 'cloud' | 'local' | 'builtin'; isUser: boolean; fids?: string[] };
 
   // Filter filament presets based on search (merged orca_cloud + cloud + local + builtin)
   const filteredPresets = useMemo(() => {
@@ -757,7 +796,7 @@ export function ConfigureAmsSlotModal({
           const presetModel = extractPresetModel(cp.name, printerModelsData ?? {});
           if (presetModel && !matchesPrinterModelSuffix(presetModel, printerModel)) continue;
         }
-        items.push({ id: cp.setting_id, name: cp.name, source: 'cloud', isUser: isUserPreset(cp.setting_id) });
+        items.push({ id: cp.setting_id, name: cp.name, source: 'cloud', isUser: isUserPreset(cp.setting_id), fids: [toFilamentId(cp.setting_id), ...cloudPresetFilamentIds(cp).map(toFilamentId)] });
       }
     }
 
@@ -798,7 +837,7 @@ export function ConfigureAmsSlotModal({
         const settingId = filamentIdToSettingId(bf.filament_id);
         if (coveredIds.has(settingId)) continue;
         if (!query || bf.name.toLowerCase().includes(query)) {
-          items.push({ id: `builtin_${bf.filament_id}`, name: bf.name, source: 'builtin', isUser: false });
+          items.push({ id: `builtin_${bf.filament_id}`, name: bf.name, source: 'builtin', isUser: false, fids: [toFilamentId(bf.filament_id)] });
         }
       }
     }
@@ -1243,6 +1282,75 @@ export function ConfigureAmsSlotModal({
     slotInfo.extruderId,
   ]);
 
+  // The preset a spool's filament id stands for: the preset with that id
+  // itself (a user's own preset, or Bambu's), then a Bambu preset that names
+  // it, then any other. A user preset based on Generic PLA names GFL99 too,
+  // and the generic PLA button stays Bambu's.
+  const quickPresetFor = useCallback((fid: string): PresetItem | undefined =>
+    filteredPresets.find(p => p.fids?.[0] === fid)
+    ?? filteredPresets.find(p => !p.isUser && p.fids?.includes(fid))
+    ?? filteredPresets.find(p => p.fids?.includes(fid)),
+  [filteredPresets]);
+
+  // The spools in stock, by the preset each stands for.
+  const quickSpoolsByPreset = useMemo(() => {
+    const byPreset = new Map<string, { preset: PresetItem; spools: NonNullable<typeof inventorySpools> }>();
+    if (!quickMode) return byPreset;
+    for (const spool of inventorySpools ?? []) {
+      if (spool.archived_at || !spool.slicer_filament) continue;
+      const preset = quickPresetFor(toFilamentId(spool.slicer_filament));
+      if (!preset) continue;
+      const entry = byPreset.get(preset.id);
+      if (entry) entry.spools.push(spool);
+      else byPreset.set(preset.id, { preset, spools: [spool] });
+    }
+    return byPreset;
+  }, [quickMode, inventorySpools, quickPresetFor]);
+
+  // The filaments in stock, most spools first, then the common generic ones.
+  const quickMaterials = useMemo(() => {
+    const out = [...quickSpoolsByPreset.values()]
+      .map(({ preset, spools }) => ({ preset, count: spools.length }))
+      .sort((a, b) => b.count - a.count);
+    for (const fid of QUICK_GENERIC_FILAMENTS) {
+      const preset = quickPresetFor(fid);
+      if (preset && !out.some(o => o.preset.id === preset.id)) out.push({ preset, count: 0 });
+    }
+    return out;
+  }, [quickSpoolsByPreset, quickPresetFor]);
+
+  // Colours of the spools in stock for the chosen filament, with how many.
+  const stockColors = useMemo(() => {
+    const byColor = new Map<string, { name: string; hex: string; count: number }>();
+    for (const spool of quickSpoolsByPreset.get(selectedPresetId)?.spools ?? []) {
+      if (!spool.rgba) continue;
+      const hex = spool.rgba.slice(0, 6).toUpperCase();
+      const name = spool.color_name || `#${hex}`;
+      const entry = byColor.get(`${name}|${hex}`);
+      if (entry) entry.count += 1;
+      else byColor.set(`${name}|${hex}`, { name, hex, count: 1 });
+    }
+    return [...byColor.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [quickSpoolsByPreset, selectedPresetId]);
+
+  // The chosen filament's in-stock colours, then the dialog's own colour presets.
+  const quickColors = useMemo(() => {
+    const out: { name: string; hex: string; count: number }[] = stockColors.map(c => ({ ...c }));
+    for (const c of [...QUICK_COLORS_BASIC, ...QUICK_COLORS_EXTENDED]) {
+      if (!out.some(o => o.hex === c.hex)) out.push({ ...c, count: 0 });
+    }
+    return out;
+  }, [stockColors]);
+
+  // Sent from an effect so the mutation reads the colour just picked, not the
+  // one from the render before the tap.
+  useEffect(() => {
+    if (quickSend && selectedPresetId && !configureMutation.isPending) {
+      setQuickSend(false);
+      configureMutation.mutate();
+    }
+  }, [quickSend, selectedPresetId, configureMutation]);
+
   // Escape key handler
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     // Escape in the reset confirm closes only the confirm.
@@ -1286,6 +1394,101 @@ export function ConfigureAmsSlotModal({
   // always six characters, so only the tray fallback ever carries an alpha (#2912).
   const displayColor = colorHex || slotInfo.trayColor || 'FFFFFF';
 
+
+  const quickPanel = (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        {quickStep === 'color' ? (
+          <button
+            type="button"
+            onClick={() => setQuickStep('material')}
+            className="h-11 px-4 rounded-md border border-bambu-dark-tertiary text-white hover:border-bambu-green"
+          >
+            {t('configureAmsSlot.quickBack')}
+          </button>
+        ) : (
+          <span className="text-sm text-bambu-gray">{t('configureAmsSlot.quickPickMaterial')}</span>
+        )}
+        {quickStep === 'color' && (
+          <span className="flex-1 text-center text-white font-medium truncate">{selectedMaterial}</span>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setQuickMode(false);
+            setSearchQuery('');
+          }}
+          className="h-11 px-4 rounded-md border border-bambu-dark-tertiary text-bambu-green hover:border-bambu-green"
+        >
+          {t('configureAmsSlot.quickMoreOptions')}
+        </button>
+      </div>
+
+      {quickStep === 'material' ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {quickMaterials.map(({ preset, count }) => (
+            <button
+              key={preset.id}
+              type="button"
+              data-testid="quick-material"
+              onClick={() => {
+                setSelectedPresetId(preset.id);
+                setQuickStep('color');
+              }}
+              className={`min-h-[5rem] px-3 py-2 rounded-md border-2 bg-bambu-dark text-left flex flex-col justify-center gap-0.5 ${
+                preset.id === openedPresetId ? 'border-bambu-green' : 'border-bambu-dark-tertiary hover:border-white/40'
+              }`}
+            >
+              {(() => {
+                const parsed = parsePresetName(preset.name.replace(/@.+$/, '').replace(/^#\s*/, '').trim());
+                const material = [parsed.material, parsed.variant].filter(Boolean).join(' ');
+                return (
+                  <>
+                    <span className="text-xl font-bold text-white leading-tight">{material}</span>
+                    <span className="text-sm text-bambu-gray leading-tight">
+                      {parsed.brand}
+                      {count > 0 ? ` · ${t('configureAmsSlot.quickInStock', { n: count })}` : ''}
+                    </span>
+                  </>
+                );
+              })()}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
+          {quickColors.map((c) => (
+            <button
+              key={`${c.name}|${c.hex}`}
+              type="button"
+              data-testid="quick-color"
+              disabled={configureMutation.isPending}
+              onClick={() => {
+                setColorHex(c.hex);
+                setColorInput(c.name);
+                setQuickSend(true);
+              }}
+              className={`h-20 rounded-md border-2 overflow-hidden flex flex-col ${
+                colorHex === c.hex ? 'border-bambu-green' : 'border-bambu-dark-tertiary hover:border-white/40'
+              }`}
+            >
+              <span className="flex-1 w-full" style={{ backgroundColor: `#${c.hex}` }} />
+              <span className="w-full px-1 py-1 text-sm text-white bg-bambu-dark truncate">
+                {c.count > 0 ? `${c.name} ×${c.count}` : c.name}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {configureMutation.isPending && (
+        <div className="flex items-center justify-center gap-2 text-bambu-gray">
+          <Loader2 className="w-5 h-5 animate-spin" />
+          {t('configureAmsSlot.configuring')}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className={`fixed inset-0 z-50 flex ${fullScreen ? '' : 'items-center justify-center'}`}>
       {/* Backdrop */}
@@ -1299,13 +1502,27 @@ export function ConfigureAmsSlotModal({
       {/* Modal */}
       <div className={fullScreen
         ? 'relative w-full h-full bg-bambu-dark-secondary flex flex-col'
-        : 'relative w-full max-w-lg mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl'
+        : `relative w-full ${quickMode ? 'max-w-3xl' : 'max-w-lg'} mx-4 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl`
       }>
         {/* Header */}
         <div className="flex items-center justify-between p-4 border-b border-bambu-dark-tertiary shrink-0">
           <div className="flex items-center gap-2">
-            <Settings2 className="w-5 h-5 text-bambu-blue" />
-            <h2 className="text-lg font-semibold text-white">{t('configureAmsSlot.title')}</h2>
+            {quickMode ? (
+              <>
+                <span
+                  className="w-5 h-5 rounded-full border border-black/20"
+                  style={slotInfo.trayColor ? getSwatchStyle(slotInfo.trayColor) : { backgroundColor: '#3d3d3d' }}
+                />
+                <h2 className="text-lg font-semibold text-white">
+                  {slotInfo.label ?? t('configureAmsSlot.slotLabel', { ams: getAmsLabel(slotInfo.amsId), slot: slotInfo.trayId + 1 })}
+                </h2>
+              </>
+            ) : (
+              <>
+                <Settings2 className="w-5 h-5 text-bambu-blue" />
+                <h2 className="text-lg font-semibold text-white">{t('configureAmsSlot.title')}</h2>
+              </>
+            )}
             {/* Inline slot info in fullScreen mode */}
             {fullScreen && (
               <div className="flex items-center gap-2 ml-4 text-sm text-bambu-gray">
@@ -1327,14 +1544,15 @@ export function ConfigureAmsSlotModal({
           </div>
           <button
             onClick={onClose}
-            className="p-1 text-bambu-gray hover:text-white rounded transition-colors"
+            aria-label={quickMode ? t('configureAmsSlot.quickClose') : undefined}
+            className={`${quickMode ? 'p-2' : 'p-1'} text-bambu-gray hover:text-white rounded transition-colors`}
           >
-            <X className="w-5 h-5" />
+            <X className={quickMode ? 'w-7 h-7' : 'w-5 h-5'} />
           </button>
         </div>
 
         {/* Content */}
-        <div className={`p-4 overflow-y-auto ${fullScreen ? 'flex-1 min-h-0' : 'space-y-4 max-h-[60vh]'}`}>
+        <div className={`p-4 overflow-y-auto ${fullScreen ? 'flex-1 min-h-0' : quickMode ? 'max-h-[80vh]' : 'space-y-4 max-h-[60vh]'}`}>
           {/* Success overlay */}
           {showSuccess && (
             <div className="absolute inset-0 bg-bambu-dark-secondary/95 z-10 flex items-center justify-center rounded-xl">
@@ -1347,7 +1565,7 @@ export function ConfigureAmsSlotModal({
           )}
 
           {/* Slot info */}
-          {!fullScreen && (
+          {!fullScreen && !quickMode && (
             <div className="p-3 bg-bambu-dark rounded-lg border border-bambu-dark-tertiary">
               <p className="text-xs text-bambu-gray mb-1">{t('configureAmsSlot.configuringSlot')}</p>
               <div className="flex items-center gap-2">
@@ -1371,6 +1589,8 @@ export function ConfigureAmsSlotModal({
             <div className="flex justify-center py-8">
               <Loader2 className="w-6 h-6 text-bambu-green animate-spin" />
             </div>
+          ) : quickMode ? (
+            quickPanel
           ) : fullScreen ? (
             /* Two-column layout for kiosk display */
             <div className="flex gap-4 h-full">
@@ -1891,6 +2111,7 @@ export function ConfigureAmsSlotModal({
         </div>
 
         {/* Footer */}
+        {!quickMode && (
         <div className="flex justify-between p-4 border-t border-bambu-dark-tertiary shrink-0">
           {/* Reset button on the left */}
           <Button
@@ -1935,6 +2156,7 @@ export function ConfigureAmsSlotModal({
             </Button>
           </div>
         </div>
+        )}
 
         {/* Error */}
         {(configureMutation.isError || resetMutation.isError) && (

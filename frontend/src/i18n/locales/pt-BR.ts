@@ -6607,6 +6607,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'Trocar filamento',
+    spoolFromInventory: 'Carretel do estoque',
     title: 'AMS',
     slot: 'Slot',
     empty: 'Vazio',
@@ -8603,6 +8605,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: 'Voltar',
+    quickPickMaterial: 'Material',
+    quickMoreOptions: 'Mais opções',
+    quickInStock: '{{n}} em estoque',
+    quickClose: 'Fechar',
     title: 'Configurar Slot AMS',
     slotConfigured: 'Slot Configurado!',
     configuringSlot: 'Configurando slot:',

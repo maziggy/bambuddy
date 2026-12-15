@@ -117,6 +117,47 @@ function tinyStl(width = 20): ArrayBuffer {
   return buffer;
 }
 
+async function assemblyWithAuxiliaryVolumes(
+  includeAuxiliary: boolean,
+  nestedAuxiliary = false,
+  nonModelRoot = false,
+): Promise<ArrayBuffer> {
+  const zip = new JSZip();
+  const meshObject = (id: number, vertices: number[][]) => `<model><resources><object id="${id}" type="model"><mesh><vertices>
+    ${vertices.map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('')}
+    </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources></model>`;
+  const component = (id: number, name: string, transform: string | null = null) =>
+    `<component p:path="/3D/${name}.model" objectid="${id}"${transform ? ` transform="${transform}"` : ''}/>`;
+  zip.file('3D/3dmodel.model', `<model xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+    <resources><object id="10" type="${nonModelRoot ? 'other' : 'model'}"><components>
+      ${component(11, 'printed')}
+      ${includeAuxiliary ? `${component(20, 'modifier')}${component(21, 'negative')}` : ''}
+    </components></object></resources><build><item objectid="10"/></build></model>`);
+  if (nestedAuxiliary) {
+    // The directly referenced printed object has its own nested negative-volume
+    // component. Its object type, not the parent's printable flag, decides this.
+    zip.file('3D/printed.model', `<model xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"><resources><object id="11" type="model"><components>
+      ${component(30, 'printed-core', '1 0 0 0 1 0 0 0 1 7 11 13')}${component(50, 'nested-negative')}
+      </components></object></resources></model>`);
+    // Cancelling this translation must compose with the outer component and
+    // its own placement, not be overwritten when the root mesh is assembled.
+    zip.file('3D/printed-core.model', meshObject(30, [[-7, -11, -3], [13, -11, 17], [-7, -1, -3]]));
+    zip.file('3D/nested-negative.model', `<model><resources><object id="50" type="other"><mesh><vertices>
+      <vertex x="-100" y="0" z="-80"/><vertex x="-80" y="0" z="-60"/><vertex x="-100" y="10" z="-80"/>
+      </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources></model>`);
+  } else {
+    zip.file('3D/printed.model', meshObject(11, [[0, 0, 10], [20, 0, 30], [0, 10, 10]]));
+  }
+  zip.file('3D/modifier.model', meshObject(20, [[-100, 0, -80], [-80, 0, -60], [-100, 10, -80]]));
+  zip.file('3D/negative.model', meshObject(21, [[100, 0, 100], [120, 0, 120], [100, 10, 100]]));
+  zip.file('Metadata/model_settings.config', `<config><object id="10">
+    <metadata key="name" value="Printed assembly"/>
+    <part id="11" subtype="normal_part"/><part id="20" subtype="modifier_part"/>
+    <part id="21" subtype="negative_part"/>
+    </object></config>`);
+  return zip.generateAsync({ type: 'arraybuffer' });
+}
+
 function setClientSize(element: HTMLElement, width: number, height: number) {
   Object.defineProperty(element, 'clientWidth', { configurable: true, value: width });
   Object.defineProperty(element, 'clientHeight', { configurable: true, value: height });
@@ -388,6 +429,101 @@ describe('ModelViewer controls', () => {
       expect(current[1].quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1);
       expect(current[0].quaternion.angleTo(new THREE.Quaternion())).toBe(0);
     });
+  });
+
+  it.each([false, true])('uses only printed volumes for a 3MF rotation pivot and lift (nested=%s)', async (nestedAuxiliary) => {
+    async function loadAssembly(includeAuxiliary: boolean) {
+      const data = await assemblyWithAuxiliaryVolumes(includeAuxiliary, nestedAuxiliary);
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(data)));
+      const view = render(
+        <ModelViewer
+          url={includeAuxiliary ? '/with-auxiliary.3mf' : '/printed-only.3mf'}
+          fileType="3mf"
+          rotationEditing
+          objectRotations={{ 0: { x: 90, y: 0, z: 0 } }}
+          selectedInstanceIndex={0}
+        />,
+      );
+      await waitFor(() => expect(document.querySelector('.lucide-zoom-in')).not.toBeNull());
+      const model = mocks.scene!.children.find(
+        child => child instanceof THREE.Group
+          && child.children.some(instance => instance.userData.instanceIndex === 0),
+      ) as THREE.Group;
+      const instance = model.children.find(child => child.userData.instanceIndex === 0) as THREE.Group;
+      await waitFor(() => expect(instance.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1));
+      mocks.scene!.updateMatrixWorld(true);
+      const printedMesh = instance.children.find(
+        child => child instanceof THREE.Mesh && child.userData.printable !== false,
+      ) as THREE.Mesh;
+      const positions = printedMesh.geometry.getAttribute('position');
+      const printedWorldVertices: number[][] = [];
+      for (let index = 0; index < positions.count; index++) {
+        printedWorldVertices.push(new THREE.Vector3().fromBufferAttribute(positions, index)
+          .applyMatrix4(printedMesh.matrixWorld).toArray());
+      }
+      printedWorldVertices.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+      return {
+        view,
+        printedWorldVertices,
+        pivot: (instance.userData.rotationPivot as THREE.Vector3).toArray(),
+        originalMinY: instance.userData.originalMinY as number,
+        position: instance.position.toArray(),
+        modelY: model.position.y,
+        printedMinY: new THREE.Box3().setFromObject(printedMesh).min.y,
+        auxiliaryVertexCount: instance.children
+          .filter(child => child instanceof THREE.Mesh && child.userData.printable === false)
+          .reduce((count, child) => count + (child as THREE.Mesh).geometry.getAttribute('position').count, 0),
+      };
+    }
+
+    const printedOnly = await loadAssembly(false);
+    printedOnly.view.unmount();
+    const withAuxiliary = await loadAssembly(true);
+    expect(withAuxiliary.auxiliaryVertexCount).toBe(nestedAuxiliary ? 9 : 6);
+    expect(withAuxiliary.pivot).toEqual(printedOnly.pivot);
+    expect(withAuxiliary.originalMinY).toBe(printedOnly.originalMinY);
+    expect(withAuxiliary.position).toEqual(printedOnly.position);
+    // Negative-volume geometry extends far below the plate but cannot lift the
+    // printed object; the rotated printed triangle matches the printed-only file.
+    expect(withAuxiliary.modelY).toBe(printedOnly.modelY);
+    expect(withAuxiliary.printedMinY).toBeCloseTo(printedOnly.printedMinY, 6);
+    expect(withAuxiliary.printedMinY).toBeCloseTo(0, 6);
+    expect(withAuxiliary.printedWorldVertices).toHaveLength(printedOnly.printedWorldVertices.length);
+    withAuxiliary.printedWorldVertices.forEach((vertex, index) => {
+      vertex.forEach((value, axis) => {
+        expect(value).toBeCloseTo(printedOnly.printedWorldVertices[index][axis], 6);
+      });
+    });
+
+    // The ordinary, merged viewer still draws all three volumes; filtering is
+    // solely metadata for editable bounds, never visibility.
+    withAuxiliary.view.rerender(<ModelViewer url="/with-auxiliary.3mf" fileType="3mf" />);
+    await waitFor(() => {
+      const ordinaryGroup = mocks.scene!.children.find(
+        child => child instanceof THREE.Group && child.children.some(grandchild => grandchild instanceof THREE.Mesh),
+      ) as THREE.Group;
+      const vertices = ordinaryGroup.children
+        .filter((child): child is THREE.Mesh => child instanceof THREE.Mesh)
+        .reduce((count, mesh) => count + mesh.geometry.getAttribute('position').count, 0);
+      expect(vertices).toBe(nestedAuxiliary ? 12 : 9);
+    });
+  });
+
+  it('excludes nested printed children of a non-model root from editable bounds', async () => {
+    const data = await assemblyWithAuxiliaryVolumes(false, true, true);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(data)));
+    render(<ModelViewer url="/non-model-root.3mf" fileType="3mf" rotationEditing />);
+    await waitFor(() => expect(document.querySelector('.lucide-zoom-in')).not.toBeNull());
+
+    const model = mocks.scene!.children.find(
+      child => child instanceof THREE.Group
+        && child.children.some(instance => instance.userData.instanceIndex === 0),
+    ) as THREE.Group;
+    const instance = model.children.find(child => child.userData.instanceIndex === 0) as THREE.Group;
+    const meshes = instance.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+    expect(meshes.length).toBeGreaterThan(0);
+    expect(meshes.every(mesh => mesh.userData.printable === false)).toBe(true);
+    expect(meshes.reduce((count, mesh) => count + mesh.geometry.getAttribute('position').count, 0)).toBe(6);
   });
 
   it('moves one selected build instance in the bed plane and preserves bed contact', async () => {

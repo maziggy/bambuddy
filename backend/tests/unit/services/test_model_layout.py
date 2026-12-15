@@ -74,6 +74,12 @@ def _validate(
     bed=_BED,
     retarget_source_bed: tuple[float, float, float, float] | None = None,
 ) -> None:
+    items = _build_items(model)
+    if not items:
+        # Exercise the underlying all-instance reader for this legacy empty
+        # fixture; the selective public validator correctly has no edits to do.
+        _three_mf_instances(model, plate)
+        return
     validate_model_layout(
         model,
         model if source is None else source,
@@ -81,6 +87,7 @@ def _validate(
         bed_bounds=bed,
         plate=plate,
         retarget_source_bed_bounds=retarget_source_bed,
+        edited_instance_indices=set(range(len(items))),
     )
 
 
@@ -383,6 +390,137 @@ def test_selected_instance_budget_fails_before_expanding_a_huge_project(monkeypa
     model = _three_mf(f"<resources>{_object_mesh('1')}</resources><build>" + '<item objectid="1"/>' * 4 + "</build>")
     with pytest.raises(ModelLayoutError, match="at most 3 instances"):
         _validate(model)
+
+
+def test_slice_all_ignores_overlapping_objects_on_an_unedited_plate():
+    # The two instances on plate 2 deliberately have identical, overlapping
+    # transforms. They are already laid out by Studio; rotating the unrelated
+    # instance on plate 1 must not revalidate their pre-existing layout.
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}</resources><build>"
+        f'<item objectid="1" transform="{_translation(100, 100)}"/>'
+        f'<item objectid="1" transform="{_translation(307.2, 10)}"/>'
+        f'<item objectid="1" transform="{_translation(307.2, 10)}"/></build>',
+        entries={"Metadata/model_settings.config": _plate_settings([(1, [("1", 0)]), (2, [("1", 1), ("1", 2)])])},
+    )
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, z=90)])
+
+    for model in (source, edited):
+        validate_model_layout(model, source, "objects.3mf", bed_bounds=_BED, plate=0)
+
+
+def test_validation_still_checks_edited_objects_against_their_neighbours_and_bed_edges():
+    source = _two_shared_items(_translation(10, 20))
+    overlapping = apply_object_rotations(
+        source,
+        "objects.3mf",
+        [ObjectRotation(instance_index=1, translate_x_mm=-10, translate_y_mm=-20)],
+    )
+    with pytest.raises(ModelLayoutError, match="objects #1 and #2"):
+        validate_model_layout(overlapping, source, "objects.3mf", bed_bounds=_BED, plate=None)
+
+    outside = apply_object_rotations(
+        source,
+        "objects.3mf",
+        [ObjectRotation(instance_index=0, translate_x_mm=-1)],
+    )
+    with pytest.raises(ModelLayoutError, match="object #1 is outside"):
+        validate_model_layout(outside, source, "objects.3mf", bed_bounds=_BED, plate=None)
+
+
+def test_vertex_budget_does_not_charge_unchanged_neighbours_and_reports_a_safety_limit(monkeypatch):
+    import backend.app.services.model_orientation as model_orientation
+
+    # Eight printed vertices on the edited object fit the budget exactly. Its
+    # larger, unchanged neighbour still contributes its bounds to the overlap
+    # check, but does not consume the edited geometry's processing budget.
+    monkeypatch.setattr(model_orientation, "_MAX_EXPANDED_VERTICES", 8)
+    monkeypatch.setattr(model_orientation, "_BOUNDS_CHUNK_VERTICES", 8)
+    transformed_sizes = []
+    original_transform = model_orientation._apply_transform
+
+    def record_transform(vertices, matrix):
+        transformed_sizes.append(len(vertices))
+        return original_transform(vertices, matrix)
+
+    monkeypatch.setattr(model_orientation, "_apply_transform", record_transform)
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}{_object_mesh('2', points=np.tile(_CUBE, (2, 1)))}</resources>"
+        f'<build><item objectid="1" transform="{_translation(100, 100)}"/>'
+        f'<item objectid="2" transform="{_translation(110, 100)}"/></build>',
+        entries={"Metadata/model_settings.config": _plate_settings([(1, [("1", 0), ("2", 0)])])},
+    )
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, z=90)])
+    transformed_sizes.clear()
+    validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=0)
+    assert transformed_sizes == [8, 8, 8], "the unchanged 16-vertex neighbour is streamed in bounded chunks"
+
+    monkeypatch.setattr(model_orientation, "_MAX_EXPANDED_VERTICES", 7)
+    with pytest.raises(ModelLayoutError) as caught:
+        validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+    assert "vertex safety limit" in str(caught.value)
+    assert "Could not read 3MF geometry" not in str(caught.value)
+
+
+def test_streamed_neighbour_bounds_are_exact_for_an_asymmetric_affine_transform(monkeypatch):
+    import backend.app.services.model_orientation as model_orientation
+
+    monkeypatch.setattr(model_orientation, "_BOUNDS_CHUNK_VERTICES", 8)
+    asymmetric = np.array(
+        [
+            [0, 0, 0],
+            [7, 0, 0],
+            [2, 9, 1],
+            [1, 3, 2],
+            [11, 4, 5],
+            [-4, 8, 6],
+            [5, -7, 3],
+            [-8, -3, 1],
+            [4, 2, 12],
+            [1, 14, -6],
+        ],
+        dtype=float,
+    )
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}{_object_mesh('2', points=asymmetric)}</resources>"
+        f'<build><item objectid="1" transform="{_translation(100, 100)}"/>'
+        '<item objectid="2" transform="0 1 0.2 1 0.25 0 0.5 0 1 15 -20 0"/></build>',
+        entries={"Metadata/model_settings.config": _plate_settings([(1, [("1", 0), ("2", 0)])])},
+    )
+    for target_bed in (None, (0.0, 0.0, 100.0, 100.0)):
+        expected = _three_mf_instances(source, None, source_bed_bounds=_BED, target_bed_bounds=target_bed)
+        actual = _three_mf_instances(
+            source,
+            None,
+            source_bed_bounds=_BED,
+            target_bed_bounds=target_bed,
+            edited_instance_indices={0},
+        )
+        for before, after in zip(expected, actual, strict=True):
+            np.testing.assert_allclose(after.low, before.low, atol=1e-12)
+            np.testing.assert_allclose(after.high, before.high, atol=1e-12)
+
+
+def test_cross_class_layout_uses_source_grid_without_target_normalization():
+    source_bed = (0.0, 0.0, 256.0, 256.0)
+    target_bed = (0.0, 0.0, 350.0, 320.0)
+    source = _three_mf(
+        f'<resources>{_object_mesh("1")}</resources><build><item objectid="1"/>'
+        f'<item objectid="1" transform="{_translation(317.2, 10)}"/></build>',
+        entries={"Metadata/model_settings.config": _plate_settings([(1, [("1", 0)]), (2, [("1", 1)])])},
+    )
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=1, z=180)])
+
+    # A failed forced arrange is retried on the original source grid. The H2D
+    # target must not move the grid origin to 420mm or normalize the edit.
+    validate_model_layout(
+        edited,
+        source,
+        "objects.3mf",
+        bed_bounds=target_bed,
+        plate=2,
+        source_bed_bounds=source_bed,
+    )
 
 
 def test_same_class_smaller_target_normalizes_the_edited_geometry_not_stale_source():

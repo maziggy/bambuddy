@@ -522,8 +522,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   });
 
   // This lightweight capability read belongs here, rather than in the lazy
-  // editor: a G-code-only archive must disable all geometry choices before the
-  // user can open a viewer, and the backend will refuse that re-slice as well.
+  // editor: without an un-sliced source the manual build-item editor cannot
+  // match the backend's source indexes. Sliced archives can still carry their
+  // full mesh, so this does not gate the automatic orient / arrange passes.
   const archiveCapabilitiesQuery = useQuery({
     queryKey: ['sliceArchiveCapabilities', source.id],
     queryFn: () => api.getArchiveCapabilities(source.id),
@@ -886,8 +887,14 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // The backend unions its cross-nozzle-class arrange with the request flag.
   // Mirror that effective lock only when both 3MF printer models resolve;
   // custom/unknown presets stay fail-open just as the backend detector does.
+  // An archive's display filename is often print_name, with no extension. The
+  // plates response carries archive.filename, so use that authoritative name
+  // instead of assuming every archive (or an STL's display name) is a 3MF.
+  const sourceIs3mf = source.kind === 'archive'
+    ? /\.3mf$/i.test(platesQuery.data?.filename ?? '')
+    : /\.3mf$/i.test(source.filename);
   const forcedAutoArrange =
-    /\.3mf$/i.test(source.filename) &&
+    sourceIs3mf &&
     sourcePrinterModel != null &&
     profileModel != null &&
     extruderCount(sourcePrinterModel) !== extruderCount(profileModel);
@@ -1296,7 +1303,11 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       .flatMap((index) => {
         const rotation = rotationEdits[index];
         const hasAngles = hasRotation(rotation);
-        const hasMotion = hasPosition(positionEdits[index]);
+        // Arrange owns placement whether the user ticked it or the nozzle-class
+        // guard forced it. In particular, leaving stale translations on a forced
+        // arrange makes the backend treat them as deliberate movement and refuse
+        // its original-layout retry. Rotations remain independent and are sent.
+        const hasMotion = !effectiveAutoArrange && hasPosition(positionEdits[index]);
         if (!hasAngles && !hasMotion) return [];
         return [{
           instance_index: index,
@@ -1831,7 +1842,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     type="checkbox"
                     checked={autoOrient}
                     onChange={(e) => setAutoOrient(e.target.checked)}
-                    disabled={isEnqueuing || archiveSourceUnavailable}
+                    disabled={isEnqueuing}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>
@@ -1846,7 +1857,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     type="checkbox"
                     checked={autoArrange}
                     onChange={(e) => setAutoArrange(e.target.checked)}
-                    disabled={isEnqueuing || archiveSourceUnavailable}
+                    disabled={isEnqueuing}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>

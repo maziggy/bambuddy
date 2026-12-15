@@ -4794,6 +4794,7 @@ async def _run_slicer_with_fallback(
     is_3mf = model_filename.lower().endswith(".3mf")
     primary_bytes = model_bytes
     manual_edits = []
+    manual_edited_instance_indices: set[int] = set()
     # The process JSON before Bambuddy layers its own settings on the picked
     # preset, to tell which keys the output 3MF has to list as changed (#3497).
     process_as_picked = presets["process"]
@@ -4829,6 +4830,17 @@ async def _run_slicer_with_fallback(
             )
         except ObjectRotationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        manual_edited_instance_indices = {
+            rotation.instance_index
+            for rotation in manual_edits
+            if (
+                rotation.x != 0
+                or rotation.y != 0
+                or rotation.z != 0
+                or rotation.translate_x_mm != 0
+                or rotation.translate_y_mm != 0
+            )
+        }
     if is_3mf:
         # Strip inherit/unset sentinels from Metadata/project_settings.config
         # so the CLI's StaticPrintConfig range validator accepts the file
@@ -5124,6 +5136,21 @@ async def _run_slicer_with_fallback(
                     asyncio.to_thread(apply_object_rotations, primary_bytes, model_filename, [centering_edit]),
                     asyncio.to_thread(apply_object_rotations, model_bytes, model_filename, [centering_edit]),
                 )
+            # Every multi-plate local coordinate comes from the source project,
+            # including a failed forced-arrange retry. Target normalization is
+            # separately opt-in below for same-nozzle-class model changes.
+            layout_source_bed_bounds = bed_bounds_from_3mf(model_bytes) if is_3mf else None
+            if is_3mf and layout_source_bed_bounds is None:
+                from backend.app.services.slicer_3mf_convert import count_plates_in_3mf
+
+                if await asyncio.to_thread(count_plates_in_3mf, model_bytes) > 1:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "Manual placement on a multi-plate project needs the source project's printable_area "
+                            "or bed_shape to locate the source plates. Supply complete embedded settings."
+                        ),
+                    )
             retarget_source_bed_bounds = None
             if (
                 not embedded_mode
@@ -5136,7 +5163,7 @@ async def _run_slicer_with_fallback(
                 # Validate that edited, normalized geometry rather than the
                 # source plate's original world-space placement. Never invent
                 # missing source dimensions or apply this across nozzle classes.
-                retarget_source_bed_bounds = bed_bounds_from_3mf(model_bytes)
+                retarget_source_bed_bounds = layout_source_bed_bounds
                 if retarget_source_bed_bounds is None:
                     raise HTTPException(
                         status_code=400,
@@ -5153,6 +5180,8 @@ async def _run_slicer_with_fallback(
                 bed_bounds=bed_bounds,
                 plate=request.plate,
                 retarget_source_bed_bounds=retarget_source_bed_bounds,
+                source_bed_bounds=layout_source_bed_bounds,
+                edited_instance_indices=manual_edited_instance_indices,
                 stl_import_normalized=not is_3mf and manual_movement_active and not arrange_flag,
             )
         except ModelLayoutError as exc:
@@ -5527,7 +5556,9 @@ async def _run_slicer_with_fallback(
         from backend.app.services.plate_thumbnail import _plate_instance_indices
 
         empty_plate_ids = {
-            plate_id for plate_id, indexes in _plate_instance_indices(primary_bytes).items() if not indexes
+            plate_id
+            for plate_id, indexes in (await asyncio.to_thread(_plate_instance_indices, primary_bytes)).items()
+            if not indexes
         }
     use_arrange_slice_all = (arrange_flag or bool(empty_plate_ids)) and request.plate == 0 and request.export_3mf
 

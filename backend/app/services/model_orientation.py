@@ -42,6 +42,9 @@ _MAX_COMPONENT_DEPTH = 64
 # total work bounded across every edit in a request, not only recursion depth.
 _MAX_PLACEMENTS = 20_000
 _MAX_EXPANDED_VERTICES = 5_000_000
+# Exact bounds need every actual vertex, not just its local box's corners.
+# Stream them so an unchanged neighbour cannot cause one world-sized allocation.
+_BOUNDS_CHUNK_VERTICES = 65_536
 _UNIT_SCALES_MM = {
     "micron": 0.001,
     "millimeter": 1.0,
@@ -343,13 +346,19 @@ class _ThreeMFRotator:
         *,
         part_types: dict[str, str] | None = None,
         part_type: str | None = None,
+        count_expanded_vertices: bool = True,
+        bounds_only: bool = False,
     ) -> None:
         """Collect printable mesh references and bounds without joining arrays.
 
         A shared component is revisited for each placement, as the slicer does.
         Bambu root ``part_types`` apply only to that root's direct components;
         nested generic 3MF components retain their own object-type semantics.
-        Both traversal work and expanded printable vertices are capped.
+        Traversal work is capped. The expanded-vertex budget counts roots that
+        are actually edited; an unchanged neighbour contributes only its bounds
+        to an overlap check, not to the user's edit-processing budget. Bounds-only
+        visits stream exact world-space extrema in fixed-size chunks, so that
+        accounting distinction removes no allocation guard.
         """
         key = (document_path, object_id)
         if key in ancestry or len(ancestry) >= _MAX_COMPONENT_DEPTH:
@@ -366,12 +375,24 @@ class _ThreeMFRotator:
             return
         ancestry = ancestry | {key}
         if isinstance(obj.vertices, np.ndarray) and obj.vertices.size:
-            self.expanded_vertices_seen += len(obj.vertices)
-            if self.expanded_vertices_seen > _MAX_EXPANDED_VERTICES:
+            if count_expanded_vertices:
+                self.expanded_vertices_seen += len(obj.vertices)
+            if not bounds_only and self.expanded_vertices_seen > _MAX_EXPANDED_VERTICES:
                 raise ObjectRotationError(f"The rotation exceeds the {_MAX_EXPANDED_VERTICES:,}-vertex safety limit")
-            world = _apply_transform(np.asarray(obj.vertices, dtype=float), transform)
-            np.minimum(low, world.min(axis=0), out=low)
-            np.maximum(high, world.max(axis=0), out=high)
+            vertices = np.asarray(obj.vertices, dtype=float)
+            if bounds_only:
+                # Affine-transforming the local AABB's corners is only a
+                # conservative superset for asymmetric geometry. Exact extrema
+                # require the actual vertices; memory, not their precision,
+                # is what we bound here.
+                for start in range(0, len(vertices), _BOUNDS_CHUNK_VERTICES):
+                    world = _apply_transform(vertices[start : start + _BOUNDS_CHUNK_VERTICES], transform)
+                    np.minimum(low, world.min(axis=0), out=low)
+                    np.maximum(high, world.max(axis=0), out=high)
+            else:
+                world = _apply_transform(vertices, transform)
+                np.minimum(low, world.min(axis=0), out=low)
+                np.maximum(high, world.max(axis=0), out=high)
             # Keep the shared mesh by reference; only the small affine matrix
             # belongs to this placement. No recursive vertex concatenation.
             placements.append((obj.vertices, transform.copy()))
@@ -390,6 +411,8 @@ class _ThreeMFRotator:
                 low,
                 high,
                 part_type=child_part_type,
+                count_expanded_vertices=count_expanded_vertices,
+                bounds_only=bounds_only,
             )
 
     def _edit_build_xml(self, replacements: dict[int, str]) -> bytes:

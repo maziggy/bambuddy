@@ -54,12 +54,15 @@ export function anglesFromViewerQuaternion(quaternion: THREE.Quaternion): Rotati
   };
 }
 
-/** Bounds of an instance in its parent's coordinates, excluding outer placement. */
-export function instanceBounds(instance: THREE.Group): THREE.Box3 {
+/**
+ * Bounds of an instance in its parent's coordinates, excluding outer placement.
+ * Editing can request printed volumes only while auxiliary meshes stay visible.
+ */
+export function instanceBounds(instance: THREE.Group, printableOnly = false): THREE.Box3 {
   instance.updateMatrix();
   const bounds = new THREE.Box3();
   instance.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return;
+    if (!(child instanceof THREE.Mesh) || (printableOnly && child.userData.printable === false)) return;
     child.updateMatrix();
     if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
     if (!child.geometry.boundingBox) return;

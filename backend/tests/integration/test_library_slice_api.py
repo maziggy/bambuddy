@@ -16,6 +16,7 @@ import asyncio
 import io
 import json
 import struct
+import threading
 import zipfile
 from collections.abc import Callable
 
@@ -1081,6 +1082,156 @@ class TestSliceLibraryFile:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_rotation_on_plate_one_does_not_reject_unchanged_overlap_on_another_plate(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        packed = io.BytesIO()
+        with (
+            zipfile.ZipFile(io.BytesIO(_make_rotatable_3mf())) as original,
+            zipfile.ZipFile(packed, "w") as target,
+        ):
+            for info in original.infolist():
+                data = original.read(info)
+                if info.filename == "3D/3dmodel.model":
+                    data = data.replace(
+                        b'<build><item objectid="1"/></build>',
+                        b'<build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 100 100 0"/>'
+                        b'<item objectid="1" transform="1 0 0 0 1 0 0 0 1 307.2 10 0"/>'
+                        b'<item objectid="1" transform="1 0 0 0 1 0 0 0 1 307.2 10 0"/></build>',
+                    )
+                elif info.filename == "Metadata/model_settings.config":
+                    data = (
+                        b'<config><object id="1"/>'
+                        b'<plate><metadata key="plater_id" value="1"/>'
+                        b'<model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="0"/></model_instance></plate>'
+                        b'<plate><metadata key="plater_id" value="2"/>'
+                        b'<model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="1"/></model_instance>'
+                        b'<model_instance><metadata key="object_id" value="1"/><metadata key="instance_id" value="2"/></model_instance></plate></config>'
+                    )
+                target.writestr(info, data)
+        model = packed.getvalue()
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / "only-plate-one-edited.3mf"
+        src_path.write_bytes(model)
+        source = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(model),
+        )
+        db_session.add(source)
+        await db_session.commit()
+        await db_session.refresh(source)
+        uploaded = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/profiles/resolve":
+                return httpx.Response(
+                    200,
+                    json={"profile": {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}},
+                )
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            uploaded.append(request.content)
+            return httpx.Response(
+                200,
+                content=_make_rotatable_3mf(),
+                headers={"x-print-time-seconds": "1", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "plate": 0,
+                "export_3mf": True,
+                "object_rotations": [{"instance_index": 0, "z": 180}],
+            },
+        )
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final.get("error_detail", final)
+        assert len(uploaded) == 1
+        assert src_path.read_bytes() == model
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_rotation_replaces_stale_plate_thumbnail_in_saved_result(
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
+    ):
+        from PIL import Image
+
+        from backend.app.api.routes import library as library_route
+
+        stale = io.BytesIO()
+        Image.new("RGB", (12, 12), (255, 0, 0)).save(stale, format="PNG")
+        sliced = io.BytesIO()
+        with (
+            zipfile.ZipFile(io.BytesIO(_make_rotatable_3mf())) as original,
+            zipfile.ZipFile(sliced, "w") as target,
+        ):
+            for info in original.infolist():
+                target.writestr(info, original.read(info))
+            target.writestr("Metadata/plate_1.gcode", b"G28\nG1 X10 Y10 F3000\n")
+            target.writestr("Metadata/plate_1.png", stale.getvalue())
+        model = _make_rotatable_3mf()
+        src_path = slice_test_setup["tmp_path"] / "library" / "files" / "refresh-thumbnail.3mf"
+        src_path.write_bytes(model)
+        source = LibraryFile(
+            filename=src_path.name,
+            file_path=str(src_path.relative_to(slice_test_setup["tmp_path"])),
+            file_type="3mf",
+            file_size=len(model),
+        )
+        db_session.add(source)
+        await db_session.commit()
+        await db_session.refresh(source)
+        injections = []
+        original_injection = library_route.inject_plate_thumbnails_if_missing
+
+        def record_injection(content, *, replace_existing=False):
+            content = original_injection(content, replace_existing=replace_existing)
+            with zipfile.ZipFile(io.BytesIO(content)) as result:
+                refreshed_png = result.read("Metadata/plate_1.png")
+            injections.append((replace_existing, refreshed_png))
+            return content
+
+        monkeypatch.setattr(library_route, "inject_plate_thumbnails_if_missing", record_injection)
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/profiles/resolve":
+                return httpx.Response(
+                    200,
+                    json={"profile": {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}},
+                )
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            return httpx.Response(
+                200,
+                content=sliced.getvalue(),
+                headers={"x-print-time-seconds": "1", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{source.id}/slice",
+            json={
+                "printer_preset_id": slice_test_setup["printer_id"],
+                "process_preset_id": slice_test_setup["process_id"],
+                "filament_preset_id": slice_test_setup["filament_id"],
+                "object_rotations": [{"instance_index": 0, "z": 180, "translate_x_mm": 1}],
+            },
+        )
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final.get("error_detail", final)
+        assert len(injections) == 1
+        replace_existing, refreshed_png = injections[0]
+        assert replace_existing is True
+        assert refreshed_png != stale.getvalue()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_same_class_smaller_printer_allows_normalized_rotation(
         self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
     ):
@@ -1223,6 +1374,11 @@ class TestSliceLibraryFile:
         assert final["status"] == "completed", final.get("error_detail", final)
         assert len(uploads) == 1
         body = uploads[0]
+        # The JS sidecar treats any non-empty string as true. An explicit empty
+        # multipart field is what makes it pass --arrange 0 and retain the
+        # already bed-normalized manual STL coordinates.
+        assert b'name="arrange"\r\n\r\n\r\n' in body
+        assert b'name="arrange"\r\n\r\ntrue\r\n' not in body
         content_start = body.index(b"\x00" * 16)
         payload = body[content_start : content_start + len(model)]
         points = []
@@ -1345,7 +1501,7 @@ class TestSliceLibraryFile:
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_slice_all_skips_empty_plates_without_enabling_arrange(
-        self, async_client: AsyncClient, db_session, slice_test_setup
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
     ):
         byte_source = io.BytesIO()
         with (
@@ -1384,6 +1540,18 @@ class TestSliceLibraryFile:
         await db_session.refresh(source)
         calls = []
 
+        from backend.app.services import plate_thumbnail
+
+        main_thread = threading.get_ident()
+        parser_threads = []
+        original_parser = plate_thumbnail._plate_instance_indices
+
+        def record_parser_thread(content):
+            parser_threads.append(threading.get_ident())
+            return original_parser(content)
+
+        monkeypatch.setattr(plate_thumbnail, "_plate_instance_indices", record_parser_thread)
+
         def handler(request: httpx.Request) -> httpx.Response:
             if request.url.path == "/profiles/resolve":
                 return httpx.Response(200, json={"profile": {"printable_area": ["0x0", "256x0", "256x256", "0x256"]}})
@@ -1415,6 +1583,8 @@ class TestSliceLibraryFile:
         final = await _wait_for_job(async_client, response.json()["job_id"])
         assert final["status"] == "completed", final.get("error_detail", final)
         assert calls == [(1, False), (2, False)]
+        assert parser_threads
+        assert main_thread not in parser_threads
         assert src_path.read_bytes() == model
 
 
@@ -2045,6 +2215,66 @@ class TestCrossClassSliceAllLoop:
         )
         assert final["status"] == "completed", final
         assert calls == [(1, True, True), (1, False, True)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("include_source_bed", [True, False], ids=["source-bed-present", "source-bed-missing"])
+    async def test_rotation_on_later_plate_retry_uses_the_source_project_grid(
+        self,
+        async_client: AsyncClient,
+        db_session,
+        slice_test_setup,
+        printer_factory,
+        archive_factory,
+        monkeypatch,
+        include_source_bed: bool,
+    ):
+        positioned = io.BytesIO()
+        with (
+            zipfile.ZipFile(io.BytesIO(self._make_multi_plate_x1c_source(plate_count=2))) as original,
+            zipfile.ZipFile(positioned, "w") as target,
+        ):
+            for info in original.infolist():
+                data = original.read(info)
+                if info.filename == "3D/3dmodel.model":
+                    data = data.replace(
+                        b'<build><item objectid="1"/><item objectid="1"/></build>',
+                        b'<build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 100 100 0"/>'
+                        b'<item objectid="1" transform="1 0 0 0 1 0 0 0 1 317.2 10 0"/></build>',
+                    )
+                elif info.filename == "Metadata/project_settings.config":
+                    data = json.dumps(
+                        {
+                            "printer_model": "Bambu Lab X1 Carbon",
+                            **({"printable_area": ["0x0", "256x0", "256x256", "0x256"]} if include_source_bed else {}),
+                        }
+                    ).encode()
+                target.writestr(info, data)
+
+        # Plate 2 starts at 1.2 * 256 = 307.2mm. Using the H2D's larger
+        # target-bed stride would wrongly refuse a successful #3945 retry.
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            source_bytes=positioned.getvalue(),
+            plate_count=2,
+            plate=0,
+            auto_arrange=False,
+            object_rotations=[{"instance_index": 1, "z": 180}],
+        )
+        if include_source_bed:
+            assert final["status"] == "completed", final
+            assert calls == [(1, True, True), (1, False, True), (2, True, True), (2, False, True)]
+        else:
+            assert final["status"] == "failed", final
+            assert calls == [(1, True, True)]
+            assert "source project's printable_area or bed_shape" in final["error_detail"]
+            assert "outside the selected-printer bed" not in final["error_detail"]
 
     @pytest.mark.asyncio
     @pytest.mark.integration

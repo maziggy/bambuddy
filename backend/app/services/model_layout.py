@@ -17,7 +17,7 @@ from io import BytesIO
 import lxml.etree as etree
 import numpy as np
 
-from backend.app.services.model_orientation import _ThreeMFRotator
+from backend.app.services.model_orientation import ObjectRotationError, _ThreeMFRotator
 
 _EPSILON_MM = 1e-6
 _MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
@@ -209,18 +209,68 @@ def _target_normalized_instances(
     return normalized
 
 
+def _edited_three_mf_instances(placed_bytes: bytes, source_bytes: bytes) -> set[int]:
+    """Return root build items changed from the unedited source.
+
+    The source and placed copies have the same build ordering: the editing
+    service replaces only direct ``<build><item>`` transforms. Comparing those
+    transforms avoids counting an untouched, deliberately packed object as an
+    edit. New indices are supplied explicitly by the slicing path; this
+    comparison keeps direct validation callers on the same selective policy.
+    """
+    try:
+        with (
+            zipfile.ZipFile(BytesIO(source_bytes)) as source_archive,
+            zipfile.ZipFile(BytesIO(placed_bytes)) as placed_archive,
+        ):
+            source = _ThreeMFRotator(source_archive)
+            placed = _ThreeMFRotator(placed_archive)
+            if len(source.build) != len(placed.build):
+                raise ModelLayoutError("The edited 3MF build items cannot be matched to the unedited source")
+            changed: set[int] = set()
+            for index, (before, after) in enumerate(zip(source.build, placed.build, strict=True)):
+                if before[:2] != after[:2]:
+                    raise ModelLayoutError("The edited 3MF build items cannot be matched to the unedited source")
+                if not np.array_equal(before[2], after[2]):
+                    changed.add(index)
+            return changed
+    except ModelLayoutError:
+        raise
+    except Exception as exc:
+        raise ModelLayoutError(f"Could not compare 3MF build items for layout validation: {exc}") from exc
+
+
 def _three_mf_instances(
     model_bytes: bytes,
     plate: int | None,
     *,
     source_bed_bounds: tuple[float, float, float, float] | None = None,
     target_bed_bounds: tuple[float, float, float, float] | None = None,
+    edited_instance_indices: set[int] | None = None,
 ) -> list[_InstanceBounds]:
     try:
         with zipfile.ZipFile(BytesIO(model_bytes)) as archive:
             rotator = _ThreeMFRotator(archive)
             assignments = _plate_assignments(archive, rotator)
             selected = _selected_plates(assignments, plate)
+            if plate != 0:
+                for plate_id, indexes in selected:
+                    if not indexes:
+                        raise ModelLayoutError(f"Plate {plate_id} contains no object instances to validate")
+            if edited_instance_indices is not None:
+                unknown = edited_instance_indices.difference(range(len(rotator.build)))
+                if unknown:
+                    raise ModelLayoutError(
+                        f"Edited build item {min(unknown)} does not exist; the 3MF has {len(rotator.build)} build items"
+                    )
+                # Keep every object on a touched plate for neighbour checks and
+                # for the slicer's whole-plate normalization. Unchanged plates
+                # need neither geometry expansion nor collision validation.
+                selected = [
+                    (plate_id, indexes)
+                    for plate_id, indexes in selected
+                    if not indexes.isdisjoint(edited_instance_indices)
+                ]
             checked_indexes = {index for _plate_id, indexes in selected for index in indexes}
             if len(checked_indexes) > _MAX_LAYOUT_INSTANCES:
                 raise ModelLayoutError(
@@ -257,6 +307,10 @@ def _three_mf_instances(
                             low,
                             high,
                             part_types=rotator.part_types.get(object_id),
+                            count_expanded_vertices=(
+                                edited_instance_indices is None or index in edited_instance_indices
+                            ),
+                            bounds_only=(edited_instance_indices is not None and index not in edited_instance_indices),
                         )
                         if not placements:
                             raise ModelLayoutError(f"Plate {plate_id}: object #{index + 1} contains no vertices")
@@ -287,6 +341,8 @@ def _three_mf_instances(
         return _target_normalized_instances(localized, source_bed=source_bed, target_bed=target_bed)
     except ModelLayoutError:
         raise
+    except ObjectRotationError as exc:
+        raise ModelLayoutError(f"Manual placement validation could not safely traverse this geometry: {exc}") from exc
     except Exception as exc:
         raise ModelLayoutError(f"Could not read 3MF geometry for layout validation: {exc}") from exc
 
@@ -386,6 +442,7 @@ def _validate_plate(
     plate_id: int,
     instances: list[_InstanceBounds],
     bed_bounds: tuple[float, float, float, float],
+    edited_instance_indices: set[int] | None = None,
 ) -> None:
     if not instances:
         raise ModelLayoutError(f"Plate {plate_id} contains no mesh geometry to validate")
@@ -395,6 +452,8 @@ def _validate_plate(
     bed_text = _format_xy_bounds(bed_bounds)
 
     for instance in instances:
+        if edited_instance_indices is not None and instance.instance_index not in edited_instance_indices:
+            continue
         dx, dy = instance.high[:2] - instance.low[:2]
         object_text = _format_xy_bounds((instance.low[0], instance.low[1], instance.high[0], instance.high[1]))
         outside = (
@@ -424,6 +483,12 @@ def _validate_plate(
         # edge. They cannot contribute any positive X intersection now or later.
         active = [other for other in active if other.high[0] - current.low[0] > _EPSILON_MM]
         for other in active:
+            if (
+                edited_instance_indices is not None
+                and current.instance_index not in edited_instance_indices
+                and other.instance_index not in edited_instance_indices
+            ):
+                continue
             overlap_y = min(other.high[1], current.high[1]) - max(other.low[1], current.low[1])
             if overlap_y > _EPSILON_MM:
                 first, second = sorted((other, current), key=lambda item: item.instance_index)
@@ -443,6 +508,8 @@ def validate_model_layout(
     bed_bounds: tuple[float, float, float, float],
     plate: int | None,
     retarget_source_bed_bounds: tuple[float, float, float, float] | None = None,
+    source_bed_bounds: tuple[float, float, float, float] | None = None,
+    edited_instance_indices: set[int] | None = None,
     stl_import_normalized: bool = False,
 ) -> None:
     """Validate an already-transformed model against an absolute XY bed.
@@ -454,17 +521,21 @@ def validate_model_layout(
     delta without centering the edited mesh a second time.
     ``plate=None`` selects the config's one-based ``plater_id=1``, a positive N
     selects that exact ID (the CLI's ``--slice N`` plate), and ``plate=0`` checks
-    every configured nonempty plate separately, as ``--slice 0`` requires.
+    each configured plate that contains an edited object. Only those edited
+    objects are checked against bed edges, but their pairs with unchanged
+    neighbours are still checked. With no explicit indices, root build-item
+    transforms are compared to ``source_bytes`` to find the edited objects.
 
     Bambu build coordinates may be dispersed over its multi-plate grid, so they
-    are localized with the source bed's 1.2x/1.2y stride before validation. For
-    a same-nozzle-class printer-model change only, pass the original file's
-    ``retarget_source_bed_bounds`` and the selected printer's ``bed_bounds``.
-    This opts into BambuStudio's target normalization using the edited geometry
-    in ``placed_bytes`` (rotation/translation may already have changed its
-    centre). Leave it ``None`` for ordinary direct-model validation. The
-    normalization models rectangular printable beds, not exclude regions or
-    changed shared-nozzle centres.
+    are localized with the source bed's 1.2x/1.2y stride before validation.
+    ``source_bed_bounds`` supplies those dimensions independently of the target;
+    if omitted, a same-class retarget bed or the selected bed is used. For a
+    same-nozzle-class printer-model change only, ``retarget_source_bed_bounds``
+    opts into BambuStudio's target normalization using the edited geometry in
+    ``placed_bytes`` (rotation/translation may already have changed its centre).
+    A failed cross-class arrange instead retargets nothing: its grids still come
+    from the source. Normalization models rectangular printable beds, not
+    exclude regions or changed shared-nozzle centres.
 
     Raises :class:`ModelLayoutError` for unreadable, non-finite or degenerate
     geometry, an ambiguous plate map, an object outside the bed, or intersecting
@@ -476,18 +547,28 @@ def validate_model_layout(
 
     lower_name = model_filename.lower()
     if lower_name.endswith(".3mf"):
-        source_bed = (
-            checked_bed if retarget_source_bed_bounds is None else _validate_bed_bounds(retarget_source_bed_bounds)
-        )
+        if edited_instance_indices is None:
+            edited_instance_indices = _edited_three_mf_instances(placed_bytes, source_bytes)
+        if not edited_instance_indices:
+            return
+        source_dimensions = source_bed_bounds if source_bed_bounds is not None else retarget_source_bed_bounds
+        source_bed = checked_bed if source_dimensions is None else _validate_bed_bounds(source_dimensions)
         instances = _three_mf_instances(
             placed_bytes,
             plate,
             source_bed_bounds=source_bed,
-            target_bed_bounds=checked_bed,
+            # Localizing the grid is independent of Bambu's same-class target
+            # normalization. In particular, failed forced-arrange retries use
+            # the source project bed but retain its original XY positions.
+            target_bed_bounds=checked_bed if retarget_source_bed_bounds is not None else None,
+            edited_instance_indices=edited_instance_indices,
         )
         for plate_id in sorted({instance.plate_id for instance in instances}):
             _validate_plate(
-                plate_id, [instance for instance in instances if instance.plate_id == plate_id], checked_bed
+                plate_id,
+                [instance for instance in instances if instance.plate_id == plate_id],
+                checked_bed,
+                edited_instance_indices,
             )
         return
     if lower_name.endswith(".stl"):

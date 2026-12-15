@@ -5899,6 +5899,7 @@ async def preview_archive_geometry(
 
     model_bytes = src_path.read_bytes()
     user_id = current_user.id if current_user else None
+    target_printer_id: int | None = archive.printer_id
     await guard_nozzle_class_reslice(db, current_user, request, archive.sliced_for_model)
     preview_request = request.model_copy(update={"export_3mf": True})
     scope_key = (
@@ -5923,7 +5924,7 @@ async def preview_archive_geometry(
             request=preview_request,
             current_user_id=user_id,
             printer_scope=printer_scope,
-            target_printer_id=archive.printer_id,
+            target_printer_id=target_printer_id,
         )
         return result.content
 

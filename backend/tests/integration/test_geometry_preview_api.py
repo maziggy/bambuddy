@@ -11,10 +11,15 @@ import pytest
 from fastapi import Request
 from httpx import AsyncClient
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.requests import ClientDisconnect
 
+from backend.app.api.routes import library as library_routes
+from backend.app.api.routes.archives import preview_archive_geometry
+from backend.app.core.printer_scope import ALL_PRINTERS
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
+from backend.app.schemas.slicer import SliceRequest
 from backend.app.services.geometry_preview import geometry_preview_cache
 from backend.app.services.slice_dispatch import slice_dispatch
 from backend.tests.integration.test_library_slice_api import (
@@ -145,6 +150,146 @@ async def test_archive_geometry_preview_uses_source_without_persisting_or_retain
     assert (await db_session.execute(select(func.count(PrintArchive.id)))).scalar_one() == before_rows
     assert set(slice_dispatch._jobs) == before_jobs
     assert path.read_bytes() == model
+
+
+async def _wait_for_pending_preview(*, waiters: int) -> None:
+    async def ready() -> None:
+        while not any(
+            key != "block-archive-previews" and job.waiters == waiters
+            for key, job in geometry_preview_cache._pending.items()
+        ):
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(ready(), timeout=1)
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_archive_preview_survives_first_waiter_disconnect_and_session_cleanup(
+    async_client: AsyncClient,
+    test_engine,
+    db_session,
+    slice_test_setup,
+    archive_factory,
+    printer_factory,
+    monkeypatch,
+):
+    """A coalesced computation must not retain its first request's ORM row.
+
+    The first caller owns the shared computation. Its disconnect rolls back and
+    closes that request's session while the second caller is still waiting, so
+    the eventual compute must use the printer id captured before queueing.
+    """
+    archive_dir = slice_test_setup["tmp_path"] / "archives" / "preview"
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    path = archive_dir / "project.3mf"
+    path.write_bytes(_output())
+    printer = await printer_factory()
+    source = await archive_factory(
+        printer.id,
+        filename="project.3mf",
+        file_path=str(path.relative_to(slice_test_setup["tmp_path"])),
+        with_run=False,
+    )
+    body = SliceRequest(
+        printer_preset_id=slice_test_setup["printer_id"],
+        process_preset_id=slice_test_setup["process_id"],
+        filament_preset_id=slice_test_setup["filament_id"],
+        auto_orient=True,
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not _is_slice_post(request):
+            return httpx.Response(404)
+        return httpx.Response(
+            200,
+            content=_output(),
+            headers={"x-print-time-seconds": "0", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+        )
+
+    _install_mock_sidecar(handler)
+    target_printer_ids: list[int | None] = []
+    real_run_slicer = library_routes._run_slicer_with_fallback
+
+    async def record_target_printer(*args, **kwargs):
+        target_printer_ids.append(kwargs["target_printer_id"])
+        return await real_run_slicer(*args, **kwargs)
+
+    monkeypatch.setattr(library_routes, "_run_slicer_with_fallback", record_target_printer)
+    request_sessions = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    disconnected = asyncio.Event()
+    second_receive_started = asyncio.Event()
+
+    def http_request(disconnect: asyncio.Event | None = None) -> Request:
+        async def receive():
+            if disconnect is None:
+                second_receive_started.set()
+                await asyncio.Event().wait()
+            else:
+                await disconnect.wait()
+            return {"type": "http.disconnect"}
+
+        return Request({"type": "http", "method": "POST", "headers": []}, receive)
+
+    async def call_route(http_request: Request):
+        # Mirror the request-scoped get_db cleanup, including the rollback that
+        # expires ORM attributes when the disconnected request unwinds.
+        async with request_sessions() as request_db:
+            try:
+                response = await preview_archive_geometry(
+                    source.id,
+                    body,
+                    http_request,
+                    request_db,
+                    current_user=None,
+                    printer_scope=ALL_PRINTERS,
+                    actor=None,
+                )
+            except BaseException:
+                await request_db.rollback()
+                raise
+            await request_db.commit()
+            return response
+
+    blocker_started = asyncio.Event()
+    release_blocker = asyncio.Event()
+
+    async def block_run_gate(owned_db: AsyncSession) -> bytes:
+        blocker_started.set()
+        await release_blocker.wait()
+        return b"blocker"
+
+    blocker = asyncio.create_task(geometry_preview_cache.get_or_compute("block-archive-previews", block_run_gate))
+    await blocker_started.wait()
+    first = asyncio.create_task(call_route(http_request(disconnected)))
+    await _wait_for_pending_preview(waiters=1)
+    second = asyncio.create_task(call_route(http_request()))
+    await _wait_for_pending_preview(waiters=2)
+    await second_receive_started.wait()
+
+    try:
+        assert target_printer_ids == []  # Both identical requests are serialized behind the blocker.
+        disconnected.set()
+        with pytest.raises(ClientDisconnect):
+            await first
+        # ``call_route`` has now rolled back and closed the first request's
+        # session, but its closure remains in use by the surviving waiter.
+        assert not second.done()
+        assert target_printer_ids == []
+
+        release_blocker.set()
+        assert await blocker == (b"blocker", False)
+        response = await second
+        assert response.status_code == 200
+        assert response.body == _output()
+        assert response.headers["x-geometry-preview-cache"] == "hit"
+        assert target_printer_ids == [printer.id]
+    finally:
+        release_blocker.set()
+        for task in (first, second, blocker):
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(first, second, blocker, return_exceptions=True)
 
 
 @pytest.mark.asyncio

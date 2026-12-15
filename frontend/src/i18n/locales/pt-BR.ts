@@ -3946,6 +3946,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Mostrar senha",
+    hidePassword: "Ocultar senha",
     retrying: 'Não foi possível conectar ao Bambuddy. Tentando novamente…',
     title: 'Login Bambuddy',
     subtitle: 'Faça login na sua conta',

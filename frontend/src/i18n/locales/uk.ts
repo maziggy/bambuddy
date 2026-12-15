@@ -3986,6 +3986,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Показати пароль",
+    hidePassword: "Сховати пароль",
     retrying: "Bambuddy недоступний. Повторна спроба…",
     title: "Вхід у Bambuddy",
     subtitle: "Увійти у свій обліковий запис",

@@ -3959,6 +3959,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "パスワードを表示",
+    hidePassword: "パスワードを隠す",
     retrying: 'Bambuddy に接続できません。再試行しています…',
     title: 'Bambuddy ログイン',
     subtitle: 'アカウントにサインイン',

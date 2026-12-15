@@ -3799,6 +3799,8 @@ export default {
     clearQueue: '대기열을 지우시겠습니까?'
   },
   login: {
+    showPassword: "비밀번호 표시",
+    hidePassword: "비밀번호 숨기기",
     retrying: 'Bambuddy에 연결할 수 없습니다. 다시 시도하는 중…',
     title: 'Bambuddy 로그인',
     subtitle: '계정에 로그인하세요',

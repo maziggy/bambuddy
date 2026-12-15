@@ -2367,6 +2367,51 @@ async def list_files_result_async(
     return FileListResult(files=[dict(f) for f in result.files], available=result.available, missing=result.missing)
 
 
+async def list_directories_result_async(
+    ip_address: str,
+    access_code: str,
+    paths: list[str],
+    timeout: float = 30.0,
+    socket_timeout: float | None = None,
+    printer_model: str | None = None,
+) -> dict[str, FileListResult]:
+    """List several directories over one connection (#4008).
+
+    Each path gets its own result, as :func:`list_files_result_async` would
+    give it: a listing, ``missing`` for a 550, or unavailable. Walking them one
+    connection each cost a printer four sessions a round, and an X2D's file
+    service hung inside such bursts. A transport failure ends the walk: the
+    paths not yet listed are unavailable, not missing.
+    """
+    loop = asyncio.get_event_loop()
+    connected = threading.Event()
+
+    def _list() -> dict[str, FileListResult]:
+        results = {path: FileListResult(files=[], available=False) for path in paths}
+        client = BambuFTPClient(ip_address, access_code, timeout=socket_timeout, printer_model=printer_model)
+        if not client.connect():
+            return results
+        connected.set()
+        try:
+            for path in paths:
+                try:
+                    results[path] = FileListResult(files=client.list_files(path, raise_on_error=True), available=True)
+                except ftplib.error_perm as e:
+                    results[path] = FileListResult(files=[], available=False, missing=str(e).startswith("550"))
+                except (OSError, ftplib.Error):
+                    break
+        finally:
+            client.disconnect()
+        return results
+
+    try:
+        return await asyncio.wait_for(loop.run_in_executor(_ftp_executor, _list), timeout=timeout)
+    except TimeoutError:
+        logger.warning("FTP listing of %s timed out after %ss", ", ".join(paths), timeout)
+        _record_ftps_stall(ip_address, "listing timed out")
+        return {path: FileListResult(files=[], available=False, timed_out=connected.is_set()) for path in paths}
+
+
 async def find_remote_file_async(
     ip_address: str,
     access_code: str,

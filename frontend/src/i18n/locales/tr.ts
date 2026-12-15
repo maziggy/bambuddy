@@ -3951,6 +3951,8 @@ export default {
 
   // Giriş sayfası
   login: {
+    showPassword: "Şifreyi göster",
+    hidePassword: "Şifreyi gizle",
     retrying: 'Bambuddy\'ye ulaşılamıyor. Yeniden deneniyor…',
     title: 'Bambuddy Giriş',
     subtitle: 'Hesabınıza giriş yapın',

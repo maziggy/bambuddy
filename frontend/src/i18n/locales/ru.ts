@@ -3780,6 +3780,8 @@ export default {
     clearQueue: "Очистить очередь печати?",
   },
   login: {
+    showPassword: "Показать пароль",
+    hidePassword: "Скрыть пароль",
     retrying: "Bambuddy недоступен. Повторная попытка…",
     title: "Вход в Bambuddy",
     subtitle: "Войдите в свою учётную запись",

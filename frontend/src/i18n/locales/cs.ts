@@ -3991,6 +3991,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Zobrazit heslo",
+    hidePassword: "Skrýt heslo",
     retrying: 'Bambuddy není dostupný. Opakuji pokus…',
     title: 'Přihlášení do Bambuddy',
     subtitle: 'Přihlaste se ke svému účtu',

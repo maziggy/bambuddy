@@ -4010,6 +4010,8 @@ errors: {
 
   // Login page
   login: {
+    showPassword: "Visa lösenord",
+    hidePassword: "Dölj lösenord",
     retrying: 'Kan inte nå Bambuddy. Försöker igen…',
     title: 'Bambuddy-inloggning',
     subtitle: 'Logga in på ditt konto',

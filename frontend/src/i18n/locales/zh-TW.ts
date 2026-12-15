@@ -3935,6 +3935,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "顯示密碼",
+    hidePassword: "隱藏密碼",
     retrying: '無法連線至 Bambuddy，正在重試…',
     title: 'Bambuddy 登入',
     subtitle: '登入您的帳戶',

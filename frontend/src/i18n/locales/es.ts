@@ -3950,6 +3950,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Mostrar contraseña",
+    hidePassword: "Ocultar contraseña",
     retrying: 'No se puede conectar con Bambuddy. Reintentando…',
     title: 'Inicio de sesión en Bambuddy',
     subtitle: 'Inicie sesión en su cuenta',

@@ -3980,6 +3980,8 @@ export default {
 
   // Login page
   login: {
+    showPassword: "Show password",
+    hidePassword: "Hide password",
     retrying: 'Can\'t reach Bambuddy. Retrying…',
     title: 'Bambuddy Login',
     subtitle: 'Sign in to your account',

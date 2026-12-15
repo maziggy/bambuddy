@@ -618,3 +618,87 @@ class TestPresetFailureReason:
             with pytest.raises(BambuCloudError) as exc:
                 await cloud.delete_setting("PFUS1")
         assert "preset is locked" in str(exc.value)
+
+
+class TestPresetValuesAsStudioStrings:
+    """Bambu Cloud only takes preset values as strings (#4001).
+
+    Measured against the live API: a create with a list, number, bool or
+    null value answers 422 "Invalid input parameters", and the same values
+    serialized the way Studio does (``225,225``) are accepted and stored.
+    """
+
+    def test_values_serialize_like_studio(self):
+        from backend.app.services.bambu_cloud import studio_setting_strings
+
+        assert studio_setting_strings(
+            {
+                "nozzle_temperature": ["220", "220"],
+                "filament_flow_ratio": [0.98, 0.95],
+                "filament_extruder_variant": ["Direct Drive Standard", "Direct Drive High Flow"],
+                "filament_type": ["PLA"],
+                "enable_pressure_advance": True,
+                "slow_down_layer_time": 8,
+                "filament_start_gcode": ["; start\nG1"],
+                "bed_shape": ["0x0", "256x0"],
+                "infill_density": ["15%"],
+                "filament_retraction_length": [None, "1"],
+                "filament_notes": None,
+                "filament_settings_id": '"My PLA"',
+                "inherits": "Generic PLA Silk @BBL X2D 0.4 nozzle",
+            }
+        ) == {
+            "nozzle_temperature": "220,220",
+            "filament_flow_ratio": "0.98,0.95",
+            "filament_extruder_variant": '"Direct Drive Standard";"Direct Drive High Flow"',
+            "filament_type": "PLA",
+            "enable_pressure_advance": "1",
+            "slow_down_layer_time": "8",
+            "filament_start_gcode": '"; start\\nG1"',
+            "bed_shape": "0x0,256x0",
+            "infill_density": "15%",
+            "filament_retraction_length": "nil,1",
+            # Strings are already serialized and pass through as they are.
+            "filament_settings_id": '"My PLA"',
+            "inherits": "Generic PLA Silk @BBL X2D 0.4 nozzle",
+        }
+
+    @staticmethod
+    def _ok() -> MagicMock:
+        response = MagicMock()
+        response.status_code = 200
+        response.content = b"x"
+        response.json.return_value = {"message": "success", "setting_id": "PFUSnew"}
+        return response
+
+    @pytest.mark.asyncio
+    async def test_create_sends_only_strings(self):
+        cloud = BambuCloudService()
+        cloud.access_token = "test-token"
+        with patch.object(cloud._client, "post", new_callable=AsyncMock) as mock_post:
+            mock_post.return_value = self._ok()
+            await cloud.create_setting(
+                "filament", "My PLA", "GFSL96_06", {"nozzle_temperature": [225, 225], "enable_pressure_advance": False}
+            )
+
+        sent = mock_post.call_args.kwargs["json"]["setting"]
+        assert sent["nozzle_temperature"] == "225,225"
+        assert sent["enable_pressure_advance"] == "0"
+        assert all(isinstance(value, str) for value in sent.values())
+
+    @pytest.mark.asyncio
+    async def test_update_sends_only_strings(self):
+        cloud = BambuCloudService()
+        cloud.access_token = "test-token"
+        current = {"type": "filament", "name": "My PLA", "version": "2.9.0.89", "base_id": "GFSL96_06", "setting": {}}
+        with (
+            patch.object(cloud, "get_setting_detail", new_callable=AsyncMock, return_value=current),
+            patch.object(cloud, "delete_setting", new_callable=AsyncMock),
+            patch.object(cloud._client, "post", new_callable=AsyncMock) as mock_post,
+        ):
+            mock_post.return_value = self._ok()
+            await cloud.update_setting("PFUSold", setting={"filament_flow_ratio": [0.97, 0.97]})
+
+        sent = mock_post.call_args.kwargs["json"]["setting"]
+        assert sent["filament_flow_ratio"] == "0.97,0.97"
+        assert all(isinstance(value, str) for value in sent.values())

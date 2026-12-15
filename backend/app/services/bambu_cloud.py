@@ -7,6 +7,7 @@ Handles authentication and profile management with Bambu Lab's cloud services.
 import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
@@ -239,6 +240,59 @@ def note_captcha_challenge(base_url: str) -> None:
 # therefore use a neutral "1.0.0.0" placeholder that does not impersonate any
 # real Bambu Studio release. Our client identity is in the User-Agent header.
 _SLICER_API_VERSION = "1.0.0.0"
+
+
+# One element of a Studio list option that serializes joined by "," (numbers,
+# percents, bools as 0/1, nullable "nil", "WxH" points); anything else is a
+# string list, joined by ";" with Studio's quoting.
+_STUDIO_COMMA_ELEMENT = re.compile(r"^(?:-?\d+(?:\.\d+)?%?|nil|-?\d+(?:\.\d+)?x-?\d+(?:\.\d+)?)$")
+
+
+def _studio_quote(text: str) -> str:
+    """One element of a Studio string list, quoted the way Studio's
+    ``escape_strings_cstyle`` does."""
+    if not any(c in text for c in ' \t\\"\r\n'):
+        return text
+    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "\\r").replace("\n", "\\n")
+    return f'"{escaped}"'
+
+
+def _studio_value(value: object) -> str | None:
+    """A preset value as the string Bambu Studio sends for it, or None to leave it out."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, int | float):
+        return str(value)
+    if isinstance(value, list):
+        items = ["nil" if item is None else _studio_value(item) or "" for item in value]
+        if items and all(_STUDIO_COMMA_ELEMENT.match(item) for item in items):
+            return ",".join(items)
+        if len(items) == 1 and not items[0]:
+            return '""'
+        return ";".join(_studio_quote(item) for item in items)
+    if isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def studio_setting_strings(setting: dict) -> dict:
+    """The preset's values as strings, the only form Bambu Cloud accepts (#4001).
+
+    The cloud answers 422 "Invalid input parameters" to a preset with any
+    value that is not a string: a list, a number, a bool or null. Studio sends
+    every value serialized (``220,220``, ``"Direct Drive Standard";"..."``),
+    and a preset pasted into the JSON editor, imported from a Studio export
+    or applied from a template carries JSON lists and numbers instead.
+    Strings pass through unchanged.
+    """
+    strings = {}
+    for key, value in setting.items():
+        text = _studio_value(value)
+        if text is not None:
+            strings[key] = text
+    return strings
 
 
 class BambuCloudError(Exception):
@@ -957,7 +1011,7 @@ class BambuCloudService:
                 "name": name,
                 "version": version,
                 "base_id": base_id,
-                "setting": setting,
+                "setting": studio_setting_strings(setting),
             }
 
             response = await self._client.post(
@@ -1044,7 +1098,7 @@ class BambuCloudService:
                 "name": updated_name,
                 "version": current.get("version", "2.0.0.0"),
                 "base_id": current.get("base_id", ""),
-                "setting": updated_setting,
+                "setting": studio_setting_strings(updated_setting),
             }
             try:
                 data = await self._post_setting(payload)

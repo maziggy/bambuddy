@@ -31,6 +31,48 @@ ACTIVE_DRY_STATUSES = frozenset({1, 2, 3})  # Checking, Drying, Cooling
 DRY_COUNTDOWN_STALL_SECONDS = 150
 
 
+def _positive_int(raw: Any) -> int | None:
+    """Parse a positive integer, rejecting booleans, sentinels (<= 0), and invalid values."""
+    if isinstance(raw, bool) or raw is None:
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if value > 0 else None
+
+
+def firmware_drying_target(ams_data: Any) -> dict[str, int | str] | None:
+    """Extract live drying target fields from firmware-reported ``dry_setting``.
+
+    Rack AMS units (such as the AMS 3H) publish the active drying zone's
+    ``dry_setting`` object (lifted onto the unit by the MQTT layer):
+    ``{"dry_filament": "PLA", "dry_temperature": 55, "dry_duration": 12}``
+    while active, or sentinels (``""`` / ``-1``) when idle.
+
+    Returns a non-empty dict containing only valid fields among ``filament``,
+    ``temp``, and ``duration_hours``, or ``None`` when none are present.
+    """
+    if not isinstance(ams_data, Mapping):
+        return None
+    raw_setting = ams_data.get("dry_setting")
+    if not isinstance(raw_setting, Mapping):
+        return None
+    target: dict[str, int | str] = {}
+    raw_filament = raw_setting.get("dry_filament")
+    if isinstance(raw_filament, str):
+        filament = raw_filament.strip()
+        if filament:
+            target["filament"] = filament
+    temp = _positive_int(raw_setting.get("dry_temperature"))
+    if temp is not None:
+        target["temp"] = temp
+    duration_hours = _positive_int(raw_setting.get("dry_duration"))
+    if duration_hours is not None:
+        target["duration_hours"] = duration_hours
+    return target or None
+
+
 def is_drying_active(ams_data: Any) -> bool:
     """True when this AMS unit reports a drying cycle in progress.
 

@@ -27,6 +27,8 @@ from backend.app.services.bambu_mqtt import (
 )
 from backend.app.services.printer_manager import ams_units_to_dicts, resolve_expected_tray
 from backend.app.services.slot_filament_weight import FilamentWeight
+from backend.app.services.spool_drying import DryingRecord, drying_record
+from backend.app.utils.ams_drying import firmware_drying_target
 from backend.app.utils.tray_ids import AmsType, TrayLayout
 
 FRAME = {
@@ -888,6 +890,244 @@ class TestDrying:
         (card,) = ams_units_to_dicts(_ingested().state.raw_data["ams"], lambda *a: None)
         assert (card["dryer_slots"], card["dryer_humidity"], card["dryer_temp"]) == ([], None, None)
         assert card["humidity"] is None
+
+    @staticmethod
+    def _ams3h_raw_unit(
+        *,
+        trays_by_slot: dict[int, str],
+        dry_time: int = 1079,
+        dry_status: int = 2,
+        dry_zone_slots: list[int] | None = (5, 7),
+        dry_setting: object = None,
+        include_dry_setting: bool = False,
+    ) -> dict:
+        trays = [
+            {"id": str(slot), "state": 27, "tray_type": trays_by_slot[slot]}
+            if slot in trays_by_slot
+            else {"id": str(slot), "state": 160}
+            for slot in range(9)
+        ]
+        unit: dict = {
+            "id": "32",
+            "info": "240842026" if dry_status == 2 else "240842006",
+            "dry_time": dry_time,
+            "dry_status": dry_status,
+            "tray": trays,
+        }
+        if dry_zone_slots is not None:
+            unit["dry_zone_slots"] = list(dry_zone_slots)
+        if include_dry_setting or dry_setting is not None:
+            unit["dry_setting"] = dry_setting
+        return unit
+
+    def test_external_tpu_bypass_uses_firmware_dry_setting_over_ambient_pla(self):
+        """Ext bypass TPU in drying slot 6 (index 5 empty in ams.tray) with PLA in ambient lower bay."""
+        unit = self._ams3h_raw_unit(
+            trays_by_slot={0: "PLA", 6: "PLA"},
+            dry_time=1079,
+            dry_status=2,
+            dry_zone_slots=[5, 7],
+            dry_setting={"dry_filament": "TPU", "dry_temperature": 75, "dry_duration": 18},
+        )
+        (card,) = ams_units_to_dicts([unit], lambda *a: None, drying_targets=None)
+        assert card["dry_filament"] == "TPU"
+        assert card["dry_target_temp"] == 75
+        assert card["dry_duration_hours"] == 18
+
+    @pytest.mark.parametrize(
+        ("include_dry_setting", "dry_setting"),
+        [
+            (False, None),
+            (True, {"dry_filament": "", "dry_temperature": -1, "dry_duration": -1}),
+        ],
+    )
+    def test_empty_drying_zone_never_leaks_ambient_slot_filament(self, include_dry_setting, dry_setting):
+        """Without dry_setting and with empty drying slots [5, 7], PLA in the lower bay must not leak."""
+        unit = self._ams3h_raw_unit(
+            trays_by_slot={0: "PLA", 1: "PLA", 6: "PLA"},
+            dry_time=600,
+            dry_status=2,
+            dry_zone_slots=[5, 7],
+            dry_setting=dry_setting,
+            include_dry_setting=include_dry_setting,
+        )
+        (card,) = ams_units_to_dicts([unit], lambda *a: None, drying_targets={})
+        assert card["dry_filament"] is None
+        assert card["dry_target_temp"] is None
+        assert card["dry_duration_hours"] is None
+
+    def test_drying_zone_tray_hint_ignores_ambient_bay_slots(self):
+        """Without dry_setting, a loaded drying-zone slot (index 5 = TPU) supplies the hint despite lower-bay PLA."""
+        unit = self._ams3h_raw_unit(
+            trays_by_slot={0: "PLA", 5: "TPU", 6: "PLA"},
+            dry_time=600,
+            dry_status=2,
+            dry_zone_slots=[5, 7],
+        )
+        (card,) = ams_units_to_dicts([unit], lambda *a: None, drying_targets={})
+        assert card["dry_filament"] == "TPU"
+        assert card["dry_target_temp"] is None
+        assert card["dry_duration_hours"] is None
+
+    def test_rack_ams_without_dry_zone_slots_does_not_scan_ambient_trays(self):
+        """A rack AMS that has not reported dry_zone_slots must not scan ambient lower-bay trays for a hint."""
+        unit = self._ams3h_raw_unit(
+            trays_by_slot={0: "PLA", 6: "PLA"},
+            dry_time=600,
+            dry_status=2,
+            dry_zone_slots=None,
+        )
+        (card,) = ams_units_to_dicts([unit], lambda *a: None, drying_targets={})
+        assert card["dryer_slots"] == []
+        assert card["dry_filament"] is None
+
+    @pytest.mark.parametrize(
+        "idle_setting",
+        [
+            {"dry_filament": "", "dry_temperature": -1, "dry_duration": -1},
+            {"dry_filament": "TPU", "dry_temperature": 75, "dry_duration": 18},
+        ],
+    )
+    def test_idle_ams3h_ignores_dry_setting(self, idle_setting):
+        """An idle AMS 3H (dry_time=0, dry_status=0) never shows idle -1/'' sentinels or leftover dry_setting."""
+        unit = self._ams3h_raw_unit(
+            trays_by_slot={0: "PLA", 6: "PLA"},
+            dry_time=0,
+            dry_status=0,
+            dry_zone_slots=[5, 7],
+            dry_setting=idle_setting,
+        )
+        (card,) = ams_units_to_dicts([unit], lambda *a: None, drying_targets={})
+        assert card["dry_filament"] is None
+        assert card["dry_target_temp"] is None
+        assert card["dry_duration_hours"] is None
+
+    def test_live_firmware_dry_setting_overrides_stale_cached_target(self):
+        """Live firmware dry_setting outranks a stale cached target from an earlier Bambuddy command."""
+        unit = self._ams3h_raw_unit(
+            trays_by_slot={6: "PLA"},
+            dry_time=1079,
+            dry_status=2,
+            dry_zone_slots=[5, 7],
+            dry_setting={"dry_filament": "TPU", "dry_temperature": 75, "dry_duration": 18},
+        )
+        stale_cache = {32: {"filament": "PLA", "temp": 45, "duration_hours": 8}}
+        (card,) = ams_units_to_dicts([unit], lambda *a: None, drying_targets=stale_cache)
+        assert card["dry_filament"] == "TPU"
+        assert card["dry_target_temp"] == 75
+        assert card["dry_duration_hours"] == 18
+
+    @staticmethod
+    def _with_dry_setting(zones: list, *, filament: str, temp: int, duration: int) -> list:
+        zones = copy.deepcopy(zones)
+        zones[0]["dry_setting"] = {
+            "dry_filament": filament,
+            "dry_temperature": temp,
+            "dry_duration": duration,
+        }
+        return zones
+
+    def test_external_cycle_end_records_temp_and_duration_in_drying_history(self):
+        """A cycle started outside Bambuddy keeps its firmware temp and duration into spool drying history."""
+        idle_zones = self._with_dry_setting(self._with_dry_time(self.ZONES, 0), filament="", temp=-1, duration=-1)
+        active_675 = self._with_dry_setting(self._with_dry_time(self.ZONES, 675), filament="TPU", temp=75, duration=18)
+        active_1 = self._with_dry_setting(self._with_dry_time(self.ZONES, 1), filament="TPU", temp=75, duration=18)
+        reports = self._cycle_reports(
+            [
+                (idle_zones, "240842006"),
+                (active_675, "240842026"),
+                (active_1, "240842026"),
+                (idle_zones, "240842006"),
+            ]
+        )
+        [report] = reports
+        assert report.ams_id == 32
+        assert report.slots == (5, 7)
+        assert report.target_temp == 75
+        assert report.target_hours == 18
+        assert drying_record(report) == DryingRecord(temp=75, hours=18.0)
+
+    def test_external_cycle_joined_midway_still_records_temp_and_duration_in_history(self):
+        """Even when Bambuddy first sees an external cycle mid-countdown, dry_setting supplies temp and hours."""
+        idle_zones = self._with_dry_setting(self._with_dry_time(self.ZONES, 0), filament="", temp=-1, duration=-1)
+        active_400 = self._with_dry_setting(self._with_dry_time(self.ZONES, 400), filament="PLA", temp=55, duration=12)
+        active_1 = self._with_dry_setting(self._with_dry_time(self.ZONES, 1), filament="PLA", temp=55, duration=12)
+        reports = self._cycle_reports(
+            [
+                (active_400, "240842026"),
+                (active_1, "240842026"),
+                (idle_zones, "240842006"),
+            ]
+        )
+        [report] = reports
+        assert report.start_seen is False
+        assert report.slots == (5, 7)
+        assert report.target_temp == 55
+        assert report.target_hours == 12
+        assert drying_record(report) == DryingRecord(temp=55, hours=12.0)
+
+    @pytest.mark.parametrize(
+        "bad_setting",
+        [
+            None,
+            "not-a-dict",
+            123,
+            {},
+            {"dry_filament": "", "dry_temperature": -1, "dry_duration": -1},
+            {"dry_filament": "   ", "dry_temperature": 0, "dry_duration": 0},
+            {"dry_filament": 42, "dry_temperature": True, "dry_duration": False},
+            {"dry_filament": None, "dry_temperature": "bad", "dry_duration": "bad"},
+        ],
+    )
+    def test_malformed_dry_setting_is_ignored_and_falls_back_to_cache(self, bad_setting):
+        """Sentinel / malformed dry_setting values are ignored safely and fall back to cached drying_targets."""
+        assert firmware_drying_target({"dry_setting": bad_setting}) is None
+        unit = self._ams3h_raw_unit(
+            trays_by_slot={6: "PLA"},
+            dry_time=600,
+            dry_status=2,
+            dry_zone_slots=[5, 7],
+            dry_setting=bad_setting,
+            include_dry_setting=True,
+        )
+        cached = {32: {"filament": "PETG", "temp": 65, "duration_hours": 12}}
+        (card,) = ams_units_to_dicts([unit], lambda *a: None, drying_targets=cached)
+        assert card["dry_filament"] == "PETG"
+        assert card["dry_target_temp"] == 65
+        assert card["dry_duration_hours"] == 12
+
+    def test_partial_firmware_dry_setting_falls_back_per_field_to_cache(self):
+        """Valid fields in dry_setting override the cache while invalid/sentinel fields fall back to cache."""
+        unit = self._ams3h_raw_unit(
+            trays_by_slot={6: "PLA"},
+            dry_time=600,
+            dry_status=2,
+            dry_zone_slots=[5, 7],
+            dry_setting={"dry_filament": " TPU ", "dry_temperature": -1, "dry_duration": 0},
+        )
+        cached = {32: {"filament": "PLA", "temp": 75, "duration_hours": 18}}
+        (card,) = ams_units_to_dicts([unit], lambda *a: None, drying_targets=cached)
+        assert card["dry_filament"] == "TPU"
+        assert card["dry_target_temp"] == 75
+        assert card["dry_duration_hours"] == 18
+
+    def test_non_rack_ams_still_scans_all_trays_for_filament_hint(self):
+        """Non-rack AMS units (e.g. AMS 2 Pro) keep scanning all loaded trays as before."""
+        ams2 = {
+            "id": "0",
+            "dry_time": 600,
+            "dry_status": 2,
+            "tray": [
+                {"id": "0", "tray_type": ""},
+                {"id": "1", "tray_type": "PETG", "state": 11},
+                {"id": "2", "tray_type": ""},
+                {"id": "3", "tray_type": "PETG", "state": 11},
+            ],
+        }
+        (card,) = ams_units_to_dicts([ams2], lambda *a: None, drying_targets={})
+        assert card["dry_filament"] == "PETG"
+        assert card["dry_target_temp"] is None
+        assert card["dry_duration_hours"] is None
 
 
 class TestFilamentWeight:

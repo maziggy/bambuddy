@@ -20,6 +20,7 @@ from backend.app.services.bambu_mqtt import (
 )
 from backend.app.services.panda_breath import panda_breath_service
 from backend.app.services.pause_eta import next_pause
+from backend.app.utils.ams_drying import ACTIVE_DRY_STATUSES, firmware_drying_target
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.kprofile_lookup import build_slot_k_resolver
 from backend.app.utils.printer_models import model_rack_ams
@@ -30,6 +31,7 @@ from backend.app.utils.tray_ids import (
     external_slot_index,
     is_ams_ht_id,
     is_external_tray,
+    is_rack_ams,
     mapped_trays_with_slot,
     rack_slot_in_hotend,
     unit_ams_type,
@@ -1639,21 +1641,30 @@ def ams_units_to_dicts(
         # AMS-HT by its unit id: a regular AMS can report fewer than 4 trays.
         is_ams_ht = is_ams_ht_id(ams_id)
 
-        # Active-cycle filament + target temperature for the badge.
-        # Bambu does not echo the cycle's chosen filament/temp on the
-        # per-tick AMS push, so prefer the cached target from the last
-        # ``send_drying_command``. When we have no record (drying
-        # started in a previous backend lifetime, or the cache was
-        # never seeded), the loaded trays can still name the filament
-        # if they agree — but never the temperature, which only the
-        # cache knows. See uniform_tray_filament_hint.
+        # Active-cycle filament + target temperature + duration for the badge.
+        # Rack AMS units (e.g. AMS 3H) echo the live cycle in ``dry_setting``
+        # while drying; other Bambu AMS models do not, so we fall back to the
+        # cached target from the last ``send_drying_command``. When neither
+        # names a filament (cycle started externally or before restart on a
+        # unit without ``dry_setting``), loaded trays can still name it if they
+        # agree — scoped strictly to the drying zone on a rack AMS so ambient
+        # lower-bay spools never leak into the badge.
+        dryer_fields = _dryer_fields(ams_data)
+        try:
+            dry_time_val = int(ams_data.get("dry_time") or 0)
+        except (TypeError, ValueError):
+            dry_time_val = 0
+        try:
+            dry_status_val = int(ams_data.get("dry_status") or 0)
+        except (TypeError, ValueError):
+            dry_status_val = 0
+        drying_running = dry_time_val > 0 or dry_status_val in ACTIVE_DRY_STATUSES
+
         ams_id_int = int(ams_data.get("id", 0))
         target = (drying_targets or {}).get(ams_id_int)
         dry_target_temp: int | None = None
         dry_filament: str | None = None
-        # The cycle's length as sent, for the popover's progress bar (#3892).
-        # Unknown, like the temperature, for a cycle started at the printer
-        # or before Bambuddy restarted.
+        # The cycle's length as sent or reported, for the popover's progress bar (#3892).
         dry_duration_hours: int | None = None
         if target:
             temp_val = target.get("temp")
@@ -1669,8 +1680,21 @@ def ams_units_to_dicts(
                 dry_duration_hours = int(target["duration_hours"]) if target.get("duration_hours") else None
             except (TypeError, ValueError):
                 dry_duration_hours = None
+        fw_target = firmware_drying_target(ams_data) if drying_running else None
+        if fw_target:
+            if "filament" in fw_target:
+                dry_filament = str(fw_target["filament"])
+            if "temp" in fw_target:
+                dry_target_temp = int(fw_target["temp"])
+            if "duration_hours" in fw_target:
+                dry_duration_hours = int(fw_target["duration_hours"])
         if not dry_filament:
-            dry_filament = uniform_tray_filament_hint([tray.get("tray_type") or "" for tray in trays])
+            if is_rack_ams(unit_kind):
+                dryer_slot_set = set(dryer_fields["dryer_slots"])
+                hint_types = [tray.get("tray_type") or "" for tray in trays if tray.get("id") in dryer_slot_set]
+            else:
+                hint_types = [tray.get("tray_type") or "" for tray in trays]
+            dry_filament = uniform_tray_filament_hint(hint_types)
 
         ams_units.append(
             {
@@ -1687,14 +1711,14 @@ def ams_units_to_dicts(
                 # Firmware version: populated by _handle_version_info from get_version
                 "sw_ver": str(ams_data.get("sw_ver") or ""),
                 # Drying: dry_time > 0 means drying is active (minutes remaining)
-                "dry_time": int(ams_data.get("dry_time") or 0),
+                "dry_time": dry_time_val,
                 # Stall flag stamped onto raw_data by the MQTT layer: the
                 # firmware set the countdown but it never ticked. Without it
                 # the card falls back to the amber "active cycle" badge, so
                 # the neutral "Drying not started" state is unreachable.
                 "dry_countdown_stalled": bool(ams_data.get("dry_countdown_stalled") or False),
                 # Drying status from info hex bits (0=Off, 1=Checking, 2=Drying, 3=Cooling, etc.)
-                "dry_status": int(ams_data.get("dry_status") or 0),
+                "dry_status": dry_status_val,
                 "dry_sub_status": int(ams_data.get("dry_sub_status") or 0),
                 # Cannot-dry reasons from firmware (e.g. 1=InsufficientPower, 8=NeedPluginPower)
                 "dry_sf_reason": list(ams_data.get("dry_sf_reason") or []),
@@ -1705,7 +1729,7 @@ def ams_units_to_dicts(
                 # Module type: "ams", "n3f", "n3s", "n10a" (from get_version)
                 "module_type": str(ams_data.get("module_type") or ""),
                 "ams_type": int(unit_kind),
-                **_dryer_fields(ams_data),
+                **dryer_fields,
             }
         )
     return ams_units

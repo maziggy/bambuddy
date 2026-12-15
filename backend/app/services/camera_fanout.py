@@ -374,8 +374,13 @@ async def iter_subscriber(
     *,
     is_disconnected: Callable[[], Awaitable[bool]] | None = None,
     on_unsubscribe: Callable[[int], None] | None = None,
+    stop_event: asyncio.Event | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """Yield chunks from a subscriber queue until upstream ends or client leaves.
+
+    ``stop_event`` ends this subscriber alone when set: its viewer's
+    ``/camera/stop`` (#4002). Safari keeps an MJPEG ``<img>`` connection open
+    after the viewer is gone, so only the server can close it.
 
     Always unsubscribes from the broadcaster on exit, even on cancellation.
     The optional ``on_unsubscribe`` callback receives the post-unsubscribe
@@ -383,7 +388,7 @@ async def iter_subscriber(
     with concurrent unsubscribes.
     """
     try:
-        while True:
+        while stop_event is None or not stop_event.is_set():
             try:
                 chunk = await asyncio.wait_for(queue.get(), timeout=_DISCONNECT_POLL_SECONDS)
             except TimeoutError:

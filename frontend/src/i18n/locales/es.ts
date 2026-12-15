@@ -7520,6 +7520,7 @@ export default {
   modelViewer: {
     stepConverting: 'Convirtiendo el modelo STEP… {{seconds}} s',
     stepSlowHint: 'Los archivos STEP grandes pueden tardar un minuto o más.',
+    webglUnavailable: "La vista previa 3D necesita WebGL y este navegador no pudo iniciarlo. Comprueba que la aceleración por hardware esté activada o cierra otras pestañas con vistas previas 3D.",
     openInSlicer: 'Abrir en el laminador',
     openInSlicerWith: 'Abrir en {{slicer}}',
     moreSlicerOptions: 'Más opciones de laminador',

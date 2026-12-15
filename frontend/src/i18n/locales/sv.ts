@@ -7594,6 +7594,7 @@ errors: {
   modelViewer: {
     stepConverting: 'Konverterar STEP-modellen… {{seconds}} s',
     stepSlowHint: 'Stora STEP-filer kan ta en minut eller mer.',
+    webglUnavailable: "3D-förhandsvisningen behöver WebGL, och den här webbläsaren kunde inte starta det. Kontrollera att hårdvaruacceleration är påslagen, eller stäng andra flikar som visar 3D-förhandsvisningar.",
     openInSlicer: 'Öppna i slicer',
     openInSlicerWith: 'Öppna i {{slicer}}',
     moreSlicerOptions: 'Fler slicer-alternativ',

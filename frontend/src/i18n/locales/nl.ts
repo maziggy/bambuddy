@@ -7563,6 +7563,7 @@ export default {
   modelViewer: {
     stepConverting: 'STEP-model wordt geconverteerd… {{seconds}} s',
     stepSlowHint: 'Grote STEP-bestanden kunnen een minuut of langer duren.',
+    webglUnavailable: "De 3D-voorvertoning heeft WebGL nodig en deze browser kon het niet starten. Controleer of hardwareversnelling aan staat, of sluit andere tabbladen met 3D-voorvertoningen.",
     openInSlicer: 'Openen in slicer',
     openInSlicerWith: 'Openen in {{slicer}}',
     moreSlicerOptions: 'Meer sliceropties',

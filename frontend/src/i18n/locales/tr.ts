@@ -7476,6 +7476,7 @@ export default {
   modelViewer: {
     stepConverting: 'STEP modeli dönüştürülüyor… {{seconds}} sn',
     stepSlowHint: 'Büyük STEP dosyaları bir dakika veya daha uzun sürebilir.',
+    webglUnavailable: "3D önizleme için WebGL gerekiyor ve bu tarayıcı onu başlatamadı. Donanım hızlandırmanın açık olduğunu kontrol edin veya 3D önizleme gösteren diğer sekmeleri kapatın.",
     openInSlicer: 'Dilimleyicide Aç',
     openInSlicerWith: '{{slicer}} ile aç',
     moreSlicerOptions: 'Diğer dilimleyici seçenekleri',

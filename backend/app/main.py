@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import math
@@ -127,6 +128,7 @@ from backend.app.services.archive_cost_estimate import (
 from backend.app.services.archive_purge import archive_purge_service
 from backend.app.services.bambu_ftp import (
     RECOVERY_DOWNLOAD_MAX_TIMEOUT,
+    FileListResult,
     FileNotOnPrinterError,
     cache_3mf_download,
     clear_3mf_cache,
@@ -1528,6 +1530,8 @@ async def forget_printer(printer_id: int) -> None:
         _hms_forget_when_gone,
         _timelapse_baselines,
         _timelapse_baseline_sizes,
+        _missing_timelapse_dirs,
+        _timelapse_listing_locks,
         _bed_cool_waiters,
         _user_stop_sent_at,
         _printer_last_connected,
@@ -7696,6 +7700,51 @@ async def on_print_start(printer_id: int, data: dict):
 _TIMELAPSE_VIDEO_EXTENSIONS = (".mp4", ".avi")
 _TIMELAPSE_DIRECTORIES = ("/timelapse", "/timelapse/video", "/record", "/recording")
 
+# Timelapse directories a printer answered 550 for, by printer id (#4008). An
+# X2D has only /timelapse, and asking for the other three every 30 s of a
+# 15-minute scan was most of the traffic its file service hung in. Kept until
+# Bambuddy restarts or the card is taken out, when a new card may have them.
+_missing_timelapse_dirs: dict[int, set[str]] = {}
+
+# One timelapse listing at a time per printer (#4008): the completion scan of
+# the last print and the baseline of the next one walked the same card side by
+# side, in the burst of sessions a print start already brings.
+_timelapse_listing_locks: dict[int, asyncio.Lock] = {}
+
+
+async def _list_timelapse_directories(printer) -> list[tuple[str, FileListResult]]:
+    """Each timelapse directory of *printer*'s card not known to be missing,
+    listed over one connection, in ``_TIMELAPSE_DIRECTORIES`` order. Answers
+    nothing while the file service cools off, or when every directory is
+    known missing."""
+    from backend.app.services.bambu_ftp import ftps_background_blocked, list_directories_result_async
+
+    printer_id = getattr(printer, "id", None)
+    ip_address = getattr(printer, "ip_address", None) or ""
+    missing = _missing_timelapse_dirs.setdefault(printer_id, set()) if printer_id is not None else set()
+    paths = [path for path in _TIMELAPSE_DIRECTORIES if path not in missing]
+    if not paths:
+        return []
+    lock = _timelapse_listing_locks.setdefault(printer_id, asyncio.Lock()) if printer_id is not None else None
+    async with lock if lock is not None else contextlib.nullcontext():
+        # Checked inside the lock: the listing that held it may have tripped it.
+        if ftps_background_blocked(ip_address):
+            return [(path, FileListResult(files=[], available=False)) for path in paths]
+        results = await list_directories_result_async(
+            ip_address, printer.access_code, paths, printer_model=printer.model
+        )
+    for path, listing in results.items():
+        if listing.missing:
+            missing.add(path)
+    return [(path, results[path]) for path in paths]
+
+
+def _forget_missing_timelapse_dirs(printer_id: int | None) -> None:
+    """The card is out: the next one may have the directories this one lacked."""
+    if printer_id is not None:
+        _missing_timelapse_dirs.pop(printer_id, None)
+
+
 # A baseline that could not be read at print start is read again on this
 # schedule while the print runs (#3412). The printer writes the video only once
 # the print has ended, so a reading taken mid-print is as good as one taken at
@@ -7768,14 +7817,13 @@ async def _read_timelapse_card(printer) -> tuple[dict[str, int], bool]:
     listing or with "no such directory". One that failed may be the one
     holding the videos.
 
-    One walk, one connection per directory. It used to list the card with
-    ``_list_timelapse_videos`` first and walk the same directories again when
-    that came back empty, which against a hung file service was eight dead
-    connections a round instead of one (#3474). A directory that fails does
-    not end the walk unless the failure put the printer in a cool-off: a later
-    one holding videos still answers the question.
+    One walk over one connection (#4008), skipping the directories the card
+    is known to lack. It once listed the card twice (#3474), and then once per
+    directory, which on an X2D was three sessions a round for directories it
+    has not got. A directory that fails does not end the walk: a later one
+    holding videos still answers the question.
     """
-    from backend.app.services.bambu_ftp import ftps_background_blocked, list_files_result_async
+    from backend.app.services.bambu_ftp import ftps_background_blocked
 
     ip_address = getattr(printer, "ip_address", None)
     printer_id = getattr(printer, "id", None)
@@ -7783,16 +7831,13 @@ async def _read_timelapse_card(printer) -> tuple[dict[str, int], bool]:
         return {}, True
     # No card in the slot: nothing to read, and nothing a video could land on.
     if printer_id is not None and not external_storage_present(printer_manager.get_status(printer_id)):
+        _forget_missing_timelapse_dirs(printer_id)
         return {}, True
+    if ftps_background_blocked(ip_address):
+        return {}, False
 
     read = True
-    for timelapse_path in _TIMELAPSE_DIRECTORIES:
-        if ftps_background_blocked(ip_address):
-            # Below any path: every remaining one would fail the same way.
-            return {}, False
-        listing = await list_files_result_async(
-            ip_address, printer.access_code, timelapse_path, printer_model=printer.model
-        )
+    for _path, listing in await _list_timelapse_directories(printer):
         if not (listing.available or listing.missing):
             read = False
             continue
@@ -7817,44 +7862,40 @@ async def _list_timelapse_videos(printer) -> tuple[list[dict], str | None]:
     card" — see :func:`_read_timelapse_baseline`, which the two baseline
     callers use instead.
     """
-    from backend.app.services.bambu_ftp import ftps_background_blocked, list_files_async
+    from backend.app.services.bambu_ftp import ftps_background_blocked
 
     logger = logging.getLogger(__name__)
 
-    # No card in the slot means no /timelapse to walk — four connections that
-    # can only fail, on a path whose failures are swallowed and so would go on
+    # No card in the slot means no /timelapse to walk — connections that can
+    # only fail, on a path whose failures are swallowed and so would go on
     # costing time silently forever (#2780).
     #
-    # ``getattr`` rather than ``printer.id``: every dereference below happens
-    # inside the loop's own try/except, so a caller that passed something
-    # unexpected used to get an empty listing rather than an exception. Keep
-    # that, instead of making this gate the first thing that can raise here.
+    # ``getattr`` rather than ``printer.id``: a caller that passed something
+    # unexpected gets an empty listing rather than an exception.
     printer_id = getattr(printer, "id", None)
     if printer_id is not None and not external_storage_present(printer_manager.get_status(printer_id)):
         logger.debug("[TIMELAPSE] Skipping the scan for printer %s: it reports no external storage", printer_id)
+        _forget_missing_timelapse_dirs(printer_id)
+        return [], None
+    if ftps_background_blocked(getattr(printer, "ip_address", None) or ""):
+        # The printer's file service is refusing or hung: a listing is another
+        # connection it may keep a session for (#3474).
+        logger.debug("[TIMELAPSE] Skipping the scan for printer %s: its file service is cooling off", printer_id)
         return [], None
 
-    for timelapse_path in _TIMELAPSE_DIRECTORIES:
-        if ftps_background_blocked(getattr(printer, "ip_address", None) or ""):
-            # The printer's file service is refusing or hung: every remaining
-            # path is another connection it may keep a session for (#3474).
-            logger.debug("[TIMELAPSE] Skipping the scan for printer %s: its file service is cooling off", printer_id)
-            return [], None
-        try:
-            found_files = await list_files_async(
-                printer.ip_address, printer.access_code, timelapse_path, printer_model=printer.model
-            )
-            if found_files:
-                video_files = [
-                    f
-                    for f in found_files
-                    if not f.get("is_directory") and f.get("name", "").lower().endswith(_TIMELAPSE_VIDEO_EXTENSIONS)
-                ]
-                if video_files:
-                    return video_files, timelapse_path
-        except Exception as e:
-            logger.debug("[TIMELAPSE] Path %s failed: %s", timelapse_path, e)
-            continue
+    try:
+        listings = await _list_timelapse_directories(printer)
+    except Exception as e:
+        logger.debug("[TIMELAPSE] Listing failed: %s", e)
+        return [], None
+    for timelapse_path, listing in listings:
+        video_files = [
+            f
+            for f in listing.files
+            if not f.get("is_directory") and f.get("name", "").lower().endswith(_TIMELAPSE_VIDEO_EXTENSIONS)
+        ]
+        if video_files:
+            return video_files, timelapse_path
 
     return [], None
 

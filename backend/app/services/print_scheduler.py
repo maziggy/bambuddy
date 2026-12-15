@@ -1300,17 +1300,15 @@ class _WaitNotices:
         told already when the job still holds one of that scope and priority
         state, however it is worded: a switched-off printer's trays name the
         filament differently ("PETG" for "PETG #000000", no nozzle) from a
-        live printer's mapping.
+        live printer's mapping. The rewording is held as told, as its job
+        showed it: another job on that printer whose own wait is worded the
+        same way while the printer is off ("PLA") is then not told either.
         """
         keys = self._keys(scope, asks)
         standing = self.standing()
         new = keys - standing
         if once_per_job and new:
-            told = {
-                (key[0], _priority_state(key[2]))
-                for key in self._held.get(item_id, set()) & standing
-                if key[1] == _FILAMENT
-            }
+            told = {(key[0], _priority_state(key[2])) for key in self._held.get(item_id, set()) if key[1] == _FILAMENT}
             new = {key for key in new if key[1] != _FILAMENT or (key[0], _priority_state(key[2])) not in told}
         self._held.setdefault(item_id, set()).update(keys)
         return bool(new)

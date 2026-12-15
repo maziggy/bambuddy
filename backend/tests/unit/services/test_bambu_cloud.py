@@ -546,3 +546,75 @@ class TestSlicerSettingVersionParam:
             assert url.endswith("/v1/iot-service/api/slicer/setting/PFUS992454068158eb")
             params = mock_delete.call_args.kwargs.get("params") or {}
             assert params.get("version"), "delete_setting must send ?version=… to avoid 400"
+
+
+class TestPresetFailureReason:
+    """A refused preset request says why (#4001).
+
+    Bambu Cloud does not always put its reason under ``message`` or
+    ``error``. A New Preset that failed with 422 showed a bare "HTTP 422",
+    and nothing was logged, so the cause could not be found.
+    """
+
+    def _auth(self) -> BambuCloudService:
+        cloud = BambuCloudService()
+        cloud.access_token = "test-token"
+        return cloud
+
+    @staticmethod
+    def _refusal(status: int, body: dict) -> MagicMock:
+        response = MagicMock()
+        response.status_code = status
+        response.content = b"x"
+        response.json.return_value = body
+        return response
+
+    @pytest.mark.asyncio
+    async def test_create_reports_and_logs_the_cloud_body(self, caplog):
+        from backend.app.services.bambu_cloud import BambuCloudError
+
+        cloud = self._auth()
+        body = {"code": 3, "detail": "base preset version mismatch"}
+        with patch.object(cloud._client, "post", new_callable=AsyncMock) as mock_post:
+            mock_post.return_value = self._refusal(422, body)
+            with (
+                caplog.at_level("WARNING", logger="backend.app.services.bambu_cloud"),
+                pytest.raises(BambuCloudError) as exc,
+            ):
+                await cloud.create_setting("filament", "My PLA", "GFSL96_06", {"inherits": "x"})
+
+        assert "422" in str(exc.value)
+        assert "base preset version mismatch" in str(exc.value)
+        assert "base preset version mismatch" in caplog.text
+        assert "test-token" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_create_keeps_the_cloud_message(self):
+        from backend.app.services.bambu_cloud import BambuCloudError
+
+        cloud = self._auth()
+        with patch.object(cloud._client, "post", new_callable=AsyncMock) as mock_post:
+            mock_post.return_value = self._refusal(400, {"message": "Name already exists"})
+            with pytest.raises(BambuCloudError) as exc:
+                await cloud.create_setting("filament", "My PLA", "GFSL96_06", {})
+
+        assert str(exc.value) == "Failed to create setting: Name already exists"
+
+    @pytest.mark.asyncio
+    async def test_save_and_delete_report_the_cloud_body(self):
+        from backend.app.services.bambu_cloud import BambuCloudError
+
+        cloud = self._auth()
+        body = {"detail": "preset is locked"}
+        with patch.object(cloud._client, "post", new_callable=AsyncMock) as mock_post:
+            mock_post.return_value = self._refusal(422, body)
+            with pytest.raises(BambuCloudError) as exc:
+                await cloud._post_setting({"type": "filament"})
+        assert "preset is locked" in str(exc.value)
+        assert exc.value.status_code == 422
+
+        with patch.object(cloud._client, "delete", new_callable=AsyncMock) as mock_delete:
+            mock_delete.return_value = self._refusal(422, body)
+            with pytest.raises(BambuCloudError) as exc:
+                await cloud.delete_setting("PFUS1")
+        assert "preset is locked" in str(exc.value)

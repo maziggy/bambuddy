@@ -7525,6 +7525,7 @@ export default {
   modelViewer: {
     stepConverting: 'STEPモデルを変換中… {{seconds}}秒',
     stepSlowHint: 'サイズの大きいSTEPファイルは1分以上かかることがあります。',
+    webglUnavailable: "3DプレビューにはWebGLが必要ですが、このブラウザーでは起動できませんでした。ハードウェアアクセラレーションが有効になっているか確認するか、3Dプレビューを表示している他のタブを閉じてください。",
     openInSlicer: 'スライサーで開く',
     openInSlicerWith: '{{slicer}}で開く',
     moreSlicerOptions: 'その他のスライサーオプション',

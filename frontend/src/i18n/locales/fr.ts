@@ -7512,6 +7512,7 @@ export default {
   modelViewer: {
     stepConverting: 'Conversion du modèle STEP… {{seconds}} s',
     stepSlowHint: 'Les gros fichiers STEP peuvent prendre une minute ou plus.',
+    webglUnavailable: "L'aperçu 3D nécessite WebGL, et ce navigateur n'a pas pu le démarrer. Vérifiez que l'accélération matérielle est activée, ou fermez les autres onglets qui affichent des aperçus 3D.",
     openInSlicer: 'Ouvrir dans le Slicer',
     openInSlicerWith: 'Ouvrir dans {{slicer}}',
     moreSlicerOptions: "Plus d'options de slicer",

@@ -796,6 +796,9 @@ export function ModelViewer({
   const builtVolumeRef = useRef<BuildVolume | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The browser could not create a WebGL context (#3998): the preview says so
+  // instead of the renderer's throw taking the whole page down.
+  const [webglFailed, setWebglFailed] = useState(false);
   const [parsedData, setParsedData] = useState<Parsed3MFData | null>(null);
   const [stlGeometry, setStlGeometry] = useState<THREE.BufferGeometry | null>(null);
   const [stepMeshes, setStepMeshes] = useState<StepMeshData[] | null>(null);
@@ -840,8 +843,16 @@ export function ModelViewer({
     camera.position.set(150, 150, 150);
     cameraRef.current = camera;
 
-    // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    // Renderer. Throws when the browser cannot create a WebGL2 context
+    // (hardware acceleration off, too many live contexts, ...) (#3998).
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+    } catch (err) {
+      console.error('3D preview: WebGL is unavailable', err);
+      setWebglFailed(true);
+      return;
+    }
     renderer.setSize(width, height);
     // Cap the device pixel ratio: a 3x phone screen quadruples the fragment
     // load for no visible gain on a model this simple.
@@ -1253,7 +1264,7 @@ export function ModelViewer({
     <div className={`relative ${className}`}>
       <div ref={containerRef} className="w-full h-full min-h-[400px]" />
 
-      {loading && (
+      {loading && !webglFailed && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-bambu-dark/80 px-6 text-center">
           <Loader2 className="w-8 h-8 text-bambu-green animate-spin" />
           {isStepFile && (
@@ -1267,13 +1278,21 @@ export function ModelViewer({
         </div>
       )}
 
-      {error && (
-        <div className="absolute inset-0 flex items-center justify-center bg-bambu-dark/80">
-          <p className="text-red-400">{error}</p>
+      {webglFailed ? (
+        <div className="absolute inset-0 flex items-center justify-center bg-bambu-dark/80 px-6 text-center">
+          <p role="alert" className="text-red-400">
+            {t('modelViewer.webglUnavailable')}
+          </p>
         </div>
+      ) : (
+        error && (
+          <div className="absolute inset-0 flex items-center justify-center bg-bambu-dark/80">
+            <p className="text-red-400">{error}</p>
+          </div>
+        )
       )}
 
-      {!loading && !error && (
+      {!loading && !error && !webglFailed && (
         <div className="absolute bottom-4 right-4 flex gap-2">
           <Button variant="secondary" size="sm" onClick={() => zoom(0.8)}>
             <ZoomIn className="w-4 h-4" />

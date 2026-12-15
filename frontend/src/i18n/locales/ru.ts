@@ -7247,6 +7247,7 @@ export default {
   modelViewer: {
     stepConverting: "Преобразование STEP-модели… {{seconds}} с",
     stepSlowHint: "Большие STEP-файлы могут обрабатываться минуту и дольше.",
+    webglUnavailable: "Для 3D-просмотра нужен WebGL, но этот браузер не смог его запустить. Проверьте, включено ли аппаратное ускорение, или закройте другие вкладки с 3D-просмотром.",
     openInSlicer: "Открыть в слайсере",
     openInSlicerWith: "Открыть в {{slicer}}",
     moreSlicerOptions: "Другие варианты слайсера",

@@ -7259,6 +7259,7 @@ export default {
   modelViewer: {
     stepConverting: 'STEP 모델 변환 중… {{seconds}}초',
     stepSlowHint: '큰 STEP 파일은 1분 이상 걸릴 수 있습니다.',
+    webglUnavailable: "3D 미리보기에는 WebGL이 필요하지만 이 브라우저에서 시작할 수 없습니다. 하드웨어 가속이 켜져 있는지 확인하거나 3D 미리보기를 표시하는 다른 탭을 닫으세요.",
     openInSlicer: '슬라이서에서 열기',
     openInSlicerWith: '{{slicer}}에서 열기',
     moreSlicerOptions: '슬라이서 옵션 더 보기',

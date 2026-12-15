@@ -1138,6 +1138,13 @@ def _filaments_named(body: str, printer: str | None = None) -> list[tuple[str, b
     return names
 
 
+def _priority_state(text: str) -> str:
+    """The priority state a filament ask carries ("" while it has none to show)."""
+    if text.endswith(_HAS_PRIORITY):
+        return _HAS_PRIORITY
+    return " · priority in" if text.endswith(" · priority in") else ""
+
+
 def _one_spelling(name: str) -> str:
     """*name* as one filament ask, whichever way the reason spelled its colour (#3967)."""
     return _PAREN_COLOUR_RE.sub(lambda m: f"{m[1].upper()} {m[2]}", name, count=1)
@@ -1284,12 +1291,29 @@ class _WaitNotices:
     def held_by(self, item_id: int) -> set[_NoticeKey]:
         return set(self._held.get(item_id, ()))
 
-    def claim(self, item_id: int, scope: _NoticeScope, asks: set[tuple[str, str]]) -> bool:
-        """True when *asks* hold something not told yet, which is told now; the job holds them either way."""
+    def claim(
+        self, item_id: int, scope: _NoticeScope, asks: set[tuple[str, str]], *, once_per_job: bool = False
+    ) -> bool:
+        """True when *asks* hold something not told yet, which is told now; the job holds them either way.
+
+        With *once_per_job* (a job's filament wait, #3587), a filament ask is
+        told already when the job still holds one of that scope and priority
+        state, however it is worded: a switched-off printer's trays name the
+        filament differently ("PETG" for "PETG #000000", no nozzle) from a
+        live printer's mapping.
+        """
         keys = self._keys(scope, asks)
-        new = not keys <= self.standing()
+        standing = self.standing()
+        new = keys - standing
+        if once_per_job and new:
+            told = {
+                (key[0], _priority_state(key[2]))
+                for key in self._held.get(item_id, set()) & standing
+                if key[1] == _FILAMENT
+            }
+            new = {key for key in new if key[1] != _FILAMENT or (key[0], _priority_state(key[2])) not in told}
         self._held.setdefault(item_id, set()).update(keys)
-        return new
+        return bool(new)
 
     def settle(
         self,
@@ -11656,7 +11680,9 @@ class PrintScheduler:
             return
         if saved_shows_it:
             return
-        await self._tell_waiting(db, item, new_reason, target_model=target_model, printer_id=printer_id)
+        await self._tell_waiting(
+            db, item, new_reason, target_model=target_model, printer_id=printer_id, once_per_job=True
+        )
 
     async def _tell_waiting(
         self,
@@ -11667,6 +11693,7 @@ class PrintScheduler:
         target_model: str,
         printer_id: int | None = None,
         text: str | None = None,
+        once_per_job: bool = False,
     ) -> None:
         """Send "Queue Job Waiting" for *reason*, unless all it asks for was told already (#3967).
 
@@ -11674,9 +11701,10 @@ class PrintScheduler:
         another job, a copy or this job before a refused upload already told
         the same thing for the same printer or models, `_WaitNotices` decides.
         *text* is what the notice says, when it is not the reason itself.
+        *once_per_job*: see `_WaitNotices.claim`.
         """
         asks = {ask for ask in _asks_of(item, reason) if ask[0] != _STOCK}
-        if asks and not self._wait_notices.claim(item.id, _notice_scope(item), asks):
+        if asks and not self._wait_notices.claim(item.id, _notice_scope(item), asks, once_per_job=once_per_job):
             logger.debug("Queue item %s: waiting notice already told — %s", item.id, reason)
             return
         try:

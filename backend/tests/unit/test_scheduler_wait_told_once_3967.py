@@ -785,9 +785,20 @@ class TestStillTold:
         assert len(told) == 2 and all("Every file for this job has been deleted" in r for r in told), told
 
     @pytest.mark.asyncio
-    async def test_a_filament_wait_told_live_is_not_told_again_once_the_printer_is_switched_off(self, ctx):
-        """X1C-1 waits for the brown and is told. It prints another job and auto-off switches it off:
-        its last trays name the same brown as "PLA (Earth Brown)"."""
+    @pytest.mark.parametrize(
+        ("live", "off"),
+        [
+            # A forced colour: the trays name it in brackets.
+            ({"type": "PLA", "color": "Earth Brown"}, "PLA (Earth Brown)"),
+            # A type not loaded at all: the trays name only the type.
+            ({"type": "PLA", "color": "Earth Brown"}, "PLA"),
+            # A dual-nozzle printer: the live mapping names the nozzle, the trays do not.
+            ({"type": "PLA", "color": "Earth Brown", "nozzle_id": 1}, "PLA (Earth Brown)"),
+        ],
+    )
+    async def test_a_filament_wait_told_live_is_not_told_again_once_the_printer_is_switched_off(self, ctx, live, off):
+        """X1C-1 waits for a filament and is told. It prints another job and auto-off switches it
+        off: its last trays word the same filament their own way."""
         await _mode(ctx, hours="None")
         item_id = await _add_item(ctx, printer_id=1)
         scheduler = PrintScheduler()
@@ -795,22 +806,32 @@ class TestStillTold:
         plug = SimpleNamespace(
             id=1, name="plug", auto_on=True, enabled=True, printer_id=1, ha_entity_id=None, controls_printer_power=True
         )
+        missing = [patch.object(scheduler, "_unmatched_requirements", AsyncMock(return_value=[{"slot_id": 1, **live}]))]
         switched_off = [
             patch.object(scheduler, "_get_smart_plugs", AsyncMock(return_value=[plug])),
             patch.object(scheduler, "_power_on_and_wait", AsyncMock(return_value=False)),
-            patch.object(scheduler, "_cached_filament_shortfall", MagicMock(return_value=["PLA (Earth Brown)"])),
+            patch.object(scheduler, "_cached_filament_shortfall", MagicMock(return_value=[off])),
         ]
-        await _run(ctx, scheduler, waiting=waiting, unmatched_items={item_id})
-        assert _told(waiting) == ["Waiting for filament: PLA Earth Brown"]
-        await _run(ctx, scheduler, waiting=waiting, unmatched_items={item_id}, idle=lambda pid: False)
-        await _run(
-            ctx,
-            scheduler,
-            waiting=waiting,
-            unmatched_items={item_id},
-            connected=lambda pid: pid != 1,
-            extra_patches=switched_off,
-        )
+        await _run(ctx, scheduler, waiting=waiting, extra_patches=missing)
+        told = _told(waiting)
+        assert len(told) == 1 and told[0].startswith("Waiting for filament: PLA Earth Brown"), told
+        for _ in range(2):
+            await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=missing)
+            await _run(ctx, scheduler, waiting=waiting, connected=lambda pid: pid != 1, extra_patches=switched_off)
+            assert (await _get(ctx, item_id)).waiting_reason == f"Waiting for filament: {off}"
+            await _run(ctx, scheduler, waiting=waiting, idle=lambda pid: False, extra_patches=missing)
+            await _run(ctx, scheduler, waiting=waiting, extra_patches=missing)
 
-        assert (await _get(ctx, item_id)).waiting_reason == "Waiting for filament: PLA (Earth Brown)"
-        assert _told(waiting) == ["Waiting for filament: PLA Earth Brown"]
+        assert _told(waiting) == told
+
+    @pytest.mark.asyncio
+    async def test_another_job_waiting_for_another_filament_on_the_switched_off_printer_is_told(self, ctx):
+        """The per-job memory is the job's own: a different job on the same printer is told."""
+        await _mode(ctx, hours="None")
+        first = await _add_item(ctx, printer_id=1, position=1)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        await _run(ctx, scheduler, waiting=waiting, unmatched_items={first})
+        second = await _add_item(ctx, printer_id=1, position=2)
+        await _run(ctx, scheduler, waiting=waiting, deficit_items={second}, unmatched_items={first})
+        assert len(_told(waiting)) == 2, _told(waiting)

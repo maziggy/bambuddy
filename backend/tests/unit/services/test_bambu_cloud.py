@@ -702,3 +702,24 @@ class TestPresetValuesAsStudioStrings:
         sent = mock_post.call_args.kwargs["json"]["setting"]
         assert sent["filament_flow_ratio"] == "0.97,0.97"
         assert all(isinstance(value, str) for value in sent.values())
+
+    @pytest.mark.asyncio
+    async def test_update_takes_the_name_from_a_studio_file_list(self):
+        """A Studio preset file holds the name as ["My Preset"]; pasted into
+        Edit it crashed with AttributeError before the cloud was called."""
+        cloud = BambuCloudService()
+        cloud.access_token = "test-token"
+        current = {"type": "filament", "name": "Old", "version": "2.9.0.89", "base_id": "GFSL96_06", "setting": {}}
+        with (
+            patch.object(cloud, "get_setting_detail", new_callable=AsyncMock, return_value=current),
+            patch.object(cloud, "delete_setting", new_callable=AsyncMock),
+            patch.object(cloud._client, "post", new_callable=AsyncMock) as mock_post,
+        ):
+            mock_post.return_value = self._ok()
+            await cloud.update_setting(
+                "PFUSold", name="Old", setting={"filament_settings_id": ["My Preset"], "nozzle_temperature": ["225"]}
+            )
+
+        payload = mock_post.call_args.kwargs["json"]
+        assert payload["name"] == "My Preset"
+        assert payload["setting"]["filament_settings_id"] == '"My Preset"'

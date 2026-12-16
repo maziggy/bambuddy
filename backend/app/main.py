@@ -11388,7 +11388,10 @@ async def _close_out_print(printer_id: int, data: dict):
             # tracked-spool sum is closer to what THIS run actually cost.
             _run_cost: float | None = None
             if usage_results:
-                _run_cost = sum(r.get("cost") or 0 for r in usage_results) or None
+                # Spools that cost nothing total 0, a price all the same
+                # (#4011); only rows without one leave it to the fallbacks.
+                if any(r.get("cost") is not None for r in usage_results):
+                    _run_cost = sum(r.get("cost") or 0 for r in usage_results)
             if _run_cost is None and _run_status != "completed":
                 _run_cost = spoolman_run_cost
             if _run_cost is None and _run_status == "completed":

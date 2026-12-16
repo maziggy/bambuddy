@@ -2725,7 +2725,8 @@ async def _one_print_cost(db: AsyncSession, archive: PrintArchive, previous_gram
     usage_cost, tracked_grams = (
         await db.execute(select(*_priced_usage_totals()).where(SpoolUsageHistory.archive_id == archive.id))
     ).one()
-    if usage_cost is not None and usage_cost > 0:
+    # A priced total of 0 is free filament, not a missing price (#4011).
+    if usage_cost is not None:
         printed_grams, runs = (
             await db.execute(
                 select(func.sum(PrintLogEntry.filament_used_grams), func.count(PrintLogEntry.id)).where(
@@ -2800,9 +2801,7 @@ async def recalculate_all_costs(
     )
     usage_costs = usage_costs_result.fetchall()
     cost_map = {
-        row[0]: (row[1], float(row[2] or 0))
-        for row in usage_costs
-        if row[0] is not None and row[1] is not None and row[1] > 0
+        row[0]: (row[1], float(row[2] or 0)) for row in usage_costs if row[0] is not None and row[1] is not None
     }
 
     from backend.app.models.print_log import PrintLogEntry

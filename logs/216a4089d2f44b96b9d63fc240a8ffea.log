@@ -1,0 +1,200 @@
+2026-12-15 19:36:37,463 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:36:42,180 INFO [backend.app.services.mqtt_relay] [0827093f] MQTT relay disabled
+2026-12-15 19:36:42,243 INFO [uvicorn.access] [-] [IP]:63088 - "PUT /api/v1/settings/ HTTP/1.1" 200
+2026-12-15 19:36:44,440 INFO [backend.app.services.mqtt_relay] [0a2efdb4] MQTT relay disabled
+2026-12-15 19:36:44,505 INFO [uvicorn.access] [-] [IP]:63088 - "PUT /api/v1/settings/ HTTP/1.1" 200
+2026-12-15 19:36:46,401 INFO [uvicorn.access] [-] [IP]:59412 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:36:52,238 INFO [backend.app.services.virtual_printer.certificate] [4a16fdb3] Using existing CA certificate (expires in 7295 days)
+2026-12-15 19:36:56,583 INFO [uvicorn.access] [-] [IP]:58654 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:37:01,012 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:37:01,018 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:37:06,867 INFO [uvicorn.access] [-] [IP]:33164 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:37:08,345 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:37:08,349 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:37:17,089 INFO [uvicorn.access] [-] [IP]:52142 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:37:27,777 INFO [uvicorn.access] [-] [IP]:54740 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:37:31,833 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:37:31,835 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:37:37,968 INFO [uvicorn.access] [-] [IP]:60570 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:37:39,206 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:37:39,209 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:37:48,346 INFO [uvicorn.access] [-] [IP]:55688 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:37:58,567 INFO [uvicorn.access] [-] [IP]:40514 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:38:02,684 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:38:02,689 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:38:08,744 INFO [uvicorn.access] [-] [IP]:45900 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:38:10,097 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:38:10,100 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:38:19,295 INFO [uvicorn.access] [-] [IP]:59908 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:38:26,131 INFO [uvicorn.access] [-] [IP]:58459 - "POST /api/v1/discovery/stop HTTP/1.1" 200
+2026-12-15 19:38:26,173 INFO [uvicorn.access] [-] [IP]:61190 - "POST /api/v1/discovery/scan/stop HTTP/1.1" 200
+2026-12-15 19:38:29,493 INFO [uvicorn.access] [-] [IP]:51374 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:38:33,573 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:38:33,576 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:38:39,662 INFO [uvicorn.access] [-] [IP]:41214 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:38:40,954 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:38:40,956 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:38:49,835 INFO [uvicorn.access] [-] [IP]:52968 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:39:00,017 INFO [uvicorn.access] [-] [IP]:56716 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:39:04,425 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:39:04,428 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:39:10,191 INFO [uvicorn.access] [-] [IP]:50076 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:39:11,830 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:39:11,834 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:39:20,505 INFO [uvicorn.access] [-] [IP]:59496 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:39:30,695 INFO [uvicorn.access] [-] [IP]:42926 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:39:37,094 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:39:37,097 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:39:41,007 INFO [uvicorn.access] [-] [IP]:34434 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:39:42,688 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:39:42,690 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:39:51,239 INFO [uvicorn.access] [-] [IP]:52780 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:40:01,415 INFO [uvicorn.access] [-] [IP]:45418 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:40:07,955 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:40:07,958 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:40:11,599 INFO [uvicorn.access] [-] [IP]:54966 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:40:13,538 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:40:13,541 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:40:21,780 INFO [uvicorn.access] [-] [IP]:49318 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:40:31,962 INFO [uvicorn.access] [-] [IP]:42802 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:40:38,781 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:40:38,783 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:40:42,278 INFO [uvicorn.access] [-] [IP]:50630 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:40:44,405 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:40:44,407 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:40:52,294 WARNING [backend.app.main] [-] [#2732] Printer 2 has been offline for 2743s but answers on MQTT port 8883 — rebuilding the client with a fresh session (last connect error: auth_rejected)
+2026-12-15 19:40:52,295 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Forcing MQTT reconnect: offline for 2743s, port still answering
+2026-12-15 19:40:52,543 INFO [uvicorn.access] [-] [IP]:53546 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:40:54,054 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:40:54,057 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:40:56,019 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:40:56,021 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:40:58,907 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:40:58,910 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:41:02,715 INFO [uvicorn.access] [-] [IP]:35626 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:41:03,705 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:41:03,709 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:41:12,567 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:41:12,569 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:41:13,056 INFO [uvicorn.access] [-] [IP]:47892 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:41:15,245 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:41:15,248 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:41:23,393 INFO [uvicorn.access] [-] [IP]:41964 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:41:29,391 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:41:29,395 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:41:33,723 INFO [uvicorn.access] [-] [IP]:42486 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:41:43,901 INFO [uvicorn.access] [-] [IP]:59666 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:41:46,085 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:41:46,087 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:41:54,119 INFO [uvicorn.access] [-] [IP]:34442 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:42:00,190 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:42:00,192 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:42:04,302 INFO [uvicorn.access] [-] [IP]:44610 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:42:14,531 INFO [uvicorn.access] [-] [IP]:59206 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:42:16,916 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:42:16,918 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:42:19,312 INFO [backend.app.api.routes.cloud] [56308a45] get_filament_info called with 3 IDs: ['GFL99', 'GFA00', 'GFU99']
+2026-12-15 19:42:20,132 INFO [uvicorn.access] [-] [IP]:59293 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-15 19:42:24,735 INFO [uvicorn.access] [-] [IP]:48862 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:42:31,034 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:42:31,037 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:42:35,049 INFO [uvicorn.access] [-] [IP]:58940 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:42:45,374 INFO [uvicorn.access] [-] [IP]:60650 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:42:47,734 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:42:47,736 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:42:55,588 INFO [uvicorn.access] [-] [IP]:42068 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:43:03,910 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:43:03,914 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:43:05,766 INFO [uvicorn.access] [-] [IP]:39600 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:43:13,037 INFO [uvicorn.access] [-] [IP]:55297 - "POST /api/v1/library/files?generate_stl_thumbnails=true HTTP/1.1" 200
+2026-12-15 19:43:13,228 INFO [uvicorn.access] [5adda641] [IP]:55297 - "DELETE /api/v1/library/files/593 HTTP/1.1" 200
+2026-12-15 19:43:16,079 INFO [uvicorn.access] [-] [IP]:44526 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:43:18,965 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:43:18,968 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:43:26,271 INFO [uvicorn.access] [-] [IP]:39064 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:43:34,714 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:43:34,716 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:43:36,580 INFO [uvicorn.access] [-] [IP]:36352 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:43:46,761 INFO [uvicorn.access] [-] [IP]:46308 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:43:49,814 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:43:49,817 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:43:56,935 INFO [uvicorn.access] [-] [IP]:48240 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:44:05,633 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:44:05,635 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:44:07,111 INFO [uvicorn.access] [-] [IP]:51278 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:44:17,311 INFO [uvicorn.access] [-] [IP]:60454 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:44:20,650 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:44:20,652 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:44:25,835 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-15 19:44:26,923 INFO [uvicorn.access] [-] [IP]:50320 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-15 19:44:27,041 INFO [uvicorn.access] [-] [IP]:61205 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-15 19:44:27,701 INFO [uvicorn.access] [-] [IP]:48786 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:44:28,463 INFO [uvicorn.access] [-] [IP]:61205 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-15 19:44:28,971 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-15 19:44:29,064 INFO [uvicorn.error] [-] [IP]:56749 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-15 19:44:29,068 INFO [uvicorn.error] [-] connection open
+2026-12-15 19:44:29,337 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-15 19:44:29,345 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 2 printers
+2026-12-15 19:44:32,512 INFO [backend.app.api.routes.cloud] [05d4bf76] get_filament_info called with 3 IDs: ['GFL99', 'GFA00', 'GFU99']
+2026-12-15 19:44:32,526 INFO [uvicorn.access] [-] [IP]:53889 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-15 19:44:36,480 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:44:36,483 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:44:37,877 INFO [uvicorn.access] [-] [IP]:35182 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:44:48,046 INFO [uvicorn.access] [-] [IP]:42834 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:44:51,499 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:44:51,502 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:44:58,216 INFO [uvicorn.access] [-] [IP]:48460 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:45:07,278 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:45:07,281 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:45:08,537 INFO [uvicorn.access] [-] [IP]:38890 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:45:18,718 INFO [uvicorn.access] [-] [IP]:58364 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:45:22,368 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:45:22,370 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:45:28,891 INFO [uvicorn.access] [-] [IP]:43262 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:45:35,125 INFO [backend.app.api.routes.support] [d4695748] Log level changed to DEBUG
+2026-12-15 19:45:35,126 INFO [backend.app.api.routes.bug_report] [d4695748] Bug report: enabled debug logging
+2026-12-15 19:45:35,126 WARNING [backend.app.services.bambu_mqtt] [d4695748] [[SERIAL]] request_status_update: not connected
+2026-12-15 19:45:35,127 WARNING [backend.app.services.bambu_mqtt] [d4695748] [[SERIAL]] request_status_update: not connected
+2026-12-15 19:45:35,130 INFO [uvicorn.access] [-] [IP]:61448 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-15 19:45:37,164 DEBUG [backend.app.api.routes.printers] [3bc5e9dd] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-15 19:45:37,165 DEBUG [backend.app.api.routes.printers] [3bc5e9dd] Using tray_now directly as global ID: 255
+2026-12-15 19:45:37,167 DEBUG [backend.app.api.routes.printers] [3bc5e9dd] API returning ams_mapping: [], ams_extruder_map: {'0': 0}
+2026-12-15 19:45:37,168 DEBUG [backend.app.api.routes.printers] [3bc5e9dd] Using tray_now directly as global ID: 2
+2026-12-15 19:45:38,121 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:45:38,123 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:45:39,065 INFO [uvicorn.access] [-] [IP]:42220 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:45:47,365 DEBUG [backend.app.api.routes.printers] [e6c96d8e] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-15 19:45:47,366 DEBUG [backend.app.api.routes.printers] [e6c96d8e] Using tray_now directly as global ID: 255
+2026-12-15 19:45:47,368 DEBUG [backend.app.api.routes.printers] [e6c96d8e] API returning ams_mapping: [], ams_extruder_map: {'0': 0}
+2026-12-15 19:45:47,369 DEBUG [backend.app.api.routes.printers] [e6c96d8e] Using tray_now directly as global ID: 2
+2026-12-15 19:45:49,239 INFO [uvicorn.access] [-] [IP]:60884 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:45:52,403 WARNING [backend.app.main] [-] [#2732] Printer 2 has been offline for 3043s but answers on MQTT port 8883 — rebuilding the client with a fresh session (last connect error: auth_rejected)
+2026-12-15 19:45:52,405 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Forcing MQTT reconnect: offline for 3043s, port still answering
+2026-12-15 19:45:52,947 DEBUG [backend.app.main] [-] [[PRINTER]] Runtime tracking: not connected
+2026-12-15 19:45:52,948 DEBUG [backend.app.main] [-] [[PRINTER]] Runtime tracking: not connected
+2026-12-15 19:45:53,207 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:45:53,208 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:45:53,374 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:45:53,375 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:45:55,223 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:45:55,226 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Disconnect callback after stale reconnect (expected), rc=Unspecified error
+2026-12-15 19:45:57,583 DEBUG [backend.app.api.routes.printers] [dd095ef0] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-15 19:45:57,584 DEBUG [backend.app.api.routes.printers] [dd095ef0] Using tray_now directly as global ID: 255
+2026-12-15 19:45:57,586 DEBUG [backend.app.api.routes.printers] [dd095ef0] API returning ams_mapping: [], ams_extruder_map: {'0': 0}
+2026-12-15 19:45:57,587 DEBUG [backend.app.api.routes.printers] [dd095ef0] Using tray_now directly as global ID: 2
+2026-12-15 19:45:57,664 INFO [uvicorn.access] [-] [IP]:57145 - "PATCH /api/v1/printers/2 HTTP/1.1" 200
+2026-12-15 19:45:59,409 INFO [uvicorn.access] [-] [IP]:34036 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200
+2026-12-15 19:46:01,515 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:46:01,517 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:46:01,726 INFO [uvicorn.access] [-] [IP]:51446 - "PATCH /api/v1/printers/2 HTTP/1.1" 200
+2026-12-15 19:46:01,982 DEBUG [backend.app.api.routes.printers] [cd8d0b86] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-15 19:46:01,983 DEBUG [backend.app.api.routes.printers] [cd8d0b86] Using tray_now directly as global ID: 255
+2026-12-15 19:46:03,296 DEBUG [backend.app.api.routes.printers] [5f623274] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-15 19:46:03,297 DEBUG [backend.app.api.routes.printers] [5f623274] Using tray_now directly as global ID: 255
+2026-12-15 19:46:05,897 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:46:05,900 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:46:07,931 DEBUG [backend.app.api.routes.printers] [3fc21fdb] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-15 19:46:07,933 DEBUG [backend.app.api.routes.printers] [3fc21fdb] Using tray_now directly as global ID: 255
+2026-12-15 19:46:08,738 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT connection refused by the printer: Not authorized (code 135). The access code or serial number is wrong — the access code changes every time LAN Only or Developer Mode is toggled, so re-read it from the printer's screen.
+2026-12-15 19:46:08,741 WARNING [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT disconnected: rc=Unspecified error, flags=DisconnectFlags(is_disconnect_packet_from_server=False) (last connection attempt was refused: Not authorized)
+2026-12-15 19:46:09,775 INFO [uvicorn.access] [-] [IP]:60254 - "POST /api/v1/spoolbuddy/devices/sb-b827ebdb84b7/heartbeat HTTP/1.1" 200

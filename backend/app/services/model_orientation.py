@@ -15,6 +15,7 @@ import re
 import struct
 import zipfile
 import zlib
+from collections.abc import Callable
 from io import BytesIO
 from xml.parsers import expat
 
@@ -348,6 +349,7 @@ class _ThreeMFRotator:
         part_type: str | None = None,
         count_expanded_vertices: bool = True,
         bounds_only: bool = False,
+        bounds_vertex_budget: Callable[[int], None] | None = None,
     ) -> None:
         """Collect printable mesh references and bounds without joining arrays.
 
@@ -380,6 +382,8 @@ class _ThreeMFRotator:
             if not bounds_only and self.expanded_vertices_seen > _MAX_EXPANDED_VERTICES:
                 raise ObjectRotationError(f"The rotation exceeds the {_MAX_EXPANDED_VERTICES:,}-vertex safety limit")
             vertices = np.asarray(obj.vertices, dtype=float)
+            if bounds_only and bounds_vertex_budget is not None:
+                bounds_vertex_budget(len(vertices))
             if bounds_only:
                 # Affine-transforming the local AABB's corners is only a
                 # conservative superset for asymmetric geometry. Exact extrema
@@ -413,6 +417,7 @@ class _ThreeMFRotator:
                 part_type=child_part_type,
                 count_expanded_vertices=count_expanded_vertices,
                 bounds_only=bounds_only,
+                bounds_vertex_budget=bounds_vertex_budget,
             )
 
     def _edit_build_xml(self, replacements: dict[int, str]) -> bytes:

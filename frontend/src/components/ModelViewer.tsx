@@ -187,6 +187,9 @@ interface MeshData {
 // component uses the core 3MF default of type="model".
 const NON_PRINTED_PART_TYPES = new Set(['modifier_part', 'negative_part', 'support_enforcer', 'support_blocker']);
 const MAX_COMPONENT_DEPTH = 64;
+// Keep in step with model_orientation.py's total expanded-placement budget.
+const MAX_COMPONENT_PLACEMENTS = 20_000;
+const YIELD_EVERY_N_COMPONENT_PLACEMENTS = 64;
 function isPrintablePart(partType: string | null, objectType: string | null): boolean {
   return partType != null ? !NON_PRINTED_PART_TYPES.has(partType) : (objectType ?? 'model') === 'model';
 }
@@ -337,15 +340,24 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
   const plateBounds = new Map<number, { minX: number; minY: number; maxX: number; maxY: number }>();
   const plateOffsets = new Map<number, { offsetX: number; offsetY: number }>();
   const parser = new DOMParser();
+  const modelFiles = new Map<string, Promise<Document | null>>();
 
-  // Helper to load and parse a model file from the zip
-  async function loadModelFile(path: string): Promise<Document | null> {
+  // Cache immutable document reads, including in-flight reads, for this parse
+  // only. Visitors retain their own transforms, flags and cloned ancestry sets.
+  function loadModelFile(path: string): Promise<Document | null> {
     // Normalize path (remove leading slash)
     const normalizedPath = path.startsWith('/') ? path.slice(1) : path;
-    const file = zip.files[normalizedPath];
-    if (!file) return null;
-    const content = await file.async('string');
-    return parser.parseFromString(content, 'application/xml');
+    let modelFile = modelFiles.get(normalizedPath);
+    if (!modelFile) {
+      modelFile = (async () => {
+        const file = zip.files[normalizedPath];
+        if (!file) return null;
+        const content = await file.async('string');
+        return parser.parseFromString(content, 'application/xml');
+      })();
+      modelFiles.set(normalizedPath, modelFile);
+    }
+    return modelFile;
   }
 
   // Parse model_settings.config to get extruder assignments
@@ -532,6 +544,10 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
   const mainDoc = await loadModelFile(mainModelPath);
   if (!mainDoc) return { objects, buildItems, plateBounds, plateOffsets };
 
+  // Per-parse state shared by direct and recursive references. Shared objects
+  // must be expanded once per placement, so depth alone cannot bound DAG fan-out.
+  let componentPlacementsSeen = 0;
+
   // A component's Bambu subtype applies only at that direct reference. Nested
   // generic components use their own object type, exactly as the backend's
   // recursive placement traversal does. Auxiliary meshes stay visible with
@@ -544,6 +560,17 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
     inheritedPrintable: boolean,
     ancestry: Set<Element>,
   ): Promise<MeshData[]> {
+    componentPlacementsSeen += 1;
+    if (componentPlacementsSeen > MAX_COMPONENT_PLACEMENTS) {
+      throw new Error(
+        `The 3MF exceeds the ${MAX_COMPONENT_PLACEMENTS.toLocaleString('en-US')}-component placement safety limit`,
+      );
+    }
+    // Bound timer overhead as well as total work. Direct and nested placements
+    // share this batching counter, so high fan-out still yields to the browser.
+    if (componentPlacementsSeen % YIELD_EVERY_N_COMPONENT_PLACEMENTS === 0) {
+      await nextTick();
+    }
     const objectElement = Array.from(doc.getElementsByTagName('object'))
       .find(object => object.getAttribute('id') === objectId);
     if (!objectElement || ancestry.has(objectElement) || ancestry.size >= MAX_COMPONENT_DEPTH) return [];
@@ -552,7 +579,6 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
     const nextAncestry = new Set(ancestry).add(objectElement);
 
     for (const component of Array.from(objectElement.getElementsByTagName('component'))) {
-      await nextTick();
       const childId = component.getAttribute('objectid');
       if (!childId) continue;
       const extPath = component.getAttribute('p:path')
@@ -650,12 +676,7 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
     // Check for component references (Bambu Studio style)
     const componentElements = objEl.getElementsByTagName('component');
     for (let j = 0; j < componentElements.length; j++) {
-      // Yield before each component — each one triggers another async file
-      // load + DOM parse + vertex/triangle iteration. Multi-color "parted"
-      // statues from MakerWorld can have dozens of components; without
-      // this yield the whole chain runs as one long synchronous burst
-      // between awaits and freezes the modal close button (#1412).
-      await nextTick();
+      // collectExternalObject yields in bounded batches of admitted placements.
       const compEl = componentElements[j];
       // p:path attribute contains the external file reference
       const extPath = compEl.getAttribute('p:path') || compEl.getAttributeNS('http://schemas.microsoft.com/3dmanufacturing/production/2015/06', 'path');

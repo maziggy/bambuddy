@@ -5038,6 +5038,15 @@ async def _run_slicer_with_fallback(
     # Bounds silence rather than total slicing time (#2730), so a heavy model
     # that keeps reporting progress runs to completion however long it takes.
     service = SlicerApiService(api_url, timeout_seconds=await get_stall_timeout_seconds(db))
+    service_closed = False
+
+    async def _close_service() -> None:
+        nonlocal service_closed
+        # Early validation refusals and the outer finally share one client.
+        # Neither closing twice nor forgetting the early exception should leak it.
+        if not service_closed:
+            await service.close()
+            service_closed = True
 
     # #1493: cross-nozzle-class re-slice (single <-> dual). Without
     # intervention the slicer rejects with either "G-code in unprintable
@@ -5140,17 +5149,6 @@ async def _run_slicer_with_fallback(
             # including a failed forced-arrange retry. Target normalization is
             # separately opt-in below for same-nozzle-class model changes.
             layout_source_bed_bounds = bed_bounds_from_3mf(model_bytes) if is_3mf else None
-            if is_3mf and layout_source_bed_bounds is None:
-                from backend.app.services.slicer_3mf_convert import count_plates_in_3mf
-
-                if await asyncio.to_thread(count_plates_in_3mf, model_bytes) > 1:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            "Manual placement on a multi-plate project needs the source project's printable_area "
-                            "or bed_shape to locate the source plates. Supply complete embedded settings."
-                        ),
-                    )
             retarget_source_bed_bounds = None
             if (
                 not embedded_mode
@@ -5185,15 +5183,16 @@ async def _run_slicer_with_fallback(
                 stl_import_normalized=not is_3mf and manual_movement_active and not arrange_flag,
             )
         except ModelLayoutError as exc:
+            await _close_service()
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ObjectRotationError as exc:
-            await service.close()
+            await _close_service()
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except SlicerApiUnavailableError as exc:
-            await service.close()
+            await _close_service()
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except BaseException:
-            await service.close()
+            await _close_service()
             raise
 
     await _validate_manual_layout_before_unarranged_dispatch()
@@ -5798,7 +5797,7 @@ async def _run_slicer_with_fallback(
     except SlicerApiUnavailableError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     finally:
-        await service.close()
+        await _close_service()
 
     # #3898: the CLI writes model_settings.config with unescaped quotes when
     # given settings files (upstream BambuStudio#9699). Stored repaired, so
@@ -6512,7 +6511,11 @@ async def preview_library_file_geometry(
     printer_scope: PrinterScope = RequestPrinterScope,
 ):
     """Return actual slicer-generated geometry, without creating a slice job or file."""
-    from backend.app.services.geometry_preview import GeometryPreviewQueueFull, geometry_preview_cache
+    from backend.app.services.geometry_preview import (
+        GeometryPreviewQueueFull,
+        geometry_preview_cache,
+        read_geometry_preview_source,
+    )
 
     src_result = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
     can_read_all = actor is None or actor.has_permission(Permission.LIBRARY_READ_ALL.value)
@@ -6526,9 +6529,9 @@ async def preview_library_file_geometry(
     src_path = (
         Path(lib_file.file_path)
         if lib_file.is_external and Path(lib_file.file_path).is_absolute()
-        else safe_join_under(Path(app_settings.base_dir), lib_file.file_path)
+        else await asyncio.to_thread(safe_join_under, Path(app_settings.base_dir), lib_file.file_path)
     )
-    if not src_path.exists():
+    if not await asyncio.to_thread(src_path.exists):
         raise HTTPException(status_code=404, detail="Source file missing on disk")
 
     src_print_name = None
@@ -6547,7 +6550,7 @@ async def preview_library_file_geometry(
         (lib_file.file_metadata or {}).get("sliced_for_model"),
     )
 
-    model_bytes = src_path.read_bytes()
+    model_bytes, model_sha256 = await asyncio.to_thread(read_geometry_preview_source, src_path)
     preview_request = request.model_copy(update={"export_3mf": True})
     scope_key = (
         f"{'anonymous' if actor is None else f'{type(actor).__name__}:{actor.id}'}"
@@ -6559,6 +6562,7 @@ async def preview_library_file_geometry(
         user_id=user_id,
         scope_key=scope_key,
         model_bytes=model_bytes,
+        model_sha256=model_sha256,
         model_filename=model_filename,
         request=preview_request,
     )

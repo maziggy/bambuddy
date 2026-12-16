@@ -5873,7 +5873,11 @@ async def preview_archive_geometry(
 ):
     """Preview exact slicer output without creating an archive or slice job."""
     from backend.app.api.routes.library import _run_slicer_with_fallback, guard_nozzle_class_reslice
-    from backend.app.services.geometry_preview import GeometryPreviewQueueFull, geometry_preview_cache
+    from backend.app.services.geometry_preview import (
+        GeometryPreviewQueueFull,
+        geometry_preview_cache,
+        read_geometry_preview_source,
+    )
 
     archive = await db.get(PrintArchive, archive_id)
     can_read_all = actor is None or actor.has_permission(Permission.ARCHIVES_READ_ALL.value)
@@ -5884,8 +5888,8 @@ async def preview_archive_geometry(
     src_relative = archive.source_3mf_path or archive.file_path
     if not src_relative:
         raise HTTPException(status_code=400, detail="Archive has no source file to slice")
-    src_path = safe_join_under(Path(settings.base_dir), src_relative)
-    if not src_path.exists():
+    src_path = await asyncio.to_thread(safe_join_under, Path(settings.base_dir), src_relative)
+    if not await asyncio.to_thread(src_path.exists):
         raise HTTPException(status_code=404, detail="Archive source file missing on disk")
     raw_filename = archive.filename or src_path.name
     src_lower = raw_filename.lower()
@@ -5896,7 +5900,7 @@ async def preview_archive_geometry(
         f"{archive.print_name.strip()}{src_ext}" if archive.print_name and archive.print_name.strip() else raw_filename
     )
 
-    model_bytes = src_path.read_bytes()
+    model_bytes, model_sha256 = await asyncio.to_thread(read_geometry_preview_source, src_path)
     user_id = current_user.id if current_user else None
     target_printer_id: int | None = archive.printer_id
     await guard_nozzle_class_reslice(db, current_user, request, archive.sliced_for_model)
@@ -5911,6 +5915,7 @@ async def preview_archive_geometry(
         user_id=user_id,
         scope_key=scope_key,
         model_bytes=model_bytes,
+        model_sha256=model_sha256,
         model_filename=src_filename,
         request=preview_request,
     )

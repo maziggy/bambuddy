@@ -189,6 +189,7 @@ describe('ModelViewer controls', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
     delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
@@ -236,6 +237,56 @@ describe('ModelViewer controls', () => {
     expect(point(1)).toEqual([10, 0, 236 - 2 * componentX * buildY]);
     expect(point(2)).toEqual([7, 0, 236]);
     expect(mesh.geometry.getAttribute('normal').getY(0)).toBe(1);
+  });
+
+  it('rejects exponential DAG expansion at the total component-placement budget', async () => {
+    const depth = 30; // 2^30 leaf placements if the shared DAG is naively expanded.
+    const zip = new JSZip();
+    zip.file('3D/3dmodel.model', `<model xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+      <resources><object id="100" type="model"><components>
+        <component p:path="/3D/level-${depth}.model" objectid="${depth}"/>
+      </components></object></resources><build><item objectid="100"/></build></model>`);
+    for (let level = 0; level <= depth; level++) {
+      const contents = level === 0
+        ? `<mesh><vertices>
+            <vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/><vertex x="0" y="3" z="0"/>
+            </vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>`
+        : `<components>
+            <component p:path="/3D/level-${level - 1}.model" objectid="${level - 1}"/>
+            <component p:path="/3D/level-${level - 1}.model" objectid="${level - 1}"/>
+          </components>`;
+      zip.file(`3D/level-${level}.model`, `<model xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+        <resources><object id="${level}" type="model">${contents}</object></resources></model>`);
+    }
+    const data = await zip.generateAsync({ type: 'arraybuffer' });
+    const parseXml = vi.spyOn(DOMParser.prototype, 'parseFromString');
+    const getElements = vi.spyOn(Document.prototype, 'getElementsByTagName');
+    try {
+      // Fake time runs the bounded cooperative yields quickly and proves no
+      // timer work remains. Stop the render loop so it cannot requeue itself.
+      vi.useFakeTimers();
+      vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(data)));
+      render(<ModelViewer url="/exponential-dag.3mf" fileType="3mf" />);
+      await act(async () => {
+        await vi.runAllTimersAsync();
+      });
+
+      expect(document.querySelector('.text-red-400')).toHaveTextContent(
+        'The 3MF exceeds the 20,000-component placement safety limit',
+      );
+      // Two object lookups per admitted visit (collector + mesh reader), plus
+      // the main document. The rejected 20,001st visit throws before either.
+      const objectLookups = getElements.mock.calls.filter(([tagName]) => tagName === 'object');
+      expect(objectLookups).toHaveLength(2 * 20_000 + 1);
+      // Read and parse each ZIP model once, regardless of DAG fan-out.
+      expect(parseXml).toHaveBeenCalledTimes(depth + 2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      getElements.mockRestore();
+      parseXml.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('keeps source instances editable when automatic options lock both gizmos', async () => {

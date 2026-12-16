@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +25,17 @@ DEFAULT_MAX_PENDING_PREVIEWS = 16
 
 class GeometryPreviewQueueFull(RuntimeError):
     """The bounded number of distinct queued/running previews is exhausted."""
+
+
+def read_geometry_preview_source(path: Path) -> tuple[bytes, str]:
+    """Read the current source and its SHA-256 in one blocking worker operation.
+
+    Routes must call this through ``asyncio.to_thread``. Returning the bytes and
+    digest together keeps the cache key tied to the exact source sent to the
+    slicer, rather than to a potentially stale database content hash.
+    """
+    model_bytes = path.read_bytes()
+    return model_bytes, hashlib.sha256(model_bytes).hexdigest()
 
 
 @dataclass(eq=False)
@@ -76,6 +88,7 @@ class GeometryPreviewCache:
         user_id: int | None,
         scope_key: str,
         model_bytes: bytes,
+        model_sha256: str | None = None,
         model_filename: str,
         request: SliceRequest,
     ) -> str:
@@ -86,10 +99,14 @@ class GeometryPreviewCache:
         distinguish scopes that may resolve different accessible presets or
         printers, especially API-key callers whose ``user_id`` is ``None``.
         Never use a raw access token as this value.
+
+        ``model_sha256`` may supply the digest already computed with the source
+        read in a worker thread. It must be the SHA-256 of ``model_bytes``. When
+        omitted, this synchronous API retains its original hashing behaviour.
         """
         if not scope_key:
             raise ValueError("scope_key must be a non-empty stable scope identifier")
-        digest = hashlib.sha256(model_bytes).hexdigest()
+        digest = model_sha256 if model_sha256 is not None else hashlib.sha256(model_bytes).hexdigest()
         return "|".join(
             (
                 source_kind,

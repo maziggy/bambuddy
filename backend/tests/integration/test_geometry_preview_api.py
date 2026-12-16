@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import threading
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
@@ -20,6 +23,7 @@ from backend.app.core.printer_scope import ALL_PRINTERS
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile
 from backend.app.schemas.slicer import SliceRequest
+from backend.app.services import geometry_preview
 from backend.app.services.geometry_preview import geometry_preview_cache
 from backend.app.services.slice_dispatch import slice_dispatch
 from backend.tests.integration.test_library_slice_api import (
@@ -44,7 +48,7 @@ def empty_preview_cache():
 @pytest.mark.asyncio
 @pytest.mark.integration
 async def test_library_geometry_preview_returns_output_without_persisting(
-    async_client: AsyncClient, db_session, slice_test_setup
+    async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
 ):
     model = _output()
     path = slice_test_setup["tmp_path"] / "library" / "files" / "preview.3mf"
@@ -79,6 +83,24 @@ async def test_library_geometry_preview_returns_output_without_persisting(
         "auto_arrange": True,
         "object_rotations": [{"instance_index": 0, "translate_x_mm": 10, "translate_y_mm": -4}],
     }
+    loop_thread = threading.get_ident()
+    read_threads: list[int] = []
+    digest_threads: list[int] = []
+    real_read_bytes = Path.read_bytes
+    real_sha256 = hashlib.sha256
+
+    def record_source_read(candidate: Path) -> bytes:
+        if candidate == path:
+            read_threads.append(threading.get_ident())
+        return real_read_bytes(candidate)
+
+    def record_digest(*args, **kwargs):
+        digest_threads.append(threading.get_ident())
+        return real_sha256(*args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_bytes", record_source_read)
+    monkeypatch.setattr(geometry_preview, "hashlib", SimpleNamespace(sha256=record_digest))
+
     before_rows = (await db_session.execute(select(func.count(LibraryFile.id)))).scalar_one()
     before_jobs = set(slice_dispatch._jobs)
     first = await async_client.post(f"/api/v1/library/files/{source.id}/geometry-preview", json=body)
@@ -96,13 +118,16 @@ async def test_library_geometry_preview_returns_output_without_persisting(
     assert calls == 3
     assert (await db_session.execute(select(func.count(LibraryFile.id)))).scalar_one() == before_rows
     assert set(slice_dispatch._jobs) == before_jobs
+    for threads in (read_threads, digest_threads):
+        assert len(threads) == 3
+        assert loop_thread not in threads, "preview source I/O ran on the event loop"
     assert path.read_bytes() == model
 
 
 @pytest.mark.asyncio
 @pytest.mark.integration
 async def test_archive_geometry_preview_uses_source_without_persisting_or_retaining_output(
-    async_client: AsyncClient, db_session, slice_test_setup, archive_factory, printer_factory
+    async_client: AsyncClient, db_session, slice_test_setup, archive_factory, printer_factory, monkeypatch
 ):
     archive_dir = slice_test_setup["tmp_path"] / "archives" / "preview"
     archive_dir.mkdir(parents=True, exist_ok=True)
@@ -130,6 +155,43 @@ async def test_archive_geometry_preview_uses_source_without_persisting_or_retain
         )
 
     _install_mock_sidecar(handler)
+
+    # Exercise the real source path through the HTTP route and prove all of its
+    # blocking filesystem/hash work runs outside this event loop's thread.
+    loop_thread = threading.get_ident()
+    source_resolves: list[int] = []
+    source_exists_checks: list[int] = []
+    source_reads: list[int] = []
+    source_digests: list[int] = []
+    real_resolve = Path.resolve
+    real_exists = Path.exists
+    real_read_bytes = Path.read_bytes
+    real_sha256 = hashlib.sha256
+
+    def record_resolve(candidate: Path, *args, **kwargs) -> Path:
+        if candidate == path:
+            source_resolves.append(threading.get_ident())
+        return real_resolve(candidate, *args, **kwargs)
+
+    def record_exists(candidate: Path) -> bool:
+        if candidate == path:
+            source_exists_checks.append(threading.get_ident())
+        return real_exists(candidate)
+
+    def record_read_bytes(candidate: Path) -> bytes:
+        if candidate == path:
+            source_reads.append(threading.get_ident())
+        return real_read_bytes(candidate)
+
+    def record_sha256(*args, **kwargs):
+        source_digests.append(threading.get_ident())
+        return real_sha256(*args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", record_resolve)
+    monkeypatch.setattr(Path, "exists", record_exists)
+    monkeypatch.setattr(Path, "read_bytes", record_read_bytes)
+    monkeypatch.setattr(geometry_preview, "hashlib", SimpleNamespace(sha256=record_sha256))
+
     body = {
         "printer_preset_id": slice_test_setup["printer_id"],
         "process_preset_id": slice_test_setup["process_id"],
@@ -149,6 +211,14 @@ async def test_archive_geometry_preview_uses_source_without_persisting_or_retain
     assert calls == 2
     assert (await db_session.execute(select(func.count(PrintArchive.id)))).scalar_one() == before_rows
     assert set(slice_dispatch._jobs) == before_jobs
+    for operation, thread_ids in (
+        ("resolve", source_resolves),
+        ("exists", source_exists_checks),
+        ("read", source_reads),
+        ("sha256", source_digests),
+    ):
+        assert len(thread_ids) == 2, f"expected both requests to {operation} the real source"
+        assert all(thread_id != loop_thread for thread_id in thread_ids), f"{operation} ran on the event loop"
     assert path.read_bytes() == model
 
 

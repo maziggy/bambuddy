@@ -1023,6 +1023,22 @@ class TestSliceLibraryFile:
         expected_error: str | None,
     ):
         model = _make_rotatable_3mf(instance_count=2 if kind == "overlap" else 1)
+        if kind == "overlap":
+            # Start from a valid separated project. Moving the second copy back
+            # creates a new collision; merely editing a source-overlapping one
+            # is legitimate when Studio had already packed those outlines.
+            separated = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(model)) as original, zipfile.ZipFile(separated, "w") as target:
+                for info in original.infolist():
+                    data = original.read(info)
+                    if info.filename == "3D/3dmodel.model":
+                        data = data.replace(
+                            b'<build><item objectid="1"/><item objectid="1"/></build>',
+                            b'<build><item objectid="1"/><item objectid="1" '
+                            b'transform="1 0 0 0 1 0 0 0 1 10 0 0"/></build>',
+                        )
+                    target.writestr(info, data)
+            model = separated.getvalue()
         src_path = slice_test_setup["tmp_path"] / "library" / "files" / f"layout-{kind}-{auto_arrange}.3mf"
         src_path.write_bytes(model)
         source = LibraryFile(
@@ -1056,7 +1072,11 @@ class TestSliceLibraryFile:
             )
 
         _install_mock_sidecar(handler)
-        edit = {"instance_index": 0, "x": 90} if kind == "overlap" else {"instance_index": 0, "translate_y_mm": -4}
+        edit = (
+            {"instance_index": 1, "translate_x_mm": -10}
+            if kind == "overlap"
+            else {"instance_index": 0, "translate_y_mm": -4}
+        )
         response = await async_client.post(
             f"/api/v1/library/files/{source.id}/slice",
             json={
@@ -2275,6 +2295,88 @@ class TestCrossClassSliceAllLoop:
             assert calls == [(1, True, True)]
             assert "source project's printable_area or bed_shape" in final["error_detail"]
             assert "outside the selected-printer bed" not in final["error_detail"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_cross_class_retry_does_not_normalize_edited_layout_and_closes_refused_client(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        positioned = io.BytesIO()
+        with (
+            zipfile.ZipFile(io.BytesIO(self._make_multi_plate_x1c_source(plate_count=2))) as original,
+            zipfile.ZipFile(positioned, "w") as target,
+        ):
+            for info in original.infolist():
+                data = original.read(info)
+                if info.filename == "3D/3dmodel.model":
+                    data = data.replace(
+                        b'<build><item objectid="1"/><item objectid="1"/></build>',
+                        b'<build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 100 100 0"/>'
+                        b'<item objectid="1" transform="1 0 0 0 1 0 0 0 1 306.2 10 0"/></build>',
+                    )
+                elif info.filename == "Metadata/project_settings.config":
+                    data = json.dumps(
+                        {
+                            "printer_model": "Bambu Lab X1 Carbon",
+                            "printable_area": ["0x0", "256x0", "256x256", "0x256"],
+                        }
+                    ).encode()
+                target.writestr(info, data)
+
+        from backend.app.services.slicer_api import SlicerApiService
+
+        original_close = SlicerApiService.close
+        closed = 0
+
+        async def track_close(service):
+            nonlocal closed
+            closed += 1
+            await original_close(service)
+
+        monkeypatch.setattr(SlicerApiService, "close", track_close)
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            source_bytes=positioned.getvalue(),
+            plate_count=2,
+            plate=0,
+            auto_arrange=False,
+            object_rotations=[{"instance_index": 1, "z": 180}],
+        )
+        # The second edit is one millimetre off the SOURCE bed. Normalizing it
+        # onto the larger H2D would incorrectly make this retry acceptable.
+        assert final["status"] == "failed", final
+        assert "object #2 is outside the selected-printer bed" in final["error_detail"]
+        assert "X=-1.000..1.000 mm" in final["error_detail"]
+        assert calls == [(1, True, True)]
+        assert closed == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_first_plate_retry_does_not_require_source_bed_dimensions(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            source_bytes=self._make_multi_plate_x1c_source(plate_count=2),
+            plate_count=2,
+            plate=0,
+            auto_arrange=False,
+            object_rotations=[{"instance_index": 0, "z": 180}],
+        )
+        assert final["status"] == "completed", final
+        assert calls == [(1, True, True), (1, False, True), (2, True, True), (2, False, True)]
 
     @pytest.mark.asyncio
     @pytest.mark.integration

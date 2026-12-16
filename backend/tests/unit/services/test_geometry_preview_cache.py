@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 
 import pytest
 
 from backend.app.schemas.slicer import SliceRequest
+from backend.app.services import geometry_preview
 from backend.app.services.geometry_preview import GeometryPreviewCache, GeometryPreviewQueueFull
 
 
@@ -52,6 +54,7 @@ def _key(
     *,
     user_id: int | None = 2,
     scope_key: str = "actor:user:2;printers:all",
+    model_sha256: str | None = None,
 ) -> str:
     return cache.key(
         source_kind="library_file",
@@ -59,6 +62,7 @@ def _key(
         user_id=user_id,
         scope_key=scope_key,
         model_bytes=b"3mf bytes",
+        model_sha256=model_sha256,
         model_filename="one.3mf",
         request=request,
     )
@@ -171,6 +175,19 @@ def test_scope_key_is_deterministic_and_separates_none_user_api_key_scopes():
     assert first != other_printers
     with pytest.raises(ValueError, match="scope_key"):
         _key(cache, request, scope_key="")
+
+
+def test_precomputed_source_digest_preserves_key_identity_without_rehashing(monkeypatch):
+    cache, _ = _cache()
+    request = _request(auto_orient=True)
+    model_sha256 = hashlib.sha256(b"3mf bytes").hexdigest()
+    original_key = _key(cache, request)
+
+    def unexpected_hash(model_bytes: bytes):
+        raise AssertionError("precomputed digest must not be hashed again on the caller thread")
+
+    monkeypatch.setattr(geometry_preview.hashlib, "sha256", unexpected_hash)
+    assert _key(cache, request, model_sha256=model_sha256) == original_key
 
 
 @pytest.mark.asyncio

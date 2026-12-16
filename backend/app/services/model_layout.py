@@ -22,7 +22,23 @@ from backend.app.services.model_orientation import ObjectRotationError, _ThreeMF
 _EPSILON_MM = 1e-6
 _MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
 _MAX_LAYOUT_INSTANCES = 2000
+_MAX_NEIGHBOUR_VERTICES = 5_000_000
 _PLATE_STRIDE_FACTOR = 1.2  # Bambu PartPlateList::LOGICAL_PART_PLATE_GAP = 1/5
+
+
+class _NeighbourVertexBudget:
+    """Shared CPU-work bound across source and edited neighbour traversals."""
+
+    def __init__(self) -> None:
+        self.remaining = _MAX_NEIGHBOUR_VERTICES
+
+    def charge(self, count: int) -> None:
+        self.remaining -= count
+        if self.remaining < 0:
+            raise ObjectRotationError(
+                f"Unchanged neighbour geometry exceeds the {_MAX_NEIGHBOUR_VERTICES:,}-vertex traversal budget "
+                "for this layout validation. Split the model or enable Auto arrange."
+            )
 
 
 class ModelLayoutError(ValueError):
@@ -247,7 +263,9 @@ def _three_mf_instances(
     source_bed_bounds: tuple[float, float, float, float] | None = None,
     target_bed_bounds: tuple[float, float, float, float] | None = None,
     edited_instance_indices: set[int] | None = None,
+    neighbour_vertex_budget: _NeighbourVertexBudget | None = None,
 ) -> list[_InstanceBounds]:
+    budget = neighbour_vertex_budget or _NeighbourVertexBudget()
     try:
         with zipfile.ZipFile(BytesIO(model_bytes)) as archive:
             rotator = _ThreeMFRotator(archive)
@@ -271,6 +289,15 @@ def _three_mf_instances(
                     for plate_id, indexes in selected
                     if not indexes.isdisjoint(edited_instance_indices)
                 ]
+            if (
+                source_bed_bounds is None
+                and edited_instance_indices is not None
+                and any(plate_id > 1 for plate_id, _indexes in selected)
+            ):
+                raise ModelLayoutError(
+                    "Manual placement on a multi-plate project needs the source project's printable_area "
+                    "or bed_shape to locate the source plates. Supply complete embedded settings."
+                )
             checked_indexes = {index for _plate_id, indexes in selected for index in indexes}
             if len(checked_indexes) > _MAX_LAYOUT_INSTANCES:
                 raise ModelLayoutError(
@@ -311,6 +338,7 @@ def _three_mf_instances(
                                 edited_instance_indices is None or index in edited_instance_indices
                             ),
                             bounds_only=(edited_instance_indices is not None and index not in edited_instance_indices),
+                            bounds_vertex_budget=budget.charge,
                         )
                         if not placements:
                             raise ModelLayoutError(f"Plate {plate_id}: object #{index + 1} contains no vertices")
@@ -438,11 +466,18 @@ def _validate_bed_bounds(bed_bounds: tuple[float, float, float, float]) -> tuple
     return min_x, min_y, max_x, max_y
 
 
+def _xy_overlap(first: _InstanceBounds, second: _InstanceBounds) -> bool:
+    overlap_x = min(first.high[0], second.high[0]) - max(first.low[0], second.low[0])
+    overlap_y = min(first.high[1], second.high[1]) - max(first.low[1], second.low[1])
+    return bool(overlap_x > _EPSILON_MM and overlap_y > _EPSILON_MM)
+
+
 def _validate_plate(
     plate_id: int,
     instances: list[_InstanceBounds],
     bed_bounds: tuple[float, float, float, float],
     edited_instance_indices: set[int] | None = None,
+    source_instances: list[_InstanceBounds] | None = None,
 ) -> None:
     if not instances:
         raise ModelLayoutError(f"Plate {plate_id} contains no mesh geometry to validate")
@@ -477,6 +512,7 @@ def _validate_plate(
 
     # Edge and corner touching are valid. Reject only positive-area XY overlap
     # beyond numerical noise; Z does not separate or join build-plate footprints.
+    source_by_index = {instance.instance_index: instance for instance in source_instances or []}
     active: list[_InstanceBounds] = []
     for current in sorted(instances, key=lambda item: (item.low[0], item.instance_index)):
         # Discard rectangles ending at or to the left of this object's left
@@ -491,6 +527,18 @@ def _validate_plate(
                 continue
             overlap_y = min(other.high[1], current.high[1]) - max(other.low[1], current.low[1])
             if overlap_y > _EPSILON_MM:
+                source_other = source_by_index.get(other.instance_index)
+                source_current = source_by_index.get(current.instance_index)
+                if (
+                    source_other is not None
+                    and source_current is not None
+                    and _xy_overlap(source_other, source_current)
+                ):
+                    # Studio packed these outlines before us. Their AABBs were
+                    # already allowed to intersect in the source; editing must
+                    # not turn that pre-existing conservative false positive
+                    # into a new refusal on this plate.
+                    continue
                 first, second = sorted((other, current), key=lambda item: item.instance_index)
                 raise ModelLayoutError(
                     f"Plate {plate_id}: objects #{first.instance_index + 1} and #{second.instance_index + 1} "
@@ -529,7 +577,9 @@ def validate_model_layout(
     Bambu build coordinates may be dispersed over its multi-plate grid, so they
     are localized with the source bed's 1.2x/1.2y stride before validation.
     ``source_bed_bounds`` supplies those dimensions independently of the target;
-    if omitted, a same-class retarget bed or the selected bed is used. For a
+    a same-class retarget bed may supply them instead. If neither is available,
+    only touched plate 1 can be validated, since its grid origin needs no bed
+    size; a touched later plate reports the missing source dimensions. For a
     same-nozzle-class printer-model change only, ``retarget_source_bed_bounds``
     opts into BambuStudio's target normalization using the edited geometry in
     ``placed_bytes`` (rotation/translation may already have changed its centre).
@@ -552,7 +602,18 @@ def validate_model_layout(
         if not edited_instance_indices:
             return
         source_dimensions = source_bed_bounds if source_bed_bounds is not None else retarget_source_bed_bounds
-        source_bed = checked_bed if source_dimensions is None else _validate_bed_bounds(source_dimensions)
+        source_bed = None if source_dimensions is None else _validate_bed_bounds(source_dimensions)
+        neighbour_vertex_budget = _NeighbourVertexBudget()
+        # Compare against source-localized places, never target-normalized ones.
+        # An already accepted packed overlap is not invented by an edit; a new
+        # pair, or an edited object outside the target bed, still fails.
+        source_instances = _three_mf_instances(
+            source_bytes,
+            plate,
+            source_bed_bounds=source_bed,
+            edited_instance_indices=edited_instance_indices,
+            neighbour_vertex_budget=neighbour_vertex_budget,
+        )
         instances = _three_mf_instances(
             placed_bytes,
             plate,
@@ -562,6 +623,7 @@ def validate_model_layout(
             # the source project bed but retain its original XY positions.
             target_bed_bounds=checked_bed if retarget_source_bed_bounds is not None else None,
             edited_instance_indices=edited_instance_indices,
+            neighbour_vertex_budget=neighbour_vertex_budget,
         )
         for plate_id in sorted({instance.plate_id for instance in instances}):
             _validate_plate(
@@ -569,6 +631,7 @@ def validate_model_layout(
                 [instance for instance in instances if instance.plate_id == plate_id],
                 checked_bed,
                 edited_instance_indices,
+                [instance for instance in source_instances if instance.plate_id == plate_id],
             )
         return
     if lower_name.endswith(".stl"):

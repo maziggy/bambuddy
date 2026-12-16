@@ -87,6 +87,7 @@ def _validate(
         bed_bounds=bed,
         plate=plate,
         retarget_source_bed_bounds=retarget_source_bed,
+        source_bed_bounds=retarget_source_bed if retarget_source_bed is not None else bed,
         edited_instance_indices=set(range(len(items))),
     )
 
@@ -125,8 +126,14 @@ def test_too_large_object_does_not_suggest_arrange_as_a_fix():
 def test_two_objects_separated_intersecting_and_touching():
     _validate(_two_shared_items(_translation(10, 20)))
 
+    source = _two_shared_items(_translation(10, 20))
+    edited = apply_object_rotations(
+        source,
+        "objects.3mf",
+        [ObjectRotation(instance_index=1, translate_x_mm=-9, translate_y_mm=-20)],
+    )
     with pytest.raises(ModelLayoutError, match="X/Y bounding boxes intersect") as caught:
-        _validate(_two_shared_items(_translation(1, 1)))
+        _validate(edited, source=source)
     message = str(caught.value)
     assert "Plate 1: objects #1 and #2" in message
     assert "Move them apart or enable Auto arrange" in message
@@ -143,8 +150,13 @@ def test_duplicates_sharing_one_mesh_keep_distinct_instance_identity():
 
     # Both raw build items reference object 1. Moving occurrence 1 back onto
     # occurrence 0 must still be diagnosed as objects #1 and #2, not deduped.
+    model = apply_object_rotations(
+        separated,
+        "objects.3mf",
+        [ObjectRotation(instance_index=1, translate_x_mm=-10)],
+    )
     with pytest.raises(ModelLayoutError) as caught:
-        _validate(_two_shared_items(_translation(0, 0)))
+        _validate(model, source=separated)
     assert "objects #1 and #2" in str(caught.value)
 
 
@@ -161,10 +173,18 @@ def test_conservative_error_names_bounds_not_triangle_exact_mesh_collision():
         "2",
         points=np.array([[10, 0, 0], [10, 10, 0], [0, 10, 0], [10, 10, 1]], dtype=float),
     )
-    model = _three_mf(f'<resources>{first}{second}</resources><build><item objectid="1"/><item objectid="2"/></build>')
+    source = _three_mf(
+        f"<resources>{first}{second}</resources>"
+        f'<build><item objectid="1"/><item objectid="2" transform="{_translation(100, 0)}"/></build>'
+    )
+    model = apply_object_rotations(
+        source,
+        "objects.3mf",
+        [ObjectRotation(instance_index=1, translate_x_mm=-100)],
+    )
 
     with pytest.raises(ModelLayoutError) as caught:
-        _validate(model)
+        _validate(model, source=source)
     message = str(caught.value)
     assert "X/Y bounding boxes intersect" in message
     assert "triangle-exact mesh collision" not in message
@@ -428,6 +448,63 @@ def test_validation_still_checks_edited_objects_against_their_neighbours_and_bed
         validate_model_layout(outside, source, "objects.3mf", bed_bounds=_BED, plate=None)
 
 
+def test_edited_plate_preserves_an_overlap_that_already_existed_in_the_source():
+    # Studio's outline packing permits these neighbouring AABBs to overlap in
+    # the source. A mathematically no-op edit must not introduce a new refusal.
+    source = _two_shared_items(_translation(0, 0))
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, z=360)])
+    validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+
+
+def test_untouched_overlapping_pair_is_ignored_when_another_object_on_that_plate_was_edited():
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}</resources><build>"
+        f'<item objectid="1" transform="{_translation(100, 100)}"/>'
+        '<item objectid="1"/><item objectid="1"/></build>'
+    )
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, z=360)])
+    validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+
+
+def test_edited_plate_does_not_reject_an_unchanged_neighbour_already_outside_the_bed():
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}</resources><build>"
+        f'<item objectid="1" transform="{_translation(100, 100)}"/>'
+        f'<item objectid="1" transform="{_translation(-10, 5)}"/></build>'
+    )
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, z=360)])
+    validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+
+
+def test_a_new_overlap_after_editing_is_still_rejected():
+    source = _two_shared_items(_translation(10, 0))
+    edited = apply_object_rotations(
+        source,
+        "objects.3mf",
+        [ObjectRotation(instance_index=1, translate_x_mm=-10)],
+    )
+    with pytest.raises(ModelLayoutError, match="objects #1 and #2"):
+        validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+
+
+def test_unchanged_geometry_has_an_independent_total_traversal_budget(monkeypatch):
+    monkeypatch.setattr(model_layout, "_MAX_NEIGHBOUR_VERTICES", 16)
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}{_object_mesh('2', points=np.tile(_CUBE, (2, 1)))}</resources>"
+        f'<build><item objectid="1" transform="{_translation(100, 100)}"/>'
+        f'<item objectid="2" transform="{_translation(110, 100)}"/></build>'
+    )
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, z=360)])
+
+    # Source and edited comparisons share one counter. The neighbour needs 16
+    # vertices on each pass, so a per-file fake limit would not be enough.
+    with pytest.raises(ModelLayoutError) as caught:
+        validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+    assert "16-vertex" in str(caught.value)
+    assert "neighbour" in str(caught.value)
+    assert "Could not read 3MF geometry" not in str(caught.value)
+
+
 def test_vertex_budget_does_not_charge_unchanged_neighbours_and_reports_a_safety_limit(monkeypatch):
     import backend.app.services.model_orientation as model_orientation
 
@@ -453,7 +530,8 @@ def test_vertex_budget_does_not_charge_unchanged_neighbours_and_reports_a_safety
     edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, z=90)])
     transformed_sizes.clear()
     validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=0)
-    assert transformed_sizes == [8, 8, 8], "the unchanged 16-vertex neighbour is streamed in bounded chunks"
+    assert transformed_sizes
+    assert max(transformed_sizes) == 8, "the unchanged 16-vertex neighbour is streamed in bounded chunks"
 
     monkeypatch.setattr(model_orientation, "_MAX_EXPANDED_VERTICES", 7)
     with pytest.raises(ModelLayoutError) as caught:

@@ -829,6 +829,16 @@ export function isBambuLabSpool(tray: {
 }
 
 /**
+ * Whether a spool brand names Bambu Lab ("Bambu Lab", "BambuLab", "Bambu").
+ *
+ * For the card's BBL badge when no tag was read (#4027): the external slot has
+ * no tag reader, so the assigned spool's brand is all there is to go by.
+ */
+export function isBambuLabBrand(brand: string | null | undefined): boolean {
+  return !!brand && /^bambu(\s*lab)?\b/i.test(brand.trim());
+}
+
+/**
  * The inventory fill to show for a slot, or null to show the AMS reading.
  *
  * An inventory at 0% yields when the AMS measures the spool and still reads

@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Palette, Play, ShieldAlert, PowerOff, Loader2, SquareStack, PackagePlus, ArchiveRestore, MemoryStick, ListTodo } from 'lucide-react';
+import { Palette, Play, ShieldAlert, PowerOff, Loader2, SquareStack, PackagePlus, ArchiveRestore, MemoryStick, ListTodo, AlertCircle, PlayCircle } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import type { QueueTodo, QueueTodoEntry, QueueTodoFilament, QueueTodoGroup, QueueTodoKind } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
@@ -22,6 +22,7 @@ const KIND_ICON: Record<QueueTodoKind, React.ComponentType<{ className?: string 
   start_staged: Play,
   sensor_interlock: ShieldAlert,
   power_on_failed: PowerOff,
+  last_print_failed: AlertCircle,
   restore_file: ArchiveRestore,
 };
 
@@ -33,6 +34,7 @@ const KIND_TEXT_KEY: Record<QueueTodoKind, string> = {
   start_staged: 'queueTodo.kind.startStaged',
   sensor_interlock: 'queueTodo.kind.sensorInterlock',
   power_on_failed: 'queueTodo.kind.powerOnFailed',
+  last_print_failed: 'queueTodo.kind.lastPrintFailed',
   restore_file: 'queueTodo.kind.restoreFile',
 };
 
@@ -105,6 +107,21 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
     },
   });
 
+  // Same call, permission and confirmation as the queue page's Resume banner (#4021).
+  const [showResumeConfirm, setShowResumeConfirm] = useState(false);
+  const resumeModel = useMutation({
+    mutationFn: () => api.resumeModelQueueAfterFailure(entry.model as string),
+    onSuccess: (result) => {
+      showToast(t('queue.toast.resumedModelAfterFailure', { count: result.acknowledged }));
+      queryClient.invalidateQueries({ queryKey: ['queue'] });
+      queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
+    },
+    onError: () => {
+      showToast(t('queue.toast.resumeAfterFailureFailed'), 'error');
+      queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
+    },
+  });
+
   const canClearPlate = hasPermission('printers:clear_plate');
   // Per-job `can_start` comes from the backend (ownership and review rule);
   // the permissions only pick the reason shown on a disabled button.
@@ -114,7 +131,10 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
     : t('queue.permissions.noStartPrint');
 
   const jobs = entry.jobs;
-  const modelPrinters = entry.kind === 'load_filament' && group.printer_id == null ? entry.printers : [];
+  const modelPrinters =
+    (entry.kind === 'load_filament' || entry.kind === 'last_print_failed') && group.printer_id == null
+      ? entry.printers
+      : [];
   // Every filament of the entry is loaded but too little: a spool to replace, not one to load.
   const shortOnly =
     entry.kind === 'load_filament' && entry.filaments.length > 0 && entry.filaments.every((f) => f.short);
@@ -168,6 +188,19 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
         {t('printers.plateChanger.refill')}
       </button>
     );
+  } else if (entry.kind === 'last_print_failed' && entry.model) {
+    // Without queue:update_all there is no Resume, as on the queue page; the entry still says why.
+    action = hasPermission('queue:update_all') ? (
+      <button
+        type="button"
+        onClick={() => setShowResumeConfirm(true)}
+        disabled={resumeModel.isPending}
+        className="flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-sm rounded-md bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30 disabled:opacity-50"
+      >
+        {resumeModel.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4" />}
+        {t('queue.resumeAfterFailure.button')}
+      </button>
+    ) : null;
   } else if (entry.kind === 'restore_file') {
     // The job cannot start until its file is back in the library (#3968).
     action = (
@@ -228,7 +261,13 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
         <div className="text-sm text-white break-words">
           {modelPrinters.length > 0 ? (
             <>
-              {t(shortOnly ? 'queueTodo.kind.replaceSpoolOn' : 'queueTodo.kind.loadFilamentOn')}{' '}
+              {t(
+                entry.kind === 'last_print_failed'
+                  ? 'queueTodo.kind.lastPrintFailedOn'
+                  : shortOnly
+                    ? 'queueTodo.kind.replaceSpoolOn'
+                    : 'queueTodo.kind.loadFilamentOn',
+              )}{' '}
               {modelPrinters.map((p, i) => (
                 <span key={p.id}>
                   {i > 0 && ` ${t('queueTodo.or')} `}
@@ -244,6 +283,9 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
         </div>
         {(entry.kind === 'sensor_interlock' || entry.kind === 'restore_file') && entry.detail && (
           <div className="text-xs text-bambu-gray-light">{entry.detail}</div>
+        )}
+        {entry.kind === 'last_print_failed' && (
+          <div className="text-xs text-bambu-gray-light">{t('queueTodo.lastPrintFailedHint')}</div>
         )}
         {entry.kind === 'load_filament' && (
           <ul className="flex flex-wrap gap-x-3 gap-y-1">
@@ -281,6 +323,20 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
         </div>
         {action}
       </div>
+      {showResumeConfirm && entry.model && (
+        <ConfirmModal
+          title={t('queue.resumeAfterFailure.confirmTitle')}
+          message={t('queue.resumeModelAfterFailure.confirmMessage', { model: entry.model })}
+          confirmText={t('queue.resumeAfterFailure.button')}
+          variant="warning"
+          overlayZIndex={overlayZIndex}
+          onConfirm={() => {
+            resumeModel.mutate();
+            setShowResumeConfirm(false);
+          }}
+          onCancel={() => setShowResumeConfirm(false)}
+        />
+      )}
       {/* At 0 the queue holds every job for this printer, so the reset must not happen on a stray tap. */}
       {showRefillConfirm && entry.plate_capacity != null && (
         <ConfirmModal

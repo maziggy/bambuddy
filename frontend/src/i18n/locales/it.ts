@@ -10081,6 +10081,7 @@ export default {
     empty: "Niente da fare. La coda non aspetta nessuno.",
     badgeLabel: "Da fare: {{count}}",
     anyModel: "Qualsiasi {{model}}",
+    lastPrintFailedHint: "Controlla la stampante, poi riprendi perché questi lavori partano.",
     jobCount_one: "{{count}} lavoro",
     jobCount_other: "{{count}} lavori",
     kind: {
@@ -10089,6 +10090,8 @@ export default {
       startStaged: "Avvia il lavoro in attesa",
       sensorInterlock: "Bloccato da un sensore",
       powerOnFailed: "La stampante non si è accesa",
+      lastPrintFailed: "Ultima stampa non riuscita",
+      lastPrintFailedOn: "Ultima stampa non riuscita su",
       restoreFile: "Ripristina il file dal cestino",
       loadFilamentOn: "Carica il filamento su",
       plateChangerEmpty: "Cambio piatto vuoto",

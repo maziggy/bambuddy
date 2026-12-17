@@ -10023,6 +10023,7 @@ export default {
     empty: "Yapılacak bir şey yok. Kuyruk kimseyi beklemiyor.",
     badgeLabel: "Yapılacaklar: {{count}}",
     anyModel: "Herhangi bir {{model}}",
+    lastPrintFailedHint: "Yazıcıyı kontrol edin, ardından bu işlerin başlaması için devam ettirin.",
     jobCount_one: "{{count}} iş",
     jobCount_other: "{{count}} iş",
     kind: {
@@ -10031,6 +10032,8 @@ export default {
       startStaged: "Bekleyen işi başlat",
       sensorInterlock: "Bir sensör tarafından engellendi",
       powerOnFailed: "Yazıcı açılmadı",
+      lastPrintFailed: "Son baskı başarısız oldu",
+      lastPrintFailedOn: "Son baskı başarısız oldu:",
       restoreFile: "Dosyayı çöp kutusundan geri yükle",
       loadFilamentOn: "Filament yükleyin:",
       plateChangerEmpty: "Plaka değiştirici boş",

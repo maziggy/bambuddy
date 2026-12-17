@@ -10079,6 +10079,7 @@ export default {
     empty: "沒有待辦事項。佇列不需要任何人處理。",
     badgeLabel: "待辦：{{count}}",
     anyModel: "任意 {{model}}",
+    lastPrintFailedHint: "檢查印表機後恢復，這些工作即可開始。",
     jobCount_one: "{{count}} 個工作",
     jobCount_other: "{{count}} 個工作",
     kind: {
@@ -10087,6 +10088,8 @@ export default {
       startStaged: "啟動待命的工作",
       sensorInterlock: "被感測器阻擋",
       powerOnFailed: "印表機未能開機",
+      lastPrintFailed: "上次列印失敗",
+      lastPrintFailedOn: "上次列印失敗：",
       restoreFile: "從垃圾桶還原檔案",
       loadFilamentOn: "裝入耗材到",
       plateChangerEmpty: "換板器已空",

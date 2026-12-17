@@ -9701,6 +9701,7 @@ export default {
     empty: "Нет задач. Очередь никого не ждёт.",
     badgeLabel: "К выполнению: {{count}}",
     anyModel: "Любой {{model}}",
+    lastPrintFailedHint: "Проверьте принтер, затем возобновите, чтобы эти задания запустились.",
     jobCount_one: "Задания: {{count}}",
     jobCount_other: "Задания: {{count}}",
     kind: {
@@ -9709,6 +9710,8 @@ export default {
       startStaged: "Запустить подготовленное задание",
       sensorInterlock: "Заблокировано датчиком",
       powerOnFailed: "Принтер не включился",
+      lastPrintFailed: "Последняя печать не удалась",
+      lastPrintFailedOn: "Последняя печать не удалась на",
       restoreFile: "Восстановить файл из корзины",
       loadFilamentOn: "Загрузите филамент в",
       plateChangerEmpty: "Устройство смены пластин пусто",

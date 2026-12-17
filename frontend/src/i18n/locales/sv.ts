@@ -10178,6 +10178,7 @@ errors: {
     empty: "Inget att göra. Kön väntar inte på någon.",
     badgeLabel: "Att göra: {{count}}",
     anyModel: "Valfri {{model}}",
+    lastPrintFailedHint: "Kontrollera skrivaren och återuppta sedan så att jobben startar.",
     jobCount_one: "{{count}} jobb",
     jobCount_other: "{{count}} jobb",
     kind: {
@@ -10186,6 +10187,8 @@ errors: {
       startStaged: "Starta det förberedda jobbet",
       sensorInterlock: "Blockerad av en sensor",
       powerOnFailed: "Skrivaren slogs inte på",
+      lastPrintFailed: "Senaste utskriften misslyckades",
+      lastPrintFailedOn: "Senaste utskriften misslyckades på",
       restoreFile: "Återställ filen från papperskorgen",
       loadFilamentOn: "Ladda filament i",
       plateChangerEmpty: "Plattbytaren är tom",

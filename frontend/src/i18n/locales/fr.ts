@@ -10082,6 +10082,7 @@ export default {
     empty: "Rien à faire. La file d'attente n'attend personne.",
     badgeLabel: "À faire : {{count}}",
     anyModel: "N'importe quelle {{model}}",
+    lastPrintFailedHint: "Vérifiez l'imprimante, puis reprenez pour que ces tâches démarrent.",
     jobCount_one: "{{count}} tâche",
     jobCount_other: "{{count}} tâches",
     kind: {
@@ -10090,6 +10091,8 @@ export default {
       startStaged: "Lancer la tâche en attente",
       sensorInterlock: "Bloqué par un capteur",
       powerOnFailed: "L'imprimante ne s'est pas allumée",
+      lastPrintFailed: "Dernière impression échouée",
+      lastPrintFailedOn: "Dernière impression échouée sur",
       restoreFile: "Restaurer le fichier depuis la corbeille",
       loadFilamentOn: "Charger du filament sur",
       plateChangerEmpty: "Changeur de plateaux vide",

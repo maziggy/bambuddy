@@ -10081,6 +10081,7 @@ export default {
     empty: "Nada a fazer. A fila não está esperando por ninguém.",
     badgeLabel: "A fazer: {{count}}",
     anyModel: "Qualquer {{model}}",
+    lastPrintFailedHint: "Verifique a impressora e retome para que esses trabalhos comecem.",
     jobCount_one: "{{count}} trabalho",
     jobCount_other: "{{count}} trabalhos",
     kind: {
@@ -10089,6 +10090,8 @@ export default {
       startStaged: "Iniciar o trabalho em espera",
       sensorInterlock: "Bloqueado por um sensor",
       powerOnFailed: "A impressora não ligou",
+      lastPrintFailed: "A última impressão falhou",
+      lastPrintFailedOn: "A última impressão falhou em",
       restoreFile: "Restaurar o arquivo da lixeira",
       loadFilamentOn: "Carregar filamento em",
       plateChangerEmpty: "Trocador de placas vazio",

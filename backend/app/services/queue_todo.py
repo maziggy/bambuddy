@@ -19,6 +19,7 @@ KIND_PLATE_CHANGER_EMPTY = "plate_changer_empty"
 KIND_NO_SD_CARD = "no_sd_card"
 KIND_SENSOR_INTERLOCK = "sensor_interlock"
 KIND_POWER_ON_FAILED = "power_on_failed"
+KIND_LAST_PRINT_FAILED = "last_print_failed"
 KIND_LOAD_FILAMENT = "load_filament"
 KIND_START_STAGED = "start_staged"
 KIND_RESTORE_FILE = "restore_file"
@@ -31,6 +32,7 @@ _KIND_ORDER = (
     KIND_NO_SD_CARD,
     KIND_SENSOR_INTERLOCK,
     KIND_POWER_ON_FAILED,
+    KIND_LAST_PRINT_FAILED,
     KIND_RESTORE_FILE,
     KIND_LOAD_FILAMENT,
     KIND_START_STAGED,
@@ -132,6 +134,10 @@ class TodoJob:
     # job cannot start until the file is restored, so restoring it is the one
     # thing it asks for.
     trashed_file: str | None = None
+    # A model job held by "Only if the previous print succeeded" (#4021): per
+    # model, the printers whose failed last print holds it. Resuming the model
+    # is what lets it start.
+    gate_failed: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
 
 
 @dataclass
@@ -274,6 +280,19 @@ def build_todo(
                 group = group_for(job.pinned_id, job.model_key, job.model_label, index)
                 add(group, KIND_RESTORE_FILE, (job.trashed_file,), job, detail=job.trashed_file)
             continue
+        if job.pinned_id is None:
+            for model, failed_ids in job.gate_failed.items():
+                visible = [pid for pid in failed_ids if pid in printers]
+                if not visible:
+                    continue
+                add(
+                    group_for(None, job.model_key, job.model_label, index),
+                    KIND_LAST_PRINT_FAILED,
+                    (model,),
+                    job,
+                    model=model,
+                    printers=[{"id": pid, "name": printers[pid]} for pid in sorted(visible)],
+                )
         holds_of_job = holds.get(job.id, [])
         if job.pinned_id is not None:
             if job.pinned_id not in printers:

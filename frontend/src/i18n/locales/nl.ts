@@ -10147,6 +10147,7 @@ export default {
     empty: "Niets te doen. De wachtrij wacht op niemand.",
     badgeLabel: "Te doen: {{count}}",
     anyModel: "Elke {{model}}",
+    lastPrintFailedHint: "Controleer de printer en hervat dan, zodat deze taken starten.",
     jobCount_one: "{{count}} opdracht",
     jobCount_other: "{{count}} opdrachten",
     kind: {
@@ -10155,6 +10156,8 @@ export default {
       startStaged: "Gereedstaande opdracht starten",
       sensorInterlock: "Geblokkeerd door een sensor",
       powerOnFailed: "Printer is niet ingeschakeld",
+      lastPrintFailed: "Laatste print mislukt",
+      lastPrintFailedOn: "Laatste print mislukt op",
       restoreFile: "Bestand uit de prullenbak terugzetten",
       loadFilamentOn: "Filament laden op",
       plateChangerEmpty: "Plaatwisselaar leeg",

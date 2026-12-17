@@ -9719,6 +9719,7 @@ export default {
     empty: "할 일이 없습니다. 대기열이 사용자의 조치를 기다리고 있지 않습니다.",
     badgeLabel: "할 일: {{count}}",
     anyModel: "임의의 {{model}}",
+    lastPrintFailedHint: "프린터를 확인한 뒤 재개하면 이 작업들이 시작됩니다.",
     jobCount_one: "작업 {{count}}개",
     jobCount_other: "작업 {{count}}개",
     kind: {
@@ -9727,6 +9728,8 @@ export default {
       startStaged: "대기 중인 작업 시작",
       sensorInterlock: "센서에 의해 차단됨",
       powerOnFailed: "프린터 전원이 켜지지 않았습니다",
+      lastPrintFailed: "마지막 출력 실패",
+      lastPrintFailedOn: "마지막 출력 실패:",
       restoreFile: "휴지통에서 파일 복원",
       loadFilamentOn: "필라멘트 넣기:",
       plateChangerEmpty: "플레이트 체인저 비어 있음",

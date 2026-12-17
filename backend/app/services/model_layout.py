@@ -18,6 +18,7 @@ import lxml.etree as etree
 import numpy as np
 
 from backend.app.services.model_orientation import ObjectRotationError, _ThreeMFRotator
+from backend.app.utils.threemf_tools import repair_model_settings_xml
 
 _EPSILON_MM = 1e-6
 _MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
@@ -27,7 +28,7 @@ _PLATE_STRIDE_FACTOR = 1.2  # Bambu PartPlateList::LOGICAL_PART_PLATE_GAP = 1/5
 
 
 class _NeighbourVertexBudget:
-    """Shared CPU-work bound across source and edited neighbour traversals."""
+    """CPU-work bound for one traversal of the unchanged neighbours."""
 
     def __init__(self) -> None:
         self.remaining = _MAX_NEIGHBOUR_VERTICES
@@ -77,7 +78,9 @@ def _plate_assignments(archive: zipfile.ZipFile, rotator: _ThreeMFRotator) -> di
         by_pair[(object_id, instance_id)] = index
 
     parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
-    root = etree.fromstring(archive.read(_MODEL_SETTINGS_PATH), parser=parser)
+    # #3898: repaired as the slice path repairs it (unescaped slicer output).
+    raw = repair_model_settings_xml(archive.read(_MODEL_SETTINGS_PATH))
+    root = etree.fromstring(raw, parser=parser)
     assignments: dict[int, set[int]] = {}
     plate_elements = [element for element in root.iter() if _local_name(element) == "plate"]
     if not plate_elements:
@@ -466,10 +469,11 @@ def _validate_bed_bounds(bed_bounds: tuple[float, float, float, float]) -> tuple
     return min_x, min_y, max_x, max_y
 
 
-def _xy_overlap(first: _InstanceBounds, second: _InstanceBounds) -> bool:
+def _xy_overlap_extents(first: _InstanceBounds, second: _InstanceBounds) -> tuple[float, float]:
+    """The X and Y extents of two footprints' intersection (negative: apart)."""
     overlap_x = min(first.high[0], second.high[0]) - max(first.low[0], second.low[0])
     overlap_y = min(first.high[1], second.high[1]) - max(first.low[1], second.low[1])
-    return bool(overlap_x > _EPSILON_MM and overlap_y > _EPSILON_MM)
+    return float(overlap_x), float(overlap_y)
 
 
 def _validate_plate(
@@ -529,16 +533,21 @@ def _validate_plate(
             if overlap_y > _EPSILON_MM:
                 source_other = source_by_index.get(other.instance_index)
                 source_current = source_by_index.get(current.instance_index)
-                if (
-                    source_other is not None
-                    and source_current is not None
-                    and _xy_overlap(source_other, source_current)
-                ):
-                    # Studio packed these outlines before us. Their AABBs were
-                    # already allowed to intersect in the source; editing must
-                    # not turn that pre-existing conservative false positive
-                    # into a new refusal on this plate.
-                    continue
+                if source_other is not None and source_current is not None:
+                    # Studio packed these outlines before us: their AABBs were
+                    # already allowed to intersect in the source. The edit must
+                    # not turn that conservative false positive into a refusal,
+                    # but it must not grow it either: an object moved or turned
+                    # deeper into its neighbour is a new collision.
+                    source_x, source_y = _xy_overlap_extents(source_other, source_current)
+                    overlap_x, _ = _xy_overlap_extents(other, current)
+                    if (
+                        source_x > _EPSILON_MM
+                        and source_y > _EPSILON_MM
+                        and overlap_x <= source_x + _EPSILON_MM
+                        and overlap_y <= source_y + _EPSILON_MM
+                    ):
+                        continue
                 first, second = sorted((other, current), key=lambda item: item.instance_index)
                 raise ModelLayoutError(
                     f"Plate {plate_id}: objects #{first.instance_index + 1} and #{second.instance_index + 1} "
@@ -603,7 +612,6 @@ def validate_model_layout(
             return
         source_dimensions = source_bed_bounds if source_bed_bounds is not None else retarget_source_bed_bounds
         source_bed = None if source_dimensions is None else _validate_bed_bounds(source_dimensions)
-        neighbour_vertex_budget = _NeighbourVertexBudget()
         # Compare against source-localized places, never target-normalized ones.
         # An already accepted packed overlap is not invented by an edit; a new
         # pair, or an edited object outside the target bed, still fails.
@@ -612,7 +620,9 @@ def validate_model_layout(
             plate,
             source_bed_bounds=source_bed,
             edited_instance_indices=edited_instance_indices,
-            neighbour_vertex_budget=neighbour_vertex_budget,
+            # One budget per pass: both walk the same unchanged neighbours, so
+            # a shared one would refuse a plate at half the stated limit.
+            neighbour_vertex_budget=_NeighbourVertexBudget(),
         )
         instances = _three_mf_instances(
             placed_bytes,
@@ -623,7 +633,7 @@ def validate_model_layout(
             # the source project bed but retain its original XY positions.
             target_bed_bounds=checked_bed if retarget_source_bed_bounds is not None else None,
             edited_instance_indices=edited_instance_indices,
-            neighbour_vertex_budget=neighbour_vertex_budget,
+            neighbour_vertex_budget=_NeighbourVertexBudget(),
         )
         for plate_id in sorted({instance.plate_id for instance in instances}):
             _validate_plate(

@@ -7636,6 +7636,7 @@ export default {
       failedToLoad: 'Soubor se nepodařilo načíst',
       noMeshes: 'V souboru 3MF nebyly nalezeny žádné sítě',
       unsupportedFormat: 'Nepodporovaný formát souboru',
+      tooManyComponents: 'Tento 3MF má více než {{limit}} umístění komponent, příliš mnoho pro bezpečné zobrazení',
     },
   },
 

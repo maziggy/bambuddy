@@ -7316,7 +7316,8 @@ export default {
     errors: {
       failedToLoad: '파일 불러오기 실패',
       noMeshes: '3MF 파일에서 메쉬를 찾을 수 없음',
-      unsupportedFormat: '지원되지 않는 파일 형식'
+      unsupportedFormat: '지원되지 않는 파일 형식',
+      tooManyComponents: '이 3MF는 구성 요소 배치가 {{limit}}개를 넘어 안전하게 표시할 수 없습니다',
     }
   },
   maintenanceDescriptions: {

@@ -7569,6 +7569,7 @@ export default {
       failedToLoad: '加载文件失败',
       noMeshes: '3MF 文件中未找到网格',
       unsupportedFormat: '不支持的文件格式',
+      tooManyComponents: '此 3MF 的组件放置超过 {{limit}} 个，过多而无法安全显示',
     },
   },
 

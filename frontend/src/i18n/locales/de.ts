@@ -7582,6 +7582,7 @@ export default {
       failedToLoad: 'Datei konnte nicht geladen werden',
       noMeshes: 'Keine Meshes in 3MF-Datei gefunden',
       unsupportedFormat: 'Nicht unterstütztes Dateiformat',
+      tooManyComponents: 'Diese 3MF hat mehr als {{limit}} Bauteil-Platzierungen, zu viele für eine sichere Anzeige',
     },
   },
 

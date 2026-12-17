@@ -7569,6 +7569,7 @@ export default {
       failedToLoad: 'Caricamento file fallito',
       noMeshes: 'Nessuna mesh trovata nel file 3MF',
       unsupportedFormat: 'Formato file non supportato',
+      tooManyComponents: 'Questo 3MF ha più di {{limit}} posizionamenti di componenti, troppi per mostrarlo in sicurezza',
     },
   },
 

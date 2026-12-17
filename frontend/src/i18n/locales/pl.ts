@@ -7635,6 +7635,7 @@ export default {
       failedToLoad: 'Nie udało się wczytać pliku',
       noMeshes: 'Nie znaleziono siatek w pliku 3MF',
       unsupportedFormat: 'Nieobsługiwany format pliku',
+      tooManyComponents: 'Ten plik 3MF ma ponad {{limit}} rozmieszczeń komponentów, zbyt wiele, by bezpiecznie go wyświetlić',
     },
   },
 

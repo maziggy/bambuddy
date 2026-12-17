@@ -7570,6 +7570,7 @@ export default {
       failedToLoad: 'Échec chargement fichier',
       noMeshes: 'Aucun maillage trouvé dans le 3MF',
       unsupportedFormat: 'Format non supporté',
+      tooManyComponents: 'Ce 3MF contient plus de {{limit}} placements de composants, trop pour l\'afficher en toute sécurité',
     },
   },
 

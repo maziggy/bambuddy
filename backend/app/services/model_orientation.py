@@ -25,6 +25,7 @@ from lxml.etree import XMLSyntaxError
 
 from backend.app.schemas.slicer import ObjectRotation
 from backend.app.services.plate_thumbnail import _Object3MF, _parse_model_file
+from backend.app.utils.threemf_tools import repair_model_settings_xml
 
 _MODEL_PATH = "3D/3dmodel.model"
 _MODEL_SETTINGS_PATH = "Metadata/model_settings.config"
@@ -221,7 +222,10 @@ def _model_part_types(archive: zipfile.ZipFile) -> dict[str, dict[str, str]]:
     if _MODEL_SETTINGS_PATH not in archive.namelist():
         return {}
     parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
-    root = etree.fromstring(archive.read(_MODEL_SETTINGS_PATH), parser=parser)
+    # #3898: a file Bambuddy sliced before carries the slicer's unescaped
+    # model_settings.config; read it as the slice path repairs it.
+    raw = repair_model_settings_xml(archive.read(_MODEL_SETTINGS_PATH))
+    root = etree.fromstring(raw, parser=parser)
     part_types: dict[str, dict[str, str]] = {}
     for config_object in (element for element in root if _local_name(element) == "object"):
         object_id = config_object.get("id")

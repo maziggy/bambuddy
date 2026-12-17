@@ -7633,6 +7633,7 @@ export default {
       failedToLoad: 'Bestand laden mislukt',
       noMeshes: 'Geen meshes gevonden in 3MF-bestand',
       unsupportedFormat: 'Niet-ondersteund bestandsformaat',
+      tooManyComponents: 'Deze 3MF heeft meer dan {{limit}} componentplaatsingen, te veel om veilig te tonen',
     },
   },
 

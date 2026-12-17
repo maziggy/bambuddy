@@ -273,7 +273,7 @@ describe('ModelViewer controls', () => {
       });
 
       expect(document.querySelector('.text-red-400')).toHaveTextContent(
-        'The 3MF exceeds the 20,000-component placement safety limit',
+        'This 3MF has more than 20,000 component placements, too many to show safely',
       );
       // Two object lookups per admitted visit (collector + mesh reader), plus
       // the main document. The rejected 20,001st visit throws before either.

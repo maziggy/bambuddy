@@ -7583,6 +7583,7 @@ export default {
       failedToLoad: 'ファイルの読み込みに失敗しました',
       noMeshes: '3MFファイルにメッシュが見つかりません',
       unsupportedFormat: 'サポートされていないファイル形式です',
+      tooManyComponents: 'この3MFはコンポーネントの配置が{{limit}}を超えているため、安全に表示できません',
     },
   },
 

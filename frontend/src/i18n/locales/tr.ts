@@ -7546,6 +7546,7 @@ export default {
       failedToLoad: 'Dosya yüklenemedi',
       noMeshes: '3MF dosyasında ağ bulunamadı',
       unsupportedFormat: 'Desteklenmeyen dosya formatı',
+      tooManyComponents: 'Bu 3MF\'de {{limit}} bileşen yerleşiminden fazlası var, güvenle göstermek için çok fazla',
     },
   },
 

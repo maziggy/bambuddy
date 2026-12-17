@@ -1018,10 +1018,23 @@ class TestSliceLibraryFile:
         async_client: AsyncClient,
         db_session,
         slice_test_setup,
+        monkeypatch,
         kind: str,
         auto_arrange: bool,
         expected_error: str | None,
     ):
+        from backend.app.services.slicer_api import SlicerApiService
+
+        # A refused layout closes the slicer client it opened (#3978 round 4).
+        original_close = SlicerApiService.close
+        closed = 0
+
+        async def track_close(service):
+            nonlocal closed
+            closed += 1
+            await original_close(service)
+
+        monkeypatch.setattr(SlicerApiService, "close", track_close)
         model = _make_rotatable_3mf(instance_count=2 if kind == "overlap" else 1)
         if kind == "overlap":
             # Start from a valid separated project. Moving the second copy back
@@ -1098,6 +1111,7 @@ class TestSliceLibraryFile:
             assert final["status"] == "completed", final
             assert slice_calls == 1
             assert resolve_calls == 0
+        assert closed == 1
         assert src_path.read_bytes() == model
 
     @pytest.mark.asyncio

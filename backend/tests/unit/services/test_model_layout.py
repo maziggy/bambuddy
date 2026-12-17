@@ -487,8 +487,31 @@ def test_a_new_overlap_after_editing_is_still_rejected():
         validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
 
 
-def test_unchanged_geometry_has_an_independent_total_traversal_budget(monkeypatch):
-    monkeypatch.setattr(model_layout, "_MAX_NEIGHBOUR_VERTICES", 16)
+@pytest.mark.parametrize(
+    ("second", "move"),
+    [
+        # 0.5 mm of X overlap in the source, moved fully on top of #1
+        ((1.5, 0), {"translate_x_mm": -1.5}),
+        # 0.5 x 2 mm in the source, the Y overlap grows to the full 4 mm
+        ((1.5, 2), {"translate_y_mm": -2}),
+    ],
+)
+def test_an_overlap_from_the_source_that_grows_is_rejected(second, move):
+    # The source exemption covers the overlap Studio packed, not a deeper one
+    # (#3978 round 4): moving the object onto its neighbour is a collision.
+    source = _two_shared_items(_translation(*second))
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=1, **move)])
+    with pytest.raises(ModelLayoutError, match="objects #1 and #2"):
+        validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+
+
+def test_an_overlap_from_the_source_that_shrinks_is_accepted():
+    source = _two_shared_items(_translation(1.5, 0))
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=1, translate_x_mm=0.3)])
+    validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+
+
+def test_unchanged_geometry_has_a_traversal_budget_per_pass(monkeypatch):
     source = _three_mf(
         f"<resources>{_object_mesh('1')}{_object_mesh('2', points=np.tile(_CUBE, (2, 1)))}</resources>"
         f'<build><item objectid="1" transform="{_translation(100, 100)}"/>'
@@ -496,11 +519,15 @@ def test_unchanged_geometry_has_an_independent_total_traversal_budget(monkeypatc
     )
     edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, z=360)])
 
-    # Source and edited comparisons share one counter. The neighbour needs 16
-    # vertices on each pass, so a per-file fake limit would not be enough.
+    # The neighbour has 16 vertices and the source and edited passes each walk
+    # it once: a limit of 16 fits, as the message promises (#3978 round 4).
+    monkeypatch.setattr(model_layout, "_MAX_NEIGHBOUR_VERTICES", 16)
+    validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
+
+    monkeypatch.setattr(model_layout, "_MAX_NEIGHBOUR_VERTICES", 15)
     with pytest.raises(ModelLayoutError) as caught:
         validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)
-    assert "16-vertex" in str(caught.value)
+    assert "15-vertex" in str(caught.value)
     assert "neighbour" in str(caught.value)
     assert "Could not read 3MF geometry" not in str(caught.value)
 
@@ -703,3 +730,33 @@ def test_stl_manual_translation_survives_import_centering_and_can_fail():
     assert "Plate 1: object #1" in message
     assert "X=100.000..120.000 mm" in message
     assert "enable Auto arrange" in message
+
+
+# Bambu Studio's CLI output before #3898: a list value with its quotes unescaped.
+_UNESCAPED_MODEL_SETTINGS = b"""<?xml version="1.0" encoding="UTF-8"?>
+<config>
+  <object id="1">
+    <metadata key="name" value="a.stl"/>
+    <metadata key="compatible_printers" value=""Bambu Lab H3C 0.4 nozzle""/>
+  </object>
+  <plate>
+    <metadata key="plater_id" value="1"/>
+    <model_instance>
+      <metadata key="object_id" value="1"/>
+      <metadata key="instance_id" value="0"/>
+    </model_instance>
+  </plate>
+</config>
+"""
+
+
+def test_a_file_bambuddy_sliced_before_3898_can_be_edited_and_checked():
+    # The slice path repairs this config before the CLI sees it; the editor
+    # reads it before that, so it repairs it too (#3978 round 4).
+    source = _three_mf(
+        f"<resources>{_object_mesh('1')}</resources>"
+        f'<build><item objectid="1" transform="{_translation(100, 100)}"/></build>',
+        entries={"Metadata/model_settings.config": _UNESCAPED_MODEL_SETTINGS},
+    )
+    edited = apply_object_rotations(source, "objects.3mf", [ObjectRotation(instance_index=0, translate_x_mm=5)])
+    validate_model_layout(edited, source, "objects.3mf", bed_bounds=_BED, plate=1)

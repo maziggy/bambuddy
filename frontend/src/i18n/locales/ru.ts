@@ -7305,6 +7305,7 @@ export default {
       failedToLoad: "Не удалось загрузить файл",
       noMeshes: "В файле 3MF не найдены сеточные модели",
       unsupportedFormat: "Неподдерживаемый формат файла",
+      tooManyComponents: "В этом 3MF больше {{limit}} размещений компонентов, слишком много для безопасного показа",
     },
   },
   maintenanceDescriptions: {

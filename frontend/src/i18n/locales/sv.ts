@@ -7664,6 +7664,7 @@ errors: {
       failedToLoad: 'Kunde inte ladda fil',
       noMeshes: 'Inga nät hittade i 3MF-fil',
       unsupportedFormat: 'Filformatet stöds inte',
+      tooManyComponents: 'Denna 3MF har fler än {{limit}} komponentplaceringar, för många för att visas säkert',
     },
   },
 

@@ -190,6 +190,13 @@ const MAX_COMPONENT_DEPTH = 64;
 // Keep in step with model_orientation.py's total expanded-placement budget.
 const MAX_COMPONENT_PLACEMENTS = 20_000;
 const YIELD_EVERY_N_COMPONENT_PLACEMENTS = 64;
+// Thrown past MAX_COMPONENT_PLACEMENTS; the viewer shows it translated.
+class ComponentLimitError extends Error {
+  constructor() {
+    super(`The 3MF exceeds the ${MAX_COMPONENT_PLACEMENTS.toLocaleString('en-US')}-component placement safety limit`);
+    this.name = 'ComponentLimitError';
+  }
+}
 function isPrintablePart(partType: string | null, objectType: string | null): boolean {
   return partType != null ? !NON_PRINTED_PART_TYPES.has(partType) : (objectType ?? 'model') === 'model';
 }
@@ -562,9 +569,7 @@ async function parse3MF(arrayBuffer: ArrayBuffer): Promise<Parsed3MFData> {
   ): Promise<MeshData[]> {
     componentPlacementsSeen += 1;
     if (componentPlacementsSeen > MAX_COMPONENT_PLACEMENTS) {
-      throw new Error(
-        `The 3MF exceeds the ${MAX_COMPONENT_PLACEMENTS.toLocaleString('en-US')}-component placement safety limit`,
-      );
+      throw new ComponentLimitError();
     }
     // Bound timer overhead as well as total work. Direct and nested placements
     // share this batching counter, so high fan-out still yields to the browser.
@@ -1336,7 +1341,11 @@ export function ModelViewer({
         })
         .catch((err) => {
           if (ignoreCancelledError(err)) return;
-          setError(err.message);
+          setError(
+            err instanceof ComponentLimitError
+              ? t('modelViewer.errors.tooManyComponents', { limit: MAX_COMPONENT_PLACEMENTS.toLocaleString() })
+              : err.message,
+          );
           setLoading(false);
         });
     } else if (normalizedType === 'step' || normalizedType === 'stp') {

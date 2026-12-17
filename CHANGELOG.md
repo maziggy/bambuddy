@@ -59,6 +59,7 @@ All notable changes to Bambuddy will be documented in this file.
 
 ### Security
 - **Vite 8.1.6 → 8.1.7 (GHSA-p4f5-76q4-ffq7)** — Fixes remote code execution through the Vite development server when it listens on the network, which `npm run dev` does here (`server.host` is `0.0.0.0`, for testing on phones and tablets). Only machines running the development server were exposed: installs serve the prebuilt frontend, and `vite build` is not affected. Rolldown moves to 1.1.8 with it; nothing else in the lockfile changed. Developers who run `npm run dev` should update their checkout.
+- **semver 6.3.1 → 6.3.2 and 7.7.4 → 7.8.6 (GHSA-rfgr-cjwv-66j6)** — Fixes a regular expression denial of service when parsing version ranges. Only development tools use these copies (Babel through the React plugin, ESLint and the test coverage report), and they parse ranges from our own config, never from user input; nothing of it ships with Bambuddy. Lockfile-only change.
 
 ## [1.4.0] - 2026-12-11
 

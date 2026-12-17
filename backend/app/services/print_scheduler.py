@@ -535,21 +535,55 @@ def _rfid_read_hold_reason(printer_label: str) -> str:
     return f"Busy: {printer_label} (reading AMS spools)"
 
 
-def _trashed_library_file(item: PrintQueueItem) -> str | None:
-    """The name of ``item``'s library file when it is in the trash (#3968), else None.
+def _trashed_library_files(item: PrintQueueItem) -> tuple[str, ...]:
+    """The names of the files in the library trash that keep ``item`` from printing (#3968).
 
-    Read from the loaded relationship, which keeps a trashed row (library
+    Read from the loaded relationships, which keep a trashed row (library
     deletes are soft). A file that is gone altogether is left to dispatch.
+
+    A job with versions for several models (#671) has no file of its own: the
+    row carries the version a pass checked last. It is held only when none of
+    its versions is left to print (#4023); a trashed version is skipped like a
+    deleted one, and the job runs on another model's printer. Its trashed
+    versions are all named then, as restoring any one lets it print.
     """
+    if item.variants:
+        if any(_variant_can_print(v) for v in item.variants):
+            return ()
+        return tuple(dict.fromkeys(v.library_file.filename or "" for v in item.variants if v.library_file is not None))
     library_file = item.library_file
     if library_file is None or library_file.deleted_at is None:
-        return None
-    return library_file.filename or ""
+        return ()
+    return (library_file.filename or "",)
 
 
-def _trashed_file_hold_reason(filename: str) -> str:
-    """The waiting text of a job whose file is in the library trash (#3968)."""
-    return f"'{filename}' is in the library trash — restore it to print this job"
+_TRASH_HOLD_ONE = " is in the library trash — restore it to print this job"
+_TRASH_HOLD_MANY = " are in the library trash — restore one to print this job"
+# Between the trash text and what a staged job waits for behind it (#4023).
+_TRASH_HOLD_SEP = "; "
+
+
+def _trashed_file_hold_reason(filenames: tuple[str, ...]) -> str:
+    """The waiting text of a job whose file, or every version's file, is in the library trash (#3968)."""
+    names = ", ".join(f"'{name}'" for name in filenames)
+    return f"{names}{_TRASH_HOLD_ONE if len(filenames) == 1 else _TRASH_HOLD_MANY}"
+
+
+def _reason_behind_trash(reason: str | None) -> str | None:
+    """What a staged job waited for before its file went to the trash (#4023).
+
+    The trash hold writes its text in front of a staged job's wait, as
+    "<trash text>; Needs PLA Red", so the wait is still there once the file
+    is restored, also after a restart. Any other reason comes back as it is;
+    the trash text alone comes back as None.
+    """
+    if not reason or not reason.startswith("'"):
+        return reason
+    for marker in (_TRASH_HOLD_ONE, _TRASH_HOLD_MANY):
+        if (at := reason.find(marker)) != -1:
+            rest = reason[at + len(marker) :]
+            return rest[len(_TRASH_HOLD_SEP) :] if rest.startswith(_TRASH_HOLD_SEP) else None
+    return reason
 
 
 def _last_print_failed_clause(names: list[str]) -> str:
@@ -3245,8 +3279,17 @@ class PrintScheduler:
                 # the file is restored, so it says so now and asks for nothing
                 # else, rather than waiting for filament and a plate like any
                 # other job and failing at dispatch.
-                if (trashed := _trashed_library_file(item)) is not None:
-                    await hold_item(item, _trashed_file_hold_reason(trashed))
+                if trashed := _trashed_library_files(item):
+                    reason = _trashed_file_hold_reason(trashed)
+                    if item.manual_start:
+                        # A staged job keeps what it waits for behind the trash
+                        # text (#4023): it never reaches the writers again, so
+                        # the wait would be gone once the file is restored.
+                        held_on = pinned_printers.get(item.printer_id, ("", ""))[0] if item.printer_id else ""
+                        waits = _reason_behind_trash(item.waiting_reason)
+                        if _is_unmatched_hold_reason(waits, held_on):
+                            reason = f"{reason}{_TRASH_HOLD_SEP}{waits}"
+                    await hold_item(item, reason)
                     skip_reasons["file_in_trash"] = skip_reasons.get("file_in_trash", 0) + 1
                     continue
 
@@ -3272,6 +3315,9 @@ class PrintScheduler:
                     # it names the filament to load (#2799). Pressing start
                     # clears manual_start, and the branches below overwrite it.
                     held_on = pinned_printers.get(item.printer_id, ("", ""))[0] if item.printer_id else ""
+                    # Its file was in the trash and is back: the wait is behind
+                    # the trash text (#4023), and the hold is read from it.
+                    item.waiting_reason = _reason_behind_trash(item.waiting_reason)
                     keep = item.waiting_reason if _is_unmatched_hold_reason(item.waiting_reason, held_on) else None
                     if keep or item.filament_short:
                         try:

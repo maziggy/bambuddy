@@ -1906,6 +1906,8 @@ export default {
       duplicated: '대기열 끝에 작업 {{count}}개를 추가했습니다',
       duplicateFailed: '항목을 복제하지 못했습니다',
       duplicateSkipped: '작업 {{count}}개를 추가했습니다. 복제할 수 없는 {{skipped}}개는 건너뛰었습니다',
+      requeued: '원래 설정으로 다시 대기열에 추가했습니다',
+      requeueFailed: '이 작업은 다시 대기열에 추가할 수 없습니다. 파일이 없거나 대기열에 추가할 권한이 없습니다',
       batchCreated: '"{{name}}" 배치를 만들었습니다',
       batchCreateFailed: '배치 만들기에 실패했습니다',
       batchUngrouped: '{{count}}개 항목의 그룹을 해제했습니다',
@@ -5462,6 +5464,31 @@ export default {
     autoOrientHint: '슬라이싱하기 전에 각 개체를 출력하기 좋은 면으로 회전시킵니다. 파일에 저장된 방향을 덮어씁니다.',
     autoArrange: '플레이트에 자동 배치',
     autoArrangeHint: '개체가 겹치지 않도록 슬라이서가 다시 배치합니다. 파일의 배치를 대체합니다.',
+    orientation: {
+      disclosure: '방향 및 배치',
+      editCount: '편집: {{count}}',
+      archiveSourceUnavailable: '이 아카이브에는 슬라이스되지 않은 소스가 저장되어 있지 않습니다. 지오메트리 컨트롤을 사용할 수 없습니다.',
+      title: '개체 방향',
+      hint: '회전하거나 이동할 개체를 선택하세요. 자동 방향 조정이나 자동 배치를 사용하면 해당 수동 컨트롤이 잠깁니다. 원본 파일은 변경되지 않습니다.',
+      objects: '편집할 개체',
+      objectFallback: '개체 {{index}}',
+      empty: '이 파일에서 회전할 수 있는 개체를 찾을 수 없습니다.',
+      axisLabel: '{{axis}}축 회전 각도(도)',
+      rotateMinus: '{{axis}}축을 −{{degrees}}도 회전',
+      rotatePlus: '{{axis}}축을 +{{degrees}}도 회전',
+      resetObject: '개체 초기화',
+      resetAll: '모든 변경 사항 초기화',
+      interactionMode: '형상 편집 모드',
+      modeRotate: '회전',
+      modeMove: '이동',
+      positionAxisLabel: '{{axis}}축 위치(mm)',
+      millimetres: 'mm',
+      degreesHint: '각도는 파일에 저장된 방향에 추가되며 X, Y, Z 순서로 적용됩니다.',
+      autoOrientLocked: '미리 보기 및 슬라이싱 중에는 자동 방향 조정이 회전을 제어합니다. 수동 회전은 일시적으로 무시됩니다.',
+      autoArrangeLocked: '미리 보기 및 슬라이싱 중에는 자동 배치가 개체 위치를 제어합니다. 수동 이동은 일시적으로 무시됩니다.',
+      previewUpdating: '슬라이서를 사용해 미리 보기를 업데이트하는 중…',
+      previewFailed: '방향 미리 보기를 불러올 수 없습니다: {{error}}',
+    },
     enqueuing: '슬라이싱 작업 제출 중…',
     queued: '대기 중…',
     failed: '슬라이싱 실패. 슬라이서 사이드카 로그를 확인하세요.',
@@ -7289,7 +7316,8 @@ export default {
     errors: {
       failedToLoad: '파일 불러오기 실패',
       noMeshes: '3MF 파일에서 메쉬를 찾을 수 없음',
-      unsupportedFormat: '지원되지 않는 파일 형식'
+      unsupportedFormat: '지원되지 않는 파일 형식',
+      tooManyComponents: '이 3MF는 구성 요소 배치가 {{limit}}개를 넘어 안전하게 표시할 수 없습니다',
     }
   },
   maintenanceDescriptions: {
@@ -9622,8 +9650,10 @@ export default {
     running: '설정 확인 실행 중...',
     runFailed: '설정 확인을 실행할 수 없습니다: {{error}}',
     retry: '다시 실행',
+    downloadCa: 'CA 인증서 다운로드',
+    setupGuide: '설정 가이드',
     overall: {
-      ok: '모든 확인이 통과됐습니다 — 이 가상 프린터가 올바르게 설정되었습니다.',
+      ok: '모든 검사 통과 — 이 가상 프린터의 Bambuddy 쪽 설정이 올바릅니다.',
       warnings: '가상 프린터가 작동하지만 일부 항목에 주의가 필요합니다.',
       problems: '슬라이서가 이 가상 프린터를 인식하거나 사용할 수 없는 원인이 되는 문제가 발견되었습니다.'
     },
@@ -9666,9 +9696,15 @@ export default {
         fail: '포트 {{port}}은(는) 1024 미만이며 이 서비스에는 바인딩 권한이 없습니다. 위에서 아무것도 수신 대기하지 않는 이유입니다. /etc/systemd/system/bambuddy.service에 AmbientCapabilities=CAP_NET_BIND_SERVICE를 추가하고 재시작하거나 "sudo setcap cap_net_bind_service=+ep $(readlink -f $(which python3))"를 실행하세요. Docker에서는 cap_add: [NET_BIND_SERVICE]를 추가합니다.',
       },
       certificate: {
-        title: 'TLS 인증서',
-        pass: '인증서가 준비됐습니다. Bambuddy CA 인증서(위)가 슬라이서의 신뢰 저장소에 가져와져 있는지 확인하세요.',
+        title: '서버 인증서',
+        pass: '이 가상 프린터의 인증서가 준비되어 있습니다. 슬라이서가 이를 신뢰하는지는 다음 검사에서 확인됩니다.',
         fail: '이 가상 프린터의 TLS 인증서가 없습니다. Bambuddy 데이터 디렉터리가 쓰기 가능한지 확인하세요.'
+      },
+      slicer_trust: {
+        title: '슬라이서가 인증서를 신뢰함',
+        pass: '{{client}}의 슬라이서가 {{at}}에 안전하게 연결했으므로 Bambuddy CA를 신뢰합니다.',
+        fail: '{{client}}의 슬라이서가 {{at}}에 인증서를 거부했습니다. Bambuddy CA가 없거나 해당 컴퓨터의 시계가 틀립니다. 이때 슬라이서는 "Connect … failed (code=-1)"를 표시합니다. CA 인증서를 슬라이서로 가져온 뒤 다시 연결하세요.',
+        skip: 'Bambuddy가 시작된 이후 연결한 슬라이서가 없어 아직 확인할 수 없습니다. 슬라이서가 "Connect … failed (code=-1)"를 표시하면 Bambuddy CA 인증서를 가져오세요.',
       }
     }
   },
@@ -9717,6 +9753,7 @@ export default {
     empty: "할 일이 없습니다. 대기열이 사용자의 조치를 기다리고 있지 않습니다.",
     badgeLabel: "할 일: {{count}}",
     anyModel: "임의의 {{model}}",
+    lastPrintFailedHint: "프린터를 확인한 뒤 재개하면 이 작업들이 시작됩니다.",
     jobCount_one: "작업 {{count}}개",
     jobCount_other: "작업 {{count}}개",
     kind: {
@@ -9725,6 +9762,8 @@ export default {
       startStaged: "대기 중인 작업 시작",
       sensorInterlock: "센서에 의해 차단됨",
       powerOnFailed: "프린터 전원이 켜지지 않았습니다",
+      lastPrintFailed: "마지막 출력 실패",
+      lastPrintFailedOn: "마지막 출력 실패:",
       restoreFile: "휴지통에서 파일 복원",
       loadFilamentOn: "필라멘트 넣기:",
       plateChangerEmpty: "플레이트 체인저 비어 있음",

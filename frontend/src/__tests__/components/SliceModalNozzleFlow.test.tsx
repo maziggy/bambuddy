@@ -19,6 +19,10 @@ import {
   type UnifiedPresetsResponse,
 } from '../../api/client';
 
+vi.mock('../../components/SliceObjectOrientation', () => ({
+  SliceObjectOrientation: () => null,
+}));
+
 vi.mock('../../api/client', () => ({
   api: {
     getSlicerPresets: vi.fn(),

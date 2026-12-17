@@ -468,6 +468,23 @@ class _UploadProgressBridge:
 # briefly in SLICING between PREPARE and RUNNING while parsing the g-code.
 _ACTIVE_PRINT_STATES: frozenset[str] = frozenset({"PREPARE", "SLICING", "RUNNING", "PAUSE"})
 
+
+def _print_running(printer_id: int, printing_ids: set[int] | None) -> bool:
+    """Whether a print runs or is being started on *printer_id* (#4021).
+
+    ``printing_ids`` are the scheduler's own (a queue job printing, a printer
+    claimed or uploaded to); a print started on the printer itself shows in its
+    reported state. Its last print is then still to end, so a failed one before
+    it does not hold the printer.
+    """
+    if printing_ids and printer_id in printing_ids:
+        return True
+    if not printer_manager.is_connected(printer_id):
+        return False
+    status = printer_manager.get_status(printer_id)
+    return status is not None and getattr(status, "state", None) in _ACTIVE_PRINT_STATES
+
+
 # Active, but the print has not begun: a printer can still refuse the file here
 # (H3C HMS 0502-4014 a few seconds into PREPARE), so the start watchdog keeps
 # watching through these instead of taking them as a start (#3886).
@@ -523,21 +540,55 @@ def _rfid_read_hold_reason(printer_label: str) -> str:
     return f"Busy: {printer_label} (reading AMS spools)"
 
 
-def _trashed_library_file(item: PrintQueueItem) -> str | None:
-    """The name of ``item``'s library file when it is in the trash (#3968), else None.
+def _trashed_library_files(item: PrintQueueItem) -> tuple[str, ...]:
+    """The names of the files in the library trash that keep ``item`` from printing (#3968).
 
-    Read from the loaded relationship, which keeps a trashed row (library
+    Read from the loaded relationships, which keep a trashed row (library
     deletes are soft). A file that is gone altogether is left to dispatch.
+
+    A job with versions for several models (#671) has no file of its own: the
+    row carries the version a pass checked last. It is held only when none of
+    its versions is left to print (#4023); a trashed version is skipped like a
+    deleted one, and the job runs on another model's printer. Its trashed
+    versions are all named then, as restoring any one lets it print.
     """
+    if item.variants:
+        if any(_variant_can_print(v) for v in item.variants):
+            return ()
+        return tuple(dict.fromkeys(v.library_file.filename or "" for v in item.variants if v.library_file is not None))
     library_file = item.library_file
     if library_file is None or library_file.deleted_at is None:
-        return None
-    return library_file.filename or ""
+        return ()
+    return (library_file.filename or "",)
 
 
-def _trashed_file_hold_reason(filename: str) -> str:
-    """The waiting text of a job whose file is in the library trash (#3968)."""
-    return f"'{filename}' is in the library trash — restore it to print this job"
+_TRASH_HOLD_ONE = " is in the library trash — restore it to print this job"
+_TRASH_HOLD_MANY = " are in the library trash — restore one to print this job"
+# Between the trash text and what a staged job waits for behind it (#4023).
+_TRASH_HOLD_SEP = "; "
+
+
+def _trashed_file_hold_reason(filenames: tuple[str, ...]) -> str:
+    """The waiting text of a job whose file, or every version's file, is in the library trash (#3968)."""
+    names = ", ".join(f"'{name}'" for name in filenames)
+    return f"{names}{_TRASH_HOLD_ONE if len(filenames) == 1 else _TRASH_HOLD_MANY}"
+
+
+def _reason_behind_trash(reason: str | None) -> str | None:
+    """What a staged job waited for before its file went to the trash (#4023).
+
+    The trash hold writes its text in front of a staged job's wait, as
+    "<trash text>; Needs PLA Red", so the wait is still there once the file
+    is restored, also after a restart. Any other reason comes back as it is;
+    the trash text alone comes back as None.
+    """
+    if not reason or not reason.startswith("'"):
+        return reason
+    for marker in (_TRASH_HOLD_ONE, _TRASH_HOLD_MANY):
+        if (at := reason.find(marker)) != -1:
+            rest = reason[at + len(marker) :]
+            return rest[len(_TRASH_HOLD_SEP) :] if rest.startswith(_TRASH_HOLD_SEP) else None
+    return reason
 
 
 def _last_print_failed_clause(names: list[str]) -> str:
@@ -2852,6 +2903,12 @@ class PrintScheduler:
                 .where(PrintQueueItem.printer_id.is_not(None))
             )
             busy_printers: set[int] = {pid for (pid,) in busy_result.all() if pid is not None}
+            # Of those, the printers a print runs or is being started on: the
+            # print that decides "Only if the previous print succeeded" has not
+            # ended there, so a failed last print does not hold them (#4021).
+            # Other reasons to be out of the pass (a plate to confirm, a sensor,
+            # drying) leave the failure in force.
+            printing_now: set[int] = set(busy_printers)
 
             # Why each printer left this pass, recorded where the decision is
             # made rather than re-derived when the summary is logged. #3018's
@@ -2883,6 +2940,7 @@ class PrintScheduler:
             def claim_printer(printer_id: int) -> None:
                 """Reserve ``printer_id`` for an item this pass is dispatching."""
                 claimed_printers.add(printer_id)
+                printing_now.add(printer_id)
                 mark_busy(printer_id, "selected for dispatch in this pass")
 
             # The user-facing half of `busy_reasons` (#3074). The same decisions
@@ -3058,6 +3116,7 @@ class PrintScheduler:
             # timing.
             for held_printer_id in list(self._dispatch_holds.keys()):
                 if self._printer_in_dispatch_hold(held_printer_id):
+                    printing_now.add(held_printer_id)
                     mark_busy(held_printer_id, "still inside its post-dispatch hold window")
 
             # Exclude printers whose upload is still in flight from an earlier
@@ -3067,6 +3126,7 @@ class PrintScheduler:
             # busy_printers, its auto-drying) out of the pass during the upload.
             for _task, inflight_pid in self._inflight.values():
                 if inflight_pid is not None:
+                    printing_now.add(inflight_pid)
                     mark_busy(inflight_pid, "an upload to it is still in flight")
 
             # A pre-dispatch RFID read (#3131) is the start of a job: the
@@ -3078,6 +3138,7 @@ class PrintScheduler:
             # these printers alone too.
             await self._start_rfid_reads(db, items, busy_printers, require_plate_clear)
             for reading_pid in self._rfid_reads:
+                printing_now.add(reading_pid)
                 mark_busy(reading_pid, "reading the AMS spools loaded during a print")
                 item_hold_reasons.setdefault(reading_pid, _rfid_read_hold_reason(printer_label(reading_pid)))
 
@@ -3109,6 +3170,7 @@ class PrintScheduler:
             await self._load_no_sd_card(db)
             for changer_pid in self._plate_changer_ids:
                 if is_count_pending(changer_pid):
+                    printing_now.add(changer_pid)
                     mark_busy(changer_pid, "its last print is still being closed out")
 
             # Printers whose last upload never reached them (#3210). After the
@@ -3253,8 +3315,17 @@ class PrintScheduler:
                 # the file is restored, so it says so now and asks for nothing
                 # else, rather than waiting for filament and a plate like any
                 # other job and failing at dispatch.
-                if (trashed := _trashed_library_file(item)) is not None:
-                    await hold_item(item, _trashed_file_hold_reason(trashed))
+                if trashed := _trashed_library_files(item):
+                    reason = _trashed_file_hold_reason(trashed)
+                    if item.manual_start:
+                        # A staged job keeps what it waits for behind the trash
+                        # text (#4023): it never reaches the writers again, so
+                        # the wait would be gone once the file is restored.
+                        held_on = pinned_printers.get(item.printer_id, ("", ""))[0] if item.printer_id else ""
+                        waits = _reason_behind_trash(item.waiting_reason)
+                        if _is_unmatched_hold_reason(waits, held_on):
+                            reason = f"{reason}{_TRASH_HOLD_SEP}{waits}"
+                    await hold_item(item, reason)
                     skip_reasons["file_in_trash"] = skip_reasons.get("file_in_trash", 0) + 1
                     continue
 
@@ -3280,6 +3351,9 @@ class PrintScheduler:
                     # it names the filament to load (#2799). Pressing start
                     # clears manual_start, and the branches below overwrite it.
                     held_on = pinned_printers.get(item.printer_id, ("", ""))[0] if item.printer_id else ""
+                    # Its file was in the trash and is back: the wait is behind
+                    # the trash text (#4023), and the hold is read from it.
+                    item.waiting_reason = _reason_behind_trash(item.waiting_reason)
                     keep = item.waiting_reason if _is_unmatched_hold_reason(item.waiting_reason, held_on) else None
                     if keep or item.filament_short:
                         try:
@@ -3340,6 +3414,52 @@ class PrintScheduler:
                         )
                         skip_reasons["sliced_model_mismatch"] = skip_reasons.get("sliced_model_mismatch", 0) + 1
                         continue
+
+                    # Only if the previous print succeeded. Before the sensor,
+                    # plate, power-on and plate-confirmation waits (#4021): a
+                    # job the gate refuses must not wait for those, nor a
+                    # switched-off printer be woken for it. Not while a print
+                    # runs or starts there: that print becomes its last.
+                    if item.require_previous_success and not _print_running(item.printer_id, printing_now):
+                        if item.target_model and not await self._check_previous_success(db, item):
+                            # An "any model" job the scheduler put on this printer
+                            # (staged there for a short spool, then started): it
+                            # goes back to its model, which passes this printer
+                            # over for another (#3965). A job the user pinned has
+                            # no model and is skipped as before.
+                            logger.info(
+                                "Queue item %s: last print failed on printer %s — back to any %s",
+                                item.id,
+                                item.printer_id,
+                                item.target_model,
+                            )
+                            item.printer_id = None
+                            # Resolved against the printer it leaves (#3239).
+                            drop_printer_resolved(item)
+                            item.filament_short = False
+                            item.waiting_reason = None
+                            await db.commit()
+                            continue
+                        if not await self._check_previous_success(db, item):
+                            item.status = "skipped"
+                            item.error_message = "Previous print failed or was aborted"
+                            item.completed_at = datetime.now(timezone.utc)
+                            # Not pending any more, so not waiting for anything.
+                            item.waiting_reason = None
+                            await db.commit()
+                            logger.info("Skipped queue item %s - previous print failed", item.id)
+
+                            # Send notification
+                            job_name = await self._get_job_name(db, item)
+                            printer = await self._get_printer(db, item.printer_id)
+                            await notification_service.on_queue_job_skipped(
+                                job_name=job_name,
+                                printer_id=item.printer_id,
+                                printer_name=printer.name if printer else "Unknown",
+                                reason="Previous print failed or was aborted",
+                                db=db,
+                            )
+                            continue
 
                     # Held by a sensor interlock (#1148). Checked before the
                     # busy_printers test that would otherwise swallow it
@@ -3527,48 +3647,6 @@ class PrintScheduler:
                             f"Busy: {printer_label(item.printer_id)} (drying)",
                         )
                         continue
-
-                    # Check condition (previous print success)
-                    if item.require_previous_success:
-                        if item.target_model and not await self._check_previous_success(db, item):
-                            # An "any model" job the scheduler put on this printer
-                            # (staged there for a short spool, then started): it
-                            # goes back to its model, which passes this printer
-                            # over for another (#3965). A job the user pinned has
-                            # no model and is skipped as before.
-                            logger.info(
-                                "Queue item %s: last print failed on printer %s — back to any %s",
-                                item.id,
-                                item.printer_id,
-                                item.target_model,
-                            )
-                            item.printer_id = None
-                            # Resolved against the printer it leaves (#3239).
-                            drop_printer_resolved(item)
-                            item.filament_short = False
-                            item.waiting_reason = None
-                            await db.commit()
-                            continue
-                        if not await self._check_previous_success(db, item):
-                            item.status = "skipped"
-                            item.error_message = "Previous print failed or was aborted"
-                            item.completed_at = datetime.now(timezone.utc)
-                            # Not pending any more, so not waiting for anything.
-                            item.waiting_reason = None
-                            await db.commit()
-                            logger.info("Skipped queue item %s - previous print failed", item.id)
-
-                            # Send notification
-                            job_name = await self._get_job_name(db, item)
-                            printer = await self._get_printer(db, item.printer_id)
-                            await notification_service.on_queue_job_skipped(
-                                job_name=job_name,
-                                printer_id=item.printer_id,
-                                printer_name=printer.name if printer else "Unknown",
-                                reason="Previous print failed or was aborted",
-                                db=db,
-                            )
-                            continue
 
                     # Resolve the AMS mapping when it's missing OR unresolved
                     # (all -1). A stored all-[-1] mapping is a bug artifact — a
@@ -3856,6 +3934,7 @@ class PrintScheduler:
                             short_filaments=short_filaments,
                             out_of_stock=out_of_stock,
                             failed_ids=candidate_failed,
+                            printing_ids=printing_now,
                         )
                         if match_id:
                             printer_id = match_id
@@ -5196,6 +5275,7 @@ class PrintScheduler:
         short_filaments: Callable[[int], Awaitable[list[TodoFilament]]] | None = None,
         out_of_stock: list[str] | None = None,
         failed_ids: set[int] | None = None,
+        printing_ids: set[int] | None = None,
     ) -> tuple[int | None, str | None]:
         """Find an idle, connected printer matching the model with compatible filaments.
 
@@ -5254,11 +5334,16 @@ class PrintScheduler:
             out_of_stock: Out parameter (#3590). Receives the bare text of each forced
                           filament the reason marks with ``_NO_STOCK_SUFFIX``.
             failed_ids: Printers whose last print failed, for a job set to "Only if the
-                        previous print succeeded" (#3965). An idle or switched-off one
+                        previous print succeeded" (#3965). One that is not printing
                         is named "Last print failed" and never returned, held for
-                        filament or woken; one that is printing stays "Busy", as the
-                        print it runs becomes its last. When nothing else is in the
-                        way the reason is ``MODEL_GATE_WAIT_REASON``.
+                        filament or woken, whatever else keeps it from the job: a
+                        plate to confirm, a sensor, drying (#4021). One that is
+                        printing stays "Busy", as the print it runs becomes its
+                        last. When nothing else is in the way the reason is
+                        ``MODEL_GATE_WAIT_REASON``.
+            printing_ids: Printers a print runs or is being started on (#4021): a
+                          queue job printing, claimed this pass, an upload in
+                          flight. A printer that reports a print running counts too.
 
         Returns:
             Tuple of (printer_id, waiting_reason):
@@ -5372,10 +5457,22 @@ class PrintScheduler:
             if wrong_nozzle:
                 printers_wrong_nozzle.append(wrong_nozzle)
                 continue
+            if failed_ids and printer.id in failed_ids and not _print_running(printer.id, printing_ids):
+                # Its failed last print holds it, whatever is loaded and whatever
+                # else keeps it from the job (#3965, #4021): a filament wait would
+                # be asked for and then refused by the gate, and switching it on
+                # would only wake it to be refused.
+                printers_failed.append(printer.name)
+                continue
+            # Out of plates or without a card, a printer with a short spool is
+            # named for it too, as a busy one is (#4020): refilled, it would
+            # only hold the job again.
             if printer.id in self._plate_changer_empty:
+                await short_while_taken(printer.id, printer.name)
                 printers_plate_empty.append(printer.name)
                 continue
             if printer.id in self._no_sd_card:
+                await short_while_taken(printer.id, printer.name)
                 printers_no_card.append(printer.name)
                 continue
             if printer.id in exclude_ids and refused_uploads and printer.id in refused_uploads:
@@ -5398,13 +5495,6 @@ class PrintScheduler:
 
             is_connected = printer_manager.is_connected(printer.id)
             is_idle = self._is_printer_idle(printer.id, require_plate_clear) if is_connected else False
-
-            if failed_ids and printer.id in failed_ids and (is_idle or not is_connected):
-                # Its failed last print holds it, whatever is loaded (#3965): a
-                # filament wait would be asked for and then refused by the gate,
-                # and switching it on would only wake it to be refused.
-                printers_failed.append(printer.name)
-                continue
 
             if not is_connected:
                 # An offline printer whose last known filament cannot run this
@@ -6675,6 +6765,22 @@ class PrintScheduler:
                 merged[slot_id - 1] = tray
                 filled = True
         return merged if filled else None
+
+    def start_mapping_unjudged(self, item: PrintQueueItem) -> bool:
+        """Whether Start cannot see the trays a pinned item would print from (#4022).
+
+        True for an item on a printer, not yet released with "Print Anyway",
+        whose printer reports no status or no trays: switched off, or not heard
+        from since a restart. ``mapping_for_start`` then has nothing to judge,
+        and a "Print Anyway" given now would keep a stored mapping nobody could
+        check, which dispatch trusts unchecked. Start releases such an item
+        without asking; dispatch checks its mapping once the trays are known
+        and holds it again if anything is short or missing.
+        """
+        if item.skip_filament_check or not item.printer_id:
+            return False
+        status = printer_manager.get_status(item.printer_id)
+        return status is None or not self._build_loaded_filaments(status)
 
     async def mapping_for_start(self, db: AsyncSession, item: PrintQueueItem) -> list | None:
         """The mapping a pinned item would print with if it were started now (#2799, #3966).
@@ -11701,6 +11807,11 @@ class PrintScheduler:
         and writes nothing to the item: settling it here could fail or rewrite
         a job that is not about to start. Records the spools for the "To do"
         list. None for "Print Anyway", when nothing is short or it cannot be told.
+
+        With a short spool, the requirements without a tray come first, as on
+        an idle printer (``_filament_wait_wanted``, #3966): named alone, the
+        short spool made the row offer "Print Anyway" and left the filament to
+        load out of the "To do" list (#4020).
         """
         if item.printer_id is None or item.skip_filament_check:
             return None
@@ -11711,13 +11822,22 @@ class PrintScheduler:
             deficit = await compute_deficit_for_queue_item(db, item, ams_mapping=mapping)
             if not deficit:
                 return None
+            unmatched = await self._unmatched_requirements(db, item, item.printer_id, mapping)
             self._record_hold(
-                item.id, item.printer_id, item.target_model, await self._deficit_todo_filaments(db, item, deficit)
+                item.id,
+                item.printer_id,
+                item.target_model,
+                [todo_filament_from_requirement(r) for r in unmatched]
+                + await self._deficit_todo_filaments(db, item, deficit),
             )
         except Exception as e:
             logger.debug("Queue item %s: short spools on taken printer %s not read: %s", item.id, item.printer_id, e)
             return None
-        return _describe_deficit(deficit), self._deficit_filaments(item.printer_id, deficit)
+        wanted = ", ".join(text for text in (_describe_unmatched(unmatched), _describe_deficit(deficit)) if text)
+        filaments = (_override_filaments(unmatched) if unmatched else []) + self._deficit_filaments(
+            item.printer_id, deficit
+        )
+        return wanted, filaments
 
     async def _filament_wait_wanted(
         self, db: AsyncSession, item: PrintQueueItem

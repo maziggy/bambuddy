@@ -1073,6 +1073,12 @@ class BambuCloudService:
             }.get(preset_type, "filament_settings_id")
 
             settings_id_value = updated_setting.get(settings_id_key, "")
+            if isinstance(settings_id_value, list):
+                # A Studio preset file stores the name as a one-element list
+                # (["My Preset"]); pasted into the editor it reaches us as is (#4001).
+                settings_id_value = next((str(item) for item in settings_id_value if item), "")
+            elif settings_id_value is not None and not isinstance(settings_id_value, str):
+                settings_id_value = str(settings_id_value)
             if settings_id_value:
                 # Remove surrounding quotes if present (e.g., '"foo"' -> 'foo')
                 updated_name = settings_id_value.strip('"')

@@ -122,8 +122,10 @@ export function SpoolFormModal({
   // The 3D Filament Profiles filament the spool is linked to (#2981). Loaded
   // with its own request, saved after the spool like the supplier links.
   const [threedfpFilamentId, setThreedfpFilamentId] = useState<number | null>(null);
-  const [threedfpTouched, setThreedfpTouched] = useState(false);
   const threedfpTouchedRef = useRef(false);
+  // The saved spool's onSuccess can still be the closure of the render before
+  // a lookup when Add is clicked right after it, so the save reads refs.
+  const threedfpFilamentIdRef = useRef<number | null>(null);
   const [quickAdd, setQuickAdd] = useState(false);
   const [quantity, setQuantity] = useState(1);
   // Quantity is offered in quick-add mode and when copying a spool.
@@ -827,7 +829,7 @@ export function SpoolFormModal({
   useEffect(() => {
     if (!isOpen) return;
     setThreedfpFilamentId(null);
-    setThreedfpTouched(false);
+    threedfpFilamentIdRef.current = null;
     threedfpTouchedRef.current = false;
     if (!spool) return;
     let cancelled = false;
@@ -835,7 +837,10 @@ export function SpoolFormModal({
       .getThreedfpSpoolLink(spoolmanMode ? 'spoolman' : 'inventory', spool.id)
       .then((link) => {
         // A lookup made before this answered is the user's choice.
-        if (!cancelled && !threedfpTouchedRef.current) setThreedfpFilamentId(link.filament_id);
+        if (!cancelled && !threedfpTouchedRef.current) {
+          threedfpFilamentIdRef.current = link.filament_id;
+          setThreedfpFilamentId(link.filament_id);
+        }
       })
       .catch((err) => console.error('Failed to load the 3D Filament Profiles link:', err));
     return () => {
@@ -1038,7 +1043,7 @@ export function SpoolFormModal({
 
   const linkThreedfp = (filamentId: number | null) => {
     threedfpTouchedRef.current = true;
-    setThreedfpTouched(true);
+    threedfpFilamentIdRef.current = filamentId;
     setThreedfpFilamentId(filamentId);
   };
 
@@ -1408,14 +1413,13 @@ export function SpoolFormModal({
 
   // The 3DFP link (#2981): saved when changed, and on a copy, which carries
   // the link of the spool it was copied from.
-  const shouldSaveThreedfpLink = threedfpTouched || (isCopying && threedfpFilamentId !== null);
-
   const saveThreedfpLink = async (spoolId: number): Promise<boolean> => {
-    if (!shouldSaveThreedfpLink) return true;
+    const filamentId = threedfpFilamentIdRef.current;
+    if (!threedfpTouchedRef.current && !(isCopying && filamentId !== null)) return true;
     // Nothing to remove on a spool that was just created.
-    if (!isEditing && threedfpFilamentId === null) return true;
+    if (!isEditing && filamentId === null) return true;
     try {
-      await api.setThreedfpSpoolLink(spoolmanMode ? 'spoolman' : 'inventory', spoolId, threedfpFilamentId);
+      await api.setThreedfpSpoolLink(spoolmanMode ? 'spoolman' : 'inventory', spoolId, filamentId);
       return true;
     } catch (err) {
       console.error('SpoolFormModal.saveThreedfpLink failed:', err);

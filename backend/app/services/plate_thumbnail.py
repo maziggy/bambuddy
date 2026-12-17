@@ -78,14 +78,16 @@ _render_lock = threading.Lock()
 _PLATE_GCODE_RE = re.compile(r"^Metadata/plate_(\d+)\.gcode$")
 
 
-def inject_plate_thumbnails_if_missing(threemf_bytes: bytes) -> bytes:
-    """Return ``threemf_bytes`` with ``plate_N.png`` injected for every
-    plate that's missing one.
+def inject_plate_thumbnails_if_missing(threemf_bytes: bytes, *, replace_existing: bool = False) -> bytes:
+    """Return ``threemf_bytes`` with ``plate_N.png`` injected.
 
-    No-op fast path when every plate already has a thumbnail — the input
-    bytes are returned verbatim (same object identity), so the common
-    case of a desktop-Studio-sliced 3MF flowing through this function
-    is essentially free.
+    By default only missing thumbnails are added, and the no-op fast path
+    returns the original object when every plate already has one. Explicit
+    geometry edits (manual rotations) pass ``replace_existing=True``: the
+    sidecar can carry forward source images whose orientation no longer
+    matches the sliced model, so affected previews are re-rendered. Multi-plate
+    replacements use per-plate instances and leave unmappable plates untouched
+    rather than putting one mixed-model render on every plate.
 
     On any failure the input bytes are returned unchanged. A missing
     thumbnail is a visual degradation; failing the slice would be worse.
@@ -93,7 +95,7 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes) -> bytes:
     try:
         with zipfile.ZipFile(io.BytesIO(threemf_bytes), "r") as zf:
             names = set(zf.namelist())
-            missing = _missing_plate_ids(names)
+            missing = _plate_ids(names) if replace_existing else _missing_plate_ids(names)
             if not missing:
                 return threemf_bytes
             if _MODEL_ROOT not in names:
@@ -105,6 +107,9 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes) -> bytes:
     except (zipfile.BadZipFile, OSError) as exc:
         logger.warning("plate_thumbnail: input is not a readable zip: %s", exc)
         return threemf_bytes
+
+    if replace_existing:
+        return _replace_plate_specific_thumbnails(threemf_bytes, missing)
 
     try:
         with _render_lock:
@@ -127,6 +132,11 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes) -> bytes:
         return threemf_bytes
 
 
+def _plate_ids(names: set[str]) -> list[int]:
+    """Every plate that has a G-code payload."""
+    return sorted(int(match.group(1)) for name in names if (match := _PLATE_GCODE_RE.match(name)))
+
+
 def _missing_plate_ids(names: set[str]) -> list[int]:
     """Plate IDs that have a ``plate_N.gcode`` but no ``plate_N.png``.
 
@@ -147,7 +157,104 @@ def _missing_plate_ids(names: set[str]) -> list[int]:
     return sorted(plate_ids)
 
 
-def _render_model_thumbnails(threemf_bytes: bytes) -> tuple[bytes | None, bytes | None]:
+def _plate_instance_indices(threemf_bytes: bytes) -> dict[int, set[int]]:
+    """Map plate IDs to raw build-item indexes from Bambu model settings.
+
+    ``instance_id`` counts repeated occurrences of one object ID. Resolve every
+    instance exactly, or omit that plate: an ambiguous mapping must never make
+    us render one plate's objects onto another plate's preview.
+    """
+    import lxml.etree as etree
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(threemf_bytes)) as zf:
+            _objects, build = _parse_model_file(zf, _MODEL_ROOT)
+            if "Metadata/model_settings.config" not in zf.namelist():
+                # Plain mesh-only 3MFs have no plate assignments because every
+                # build item is their one plate. Let the per-plate filter use
+                # that unambiguous whole model rather than preserving stale art.
+                plate_ids = _plate_ids(set(zf.namelist()))
+                return {plate_id: set(range(len(build))) for plate_id in plate_ids}
+            parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+            root = etree.fromstring(zf.read("Metadata/model_settings.config"), parser)
+
+        occurrence: dict[str, int] = {}
+        by_pair: dict[tuple[str, int], int] = {}
+        for index, (_reference, object_id, _transform) in enumerate(build):
+            instance_id = occurrence.get(object_id, 0)
+            occurrence[object_id] = instance_id + 1
+            by_pair[(object_id, instance_id)] = index
+
+        assignments: dict[int, set[int]] = {}
+        for plate in (element for element in root.iter() if _local(element.tag) == "plate"):
+            plate_id = None
+            indexes: set[int] = set()
+            valid = True
+            for metadata in (child for child in plate if _local(child.tag) == "metadata"):
+                if metadata.get("key") in ("plater_id", "plate_id"):
+                    try:
+                        plate_id = int(metadata.get("value", ""))
+                    except ValueError:
+                        valid = False
+            if plate_id is None:
+                continue
+            for instance in (child for child in plate if _local(child.tag) == "model_instance"):
+                values = {
+                    metadata.get("key"): metadata.get("value")
+                    for metadata in instance
+                    if _local(metadata.tag) == "metadata"
+                }
+                try:
+                    pair = (values["object_id"], int(values["instance_id"]))
+                except (KeyError, TypeError, ValueError):
+                    valid = False
+                    break
+                index = by_pair.get(pair)
+                if index is None:
+                    valid = False
+                    break
+                indexes.add(index)
+            if valid:
+                assignments[plate_id] = indexes
+        return assignments
+    except (zipfile.BadZipFile, OSError, KeyError, ValueError, RuntimeError, etree.Error) as exc:
+        logger.debug("plate_thumbnail: could not map plates to model instances: %s", exc)
+        return {}
+
+
+def _replace_plate_specific_thumbnails(threemf_bytes: bytes, plate_ids: list[int]) -> bytes:
+    """Re-render each mappable plate independently, never as one mixed plate."""
+    assignments = _plate_instance_indices(threemf_bytes)
+    rendered: dict[int, tuple[bytes, bytes]] = {}
+    try:
+        with _render_lock:
+            for plate_id in plate_ids:
+                indexes = assignments.get(plate_id)
+                if indexes is None:
+                    logger.debug("plate_thumbnail: plate %s has no safe instance map; keeping its image", plate_id)
+                    continue
+                if not indexes:
+                    continue
+                large, small = _render_model_thumbnails(threemf_bytes, instance_indexes=indexes)
+                if large is not None and small is not None:
+                    rendered[plate_id] = (large, small)
+    except Exception as exc:
+        logger.warning("plate_thumbnail: per-plate render failed; keeping source images: %s", exc, exc_info=True)
+        return threemf_bytes
+    if not rendered:
+        return threemf_bytes
+    try:
+        return _inject_rendered_pngs(threemf_bytes, rendered)
+    except (zipfile.BadZipFile, OSError) as exc:
+        logger.warning("plate_thumbnail: zip re-pack failed: %s", exc)
+        return threemf_bytes
+
+
+def _render_model_thumbnails(
+    threemf_bytes: bytes,
+    *,
+    instance_indexes: set[int] | None = None,
+) -> tuple[bytes | None, bytes | None]:
     """Render an isometric view of the 3MF's model at both plate sizes.
 
     Returns (large, small) PNG bytes, or (None, None) if the model
@@ -177,7 +284,7 @@ def _render_model_thumbnails(threemf_bytes: bytes) -> tuple[bytes | None, bytes 
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
     with zipfile.ZipFile(io.BytesIO(threemf_bytes), "r") as zf:
-        placed = _load_plate_geometry(zf, trimesh, _repair_winding)
+        placed = _load_plate_geometry(zf, trimesh, _repair_winding, instance_indexes=instance_indexes)
     if placed is None:
         return None, None
     vertices, faces = placed
@@ -244,8 +351,8 @@ def _parse_model_file(zf: zipfile.ZipFile, path: str) -> tuple[dict[str, _Object
     are all off; trimesh, which this replaces here, parses the same files with
     lxml already.
     """
+    import lxml.etree as etree
     import numpy as np
-    from lxml import etree
 
     objects: dict[str, _Object3MF] = {}
     build: list = []
@@ -306,7 +413,13 @@ def _parse_model_file(zf: zipfile.ZipFile, path: str) -> tuple[dict[str, _Object
     return objects, build
 
 
-def _load_plate_geometry(zf: zipfile.ZipFile, trimesh, repair_winding):
+def _load_plate_geometry(
+    zf: zipfile.ZipFile,
+    trimesh,
+    repair_winding,
+    *,
+    instance_indexes: set[int] | None = None,
+):
     """The plate as one (vertices, faces) pair, every instance placed, within budget.
 
     Not ``trimesh.load``: its 3MF reader re-parses a ``p:path`` component's file
@@ -351,7 +464,9 @@ def _load_plate_geometry(zf: zipfile.ZipFile, trimesh, repair_winding):
         for ref, child_id, child_matrix in obj.components:
             place(ref or path, child_id, matrix @ child_matrix, depth + 1, trail | {key})
 
-    for ref, object_id, matrix in build:
+    for index, (ref, object_id, matrix) in enumerate(build):
+        if instance_indexes is not None and index not in instance_indexes:
+            continue
         place(ref or _MODEL_ROOT, object_id, matrix, 0, frozenset())
 
     if count > _MAX_PLACEMENTS:
@@ -497,17 +612,31 @@ def _inject_pngs(
     large_png: bytes,
     small_png: bytes,
 ) -> bytes:
-    """Copy every entry from the input zip to a new one, then append the
-    plate PNGs. Re-pack rather than mutate-in-place because zipfile doesn't
-    support adding entries to an existing archive read from bytes."""
+    """Add or replace one rendered image pair for each requested plate."""
+    return _inject_rendered_pngs(
+        threemf_bytes,
+        dict.fromkeys(plate_ids, (large_png, small_png)),
+    )
+
+
+def _inject_rendered_pngs(threemf_bytes: bytes, rendered: dict[int, tuple[bytes, bytes]]) -> bytes:
+    """Inject plate-specific image pairs without leaving duplicate ZIP entries."""
+    replacements = {
+        name: data
+        for plate_id, (large, small) in rendered.items()
+        for name, data in (
+            (f"Metadata/plate_{plate_id}.png", large),
+            (f"Metadata/plate_{plate_id}_small.png", small),
+        )
+    }
     out_buf = io.BytesIO()
     with (
         zipfile.ZipFile(io.BytesIO(threemf_bytes), "r") as src,
         zipfile.ZipFile(out_buf, "w", zipfile.ZIP_DEFLATED) as dst,
     ):
         for item in src.infolist():
-            dst.writestr(item, src.read(item.filename))
-        for n in plate_ids:
-            dst.writestr(f"Metadata/plate_{n}.png", large_png)
-            dst.writestr(f"Metadata/plate_{n}_small.png", small_png)
+            if item.filename not in replacements:
+                dst.writestr(item, src.read(item.filename))
+        for name, data in replacements.items():
+            dst.writestr(name, data)
     return out_buf.getvalue()

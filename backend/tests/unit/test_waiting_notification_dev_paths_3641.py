@@ -122,3 +122,59 @@ async def test_a_pinned_short_spool_on_a_printer_without_its_card_names_the_slot
     assert kwargs["waiting_reason"] == f"Waiting for filament: {_DEFICIT_TEXT} | No SD card: X1C-1"
     assert kwargs["printer_id"] == 1
     assert kwargs["filaments"] == [SHORT_SLOT]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("attr", "words"),
+    [("_plate_changer_empty", "Plate changer empty: X1C-3"), ("_no_sd_card", "No SD card: X1C-3")],
+    ids=["plate-changer-empty", "no-sd-card"],
+)
+async def test_a_model_job_names_the_short_spool_of_a_printer_that_cannot_take_it(ctx, attr, words):
+    """#4020: a printer out of plates or without its card, and short, names its short spool."""
+    await _mode(ctx, hours="None")
+    await _add_item(ctx)
+    scheduler = PrintScheduler()
+    setattr(scheduler, attr, {3: "X1C-3"})
+    status = SimpleNamespace(
+        raw_data={"ams": [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "B39DDBFF"}]}]},
+        state="IDLE",
+    )
+    patches = [
+        *_todo(scheduler),
+        patch.object(scheduler, "_load_plate_changers", AsyncMock()),
+        patch.object(scheduler, "_load_no_sd_card", AsyncMock()),
+        patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=status)),
+    ]
+
+    result = await _run(ctx, scheduler, short={3}, idle=lambda pid: pid == 3, extra_patches=patches)
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == (
+        f"Waiting for filament: X1C-3 (needs more filament) | {words} | Busy: X1C-1, X1C-2"
+    )
+    assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="B39DDBFF", slot="A1")]
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_job_on_a_busy_printer_carries_the_missing_filament_before_the_short_spool(ctx):
+    """#4020: on a taken printer the missing filament is named next to the short spool, first."""
+    await _mode(ctx, hours="None")
+    item_id = await _add_item(ctx, printer_id=1)
+    scheduler = PrintScheduler()
+
+    result = await _run(
+        ctx,
+        scheduler,
+        deficit_items={item_id},
+        unmatched_items={item_id},
+        idle=lambda pid: False,
+        extra_patches=_todo(scheduler),
+    )
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == f"Waiting for filament: {_BROWN_TEXT}, {_DEFICIT_TEXT} | Busy: X1C-1"
+    assert kwargs["printer_id"] == 1
+    assert kwargs["filaments"] == [BROWN, SHORT_SLOT]

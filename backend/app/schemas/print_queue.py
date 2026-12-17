@@ -677,16 +677,20 @@ class QueueTodoEntry(BaseModel):
         "start_staged",
         "sensor_interlock",
         "power_on_failed",
+        "last_print_failed",
         "restore_file",
     ]
     jobs: list[QueueTodoJob]
     # What a load_filament entry waits for: filaments to load, or spools that are too short.
     filaments: list[QueueTodoFilament] = []
-    # Printers where loading ``filaments`` lets a model job start; empty for other kinds.
+    # Printers where loading ``filaments`` lets a model job start, or whose failed
+    # last print holds it (last_print_failed); empty for other kinds.
     printers: list[QueueTodoPrinter] = []
     detail: str | None = None
     # plate_changer_empty: the count a refill resets the plate changer to (#3575).
     plate_capacity: int | None = None
+    # last_print_failed: the model whose printers Resume clears (#4021).
+    model: str | None = None
 
 
 class QueueTodoGroup(BaseModel):

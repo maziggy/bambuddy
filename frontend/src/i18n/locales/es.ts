@@ -1995,6 +1995,8 @@ export default {
       duplicated: 'Se añadieron {{count}} trabajo(s) al final de la cola',
       duplicateFailed: 'No se pudieron duplicar los elementos',
       duplicateSkipped: 'Se añadieron {{count}} trabajo(s); se omitieron {{skipped}} que no se pueden duplicar',
+      requeued: 'Vuelto a poner en cola con su configuración original',
+      requeueFailed: 'Este trabajo no se puede volver a poner en cola: falta su archivo o no puedes ponerlo en cola',
       batchCreated: 'Lote "{{name}}" creado',
       batchCreateFailed: 'Error al crear el lote',
       batchUngrouped: '{{count}} elemento(s) desagrupado(s)',

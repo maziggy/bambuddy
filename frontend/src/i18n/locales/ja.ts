@@ -1994,6 +1994,8 @@ export default {
       duplicated: 'キューの末尾に{{count}}件追加しました',
       duplicateFailed: '複製に失敗しました',
       duplicateSkipped: '{{count}}件を追加しました。複製できない{{skipped}}件はスキップしました',
+      requeued: '元の設定で再キューしました',
+      requeueFailed: 'このジョブは再キューできません。ファイルが削除されたか、キューに追加する権限がありません',
       batchCreated: 'バッチ「{{name}}」を作成しました',
       batchCreateFailed: 'バッチの作成に失敗しました',
       batchUngrouped: '{{count}}件のグループを解除しました',

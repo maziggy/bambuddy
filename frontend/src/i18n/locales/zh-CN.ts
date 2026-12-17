@@ -1995,6 +1995,8 @@ export default {
       duplicated: '已将 {{count}} 个任务添加到队列末尾',
       duplicateFailed: '复制失败',
       duplicateSkipped: '已添加 {{count}} 个任务；跳过了 {{skipped}} 个无法复制的任务',
+      requeued: '已按原始设置重新加入队列',
+      requeueFailed: '无法重新加入此任务：文件已不存在或您无权将其加入队列',
       batchCreated: '已创建批次"{{name}}"',
       batchCreateFailed: '创建批次失败',
       batchUngrouped: '已取消分组 {{count}} 项',

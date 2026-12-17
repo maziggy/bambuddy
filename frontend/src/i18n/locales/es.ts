@@ -1743,6 +1743,7 @@ export default {
       tooltip: 'Trabajo más corto primero — el planificador prioriza las impresiones más cortas',
     },
     addedBy: 'Añadido por {{name}}',
+    costCenter: 'Centro de costes: {{name}}',
     nextInQueue: 'Siguiente en la cola',
     alternative: 'Alternativa',
     alternativeHint: 'La primera opción es {{model}}; esta impresora toma el trabajo cuando no hay ninguna {{model}} libre.',

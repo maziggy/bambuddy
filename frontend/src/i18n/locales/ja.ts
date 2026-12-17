@@ -1742,6 +1742,7 @@ export default {
       tooltip: '短いジョブ優先 — スケジューラーが短い印刷を優先します',
     },
     addedBy: '{{name}} が追加',
+    costCenter: 'コストセンター: {{name}}',
     nextInQueue: '次のキュー',
     alternative: '代替',
     alternativeHint: '第一候補は {{model}} です。空いている {{model}} がないとき、このプリンターがジョブを引き受けます。',

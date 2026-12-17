@@ -1753,6 +1753,7 @@ export default {
       tooltip: 'Kortast jobb först — schemaläggaren prioriterar korta utskrifter',
     },
     addedBy: 'Tillagd av {{name}}',
+    costCenter: 'Kostnadsställe: {{name}}',
     nextInQueue: 'Nästa i kön',
     alternative: 'Alternativ',
     alternativeHint: 'Förstahandsval är {{model}}; den här skrivaren tar jobbet när ingen {{model}} är ledig.',

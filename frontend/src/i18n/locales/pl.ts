@@ -1755,6 +1755,7 @@ export default {
       tooltip: 'Najkrótsze zadanie najpierw — harmonogram priorytetyzuje krótsze wydruki',
     },
     addedBy: 'Dodane przez {{name}}',
+    costCenter: 'Centrum kosztów: {{name}}',
     nextInQueue: 'Następny w kolejce',
     alternative: 'Alternatywa',
     alternativeHint: 'Pierwszy wybór to {{model}}; ta drukarka przejmie zadanie, gdy żadna {{model}} nie będzie wolna.',

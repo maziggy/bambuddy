@@ -1743,6 +1743,7 @@ export default {
       tooltip: '最短任务优先 — 调度器优先处理较短的打印任务',
     },
     addedBy: '由 {{name}} 添加',
+    costCenter: '成本中心：{{name}}',
     nextInQueue: '队列中的下一个',
     alternative: '备选',
     alternativeHint: '首选是 {{model}}；没有空闲的 {{model}} 时，这台打印机接手此任务。',

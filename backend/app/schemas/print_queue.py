@@ -266,6 +266,9 @@ class PrintQueueItemResponse(BaseModel):
     archive_id: int | None  # None if library_file_id is set (archive created at print start)
     library_file_id: int | None  # For queue items from library files
     cost_center_id: int | None = None
+    # The center's name, for the queue row and for an editor who may not
+    # read the center itself (#4026)
+    cost_center_name: str | None = None
     estimated_cost: float | None = None
     position: int
     scheduled_time: UTCDatetime

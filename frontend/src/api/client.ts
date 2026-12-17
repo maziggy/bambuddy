@@ -3270,6 +3270,8 @@ export interface PrintQueueItem {
   archive_id: number | null;
   library_file_id: number | null;
   cost_center_id: number | null;
+  // The center's name, readable by anyone who may see the item (#4026)
+  cost_center_name?: string | null;
   estimated_cost: number | null;
   position: number;
   scheduled_time: string | null;

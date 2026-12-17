@@ -2002,6 +2002,8 @@ export default {
       duplicated: 'Added {{count}} job(s) to the end of the queue',
       duplicateFailed: 'Failed to duplicate items',
       duplicateSkipped: 'Added {{count}} job(s); skipped {{skipped}} that can\'t be duplicated',
+      requeued: 'Re-queued with its original settings',
+      requeueFailed: 'This job can\'t be re-queued: its file is gone or you may not queue it',
       batchCreated: 'Batch "{{name}}" created',
       batchCreateFailed: 'Failed to create batch',
       batchUngrouped: 'Ungrouped {{count}} item(s)',

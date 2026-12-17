@@ -2013,6 +2013,8 @@ export default {
       duplicated: 'Úlohy přidané na konec fronty: {{count}}',
       duplicateFailed: 'Duplikování položek se nezdařilo',
       duplicateSkipped: 'Přidané úlohy: {{count}}; přeskočeno (nelze duplikovat): {{skipped}}',
+      requeued: 'Znovu zařazeno s původním nastavením',
+      requeueFailed: 'Tuto úlohu nelze znovu zařadit: soubor chybí nebo ji nemůžete zařadit',
       batchCreated: 'Dávka „{{name}}“ vytvořena',
       batchCreateFailed: 'Vytvoření dávky se nezdařilo',
       batchUngrouped: 'Položky se zrušeným seskupením: {{count}}',

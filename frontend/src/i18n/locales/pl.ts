@@ -2002,6 +2002,8 @@ export default {
       duplicated: 'Dodano zadania na koniec kolejki: {{count}}',
       duplicateFailed: 'Nie udało się zduplikować elementów',
       duplicateSkipped: 'Dodano zadania: {{count}}; pominięto {{skipped}}, których nie można zduplikować',
+      requeued: 'Ponownie dodano do kolejki z pierwotnymi ustawieniami',
+      requeueFailed: 'Nie można ponownie dodać tego zadania do kolejki: brak pliku lub nie masz uprawnień',
       batchCreated: 'Utworzono serię "{{name}}"',
       batchCreateFailed: 'Nie udało się utworzyć serii',
       batchUngrouped: 'Rozgrupowane elementy: {{count}}',

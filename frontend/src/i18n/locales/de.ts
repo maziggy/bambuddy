@@ -1984,6 +1984,8 @@ export default {
       duplicated: '{{count}} Auftrag/Aufträge am Ende der Warteschlange hinzugefügt',
       duplicateFailed: 'Duplizieren fehlgeschlagen',
       duplicateSkipped: '{{count}} Auftrag/Aufträge hinzugefügt; {{skipped}} nicht duplizierbare übersprungen',
+      requeued: 'Mit den ursprünglichen Einstellungen erneut eingereiht',
+      requeueFailed: 'Dieser Auftrag kann nicht erneut eingereiht werden: Die Datei fehlt oder du darfst sie nicht einreihen',
       batchCreated: 'Stapel „{{name}}“ erstellt',
       batchCreateFailed: 'Stapel konnte nicht erstellt werden',
       batchUngrouped: '{{count}} Eintrag/Einträge aus Stapel gelöst',

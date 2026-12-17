@@ -1984,6 +1984,8 @@ export default {
       duplicated: '{{count}} tâche(s) ajoutée(s) à la fin de la file',
       duplicateFailed: 'Échec de la duplication des éléments',
       duplicateSkipped: '{{count}} tâche(s) ajoutée(s) ; {{skipped}} non duplicable(s) ignorée(s)',
+      requeued: 'Remis en file avec ses réglages d\'origine',
+      requeueFailed: 'Cette tâche ne peut pas être remise en file : son fichier a disparu ou vous ne pouvez pas la mettre en file',
       batchCreated: 'Lot « {{name}} » créé',
       batchCreateFailed: 'Échec de la création du lot',
       batchUngrouped: '{{count}} élément(s) dégroupé(s)',

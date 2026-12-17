@@ -2345,9 +2345,28 @@ async def _ensure_batch_in_scope(db: AsyncSession, batch_id: int, printer_scope:
         raise HTTPException(404, "Batch not found")
 
 
-# Jobs a copy can be made of: queued, or printing now. A copy of a finished job
-# is a re-queue from History, with the print dialog.
-_DUPLICABLE_STATUSES = ("pending", "printing")
+# Jobs a copy can be made of: queued, printing now, or in History (a re-queue,
+# #4018), which comes back with the settings it was queued with.
+_HISTORY_STATUSES = ("completed", "failed", "cancelled", "skipped")
+_DUPLICABLE_STATUSES = ("pending", "printing", *_HISTORY_STATUSES)
+
+
+async def _runs_owed(db: AsyncSession, sources: list[PrintQueueItem]) -> dict[tuple[int | None, int | None], int]:
+    """Runs each order plate still owes, for the History jobs among *sources*.
+
+    A re-queued run of an active order takes one of these (#4018): a failed,
+    cancelled or skipped run is not counted as dispatched, so its plate owes
+    it again, and the copy is that run rather than an extra job.
+    """
+    batch_ids = {s.batch_id for s in sources if s.batch_id is not None and s.status in _HISTORY_STATUSES}
+    owed: dict[tuple[int | None, int | None], int] = {}
+    for batch_id in batch_ids:
+        batch = await db.get(PrintBatch, batch_id)
+        if batch is None or batch.status != "active":
+            continue
+        for plate in (await load_progress(db, batch)).plates:
+            owed[(batch_id, plate.plate_id)] = plate.remaining
+    return owed
 
 
 @router.post("/duplicate", response_model=PrintQueueDuplicateResponse)
@@ -2366,14 +2385,14 @@ async def duplicate_queue_items(
     candidates, project, mappings and print options, but a new run. On an
     "any printer of a model" job the printer the scheduler picked, and what
     was worked out for it (tray mapping, "Print Anyway", nozzle choice), stay
-    with the original. Not copied either: the scheduled time, the batch (the
-    copy is an extra job, not one of the order's runs) and a ``manual_start``
-    the scheduler set (``held_by_scheduler``).
+    with the original. Not copied either: the scheduled time and a
+    ``manual_start`` the scheduler set (``held_by_scheduler``). The copy is an
+    extra job, not one of the order's runs, except for a History job (the
+    Re-queue button, #4018) whose active order still owes its plate a run.
 
     Gated like ``POST /queue/``: the caller must be able to see the job and to
     queue its files, and the copy's target has to be in their printer scope.
-    A job that fails any of that, is not queued or printing, or is a
-    printer-card upload whose file goes when the original dispatches (#2819),
+    A job that fails any of that, or is a printer-card upload whose file goes when the original dispatches (#2819),
     gets no copy and counts as skipped.
     """
     from backend.app.services.print_scheduler import held_by_scheduler
@@ -2427,9 +2446,14 @@ async def duplicate_queue_items(
     if sources:
         await lock_queue_positions(db)
         position = await next_queue_position(db)
+        owed = await _runs_owed(db, sources)
         for source in sources:
             clone = await add_queue_item_clone(db, source, position=position, created_by_id=actor.id if actor else None)
-            clone.batch_id = None
+            run = (source.batch_id, source.plate_id)
+            if source.status in _HISTORY_STATUSES and owed.get(run, 0) > 0:
+                owed[run] -= 1
+            else:
+                clone.batch_id = None
             if held_by_scheduler(source):
                 clone.manual_start = False
             # The dispatcher's own jobs wait for review (#1620), as an order's

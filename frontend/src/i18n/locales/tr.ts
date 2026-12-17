@@ -1984,6 +1984,8 @@ export default {
       duplicated: 'Kuyruğun sonuna {{count}} iş eklendi',
       duplicateFailed: 'Öğeler çoğaltılamadı',
       duplicateSkipped: '{{count}} iş eklendi; çoğaltılamayan {{skipped}} iş atlandı',
+      requeued: 'Orijinal ayarlarıyla yeniden kuyruğa alındı',
+      requeueFailed: 'Bu iş yeniden kuyruğa alınamıyor: dosyası yok veya kuyruğa alma izniniz yok',
       batchCreated: '"{{name}}" yığını oluşturuldu',
       batchCreateFailed: 'Yığın oluşturma başarısız',
       batchUngrouped: '{{count}} öğe gruptan çıkarıldı',

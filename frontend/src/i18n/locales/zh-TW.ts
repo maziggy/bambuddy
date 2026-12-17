@@ -1984,6 +1984,8 @@ export default {
       duplicated: '已將 {{count}} 個工作加入佇列末尾',
       duplicateFailed: '複製失敗',
       duplicateSkipped: '已新增 {{count}} 個工作；略過 {{skipped}} 個無法複製的工作',
+      requeued: '已依原始設定重新加入佇列',
+      requeueFailed: '無法重新加入此工作：檔案已不存在或您無權將其加入佇列',
       batchCreated: '已建立批次「{{name}}」',
       batchCreateFailed: '建立批次失敗',
       batchUngrouped: '已取消分組 {{count}} 項',

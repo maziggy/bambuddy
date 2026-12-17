@@ -1984,6 +1984,8 @@ export default {
       duplicated: '{{count}} trabalho(s) adicionado(s) ao fim da fila',
       duplicateFailed: 'Falha ao duplicar os itens',
       duplicateSkipped: '{{count}} trabalho(s) adicionado(s); {{skipped}} que não podem ser duplicados foram ignorados',
+      requeued: 'Recolocado na fila com as configurações originais',
+      requeueFailed: 'Este trabalho não pode ser recolocado na fila: o arquivo não existe mais ou você não pode colocá-lo na fila',
       batchCreated: 'Lote "{{name}}" criado',
       batchCreateFailed: 'Falha ao criar o lote',
       batchUngrouped: '{{count}} item(ns) desagrupado(s)',

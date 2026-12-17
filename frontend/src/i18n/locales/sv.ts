@@ -2000,6 +2000,8 @@ export default {
       duplicated: 'Lade till {{count}} jobb sist i kön',
       duplicateFailed: 'Det gick inte att duplicera objekten',
       duplicateSkipped: 'Lade till {{count}} jobb; hoppade över {{skipped}} som inte kan dupliceras',
+      requeued: 'Köades igen med sina ursprungliga inställningar',
+      requeueFailed: 'Jobbet kan inte köas igen: filen finns inte längre eller du får inte köa den',
       batchCreated: 'Batch "{{name}}" skapad',
       batchCreateFailed: 'Kunde inte skapa batch',
       batchUngrouped: 'Avgrupperade {{count}} post(er)',

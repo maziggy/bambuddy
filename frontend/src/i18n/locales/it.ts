@@ -1984,6 +1984,8 @@ export default {
       duplicated: 'Aggiunti {{count}} lavori in fondo alla coda',
       duplicateFailed: 'Impossibile duplicare gli elementi',
       duplicateSkipped: 'Aggiunti {{count}} lavori; saltati {{skipped}} non duplicabili',
+      requeued: 'Rimesso in coda con le impostazioni originali',
+      requeueFailed: 'Questo lavoro non può essere rimesso in coda: il file non c\'è più o non puoi metterlo in coda',
       batchCreated: 'Lotto «{{name}}» creato',
       batchCreateFailed: 'Creazione lotto non riuscita',
       batchUngrouped: '{{count}} elemento/i separato/i',

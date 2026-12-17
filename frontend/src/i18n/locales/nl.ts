@@ -2000,6 +2000,8 @@ export default {
       duplicated: '{{count}} taak/taken achteraan de wachtrij toegevoegd',
       duplicateFailed: 'Dupliceren van items mislukt',
       duplicateSkipped: '{{count}} taak/taken toegevoegd; {{skipped}} niet-dupliceerbare overgeslagen',
+      requeued: 'Opnieuw in de wachtrij gezet met de oorspronkelijke instellingen',
+      requeueFailed: 'Deze taak kan niet opnieuw in de wachtrij: het bestand is weg of je mag het niet in de wachtrij zetten',
       batchCreated: 'Batch "{{name}}" gemaakt',
       batchCreateFailed: 'Batch maken mislukt',
       batchUngrouped: 'Groepering van {{count}} item(s) opgeheven',

@@ -1895,6 +1895,8 @@ export default {
       duplicated: '대기열 끝에 작업 {{count}}개를 추가했습니다',
       duplicateFailed: '항목을 복제하지 못했습니다',
       duplicateSkipped: '작업 {{count}}개를 추가했습니다. 복제할 수 없는 {{skipped}}개는 건너뛰었습니다',
+      requeued: '원래 설정으로 다시 대기열에 추가했습니다',
+      requeueFailed: '이 작업은 다시 대기열에 추가할 수 없습니다. 파일이 없거나 대기열에 추가할 권한이 없습니다',
       batchCreated: '"{{name}}" 배치를 만들었습니다',
       batchCreateFailed: '배치 만들기에 실패했습니다',
       batchUngrouped: '{{count}}개 항목의 그룹을 해제했습니다',

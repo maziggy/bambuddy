@@ -2512,6 +2512,11 @@ function PrinterCard({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isDropUploading, setIsDropUploading] = useState(false);
   const printerActionsMenuRef = useRef<HTMLDivElement>(null);
+  // The "More" menu is drawn in a portal at `position: fixed` (#4025): opening
+  // upward inside the card, it ran off the top of the page for a card in the
+  // first row of a short window, and Edit could not be reached.
+  const printerActionsPanelRef = useRef<HTMLDivElement>(null);
+  const [actionsMenuPos, setActionsMenuPos] = useState<{ left: number; top: number; maxHeight?: number } | null>(null);
   // Viewport coordinates, because the camera mode menu is a `ContextMenu` at
   // `position: fixed`. The button sits in the card's footer, so a menu drawn
   // inside the card would have to open upward into the card body; anchored to
@@ -4122,18 +4127,53 @@ function PrinterCard({
     };
   }, [status?.ams_status_main, refreshingSlot]);
 
+  // Above the button when it fits, below it when not, and pinned to the
+  // window (scrolling) when neither side has room.
+  useLayoutEffect(() => {
+    if (!showMenu) {
+      setActionsMenuPos(null);
+      return;
+    }
+    const anchor = printerActionsMenuRef.current?.getBoundingClientRect();
+    const panel = printerActionsPanelRef.current;
+    if (!anchor || !panel) return;
+    const margin = 8;
+    const gap = 8;
+    const height = panel.offsetHeight;
+    const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - panel.offsetWidth - margin));
+    if (anchor.top - gap - height >= margin) {
+      setActionsMenuPos({ left, top: anchor.top - gap - height });
+    } else if (anchor.bottom + gap + height <= window.innerHeight - margin) {
+      setActionsMenuPos({ left, top: anchor.bottom + gap });
+    } else {
+      setActionsMenuPos({ left, top: margin, maxHeight: window.innerHeight - 2 * margin });
+    }
+  }, [showMenu]);
+
   useEffect(() => {
     if (!showMenu) return;
 
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (!printerActionsMenuRef.current?.contains(target)) {
+      if (!printerActionsMenuRef.current?.contains(target) && !printerActionsPanelRef.current?.contains(target)) {
         setShowMenu(false);
       }
     };
+    // A fixed menu would stay put while its button moves away.
+    const handleScroll = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node) || !printerActionsPanelRef.current?.contains(target)) setShowMenu(false);
+    };
+    const handleResize = () => setShowMenu(false);
 
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
+    };
   }, [showMenu]);
 
   if (shouldHide) {
@@ -4403,8 +4443,19 @@ function PrinterCard({
       >
         <MoreVertical className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
       </Button>
-      {showMenu && (
-        <div className="absolute left-0 bottom-full mb-2 w-48 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg z-20">
+      {showMenu && createPortal(
+        <div
+          ref={printerActionsPanelRef}
+          data-testid="printer-actions-menu"
+          className="fixed w-48 overflow-y-auto bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg z-50"
+          style={{
+            ...cardScaleStyle,
+            left: actionsMenuPos?.left ?? 0,
+            top: actionsMenuPos?.top ?? 0,
+            maxHeight: actionsMenuPos?.maxHeight,
+            visibility: actionsMenuPos ? 'visible' : 'hidden',
+          }}
+        >
           <button
             className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${
               hasPermission('printers:update')
@@ -4524,7 +4575,8 @@ function PrinterCard({
             <Trash2 className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
             {t('common.delete')}
           </button>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

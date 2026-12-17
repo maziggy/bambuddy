@@ -266,3 +266,14 @@ export function requestCameraPopIn(
     channel.postMessage({ type: 'pop-in-offer', requestId, printerId, printerName } satisfies PopInMessage);
   });
 }
+
+/**
+ * The printer's live view is an external camera: enabled and with a URL
+ * (#3870). Then it has no Chamber / BirdsEye to switch or pick between. The
+ * backend's switch endpoint applies the same rule.
+ */
+export function hasExternalCamera(
+  printer?: { external_camera_enabled?: boolean | null; external_camera_url?: string | null } | null,
+): boolean {
+  return !!(printer?.external_camera_enabled && printer.external_camera_url);
+}

@@ -224,3 +224,56 @@ describe('ToastContext auto-dismiss timing by type', () => {
     expect(showAndAdvance('info', 3000)).toBe(false);
   });
 });
+
+describe('ToastContext toast with an id (#3870)', () => {
+  // A camera switch the printer did not confirm shows its error under an id,
+  // so a retry's error replaces it and a late confirmation can take it down.
+  function IdToastProbe() {
+    const { showToast } = useToast();
+    return (
+      <>
+        <button data-testid="first" onClick={() => showToast('first try failed', 'error', { id: 'switch-1', durationMs: 5000 })} />
+        <button data-testid="second" onClick={() => showToast('second try failed', 'error', { id: 'switch-1', durationMs: 5000 })} />
+      </>
+    );
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('replaces the toast shown with the same id, and the first one\'s timer no longer takes it down', () => {
+    const { getByTestId, queryByText, getAllByText } = render(
+      <ToastProvider>
+        <IdToastProbe />
+      </ToastProvider>,
+    );
+    act(() => {
+      getByTestId('first').click();
+    });
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    act(() => {
+      getByTestId('second').click();
+    });
+
+    // One toast, the new one.
+    expect(queryByText('first try failed')).toBeNull();
+    expect(getAllByText('second try failed')).toHaveLength(1);
+
+    // Past the first toast's 5 s: the second has its own full 5 s.
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(queryByText('second try failed')).not.toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    expect(queryByText('second try failed')).toBeNull();
+  });
+});

@@ -425,6 +425,55 @@ describe('PrintersPage AI detection badge — no verdict is not Safe (#2952)', (
     );
   });
 
+  it('reads "AI paused" on a medium card when detection waits for its camera, with a reason for every viewer (#3870)', async () => {
+    // What a viewer without settings:read gets: the code, no reason string.
+    withPerPrinter({ class: 'error', frame_count: 0, score: 0, error: null, error_code: 'camera_not_live' });
+
+    render(<PrintersPage />);
+
+    // Names its subject and keeps the detection icon: a bare "Paused" with a
+    // pause icon read as the print's state.
+    const badge = await screen.findByText('AI paused');
+    expect(badge.closest('button')?.querySelector('svg.lucide-scan-eye')).not.toBeNull();
+    expect(badge.closest('button')).toHaveAttribute(
+      'title',
+      'AI Failure Detection is not checking this print: BirdsEye is live - click for details'
+    );
+    expect(screen.queryByText('Not checking')).not.toBeInTheDocument();
+  });
+
+  it('builds the paused reason from the code even when the backend sent its own (#3870)', async () => {
+    withPerPrinter({
+      class: 'error',
+      frame_count: 0,
+      score: 0,
+      error: 'Detection reads the chamber camera, but the birdseye camera is live. It resumes when the chamber camera is live again.',
+      error_code: 'camera_not_live',
+    });
+
+    render(<PrintersPage />);
+
+    const badge = await screen.findByText('AI paused');
+    expect(badge.closest('button')).toHaveAttribute(
+      'title',
+      'AI Failure Detection is not checking this print: BirdsEye is live - click for details'
+    );
+  });
+
+  it('reads "Detection paused" in full on a large card (#3870)', async () => {
+    vi.mocked(localStorage.getItem).mockImplementation((key: string) => (key === 'printerCardSize' ? '3' : null));
+    withPerPrinter({ class: 'error', frame_count: 0, score: 0, error: null, error_code: 'camera_not_live' });
+
+    try {
+      render(<PrintersPage />);
+
+      expect(await screen.findByText('Detection paused')).toBeInTheDocument();
+      expect(screen.queryByText('AI paused')).not.toBeInTheDocument();
+    } finally {
+      vi.mocked(localStorage.getItem).mockReset();
+    }
+  });
+
   it("prefers this printer's own reason over the service-wide last error", async () => {
     server.use(
       http.get('/api/v1/obico/printer-status', () =>

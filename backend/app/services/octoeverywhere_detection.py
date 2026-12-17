@@ -24,7 +24,9 @@ from sqlalchemy import select
 
 from backend.app.core.database import async_session
 from backend.app.models.settings import Settings
+from backend.app.services.failure_detection_camera import CAMERA_NOT_LIVE, CameraNotLiveError
 from backend.app.services.octoeverywhere_images import MAX_IMAGE_BYTES, prepare_frame
+from backend.app.utils.printer_cameras import CHAMBER
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +110,8 @@ class _PrintState:
     warning_fired: bool = False
     action_fired: bool = False
     last_notification_at: float | None = None
+    # The view ("chamber", "birdseye", "external") the context's frames are of (#3870)
+    view: str | None = None
 
 
 def _process_interval(server_interval: int | None, poll_interval: int, recommended_interval: int | None = None) -> int:
@@ -205,6 +209,8 @@ class OctoEverywhereDetectionService:
         self._checks: dict[int, asyncio.Task] = {}
         self._actions: set[asyncio.Task] = set()
         self._states: dict[int, _PrintState] = {}
+        # printer_id -> the view of the frame being captured, from the capture (#3870)
+        self._capture_views: dict[int, str] = {}
         self._configuration: tuple[str, str] | None = None
         self._settings: dict | None = None
         self._settings_refresh_at = 0.0
@@ -223,7 +229,10 @@ class OctoEverywhereDetectionService:
         self._last_error_code = _known_error_code(error_code) if reason else None
 
     def _refresh_last_error(self):
-        state = next((state for state in self._states.values() if state.error), None)
+        # A camera pause is the printer's own state, never the service's (#3870).
+        state = next(
+            (state for state in self._states.values() if state.error and state.error_code != CAMERA_NOT_LIVE), None
+        )
         self._set_last_error(state.error if state else None, state.error_code if state else None)
 
     def _block_account(self, api_key: str, error_code: str):
@@ -514,7 +523,9 @@ class OctoEverywhereDetectionService:
     async def _capture_frame(self, printer_id: int) -> bytes | None:
         from backend.app.services.failure_detection_camera import capture_detection_frame
 
-        return await capture_detection_frame(printer_id)
+        return await capture_detection_frame(
+            printer_id, on_view=lambda view: self._capture_views.__setitem__(printer_id, view)
+        )
 
     async def _create_context(self, client: httpx.AsyncClient, api_key: str, confidence: str) -> tuple[_Context, int]:
         level = CONFIDENCE_LEVELS.get(confidence, 3)
@@ -541,9 +552,16 @@ class OctoEverywhereDetectionService:
             return
         if state.error != reason:
             logger.warning("OctoEverywhere printer %s: %s", printer_id, reason)
+        previous = state.error
         state.error = reason
-        state.error_code = _known_error_code(error_code)
-        self._set_last_error(reason, state.error_code)
+        # Our own pause code is not a remote API code, so it skips the filter (#3870).
+        state.error_code = error_code if error_code == CAMERA_NOT_LIVE else _known_error_code(error_code)
+        if state.error_code != CAMERA_NOT_LIVE:
+            self._set_last_error(reason, state.error_code)
+        elif previous is not None and self._last_error == previous:
+            # The pause is the printer's own state and leaves the service-wide
+            # error alone, unless that error was this printer's and is over (#3870).
+            self._refresh_last_error()
 
     async def _check_printer(self, printer_id: int, status, settings: dict):
         generation = self._generation
@@ -577,9 +595,18 @@ class OctoEverywhereDetectionService:
         )
         processing = False
         try:
+            self._capture_views.pop(printer_id, None)
             frame = await self._capture_frame(printer_id)
             if not frame:
                 raise _ApiError("Could not capture a camera snapshot. Detection will retry automatically.")
+            # A context combines a print's frames over time: frames of another
+            # camera (detection_camera changed mid-print) start a new one (#3870).
+            view = self._capture_views.pop(printer_id, None) or CHAMBER
+            if state.view is not None and state.view != view and state.context is not None:
+                logger.info("OctoEverywhere printer %s now reads the %s camera; new context", printer_id, view)
+                state.context = None
+                state.recommended_interval = None
+            state.view = view
             if len(frame) > MAX_IMAGE_BYTES:
                 try:
                     frame = await asyncio.to_thread(prepare_frame, frame)
@@ -694,15 +721,19 @@ class OctoEverywhereDetectionService:
                     and exc.error_code in (None, "OE_INTERNAL_ERROR", "OE_BACKEND_THROTTLED")
                 ):
                     state.context.process_url = state.context.fallback_url
-            state.failures += 1
+            camera_paused = isinstance(exc, CameraNotLiveError)
+            # A paused camera is not a failure: no backoff, so detection
+            # resumes at the normal cadence once the camera is live again (#3870).
+            if not camera_paused:
+                state.failures += 1
             retry_after = exc.retry_after if isinstance(exc, _ApiError) else 0
             delay = max(
                 _process_interval(state.interval, settings["poll_interval"], state.recommended_interval),
-                ERROR_RETRY_INTERVAL * 2 ** min(state.failures - 1, 4),
+                0 if camera_paused else ERROR_RETRY_INTERVAL * 2 ** min(state.failures - 1, 4),
                 retry_after,
             )
             state.next_check_at = time.monotonic() + delay
-            if isinstance(exc, _ApiError):
+            if isinstance(exc, (CameraNotLiveError, _ApiError)):
                 reason = str(exc)
             elif isinstance(exc, httpx.TimeoutException):
                 reason = "OctoEverywhere request timed out. Detection will retry automatically."
@@ -710,7 +741,8 @@ class OctoEverywhereDetectionService:
                 reason = "Could not reach OctoEverywhere. Check the internet connection."
             else:
                 reason = "OctoEverywhere detection failed. Detection will retry automatically."
-            self._no_verdict(printer_id, state, reason, exc.error_code if isinstance(exc, _ApiError) else None)
+            error_code = exc.error_code if isinstance(exc, _ApiError) else exc.code if camera_paused else None
+            self._no_verdict(printer_id, state, reason, error_code)
             logger.debug(
                 "OctoEverywhere inspection failed for printer %s (error_code=%s, retry_in=%.1fs): %s",
                 printer_id,

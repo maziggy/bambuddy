@@ -143,6 +143,7 @@ from backend.app.services.bambu_ftp import (
 from backend.app.services.bambu_mqtt import DryingCycleEnd, PrinterState
 from backend.app.services.camera_light import camera_light
 from backend.app.services.camera_own_view import ends_own_camera_views
+from backend.app.services.detection_camera_keeper import detection_camera_keeper, detection_watches
 from backend.app.services.energy_plug import energy_plug_candidates, select_energy_reading
 from backend.app.services.github_backup import github_backup_service
 from backend.app.services.ha_sensor_manager import ha_sensor_manager
@@ -201,6 +202,13 @@ from backend.app.utils.filament_types import printer_filament_type, support_fila
 from backend.app.utils.fts_routing import extruder_for_inlet
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
 from backend.app.utils.print_jobs import is_internal_printer_job
+from backend.app.utils.printer_cameras import (
+    CHAMBER,
+    camera_id,
+    captures_from_external_camera,
+    live_camera_for,
+    plate_roi_for,
+)
 from backend.app.utils.timelapse_baseline import baseline_names_now, video_sizes
 from backend.app.utils.tray_ids import (
     EXTERNAL_AMS_ID,
@@ -1561,6 +1569,7 @@ async def forget_printer(printer_id: int) -> None:
     usage_tracker.forget_printer(printer_id)
     obico_detection_service.forget_printer(printer_id)
     octoeverywhere_detection_service.forget_printer(printer_id)
+    detection_camera_keeper.forget_printer(printer_id)
     bambu_ftp.clear_3mf_cache(printer_id)
     await camera.forget_printer(printer_id)
     printers.clear_cover_cache(printer_id)
@@ -2646,6 +2655,11 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         # screen too) and what the card shows; not the fan rpm, which moves
         # all the time (#4064).
         _air_purifier_key(getattr(state, "air_purifier", None)),
+        # The live-view camera, switched from Studio, Handy or the screen too:
+        # a discrete event, so no traffic, but an idle printer's open clients
+        # would otherwise see it only on the 30 s fallback poll (#3870).
+        state.liveview_camera,
+        tuple(state.liveview_cameras),
     )
     status_key = f"{status_key}:{machine_key}"
 
@@ -6169,6 +6183,49 @@ async def _start_slicer_resend_run(
     return archive
 
 
+async def _switch_to_detection_camera(printer_id: int, printer, logger) -> None:
+    """Put the live view on the camera failure detection reads, once (#3870).
+
+    Opt-in per printer (``detection_camera_at_print_start``): detection pauses
+    while the other camera is live, so a view left on it in Studio or Handy
+    would leave the print unwatched. This is the switch at print start; during
+    the print the same opt-in switches back once nobody has watched the other
+    camera for a minute (services/detection_camera_keeper.py). The command is
+    sent and not waited on, so it never holds up the start; the MQTT callback
+    picks up the confirming report like any switch.
+    Not for an external camera (failure detection's rule: enabled and a URL),
+    which the live-view switch does not move, nor for a printer no active
+    detection provider watches: the keeper's rule (``detection_watches``).
+    """
+    try:
+        if printer.detection_camera_at_print_start is not True:
+            return
+        if printer.external_camera_enabled and printer.external_camera_url:
+            return
+        state = printer_manager.get_status(printer_id)
+        live = live_camera_for(state)
+        if state is None or not state.connected or live is None:
+            return
+        wanted = printer.detection_camera or CHAMBER
+        target = camera_id(wanted)
+        if live == wanted or target is None or target not in state.liveview_cameras:
+            return
+        # Last: it reads both providers' settings.
+        if not (await detection_watches())(printer_id):
+            return
+        client = printer_manager.get_client(printer_id)
+        sent = bool(client and client.set_liveview_camera(target))
+        logger.info(
+            "[DETECTION CAMERA] Print start on printer %s: %s -> %s, %s",
+            printer_id,
+            live,
+            wanted,
+            "switch sent" if sent else "switch could not be sent",
+        )
+    except Exception:
+        logger.warning("[DETECTION CAMERA] Switch at print start failed for printer %s", printer_id, exc_info=True)
+
+
 # camera:view_own streams (#3854) end with every print start and end, whoever
 # calls the handler (the printer manager, reconcile_stale_active_prints).
 @ends_own_camera_views(starts_print=True)
@@ -6287,6 +6344,9 @@ async def on_print_start(printer_id: int, data: dict):
         logger.info(
             f"[PLATE CHECK] printer_id={printer_id}, plate_detection_enabled={printer.plate_detection_enabled if printer else 'NO PRINTER'}"
         )
+        # Objects found on the plate paused the print (#3870: then the view is
+        # left alone, see _switch_to_detection_camera below).
+        plate_check_paused = False
         if printer and printer.plate_detection_enabled:
             logger.info("[PLATE CHECK] ENTERING plate detection code for printer %s", printer_id)
             # Release the pooled DB connection before the plate-detection camera
@@ -6300,23 +6360,6 @@ async def on_print_start(printer_id: int, data: dict):
             try:
                 from backend.app.services.plate_detection import check_plate_empty
 
-                # Build ROI tuple from printer settings if available
-                roi = None
-                if all(
-                    [
-                        printer.plate_detection_roi_x is not None,
-                        printer.plate_detection_roi_y is not None,
-                        printer.plate_detection_roi_w is not None,
-                        printer.plate_detection_roi_h is not None,
-                    ]
-                ):
-                    roi = (
-                        printer.plate_detection_roi_x,
-                        printer.plate_detection_roi_y,
-                        printer.plate_detection_roi_w,
-                        printer.plate_detection_roi_h,
-                    )
-
                 # The light is held, not switched, so a live view opened
                 # meanwhile keeps it when the check lets go (SP-C11). Every
                 # printer, whatever the camera light mode: detection needs it.
@@ -6325,6 +6368,10 @@ async def on_print_start(printer_id: int, data: dict):
                 check_failure: str | None = None
                 async with camera_light(printer, any_mode=True, settle=2.5):
                     logger.info("[PLATE CHECK] Running plate detection for printer %s", printer_id)
+                    # References are per camera; an external camera has no BirdsEye.
+                    # The manual check's rule: the camera the capture really reads (#3870).
+                    use_external = captures_from_external_camera(printer)
+                    plate_camera = None if use_external else live_camera_for(printer_manager.get_status(printer_id))
                     plate_result = await check_plate_empty(
                         printer_id=printer_id,
                         ip_address=printer.ip_address,
@@ -6333,9 +6380,10 @@ async def on_print_start(printer_id: int, data: dict):
                         include_debug_image=False,
                         external_camera_url=printer.external_camera_url,
                         external_camera_type=printer.external_camera_type,
-                        use_external=printer.external_camera_enabled,
-                        roi=roi,
+                        use_external=use_external,
+                        roi=plate_roi_for(printer, plate_camera),  # the camera's own area (#3870)
                         external_camera_snapshot_url=printer.external_camera_snapshot_url,
+                        camera=plate_camera,
                     )
 
                     # No reference to compare against is a check that did not
@@ -6365,6 +6413,7 @@ async def on_print_start(printer_id: int, data: dict):
                             )
 
                 if objects_detected:
+                    plate_check_paused = True
                     # Send notification about plate not empty
                     await ws_manager.broadcast(
                         {
@@ -6435,6 +6484,16 @@ async def on_print_start(printer_id: int, data: dict):
                 data.get("subtask_name", ""),
             )
             return
+
+        # A user's print from here on: the detection camera keeper skips the
+        # printer's own jobs by name alone, and needs this answer (#3870).
+        detection_camera_keeper.note_user_print(printer_id)
+
+        # After the plate check, which must not capture mid-switch, and only for
+        # a user's print: the printer's own jobs keep their view. Not when the
+        # check paused the print: someone is about to look at the plate (#3870).
+        if not plate_check_paused:
+            await _switch_to_detection_camera(printer_id, printer, logger)
 
         # The global switch is the master: off, no printer archives prints
         # started outside Bambuddy; on, each printer's own switch decides.
@@ -14002,6 +14061,7 @@ async def lifespan(app: FastAPI):
     await local_backup_service.start_scheduler()
     await obico_detection_service.start()
     await octoeverywhere_detection_service.start()
+    detection_camera_keeper.start()
 
     # Start the library trash sweeper (#1008)
     await library_trash_service.start_scheduler()
@@ -14099,6 +14159,7 @@ async def lifespan(app: FastAPI):
     archive_purge_service.stop_scheduler()
     obico_detection_service.stop()
     octoeverywhere_detection_service.stop()
+    detection_camera_keeper.stop()
     stop_ams_history_recording()
     stop_printer_sensor_history_recording()
     stop_runtime_tracking()

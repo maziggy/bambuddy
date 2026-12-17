@@ -13,6 +13,7 @@ import shutil
 import ssl
 import struct
 import subprocess
+import time
 import uuid
 import weakref
 from datetime import datetime
@@ -61,6 +62,8 @@ _active_capture_pids: set[int] = set()
 # and they all do, from 10s to 30s — would never coalesce, which is exactly
 # the Obico-vs-snapshot pair from the report.
 _inflight_captures: dict[str, asyncio.Task[bytes | None]] = {}
+# When each of them started (monotonic), for capture_in_flight_since.
+_inflight_started: dict[str, float] = {}
 
 # In-flight connection handlers for each live TLS proxy server (#3001).
 #
@@ -662,6 +665,11 @@ async def wait_for_inflight_capture(ip_address: str, timeout: float) -> bool:
     return True
 
 
+def capture_in_flight_since(ip_address: str) -> float | None:
+    """When the running capture a new caller would join started (monotonic), or None."""
+    return _inflight_started.get(ip_address) if capture_in_flight(ip_address) else None
+
+
 def _discard_inflight_capture(ip_address: str, task: asyncio.Task) -> None:
     """Done-callback: drop the finished task from the in-flight registry.
 
@@ -675,6 +683,7 @@ def _discard_inflight_capture(ip_address: str, task: asyncio.Task) -> None:
     """
     if _inflight_captures.get(ip_address) is task:
         del _inflight_captures[ip_address]
+        _inflight_started.pop(ip_address, None)
     if not task.cancelled() and task.exception() is not None:
         logger.debug("In-flight camera capture for %s ended in an exception", ip_address)
 
@@ -755,6 +764,7 @@ async def capture_camera_frame_bytes(
 
     task = asyncio.create_task(_capture_camera_frame_bytes_uncoalesced(ip_address, access_code, model, timeout))
     _inflight_captures[ip_address] = task
+    _inflight_started[ip_address] = time.monotonic()
     task.add_done_callback(functools.partial(_discard_inflight_capture, ip_address))
     # No wait_for here: this caller IS the capture, and the implementation
     # already enforces `timeout` internally where it can also kill the ffmpeg

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import type { QueuePreheat } from '../api/client';
+import type { LiveviewCamera, QueuePreheat } from '../api/client';
 
 /** What a tile needs of the preheat stage: the kiosk feed sends no job name. */
 export type CameraTilePreheat = Pick<QueuePreheat, 'stage' | 'soak_seconds' | 'soak_ends_at'> & {
@@ -14,6 +14,8 @@ import { useStreamImgRef } from '../hooks/useStreamImgRef';
 import { useFrozenFrame } from '../hooks/useFrozenFrame';
 import { useCameraViewerId } from '../hooks/useCameraViewerId';
 import { isSideways, useSidewaysBox } from '../hooks/useSidewaysBox';
+import { useCameraSwitching } from '../hooks/useLiveviewCamera';
+import { CameraSwitchingOverlay, LiveCameraLabel } from './CameraSwitch';
 
 export type CameraTileMode = 'live' | 'snapshot' | 'paused';
 export type CameraTileStatusMode = 'off' | 'compact' | 'full';
@@ -50,6 +52,10 @@ interface CameraTileProps {
   // finish time beside the time left while printing.
   temperatures?: CameraTileTemperatures | null;
   timeFormat?: TimeFormat;
+  // Chamber / BirdsEye (#3870): which camera is live, named on the tile.
+  cameras?: LiveviewCamera[];
+  activeCamera?: LiveviewCamera | null;
+  externalCamera?: boolean;
 }
 
 // Tiles render lighter than EmbeddedCameraViewer's full window: lower fps,
@@ -65,6 +71,11 @@ const RENEWAL_RETRY_MS = 5_000;
 // A renewal with no frame by then has failed too: a snapshot camera that is
 // down keeps its stream open without one, and the img fires no event at all.
 const RENEWAL_FIRST_FRAME_MS = 15_000;
+// After a camera switch the backend restarts the camera, and a snapshot asked
+// for meanwhile can fail (503) for a moment: retried this often, this soon,
+// with the last picture kept up meanwhile (#3870).
+const SWITCH_SNAPSHOT_RETRIES = 3;
+const SWITCH_SNAPSHOT_RETRY_MS = 1_500;
 
 type StatusBucket = 'printing' | 'paused' | 'finished' | 'error' | 'idle' | 'preheating' | 'heatSoak';
 
@@ -121,6 +132,9 @@ export function CameraTile({
   queuePreheat = null,
   temperatures = null,
   timeFormat = 'system',
+  cameras,
+  activeCamera = null,
+  externalCamera = false,
 }: CameraTileProps) {
   const { t } = useTranslation();
   const [bust, setBust] = useState(0);
@@ -143,6 +157,12 @@ export function CameraTile({
   // the camera from that viewer). Not more: each failed camera img re-mints the
   // page's stream token.
   const snapshotRetriedRef = useRef(false);
+  // Quick retries left for the snapshots right after a camera switch (#3870).
+  const switchRetriesRef = useRef(0);
+  const switchRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The current snapshot img failed: hidden, not a broken-image icon, until
+  // one loads.
+  const [snapshotBroken, setSnapshotBroken] = useState(false);
   const renewalTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const firstFrameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The last frame, shown over the tile while a renewal reopens the stream (#3837).
@@ -167,8 +187,18 @@ export function CameraTile({
     }
     setErrored(false);
     snapshotRetriedRef.current = false;
+    switchRetriesRef.current = 0;
+    setSnapshotBroken(false);
     setBust((b) => b + 1);
   }, [mode, printerId, viewerId]);
+
+  useEffect(
+    () => () => {
+      if (switchRetryTimerRef.current !== null) clearTimeout(switchRetryTimerRef.current);
+      switchRetryTimerRef.current = null;
+    },
+    [mode],
+  );
 
   useEffect(() => {
     return () => {
@@ -265,6 +295,23 @@ export function CameraTile({
     };
   }, [mode, connected, reopenAfter, clearFirstFrameTimer, freeze, releaseFrozen]);
 
+  // A confirmed camera switch (#3870): the backend restarted the stream with
+  // the other camera. A live tile reopens it as a renewal would (no frame of
+  // the old camera kept), so the new camera's first frame fires load; a
+  // snapshot tile takes its next snapshot now.
+  const { switchingTo, elsewhere, frameShown } = useCameraSwitching(printerId, activeCamera, () => {
+    if (mode === 'live' && connected && !errored) {
+      renewalRef.current = 'renewed';
+      reopenAfter(RENEWAL_GAP_MS);
+    } else if (mode === 'snapshot') {
+      // The picture stays up until the new camera's snapshot loads.
+      freeze(imgRef.current);
+      switchRetriesRef.current = SWITCH_SNAPSHOT_RETRIES;
+      setBust((b) => b + 1);
+    }
+    // A paused tile shows no video: nothing to say about a switch (#3870).
+  }, mode !== 'paused', externalCamera);
+
   const liveUrl = withStreamToken(
     `/api/v1/printers/${printerId}/camera/stream?fps=${LIVE_FPS}&t=${bust}&viewer=${viewerId}`,
   );
@@ -346,19 +393,34 @@ export function CameraTile({
           alt={printerName}
           draggable={false}
           loading="lazy"
-          className="h-full w-full select-none object-contain"
+          className={`h-full w-full select-none object-contain ${snapshotBroken ? 'opacity-0' : ''}`}
           style={imgStyle}
           onLoad={() => {
+            frameShown();
             clearFirstFrameTimer();
             releaseFrozen();
             renewalRef.current = 'none';
             snapshotRetriedRef.current = false;
+            switchRetriesRef.current = 0;
+            setSnapshotBroken(false);
           }}
           onError={(e) => {
             // An img with an empty or missing src is closed, not failed.
             if (!e.currentTarget.getAttribute('src')) return;
+            if (mode === 'snapshot' && switchRetriesRef.current > 0) {
+              // The camera is restarting after a switch: again shortly.
+              switchRetriesRef.current -= 1;
+              setSnapshotBroken(true);
+              if (switchRetryTimerRef.current !== null) clearTimeout(switchRetryTimerRef.current);
+              switchRetryTimerRef.current = setTimeout(() => {
+                switchRetryTimerRef.current = null;
+                setBust((b) => b + 1);
+              }, SWITCH_SNAPSHOT_RETRY_MS);
+              return;
+            }
             if (mode === 'snapshot' && !snapshotRetriedRef.current) {
               snapshotRetriedRef.current = true;
+              setSnapshotBroken(true);
               return;
             }
             streamFailed();
@@ -371,13 +433,15 @@ export function CameraTile({
           className="absolute inset-0 h-full w-full select-none object-contain"
           style={imgStyle}
         />
+        {switchingTo && <CameraSwitchingOverlay camera={switchingTo} elsewhere={elsewhere} compact />}
         </>
       )}
 
-      {/* Status chip (top-left) */}
+      {/* Status chip and live camera (top-left) */}
+      <div className="absolute left-2 top-2 flex items-center gap-1">
       {showChip && (
         <span
-          className={`absolute left-2 top-2 flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${BUCKET_CHIP_CLASS[bucket]}`}
+          className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${BUCKET_CHIP_CLASS[bucket]}`}
         >
           {hmsErrorCount > 0 && (
             <AlertTriangle
@@ -388,6 +452,12 @@ export function CameraTile({
           <span>{t(`printers.status.${bucket}`)}</span>
         </span>
       )}
+      <LiveCameraLabel
+        status={{ connected, cameras, active_camera: activeCamera }}
+        externalCamera={externalCamera}
+        className=""
+      />
+      </div>
 
       {/* Mode indicator (top-right) */}
       <span

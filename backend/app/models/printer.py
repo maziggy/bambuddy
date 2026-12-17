@@ -56,6 +56,15 @@ class Printer(Base):
     # Picked for the chamber light while the camera is in use (#1655). Only
     # counts when the app setting camera_light_mode is "selected".
     camera_light_auto: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # The camera AI failure detection reads on a printer with two (#3870):
+    # "chamber" (also None) or "birdseye". Detection never switches to it; only
+    # the opt-in below does.
+    detection_camera: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Opt-in: keep detection_camera live during prints (#3870). Switches to it
+    # at print start, and back to it when the other camera has been live for a
+    # minute with nobody watching in Bambuddy (services/detection_camera_keeper).
+    # The name is from when it only did the first.
+    detection_camera_at_print_start: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Plate detection - check if build plate is empty before starting print
     plate_detection_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     # ROI for plate detection (percentages: 0.0-1.0)
@@ -63,6 +72,10 @@ class Printer(Base):
     plate_detection_roi_y: Mapped[float | None] = mapped_column(Float, nullable=True)  # Y start %
     plate_detection_roi_w: Mapped[float | None] = mapped_column(Float, nullable=True)  # Width %
     plate_detection_roi_h: Mapped[float | None] = mapped_column(Float, nullable=True)  # Height %
+    # The four columns above are the chamber camera's area (the only one on a
+    # single-camera printer); BirdsEye sees the plate from elsewhere, so it has
+    # its own {x, y, w, h} (#3870).
+    plate_detection_roi_birdseye: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Queue: True after a print finishes/fails, until user acknowledges the plate is cleared.
     # Persisted so the gate survives crashes and power cycles (issue #961).
     awaiting_plate_clear: Mapped[bool] = mapped_column(Boolean, default=False)

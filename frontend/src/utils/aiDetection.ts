@@ -2,9 +2,15 @@
 // (the printer card badge and the detail modal), so the two cannot disagree
 // about what a given backend class means.
 
+import type { LiveviewCamera } from '../api/client';
+
 export type AiDetectionClass = 'failure' | 'warning' | 'safe' | 'error' | 'unknown' | 'idle';
 
 export const OCTOEVERYWHERE_USAGE_LIMIT = 'OE_FREE_USAGE_LIMIT_REACHED';
+
+// Detection waits while the other camera of a two-camera printer is live
+// (#3870). Sent to every viewer: the frontend words it, not the backend.
+export const CAMERA_NOT_LIVE = 'camera_not_live';
 
 interface AiDetectionState {
   class: string;
@@ -48,4 +54,23 @@ export function aiDetectionClass(detection?: AiDetection): AiDetectionClass {
 /** True when the class represents an actual verdict, so score/frames mean something. */
 export function hasVerdict(cls: AiDetectionClass): boolean {
   return cls === 'failure' || cls === 'warning' || cls === 'safe';
+}
+
+/** True while detection is paused because the printer's other camera is live (#3870). */
+export function isPausedForCamera(detection?: AiDetection): boolean {
+  return aiDetectionClass(detection) === 'error' && detection?.error_code === CAMERA_NOT_LIVE;
+}
+
+/**
+ * The key under printers.aiDetection for the state's label. A pause for the
+ * camera is a choice the user made, not a fault: "Paused", not "Not checking".
+ */
+export function aiDetectionLabel(detection?: AiDetection): AiDetectionClass | 'paused' {
+  return isPausedForCamera(detection) ? 'paused' : aiDetectionClass(detection);
+}
+
+/** The camera detection reads on a printer (null = chamber), and the other one. */
+export function detectionCameras(detectionCamera?: LiveviewCamera | null): { wanted: LiveviewCamera; other: LiveviewCamera } {
+  const wanted = detectionCamera ?? 'chamber';
+  return { wanted, other: wanted === 'chamber' ? 'birdseye' : 'chamber' };
 }

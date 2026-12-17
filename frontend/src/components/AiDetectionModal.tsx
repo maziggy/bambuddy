@@ -5,9 +5,20 @@ import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { X, ScanEye, AlertCircle, Settings } from 'lucide-react';
-import { aiDetectionClass, hasVerdict, OCTOEVERYWHERE_USAGE_LIMIT, type AiDetection } from '../utils/aiDetection';
+import {
+  aiDetectionClass,
+  aiDetectionLabel,
+  hasVerdict,
+  isPausedForCamera,
+  OCTOEVERYWHERE_USAGE_LIMIT,
+  type AiDetection,
+} from '../utils/aiDetection';
+import type { LiveviewCamera } from '../api/client';
+import type { LiveviewCameraStatus } from '../hooks/useLiveviewCamera';
 import { useAuth } from '../contexts/AuthContext';
 import { OctoEverywhereLimitNotice } from './OctoEverywhereLimitNotice';
+import { CameraNotLiveNotice } from './CameraNotLiveNotice';
+import { useCameraPauseResolved } from '../hooks/useDetectionCamera';
 
 interface AiDetectionModalProps {
   printerName: string;
@@ -16,10 +27,25 @@ interface AiDetectionModalProps {
   // error strings from non-settings users because they can embed config URLs)
   lastError: string | null;
   lastErrorCode?: string | null;
+  // For a pause while the other camera is live (#3870): the switch back.
+  printerId?: number;
+  status?: Partial<LiveviewCameraStatus>;
+  detectionCamera?: LiveviewCamera | null;
+  externalCamera?: boolean;
   onClose: () => void;
 }
 
-export function AiDetectionModal({ printerName, detection, lastError, lastErrorCode, onClose }: AiDetectionModalProps) {
+export function AiDetectionModal({
+  printerName,
+  detection,
+  lastError,
+  lastErrorCode,
+  printerId,
+  status,
+  detectionCamera,
+  externalCamera,
+  onClose,
+}: AiDetectionModalProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
@@ -51,6 +77,11 @@ export function AiDetectionModal({ printerName, detection, lastError, lastErrorC
   const reason = hasPrinterError ? detection?.error : lastError;
   const errorCode = hasPrinterError ? detection?.error_code : lastErrorCode;
   const canSeeError = hasPermission('settings:read');
+  const pausedForCamera = isPausedForCamera(detection);
+  // Switched back (or set to read the live camera): the row must not say
+  // "paused" next to a notice saying it resumes (#3870).
+  const pauseResolved = useCameraPauseResolved(printerId ?? 0, status, detectionCamera, externalCamera);
+  const resuming = pausedForCamera && printerId !== undefined && pauseResolved;
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -77,7 +108,11 @@ export function AiDetectionModal({ printerName, detection, lastError, lastErrorC
           <div className="space-y-2">
             <div className="flex justify-between">
               <span className="text-bambu-gray">{t('printers.aiDetection.currentStatus')}</span>
-              <span className={`font-medium ${statusColor}`}>{t(`printers.aiDetection.${cls}`)}</span>
+              {resuming ? (
+                <span className="font-medium text-status-ok">{t('printers.aiDetection.resuming')}</span>
+              ) : (
+                <span className={`font-medium ${statusColor}`}>{t(`printers.aiDetection.${aiDetectionLabel(detection)}`)}</span>
+              )}
             </div>
             {detection && hasVerdict(cls) && (
               <>
@@ -100,11 +135,18 @@ export function AiDetectionModal({ printerName, detection, lastError, lastErrorC
             {/* A score of 0.000 next to "Not checking" reads as a reassuring
                 measurement rather than the absence of one, so it is withheld
                 until an inference has actually produced it (#2952). */}
-            {cls === 'error' && <p className="text-bambu-gray">{t('printers.aiDetection.errorHint')}</p>}
+            {cls === 'error' && !pausedForCamera && <p className="text-bambu-gray">{t('printers.aiDetection.errorHint')}</p>}
             {!detection && <p className="text-bambu-gray">{t('printers.aiDetection.idleHint')}</p>}
           </div>
 
-          {canSeeError && errorCode === OCTOEVERYWHERE_USAGE_LIMIT ? (
+          {pausedForCamera && printerId !== undefined ? (
+            <CameraNotLiveNotice
+              printerId={printerId}
+              status={status}
+              wanted={detectionCamera}
+              externalCamera={externalCamera}
+            />
+          ) : canSeeError && errorCode === OCTOEVERYWHERE_USAGE_LIMIT ? (
             <OctoEverywhereLimitNotice />
           ) : canSeeError && reason && (
             <div className="flex items-start gap-2 p-3 rounded-lg bg-red-50 dark:bg-red-500/10 border border-red-300 dark:border-red-500/30">

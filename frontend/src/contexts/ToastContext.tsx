@@ -45,6 +45,8 @@ interface ShowToastOptions {
   action?: ToastAction;
   /** How long the toast stays up. A toast with an action needs longer than the default to be clickable. */
   durationMs?: number;
+  /** Replaces a toast shown with the same id, and lets dismissToast take it down early. */
+  id?: string;
 }
 
 type ShowPersistentToast = (
@@ -170,8 +172,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const showToast = useCallback((message: string, type: ToastType = 'success', options?: ShowToastOptions) => {
     if (!isMountedRef.current) return;
-    const id = Math.random().toString(36).substr(2, 9);
-    setToasts((prev) => [...prev, { id, message, type, action: options?.action }]);
+    const id = options?.id ?? Math.random().toString(36).substr(2, 9);
+    const previous = timeoutRefs.current.get(id);
+    if (previous) clearTimeout(previous);
+    setToasts((prev) => [...prev.filter((t) => t.id !== id), { id, message, type, action: options?.action }]);
 
     // Auto-dismiss — longer for the types that carry more to read.
     const timeout = setTimeout(() => {

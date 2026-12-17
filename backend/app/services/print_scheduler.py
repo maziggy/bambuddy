@@ -5256,10 +5256,15 @@ class PrintScheduler:
             if wrong_nozzle:
                 printers_wrong_nozzle.append(wrong_nozzle)
                 continue
+            # Out of plates or without a card, a printer with a short spool is
+            # named for it too, as a busy one is (#4020): refilled, it would
+            # only hold the job again.
             if printer.id in self._plate_changer_empty:
+                await short_while_taken(printer.id, printer.name)
                 printers_plate_empty.append(printer.name)
                 continue
             if printer.id in self._no_sd_card:
+                await short_while_taken(printer.id, printer.name)
                 printers_no_card.append(printer.name)
                 continue
             if printer.id in exclude_ids and refused_uploads and printer.id in refused_uploads:
@@ -11514,6 +11519,11 @@ class PrintScheduler:
         and writes nothing to the item: settling it here could fail or rewrite
         a job that is not about to start. Records the spools for the "To do"
         list. None for "Print Anyway", when nothing is short or it cannot be told.
+
+        With a short spool, the requirements without a tray come first, as on
+        an idle printer (``_filament_wait_wanted``, #3966): named alone, the
+        short spool made the row offer "Print Anyway" and left the filament to
+        load out of the "To do" list (#4020).
         """
         if item.printer_id is None or item.skip_filament_check:
             return None
@@ -11524,13 +11534,18 @@ class PrintScheduler:
             deficit = await compute_deficit_for_queue_item(db, item, ams_mapping=mapping)
             if not deficit:
                 return None
+            unmatched = await self._unmatched_requirements(db, item, item.printer_id, mapping)
             self._record_hold(
-                item.id, item.printer_id, item.target_model, await self._deficit_todo_filaments(db, item, deficit)
+                item.id,
+                item.printer_id,
+                item.target_model,
+                [todo_filament_from_requirement(r) for r in unmatched]
+                + await self._deficit_todo_filaments(db, item, deficit),
             )
         except Exception as e:
             logger.debug("Queue item %s: short spools on taken printer %s not read: %s", item.id, item.printer_id, e)
             return None
-        return _describe_deficit(deficit)
+        return ", ".join(text for text in (_describe_unmatched(unmatched), _describe_deficit(deficit)) if text)
 
     async def _filament_wait_wanted(self, db: AsyncSession, item: PrintQueueItem) -> str | None:
         """What ``item`` waits for on its printer, worded for the queue row (#3587).

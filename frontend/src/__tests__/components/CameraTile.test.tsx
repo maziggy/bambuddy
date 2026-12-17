@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { act, screen } from '@testing-library/react';
 import { render } from '../utils';
 import { CameraTile } from '../../components/CameraTile';
@@ -675,5 +675,98 @@ describe('CameraTile with a camera turned sideways', () => {
     const img = await screen.findByAltText('A1 Mini');
     expect(img.style.transform).toBe('rotate(180deg)');
     expect(img.style.width).toBe('');
+  });
+});
+
+// Which camera is live, on every tile of a two-camera printer (#3870): a
+// printer left on BirdsEye went unnoticed without it.
+describe('CameraTile live-view camera label (#3870)', () => {
+  beforeEach(() => {
+    vi.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('names the live camera of a two-camera printer', async () => {
+    render(
+      <CameraTile
+        printerId={42}
+        printerName="H2D"
+        mode="live"
+        snapshotIntervalMs={5000}
+        connected
+        cameras={['chamber', 'birdseye']}
+        activeCamera="birdseye"
+      />,
+    );
+    await flushMicrotasks();
+    expect(screen.getByTestId('live-camera-label')).toHaveTextContent('BirdsEye');
+  });
+
+  it('keeps the last snapshot through a switch and retries a failed one shortly after', async () => {
+    // The backend restarts the camera on a switch: the snapshot asked for at
+    // once can fail (503) for a moment. Not a broken image until the next tick.
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => ({ drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D,
+    );
+    const props = {
+      printerId: 42,
+      printerName: 'H2D',
+      mode: 'snapshot' as const,
+      snapshotIntervalMs: 60_000,
+      connected: true,
+      cameras: ['chamber' as const, 'birdseye' as const],
+    };
+    const { rerender, container } = render(<CameraTile {...props} activeCamera="birdseye" />);
+    await flushMicrotasks();
+    const first = screen.getByAltText('H2D') as HTMLImageElement;
+    Object.defineProperty(first, 'naturalWidth', { value: 1280, configurable: true });
+    Object.defineProperty(first, 'naturalHeight', { value: 720, configurable: true });
+    await act(async () => {
+      first.dispatchEvent(new Event('load'));
+    });
+
+    // Switched elsewhere: the tile takes a new snapshot at once.
+    rerender(<CameraTile {...props} activeCamera="chamber" />);
+    await flushMicrotasks();
+    const afterSwitch = screen.getByAltText('H2D') as HTMLImageElement;
+    expect(afterSwitch.src).not.toBe(first.src);
+    const frozen = container.querySelector('canvas') as HTMLCanvasElement;
+    expect(frozen.hidden).toBe(false);
+
+    await act(async () => {
+      afterSwitch.dispatchEvent(new Event('error'));
+    });
+    expect(screen.getByAltText('H2D')).toHaveClass('opacity-0');
+    expect(frozen.hidden).toBe(false);
+    expect(screen.queryByText('No signal')).toBeNull();
+
+    // Long before the next refresh (a minute).
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    const retried = screen.getByAltText('H2D') as HTMLImageElement;
+    expect(retried.src).toContain('/api/v1/printers/42/camera/snapshot');
+    expect(retried.src).not.toBe(afterSwitch.src);
+    await act(async () => {
+      retried.dispatchEvent(new Event('load'));
+    });
+    expect(retried).not.toHaveClass('opacity-0');
+    expect(frozen.hidden).toBe(true);
+  });
+
+  it.each([
+    ['one camera', { cameras: ['chamber' as const], activeCamera: 'chamber' as const }],
+    ['an external camera', { cameras: ['chamber' as const, 'birdseye' as const], activeCamera: 'birdseye' as const, externalCamera: true }],
+  ])('shows none for %s', async (_name, props) => {
+    render(<CameraTile printerId={42} printerName="H2D" mode="live" snapshotIntervalMs={5000} connected {...props} />);
+    await flushMicrotasks();
+    expect(screen.queryByTestId('live-camera-label')).toBeNull();
   });
 });

@@ -16,7 +16,8 @@ interface CameraTileControlsProps {
   chamberLight: boolean | null;
 }
 
-const BUTTON =
+// Also the camera switch's look on a tile (#3870).
+export const TILE_CONTROL_BUTTON =
   'flex h-7 w-7 items-center justify-center rounded-md bg-black/70 text-white backdrop-blur-sm transition-colors hover:bg-black/90 focus:outline-none focus:ring-2 focus:ring-bambu-green disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
@@ -98,7 +99,7 @@ export function CameraTileControls({
           <>
             <button
               type="button"
-              className={BUTTON}
+              className={TILE_CONTROL_BUTTON}
               disabled={busy}
               onClick={() => setConfirm(isPaused ? 'resume' : 'pause')}
               title={isPaused ? t('printers.resume') : t('printers.pause')}
@@ -108,7 +109,7 @@ export function CameraTileControls({
             </button>
             <button
               type="button"
-              className={`${BUTTON} hover:text-red-400`}
+              className={`${TILE_CONTROL_BUTTON} hover:text-red-400`}
               disabled={busy}
               onClick={() => setConfirm('stop')}
               title={t('printers.stop')}
@@ -120,7 +121,7 @@ export function CameraTileControls({
         )}
         <button
           type="button"
-          className={BUTTON}
+          className={TILE_CONTROL_BUTTON}
           disabled={light.isPending}
           aria-pressed={lightOn}
           onClick={() => light.mutate(!lightOn)}

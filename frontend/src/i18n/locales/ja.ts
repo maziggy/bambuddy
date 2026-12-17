@@ -10083,6 +10083,7 @@ export default {
     empty: "やることはありません。キューは誰の操作も待っていません。",
     badgeLabel: "やること: {{count}}",
     anyModel: "任意の{{model}}",
+    lastPrintFailedHint: "プリンターを確認してから再開すると、これらのジョブが開始されます。",
     jobCount_one: "{{count}} 件のジョブ",
     jobCount_other: "{{count}} 件のジョブ",
     kind: {
@@ -10091,6 +10092,8 @@ export default {
       startStaged: "待機中のジョブを開始",
       sensorInterlock: "センサーによりブロック中",
       powerOnFailed: "プリンターの電源が入りませんでした",
+      lastPrintFailed: "前回の印刷が失敗しました",
+      lastPrintFailedOn: "前回の印刷が失敗:",
       restoreFile: "ゴミ箱からファイルを復元",
       loadFilamentOn: "フィラメントをセット:",
       plateChangerEmpty: "プレートチェンジャーが空です",

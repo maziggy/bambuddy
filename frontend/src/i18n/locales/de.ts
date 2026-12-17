@@ -10084,6 +10084,7 @@ export default {
     empty: "Nichts zu erledigen. Die Warteschlange wartet auf niemanden.",
     badgeLabel: "Zu erledigen: {{count}}",
     anyModel: "Beliebiger {{model}}",
+    lastPrintFailedHint: "Prüfe den Drucker und setze dann fort, damit diese Aufträge starten.",
     jobCount_one: "{{count}} Auftrag",
     jobCount_other: "{{count}} Aufträge",
     kind: {
@@ -10092,6 +10093,8 @@ export default {
       startStaged: "Bereitgestellten Auftrag starten",
       sensorInterlock: "Von einem Sensor blockiert",
       powerOnFailed: "Drucker hat sich nicht eingeschaltet",
+      lastPrintFailed: "Letzter Druck fehlgeschlagen",
+      lastPrintFailedOn: "Letzter Druck fehlgeschlagen auf",
       restoreFile: "Datei aus dem Papierkorb wiederherstellen",
       loadFilamentOn: "Filament einlegen in",
       plateChangerEmpty: "Plattenwechsler leer",

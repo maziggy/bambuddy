@@ -10125,6 +10125,7 @@ export default {
     empty: "Немає завдань. Черга ні на кого не чекає.",
     badgeLabel: "До виконання: {{count}}",
     anyModel: "Будь-який {{model}}",
+    lastPrintFailedHint: "Перевірте принтер, а потім відновіть, щоб ці завдання запустилися.",
     jobCount_one: "Завдання: {{count}}",
     jobCount_other: "Завдання: {{count}}",
     kind: {
@@ -10133,6 +10134,8 @@ export default {
       startStaged: "Запустити підготовлене завдання",
       sensorInterlock: "Заблоковано датчиком",
       powerOnFailed: "Принтер не ввімкнувся",
+      lastPrintFailed: "Останній друк не вдався",
+      lastPrintFailedOn: "Останній друк не вдався на",
       restoreFile: "Відновити файл із кошика",
       loadFilamentOn: "Завантажте філамент у",
       plateChangerEmpty: "Змінювач пластин порожній",

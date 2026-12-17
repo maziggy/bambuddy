@@ -1137,6 +1137,16 @@ async def queue_todo(
             key = model_key(item.target_model)
             label = item.target_model
         can_start = bool(item.manual_start) and _may_start_item(actor, item, can_update_all, printer_scope)
+        # Held by "Only if the previous print succeeded" (#4021): the models the
+        # scheduler last found it held on, with the printers still failed now,
+        # so a Resume elsewhere drops the entry at once.
+        gate_failed: dict[str, tuple[int, ...]] = {}
+        if item.printer_id is None and item.require_previous_success:
+            for gate_model in _scheduler._gate_models.get(item.id, ()):
+                failed = await _scheduler._failed_printers_for_model(
+                    db, item, gate_model, item.target_location, creator_scopes[item.created_by_id]
+                )
+                gate_failed[gate_model] = tuple(sorted(failed))
         jobs.append(
             TodoJob(
                 item.id,
@@ -1148,6 +1158,7 @@ async def queue_todo(
                 bool(item.manual_start),
                 can_start,
                 _trashed_library_file(item),
+                gate_failed,
             )
         )
 

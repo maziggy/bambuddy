@@ -10067,6 +10067,7 @@ export default {
     empty: "没有待办事项。队列不需要任何人处理。",
     badgeLabel: "待办：{{count}}",
     anyModel: "任意 {{model}}",
+    lastPrintFailedHint: "检查打印机后恢复，这些任务即可开始。",
     jobCount_one: "{{count}} 个任务",
     jobCount_other: "{{count}} 个任务",
     kind: {
@@ -10075,6 +10076,8 @@ export default {
       startStaged: "启动已暂存的任务",
       sensorInterlock: "被传感器阻止",
       powerOnFailed: "打印机未能开机",
+      lastPrintFailed: "上次打印失败",
+      lastPrintFailedOn: "上次打印失败：",
       restoreFile: "从回收站恢复文件",
       loadFilamentOn: "装入耗材到",
       plateChangerEmpty: "换板器已空",

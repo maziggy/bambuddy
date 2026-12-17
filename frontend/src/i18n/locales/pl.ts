@@ -10137,6 +10137,7 @@ export default {
     empty: "Nic do zrobienia. Kolejka na nikogo nie czeka.",
     badgeLabel: "Do zrobienia: {{count}}",
     anyModel: "Dowolna {{model}}",
+    lastPrintFailedHint: "Sprawdź drukarkę, a potem wznów, aby te zadania mogły ruszyć.",
     jobCount_one: "Zadania: {{count}}",
     jobCount_other: "Zadania: {{count}}",
     kind: {
@@ -10145,6 +10146,8 @@ export default {
       startStaged: "Uruchom przygotowane zadanie",
       sensorInterlock: "Zablokowane przez czujnik",
       powerOnFailed: "Drukarka nie włączyła się",
+      lastPrintFailed: "Ostatni wydruk nie powiódł się",
+      lastPrintFailedOn: "Ostatni wydruk nie powiódł się na",
       restoreFile: "Przywróć plik z kosza",
       loadFilamentOn: "Załaduj filament do",
       plateChangerEmpty: "Zmieniarka płyt pusta",

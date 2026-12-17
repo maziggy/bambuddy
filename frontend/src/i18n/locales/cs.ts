@@ -10150,6 +10150,7 @@ export default {
     empty: "Nic k vyřízení. Fronta na nikoho nečeká.",
     badgeLabel: "Úkoly: {{count}}",
     anyModel: "Libovolná {{model}}",
+    lastPrintFailedHint: "Zkontrolujte tiskárnu a pak pokračujte, aby se tyto úlohy spustily.",
     jobCount_one: "{{count}} úloha",
     jobCount_other: "Úlohy: {{count}}",
     kind: {
@@ -10158,6 +10159,8 @@ export default {
       startStaged: "Spusťte připravenou úlohu",
       sensorInterlock: "Blokováno senzorem",
       powerOnFailed: "Tiskárna se nezapnula",
+      lastPrintFailed: "Poslední tisk selhal",
+      lastPrintFailedOn: "Poslední tisk selhal na",
       restoreFile: "Obnovte soubor z koše",
       loadFilamentOn: "Zaveďte filament na",
       plateChangerEmpty: "Měnič podložek je prázdný",

@@ -10138,6 +10138,7 @@ export default {
     empty: "Nothing to do. The queue is not waiting on anyone.",
     badgeLabel: "To do: {{count}}",
     anyModel: "Any {{model}}",
+    lastPrintFailedHint: "Check the printer, then resume to let these jobs start.",
     jobCount_one: "{{count}} job",
     jobCount_other: "{{count}} jobs",
     kind: {
@@ -10146,6 +10147,8 @@ export default {
       startStaged: "Start the staged job",
       sensorInterlock: "Blocked by a sensor",
       powerOnFailed: "Printer did not power on",
+      lastPrintFailed: "Last print failed",
+      lastPrintFailedOn: "Last print failed on",
       restoreFile: "Restore the file from the trash",
       loadFilamentOn: "Load filament on",
       plateChangerEmpty: "Plate changer empty",

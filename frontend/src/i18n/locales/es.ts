@@ -10092,6 +10092,7 @@ export default {
     empty: "Nada pendiente. La cola no espera a nadie.",
     badgeLabel: "Pendiente: {{count}}",
     anyModel: "Cualquier {{model}}",
+    lastPrintFailedHint: "Revisa la impresora y luego reanuda para que estos trabajos empiecen.",
     jobCount_one: "{{count}} trabajo",
     jobCount_other: "{{count}} trabajos",
     kind: {
@@ -10100,6 +10101,8 @@ export default {
       startStaged: "Iniciar el trabajo en espera",
       sensorInterlock: "Bloqueado por un sensor",
       powerOnFailed: "La impresora no se encendió",
+      lastPrintFailed: "La última impresión falló",
+      lastPrintFailedOn: "La última impresión falló en",
       restoreFile: "Restaurar el archivo de la papelera",
       loadFilamentOn: "Cargar filamento en",
       plateChangerEmpty: "Cambiador de placas vacío",

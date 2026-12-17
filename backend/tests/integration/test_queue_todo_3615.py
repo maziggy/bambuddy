@@ -101,6 +101,7 @@ class TestTodoEntries:
                 "filaments": [],
                 "detail": None,
                 "plate_capacity": None,
+                "model": None,
             }
         ]
 
@@ -395,6 +396,7 @@ class TestPlateChangerEmpty:
                 "filaments": [],
                 "detail": None,
                 "plate_capacity": 5,
+                "model": None,
             }
         ]
 

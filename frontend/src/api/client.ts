@@ -3173,6 +3173,7 @@ export type QueueTodoKind =
   | 'start_staged'
   | 'sensor_interlock'
   | 'power_on_failed'
+  | 'last_print_failed'
   | 'restore_file';
 export interface QueueTodoFilament {
   type: string;
@@ -3193,10 +3194,13 @@ export interface QueueTodoEntry {
   jobs: { id: number; name: string; can_start: boolean }[];
   filaments: QueueTodoFilament[];
   // Model-group load_filament: printers where loading lets the job start.
+  // last_print_failed: the printers whose failed last print holds the jobs.
   printers: { id: number; name: string }[];
   detail: string | null;
   // plate_changer_empty: the count a refill resets the plate changer to (#3575).
   plate_capacity?: number | null;
+  // last_print_failed: the model whose printers Resume clears (#4021).
+  model?: string | null;
 }
 export interface QueueTodoGroup {
   printer_id: number | null;

@@ -1,0 +1,180 @@
+"""The filament waits added by #3964, #3966 and #3993 carry their filaments to the notification (#3641).
+
+A short spool named next to "Busy", and a missing filament named next to a
+short spool, are filament waits like the others: the notification gets the
+filaments the reason names, in the reason's order.
+"""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from backend.app.services.notification_content import NotificationFilament
+from backend.app.services.print_scheduler import PrintScheduler, _ams_slot_label
+from backend.app.services.queue_todo import ShortTray, TodoFilament
+from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
+    _BROWN_TEXT,
+    _DEFICIT_TEXT,
+    _add_item,
+    _mode,
+    _run,
+    ctx,  # noqa: F401 - fixture
+)
+
+PLA = TodoFilament("PLA", "")
+SHORT_PLA = TodoFilament(
+    type="PLA",
+    color="#B39DDB",
+    short=True,
+    short_trays=(ShortTray(0, 0, 40.0),),
+    required_grams=120.0,
+)
+SHORT_SLOT = NotificationFilament(type="PLA", slot=_ams_slot_label(0, 0))
+BROWN = NotificationFilament(type="PLA", color_hex="Earth Brown")
+
+
+def _todo(scheduler):
+    """The short spools as the To do list records them, and a mapping for the pinned check."""
+    return [
+        patch.object(scheduler, "_short_filaments_on", AsyncMock(return_value=[SHORT_PLA])),
+        patch.object(scheduler, "_deficit_todo_filaments", AsyncMock(return_value=[PLA])),
+        patch.object(scheduler, "_compute_ams_mapping_for_printer", AsyncMock(return_value=[0])),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_short_spool_on_a_busy_printer_names_the_slot(ctx):
+    """#3964: the pinned job's short spool next to its printer's "Busy"."""
+    await _mode(ctx, hours="None")
+    item_id = await _add_item(ctx, printer_id=1)
+    scheduler = PrintScheduler()
+
+    result = await _run(ctx, scheduler, deficit_items={item_id}, idle=lambda pid: False, extra_patches=_todo(scheduler))
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == f"Waiting for filament: {_DEFICIT_TEXT} | Busy: X1C-1"
+    assert kwargs["printer_id"] == 1
+    assert kwargs["filaments"] == [SHORT_SLOT]
+
+
+@pytest.mark.asyncio
+async def test_a_model_job_names_the_short_spool_of_a_busy_printer(ctx):
+    """#3964: a busy printer of the model whose spool is too short."""
+    await _mode(ctx, hours="None")
+    await _add_item(ctx)
+    scheduler = PrintScheduler()
+    status = SimpleNamespace(
+        raw_data={"ams": [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "B39DDBFF"}]}]},
+        state="IDLE",
+    )
+    patches = [
+        *_todo(scheduler),
+        patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=status)),
+    ]
+
+    result = await _run(ctx, scheduler, short={1}, idle=lambda pid: False, extra_patches=patches)
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == "Waiting for filament: X1C-1 (needs more filament) | Busy: X1C-1, X1C-2, X1C-3"
+    assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="B39DDBFF", slot="A1")]
+
+
+@pytest.mark.asyncio
+async def test_a_missing_filament_and_a_short_spool_are_both_carried_in_order(ctx):
+    """#3966: the missing filament first, then the short spool, as the reason names them."""
+    await _mode(ctx, hours="None")
+    item_id = await _add_item(ctx, printer_id=1)
+    scheduler = PrintScheduler()
+
+    result = await _run(
+        ctx,
+        scheduler,
+        deficit_items={item_id},
+        unmatched_items={item_id},
+        extra_patches=[patch.object(scheduler, "_deficit_todo_filaments", AsyncMock(return_value=[PLA]))],
+    )
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == f"Waiting for filament: {_BROWN_TEXT}, {_DEFICIT_TEXT}"
+    assert kwargs["filaments"] == [BROWN, SHORT_SLOT]
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_short_spool_on_a_printer_without_its_card_names_the_slot(ctx):
+    """#3993: the "No SD card" hold names the short spool like the other printer holds."""
+    await _mode(ctx, hours="None")
+    item_id = await _add_item(ctx, printer_id=1)
+    scheduler = PrintScheduler()
+
+    async def no_card(db):
+        scheduler._no_sd_card = {1: "X1C-1"}
+
+    patches = [*_todo(scheduler), patch.object(scheduler, "_load_no_sd_card", AsyncMock(side_effect=no_card))]
+
+    result = await _run(ctx, scheduler, deficit_items={item_id}, extra_patches=patches)
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == f"Waiting for filament: {_DEFICIT_TEXT} | No SD card: X1C-1"
+    assert kwargs["printer_id"] == 1
+    assert kwargs["filaments"] == [SHORT_SLOT]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("attr", "words"),
+    [("_plate_changer_empty", "Plate changer empty: X1C-3"), ("_no_sd_card", "No SD card: X1C-3")],
+    ids=["plate-changer-empty", "no-sd-card"],
+)
+async def test_a_model_job_names_the_short_spool_of_a_printer_that_cannot_take_it(ctx, attr, words):
+    """#4020: a printer out of plates or without its card, and short, names its short spool."""
+    await _mode(ctx, hours="None")
+    await _add_item(ctx)
+    scheduler = PrintScheduler()
+    setattr(scheduler, attr, {3: "X1C-3"})
+    status = SimpleNamespace(
+        raw_data={"ams": [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "B39DDBFF"}]}]},
+        state="IDLE",
+    )
+    patches = [
+        *_todo(scheduler),
+        patch.object(scheduler, "_load_plate_changers", AsyncMock()),
+        patch.object(scheduler, "_load_no_sd_card", AsyncMock()),
+        patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=status)),
+    ]
+
+    result = await _run(ctx, scheduler, short={3}, idle=lambda pid: pid == 3, extra_patches=patches)
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == (
+        f"Waiting for filament: X1C-3 (needs more filament) | {words} | Busy: X1C-1, X1C-2"
+    )
+    assert kwargs["filaments"] == [NotificationFilament(type="PLA", color_hex="B39DDBFF", slot="A1")]
+
+
+@pytest.mark.asyncio
+async def test_a_pinned_job_on_a_busy_printer_carries_the_missing_filament_before_the_short_spool(ctx):
+    """#4020: on a taken printer the missing filament is named next to the short spool, first."""
+    await _mode(ctx, hours="None")
+    item_id = await _add_item(ctx, printer_id=1)
+    scheduler = PrintScheduler()
+
+    result = await _run(
+        ctx,
+        scheduler,
+        deficit_items={item_id},
+        unmatched_items={item_id},
+        idle=lambda pid: False,
+        extra_patches=_todo(scheduler),
+    )
+
+    result.waiting.assert_awaited_once()
+    kwargs = result.waiting.await_args.kwargs
+    assert kwargs["waiting_reason"] == f"Waiting for filament: {_BROWN_TEXT}, {_DEFICIT_TEXT} | Busy: X1C-1"
+    assert kwargs["printer_id"] == 1
+    assert kwargs["filaments"] == [BROWN, SHORT_SLOT]

@@ -14,7 +14,7 @@ import pytest
 
 from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
-from backend.app.services.print_scheduler import PrintScheduler, _trashed_library_file
+from backend.app.services.print_scheduler import PrintScheduler, _trashed_library_files
 from backend.app.services.queue_todo import (
     KIND_RESTORE_FILE,
     FilamentHold,
@@ -82,17 +82,20 @@ class TestScheduler:
 
 class TestTrashedLibraryFile:
     def test_names_a_trashed_file_only(self):
-        trashed = MagicMock(library_file=MagicMock(filename="a.3mf", deleted_at=datetime.now(timezone.utc)))
-        present = MagicMock(library_file=MagicMock(filename="a.3mf", deleted_at=None))
-        archive_job = MagicMock(library_file=None)
+        trashed = MagicMock(
+            variants=[], library_file=MagicMock(filename="a.3mf", deleted_at=datetime.now(timezone.utc))
+        )
+        present = MagicMock(variants=[], library_file=MagicMock(filename="a.3mf", deleted_at=None))
+        archive_job = MagicMock(variants=[], library_file=None)
 
-        assert [_trashed_library_file(i) for i in (trashed, present, archive_job)] == ["a.3mf", None, None]
+        assert [_trashed_library_files(i) for i in (trashed, present, archive_job)] == [("a.3mf",), (), ()]
 
 
 def _job(job_id, pinned=1, *, manual_start=False, trashed=None):
     ids = frozenset({1, 2}) if pinned is None else frozenset({pinned})
     model = "x1c" if pinned is None else None
-    return TodoJob(job_id, f"Job {job_id}", ids, pinned, model, model and "X1C", manual_start, True, trashed)
+    files = (trashed,) if trashed else ()
+    return TodoJob(job_id, f"Job {job_id}", ids, pinned, model, model and "X1C", manual_start, True, files)
 
 
 class TestTodo:

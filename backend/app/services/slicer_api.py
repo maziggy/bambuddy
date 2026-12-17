@@ -633,6 +633,7 @@ class SlicerApiService:
         plate: int | None = None,
         export_3mf: bool = False,
         arrange: bool = False,
+        disable_arrange: bool = False,
         orient: bool = False,
         request_id: str | None = None,
         on_progress: Callable[[dict], None] | None = None,
@@ -719,7 +720,7 @@ class SlicerApiService:
             data["plate"] = str(plate)
         if export_3mf:
             data["exportType"] = "3mf"
-        _add_layout_flags(data, arrange=arrange, orient=orient)
+        _add_layout_flags(data, arrange=arrange, disable_arrange=disable_arrange, orient=orient)
         if request_id is not None:
             data["requestId"] = request_id
         if filament_map:
@@ -778,6 +779,7 @@ class SlicerApiService:
         plate: int | None = None,
         export_3mf: bool = False,
         arrange: bool = False,
+        disable_arrange: bool = False,
         orient: bool = False,
         request_id: str | None = None,
         on_progress: Callable[[dict], None] | None = None,
@@ -814,7 +816,7 @@ class SlicerApiService:
             data["plate"] = str(plate)
         if export_3mf:
             data["exportType"] = "3mf"
-        _add_layout_flags(data, arrange=arrange, orient=orient)
+        _add_layout_flags(data, arrange=arrange, disable_arrange=disable_arrange, orient=orient)
         if request_id is not None:
             data["requestId"] = request_id
 
@@ -846,19 +848,20 @@ def _log_slice_request(filename: str, model_bytes: bytes, *, plate: int | None, 
     )
 
 
-def _add_layout_flags(data: dict[str, str], *, arrange: bool, orient: bool) -> None:
-    """Set the sidecar's ``arrange`` / ``orient`` form fields, but only when on.
+def _add_layout_flags(data: dict[str, str], *, arrange: bool, disable_arrange: bool = False, orient: bool) -> None:
+    """Set layout flags without changing legacy callers' wire shape.
 
-    The sidecar branches on ``settings.arrange !== undefined`` and forwards
-    ``--arrange 1`` / ``--arrange 0`` accordingly — but multipart fields
-    arrive as *strings*, and ``"false"`` is truthy in JavaScript. Sending
-    ``"false"`` would therefore turn the flag ON. So an off flag is
-    expressed by omitting the field entirely, which also keeps the wire
-    payload of default-off callers byte-identical to before these
-    parameters existed.
+    The sidecar forwards ``--arrange 0`` when its field is present but falsy.
+    Multipart values are strings, so the literal ``"false"`` would wrongly be
+    truthy and turn arrangement ON. An empty field is the only explicit off
+    value supported by that JavaScript wrapper; it is used solely when a user
+    moved an STL manually and the slicer otherwise centres non-BBL input by
+    default. All other callers keep omitting off flags as before.
     """
     if arrange:
         data["arrange"] = "true"
+    elif disable_arrange:
+        data["arrange"] = ""
     if orient:
         data["orient"] = "true"
 

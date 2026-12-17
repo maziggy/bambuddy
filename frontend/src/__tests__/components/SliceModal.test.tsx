@@ -9,14 +9,38 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '../utils';
 import { SliceModal } from '../../components/SliceModal';
 import { pickFilamentForSlot } from '../../utils/slicePresetPicker';
 import { buildCompatibilityIndex } from '../../utils/slicerPrinterMatch';
 import { SliceJobTrackerProvider } from '../../contexts/SliceJobTrackerContext';
-import { api, type UnifiedPresetsResponse } from '../../api/client';
+import { api, type SliceRequest, type UnifiedPresetsResponse } from '../../api/client';
+
+const orientationMock = vi.hoisted(() => ({
+  onChange: null as null | ((rotations: Readonly<Record<number, { x: number; y: number; z: number }>>) => void),
+  onPositionsChange: null as null | ((positions: Readonly<Record<number, { x: number; y: number }>>) => void),
+  autoArrange: null as boolean | null,
+  getPreviewRequest: null as null | (() => SliceRequest | null),
+  renders: vi.fn(),
+}));
+
+vi.mock('../../components/SliceObjectOrientation', () => ({
+  SliceObjectOrientation: (props: {
+    autoArrange: boolean;
+    getPreviewRequest: () => SliceRequest | null;
+    onRotationsChange: (rotations: Readonly<Record<number, { x: number; y: number; z: number }>>) => void;
+    onPositionsChange: (positions: Readonly<Record<number, { x: number; y: number }>>) => void;
+  }) => {
+    orientationMock.onChange = props.onRotationsChange;
+    orientationMock.onPositionsChange = props.onPositionsChange;
+    orientationMock.autoArrange = props.autoArrange;
+    orientationMock.getPreviewRequest = props.getPreviewRequest;
+    orientationMock.renders();
+    return <div data-testid="slice-orientation-editor-loaded" />;
+  },
+}));
 
 vi.mock('../../api/client', () => ({
   api: {
@@ -28,6 +52,9 @@ vi.mock('../../api/client', () => ({
     getArchivePlates: vi.fn(),
     getLibraryFileFilamentRequirements: vi.fn(),
     getArchiveFilamentRequirements: vi.fn(),
+    getArchiveCapabilities: vi.fn(),
+    previewLibraryGeometry: vi.fn(),
+    previewArchiveGeometry: vi.fn(),
     getSettings: vi.fn().mockResolvedValue({}),
     updateSettings: vi.fn().mockResolvedValue({}),
     // Slicer Pipelines (#1425)
@@ -48,6 +75,9 @@ const mockApi = api as unknown as {
   getArchivePlates: ReturnType<typeof vi.fn>;
   getLibraryFileFilamentRequirements: ReturnType<typeof vi.fn>;
   getArchiveFilamentRequirements: ReturnType<typeof vi.fn>;
+  getArchiveCapabilities: ReturnType<typeof vi.fn>;
+  previewLibraryGeometry: ReturnType<typeof vi.fn>;
+  previewArchiveGeometry: ReturnType<typeof vi.fn>;
   listSlicerPipelines: ReturnType<typeof vi.fn>;
   createSlicerPipeline: ReturnType<typeof vi.fn>;
   getSlicerPrinterModels: ReturnType<typeof vi.fn>;
@@ -106,9 +136,26 @@ function presetSelects(): HTMLSelectElement[] {
   );
 }
 
+async function expandOrientationEditor() {
+  const disclosure = await screen.findByRole('button', { name: /Orientation & placement/ });
+  await userEvent.setup().click(disclosure);
+  await screen.findByTestId('slice-orientation-editor-loaded');
+}
+
 describe('SliceModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
+    orientationMock.onPositionsChange = null;
+    orientationMock.autoArrange = null;
+    orientationMock.getPreviewRequest = null;
+    mockApi.getArchiveCapabilities.mockResolvedValue({
+      has_model: true,
+      has_gcode: true,
+      has_source: true,
+      build_volume: { x: 256, y: 256, z: 256 },
+      filament_colors: [],
+    });
     mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.getSliceJob.mockResolvedValue({
@@ -834,6 +881,231 @@ describe('SliceModal', () => {
     });
   });
 
+  it('keeps the combine-flow editor and geometry preview lazy until the disclosure opens', async () => {
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Combined.3mf' },
+      onClose: vi.fn(),
+      defaultAutoArrange: true,
+    });
+
+    await waitFor(() => expect(screen.getByText('My Custom X1C')).toBeDefined());
+    const disclosure = screen.getByRole('button', { name: /Orientation & placement/ });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    expect(disclosure).toHaveTextContent('Edits: 0');
+    expect(screen.queryByTestId('slice-orientation-editor-loaded')).toBeNull();
+    expect(orientationMock.renders).not.toHaveBeenCalled();
+    expect(mockApi.previewLibraryGeometry).not.toHaveBeenCalled();
+    expect(mockApi.previewArchiveGeometry).not.toHaveBeenCalled();
+
+    // The disclosure is directly after the two automatic layout checkboxes,
+    // inside their preset column rather than above every preset full-width.
+    const autoArrange = screen.getByRole('checkbox', { name: /Auto-arrange/ });
+    expect(autoArrange).toBeChecked();
+    expect(autoArrange.closest('label')?.parentElement?.nextElementSibling).toBe(disclosure.parentElement);
+
+    await expandOrientationEditor();
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    expect(orientationMock.renders).toHaveBeenCalled();
+    await waitFor(() => expect(orientationMock.getPreviewRequest!()).toMatchObject({ auto_arrange: true }));
+  });
+
+  it('keeps the edit count and rotations after the orientation disclosure collapses', async () => {
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+    await waitFor(() => expect(orientationMock.onChange).toBeTypeOf('function'));
+
+    act(() => {
+      orientationMock.onChange!({ 5: { x: 0, y: 0, z: 90 } });
+      orientationMock.onPositionsChange!({ 5: { x: 12, y: -4 } });
+    });
+    expect(screen.getByRole('button', { name: /Orientation & placement/ })).toHaveTextContent('Edits: 1');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /Orientation & placement/ }));
+    expect(screen.queryByTestId('slice-orientation-editor-loaded')).toBeNull();
+    expect(screen.getByRole('button', { name: /Orientation & placement/ })).toHaveTextContent('Edits: 1');
+
+    await expandOrientationEditor();
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body.object_rotations).toEqual([
+        { instance_index: 5, x: 0, y: 0, z: 90, translate_x_mm: 12, translate_y_mm: -4 },
+      ]);
+    });
+  });
+
+  it('disables only manual geometry editing when an archive has no un-sliced source', async () => {
+    mockApi.getArchiveCapabilities.mockResolvedValue({
+      has_model: true,
+      has_gcode: true,
+      has_source: false,
+      build_volume: { x: 256, y: 256, z: 256 },
+      filament_colors: [],
+    });
+    mockApi.sliceArchive.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'archive', id: 86, filename: 'gcode-only.3mf' },
+      onClose: vi.fn(),
+    });
+
+    const note = await screen.findByText('No un-sliced source is stored for this archive. Geometry controls are unavailable.');
+    const disclosure = screen.getByRole('button', { name: /Orientation & placement/ });
+    expect(disclosure).toBeDisabled();
+    expect(disclosure.parentElement).toContainElement(note);
+    expect(screen.queryByTestId('slice-orientation-editor-loaded')).toBeNull();
+
+    // has_source describes the manual upload, not the full mesh still present
+    // in many .gcode.3mf files. Both automatic slicer passes remain available.
+    const user = userEvent.setup();
+    const autoOrient = screen.getByRole('checkbox', { name: /Auto-orient objects/ });
+    const autoArrange = screen.getByRole('checkbox', { name: /Auto-arrange/ });
+    expect(autoOrient).toBeEnabled();
+    expect(autoArrange).toBeEnabled();
+    await user.click(autoOrient);
+    await user.click(autoArrange);
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Slice$/ })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => expect(mockApi.sliceArchive).toHaveBeenCalled());
+    expect(mockApi.sliceArchive.mock.calls[0][1]).toMatchObject({ auto_orient: true, auto_arrange: true });
+  });
+
+  it('locks movement for a forced cross-nozzle-class arrange without changing the request checkbox', async () => {
+    mockApi.getSlicerPresets.mockResolvedValue(makeUnified({
+      standard: {
+        printer: [{ id: 'Bambu Lab H2D 0.4 nozzle', name: 'Bambu Lab H2D 0.4 nozzle', source: 'standard' }],
+        process: [{ id: '0.20mm Standard @BBL H2D', name: '0.20mm Standard @BBL H2D', source: 'standard' }],
+        filament: [{ id: 'Bambu PLA Basic @BBL H2D', name: 'Bambu PLA Basic @BBL H2D', source: 'standard' }],
+      },
+    }));
+    mockApi.getSlicerPrinterModels.mockResolvedValue({
+      'Bambu Lab X1 Carbon': 'X1C',
+      'Bambu Lab H2D': 'H2D',
+    });
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Copies.3mf',
+      plates: [],
+      is_multi_plate: false,
+      embedded_printer: 'Bambu Lab X1 Carbon 0.4 nozzle',
+    });
+
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+
+    expect(screen.getByRole('checkbox', { name: /Auto-arrange/ })).not.toBeChecked();
+    await waitFor(() => expect(orientationMock.autoArrange).toBe(true));
+    await waitFor(() => expect(orientationMock.getPreviewRequest!()).not.toBeNull());
+    // The backend owns the forced union. Do not rewrite the historical request
+    // shape by turning an unchecked box into an explicit auto_arrange=true.
+    expect(orientationMock.getPreviewRequest!()).not.toHaveProperty('auto_arrange');
+  });
+
+  it('uses the real .gcode.3mf archive name for forced arrange and strips only movement from the outgoing edits', async () => {
+    mockApi.getSlicerPresets.mockResolvedValue(makeUnified({
+      standard: {
+        printer: [{ id: 'Bambu Lab H2D 0.4 nozzle', name: 'Bambu Lab H2D 0.4 nozzle', source: 'standard' }],
+        process: [{ id: '0.20mm Standard @BBL H2D', name: '0.20mm Standard @BBL H2D', source: 'standard' }],
+        filament: [{ id: 'Bambu PLA Basic @BBL H2D', name: 'Bambu PLA Basic @BBL H2D', source: 'standard' }],
+      },
+    }));
+    mockApi.getSlicerPrinterModels.mockResolvedValue({
+      'Bambu Lab X1 Carbon': 'X1C',
+      'Bambu Lab H2D': 'H2D',
+    });
+    mockApi.getArchivePlates.mockResolvedValue({
+      archive_id: 86,
+      // print_name below deliberately has no filename extension.
+      filename: 'Benchy.gcode.3mf',
+      plates: [],
+      is_multi_plate: false,
+      embedded_printer: 'Bambu Lab X1 Carbon 0.4 nozzle',
+    });
+    mockApi.sliceArchive.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+
+    renderWithTracker({
+      source: { kind: 'archive', id: 86, filename: 'Benchy' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+    await waitFor(() => expect(orientationMock.autoArrange).toBe(true));
+    expect(screen.getByRole('checkbox', { name: /Auto-arrange/ })).not.toBeChecked();
+
+    // These are the entries the editor created before the cross-class target
+    // locked movement: one mixed edit and one movement-only edit.
+    act(() => {
+      orientationMock.onChange!({ 5: { x: 12.5, y: -45, z: 90 } });
+      orientationMock.onPositionsChange!({
+        5: { x: 12, y: -4.5 },
+        6: { x: 30, y: 20 },
+      });
+    });
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => expect(mockApi.sliceArchive).toHaveBeenCalled());
+
+    const body = mockApi.sliceArchive.mock.calls[0][1] as SliceRequest;
+    expect(body).not.toHaveProperty('auto_arrange');
+    expect(body.object_rotations).toEqual([
+      { instance_index: 5, x: 12.5, y: -45, z: 90 },
+    ]);
+    expect(body.object_rotations?.[0]).not.toHaveProperty('translate_x_mm');
+    expect(body.object_rotations?.[0]).not.toHaveProperty('translate_y_mm');
+    // Same computed body drives the automatic preview, not a separate path.
+    expect(orientationMock.getPreviewRequest!()?.object_rotations).toEqual(body.object_rotations);
+  });
+
+  it('does not infer 3MF forced arrange for an extensionless STL archive', async () => {
+    mockApi.getSlicerPresets.mockResolvedValue(makeUnified({
+      standard: {
+        printer: [{ id: 'Bambu Lab H2D 0.4 nozzle', name: 'Bambu Lab H2D 0.4 nozzle', source: 'standard' }],
+        process: [{ id: '0.20mm Standard @BBL H2D', name: '0.20mm Standard @BBL H2D', source: 'standard' }],
+        filament: [{ id: 'Bambu PLA Basic @BBL H2D', name: 'Bambu PLA Basic @BBL H2D', source: 'standard' }],
+      },
+    }));
+    mockApi.getSlicerPrinterModels.mockResolvedValue({
+      'Bambu Lab X1 Carbon': 'X1C',
+      'Bambu Lab H2D': 'H2D',
+    });
+    mockApi.getArchivePlates.mockResolvedValue({
+      archive_id: 86,
+      filename: 'Benchy.stl',
+      plates: [],
+      is_multi_plate: false,
+      embedded_printer: 'Bambu Lab X1 Carbon 0.4 nozzle',
+    });
+    mockApi.sliceArchive.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+
+    renderWithTracker({
+      source: { kind: 'archive', id: 86, filename: 'Benchy' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+    await waitFor(() => expect(orientationMock.autoArrange).toBe(false));
+    act(() => orientationMock.onPositionsChange!({ 0: { x: 8, y: 4 } }));
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => expect(mockApi.sliceArchive).toHaveBeenCalled());
+    expect(mockApi.sliceArchive.mock.calls[0][1].object_rotations).toEqual([
+      { instance_index: 0, x: 0, y: 0, z: 0, translate_x_mm: 8, translate_y_mm: 4 },
+    ]);
+  });
+
   it('omits both layout flags when neither box is ticked (#2548)', async () => {
     mockApi.sliceLibraryFile.mockResolvedValue({
       job_id: 42,
@@ -855,6 +1127,110 @@ describe('SliceModal', () => {
       expect(body).not.toHaveProperty('auto_orient');
       expect(body).not.toHaveProperty('auto_arrange');
     });
+  });
+
+  it('sends original instance rotations and lets auto-orient take precedence', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+    const autoOrient = await screen.findByRole('checkbox', { name: /Auto-orient objects/ });
+    await userEvent.setup().click(autoOrient);
+    await waitFor(() => expect(orientationMock.onChange).toBeTypeOf('function'));
+
+    act(() => orientationMock.onChange!({ 7: { x: 12.5, y: -45, z: 90 } }));
+
+    expect(autoOrient).toBeChecked();
+    expect(autoOrient).toBeEnabled();
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body).toHaveProperty('object_rotations', [
+        { instance_index: 7, x: 12.5, y: -45, z: 90 },
+      ]);
+      expect(body).toHaveProperty('auto_orient', true);
+    });
+  });
+
+  it('omits object_rotations after the edits are reset', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+    await waitFor(() => expect(orientationMock.onChange).toBeTypeOf('function'));
+    act(() => orientationMock.onChange!({ 3: { x: 90, y: 0, z: 0 } }));
+    act(() => orientationMock.onChange!({}));
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body).not.toHaveProperty('object_rotations');
+    });
+  });
+
+  it('sends millimetre translations even when no angles are edited', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+    await waitFor(() => expect(orientationMock.onPositionsChange).toBeTypeOf('function'));
+    act(() => orientationMock.onPositionsChange!({ 5: { x: 12, y: -4.5 } }));
+
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => {
+      const [, body] = vi.mocked(mockApi.sliceLibraryFile).mock.calls[0];
+      expect(body).toHaveProperty('object_rotations', [
+        { instance_index: 5, x: 0, y: 0, z: 0, translate_x_mm: 12, translate_y_mm: -4.5 },
+      ]);
+    });
+  });
+
+  it('strips movement but preserves rotations and the explicit flag for ordinary auto-arrange', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+    await waitFor(() => expect(orientationMock.onChange).toBeTypeOf('function'));
+    act(() => {
+      orientationMock.onChange!({ 2: { x: 0, y: 15, z: 90 } });
+      orientationMock.onPositionsChange!({
+        2: { x: 6, y: 7 },
+        3: { x: -8, y: 9 },
+      });
+    });
+    await userEvent.setup().click(screen.getByRole('checkbox', { name: /Auto-arrange/ }));
+    await userEvent.setup().click(screen.getByRole('button', { name: /^Slice$/ }));
+
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalled());
+    const body = mockApi.sliceLibraryFile.mock.calls[0][1] as SliceRequest;
+    expect(body.auto_arrange).toBe(true);
+    expect(body.object_rotations).toEqual([
+      { instance_index: 2, x: 0, y: 15, z: 90 },
+    ]);
   });
 
   it('lets the user override the default and pick a Standard preset', async () => {
@@ -2271,6 +2647,8 @@ describe('SliceModal', () => {
 describe('SliceModal — process settings in "slice as designed" mode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
+    orientationMock.onPositionsChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
@@ -2358,6 +2736,8 @@ describe('SliceModal — process settings layout', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
+    orientationMock.onPositionsChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(fullThreeTier);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
@@ -2434,6 +2814,8 @@ describe('SliceModal — presets filtered by the selected printer', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
+    orientationMock.onPositionsChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(presets);
     mockApi.getSlicerPrinterModels.mockResolvedValue({ 'Bambu Lab X1 Carbon': 'X1C' });
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
@@ -2704,6 +3086,8 @@ describe('SliceModal — material and printer filtering (#2982)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
+    orientationMock.onPositionsChange = null;
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.getSlicerPrinterModels.mockResolvedValue({
       'Bambu Lab A1': 'A1',
@@ -2997,6 +3381,8 @@ describe('SliceModal — preset list order, stock duplicates and search (#3386)'
 
   beforeEach(() => {
     vi.clearAllMocks();
+    orientationMock.onChange = null;
+    orientationMock.onPositionsChange = null;
     mockApi.getSlicerPresets.mockResolvedValue(presets);
     mockApi.getSlicerPresetValues.mockResolvedValue({ resolved: true, values: {}, reason: 'ok' });
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });

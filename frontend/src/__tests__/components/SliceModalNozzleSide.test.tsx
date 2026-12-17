@@ -16,6 +16,10 @@ import { SliceModal } from '../../components/SliceModal';
 import { SliceJobTrackerProvider } from '../../contexts/SliceJobTrackerContext';
 import { api, type LoadedSpoolPrinter, type SlicerPipeline, type UnifiedPresetsResponse } from '../../api/client';
 
+vi.mock('../../components/SliceObjectOrientation', () => ({
+  SliceObjectOrientation: () => null,
+}));
+
 vi.mock('../../api/client', () => ({
   api: {
     getSlicerPresets: vi.fn(),
@@ -26,6 +30,7 @@ vi.mock('../../api/client', () => ({
     getArchivePlates: vi.fn(),
     getLibraryFileFilamentRequirements: vi.fn(),
     getArchiveFilamentRequirements: vi.fn(),
+    getArchiveCapabilities: vi.fn().mockResolvedValue({ has_source: true }),
     getSettings: vi.fn().mockResolvedValue({}),
     updateSettings: vi.fn().mockResolvedValue({}),
     listSlicerPipelines: vi.fn(),

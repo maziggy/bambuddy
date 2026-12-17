@@ -10285,7 +10285,9 @@ export interface VPDiagnosticCheck {
     | 'port_ftps'
     | 'port_mqtt'
     | 'port_bind'
-    | 'certificate';
+    | 'privileged_ports'
+    | 'certificate'
+    | 'slicer_trust';
   status: VPDiagnosticStatus;
   params: Record<string, string | number>;
 }

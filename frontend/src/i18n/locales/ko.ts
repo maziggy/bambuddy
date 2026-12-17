@@ -9638,8 +9638,10 @@ export default {
     running: '설정 확인 실행 중...',
     runFailed: '설정 확인을 실행할 수 없습니다: {{error}}',
     retry: '다시 실행',
+    downloadCa: 'CA 인증서 다운로드',
+    setupGuide: '설정 가이드',
     overall: {
-      ok: '모든 확인이 통과됐습니다 — 이 가상 프린터가 올바르게 설정되었습니다.',
+      ok: '모든 검사 통과 — 이 가상 프린터의 Bambuddy 쪽 설정이 올바릅니다.',
       warnings: '가상 프린터가 작동하지만 일부 항목에 주의가 필요합니다.',
       problems: '슬라이서가 이 가상 프린터를 인식하거나 사용할 수 없는 원인이 되는 문제가 발견되었습니다.'
     },
@@ -9682,9 +9684,15 @@ export default {
         fail: '포트 {{port}}은(는) 1024 미만이며 이 서비스에는 바인딩 권한이 없습니다. 위에서 아무것도 수신 대기하지 않는 이유입니다. /etc/systemd/system/bambuddy.service에 AmbientCapabilities=CAP_NET_BIND_SERVICE를 추가하고 재시작하거나 "sudo setcap cap_net_bind_service=+ep $(readlink -f $(which python3))"를 실행하세요. Docker에서는 cap_add: [NET_BIND_SERVICE]를 추가합니다.',
       },
       certificate: {
-        title: 'TLS 인증서',
-        pass: '인증서가 준비됐습니다. Bambuddy CA 인증서(위)가 슬라이서의 신뢰 저장소에 가져와져 있는지 확인하세요.',
+        title: '서버 인증서',
+        pass: '이 가상 프린터의 인증서가 준비되어 있습니다. 슬라이서가 이를 신뢰하는지는 다음 검사에서 확인됩니다.',
         fail: '이 가상 프린터의 TLS 인증서가 없습니다. Bambuddy 데이터 디렉터리가 쓰기 가능한지 확인하세요.'
+      },
+      slicer_trust: {
+        title: '슬라이서가 인증서를 신뢰함',
+        pass: '{{client}}의 슬라이서가 {{at}}에 안전하게 연결했으므로 Bambuddy CA를 신뢰합니다.',
+        fail: '{{client}}의 슬라이서가 {{at}}에 인증서를 거부했습니다. Bambuddy CA가 없거나 해당 컴퓨터의 시계가 틀립니다. 이때 슬라이서는 "Connect … failed (code=-1)"를 표시합니다. CA 인증서를 슬라이서로 가져온 뒤 다시 연결하세요.',
+        skip: 'Bambuddy가 시작된 이후 연결한 슬라이서가 없어 아직 확인할 수 없습니다. 슬라이서가 "Connect … failed (code=-1)"를 표시하면 Bambuddy CA 인증서를 가져오세요.',
       }
     }
   },

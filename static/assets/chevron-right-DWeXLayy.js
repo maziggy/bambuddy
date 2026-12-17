@@ -1,0 +1,1 @@
+import{M as e}from"./client-F4bdpeRg.js";var t=e(`chevron-right`,[[`path`,{d:`m9 18 6-6-6-6`,key:`mthhwq`}]]);export{t};

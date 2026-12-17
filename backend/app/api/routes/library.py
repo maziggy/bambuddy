@@ -13,15 +13,17 @@ import re
 import shutil
 import uuid
 import zipfile
+from collections.abc import Awaitable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse as FastAPIFileResponse
 from sqlalchemy import delete, distinct, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from starlette.requests import ClientDisconnect
 
 from backend.app.api.routes.cloud import resolve_api_key_cloud_owner
 from backend.app.api.routes.library_variants import (
@@ -4791,9 +4793,54 @@ async def _run_slicer_with_fallback(
     # the embedded plate / model definitions remain intact.
     is_3mf = model_filename.lower().endswith(".3mf")
     primary_bytes = model_bytes
+    manual_edits = []
+    manual_edited_instance_indices: set[int] = set()
     # The process JSON before Bambuddy layers its own settings on the picked
     # preset, to tell which keys the output 3MF has to list as changed (#3497).
     process_as_picked = presets["process"]
+    # Manual per-instance rotations are model edits, not profile settings.
+    # Apply them once before the embedded/profile split so the normal,
+    # embedded, cross-class and error-fallback calls all receive the same
+    # geometry. The source library file / archive is never changed.
+    if request.object_rotations:
+        from backend.app.services.model_orientation import ObjectRotationError, apply_object_rotations
+
+        # Automatic layout options take precedence over the *corresponding*
+        # manual controls. Independent controls stay manual: orient still allows
+        # placement edits, while arrange still allows rotation edits. This is
+        # the same precedence as the controls' locked state in the UI.
+        manual_edits = [
+            rotation.model_copy(
+                update={
+                    "x": 0.0 if request.auto_orient else rotation.x,
+                    "y": 0.0 if request.auto_orient else rotation.y,
+                    "z": 0.0 if request.auto_orient else rotation.z,
+                    "translate_x_mm": 0.0 if request.auto_arrange else rotation.translate_x_mm,
+                    "translate_y_mm": 0.0 if request.auto_arrange else rotation.translate_y_mm,
+                }
+            )
+            for rotation in request.object_rotations
+        ]
+        try:
+            primary_bytes = await asyncio.to_thread(
+                apply_object_rotations,
+                primary_bytes,
+                model_filename,
+                manual_edits,
+            )
+        except ObjectRotationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        manual_edited_instance_indices = {
+            rotation.instance_index
+            for rotation in manual_edits
+            if (
+                rotation.x != 0
+                or rotation.y != 0
+                or rotation.z != 0
+                or rotation.translate_x_mm != 0
+                or rotation.translate_y_mm != 0
+            )
+        }
     if is_3mf:
         # Strip inherit/unset sentinels from Metadata/project_settings.config
         # so the CLI's StaticPrintConfig range validator accepts the file
@@ -4991,6 +5038,15 @@ async def _run_slicer_with_fallback(
     # Bounds silence rather than total slicing time (#2730), so a heavy model
     # that keeps reporting progress runs to completion however long it takes.
     service = SlicerApiService(api_url, timeout_seconds=await get_stall_timeout_seconds(db))
+    service_closed = False
+
+    async def _close_service() -> None:
+        nonlocal service_closed
+        # Early validation refusals and the outer finally share one client.
+        # Neither closing twice nor forgetting the early exception should leak it.
+        if not service_closed:
+            await service.close()
+            service_closed = True
 
     # #1493: cross-nozzle-class re-slice (single <-> dual). Without
     # intervention the slicer rejects with either "G-code in unprintable
@@ -5033,6 +5089,113 @@ async def _run_slicer_with_fallback(
     # from crashing — while orient is user-driven only.
     arrange_flag = cross_class_arrange or request.auto_arrange
     orient_flag = request.auto_orient
+    manual_placement_active = any(
+        rotation.x != 0
+        or rotation.y != 0
+        or rotation.z != 0
+        or rotation.translate_x_mm != 0
+        or rotation.translate_y_mm != 0
+        for rotation in manual_edits
+    )
+    manual_movement_active = any(
+        rotation.translate_x_mm != 0 or rotation.translate_y_mm != 0 for rotation in manual_edits
+    )
+
+    from backend.app.schemas.slicer import ObjectRotation
+    from backend.app.services.model_layout import ModelLayoutError, stl_bed_import_offset, validate_model_layout
+    from backend.app.services.model_orientation import ObjectRotationError, apply_object_rotations
+
+    async def _validate_manual_layout_before_unarranged_dispatch(*, force_check: bool = False) -> None:
+        nonlocal primary_bytes
+        if not manual_placement_active:
+            return
+        if arrange_flag and not force_check:
+            return
+        # This new preflight precedes the dispatch try/finally below. Keep its
+        # resolver failures mapped to 502 and, on every exit, close this client.
+        try:
+            from backend.app.services.printer_bed import bed_bounds_from_3mf, bed_bounds_from_profile
+
+            bed_bounds = bed_bounds_from_3mf(primary_bytes) if embedded_mode else None
+            if bed_bounds is None and not embedded_mode:
+                bed_bounds = bed_bounds_from_profile(presets["printer"])
+                if bed_bounds is None:
+                    # Standard presets are often only inheritance stubs. Resolve
+                    # against the chosen sidecar, rather than assuming 256 mm.
+                    resolved_printer = await service.resolve_profile(presets["printer"], "machine")
+                    bed_bounds = bed_bounds_from_profile(resolved_printer.values)
+            if bed_bounds is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Manual placement needs the selected printer's printable_area or bed_shape, "
+                        "but it could not be resolved. Supply a complete printer profile or enable Auto arrange."
+                    ),
+                )
+            layout_source_bytes = model_bytes
+            if not is_3mf and manual_movement_active and not arrange_flag:
+                # --arrange 0 makes both CLIs retain raw STL coordinates.
+                # Recreate their ordinary centre-on-bed import on an in-memory
+                # copy, then preserve the user's delta on the already-rotated
+                # mesh. Validate the identically imported source, not an extra
+                # normalization on top of the edited model.
+                offset = await asyncio.to_thread(stl_bed_import_offset, model_bytes, bed_bounds)
+                centering_edit = ObjectRotation(instance_index=0, translate_x_mm=offset[0], translate_y_mm=offset[1])
+                primary_bytes, layout_source_bytes = await asyncio.gather(
+                    asyncio.to_thread(apply_object_rotations, primary_bytes, model_filename, [centering_edit]),
+                    asyncio.to_thread(apply_object_rotations, model_bytes, model_filename, [centering_edit]),
+                )
+            # Every multi-plate local coordinate comes from the source project,
+            # including a failed forced-arrange retry. Target normalization is
+            # separately opt-in below for same-nozzle-class model changes.
+            layout_source_bed_bounds = bed_bounds_from_3mf(model_bytes) if is_3mf else None
+            retarget_source_bed_bounds = None
+            if (
+                not embedded_mode
+                and not cross_class_arrange
+                and source_model is not None
+                and target_model is not None
+                and source_model != target_model
+            ):
+                # Bambu normalizes same-class printer changes before slicing.
+                # Validate that edited, normalized geometry rather than the
+                # source plate's original world-space placement. Never invent
+                # missing source dimensions or apply this across nozzle classes.
+                retarget_source_bed_bounds = layout_source_bed_bounds
+                if retarget_source_bed_bounds is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "Changing printers needs the source project's printable_area or bed_shape to validate "
+                            "manual placement. Supply complete embedded settings or enable Auto arrange."
+                        ),
+                    )
+            await asyncio.to_thread(
+                validate_model_layout,
+                primary_bytes,
+                layout_source_bytes,
+                model_filename,
+                bed_bounds=bed_bounds,
+                plate=request.plate,
+                retarget_source_bed_bounds=retarget_source_bed_bounds,
+                source_bed_bounds=layout_source_bed_bounds,
+                edited_instance_indices=manual_edited_instance_indices,
+                stl_import_normalized=not is_3mf and manual_movement_active and not arrange_flag,
+            )
+        except ModelLayoutError as exc:
+            await _close_service()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except ObjectRotationError as exc:
+            await _close_service()
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except SlicerApiUnavailableError as exc:
+            await _close_service()
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except BaseException:
+            await _close_service()
+            raise
+
+    await _validate_manual_layout_before_unarranged_dispatch()
     # When this slice is dispatcher-tracked, generate a request_id so
     # the sidecar publishes progress under it, and wire a callback that
     # forwards each frame onto SliceDispatchService.set_progress for the
@@ -5318,6 +5481,10 @@ async def _run_slicer_with_fallback(
         retry sends the 3MF exactly as it came.
         """
         kwargs = {**kwargs, "nozzle_volume_type": nozzle_volume_type, "hotend_rack": hotend_rack}
+        # Non-BBL input is centred by the CLI unless --arrange is explicit.
+        # An empty form field is what makes the sidecar pass --arrange 0.
+        if not is_3mf and manual_movement_active and not arrange_flag:
+            kwargs["disable_arrange"] = True
         if not filament_map:
             return await service.slice_with_profiles(**kwargs)
         mapped = dict(kwargs)
@@ -5352,6 +5519,13 @@ async def _run_slicer_with_fallback(
         except SlicerApiServerError as exc:
             if not (arrange_forced and kwargs.get("arrange") and _is_arrange_failure(str(exc))):
                 raise
+            if manual_movement_active:
+                # The preflight was skipped only because arrange was going to
+                # own placement. Never silently restore discarded manual moves.
+                # Rotation-only edits survive arrangement, so their retry still
+                # runs and is checked by the un-arranged preflight below.
+                raise
+            await _validate_manual_layout_before_unarranged_dispatch(force_check=True)
             logger.warning(
                 "Automatic arrange for the %s -> %s re-slice failed (%s); slicing the original layout",
                 source_model,
@@ -5376,7 +5550,16 @@ async def _run_slicer_with_fallback(
     # user-requested arrange over all plates (#2548) hits it identically.
     # Orient doesn't — it rotates objects where they stand and never moves
     # one between plates — so it isn't part of this condition.
-    use_arrange_slice_all = arrange_flag and request.plate == 0 and request.export_3mf
+    empty_plate_ids: set[int] = set()
+    if request.plate == 0 and is_3mf:
+        from backend.app.services.plate_thumbnail import _plate_instance_indices
+
+        empty_plate_ids = {
+            plate_id
+            for plate_id, indexes in (await asyncio.to_thread(_plate_instance_indices, primary_bytes)).items()
+            if not indexes
+        }
+    use_arrange_slice_all = (arrange_flag or bool(empty_plate_ids)) and request.plate == 0 and request.export_3mf
 
     try:
         # Inside the outer try, so a sidecar that is down or stalls during the
@@ -5407,8 +5590,10 @@ async def _run_slicer_with_fallback(
                             "Metadata/model_settings.config."
                         ),
                     )
+                if empty_plate_ids and len(empty_plate_ids) == plate_count:
+                    raise HTTPException(status_code=400, detail="The project has no plates containing printable models")
                 logger.info(
-                    "Arrange slice-all: looping over %d plates with --arrange per plate, then merging "
+                    "Arrange slice-all: looping over %d plates, skipping empty plates, then merging "
                     "(embedded_settings=%s)",
                     plate_count,
                     embedded_mode,
@@ -5439,6 +5624,8 @@ async def _run_slicer_with_fallback(
                     return _cb
 
                 for plate_num in range(1, plate_count + 1):
+                    if plate_num in empty_plate_ids:
+                        continue
                     plate_cb = _wrap_progress_for_plate(plate_num, plate_count)
                     # "Slice as designed" has to take the loop too, not skip
                     # it: the project-wide collapse is caused by --arrange,
@@ -5451,7 +5638,7 @@ async def _run_slicer_with_fallback(
                             model_filename=model_filename,
                             plate=plate_num,
                             export_3mf=True,
-                            arrange=True,
+                            arrange=arrange_flag,
                             orient=orient_flag,
                             request_id=progress_request_id,
                             on_progress=plate_cb,
@@ -5466,7 +5653,7 @@ async def _run_slicer_with_fallback(
                             filament_profile_jsons=filament_jsons,
                             plate=plate_num,
                             export_3mf=True,
-                            arrange=True,
+                            arrange=arrange_flag,
                             orient=orient_flag,
                             request_id=progress_request_id,
                             on_progress=plate_cb,
@@ -5610,7 +5797,7 @@ async def _run_slicer_with_fallback(
     except SlicerApiUnavailableError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     finally:
-        await service.close()
+        await _close_service()
 
     # #3898: the CLI writes model_settings.config with unescaped quotes when
     # given settings files (upstream BambuStudio#9699). Stored repaired, so
@@ -5834,7 +6021,12 @@ async def slice_and_persist(
     # falls through to the unmodified bytes on any render error. In a thread:
     # a large plate renders for seconds, and on the event loop that stalled
     # every request and printer connection for as long (#3135).
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    if request.object_rotations:
+        result = result._replace(
+            content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, replace_existing=True)
+        )
+    else:
+        result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
     out_path.write_bytes(result.content)
 
     # Extract thumbnail from the produced 3MF so the library card shows a
@@ -5992,7 +6184,12 @@ async def slice_and_persist_as_archive(
     # at all. Server-side render fills the gap; no-op when the slicer did
     # embed (desktop Studio path) and best-effort on any render error. Off the
     # event loop, like the library-slice path (#3135).
-    result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+    if request.object_rotations:
+        result = result._replace(
+            content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, replace_existing=True)
+        )
+    else:
+        result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
     out_path.write_bytes(result.content)
 
     # Extract a thumbnail for the new archive card. Priority order:
@@ -6015,7 +6212,11 @@ async def slice_and_persist_as_archive(
     parsed_metadata: dict = {}
 
     src_3mf_path = app_settings.base_dir / source_archive.file_path
-    source_plate_bytes = _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
+    # A source plate image shows its old orientation. Rotated results were
+    # re-rendered above, so do not overwrite that fresh image with the source.
+    source_plate_bytes = (
+        None if request.object_rotations else _read_3mf_entry(src_3mf_path, f"Metadata/plate_{plate_num}.png")
+    )
     if source_plate_bytes:
         thumb_dest = archive_dir / "thumbnail.png"
         thumb_dest.write_bytes(source_plate_bytes)
@@ -6267,6 +6468,130 @@ async def slice_library_file(
         "status": job.status,
         "status_url": f"/api/v1/slice-jobs/{job.id}",
     }
+
+
+async def _await_preview_or_disconnect(
+    http_request: Request,
+    computation: Awaitable[tuple[bytes, bool]],
+) -> tuple[bytes, bool]:
+    """Cancel this caller's shared waiter on a genuine ASGI disconnect."""
+    call = asyncio.ensure_future(computation)
+
+    async def disconnected() -> None:
+        while True:
+            message = await http_request.receive()
+            if message.get("type") == "http.disconnect":
+                return
+
+    listener = asyncio.create_task(disconnected())
+    try:
+        await asyncio.wait({call, listener}, return_when=asyncio.FIRST_COMPLETED)
+        if listener.done():
+            raise ClientDisconnect()
+        return await call
+    finally:
+        # A listener is only ever finished on disconnect. Cancel both unfinished
+        # sides on success/error/server cancellation too; the cache drops this
+        # caller's reference and cancels only an otherwise-unneeded run.
+        if not call.done():
+            call.cancel()
+        if not listener.done():
+            listener.cancel()
+
+
+@router.post("/files/{file_id}/geometry-preview")
+async def preview_library_file_geometry(
+    file_id: int,
+    request: SliceRequest,
+    http_request: Request,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = Depends(require_permission_if_auth_enabled(Permission.LIBRARY_UPLOAD)),
+    api_key_cloud_owner: User | None = Depends(resolve_api_key_cloud_owner),
+    actor: User | ApiKeyActor | None = RequestActor,
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """Return actual slicer-generated geometry, without creating a slice job or file."""
+    from backend.app.services.geometry_preview import (
+        GeometryPreviewQueueFull,
+        geometry_preview_cache,
+        read_geometry_preview_source,
+    )
+
+    src_result = await db.execute(LibraryFile.active().where(LibraryFile.id == file_id))
+    can_read_all = actor is None or actor.has_permission(Permission.LIBRARY_READ_ALL.value)
+    lib_file = _ensure_library_file_visible(src_result.scalar_one_or_none(), actor, can_read_all)
+    src_lower = (lib_file.filename or "").lower()
+    if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
+        raise HTTPException(status_code=400, detail="Source file must be STL or 3MF")
+    # Explicitly external records intentionally store absolute paths outside
+    # base_dir, as FILE APIs and the slice route also accept them. Everything
+    # else is internal and still needs the containment-checked join.
+    src_path = (
+        Path(lib_file.file_path)
+        if lib_file.is_external and Path(lib_file.file_path).is_absolute()
+        else await asyncio.to_thread(safe_join_under, Path(app_settings.base_dir), lib_file.file_path)
+    )
+    if not await asyncio.to_thread(src_path.exists):
+        raise HTTPException(status_code=404, detail="Source file missing on disk")
+
+    src_print_name = None
+    if lib_file.file_metadata:
+        candidate = lib_file.file_metadata.get("print_name")
+        if isinstance(candidate, str) and candidate.strip():
+            src_print_name = candidate.strip()
+    src_ext = Path(lib_file.filename).suffix.lower() or ".3mf"
+    model_filename = f"{src_print_name}{src_ext}" if src_print_name else lib_file.filename
+    cloud_token_user = current_user or api_key_cloud_owner
+    user_id = cloud_token_user.id if cloud_token_user else None
+    await guard_nozzle_class_reslice(
+        db,
+        cloud_token_user,
+        request,
+        (lib_file.file_metadata or {}).get("sliced_for_model"),
+    )
+
+    model_bytes, model_sha256 = await asyncio.to_thread(read_geometry_preview_source, src_path)
+    preview_request = request.model_copy(update={"export_3mf": True})
+    scope_key = (
+        f"{'anonymous' if actor is None else f'{type(actor).__name__}:{actor.id}'}"
+        f";printers={','.join(map(str, sorted(printer_scope.printer_ids))) if printer_scope.printer_ids is not None else 'all'}"
+    )
+    key = geometry_preview_cache.key(
+        source_kind="library_file",
+        source_id=file_id,
+        user_id=user_id,
+        scope_key=scope_key,
+        model_bytes=model_bytes,
+        model_sha256=model_sha256,
+        model_filename=model_filename,
+        request=preview_request,
+    )
+
+    async def compute(owned_db: AsyncSession) -> bytes:
+        result, _ = await _run_slicer_with_fallback(
+            owned_db,
+            model_bytes=model_bytes,
+            model_filename=model_filename,
+            request=preview_request,
+            current_user_id=user_id,
+            printer_scope=printer_scope,
+        )
+        return result.content
+
+    try:
+        content, cache_hit = await _await_preview_or_disconnect(
+            http_request, geometry_preview_cache.get_or_compute(key, compute)
+        )
+    except GeometryPreviewQueueFull as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
+    return Response(
+        content,
+        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel",
+        headers={
+            "Content-Disposition": 'inline; filename="orientation-preview.3mf"',
+            "X-Geometry-Preview-Cache": "hit" if cache_hit else "miss",
+        },
+    )
 
 
 @router.post("/files/{file_id}/print")

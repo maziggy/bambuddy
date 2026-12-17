@@ -1076,7 +1076,7 @@ async def queue_todo(
     from backend.app.services.print_scheduler import (
         _could_take_printer,
         _scheduled_later,
-        _trashed_library_file,
+        _trashed_library_files,
         plate_changer_reads_empty,
         scheduler as _scheduler,
     )
@@ -1152,6 +1152,16 @@ async def queue_todo(
             key = model_key(item.target_model)
             label = item.target_model
         can_start = bool(item.manual_start) and _may_start_item(actor, item, can_update_all, printer_scope)
+        # Held by "Only if the previous print succeeded" (#4021): the models the
+        # scheduler last found it held on, with the printers still failed now,
+        # so a Resume elsewhere drops the entry at once.
+        gate_failed: dict[str, tuple[int, ...]] = {}
+        if item.printer_id is None and item.require_previous_success:
+            for gate_model in _scheduler._gate_models.get(item.id, ()):
+                failed = await _scheduler._failed_printers_for_model(
+                    db, item, gate_model, item.target_location, creator_scopes[item.created_by_id]
+                )
+                gate_failed[gate_model] = tuple(sorted(failed))
         jobs.append(
             TodoJob(
                 item.id,
@@ -1162,7 +1172,8 @@ async def queue_todo(
                 label,
                 bool(item.manual_start),
                 can_start,
-                _trashed_library_file(item),
+                _trashed_library_files(item),
+                gate_failed,
             )
         )
 
@@ -1189,6 +1200,16 @@ async def queue_todo(
         # An interlock lookup that fails shows no interlock, as for the scheduler.
         interlock = {}
     power_failed = [pid for pid in _scheduler.power_on_failed_printers() if pid in printer_names]
+    # Printers that say their card slot is empty (#3993), as the scheduler reads them.
+    from backend.app.services.print_storage import reports_no_card
+
+    no_sd_card = [
+        row.id
+        for row in printer_rows
+        if row.id in printer_names
+        and printer_manager.is_connected(row.id)
+        and reports_no_card(printer_manager.get_status(row.id), row.model)
+    ]
 
     return build_todo(
         jobs,
@@ -1199,6 +1220,7 @@ async def queue_todo(
         power_failed,
         plate_changer_empty,
         {row.id: row.model for row in printer_rows},
+        no_sd_card,
     )
 
 
@@ -2350,9 +2372,28 @@ async def _ensure_batch_in_scope(db: AsyncSession, batch_id: int, printer_scope:
         raise HTTPException(404, "Batch not found")
 
 
-# Jobs a copy can be made of: queued, or printing now. A copy of a finished job
-# is a re-queue from History, with the print dialog.
-_DUPLICABLE_STATUSES = ("pending", "printing")
+# Jobs a copy can be made of: queued, printing now, or in History (a re-queue,
+# #4018), which comes back with the settings it was queued with.
+_HISTORY_STATUSES = ("completed", "failed", "cancelled", "skipped")
+_DUPLICABLE_STATUSES = ("pending", "printing", *_HISTORY_STATUSES)
+
+
+async def _runs_owed(db: AsyncSession, sources: list[PrintQueueItem]) -> dict[tuple[int | None, int | None], int]:
+    """Runs each order plate still owes, for the History jobs among *sources*.
+
+    A re-queued run of an active order takes one of these (#4018): a failed,
+    cancelled or skipped run is not counted as dispatched, so its plate owes
+    it again, and the copy is that run rather than an extra job.
+    """
+    batch_ids = {s.batch_id for s in sources if s.batch_id is not None and s.status in _HISTORY_STATUSES}
+    owed: dict[tuple[int | None, int | None], int] = {}
+    for batch_id in batch_ids:
+        batch = await db.get(PrintBatch, batch_id)
+        if batch is None or batch.status != "active":
+            continue
+        for plate in (await load_progress(db, batch)).plates:
+            owed[(batch_id, plate.plate_id)] = plate.remaining
+    return owed
 
 
 @router.post("/duplicate", response_model=PrintQueueDuplicateResponse)
@@ -2371,14 +2412,14 @@ async def duplicate_queue_items(
     candidates, project, mappings and print options, but a new run. On an
     "any printer of a model" job the printer the scheduler picked, and what
     was worked out for it (tray mapping, "Print Anyway", nozzle choice), stay
-    with the original. Not copied either: the scheduled time, the batch (the
-    copy is an extra job, not one of the order's runs) and a ``manual_start``
-    the scheduler set (``held_by_scheduler``).
+    with the original. Not copied either: the scheduled time and a
+    ``manual_start`` the scheduler set (``held_by_scheduler``). The copy is an
+    extra job, not one of the order's runs, except for a History job (the
+    Re-queue button, #4018) whose active order still owes its plate a run.
 
     Gated like ``POST /queue/``: the caller must be able to see the job and to
     queue its files, and the copy's target has to be in their printer scope.
-    A job that fails any of that, is not queued or printing, or is a
-    printer-card upload whose file goes when the original dispatches (#2819),
+    A job that fails any of that, or is a printer-card upload whose file goes when the original dispatches (#2819),
     gets no copy and counts as skipped.
     """
     from backend.app.services.print_scheduler import held_by_scheduler
@@ -2432,9 +2473,14 @@ async def duplicate_queue_items(
     if sources:
         await lock_queue_positions(db)
         position = await next_queue_position(db)
+        owed = await _runs_owed(db, sources)
         for source in sources:
             clone = await add_queue_item_clone(db, source, position=position, created_by_id=actor.id if actor else None)
-            clone.batch_id = None
+            run = (source.batch_id, source.plate_id)
+            if source.status in _HISTORY_STATUSES and owed.get(run, 0) > 0:
+                owed[run] -= 1
+            else:
+                clone.batch_id = None
             if held_by_scheduler(source):
                 clone.manual_start = False
             # The dispatcher's own jobs wait for review (#1620), as an order's
@@ -3818,11 +3864,17 @@ async def start_queue_item(
     except Exception:
         logger.exception("Queue item %s: mapping check before start failed", item_id)
         start_mapping = None
+    # Its printer reports no trays (switched off, or not heard from since a
+    # restart): nothing the questions below could ask about is known, and a
+    # "Print Anyway" would keep a stored mapping nobody checked (#4022). The
+    # job is released as it is; dispatch checks its mapping once the printer
+    # reports its trays, and holds it again, asking then, if anything is short.
+    unjudged = _scheduler.start_mapping_unjudged(item)
 
     # Live deficit check — re-evaluated against current spool state, so a
     # spool swap between scheduler flagging and the user clicking ▶ clears
     # the block automatically.
-    if not skip_filament_check:
+    if not skip_filament_check and not unjudged:
         deficit_rows = [
             d.to_dict()
             for d in await compute_deficit_for_queue_item(
@@ -3885,7 +3937,7 @@ async def start_queue_item(
     # immediately re-flag this item on the next tick (#1698-followup). The
     # pre-fix behaviour bounced between "user said anyway" and
     # "scheduler re-blocked on same deficit" forever.
-    if skip_filament_check:
+    if skip_filament_check and not unjudged:
         item.skip_filament_check = True
     # Credit the clicker as the item's owner when no prior owner is set —
     # VP-uploaded queue items arrive over FTP unattributed, so without this
@@ -3899,8 +3951,9 @@ async def start_queue_item(
     await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch"])
 
     logger.info(
-        "Manually started queue item %s (cleared manual_start; skip_filament_check=%s)",
+        "Manually started queue item %s (cleared manual_start; skip_filament_check=%s%s)",
         item_id,
-        skip_filament_check,
+        item.skip_filament_check,
+        "; printer reports no trays, checked at dispatch" if unjudged else "",
     )
     return _enrich_response(item)

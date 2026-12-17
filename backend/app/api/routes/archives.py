@@ -85,6 +85,7 @@ from backend.app.utils.mixed_filaments import (
     mixed_slot_ids,
     plate_mixed_filaments,
 )
+from backend.app.utils.safe_path import safe_join_under
 from backend.app.utils.threemf_tools import (
     default_plate_gcode_name,
     expand_to_project_slots,
@@ -2725,7 +2726,8 @@ async def _one_print_cost(db: AsyncSession, archive: PrintArchive, previous_gram
     usage_cost, tracked_grams = (
         await db.execute(select(*_priced_usage_totals()).where(SpoolUsageHistory.archive_id == archive.id))
     ).one()
-    if usage_cost is not None and usage_cost > 0:
+    # A priced total of 0 is free filament, not a missing price (#4011).
+    if usage_cost is not None:
         printed_grams, runs = (
             await db.execute(
                 select(func.sum(PrintLogEntry.filament_used_grams), func.count(PrintLogEntry.id)).where(
@@ -2800,9 +2802,7 @@ async def recalculate_all_costs(
     )
     usage_costs = usage_costs_result.fetchall()
     cost_map = {
-        row[0]: (row[1], float(row[2] or 0))
-        for row in usage_costs
-        if row[0] is not None and row[1] is not None and row[1] > 0
+        row[0]: (row[1], float(row[2] or 0)) for row in usage_costs if row[0] is not None and row[1] is not None
     }
 
     from backend.app.models.print_log import PrintLogEntry
@@ -5859,6 +5859,95 @@ async def slice_archive(
         "status": job.status,
         "status_url": f"/api/v1/slice-jobs/{job.id}",
     }
+
+
+@router.post("/{archive_id}/geometry-preview")
+async def preview_archive_geometry(
+    archive_id: int,
+    request: SliceRequest,
+    http_request: Request,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.LIBRARY_UPLOAD),
+    printer_scope: PrinterScope = RequestPrinterScope,
+    actor: User | ApiKeyActor | None = RequestActor,
+):
+    """Preview exact slicer output without creating an archive or slice job."""
+    from backend.app.api.routes.library import _run_slicer_with_fallback, guard_nozzle_class_reslice
+    from backend.app.services.geometry_preview import (
+        GeometryPreviewQueueFull,
+        geometry_preview_cache,
+        read_geometry_preview_source,
+    )
+
+    archive = await db.get(PrintArchive, archive_id)
+    can_read_all = actor is None or actor.has_permission(Permission.ARCHIVES_READ_ALL.value)
+    archive = await _ensure_archive_visible(archive, actor, can_read_all, printer_scope)
+    from backend.app.api.routes.print_queue import _assert_can_queue_archive
+
+    await _assert_can_queue_archive(archive, actor, printer_scope)
+    src_relative = archive.source_3mf_path or archive.file_path
+    if not src_relative:
+        raise HTTPException(status_code=400, detail="Archive has no source file to slice")
+    src_path = await asyncio.to_thread(safe_join_under, Path(settings.base_dir), src_relative)
+    if not await asyncio.to_thread(src_path.exists):
+        raise HTTPException(status_code=404, detail="Archive source file missing on disk")
+    raw_filename = archive.filename or src_path.name
+    src_lower = raw_filename.lower()
+    if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
+        raise HTTPException(status_code=400, detail="Archive's source file must be STL or 3MF")
+    src_ext = Path(raw_filename).suffix.lower() or ".3mf"
+    src_filename = (
+        f"{archive.print_name.strip()}{src_ext}" if archive.print_name and archive.print_name.strip() else raw_filename
+    )
+
+    model_bytes, model_sha256 = await asyncio.to_thread(read_geometry_preview_source, src_path)
+    user_id = current_user.id if current_user else None
+    target_printer_id: int | None = archive.printer_id
+    await guard_nozzle_class_reslice(db, current_user, request, archive.sliced_for_model)
+    preview_request = request.model_copy(update={"export_3mf": True})
+    scope_key = (
+        f"{'anonymous' if actor is None else f'{type(actor).__name__}:{actor.id}'}"
+        f";printers={','.join(map(str, sorted(printer_scope.printer_ids))) if printer_scope.printer_ids is not None else 'all'}"
+    )
+    key = geometry_preview_cache.key(
+        source_kind="archive",
+        source_id=archive.id,
+        user_id=user_id,
+        scope_key=scope_key,
+        model_bytes=model_bytes,
+        model_sha256=model_sha256,
+        model_filename=src_filename,
+        request=preview_request,
+    )
+
+    async def compute(owned_db: AsyncSession) -> bytes:
+        result, _ = await _run_slicer_with_fallback(
+            owned_db,
+            model_bytes=model_bytes,
+            model_filename=src_filename,
+            request=preview_request,
+            current_user_id=user_id,
+            printer_scope=printer_scope,
+            target_printer_id=target_printer_id,
+        )
+        return result.content
+
+    try:
+        from backend.app.api.routes.library import _await_preview_or_disconnect
+
+        content, cache_hit = await _await_preview_or_disconnect(
+            http_request, geometry_preview_cache.get_or_compute(key, compute)
+        )
+    except GeometryPreviewQueueFull as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
+    return Response(
+        content,
+        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel",
+        headers={
+            "Content-Disposition": 'inline; filename="orientation-preview.3mf"',
+            "X-Geometry-Preview-Cache": "hit" if cache_hit else "miss",
+        },
+    )
 
 
 @router.post("/{archive_id}/reprint")

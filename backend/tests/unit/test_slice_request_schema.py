@@ -178,3 +178,56 @@ class TestLayoutFlags:
         )
         assert req.auto_orient is True
         assert req.auto_arrange is False
+
+
+class TestObjectRotations:
+    @staticmethod
+    def _request(**overrides) -> SliceRequest:
+        values = {
+            "printer_preset_id": 1,
+            "process_preset_id": 2,
+            "filament_preset_id": 3,
+            **overrides,
+        }
+        return SliceRequest(**values)
+
+    def test_default_preserves_legacy_requests(self):
+        assert self._request().object_rotations == []
+
+    def test_accepts_instance_rotations(self):
+        req = self._request(object_rotations=[{"instance_index": 2, "x": 15, "y": -90, "z": 180}])
+        assert req.object_rotations[0].instance_index == 2
+        assert (req.object_rotations[0].x, req.object_rotations[0].y, req.object_rotations[0].z) == (15, -90, 180)
+
+    def test_duplicate_instances_are_rejected(self):
+        with pytest.raises(ValidationError, match="at most one entry"):
+            self._request(
+                object_rotations=[
+                    {"instance_index": 1, "x": 90},
+                    {"instance_index": 1, "z": 45},
+                ]
+            )
+
+    def test_auto_options_are_allowed_to_take_precedence(self):
+        req = self._request(
+            auto_orient=True,
+            auto_arrange=True,
+            object_rotations=[{"instance_index": 0, "x": 90, "translate_x_mm": 4}],
+        )
+        assert req.auto_orient is True
+        assert req.auto_arrange is True
+
+    def test_accepts_millimetre_translations_and_rejects_non_finite_values(self):
+        req = self._request(object_rotations=[{"instance_index": 0, "translate_x_mm": 4.5, "translate_y_mm": -2.25}])
+        assert req.object_rotations[0].translate_x_mm == 4.5
+        assert req.object_rotations[0].translate_y_mm == -2.25
+        with pytest.raises(ValidationError):
+            self._request(object_rotations=[{"instance_index": 0, "translate_x_mm": float("nan")}])
+        with pytest.raises(ValidationError):
+            self._request(object_rotations=[{"instance_index": 0, "translate_y_mm": float("inf")}])
+
+    @pytest.mark.parametrize("axis", ["x", "y", "z"])
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+    def test_non_finite_angles_are_rejected(self, axis: str, value: float):
+        with pytest.raises(ValidationError):
+            self._request(object_rotations=[{"instance_index": 0, axis: value}])

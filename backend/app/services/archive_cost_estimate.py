@@ -558,7 +558,7 @@ async def _estimate(
     # is charged nothing, not the archive's cost a run nothing priced gets.
     if run is not None and (not run_spools or (run.planned_cost, run.planned_grams) == (run_cost, run_grams)):
         run = None
-    price_card = bool(card_spools) and still_running_first_run and card_cost > 0 and card_cost != archive.cost
+    price_card = bool(card_spools) and still_running_first_run and card_cost != archive.cost
     if run is None and not price_card:
         return
 

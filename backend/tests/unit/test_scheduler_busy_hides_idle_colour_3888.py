@@ -153,6 +153,68 @@ class TestMatcher:
             assert set(holds) == {3}
 
     @pytest.mark.asyncio
+    async def test_a_failed_printer_with_a_print_starting_is_not_asked_to_load_the_colour(self, ctx):
+        # A print starting there (#4021) lifts the failure's hold, so X1C-2 reaches
+        # the held-back clause idle and without the colour: still not named for it.
+        (_, reason), holds, _ = await self._find(
+            ctx, idle=lambda pid: pid != 1, exclude={1, 2}, failed_ids={2}, printing_ids={2}
+        )
+
+        assert reason == "Waiting for filament: X1C-3 (needs PLA (Red)) | Busy: X1C-1"
+        assert set(holds) == {3}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("attr", "words"),
+        [("_plate_changer_empty", "Plate changer empty: X1C-2"), ("_no_sd_card", "No SD card: X1C-2")],
+    )
+    async def test_a_printer_out_of_plates_or_without_a_card_is_not_asked_for_the_colour(self, ctx, attr, words):
+        # X1C-2 is idle without the colour, but takes no job until someone refills
+        # it or puts a card in (#3575, #3993). It is named for that alone, as
+        # without a busy printer; X1C-3 is named for the colour.
+        scheduler = PrintScheduler()
+        setattr(scheduler, attr, {2: "X1C-2"})
+        (_, reason), holds, _ = await self._find(ctx, idle=lambda pid: pid != 1, scheduler=scheduler)
+
+        assert reason == f"Waiting for filament: X1C-3 (needs PLA (Red)) | {words} | Busy: X1C-1"
+        assert set(holds) == {3}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("attr", "words"),
+        [("_plate_changer_empty", "Plate changer empty: X1C-2"), ("_no_sd_card", "No SD card: X1C-2")],
+    )
+    async def test_its_short_spool_is_named_next_to_the_idle_colour(self, ctx, attr, words):
+        # Loaded filament first (#4020): the short spool of a printer out of plates
+        # or without a card is named and held, next to X1C-3's colour.
+        scheduler = PrintScheduler()
+        setattr(scheduler, attr, {2: "X1C-2"})
+        (_, reason), holds, _ = await self._find(
+            ctx,
+            idle=lambda pid: pid != 1,
+            scheduler=scheduler,
+            is_short=AsyncMock(side_effect=lambda pid: pid == 2),
+            short_is_missing=True,
+        )
+
+        assert reason == (
+            f"Waiting for filament: X1C-2 (needs more filament); X1C-3 (needs PLA (Red)) | {words} | Busy: X1C-1"
+        )
+        assert set(holds) == {2, 3}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("attr", ["_plate_changer_empty", "_no_sd_card"])
+    async def test_a_failed_printer_out_of_plates_or_without_a_card_reads_failed(self, ctx, attr):
+        # Its failed last print holds it whatever else does (#4021): neither its
+        # plates or card nor the colour is asked for.
+        scheduler = PrintScheduler()
+        setattr(scheduler, attr, {2: "X1C-2"})
+        (_, reason), holds, _ = await self._find(ctx, idle=lambda pid: pid != 1, scheduler=scheduler, failed_ids={2})
+
+        assert reason == "Waiting for filament: X1C-3 (needs PLA (Red)) | Last print failed: X1C-2 | Busy: X1C-1"
+        assert set(holds) == {3}
+
+    @pytest.mark.asyncio
     async def test_a_busy_printer_with_the_colour_and_a_short_spool_is_still_named(self, ctx):
         # Loaded filament first (#3964): X1C-1 has the red but too little of it.
         (_, reason), holds, _ = await self._find(

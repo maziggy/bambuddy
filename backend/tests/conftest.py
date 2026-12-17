@@ -333,6 +333,26 @@ def reset_user_stopped_printers():
 
 
 @pytest.fixture(autouse=True)
+def reset_timelapse_listing_state():
+    """Drop the timelapse directories known missing, and the listing locks.
+
+    Module-level dicts keyed by printer id, and most tests use printer 1: a
+    directory one test's card lacked would go unlisted in the next (#4008),
+    and a lock made on one test's event loop must not be used on another's."""
+    import sys
+
+    main = sys.modules.get("backend.app.main")
+    if main is not None:
+        main._missing_timelapse_dirs.clear()
+        main._timelapse_listing_locks.clear()
+    yield
+    main = sys.modules.get("backend.app.main")
+    if main is not None:
+        main._missing_timelapse_dirs.clear()
+        main._timelapse_listing_locks.clear()
+
+
+@pytest.fixture(autouse=True)
 def reset_ftp_stall_gate():
     """Drop the FTP client's per-printer stall cool-off and cleartext replies.
 

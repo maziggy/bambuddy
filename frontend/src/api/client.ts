@@ -2356,6 +2356,17 @@ export interface SliceRequest {
   // Design settings carried from the source 3MF (#2622) — a list of keys the
   // file flags as changed from the system preset, not values.
   design_overrides?: string[];
+  // Additional printer-space angles per original 3MF build item (STL index 0).
+  // Omitted until edited; Auto-orient overrides rotation fields and
+  // Auto-arrange overrides translation fields independently.
+  object_rotations?: Array<{
+    instance_index: number;
+    x: number;
+    y: number;
+    z: number;
+    translate_x_mm?: number;
+    translate_y_mm?: number;
+  }>;
   // Layout passes the slicer runs before slicing (#2548), both off by
   // default because they move or rotate the objects the user laid out.
   // Unlike the fields above these are CLI actions rather than profile
@@ -3170,10 +3181,12 @@ export interface DiscoveredTasmotaDevice {
 export type QueueTodoKind =
   | 'plate_clear'
   | 'plate_changer_empty'
+  | 'no_sd_card'
   | 'load_filament'
   | 'start_staged'
   | 'sensor_interlock'
   | 'power_on_failed'
+  | 'last_print_failed'
   | 'restore_file';
 export interface QueueTodoFilament {
   type: string;
@@ -3194,10 +3207,13 @@ export interface QueueTodoEntry {
   jobs: { id: number; name: string; can_start: boolean }[];
   filaments: QueueTodoFilament[];
   // Model-group load_filament: printers where loading lets the job start.
+  // last_print_failed: the printers whose failed last print holds the jobs.
   printers: { id: number; name: string }[];
   detail: string | null;
   // plate_changer_empty: the count a refill resets the plate changer to (#3575).
   plate_capacity?: number | null;
+  // last_print_failed: the model whose printers Resume clears (#4021).
+  model?: string | null;
 }
 export interface QueueTodoGroup {
   printer_id: number | null;
@@ -7354,6 +7370,10 @@ export const api = {
     }),
   getCloudSettings: (version = '02.04.00.70') =>
     request<SlicerSettingsResponse>(`/cloud/settings?version=${version}`),
+  // Bambu's own presets to inherit from, from Bambu Studio's profiles: the
+  // cloud list no longer has them (#3982).
+  getCloudBasePresets: () =>
+    request<SlicerSettingsResponse>('/cloud/base-presets'),
   getBuiltinFilaments: () =>
     request<BuiltinFilament[]>('/cloud/builtin-filaments'),
   getFilamentIdMap: () =>
@@ -9371,6 +9391,12 @@ export const api = {
     }),
   getSliceJob: (jobId: number) =>
     request<SliceJobState>(`/slice-jobs/${jobId}`),
+  // Actual slicer output 3MF, held only in memory. These are previews, not
+  // background slice jobs and never create a file or archive in Bambuddy.
+  previewLibraryGeometry: (fileId: number, body: SliceRequest, signal?: AbortSignal) =>
+    postForBlob(`/library/files/${fileId}/geometry-preview`, body, signal),
+  previewArchiveGeometry: (archiveId: number, body: SliceRequest, signal?: AbortSignal) =>
+    postForBlob(`/archives/${archiveId}/geometry-preview`, body, signal),
 
   // Unified slicer-preset listing — cloud + local + standard, deduped by name.
   // Used by the SliceModal; see UnifiedPresetsResponse for the shape and
@@ -10279,7 +10305,9 @@ export interface VPDiagnosticCheck {
     | 'port_ftps'
     | 'port_mqtt'
     | 'port_bind'
-    | 'certificate';
+    | 'privileged_ports'
+    | 'certificate'
+    | 'slicer_trust';
   status: VPDiagnosticStatus;
   params: Record<string, string | number>;
 }

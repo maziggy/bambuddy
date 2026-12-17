@@ -11,6 +11,7 @@ import { OctoEverywhereLimitNotice } from './OctoEverywhereLimitNotice';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { aiDetectionClass, hasVerdict, OCTOEVERYWHERE_USAGE_LIMIT, type AiDetectionClass } from '../utils/aiDetection';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 type TestResult = { ok: boolean; message: string; errorCode?: string | null } | null;
 
@@ -206,13 +207,13 @@ export function OctoEverywhereSettings() {
               </label>
               <div className="flex gap-2">
                 <input
+                  {...NO_AUTOFILL_SECRET}
                   id="oe-api-key"
                   type="password"
                   value={apiKey}
                   onChange={(e) => { setApiKey(e.target.value); setTestResult(null); }}
                   onFocus={() => setEditingApiKey(true)}
                   onBlur={() => setEditingApiKey(false)}
-                  autoComplete="off"
                   placeholder={t(keyConfigured ? 'octoeverywhere.apiKeyConfigured' : 'octoeverywhere.apiKeyPlaceholder')}
                   className="flex-1 min-w-0 bg-bambu-dark border border-bambu-dark-tertiary rounded px-3 py-2 text-white text-sm"
                   disabled={!initialized || busy || !canUpdate}

@@ -20,6 +20,8 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from backend.app.services.virtual_printer.tls_trust import tls_handler
+
 logger = logging.getLogger(__name__)
 
 
@@ -193,11 +195,12 @@ class TLSProxy:
             self._client_ssl_context = self._create_client_ssl_context()
 
             # Start server with TLS
+            # The handshake runs in tls_handler, so a slicer refusing the
+            # certificate is seen and logged (#4030).
             self._server = await asyncio.start_server(
-                self._handle_client,
+                tls_handler(self._server_ssl_context, self._handle_client, self.bind_address, f"{self.name} proxy"),
                 self.bind_address,
                 self.listen_port,
-                ssl=self._server_ssl_context,
             )
 
             logger.info("%s TLS proxy listening on port %s", self.name, self.listen_port)

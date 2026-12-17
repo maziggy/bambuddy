@@ -29,6 +29,7 @@ from backend.app.models.local_preset import LocalPreset
 from backend.app.models.settings import Settings as SettingsModel
 from backend.app.services import slicer_api as slicer_api_module
 from backend.app.services.slice_dispatch import slice_dispatch
+from backend.tests._fixtures.project_3mf import make_project_3mf
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -2612,6 +2613,217 @@ class TestUnusedSlotSubstitutionOnSinglePlateSource:
 
         assert captured, "sidecar was never called"
         assert captured[0] == ["slot1", "slot2", "slot3", "slot4"], captured[0]
+
+
+class TestSliceCopies:
+    """#3865: a copies count in the Slice dialog. The plate is repeated in the
+    file the slicer gets, and the slicer's own arrange lays the copies out."""
+
+    @staticmethod
+    def _model_sent(body: bytes) -> bytes:
+        """The 3MF inside the multipart body: from its first local file header
+        to the end of its central directory (22 bytes, no comment)."""
+        return body[body.index(b"PK\x03\x04") : body.rindex(b"PK\x05\x06") + 22]
+
+    @staticmethod
+    async def _library_3mf(db_session, slice_test_setup, content: bytes) -> int:
+        tmp_path = slice_test_setup["tmp_path"]
+        src = tmp_path / "library" / "files" / "eyes.3mf"
+        src.write_bytes(content)
+        row = LibraryFile(
+            filename="eyes.3mf",
+            file_path=str(src.relative_to(tmp_path)),
+            file_type="3mf",
+            file_size=src.stat().st_size,
+        )
+        db_session.add(row)
+        await db_session.commit()
+        await db_session.refresh(row)
+        return row.id
+
+    @staticmethod
+    def _presets(slice_test_setup) -> dict:
+        return {
+            "printer_preset_id": slice_test_setup["printer_id"],
+            "process_preset_id": slice_test_setup["process_id"],
+            "filament_preset_id": slice_test_setup["filament_id"],
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_the_slicer_gets_the_repeated_plate_and_arranges_it(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        source = make_project_3mf(
+            [
+                {"id": 2, "name": "Body.stl", "items": [(120, 120)]},
+                {"id": 4, "name": "Eye.stl", "items": [(400, 100), (420, 100)]},
+            ],
+            [[(2, 0)], [(4, 0), (4, 1)]],
+        )
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            captured["body"] = bytes(request.content)
+            return httpx.Response(
+                status_code=200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "10", "x-filament-used-g": "0.1", "x-filament-used-mm": "1.0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            # auto_arrange is off, as the dialog sends it by default: copies
+            # stacked on one spot must be arranged all the same.
+            json={**self._presets(slice_test_setup), "plate": 2, "copies": 3, "auto_arrange": False},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+
+        assert b'name="arrange"' in captured["body"]
+        with zipfile.ZipFile(io.BytesIO(self._model_sent(captured["body"]))) as sent:
+            model = sent.read("3D/3dmodel.model").decode()
+            settings = sent.read("Metadata/model_settings.config").decode()
+        assert model.count('<item objectid="4"') == 6
+        assert model.count('<item objectid="2"') == 1
+        plate_2 = settings[settings.index('key="plater_id" value="2"') :]
+        assert plate_2.count("<model_instance>") == 6
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_without_copies_the_file_goes_as_it_is(self, async_client: AsyncClient, db_session, slice_test_setup):
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            captured["body"] = bytes(request.content)
+            return httpx.Response(
+                status_code=200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "10", "x-filament-used-g": "0.1", "x-filament-used-mm": "1.0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice", json=self._presets(slice_test_setup)
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+
+        assert b'name="arrange"' not in captured["body"]
+        with zipfile.ZipFile(io.BytesIO(self._model_sent(captured["body"]))) as sent:
+            assert sent.read("3D/3dmodel.model").decode().count("<item ") == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_plate_the_file_does_not_have_fails_the_job_with_the_reason(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        calls: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if _is_slice_post(request):
+                calls.append(request)
+            return httpx.Response(404)
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            json={**self._presets(slice_test_setup), "plate": 5, "copies": 2},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+
+        assert final["status"] == "failed"
+        assert "no plate 5" in final["error_detail"]
+        assert not calls, "nothing is sent to the slicer when the plate cannot be repeated"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_copies_the_slicer_cannot_arrange_say_to_try_fewer(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        """What Bambu Studio 02.09.01.70 answers when the copies do not fit on
+        the bed: exit -21 with only this sentence."""
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            calls["n"] += 1
+            return httpx.Response(
+                status_code=500,
+                json={
+                    "message": (
+                        "Slicing failed with error from slicer: An error occurred when auto-arranging object(s)."
+                    ),
+                    "details": "Slicer process failed (exit code 235)",
+                },
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            json={**self._presets(slice_test_setup), "copies": 40},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+
+        assert final["status"] == "failed", final
+        assert final["error_status"] == 400
+        assert "could not arrange 40 copies" in final["error_detail"]
+        assert "Try fewer copies" in final["error_detail"]
+        assert "auto-arranging object(s)" in final["error_detail"]
+        assert calls["n"] == 1, "no retry with the file's own settings"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_copies_of_an_stl_point_to_combine(self, async_client: AsyncClient, slice_test_setup):
+        _install_mock_sidecar(lambda request: httpx.Response(404))
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/slice",
+            json={**self._presets(slice_test_setup), "copies": 2},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+
+        assert final["status"] == "failed"
+        assert "Combine to 3MF" in final["error_detail"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_copies_of_all_plates_are_refused_up_front(self, async_client: AsyncClient, slice_test_setup):
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/slice",
+            json={**self._presets(slice_test_setup), "plate": 0, "copies": 2},
+        )
+        assert response.status_code == 422
+        assert "copies need one plate" in response.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("copies", [0, 101])
+    async def test_copies_out_of_range_are_refused_up_front(
+        self, async_client: AsyncClient, slice_test_setup, copies: int
+    ):
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/slice",
+            json={**self._presets(slice_test_setup), "copies": copies},
+        )
+        assert response.status_code == 422
 
 
 class TestFilamentRequirementsFullSlots:

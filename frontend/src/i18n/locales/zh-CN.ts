@@ -3352,7 +3352,7 @@ export default {
     finishPhotoRestorePlate: '为完成照片抬升热床',
     finishPhotoRestorePlateDescription: '打印结束时打印机会将热床下降约 100 mm，使完成的模型落在相机取景范围之下。Bambuddy 会将热床抬回到最后一层打印高度略上方，拍摄照片后再次下降。若打印高度未知或队列中还有其他任务，则跳过此步骤。',
     deleteTimelapseFromPrinter: '归档后从打印机删除延时摄影',
-    deleteTimelapseFromPrinterDescription: '延时摄影下载到归档并核对大小后，Bambuddy 会将其从打印机存储中删除。关闭后视频保留在打印机上，可自行转移。',
+    deleteTimelapseFromPrinterDescription: '开启后，延时摄影下载到归档并校验大小后，Bambuddy 会将其从打印机存储中删除。关闭时视频保留在打印机上，由您自行转移。',
     ffmpegNotInstalled: '未安装ffmpeg',
     ffmpegRequired: '摄像头捕获需要ffmpeg。通过 <brew>brew install ffmpeg</brew>（macOS）或 <apt>apt install ffmpeg</apt>（Linux）安装。',
     camera: '摄像头',

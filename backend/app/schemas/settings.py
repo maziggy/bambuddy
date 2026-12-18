@@ -107,10 +107,10 @@ class AppSettings(BaseModel):
         ),
     )
     delete_timelapse_from_printer: bool = Field(
-        default=True,
+        default=False,
         description=(
             "Delete a timelapse from the printer once its download to the archive is complete and "
-            "size-checked. Off keeps the videos on the printer's storage, to be moved off by hand."
+            "size-checked. Off (the default) keeps the videos on the printer's storage."
         ),
     )
     default_filament_cost: float = Field(default=25.0, description="Default filament cost per kg")

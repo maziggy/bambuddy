@@ -3407,7 +3407,7 @@ export default {
     finishPhotoRestorePlate: 'Återställ platta för foto',
     finishPhotoRestorePlateDescription: 'Skrivaren sänker byggplattan cirka 100 mm när en utskrift slutförs, vilket lämnar den färdiga utskriften under kamerans bildruta. Bambuddy höjer tillbaka den precis ovanför det sista utskrivna skiktet, tar fotot och sänker den igen. Hoppas över när utskriftshöjden är okänd eller om ett annat jobb är köat.',
     deleteTimelapseFromPrinter: 'Ta bort timelapser från skrivaren efter arkivering',
-    deleteTimelapseFromPrinterDescription: 'När en timelapse har laddats ner till arkivet och dess storlek kontrollerats tar Bambuddy bort den från skrivarens lagring. Stäng av för att behålla videorna på skrivaren och flytta dem själv.',
+    deleteTimelapseFromPrinterDescription: 'När det är på tar Bambuddy bort en timelapse från skrivarens lagring när den har laddats ner till arkivet och storleken kontrollerats. Av behåller videorna på skrivaren så att du flyttar dem själv.',
     ffmpegNotInstalled: 'ffmpeg är inte installerat',
     ffmpegRequired: 'Kamerainspelning kräver ffmpeg. Installera det via <brew>brew install ffmpeg</brew> (macOS) eller <apt>apt install ffmpeg</apt> (Linux).',
     // Camera

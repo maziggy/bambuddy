@@ -3,8 +3,8 @@
 Since #2704 a timelapse was deleted from the printer as soon as its download to
 the archive was size-checked, with no way to keep it. Users who move the videos
 off the card themselves (FTP, the printer's file manager) lost that option. A
-setting now turns the delete off; it stays on by default, so cards keep being
-cleaned as before.
+setting now decides; it is off by default, so the printer keeps its videos
+unless the delete is turned on.
 """
 
 from unittest.mock import AsyncMock, patch
@@ -38,11 +38,11 @@ async def _delete(db_session: AsyncSession, *, verified: bool = True) -> tuple[b
 
 
 class TestDeleteAfterArchiving:
-    async def test_deleted_by_default(self, db_session: AsyncSession):
+    async def test_kept_by_default(self, db_session: AsyncSession):
         result, ftp_delete = await _delete(db_session)
 
-        assert result is True
-        ftp_delete.assert_awaited_once()
+        assert result is False
+        ftp_delete.assert_not_awaited()
 
     async def test_deleted_when_turned_on(self, db_session: AsyncSession):
         await _set(db_session, "true")
@@ -83,13 +83,13 @@ class TestDeleteAfterArchiving:
 class TestSettingsApi:
     async def test_the_setting_round_trips_as_a_boolean(self, async_client: AsyncClient):
         default = (await async_client.get("/api/v1/settings/")).json()
-        assert default["delete_timelapse_from_printer"] is True
+        assert default["delete_timelapse_from_printer"] is False
 
-        saved = await async_client.put("/api/v1/settings/", json={"delete_timelapse_from_printer": False})
+        saved = await async_client.put("/api/v1/settings/", json={"delete_timelapse_from_printer": True})
         assert saved.status_code == 200
 
         again = (await async_client.get("/api/v1/settings/")).json()
-        assert again["delete_timelapse_from_printer"] is False
+        assert again["delete_timelapse_from_printer"] is True
 
     async def test_null_is_refused(self, async_client: AsyncClient):
         response = await async_client.put("/api/v1/settings/", json={"delete_timelapse_from_printer": None})

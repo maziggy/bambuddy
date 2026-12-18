@@ -3219,7 +3219,7 @@ export default {
     finishPhotoRestorePlate: '완료 사진을 위해 베드 올리기',
     finishPhotoRestorePlateDescription: '프린터는 인쇄가 끝나면 베드를 약 100 mm 내리므로 완성된 출력물이 카메라 화각 아래에 놓입니다. Bambuddy는 베드를 마지막 인쇄 레이어 바로 위까지 다시 올려 사진을 찍은 뒤 다시 내립니다. 출력 높이를 알 수 없거나 다른 작업이 대기 중이면 건너뜁니다.',
     deleteTimelapseFromPrinter: '보관 후 프린터에서 타임랩스 삭제',
-    deleteTimelapseFromPrinterDescription: '타임랩스가 보관함으로 다운로드되고 크기가 확인되면 Bambuddy가 프린터 저장소에서 삭제합니다. 끄면 영상이 프린터에 남아 직접 옮길 수 있습니다.',
+    deleteTimelapseFromPrinterDescription: '켜면 타임랩스를 아카이브로 다운로드하고 크기를 확인한 후 프린터 저장소에서 삭제합니다. 끄면 동영상이 프린터에 남아 직접 옮길 수 있습니다.',
     ffmpegNotInstalled: 'ffmpeg 미설치',
     ffmpegRequired: '카메라 캡처에 ffmpeg가 필요합니다. macOS에서는 <brew>brew install ffmpeg</brew>, Linux에서는 <apt>apt install ffmpeg</apt>로 설치하세요.',
     camera: '카메라',

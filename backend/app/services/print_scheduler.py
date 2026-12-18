@@ -5526,8 +5526,15 @@ class PrintScheduler:
                 # Same for a printer that is merely offline: Bambuddy switches that one on
                 # by itself, so the job is not actually waiting on anybody to change a
                 # spool (#2876 — offline printers reach this list now that a switched-off
-                # printer's own filament is read).
-                if not printers_busy and not printers_offline and not printers_refused and not printers_plate_empty:
+                # printer's own filament is read). A printer that only waits for its
+                # SD card has the colour too (#4039).
+                if (
+                    not printers_busy
+                    and not printers_offline
+                    and not printers_refused
+                    and not printers_plate_empty
+                    and not printers_no_card
+                ):
                     if colour_missing:
                         all_missing = sorted({c for _, cols in colour_missing for c in cols})
                         marked_todo: set[TodoFilament] = set()

@@ -3376,6 +3376,8 @@ export default {
     captureFinishPhotoDescription: 'Po dokončení tisku pořídit fotografii kamerou tiskárny. Bambuddy během tisku nahrává krátké časosběrné video, aby fotografie mohla pocházet z okamžiku před poklesem podložky; soubor časosběrného videa se ponechá, pokud jste pro tento tisk zapnuli časosběrné video, jinak se po pořízení fotografie automaticky smaže.',
     finishPhotoRestorePlate: 'Vrátit podložku pro závěrečnou fotografii',
     finishPhotoRestorePlateDescription: 'Tiskárna po skončení tisku spustí podložku asi o 100 mm, takže hotový tisk je mimo záběr kamery. Bambuddy ji zvedne zpět těsně nad poslední vytištěnou vrstvu, pořídí fotografii a pak ji znovu spustí. Přeskočí se, pokud výška tisku není známa nebo je ve frontě další úloha.',
+    deleteTimelapseFromPrinter: 'Po archivaci mazat časosběry z tiskárny',
+    deleteTimelapseFromPrinterDescription: 'Jakmile je časosběr stažen do archivu a ověřena jeho velikost, Bambuddy ho smaže z úložiště tiskárny. Vypněte, chcete-li videa ponechat na tiskárně a přesouvat je sami.',
     ffmpegNotInstalled: 'ffmpeg není nainstalován',
     ffmpegRequired: 'Snímání z kamery vyžaduje ffmpeg. Nainstalujte jej pomocí <brew>brew install ffmpeg</brew> (macOS) nebo <apt>apt install ffmpeg</apt> (Linux).',
     // Camera

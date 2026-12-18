@@ -608,6 +608,7 @@ class TestAnyH2dPick:
             library_file=SimpleNamespace(file_path=str(path), file_metadata={"nozzle_diameter": 0.4}),
             library_file_id=2,
             target_model="H2D",
+            extra_models=[],
             required_filament_types=None,
             filament_overrides=None,
             plate_id=None,

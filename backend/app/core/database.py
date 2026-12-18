@@ -6158,6 +6158,10 @@ async def _run_migrations(conn):
     # on SQLite and Postgres.
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN color_substitutions TEXT")
 
+    # Migration: more models an "Any <model>" job may run on, picked per job
+    # from the same G-code family (#2590). Nullable TEXT (JSON), no default.
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN extra_target_models TEXT")
+
     # Migration: spools assigned to a tray while a print runs, so a hand swap
     # splits the print between them across a restart (#3325). Nullable JSON, no
     # default -- identical DDL on SQLite and Postgres.

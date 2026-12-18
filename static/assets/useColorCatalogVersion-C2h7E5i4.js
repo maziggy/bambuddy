@@ -1,0 +1,1 @@
+import{i as e}from"./rolldown-runtime-aKtaBQYM.js";import{K as t}from"./client-CC8U-ceQ.js";import{d as n,r}from"./colors-DZrk63B_.js";var i=e(t(),1);function a(){return(0,i.useSyncExternalStore)(n,r,r)}export{a as t};

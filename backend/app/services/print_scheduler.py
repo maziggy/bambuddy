@@ -844,7 +844,7 @@ def _could_take_printer(item: PrintQueueItem, printer_id: int, printer_model: st
     if not printer_model:
         return False
     wanted = (normalize_printer_model(printer_model) or printer_model).lower()
-    models = [v.target_model for v in item.variants] if item.variants else [item.target_model]
+    models = [v.target_model for v in item.variants] if item.variants else [item.target_model, *item.extra_models]
     return any(m and (normalize_printer_model(m) or m).lower() == wanted for m in models)
 
 
@@ -869,15 +869,26 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
             # on "No archive_id or library_file_id"; the caller holds the item
             # with an explanation instead.
             return []
+        # The same file for each model the job may run on: its target model
+        # first, then the ones the operator added (#2590). Each passes the
+        # cross-model gate below against the file, and an added model must
+        # share the target model's G-code too: a file that does not say what
+        # it was sliced for would pass that gate for any model, and a row
+        # written past the queue routes could name one from another family.
+        models = [
+            item.target_model,
+            *(m for m in item.extra_models if item.target_model and is_gcode_compatible(item.target_model, m)),
+        ]
         return [
             _ModelCandidate(
-                target_model=item.target_model,
+                target_model=model,
                 sliced_for=_sliced_for_model(item.archive, item.library_file),
                 required_filament_types=item.required_filament_types,
                 filament_overrides=item.filament_overrides,
                 sliced_nozzle=_sliced_nozzle(item.archive, item.library_file),
                 extruder_nozzles=_file_extruder_nozzles(item.archive, item.library_file, item.plate_id),
             )
+            for model in models
         ]
 
     # Drop candidates whose file is gone or in the trash. Both are reachable and
@@ -1357,6 +1368,7 @@ _DISPATCH_INPUTS = (
     # Decides the feed, so it is part of the filament check too (#3522).
     "use_ams",
     "target_model",
+    "extra_target_models",
     "target_location",
 )
 
@@ -5649,8 +5661,15 @@ class PrintScheduler:
                 # Same for a printer that is merely offline: Bambuddy switches that one on
                 # by itself, so the job is not actually waiting on anybody to change a
                 # spool (#2876 — offline printers reach this list now that a switched-off
-                # printer's own filament is read).
-                if not printers_busy and not printers_offline and not printers_refused and not printers_plate_empty:
+                # printer's own filament is read). A printer that only waits for its
+                # SD card has the colour too (#4039).
+                if (
+                    not printers_busy
+                    and not printers_offline
+                    and not printers_refused
+                    and not printers_plate_empty
+                    and not printers_no_card
+                ):
                     if colour_missing:
                         all_missing = sorted({c for _, _, cols in colour_missing for c in cols})
                         marked_todo: set[TodoFilament] = set()

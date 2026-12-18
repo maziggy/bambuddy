@@ -362,6 +362,7 @@ function ArchiveCard({
   const [showPlateNav, setShowPlateNav] = useState(false);
   const [platePickerPlates, setPlatePickerPlates] = useState<PlateMetadata[] | null>(null);
   const source3mfInputRef = useRef<HTMLInputElement>(null);
+  const printFileInputRef = useRef<HTMLInputElement>(null);
   const f3dInputRef = useRef<HTMLInputElement>(null);
   const timelapseInputRef = useRef<HTMLInputElement>(null);
 
@@ -426,6 +427,18 @@ function ArchiveCard({
     },
     onError: (error: Error) => {
       showToast(error.message || t('archives.toast.failedUploadTimelapse'), 'error');
+    },
+  });
+
+  // An archive recorded without its print file is completed from it (#4024).
+  const printFileAttachMutation = useMutation({
+    mutationFn: (file: File) => api.attachPrintFile(archive.id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['archives'] });
+      showToast(t('archives.toast.printFileAttached'));
+    },
+    onError: (error: Error) => {
+      showToast(error.message || t('archives.toast.failedAttachPrintFile'), 'error');
     },
   });
 
@@ -685,6 +698,15 @@ function ArchiveCard({
       title: !canModify('archives', 'update', archive.created_by_id) ? t('archives.permission.noUpdateArchives') : undefined,
     }] : []),
     { label: '', divider: true, onClick: () => {} },
+    ...(!archive.file_path ? [{
+      label: t('archives.menu.attachPrintFile'),
+      icon: <Upload className="w-4 h-4" />,
+      onClick: () => printFileInputRef.current?.click(),
+      disabled: !canModify('archives', 'update', archive.created_by_id),
+      title: !canModify('archives', 'update', archive.created_by_id)
+        ? t('archives.permission.noUploadFiles')
+        : t('archives.menu.attachPrintFileHint'),
+    }] : []),
     {
       label: archive.source_3mf_path ? t('archives.menu.downloadSource3mf') : t('archives.menu.uploadSource3mf'),
       icon: <FileCode className="w-4 h-4" />,
@@ -1905,6 +1927,23 @@ function ArchiveCard({
         />
       )}
 
+      {/* Hidden file input for the print file of an archive without one */}
+      {!archive.file_path && (
+        <input
+          ref={printFileInputRef}
+          type="file"
+          accept=".3mf"
+          className="hidden"
+          data-testid="attach-print-file-input"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              printFileAttachMutation.mutate(file);
+            }
+            e.target.value = '';
+          }}
+        />
+      )}
       {/* Hidden file input for source 3MF upload */}
       <input
         ref={source3mfInputRef}
@@ -2012,6 +2051,7 @@ function ArchiveListRow({
   const [showDeleteTimelapseConfirm, setShowDeleteTimelapseConfirm] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const source3mfInputRef = useRef<HTMLInputElement>(null);
+  const printFileInputRef = useRef<HTMLInputElement>(null);
   const f3dInputRef = useRef<HTMLInputElement>(null);
   const timelapseInputRef = useRef<HTMLInputElement>(null);
   const [platePickerPlates, setPlatePickerPlates] = useState<PlateMetadata[] | null>(null);
@@ -2057,6 +2097,18 @@ function ArchiveListRow({
     },
     onError: (error: Error) => {
       showToast(error.message || t('archives.toast.failedUploadTimelapse'), 'error');
+    },
+  });
+
+  // An archive recorded without its print file is completed from it (#4024).
+  const printFileAttachMutation = useMutation({
+    mutationFn: (file: File) => api.attachPrintFile(archive.id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['archives'] });
+      showToast(t('archives.toast.printFileAttached'));
+    },
+    onError: (error: Error) => {
+      showToast(error.message || t('archives.toast.failedAttachPrintFile'), 'error');
     },
   });
 
@@ -2302,6 +2354,15 @@ function ArchiveListRow({
       title: !canModify('archives', 'update', archive.created_by_id) ? t('archives.permission.noUpdateArchives') : undefined,
     }] : []),
     { label: '', divider: true, onClick: () => {} },
+    ...(!archive.file_path ? [{
+      label: t('archives.menu.attachPrintFile'),
+      icon: <Upload className="w-4 h-4" />,
+      onClick: () => printFileInputRef.current?.click(),
+      disabled: !canModify('archives', 'update', archive.created_by_id),
+      title: !canModify('archives', 'update', archive.created_by_id)
+        ? t('archives.permission.noUploadFiles')
+        : t('archives.menu.attachPrintFileHint'),
+    }] : []),
     {
       label: archive.source_3mf_path ? t('archives.menu.downloadSource3mf') : t('archives.menu.uploadSource3mf'),
       icon: <FileCode className="w-4 h-4" />,
@@ -3038,6 +3099,23 @@ function ArchiveListRow({
         />
       )}
 
+      {/* Hidden file input for the print file of an archive without one */}
+      {!archive.file_path && (
+        <input
+          ref={printFileInputRef}
+          type="file"
+          accept=".3mf"
+          className="hidden"
+          data-testid="attach-print-file-input"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              printFileAttachMutation.mutate(file);
+            }
+            e.target.value = '';
+          }}
+        />
+      )}
       {/* Hidden file input for source 3MF upload */}
       <input
         ref={source3mfInputRef}

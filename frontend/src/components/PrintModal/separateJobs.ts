@@ -50,6 +50,8 @@ export interface SeparateJobsSettings {
   assignmentMode: AssignmentMode;
   printerIds: number[];
   targetModel: string | null;
+  /** More models the jobs may also run on (#2590). */
+  extraModels?: string[];
   targetLocation: string | null;
   quantity: number;
   printOptions: PrintOptions;

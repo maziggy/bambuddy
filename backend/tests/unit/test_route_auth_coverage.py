@@ -27,6 +27,7 @@ import pytest
 from fastapi.routing import APIRoute, APIWebSocketRoute
 
 from backend.app.main import app
+from backend.app.mcp_server.tools import _route_contexts
 
 # Substring patterns identifying auth-bearing callable qualnames in the
 # resolved Depends() tree. Inner functions returned by factories carry
@@ -234,15 +235,16 @@ def test_routes_have_explicit_auth_deps() -> None:
     """
     failures: list[str] = []
 
-    for route in app.routes:
-        if isinstance(route, APIRoute):
+    for route in _route_contexts(app):
+        original_route = getattr(route, "original_route", route)
+        if isinstance(original_route, APIRoute):
             method = sorted(route.methods)[0] if route.methods else "GET"
             if _has_auth_dep(route.dependant):
                 continue
             if (method, route.path) in _PUBLIC_ROUTES:
                 continue
             failures.append(f"  {method:7} {route.path}  → no auth dep, not in _PUBLIC_ROUTES allowlist")
-        elif isinstance(route, APIWebSocketRoute):
+        elif isinstance(original_route, APIWebSocketRoute):
             if _has_auth_dep(route.dependant):
                 continue
             if _ws_endpoint_does_inline_token_check(route):
@@ -269,11 +271,12 @@ def test_public_routes_allowlist_matches_real_routes() -> None:
     flags those.
     """
     real_routes: set[tuple[str, str]] = set()
-    for route in app.routes:
-        if isinstance(route, APIRoute):
+    for route in _route_contexts(app):
+        original_route = getattr(route, "original_route", route)
+        if isinstance(original_route, APIRoute):
             method = sorted(route.methods)[0] if route.methods else "GET"
             real_routes.add((method, route.path))
-        elif isinstance(route, APIWebSocketRoute):
+        elif isinstance(original_route, APIWebSocketRoute):
             real_routes.add(("WS", route.path))
 
     stale = sorted(_PUBLIC_ROUTES - real_routes)

@@ -37,6 +37,7 @@ import pytest
 from backend.app.api.routes._oidc_helpers import assert_safe_public_https_url
 from backend.app.api.routes._spoolman_helpers import assert_safe_spoolman_url
 from backend.app.api.routes._url_safety import assert_safe_lan_service_url
+from backend.app.mcp_server.tools import _api_routes
 from backend.app.schemas.auth import OIDCProviderCreate, OIDCProviderUpdate
 from backend.app.schemas.settings import LAN_SERVICE_URL_SETTINGS, AppSettingsUpdate
 from backend.app.services import notification_service as ns
@@ -603,8 +604,8 @@ def _request_body_url_fields() -> set[tuple[str, str]]:
     from backend.app.main import app
 
     found: set[tuple[str, str]] = set()
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or not ({"POST", "PUT", "PATCH"} & set(route.methods or ())):
+    for route in _api_routes(app):
+        if not ({"POST", "PUT", "PATCH"} & set(route.methods or ())):
             continue
         for param in route.dependant.body_params:
             # FastAPI moved the resolved annotation from `type_` onto

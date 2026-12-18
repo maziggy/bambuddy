@@ -27,6 +27,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+import fastapi.routing as fastapi_routing
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from jsonschema import Draft202012Validator
@@ -231,7 +232,7 @@ class RouteTool:
         annotations and exclusions are not this tool's.
         """
         scope = {"type": "http", "method": self.method, "path": path, "root_path": "", "headers": []}
-        for route in app.routes:
+        for route in _route_contexts(app):
             if route.matches(scope)[0] is Match.FULL:
                 return getattr(route, "endpoint", None) is self.endpoint
         return False
@@ -397,12 +398,26 @@ def _is_write_alias(route: APIRoute, app: FastAPI) -> bool:
     as a read-only tool it would stop camera streams without a confirmation.
     """
     return any(
-        isinstance(other, APIRoute)
-        and other.endpoint is route.endpoint
+        other.endpoint is route.endpoint
         and other.path_format == route.path_format
         and bool(other.methods - {"GET", "HEAD", "OPTIONS"})
-        for other in app.routes
+        for other in _api_routes(app)
     )
+
+
+def _route_contexts(app: FastAPI) -> Iterable[Any]:
+    """Iterate app routes across FastAPI versions with flat or nested routes."""
+    iter_contexts = getattr(fastapi_routing, "iter_route_contexts", None)
+    if iter_contexts is None:
+        return app.routes
+    return iter_contexts(app.routes)
+
+
+def _api_routes(app: FastAPI) -> Iterable[Any]:
+    """Yield API routes, retaining effective context for included routers."""
+    for route in _route_contexts(app):
+        if isinstance(getattr(route, "original_route", route), APIRoute):
+            yield route
 
 
 def _relative(path: str) -> str:
@@ -580,8 +595,8 @@ def build_route_tools(app: FastAPI, reserved: Iterable[str] = ()) -> list[RouteT
     taken = set(reserved)
     seen: set[tuple[str, str]] = set()
     tools: list[RouteTool] = []
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or not route.include_in_schema or not _exposable(route):
+    for route in _api_routes(app):
+        if not route.include_in_schema or not _exposable(route):
             continue
         operations = spec.get("paths", {}).get(route.path_format, {})
         for method in sorted(route.methods - {"HEAD", "OPTIONS"}):

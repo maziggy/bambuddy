@@ -25,6 +25,7 @@ from backend.app.mcp_server.summaries import SUMMARY_TOOLS
 from backend.app.mcp_server.tools import (
     EXCLUDED_SEGMENTS,
     InvalidArguments,
+    _api_routes,
     build_route_tools,
     route_permissions,
 )
@@ -137,14 +138,14 @@ def test_identity_and_admin_routes_are_left_out():
 
 
 def test_uploads_are_left_out():
-    uploads = [r for r in app.routes if isinstance(r, APIRoute) and r.name.startswith("upload_")]
+    uploads = [r for r in _api_routes(app) if r.name.startswith("upload_")]
     assert uploads
     for upload in uploads:
         assert not any(tool.path == upload.path and tool.method in upload.methods for tool in TOOLS), upload.name
 
 
 def test_route_permissions_reads_the_dependency_closures():
-    stop = next(r for r in app.routes if isinstance(r, APIRoute) and r.name == "stop_print")
+    stop = next(r for r in _api_routes(app) if r.name == "stop_print")
     permissions, admin = route_permissions(stop)
     assert Permission.PRINTERS_CONTROL.value in permissions
     assert admin is False
@@ -336,7 +337,7 @@ class TestFileRoutes:
         ],
     )
     def test_known_file_routes_are_left_out(self, name):
-        routes = [r for r in app.routes if isinstance(r, APIRoute) and r.name == name]
+        routes = [r for r in _api_routes(app) if r.name == name]
         assert routes, name
         for route in routes:
             assert not [t for t in TOOLS if t.path == route.path_format and t.method in route.methods], name
@@ -361,7 +362,7 @@ class TestTokenLinks:
         ],
     )
     def test_token_routes_are_left_out(self, name):
-        assert any(isinstance(r, APIRoute) and r.name == name for r in app.routes), name
+        assert any(r.name == name for r in _api_routes(app)), name
         assert name not in BY_NAME
 
     def test_no_tool_is_a_token_route(self):
@@ -379,7 +380,7 @@ class TestWriteAliases:
         assert stops[0].annotations.read_only_hint is False
 
     def test_no_read_only_tool_shares_its_endpoint_with_a_write(self):
-        api_routes = [r for r in app.routes if isinstance(r, APIRoute)]
+        api_routes = list(_api_routes(app))
         for tool in TOOLS:
             if not tool.annotations.read_only_hint:
                 continue
@@ -479,7 +480,7 @@ class TestCredentials:
     )
     def test_left_out(self, path):
         path = f"/api/v1{path}"
-        assert any(isinstance(r, APIRoute) and r.path_format == path for r in app.routes), path
+        assert any(r.path_format == path for r in _api_routes(app)), path
         assert not [t.name for t in TOOLS if t.path == path]
 
 

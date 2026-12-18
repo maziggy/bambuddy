@@ -5,9 +5,9 @@ The guard below keeps every PATCH/PUT body that writes an ORM row on the mixin,
 so a new route can't bring the 500 back.
 """
 
-from fastapi.routing import APIRoute
 from pydantic import Field
 
+from backend.app.mcp_server.tools import _api_routes
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns, _table
 
 # PATCH/PUT bodies that don't update a row of their own, and why.
@@ -39,8 +39,8 @@ def test_every_row_update_body_ignores_null_for_required_columns():
     from backend.app.main import app
 
     unguarded = []
-    for route in app.routes:
-        if not (isinstance(route, APIRoute) and route.methods & {"PATCH", "PUT"} and route.body_field):
+    for route in _api_routes(app):
+        if not (route.methods & {"PATCH", "PUT"} and route.body_field):
             continue
         schema = route.body_field.field_info.annotation
         if not isinstance(schema, type) or not hasattr(schema, "model_fields"):
@@ -56,9 +56,8 @@ def test_every_declared_table_exists():
 
     tables = {
         route.body_field.field_info.annotation.__orm_table__
-        for route in app.routes
-        if isinstance(route, APIRoute)
-        and route.body_field
+        for route in _api_routes(app)
+        if route.body_field
         and isinstance(route.body_field.field_info.annotation, type)
         and issubclass(route.body_field.field_info.annotation, IgnoresNullForRequiredColumns)
     }

@@ -413,6 +413,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // just the slots the currently-visible plate happens to use — see
   // ``allProjectFilamentSlots`` below.
   const [sliceAllPlates, setSliceAllPlates] = useState(false);
+  // With slice-all: save each plate as its own file instead of one multi-plate
+  // 3MF (#2818).
+  const [onePerPlate, setOnePerPlate] = useState(false);
   // Build-plate override (#1337). null = inherit from the process preset
   // (the default). Set to a canonical slicer enum value to patch
   // curr_bed_type into the resolved process JSON before slicing — needed
@@ -1284,7 +1287,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // Body builder shared by the single-plate and slice-all paths. ``plate``
   // is the 1-indexed plate number to slice, or ``null`` for STL / single-
   // plate 3MF sources where the field is omitted entirely.
-  function buildSliceBody(plate: number | null): SliceRequest {
+  function buildSliceBody(plate: number | null, forPreview = false): SliceRequest {
     if (
       !printerPreset ||
       !processPreset ||
@@ -1335,6 +1338,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ),
       ...(mixedEdits.length > 0 ? { mixed_edits: mixedEdits } : {}),
       ...(plate != null ? { plate } : {}),
+      // Not in a preview: it never splits by plate, and the flag would key a
+      // second, identical preview slice each time the box is ticked (#2818).
+      ...(plate === 0 && onePerPlate && !forPreview ? { one_file_per_plate: true } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
       // The preset refs above are still sent (the backend validator requires
       // them) but go unused when this flag is set — the slicer falls back on
@@ -1397,7 +1403,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // signature preserves object identity across renders without hiding any
   // rotation, position, preset, or automatic-option changes from the endpoint.
   const previewRequest = orientationExpanded && (autoOrient || effectiveAutoArrange) && isReady && !needsPlatePicker
-    ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate)
+    ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate, true)
     : null;
   const previewSignature = previewRequest ? JSON.stringify(previewRequest) : '';
 
@@ -2265,19 +2271,36 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
             {t('common.cancel')}
           </button>
           {canSliceAll && (
-            <label
-              className="flex items-center gap-2 mr-auto text-sm text-bambu-gray cursor-pointer select-none"
-              title={t('slice.actionAllTitle', { count: totalPlateCount })}
-            >
-              <input
-                type="checkbox"
-                checked={sliceAllPlates}
-                onChange={(e) => setSliceAllPlates(e.target.checked)}
-                disabled={isEnqueuing}
-                className="cursor-pointer"
-              />
-              {t('slice.allPlatesToggle', { count: totalPlateCount })}
-            </label>
+            <div className="mr-auto flex flex-col gap-1">
+              <label
+                className="flex items-center gap-2 text-sm text-bambu-gray cursor-pointer select-none"
+                title={t('slice.actionAllTitle', { count: totalPlateCount })}
+              >
+                <input
+                  type="checkbox"
+                  checked={sliceAllPlates}
+                  onChange={(e) => setSliceAllPlates(e.target.checked)}
+                  disabled={isEnqueuing}
+                  className="cursor-pointer"
+                />
+                {t('slice.allPlatesToggle', { count: totalPlateCount })}
+              </label>
+              {sliceAllPlates && (
+                <label
+                  className="flex items-center gap-2 ml-6 text-sm text-bambu-gray cursor-pointer select-none"
+                  title={t('slice.onePerPlateTitle')}
+                >
+                  <input
+                    type="checkbox"
+                    checked={onePerPlate}
+                    onChange={(e) => setOnePerPlate(e.target.checked)}
+                    disabled={isEnqueuing}
+                    className="cursor-pointer"
+                  />
+                  {t('slice.onePerPlateToggle')}
+                </label>
+              )}
+            </div>
           )}
           <button
             type="button"
@@ -2298,7 +2321,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 {t('slice.enqueuing')}
               </>
             ) : sliceAllPlates ? (
-              t('slice.actionAll', { count: totalPlateCount })
+              t(onePerPlate ? 'slice.actionAllSeparate' : 'slice.actionAll', { count: totalPlateCount })
             ) : (
               t('slice.action')
             )}

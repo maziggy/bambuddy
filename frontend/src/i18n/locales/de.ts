@@ -6074,7 +6074,15 @@ export default {
         },
         box: {
           label: 'Box label (62 × 29 mm)',
-          hint: 'Ein Etikett pro Seite; für Brother PT/QL und Dymo-Kleinetiketten dimensioniert.',
+          hint: 'Ein Etikett pro Seite; Größe der Brother-DK-11209-Etiketten.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 Rücksendeetikett (54 × 25 mm)',
+          hint: 'Ein Etikett pro Seite; DYMO-Rücksendeetiketten. Das PDF über den DYMO-Treiber drucken, mit dem Etikett 11352 ausgewählt.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 großes Adressetikett (89 × 36 mm)',
+          hint: 'Ein Etikett pro Seite; große DYMO-Adressetiketten, weiß oder transparent. Das PDF über den DYMO-Treiber drucken, mit dem Etikett 99012 ausgewählt.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',

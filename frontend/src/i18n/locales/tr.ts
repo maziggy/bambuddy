@@ -6063,7 +6063,15 @@ export default {
         },
         box: {
           label: 'Kutu etiketi (62 × 29 mm)',
-          hint: 'Sayfa başına tek etiket; Brother PT/QL ve Dymo küçük etiketleri için boyutlandırılmış.',
+          hint: 'Sayfa başına tek etiket; Brother DK-11209 etiketlerinin boyutu.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 iade adresi etiketi (54 × 25 mm)',
+          hint: 'Sayfa başına tek etiket; DYMO iade adresi etiketleri. PDF\'yi DYMO sürücüsüyle, 11352 etiketi seçili olarak yazdırın.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 büyük adres etiketi (89 × 36 mm)',
+          hint: 'Sayfa başına tek etiket; büyük DYMO adres etiketleri, beyaz veya şeffaf. PDF\'yi DYMO sürücüsüyle, 99012 etiketi seçili olarak yazdırın.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sayfa (38.1 × 63.5 mm × 21)',

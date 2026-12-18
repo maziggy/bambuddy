@@ -6124,7 +6124,15 @@ export default {
         },
         box: {
           label: 'Štítek na krabici (62 × 29 mm)',
-          hint: 'Jeden štítek na stránku; velikost pro Brother PT/QL a malé štítky Dymo.',
+          hint: 'Jeden štítek na stránku; velikost štítků Brother DK-11209.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 štítek pro zpáteční adresu (54 × 25 mm)',
+          hint: 'Jeden štítek na stránku; štítky DYMO pro zpáteční adresu. PDF vytiskněte přes ovladač DYMO se zvoleným štítkem 11352.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 velký adresní štítek (89 × 36 mm)',
+          hint: 'Jeden štítek na stránku; velké adresní štítky DYMO, bílé nebo průhledné. PDF vytiskněte přes ovladač DYMO se zvoleným štítkem 99012.',
         },
         averyL7160: {
           label: 'Avery L7160 – arch A4 (38,1 × 63,5 mm × 21)',

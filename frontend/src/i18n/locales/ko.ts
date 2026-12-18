@@ -5820,7 +5820,15 @@ export default {
         },
         box: {
           label: '박스 라벨 (62 × 29 mm)',
-          hint: '페이지당 단일 라벨; Brother PT/QL 및 Dymo 소형 라벨에 맞는 크기.'
+          hint: '페이지당 단일 라벨; Brother DK-11209 라벨 크기.'
+        },
+        dymo11352: {
+          label: 'DYMO 11352 반송 주소 라벨 (54 × 25 mm)',
+          hint: '페이지당 단일 라벨; DYMO 반송 주소 라벨. DYMO 드라이버에서 11352 라벨을 선택하고 PDF를 인쇄하세요.'
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 대형 주소 라벨 (89 × 36 mm)',
+          hint: '페이지당 단일 라벨; DYMO 대형 주소 라벨(흰색 또는 투명). DYMO 드라이버에서 99012 라벨을 선택하고 PDF를 인쇄하세요.'
         },
         averyL7160: {
           label: 'Avery L7160 — A4 시트 (38.1 × 63.5 mm × 21)',

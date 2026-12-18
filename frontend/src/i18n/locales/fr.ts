@@ -6062,7 +6062,15 @@ export default {
         },
         box: {
           label: 'Box label (62 × 29 mm)',
-          hint: 'Une étiquette par page ; dimensionnée pour Brother PT/QL et petites étiquettes Dymo.',
+          hint: 'Une étiquette par page ; la taille des étiquettes Brother DK-11209.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 étiquette d’adresse de retour (54 × 25 mm)',
+          hint: 'Une étiquette par page ; étiquettes d’adresse de retour DYMO. Imprimez le PDF avec le pilote DYMO, l’étiquette 11352 sélectionnée.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 grande étiquette d’adresse (89 × 36 mm)',
+          hint: 'Une étiquette par page ; grandes étiquettes d’adresse DYMO, blanches ou transparentes. Imprimez le PDF avec le pilote DYMO, l’étiquette 99012 sélectionnée.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',

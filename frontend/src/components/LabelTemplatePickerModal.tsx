@@ -126,7 +126,19 @@ const TEMPLATE_OPTIONS: TemplateOption[] = [
     value: 'box_62x29',
     i18nKey: 'box',
     fallbackLabel: 'Box label (62 × 29 mm)',
-    fallbackHint: 'Single label per page; sized for Brother PT/QL and Dymo small labels.',
+    fallbackHint: 'Single label per page; the size of Brother DK-11209 labels.',
+  },
+  {
+    value: 'dymo_11352',
+    i18nKey: 'dymo11352',
+    fallbackLabel: 'DYMO 11352 return address label (54 × 25 mm)',
+    fallbackHint: 'Single label per page; DYMO return address labels. Print the PDF through the DYMO driver with the 11352 label selected.',
+  },
+  {
+    value: 'dymo_99012',
+    i18nKey: 'dymo99012',
+    fallbackLabel: 'DYMO 99012 / 99013 large address label (89 × 36 mm)',
+    fallbackHint: 'Single label per page; DYMO large address labels, white or transparent. Print the PDF through the DYMO driver with the 99012 label selected.',
   },
   {
     value: 'avery_l7160',

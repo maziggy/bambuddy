@@ -6061,7 +6061,15 @@ export default {
         },
         box: {
           label: 'Box label (62 × 29 mm)',
-          hint: '每頁一個標籤；適配 Brother PT/QL 和 Dymo 小標籤。',
+          hint: '每頁一個標籤；Brother DK-11209 標籤的尺寸。',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 回郵地址標籤 (54 × 25 mm)',
+          hint: '每頁一個標籤；DYMO 回郵地址標籤。請透過 DYMO 驅動程式列印 PDF，並選擇 11352 標籤。',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 大型地址標籤 (89 × 36 mm)',
+          hint: '每頁一個標籤；DYMO 大型地址標籤，白色或透明。請透過 DYMO 驅動程式列印 PDF，並選擇 99012 標籤。',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',

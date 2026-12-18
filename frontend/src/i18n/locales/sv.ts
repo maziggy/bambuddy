@@ -6142,7 +6142,15 @@ errors: {
         },
         box: {
           label: 'Lådetikett (62 × 29 mm)',
-          hint: 'En etikett per sida; storlek för Brother PT/QL och Dymo små etiketter.',
+          hint: 'En etikett per sida; storleken på Brother DK-11209-etiketter.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 returadressetikett (54 × 25 mm)',
+          hint: 'En etikett per sida; DYMO-returadressetiketter. Skriv ut PDF:en via DYMO-drivrutinen med etikett 11352 vald.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 stor adressetikett (89 × 36 mm)',
+          hint: 'En etikett per sida; stora DYMO-adressetiketter, vita eller genomskinliga. Skriv ut PDF:en via DYMO-drivrutinen med etikett 99012 vald.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4-ark (38,1 × 63,5 mm × 21)',

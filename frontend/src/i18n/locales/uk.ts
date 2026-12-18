@@ -6477,6 +6477,16 @@ export default {
     filamentPresetsLoadFailed: 'Не вдалося завантажити пресети за моделями для цієї котушки',
     filamentPresetSaveFailed: 'Не вдалося зберегти пресети за моделями',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'За кольором',
+      title: 'Запас за кольорами',
+      empty: 'Немає активних котушок.',
+      material: 'Матеріал',
+      color: 'Колір',
+      spools: 'Котушки',
+      remaining: 'Залишилось',
+      brands: 'Бренди: {{brands}}',
+    },
     totalInventory: "Загальний запас",
     totalConsumed: "Всього спожито",
     byMaterial: "За матеріалом",

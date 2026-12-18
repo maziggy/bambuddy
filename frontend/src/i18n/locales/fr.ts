@@ -6424,6 +6424,16 @@ export default {
     filamentPresetsLoadFailed: 'Impossible de charger les préréglages par modèle de cette bobine',
     filamentPresetSaveFailed: 'Impossible d\'enregistrer les préréglages par modèle',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Par couleur',
+      title: 'Stock par couleur',
+      empty: 'Aucune bobine active.',
+      material: 'Matériau',
+      color: 'Couleur',
+      spools: 'Bobines',
+      remaining: 'Restant',
+      brands: 'Marques : {{brands}}',
+    },
     totalInventory: 'Total Inventaire',
     totalConsumed: 'Total Consommé',
     byMaterial: 'Par Matériau',

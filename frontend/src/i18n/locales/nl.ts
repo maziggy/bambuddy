@@ -6482,6 +6482,16 @@ export default {
     filamentPresetsLoadFailed: 'De voorinstellingen per model van deze spoel konden niet worden geladen',
     filamentPresetSaveFailed: 'De voorinstellingen per model konden niet worden opgeslagen',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Per kleur',
+      title: 'Voorraad per kleur',
+      empty: 'Geen actieve spoelen.',
+      material: 'Materiaal',
+      color: 'Kleur',
+      spools: 'Spoelen',
+      remaining: 'Resterend',
+      brands: 'Merken: {{brands}}',
+    },
     totalInventory: 'Totale voorraad',
     totalConsumed: 'Totaal verbruikt',
     byMaterial: 'Per materiaal',

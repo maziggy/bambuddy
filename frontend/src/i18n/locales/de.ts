@@ -6437,6 +6437,16 @@ export default {
     filamentPresetsLoadFailed: 'Die modellspezifischen Voreinstellungen dieser Spule konnten nicht geladen werden',
     filamentPresetSaveFailed: 'Die modellspezifischen Voreinstellungen konnten nicht gespeichert werden',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Nach Farbe',
+      title: 'Bestand nach Farbe',
+      empty: 'Keine aktiven Spulen.',
+      material: 'Material',
+      color: 'Farbe',
+      spools: 'Spulen',
+      remaining: 'Verbleibend',
+      brands: 'Marken: {{brands}}',
+    },
     totalInventory: 'Gesamtbestand',
     totalConsumed: 'Gesamtverbrauch',
     byMaterial: 'Nach Material',

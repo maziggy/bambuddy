@@ -6444,6 +6444,16 @@ export default {
     filamentPresetsLoadFailed: 'No se pudieron cargar los perfiles por modelo de esta bobina',
     filamentPresetSaveFailed: 'No se pudieron guardar los perfiles por modelo',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Por color',
+      title: 'Existencias por color',
+      empty: 'No hay bobinas activas.',
+      material: 'Material',
+      color: 'Color',
+      spools: 'Bobinas',
+      remaining: 'Restante',
+      brands: 'Marcas: {{brands}}',
+    },
     totalInventory: 'Inventario total',
     totalConsumed: 'Total consumido',
     byMaterial: 'Por material',

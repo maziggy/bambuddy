@@ -6513,6 +6513,16 @@ errors: {
     filamentPresetsLoadFailed: 'Det gick inte att ladda denna rullens per-modell-förinställningar',
     filamentPresetSaveFailed: 'Det gick inte att spara per modell-förinställningarna',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Per färg',
+      title: 'Lager per färg',
+      empty: 'Inga aktiva spolar.',
+      material: 'Material',
+      color: 'Färg',
+      spools: 'Spolar',
+      remaining: 'Återstår',
+      brands: 'Märken: {{brands}}',
+    },
     totalInventory: 'Total inventarium',
     totalConsumed: 'Totalt förbrukat',
     byMaterial: 'Efter material',

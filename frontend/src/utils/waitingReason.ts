@@ -82,9 +82,10 @@ export function formatWaitingReason(reason: string, t: Translate): string {
 // scheduler pass writes it again.
 const SHORT_SPOOL = /\((?:(?:\d+ g left, )?needs \d+ g|needs more filament)\)/;
 
-// One short spool of a job on its own printer. The scheduler keeps "," and ";"
-// out of the colour name, so neither can be part of an entry.
-const PINNED_SHORT_ENTRY = /[^,;]*? \((?:\d+ g left, )?needs \d+ g\)/g;
+// One short spool of a job on its own printer. The scheduler keeps ",", ";"
+// and ":" out of the colour name, so none can be part of an entry: a job just
+// moved to a printer may still show "P2: PLA Red in A1 (...)" of another one.
+const PINNED_SHORT_ENTRY = /[^,;:]*? \((?:\d+ g left, )?needs \d+ g\)/g;
 
 /**
  * Does this reason say the job waits because a spool is too short (#3659)?

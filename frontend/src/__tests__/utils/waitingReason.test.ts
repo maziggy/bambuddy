@@ -201,6 +201,9 @@ describe('isShortFilamentWaitingReason', () => {
       expect(isShortFilamentWaitingReason(reason)).toBe(true);
       // Just moved to a printer, the job still shows what it waited for before.
       expect(isShortFilamentWaitingReason(reason, pinned)).toBe(false);
+      expect(
+        isShortFilamentWaitingReason('Waiting for filament: P1S right: PLA Red in A1 (40 g left, needs 120 g)', pinned),
+      ).toBe(false);
     });
   });
 });

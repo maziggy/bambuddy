@@ -228,6 +228,10 @@ export interface PrinterSelectorProps {
   onTargetLocationChange?: (location: string | null) => void;
   /** Suggested model from sliced file (for pre-selection) */
   slicedForModel?: string | null;
+  /** More models a model-targeted job may also run on, same G-code family (#2590) */
+  extraModels?: string[];
+  /** Handler for the more-models change */
+  onExtraModelsChange?: (models: string[]) => void;
 }
 
 /**

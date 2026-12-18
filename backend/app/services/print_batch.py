@@ -52,6 +52,8 @@ COUNTED_STATUSES = ("pending", "printing", "completed", "failed", "cancelled", "
 CLONED_SETTING_COLUMNS = (
     "printer_id",
     "target_model",
+    # The more models it may run on (#2590), as the job it is cloned from.
+    "extra_target_models",
     "target_location",
     "required_filament_types",
     "archive_id",

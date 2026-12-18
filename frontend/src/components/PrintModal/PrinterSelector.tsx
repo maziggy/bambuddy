@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Wand2,
   Users,
+  Search,
 } from 'lucide-react';
 import { api, type PrinterStatus } from '../../api/client';
 import { getColorName } from '../../utils/colors';
@@ -48,7 +49,14 @@ interface PrinterSelectorWithMappingProps extends PrinterSelectorProps {
   onTargetLocationChange?: (location: string | null) => void;
   /** Suggested model from sliced file (for pre-selection) */
   slicedForModel?: string | null;
+  /** More models a model-targeted job may also run on (#2590) */
+  extraModels?: string[];
+  /** Handler for the more-models change */
+  onExtraModelsChange?: (models: string[]) => void;
 }
+
+/** From this many printers on, the list gets a name search (#2590). */
+const SEARCH_FROM_PRINTERS = 6;
 
 /** States where the printer is available to accept a new print */
 const AVAILABLE_STATES = new Set(['IDLE', 'FINISH', 'FAILED']);
@@ -236,10 +244,15 @@ export function PrinterSelector({
   targetLocation,
   onTargetLocationChange,
   slicedForModel,
+  extraModels = [],
+  onExtraModelsChange,
 }: PrinterSelectorWithMappingProps) {
   const { t } = useTranslation();
   // State for showing all printers vs only matching model
   const [showAllPrinters, setShowAllPrinters] = useState(false);
+  // Narrowing a long list (#2590): by name, model or IP, and by location
+  const [search, setSearch] = useState('');
+  const [locationFilter, setLocationFilter] = useState<string | null>(null);
 
   // Filter printers based on showInactive flag
   const activePrinters = showInactive ? printers : printers.filter((p) => p.is_active);
@@ -287,19 +300,41 @@ export function PrinterSelector({
     return state;
   };
 
-  // Filter by sliced model (only in printer mode, when slicedForModel is set)
-  const displayPrinters = useMemo(() => {
+  // Filter by sliced model (only in printer mode, when slicedForModel is set).
+  // Printers of a model whose G-code is interchangeable stay in (#2590): an
+  // X1C file lists the P1S printers too, marked as compatible.
+  const modelPrinters = useMemo(() => {
     if (assignmentMode !== 'printer' || !slicedForModel || showAllPrinters) {
       return activePrinters;
     }
-    // Filter to only show printers matching the sliced model
-    const matching = activePrinters.filter((p) => p.model === slicedForModel);
+    const matching = activePrinters.filter((p) => isGcodeCompatible(slicedForModel, p.model));
     // If no matching printers, show all
     return matching.length > 0 ? matching : activePrinters;
   }, [activePrinters, assignmentMode, slicedForModel, showAllPrinters]);
 
   // Check if there are hidden printers due to model filtering
-  const hiddenPrinterCount = activePrinters.length - displayPrinters.length;
+  const hiddenPrinterCount = activePrinters.length - modelPrinters.length;
+
+  // Locations of the listed printers, for the location filter (#2590)
+  const printerLocations = useMemo(
+    () => [...new Set(modelPrinters.map((p) => p.location).filter((l): l is string => Boolean(l)))].sort(),
+    [modelPrinters],
+  );
+  const activeLocation = locationFilter && printerLocations.includes(locationFilter) ? locationFilter : null;
+  const showSearch = modelPrinters.length >= SEARCH_FROM_PRINTERS;
+
+  // What the list shows: the model filter, then the search and location.
+  // A selected printer stays listed, so a pick can always be undone.
+  const displayPrinters = useMemo(() => {
+    const query = showSearch ? search.trim().toLowerCase() : '';
+    if (!query && !activeLocation) return modelPrinters;
+    return modelPrinters.filter(
+      (p) =>
+        selectedPrinterIds.includes(p.id) ||
+        ((!activeLocation || p.location === activeLocation) &&
+          (!query || [p.name, p.model, p.ip_address].some((v) => v?.toLowerCase().includes(query)))),
+    );
+  }, [modelPrinters, search, showSearch, activeLocation, selectedPrinterIds]);
 
   // Get unique models from available printers (for model-based assignment)
   const uniqueModels = useMemo(() => {
@@ -309,15 +344,31 @@ export function PrinterSelector({
     return [...new Set(models)].sort();
   }, [activePrinters]);
 
-  // Get unique locations for the selected target model (for location filtering)
+  // Models a job for targetModel may also run on (#2590): the other models
+  // of its G-code family that have printers, and the file allows too.
+  const familyModels = useMemo(() => {
+    if (!targetModel) return [];
+    return uniqueModels.filter(
+      (m) =>
+        m.toLowerCase() !== targetModel.toLowerCase() &&
+        isGcodeCompatible(targetModel, m) &&
+        isGcodeCompatible(slicedForModel, m),
+    );
+  }, [uniqueModels, targetModel, slicedForModel]);
+  const chosenModels = useMemo(
+    () => (targetModel ? [targetModel, ...extraModels.filter((m) => familyModels.includes(m))] : []),
+    [targetModel, extraModels, familyModels],
+  );
+
+  // Get unique locations for the chosen target models (for location filtering)
   const uniqueLocations = useMemo(() => {
     if (!targetModel) return [];
     const locations = activePrinters
-      .filter(p => p.model === targetModel && p.location)
+      .filter(p => p.model && chosenModels.includes(p.model) && p.location)
       .map(p => p.location)
       .filter((l): l is string => Boolean(l));
     return [...new Set(locations)].sort();
-  }, [activePrinters, targetModel]);
+  }, [activePrinters, targetModel, chosenModels]);
 
   // Check if model-based assignment is available (need callbacks and multiple printers of same model)
   const modelAssignmentAvailable = onAssignmentModeChange && onTargetModelChange && uniqueModels.length > 0;
@@ -338,7 +389,7 @@ export function PrinterSelector({
     );
   }
 
-  if (displayPrinters.length === 0) {
+  if (modelPrinters.length === 0) {
     return (
       <div className="flex items-center gap-2 text-red-700 dark:text-red-400 text-sm mb-4">
         <AlertCircle className="w-4 h-4" />
@@ -409,6 +460,7 @@ export function PrinterSelector({
             onClick={() => {
               onAssignmentModeChange!('printer');
               onTargetModelChange!(null);
+              onExtraModelsChange?.([]);
             }}
             className={`flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg border transition-colors ${
               assignmentMode === 'printer'
@@ -470,6 +522,8 @@ export function PrinterSelector({
               value={targetModel || ''}
               onChange={(e) => {
                 onTargetModelChange!(e.target.value || null);
+                // The more models were picked for the old target's family
+                onExtraModelsChange?.([]);
                 // Clear location when model changes
                 if (onTargetLocationChange) {
                   onTargetLocationChange(null);
@@ -489,6 +543,33 @@ export function PrinterSelector({
               })}
             </select>
           </div>
+
+          {/* More models of the same G-code family (#2590): the job goes to
+              the first free printer of any ticked model. */}
+          {targetModel && familyModels.length > 0 && onExtraModelsChange && (
+            <div>
+              <span className="block text-xs text-bambu-gray mb-1">{t('printModal.printerSelector.alsoModels')}</span>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {familyModels.map((model) => (
+                  <label key={model} className="flex items-center gap-2 text-sm text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={extraModels.includes(model)}
+                      onChange={(e) =>
+                        onExtraModelsChange(
+                          e.target.checked
+                            ? [...extraModels.filter((m) => familyModels.includes(m)), model]
+                            : extraModels.filter((m) => m !== model),
+                        )
+                      }
+                      className="w-3.5 h-3.5 rounded border-bambu-gray/30 bg-bambu-dark-secondary text-bambu-green focus:ring-bambu-green focus:ring-offset-0"
+                    />
+                    {model}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Cross-model state on an existing row: same file/target mismatch
               the specific-printer path already warns about (#2578). */}
@@ -533,11 +614,74 @@ export function PrinterSelector({
           {targetModel && (
             <p className="text-xs text-bambu-gray">
               {targetLocation
-                ? t('printModal.printerSelector.schedulerInfoLocation', { model: targetModel, location: targetLocation })
-                : t('printModal.printerSelector.schedulerInfo', { model: targetModel })}
+                ? t('printModal.printerSelector.schedulerInfoLocation', { model: chosenModels.join(' / '), location: targetLocation })
+                : t('printModal.printerSelector.schedulerInfo', { model: chosenModels.join(' / ') })}
             </p>
           )}
         </div>
+      )}
+
+      {/* Show hidden printers toggle */}
+      {assignmentMode === 'printer' && hiddenPrinterCount > 0 && !showAllPrinters && (
+        <button
+          type="button"
+          onClick={() => setShowAllPrinters(true)}
+          className="text-xs text-bambu-gray hover:text-white transition-colors mb-2 flex items-center gap-1"
+        >
+          <AlertTriangle className="w-3 h-3 text-yellow-600 dark:text-yellow-400" />
+          {t('printModal.printerSelector.hiddenPrinters', { count: hiddenPrinterCount })}
+          <span className="underline">{t('printModal.printerSelector.showAll')}</span>
+        </button>
+      )}
+
+      {/* Show matching only toggle */}
+      {assignmentMode === 'printer' && showAllPrinters && slicedForModel && (
+        <button
+          type="button"
+          onClick={() => setShowAllPrinters(false)}
+          className="text-xs text-bambu-gray hover:text-white transition-colors mb-2"
+        >
+          <span className="underline">{t('printModal.printerSelector.showOnlyModel', { model: slicedForModel })}</span>
+        </button>
+      )}
+
+      {/* Search and location filter for a long list (#2590) */}
+      {assignmentMode === 'printer' && (showSearch || printerLocations.length > 1) && (
+        <div className="flex flex-col sm:flex-row gap-2 mb-2">
+          {showSearch && (
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-bambu-gray absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('printModal.printerSelector.searchPrinters')}
+                aria-label={t('printModal.printerSelector.searchPrinters')}
+                className="w-full pl-8 pr-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none text-sm"
+              />
+            </div>
+          )}
+          {printerLocations.length > 1 && (
+            <select
+              value={activeLocation ?? ''}
+              onChange={(e) => setLocationFilter(e.target.value || null)}
+              aria-label={t('printModal.printerSelector.locationFilter')}
+              className="sm:w-48 px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none text-sm"
+            >
+              <option value="">{t('printModal.printerSelector.anyLocation')}</option>
+              {printerLocations.map((location) => (
+                <option key={location} value={location}>
+                  {location}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
+      {/* Nothing left after the search or location filter */}
+      {assignmentMode === 'printer' && displayPrinters.length === 0 && (
+        <p className="text-xs text-bambu-gray py-2">{t('printModal.printerSelector.noPrintersMatch')}</p>
       )}
 
       {/* Multi-select header (only in printer mode) */}
@@ -615,6 +759,11 @@ export function PrinterSelector({
                 </p>
                 <p className="text-xs text-bambu-gray">
                   {printer.model || t('printModal.variants.unknownModel')} • {printer.ip_address}
+                  {!incompatible && slicedForModel && printer.model && printer.model !== slicedForModel && (
+                    <span className="text-bambu-green">
+                      {t('printModal.printerSelector.compatibleGcodeSuffix', { model: slicedForModel })}
+                    </span>
+                  )}
                   {incompatible && (
                     <span className="text-red-600 dark:text-red-400">
                       {t('printModal.printerSelector.incompatibleGcodeSuffix', { model: slicedForModel })}
@@ -709,30 +858,6 @@ export function PrinterSelector({
           </div>
         );
       })}
-
-      {/* Show hidden printers toggle */}
-      {assignmentMode === 'printer' && hiddenPrinterCount > 0 && !showAllPrinters && (
-        <button
-          type="button"
-          onClick={() => setShowAllPrinters(true)}
-          className="text-xs text-bambu-gray hover:text-white transition-colors mt-2 flex items-center gap-1"
-        >
-          <AlertTriangle className="w-3 h-3 text-yellow-600 dark:text-yellow-400" />
-          {t('printModal.printerSelector.hiddenPrinters', { count: hiddenPrinterCount })}
-          <span className="underline">{t('printModal.printerSelector.showAll')}</span>
-        </button>
-      )}
-
-      {/* Show matching only toggle */}
-      {assignmentMode === 'printer' && showAllPrinters && slicedForModel && (
-        <button
-          type="button"
-          onClick={() => setShowAllPrinters(false)}
-          className="text-xs text-bambu-gray hover:text-white transition-colors mt-2"
-        >
-          <span className="underline">{t('printModal.printerSelector.showOnlyModel', { model: slicedForModel })}</span>
-        </button>
-      )}
 
       {/* Warning when no printer selected (only in printer mode) */}
       {assignmentMode === 'printer' && selectedCount === 0 && (

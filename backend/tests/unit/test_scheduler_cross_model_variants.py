@@ -81,6 +81,7 @@ def test_no_variants_yields_the_items_own_columns():
     item = SimpleNamespace(
         variants=[],
         target_model="H2D",
+        extra_models=[],
         archive=None,
         archive_id=None,
         library_file_id=7,

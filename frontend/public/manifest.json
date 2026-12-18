@@ -9,6 +9,15 @@
   "theme_color": "#00ae42",
   "orientation": "any",
   "scope": "/",
+  "share_target": {
+    "action": "/model-sources",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "icons": [
     {
       "src": "/img/favicon-16x16.png",

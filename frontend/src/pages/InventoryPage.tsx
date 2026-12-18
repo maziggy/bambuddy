@@ -1,5 +1,5 @@
-import { useState, useMemo, useEffect, useRef, useCallback, type ReactNode } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { createContext, useContext, useState, useMemo, useEffect, useRef, useCallback, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueries, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -7,11 +7,11 @@ import {
   Search, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
   TrendingDown, Layers, Printer, AlertTriangle, X, Clock, LayoutGrid, TableProperties, Columns,
   ArrowUp, ArrowDown, ArrowUpDown, Group, ChevronDown, Check, RefreshCw, TrendingUp, Lock, Copy, Eraser, MapPin,
-  Upload, Download, Store, QrCode,
+  Upload, Download, Store, QrCode, Warehouse,
 } from 'lucide-react';
 import { ForecastPanel } from '../components/ForecastPanel';
 import { api, spoolbuddyApi, ApiError } from '../api/client';
-import type { InventorySpool, SpoolCatalogEntry, LocationHASensorReading } from '../api/client';
+import type { InventorySpool, SpoolCatalogEntry, LocationHASensorReading, StorageLocation } from '../api/client';
 import { Button } from '../components/Button';
 import { FilamentSwatch } from '../components/FilamentSwatch';
 import { describeHASensorReading, iconForHASensor } from '../utils/haSensorDisplay';
@@ -23,6 +23,7 @@ import { ColumnConfigModal, type ColumnConfig } from '../components/ColumnConfig
 import { LabelTemplatePickerModal } from '../components/LabelTemplatePickerModal';
 import { SpoolCsvImportModal } from '../components/SpoolCsvImportModal';
 import { LocationsModal } from '../components/LocationsModal';
+import { StorageTab } from '../components/StorageTab';
 import { SuppliersModal } from '../components/SuppliersModal';
 import { BulkEditSpoolsModal } from '../components/BulkEditSpoolsModal';
 import { useToast } from '../contexts/ToastContext';
@@ -236,6 +237,42 @@ type CellCtx = {
   locationSensorOptimalColor: LocationSensorAlertColor;
 };
 
+/**
+ * Opens the Storage tab on a location (and ringing a spool in it). Provided by
+ * InventoryPage; the table cells and cards below are rendered far from it.
+ */
+const OpenLocationContext = createContext<(locationId: number, spoolId: number) => void>(() => {});
+
+function StorageLocationLink({
+  locationId,
+  spoolId,
+  name,
+  className,
+  children,
+}: {
+  locationId: number;
+  spoolId: number;
+  name: string;
+  className: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const openLocation = useContext(OpenLocationContext);
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        openLocation(locationId, spoolId);
+      }}
+      title={t('inventory.openLocation', { name })}
+      className={className}
+    >
+      {children}
+    </button>
+  );
+}
+
 // Column header labels (25 columns — matching SpoolBuddy exactly)
 const columnHeaders: Record<string, (t: TFn) => string> = {
   id: () => '#',
@@ -339,10 +376,20 @@ const columnCells: Record<string, (ctx: CellCtx) => ReactNode> = {
   },
   storage_location: ({ spool }) => {
     if (!spool.storage_location) return <span className="text-sm text-bambu-gray">-</span>;
+    const chipClass =
+      'inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400';
+    // A spool that only carries the legacy storage_location text has no
+    // location to open in the dialog, so it stays plain text.
+    if (!spool.location_id) return <span className={chipClass}>{spool.storage_location}</span>;
     return (
-      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-400">
+      <StorageLocationLink
+        locationId={spool.location_id}
+        spoolId={spool.id}
+        name={spool.storage_location}
+        className={`${chipClass} hover:underline`}
+      >
         {spool.storage_location}
-      </span>
+      </StorageLocationLink>
     );
   },
   temperature: ({ spool, locationReadingsMap, t, colorizeLocationSensors, locationSensorAboveColor, locationSensorBelowColor, locationSensorOptimalColor }) => {
@@ -642,7 +689,7 @@ function saveSortState(state: SortState) {
 
 // Wrapper: detects Spoolman mode and passes it to the shared inventory UI
 export default function InventoryPageRouter() {
-  const { data: spoolmanSettings } = useQuery({
+  const { data: spoolmanSettings, isPending: spoolmanModePending } = useQuery({
     queryKey: ['spoolman-settings'],
     queryFn: api.getSpoolmanSettings,
     staleTime: 5 * 60 * 1000,
@@ -652,10 +699,25 @@ export default function InventoryPageRouter() {
   const spoolmanMode =
     spoolmanSettings?.spoolman_enabled === 'true' && !!spoolmanSettings?.spoolman_url;
 
-  return <InventoryPage spoolmanMode={spoolmanMode} spoolmanModeReady={spoolmanModeReady} />;
+  return (
+    <InventoryPage
+      spoolmanMode={spoolmanMode}
+      spoolmanModeReady={spoolmanModeReady}
+      spoolmanModePending={spoolmanModePending}
+    />
+  );
 }
 
-function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spoolmanMode?: boolean; spoolmanModeReady?: boolean }) {
+function InventoryPage({
+  spoolmanMode = false,
+  spoolmanModeReady = true,
+  spoolmanModePending = false,
+}: {
+  spoolmanMode?: boolean;
+  spoolmanModeReady?: boolean;
+  /** The Spoolman setting is still being fetched (not set once it failed). */
+  spoolmanModePending?: boolean;
+}) {
   const { t } = useTranslation();
   // The spool filter below resolves colour names through the catalog; its
   // memo has to recompute when the catalog finishes loading (#3090).
@@ -681,6 +743,17 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
   const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [locationsModalOpen, setLocationsModalOpen] = useState(false);
+  const [editingLocation, setEditingLocation] = useState<StorageLocation | null>(null);
+  const activeTab: 'inventory' | 'storage' = searchParams.get('tab') === 'storage' ? 'storage' : 'inventory';
+  const navigate = useNavigate();
+  const openLocation = useCallback(
+    (locationId: number, spoolId: number) => {
+      const params = new URLSearchParams(searchParams);
+      params.set('tab', 'storage');
+      navigate({ search: `?${params}`, hash: `#location-${locationId}-spool-${spoolId}` });
+    },
+    [navigate, searchParams],
+  );
   const [suppliersModalOpen, setSuppliersModalOpen] = useState(false);
 
   // Filter state
@@ -1445,6 +1518,9 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
 
   const setStorageLocationFilter = useCallback((value: string) => {
     setSearchParams((prev) => {
+      // Filtering is a matter of the table: a location picked while the Storage
+      // tab is open goes back to it.
+      prev.delete('tab');
       prev.delete('location_id');
       if (value) {
         prev.set('location_id', value);
@@ -1628,7 +1704,7 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
     resetPage();
   };
 
-  return (
+  const page = (
     <div className="p-4 md:p-8 space-y-6">
       {/* Header. Stacks below sm and the actions wrap (#2813): five buttons
           side by side are ~600px, and nothing in that row can shrink, so on a
@@ -1717,6 +1793,53 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
         />
       )}
 
+      <div className="flex border-b border-bambu-dark-tertiary" role="tablist">
+        {(
+          [
+            { id: 'inventory', label: t('inventory.tabInventory'), icon: Package },
+            { id: 'storage', label: t('inventory.tabStorage'), icon: Warehouse },
+          ] as const
+        ).map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
+            onClick={() =>
+              setSearchParams(
+                (prev) => {
+                  if (id === 'storage') prev.set('tab', id);
+                  else prev.delete('tab');
+                  return prev;
+                },
+                { replace: true },
+              )
+            }
+            className={`flex items-center gap-2 px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px ${
+              activeTab === id
+                ? 'text-bambu-green border-bambu-green'
+                : 'text-bambu-gray hover:text-white border-transparent'
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'storage' && (
+        <StorageTab
+          spools={spools ?? []}
+          spoolsLoading={isLoading || spoolmanModePending}
+          spoolmanMode={spoolmanMode}
+          onEditSpool={(spool) => setFormModal({ spool, mode: 'edit' })}
+          onEditLocation={setEditingLocation}
+          onManageLocations={() => setLocationsModalOpen(true)}
+        />
+      )}
+
+      {activeTab === 'inventory' && (
+        <>
       {/* Stats Bar */}
       {stats && !isLoading && (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -2610,6 +2733,9 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
         )
       )}
 
+        </>
+      )}
+
       {/* Spool Form Modal */}
       {formModal !== null && (
         <SpoolFormModal
@@ -2748,10 +2874,15 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
         onClose={() => setLocationsModalOpen(false)}
         onPickLocation={(id) => setStorageLocationFilter(String(id))}
       />
+      {editingLocation && (
+        <LocationsModal open editLocation={editingLocation} onClose={() => setEditingLocation(null)} />
+      )}
 
       <SuppliersModal open={suppliersModalOpen} onClose={() => setSuppliersModalOpen(false)} />
     </div>
   );
+
+  return <OpenLocationContext.Provider value={openLocation}>{page}</OpenLocationContext.Provider>;
 }
 
 /* Pagination bar (reused for cards view) */
@@ -2938,9 +3069,10 @@ function SpoolCard({
             </span>
           </div>
         </div>
-        {spool.location_id && (
+        {(spool.location_id || spool.storage_location) && (
           <SpoolLocationFooter
-            locationId={spool.location_id}
+            spoolId={spool.id}
+            locationId={spool.location_id ?? null}
             locationName={spool.storage_location ?? null}
             isLast={!spool.note}
             colorize={colorizeLocationSensors}
@@ -2997,9 +3129,12 @@ function locationSensorCellColor(
 }
 
 function SpoolLocationFooter({
-  locationId, locationName, isLast, colorize, aboveColor, belowColor, optimalColor,
+  spoolId, locationId, locationName, isLast, colorize, aboveColor, belowColor, optimalColor,
 }: {
-  locationId: number;
+  /** The spool the card shows: the link opens the storage page on this spool. */
+  spoolId: number;
+  /** null for a legacy spool that only has the storage_location text. */
+  locationId: number | null;
   locationName: string | null;
   isLast: boolean;
   colorize: boolean;
@@ -3020,7 +3155,7 @@ function SpoolLocationFooter({
     queryKey: ['locationHaSensors'],
     queryFn: () => api.getLocationHASensors(),
   });
-  const hasSensor = (sensorsList ?? []).some((s) => s.location_id === locationId);
+  const hasSensor = locationId !== null && (sensorsList ?? []).some((s) => s.location_id === locationId);
 
   // Same query key as the table-view columns' fetch in InventoryPage's body
   // (unfiltered, show_on_card=false) — this is a cache read whenever that
@@ -3029,13 +3164,45 @@ function SpoolLocationFooter({
   // instead of on the server.
   const { data: allReadings } = useQuery({
     queryKey: ['locationHaSensorReadings', locationId],
-    queryFn: () => api.getLocationHASensorReadings(locationId, false),
+    queryFn: () => api.getLocationHASensorReadings(locationId as number, false),
     refetchInterval: pollIntervalMs,
     enabled: hasSensor,
   });
-  const readings = allReadings?.filter((r) => r.show_on_card);
+  const readings = allReadings?.filter((r) => r.show_on_card) ?? [];
 
-  if (!readings?.length) return null;
+  if (!locationName && readings.length === 0) return null;
+
+  const nameLabel = locationName
+    ? locationId !== null
+      ? (
+        <StorageLocationLink
+          locationId={locationId}
+          spoolId={spoolId}
+          name={locationName}
+          className="inline-flex items-center gap-1 min-w-0 truncate hover:text-bambu-green hover:underline"
+        >
+          <MapPin className="w-3 h-3 flex-shrink-0" />
+          <span className="truncate">{locationName}</span>
+        </StorageLocationLink>
+      )
+      : (
+        <span className="inline-flex items-center gap-1 min-w-0 truncate">
+          <MapPin className="w-3 h-3 flex-shrink-0" />
+          <span className="truncate">{locationName}</span>
+        </span>
+      )
+    : null;
+
+  // No sensor on this location: the footer is just the (linked) name.
+  if (readings.length === 0) {
+    return (
+      <div
+        className={`flex items-center gap-2 pt-3 border-t border-bambu-dark-tertiary text-xs text-bambu-gray ${isLast ? '-mb-1' : ''}`}
+      >
+        {nameLabel}
+      </div>
+    );
+  }
 
   const batteryReading = readings.find((r) => r.device_class === 'battery');
   const otherReadings = readings
@@ -3050,8 +3217,8 @@ function SpoolLocationFooter({
     <div
       className={`flex items-center gap-2 pt-3 border-t border-bambu-dark-tertiary text-xs text-bambu-gray ${isLast ? '-mb-1' : ''}`}
     >
-      {locationName && <span className="truncate">{locationName}</span>}
-      <span className="text-bambu-gray/40">|</span>
+      {nameLabel}
+      {nameLabel && <span className="text-bambu-gray/40">|</span>}
       <div className="flex items-center gap-3">
         {otherReadings.map((reading, index) => {
           const Icon = iconForHASensor(reading);

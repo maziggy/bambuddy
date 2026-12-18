@@ -1218,6 +1218,8 @@ export default {
       stopped: "Остановлено",
     },
     toast: {
+      printFileAttached: "Файл печати прикреплён",
+      failedAttachPrintFile: "Не удалось прикрепить файл печати",
       source3mfAttached: "Исходный 3MF прикреплён: {{filename}}",
       failedUploadSource3mf: "Не удалось загрузить исходный 3MF",
       source3mfRemoved: "Исходный 3MF удалён",
@@ -1263,6 +1265,8 @@ export default {
       uploadTimelapse: "Загрузить таймлапс",
       removeTimelapse: "Удалить таймлапс",
       downloadSource3mf: "Скачать исходный 3MF",
+      attachPrintFile: "Прикрепить файл печати",
+      attachPrintFileHint: "Загрузите нарезанный .gcode.3mf, использованный для этой печати, чтобы дополнить архив",
       uploadSource3mf: "Загрузить исходный 3MF",
       replaceSource3mf: "Заменить исходный 3MF",
       removeSource3mf: "Удалить исходный 3MF",

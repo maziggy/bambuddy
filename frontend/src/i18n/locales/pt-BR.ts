@@ -1263,6 +1263,8 @@ export default {
       stopped: 'Parado',
     },
     toast: {
+      printFileAttached: "Arquivo de impressão anexado",
+      failedAttachPrintFile: "Falha ao anexar o arquivo de impressão",
       source3mfAttached: 'Arquivo de origem 3MF anexado: {{filename}}',
       failedUploadSource3mf: 'Falha ao enviar arquivo de origem 3MF',
       source3mfRemoved: 'Arquivo de origem 3MF removido',
@@ -1308,6 +1310,8 @@ export default {
       uploadTimelapse: 'Enviar Timelapse',
       removeTimelapse: 'Remover Timelapse',
       downloadSource3mf: 'Baixar Source 3MF',
+      attachPrintFile: "Anexar arquivo de impressão",
+      attachPrintFileHint: "Envie o .gcode.3mf fatiado usado nesta impressão para completar o arquivo",
       uploadSource3mf: 'Enviar Source 3MF',
       replaceSource3mf: 'Substituir Source 3MF',
       removeSource3mf: 'Remover Source 3MF',

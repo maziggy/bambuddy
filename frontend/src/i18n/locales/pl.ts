@@ -1270,6 +1270,8 @@ export default {
       stopped: 'Zatrzymano',
     },
     toast: {
+      printFileAttached: "Plik wydruku dołączony",
+      failedAttachPrintFile: "Nie udało się dołączyć pliku wydruku",
       source3mfAttached: 'Dołączono źródłowy plik 3MF: {{filename}}',
       failedUploadSource3mf: 'Nie udało się przesłać źródłowego pliku 3MF',
       source3mfRemoved: 'Usunięto źródłowy plik 3MF',
@@ -1315,6 +1317,8 @@ export default {
       uploadTimelapse: 'Prześlij timelapse',
       removeTimelapse: 'Usuń timelapse',
       downloadSource3mf: 'Pobierz źródłowy plik 3MF',
+      attachPrintFile: "Dołącz plik wydruku",
+      attachPrintFileHint: "Prześlij pocięty plik .gcode.3mf użyty do tego wydruku, aby uzupełnić archiwum",
       uploadSource3mf: 'Prześlij źródłowy plik 3MF',
       replaceSource3mf: 'Zastąp źródłowy plik 3MF',
       removeSource3mf: 'Usuń źródłowy plik 3MF',

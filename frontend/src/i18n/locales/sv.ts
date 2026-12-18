@@ -1268,6 +1268,8 @@ export default {
       stopped: 'Stoppad',
     },
     toast: {
+      printFileAttached: "Utskriftsfil bifogad",
+      failedAttachPrintFile: "Det gick inte att bifoga utskriftsfilen",
       source3mfAttached: '3MF-källfil bifogad: {{filename}}',
       failedUploadSource3mf: 'Kunde inte ladda upp 3MF-källfil',
       source3mfRemoved: '3MF-källfil borttagen',
@@ -1313,6 +1315,8 @@ export default {
       uploadTimelapse: 'Ladda upp timelapse',
       removeTimelapse: 'Ta bort timelapse',
       downloadSource3mf: 'Ladda ner 3MF-källfil',
+      attachPrintFile: "Bifoga utskriftsfil",
+      attachPrintFileHint: "Ladda upp den slicade .gcode.3mf som utskriften använde för att komplettera arkivet",
       uploadSource3mf: 'Ladda upp 3MF-källfil',
       replaceSource3mf: 'Ersätt 3MF-källfil',
       removeSource3mf: 'Ta bort 3MF-källfil',

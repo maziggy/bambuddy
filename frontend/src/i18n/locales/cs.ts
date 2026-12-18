@@ -1278,6 +1278,8 @@ export default {
       stopped: 'Zastaveno',
     },
     toast: {
+      printFileAttached: "Tiskový soubor připojen",
+      failedAttachPrintFile: "Tiskový soubor se nepodařilo připojit",
       source3mfAttached: 'Zdrojový 3MF připojen: {{filename}}',
       failedUploadSource3mf: 'Zdrojový 3MF se nepodařilo nahrát',
       source3mfRemoved: 'Zdrojový 3MF odebrán',
@@ -1323,6 +1325,8 @@ export default {
       uploadTimelapse: 'Nahrát časosběrné video',
       removeTimelapse: 'Odebrat časosběrné video',
       downloadSource3mf: 'Stáhnout zdrojový 3MF',
+      attachPrintFile: "Připojit tiskový soubor",
+      attachPrintFileHint: "Nahrajte naslicovaný .gcode.3mf použitý pro tento tisk a doplňte tak archiv",
       uploadSource3mf: 'Nahrát zdrojový 3MF',
       replaceSource3mf: 'Nahradit zdrojový 3MF',
       removeSource3mf: 'Odebrat zdrojový 3MF',

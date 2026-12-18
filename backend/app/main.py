@@ -6853,6 +6853,12 @@ async def on_print_start(printer_id: int, data: dict):
                 possible_names.append(f"{fname}.gcode.3mf")
                 possible_names.append(f"{fname}.3mf")
 
+        # A title with "&" can reach the report entity-encoded (#4024); the
+        # file on the card carries the plain character.
+        from backend.app.utils.filename import unescape_markup
+
+        possible_names.extend(unescape_markup(name) for name in list(possible_names))
+
         # Also try with spaces converted to underscores (Bambu Studio may normalize filenames)
         space_variants = []
         for name in possible_names:
@@ -7398,6 +7404,10 @@ async def on_print_start(printer_id: int, data: dict):
                     # Clean up the name (remove extensions, path parts)
                     print_name = print_name.split("/")[-1]
                     print_name = print_name.replace(".gcode.3mf", "").replace(".gcode", "").replace(".3mf", "")
+                    # Reported entity-encoded for a title with "&" (#4024).
+                    from backend.app.utils.filename import unescape_markup
+
+                    print_name = unescape_markup(print_name)
                 else:
                     print_name = "Unknown Print"
 

@@ -1263,6 +1263,8 @@ export default {
       stopped: '已停止',
     },
     toast: {
+      printFileAttached: "已附加列印檔案",
+      failedAttachPrintFile: "附加列印檔案失敗",
       source3mfAttached: '源 3MF 已附加：{{filename}}',
       failedUploadSource3mf: '上傳源 3MF 失敗',
       source3mfRemoved: '源 3MF 已移除',
@@ -1308,6 +1310,8 @@ export default {
       uploadTimelapse: '上傳縮時攝影',
       removeTimelapse: '移除縮時攝影',
       downloadSource3mf: '下載源 3MF',
+      attachPrintFile: "附加列印檔案",
+      attachPrintFileHint: "上傳此次列印使用的已切片 .gcode.3mf 以補全封存",
       uploadSource3mf: '上傳源 3MF',
       replaceSource3mf: '替換源 3MF',
       removeSource3mf: '移除源 3MF',

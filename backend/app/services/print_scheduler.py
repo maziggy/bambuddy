@@ -120,6 +120,7 @@ from backend.app.services.spool_assignment_notifications import (
     _global_tray_from_assignment,
     _slot_label_from_global_tray,
 )
+from backend.app.services.spool_identity import forced_variant, forced_variants_match
 from backend.app.utils.ams_drying import is_countdown_parked
 from backend.app.utils.archive_paths import archive_photos_dir
 from backend.app.utils.color_utils import color6_key, forced_colors_match, perceptual_color_distance
@@ -5741,17 +5742,17 @@ class PrintScheduler:
         # a slot open to any variant cannot use up the one a later slot needs.
         missing = []
         taken: set[int] = set()
-        for o in sorted(force_overrides, key=lambda o: not o.get("tray_info_idx")):
+        for o in sorted(force_overrides, key=lambda o: not forced_variant(o.get("tray_info_idx"))):
             o_type = canonical_filament_type(o.get("type") or "")
             o_color = color6_key(o.get("color"))
-            o_idx = o.get("tray_info_idx") or ""
+            o_idx = forced_variant(o.get("tray_info_idx"))
             fits = [
                 i
                 for i, (t_type, t_color, t_idx) in enumerate(loaded)
                 if i not in taken
                 and t_type == o_type
                 and forced_colors_match(t_color, o_color)
-                and (not o_idx or not t_idx or o_idx == t_idx)
+                and forced_variants_match(o_idx, t_idx)
             ]
             pick = next((i for i in fits if o_idx and loaded[i][2] == o_idx), fits[0] if fits else None)
             if pick is not None:
@@ -6874,10 +6875,8 @@ class PrintScheduler:
 
             # A forced slot fits only a tray the matcher would give it (#3280).
             if req.get("force_color_match"):
-                want_idx = req.get("tray_info_idx") or ""
-                have_idx = loaded_tray.get("tray_info_idx") or ""
-                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or (
-                    want_idx and have_idx and want_idx != have_idx
+                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or not forced_variants_match(
+                    req.get("tray_info_idx"), loaded_tray.get("tray_info_idx")
                 ):
                     return (
                         f"slot {slot_id} is forced to {req.get('type')} {req.get('color')} "
@@ -7112,9 +7111,65 @@ class PrintScheduler:
             inventory_remain_overrides = await self._build_inventory_remain_overrides(db, printer_id, loaded_filaments)
 
         # Compute mapping: match required filaments to available slots
-        return self._match_filaments_to_slots(
+        mapping = self._match_filaments_to_slots(
             filament_reqs, loaded_filaments, prefer_lowest, inventory_remain_overrides, fts_installed
         )
+        if mapping and item.skip_filament_check:
+            mapping = self._print_anyway_unforced(
+                item, mapping, filament_reqs, loaded_filaments, prefer_lowest, inventory_remain_overrides, fts_installed
+            )
+        return mapping
+
+    def _print_anyway_unforced(
+        self,
+        item: PrintQueueItem,
+        mapping: list[int],
+        filament_reqs: list[dict],
+        loaded_filaments: list[dict],
+        prefer_lowest: bool,
+        inventory_remain_overrides: dict[int, float] | None,
+        fts_installed: bool,
+    ) -> list[int]:
+        """Map the forced slots nothing matched as unforced ones, for a job started with "Print anyway" (#4036).
+
+        "Print anyway" accepts the spool the printer has. A forced slot with no
+        exact match stayed unresolved, and the job went out with no mapping,
+        which a two-nozzle printer refuses ("Failed to get AMS mapping table").
+        Those slots take the best tray of their type among the trays the other
+        slots left free, as an unforced slot would.
+        """
+        unresolved = {
+            r["slot_id"]
+            for r in filament_reqs
+            if r.get("force_color_match")
+            and isinstance(r.get("slot_id"), int)
+            and 0 < r["slot_id"] <= len(mapping)
+            and mapping[r["slot_id"] - 1] == -1
+        }
+        if not unresolved:
+            return mapping
+        taken = {tray for tray in mapping if tray >= 0}
+        retry = self._match_filaments_to_slots(
+            [{**r, "force_color_match": False} for r in filament_reqs if r.get("slot_id") in unresolved],
+            [f for f in loaded_filaments if f["global_tray_id"] not in taken],
+            prefer_lowest,
+            inventory_remain_overrides,
+            fts_installed,
+        )
+        if not retry:
+            return mapping
+        filled = list(mapping)
+        for slot_id in sorted(unresolved):
+            if slot_id <= len(retry) and retry[slot_id - 1] >= 0:
+                filled[slot_id - 1] = retry[slot_id - 1]
+        if filled != mapping:
+            logger.info(
+                "Queue item %s: Print anyway mapped forced slot(s) %s without the exact colour: %s",
+                item.id,
+                sorted(unresolved),
+                filled,
+            )
+        return filled
 
     def _apply_filament_overrides(self, item: PrintQueueItem, filament_reqs: list[dict]) -> None:
         """Rewrite ``filament_reqs`` in place with the item's per-slot overrides.
@@ -7656,11 +7711,7 @@ class PrintScheduler:
                     for f in available
                     if canonical_filament_type((f.get("type") or "").upper()) == want_type
                     and forced_colors_match(f.get("color", ""), req_color)
-                    and (
-                        not req_tray_info_idx
-                        or not f.get("tray_info_idx")
-                        or f.get("tray_info_idx") == req_tray_info_idx
-                    )
+                    and forced_variants_match(req_tray_info_idx, f.get("tray_info_idx"))
                 ]
                 # The very same hex before one no eye tells apart; stable, so the
                 # caller's order decides among equals.

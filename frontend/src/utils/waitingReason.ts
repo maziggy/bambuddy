@@ -30,9 +30,11 @@ const NO_MATCH_PREFIX = 'No matching material/color. Waiting on ';
 // A translatable clause: at the start of a part or after "; " (cross-model
 // reasons are "<model>: <reason>" joined by "; "), with an optional model label.
 // Its text runs to the next "; <label>: " or the end, because the filament list
-// itself is "; "-joined.
+// itself is "; "-joined. A short printer in that list, "P2: PLA Red in A1 (20 g
+// left, needs 300 g)" (#4033), looks like a label and is told by its grams.
 const CLAUSE = new RegExp(
-  `(^|; )((?:[^;]*?: )?)(${FILAMENT_PREFIX}|${NO_MATCH_PREFIX.replace(/[./]/g, '\\$&')})(.*?)(?=; [^;:|]+: |$)`,
+  `(^|; )((?:[^;]*?: )?)(${FILAMENT_PREFIX}|${NO_MATCH_PREFIX.replace(/[./]/g, '\\$&')})(.*?)` +
+    `(?=; [^;:|]+: (?![^;:|]*\\((?:\\d+ g left, )?needs \\d+ g\\))|$)`,
   'gs',
 );
 
@@ -71,15 +73,18 @@ export function formatWaitingReason(reason: string, t: Translate): string {
   return suffix ? `${text} · ${suffix}` : text;
 }
 
-// A short spool in a "Waiting for filament: " clause (#3659), as the scheduler
-// words it: "P1 (needs more filament)" for a printer of an "any model" job
-// (`_SHORT_FILAMENT_NEED`), "PLA (20 g left, needs 300 g)" or "PLA (needs 300 g)"
-// on a job's own printer (`_describe_deficit`). A filament not loaded at all
-// reads "PLA #FFFFFF" or "P1 (needs PLA #FFFFFF)" and is not one.
-const SHORT_SPOOL = /\(needs more filament\)|\(\d+ g left, needs \d+ g\)|\(needs \d+ g\)/;
+// The grams of a short spool in a "Waiting for filament: " clause (#3659), as
+// the scheduler words them (`_describe_deficit`, #4033): "PLA Red in A4 (20 g
+// left, needs 300 g)", or "(needs 300 g)" when what is left is not known. An
+// "any model" job names the printer first: "P1: PLA Red in A4 (...)". A filament
+// not loaded at all reads "PLA #FFFFFF" or "P1 (needs PLA #FFFFFF)" and is not
+// one. "(needs more filament)" is a reason saved before #4033, until the next
+// scheduler pass writes it again.
+const SHORT_SPOOL = /\((?:(?:\d+ g left, )?needs \d+ g|needs more filament)\)/;
 
-// One short spool of a job on its own printer, as `_describe_deficit` words it.
-const PINNED_SHORT_ENTRY = /[^,]*? \((?:\d+ g left, )?needs \d+ g\)/g;
+// One short spool of a job on its own printer. The scheduler keeps "," and ";"
+// out of the colour name, so neither can be part of an entry.
+const PINNED_SHORT_ENTRY = /[^,;]*? \((?:\d+ g left, )?needs \d+ g\)/g;
 
 /**
  * Does this reason say the job waits because a spool is too short (#3659)?

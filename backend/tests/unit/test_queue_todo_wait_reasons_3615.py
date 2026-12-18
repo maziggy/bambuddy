@@ -245,7 +245,7 @@ class TestShortSpoolWithLoadedFilamentFirst:
 
         item = await filament_first._get(filament_ctx, item_id)
         assert item.manual_start is not True
-        assert item.waiting_reason.startswith("Waiting for filament: PLA (40 g left, needs 120 g)")
+        assert item.waiting_reason.startswith("Waiting for filament: PLA in A1 (40 g left, needs 120 g)")
         (hold,) = scheduler.filament_holds_snapshot()[item_id]
         assert (hold.printer_id, hold.filaments) == (1, (TodoFilament("PLA", ""),))
         assert _short_facts(hold.filaments[0]) == _short_facts(SHORT_PLA)
@@ -261,7 +261,10 @@ class TestShortSpoolWithLoadedFilamentFirst:
             filament_ctx, scheduler, short={1, 2, 3}, deficit_items={item_id}, extra_patches=mapping
         )
 
-        assert "needs more filament" in (await filament_first._get(filament_ctx, item_id)).waiting_reason
+        assert (
+            "X1C-1: PLA in A1 (40 g left, needs 120 g)"
+            in (await filament_first._get(filament_ctx, item_id)).waiting_reason
+        )
         holds = scheduler.filament_holds_snapshot()[item_id]
         assert sorted(h.printer_id for h in holds) == [1, 2, 3]
         assert all(_short_facts(h.filaments[0]) == _short_facts(SHORT_PLA) for h in holds)

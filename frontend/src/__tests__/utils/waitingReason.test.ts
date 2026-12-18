@@ -109,6 +109,22 @@ describe('formatWaitingReason (#3587)', () => {
     ).toBe('H2S: queue.waiting.noMatch(P1); H2C: Busy: P3');
   });
 
+  it('keeps short printers in the filament list, their names are no model label (#4033)', () => {
+    const list =
+      'P2 (needs PLA); X1C-2: PLA Red in A1 (40 g left, needs 120 g), PETG in HT-A (needs 80 g); X1C-3: PLA Red in B2 (needs 120 g)';
+    expect(formatWaitingReason(`Waiting for filament: ${list} | Busy: X1C-2 · priority in 5 h`, t)).toBe(
+      `queue.waiting.filament(${list}) | Busy: X1C-2 · queue.waiting.priorityIn(5)`,
+    );
+    expect(
+      formatWaitingReason(
+        'X1C: Waiting for filament: X1C-1: PLA in A1 (1 g left, needs 2 g); P1S: Waiting for filament: P1S-1: PLA in A2 (needs 3 g); P1S-2: PLA in A3 (needs 3 g); H2C: Busy: H2C-1',
+        t,
+      ),
+    ).toBe(
+      'X1C: queue.waiting.filament(X1C-1: PLA in A1 (1 g left, needs 2 g)); P1S: queue.waiting.filament(P1S-1: PLA in A2 (needs 3 g); P1S-2: PLA in A3 (needs 3 g)); H2C: Busy: H2C-1',
+    );
+  });
+
   it('leaves busy-only and plain strings untouched', () => {
     expect(formatWaitingReason('Busy: P1 | Busy: P2', t)).toBe('Busy: P1 | Busy: P2');
     expect(formatWaitingReason('Waiting for matching printer', t)).toBe('Waiting for matching printer');
@@ -119,13 +135,34 @@ describe('formatWaitingReason (#3587)', () => {
 describe('isShortFilamentWaitingReason', () => {
   it('reads a short spool on a printer of an any-model job', () => {
     expect(
-      isShortFilamentWaitingReason('Waiting for filament: P1S right (needs more filament) | Busy: P1S left · priority in 60 h'),
+      isShortFilamentWaitingReason(
+        'Waiting for filament: P1S right: PLA Red in A1 (40 g left, needs 120 g) | Busy: P1S left · priority in 60 h',
+      ),
+    ).toBe(true);
+    expect(
+      isShortFilamentWaitingReason(
+        'Waiting for filament: X1C-2: PLA Red in A1 (40 g left, needs 120 g); X1C-3: PLA Red in B2 (15 g left, needs 120 g)',
+      ),
+    ).toBe(true);
+    // What is left is not known.
+    expect(isShortFilamentWaitingReason('Waiting for filament: P1S right: PLA in HT-A (needs 300 g)')).toBe(true);
+    expect(
+      isShortFilamentWaitingReason(
+        'X1C: Busy: X1C-1; P1S: Waiting for filament: P1S-1: PLA Red in Ext-L (0 g left, needs 120 g)',
+      ),
     ).toBe(true);
   });
 
+  it('reads a reason saved before the spool was named, until the next pass rewrites it (#4033)', () => {
+    expect(
+      isShortFilamentWaitingReason('Waiting for filament: P1S right (needs more filament) | Busy: P1S left · priority in 60 h'),
+    ).toBe(true);
+    expect(isShortFilamentWaitingReason('Waiting for filament: PLA (196 g left, needs 505 g)', { pinned: true })).toBe(true);
+  });
+
   it("reads a short spool on the job's own printer", () => {
-    expect(isShortFilamentWaitingReason('Waiting for filament: PLA (196 g left, needs 505 g) · has priority')).toBe(true);
-    expect(isShortFilamentWaitingReason('Waiting for filament: PLA (needs 505 g)')).toBe(true);
+    expect(isShortFilamentWaitingReason('Waiting for filament: PLA Sakura Pink in A4 (196 g left, needs 505 g) · has priority')).toBe(true);
+    expect(isShortFilamentWaitingReason('Waiting for filament: PLA Sakura Pink in A4 (needs 505 g)')).toBe(true);
   });
 
   it('does not read a filament that is not loaded at all', () => {
@@ -145,23 +182,25 @@ describe('isShortFilamentWaitingReason', () => {
     const pinned = { pinned: true };
 
     it('reads short spools only', () => {
-      expect(isShortFilamentWaitingReason('Waiting for filament: PLA (196 g left, needs 505 g) · has priority', pinned)).toBe(true);
+      expect(isShortFilamentWaitingReason('Waiting for filament: PLA Sakura Pink in A4 (196 g left, needs 505 g) · has priority', pinned)).toBe(true);
       expect(
-        isShortFilamentWaitingReason('Waiting for filament: PLA (196 g left, needs 505 g), PETG (needs 80 g) · priority in 5 h', pinned),
+        isShortFilamentWaitingReason('Waiting for filament: PLA Red in HT-A (196 g left, needs 505 g), PETG in Ext-L (needs 80 g) · priority in 5 h', pinned),
       ).toBe(true);
-      expect(isShortFilamentWaitingReason('Waiting for filament: PLA (needs 505 g) | Busy: X1C-1', pinned)).toBe(true);
+      expect(isShortFilamentWaitingReason('Waiting for filament: PLA in A1 (needs 505 g) | Busy: X1C-1', pinned)).toBe(true);
     });
 
     it('does not read a short spool next to a missing filament', () => {
       expect(
-        isShortFilamentWaitingReason('Waiting for filament: PETG #2850E0, PLA (196 g left, needs 505 g) · has priority', pinned),
+        isShortFilamentWaitingReason('Waiting for filament: PETG #2850E0, PLA Red in A1 (196 g left, needs 505 g) · has priority', pinned),
       ).toBe(false);
-      expect(isShortFilamentWaitingReason('Waiting for filament: PLA (needs 505 g), PLA Earth Brown', pinned)).toBe(false);
+      expect(isShortFilamentWaitingReason('Waiting for filament: PLA in A1 (needs 505 g), PLA Earth Brown', pinned)).toBe(false);
     });
 
     it('leaves an any-model job as it was: one short printer is enough', () => {
-      const reason = 'Waiting for filament: P1S left (needs PLA (Red)); P1S right (needs more filament)';
+      const reason = 'Waiting for filament: P1S left (needs PLA (Red)); P1S right: PLA Red in A1 (40 g left, needs 120 g)';
       expect(isShortFilamentWaitingReason(reason)).toBe(true);
+      // Just moved to a printer, the job still shows what it waited for before.
+      expect(isShortFilamentWaitingReason(reason, pinned)).toBe(false);
     });
   });
 });

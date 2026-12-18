@@ -16,6 +16,7 @@ import os
 import re
 import socket
 import struct
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -182,6 +183,156 @@ class DiscoveredPrinter:
         }
 
 
+def open_ssdp_socket() -> socket.socket:
+    """A non-blocking UDP socket on the SSDP port, in the multicast group.
+
+    Shared: the virtual printers' SSDP servers and a discovery scan can hold the
+    port at the same time, which is what SO_REUSEADDR/SO_REUSEPORT are for.
+    Raises OSError when the port cannot be bound or the group joined.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+
+        # Try to set SO_REUSEPORT if available (Linux/macOS)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+        except (AttributeError, OSError):
+            pass  # SO_REUSEPORT not available on all platforms; non-critical
+
+        sock.setblocking(False)
+
+        # Bind to the SSDP port to receive NOTIFY broadcasts from printers
+        sock.bind(("", SSDP_PORT))
+
+        # Join multicast group to receive multicast messages
+        mreq = struct.pack("4sl", socket.inet_aton(SSDP_ADDR), socket.INADDR_ANY)
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+    except OSError:
+        sock.close()
+        raise
+    return sock
+
+
+def parse_bambu_ssdp(response: str, ip_address: str) -> DiscoveredPrinter | None:
+    """The printer an SSDP message announces, or None when it is not from one.
+
+    Bambuddy's own virtual printers announce themselves too and are left out.
+    """
+    # Check if it's a Bambu Lab printer response
+    if BAMBU_SEARCH_TARGET not in response and "bambulab" not in response.lower():
+        logger.debug("Ignoring non-Bambu response from %s", ip_address)
+        return None
+
+    # Extract USN (Unique Service Name) which contains the serial
+    # Bambu format is just "USN: SERIALNUMBER" (no uuid: prefix)
+    usn_match = re.search(r"USN:\s*(?:uuid:)?([^\s\r\n]+)", response, re.IGNORECASE)
+    if not usn_match:
+        logger.debug("No USN found in response from %s", ip_address)
+        return None
+
+    serial = usn_match.group(1).strip()
+
+    # Skip Bambuddy's own virtual printer (any model variant)
+    if serial.endswith(VIRTUAL_PRINTER_SERIAL_SUFFIX):
+        logger.debug("Ignoring Bambuddy virtual printer at %s", ip_address)
+        return None
+
+    # Extract device name from LOCATION or DevName header
+    name = serial  # Default to serial if no name found
+    name_match = re.search(r"DevName\.bambu\.com:\s*(.+?)(?:\r\n|\n|$)", response, re.IGNORECASE)
+    if name_match:
+        name = name_match.group(1).strip()
+
+    # Try to extract model from DevModel header
+    model = None
+    model_match = re.search(r"DevModel\.bambu\.com:\s*(.+?)(?:\r\n|\n|$)", response, re.IGNORECASE)
+    if model_match:
+        model = model_match.group(1).strip()
+
+    # Also try NT header for model
+    if not model:
+        nt_match = re.search(r"NT:\s*urn:bambulab-com:device:([^:]+)", response, re.IGNORECASE)
+        if nt_match:
+            model = nt_match.group(1).strip()
+
+    return DiscoveredPrinter(
+        serial=serial,
+        name=name,
+        ip_address=ip_address,
+        model=model,
+        discovered_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+class _AnnouncementProtocol(asyncio.DatagramProtocol):
+    def __init__(self, on_datagram: Callable[[bytes, str], None]):
+        self._on_datagram = on_datagram
+
+    def datagram_received(self, data: bytes, addr) -> None:
+        self._on_datagram(data, addr[0])
+
+    def error_received(self, exc: Exception) -> None:
+        logger.debug("SSDP listener receive error: %s", exc)
+
+
+class SsdpAnnouncementListener:
+    """Hears the SSDP announcements Bambu Lab printers send on their own.
+
+    Purely passive: it sends nothing, unlike a discovery scan, which asks
+    with M-SEARCH. Printers announce themselves every few seconds, so a
+    printer that came back at another address is heard soon enough.
+    """
+
+    def __init__(self):
+        self._transport: asyncio.DatagramTransport | None = None
+        self._on_printer: Callable[[DiscoveredPrinter], None] | None = None
+
+    @property
+    def is_running(self) -> bool:
+        return self._transport is not None
+
+    async def start(self, on_printer: Callable[[DiscoveredPrinter], None]) -> bool:
+        """Listen, calling ``on_printer`` for every printer heard. False when the port can't be had."""
+        self._on_printer = on_printer
+        if self._transport is not None:
+            return True
+        try:
+            sock = open_ssdp_socket()
+        except OSError as e:
+            logger.warning("Cannot listen for printer announcements on UDP port %s: %s", SSDP_PORT, e)
+            return False
+        loop = asyncio.get_running_loop()
+        try:
+            transport, _ = await loop.create_datagram_endpoint(
+                lambda: _AnnouncementProtocol(self._received),
+                sock=sock,
+            )
+        except OSError as e:
+            sock.close()
+            logger.warning("Cannot listen for printer announcements on UDP port %s: %s", SSDP_PORT, e)
+            return False
+        self._transport = transport
+        logger.info("Listening for printer announcements on UDP port %s", SSDP_PORT)
+        return True
+
+    def stop(self) -> None:
+        if self._transport is not None:
+            self._transport.close()
+            self._transport = None
+            logger.info("Stopped listening for printer announcements")
+        self._on_printer = None
+
+    def _received(self, data: bytes, ip_address: str) -> None:
+        printer = parse_bambu_ssdp(data.decode("utf-8", errors="ignore"), ip_address)
+        if printer is None or self._on_printer is None:
+            return
+        try:
+            self._on_printer(printer)
+        except Exception:
+            logger.exception("Handling the announcement of %s failed", printer.serial)
+
+
 class PrinterDiscoveryService:
     """Service for discovering Bambu Lab printers on the network."""
 
@@ -230,25 +381,7 @@ class PrinterDiscoveryService:
         """
         sock = None
         try:
-            # Create UDP socket for SSDP
-            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-
-            # Try to set SO_REUSEPORT if available (Linux/macOS)
-            try:
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-            except (AttributeError, OSError):
-                pass  # SO_REUSEPORT not available on all platforms; non-critical
-
-            # Set non-blocking mode
-            sock.setblocking(False)
-
-            # Bind to the SSDP port to receive NOTIFY broadcasts from printers
-            sock.bind(("", SSDP_PORT))
-
-            # Join multicast group to receive multicast messages
-            mreq = struct.pack("4sl", socket.inet_aton(SSDP_ADDR), socket.INADDR_ANY)
-            sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+            sock = open_ssdp_socket()
 
             # Enable broadcast
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -356,57 +489,13 @@ class PrinterDiscoveryService:
 
     def _handle_response(self, response: str, ip_address: str):
         """Parse SSDP response and extract printer info."""
-        # Check if it's a Bambu Lab printer response
-        if BAMBU_SEARCH_TARGET not in response and "bambulab" not in response.lower():
-            logger.debug("Ignoring non-Bambu response from %s", ip_address)
+        printer = parse_bambu_ssdp(response, ip_address)
+        # Skip if not a printer, or already discovered
+        if printer is None or printer.serial in self._discovered:
             return
 
-        # Extract USN (Unique Service Name) which contains the serial
-        # Bambu format is just "USN: SERIALNUMBER" (no uuid: prefix)
-        usn_match = re.search(r"USN:\s*(?:uuid:)?([^\s\r\n]+)", response, re.IGNORECASE)
-        if not usn_match:
-            logger.debug("No USN found in response from %s", ip_address)
-            return
-
-        serial = usn_match.group(1).strip()
-
-        # Skip Bambuddy's own virtual printer (any model variant)
-        if serial.endswith(VIRTUAL_PRINTER_SERIAL_SUFFIX):
-            logger.debug("Ignoring Bambuddy virtual printer at %s", ip_address)
-            return
-
-        # Extract device name from LOCATION or DevName header
-        name = serial  # Default to serial if no name found
-        name_match = re.search(r"DevName\.bambu\.com:\s*(.+?)(?:\r\n|\n|$)", response, re.IGNORECASE)
-        if name_match:
-            name = name_match.group(1).strip()
-
-        # Try to extract model from DevModel header
-        model = None
-        model_match = re.search(r"DevModel\.bambu\.com:\s*(.+?)(?:\r\n|\n|$)", response, re.IGNORECASE)
-        if model_match:
-            model = model_match.group(1).strip()
-
-        # Also try NT header for model
-        if not model:
-            nt_match = re.search(r"NT:\s*urn:bambulab-com:device:([^:]+)", response, re.IGNORECASE)
-            if nt_match:
-                model = nt_match.group(1).strip()
-
-        # Skip if already discovered
-        if serial in self._discovered:
-            return
-
-        printer = DiscoveredPrinter(
-            serial=serial,
-            name=name,
-            ip_address=ip_address,
-            model=model,
-            discovered_at=datetime.now(timezone.utc).isoformat(),
-        )
-
-        self._discovered[serial] = printer
-        logger.info("Discovered printer: %s (%s) at %s", name, serial, ip_address)
+        self._discovered[printer.serial] = printer
+        logger.info("Discovered printer: %s (%s) at %s", printer.name, printer.serial, ip_address)
 
 
 class SubnetScanner:

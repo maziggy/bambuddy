@@ -320,6 +320,12 @@ class AppSettings(BaseModel):
     ftp_retry_delay: int = Field(default=2, description="Seconds to wait between FTP retry attempts (1-30)")
     ftp_timeout: int = Field(default=30, description="FTP connection timeout in seconds (10-300)")
 
+    # An offline printer heard at another address is moved there without asking (#3598)
+    printer_address_auto_update: bool = Field(
+        default=False,
+        description="Change an offline printer's address when it announces itself at another one, without asking",
+    )
+
     # MQTT Relay settings for publishing events to external broker
     mqtt_enabled: bool = Field(default=False, description="Enable MQTT event publishing to external broker")
     mqtt_broker: str = Field(default="", description="MQTT broker hostname or IP address")
@@ -967,6 +973,7 @@ class AppSettingsUpdate(BaseModel):
     ftp_retry_count: int | None = None
     ftp_retry_delay: int | None = None
     ftp_timeout: int | None = None
+    printer_address_auto_update: bool | None = None
     mqtt_enabled: bool | None = None
     mqtt_broker: str | None = None
     mqtt_port: int | None = None

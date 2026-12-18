@@ -615,6 +615,15 @@ export default {
       chamberLightOn: 'Подсветка камеры включена',
       chamberLightOff: 'Подсветка камеры выключена',
     },
+    addressSighting: {
+      pill: 'Замечен на {{ip}}',
+      title: 'Принтер замечен по новому адресу',
+      message: '{{name}} не в сети по адресу {{current}}, но только что был замечен на {{ip}}. Использовать новый адрес?',
+      update: 'Обновить адрес',
+      keep: 'Оставить {{current}}',
+      updated: '{{name}} теперь подключается по адресу {{ip}}',
+      updateFailed: 'Не удалось изменить адрес принтера',
+    },
     connection: {
       connected: "Подключён",
       offline: "Не в сети",
@@ -3327,6 +3336,11 @@ export default {
     second_other: "{{count}} секунд",
     nSeconds: "{{count}} секунд",
     increaseForWeakWifi: "Увеличьте для принтеров со слабым Wi‑Fi",
+    // Printer address changes (#3598)
+    printerAddress: 'Смена адресов принтеров',
+    printerAddressDescription: 'Принтер, получающий адрес по DHCP, может вернуться с другим адресом. Пока принтер не в сети, Bambuddy слушает его объявления в сети, а карточка принтера предлагает новый адрес.',
+    printerAddressAutoUpdate: 'Обновлять адрес автоматически',
+    printerAddressAutoUpdateDescription: 'Использовать новый адрес без вопроса, когда принтер по нему покажет тот же серийный номер',
     homeAssistant: "Home Assistant",
     homeAssistantFullDescription: "Подключение к Home Assistant для управления умными розетками через REST API. Поддерживаются сущности switch, light, input_boolean и script.",
     homeAssistantUrl: "URL Home Assistant",

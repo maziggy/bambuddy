@@ -642,6 +642,15 @@ export default {
       chamberLightOff: 'Osvětlení komory vypnuto',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Viděna na {{ip}}',
+      title: 'Tiskárna viděna na nové adrese',
+      message: '{{name}} je offline na {{current}}, ale právě byla viděna na {{ip}}. Použít novou adresu?',
+      update: 'Aktualizovat adresu',
+      keep: 'Ponechat {{current}}',
+      updated: '{{name}} se nyní připojuje na {{ip}}',
+      updateFailed: 'Adresu tiskárny se nepodařilo změnit',
+    },
     connection: {
       connected: 'Připojeno',
       offline: 'Offline',
@@ -3487,6 +3496,11 @@ export default {
     second_other: '{{count}} s',
     nSeconds: '{{count}} s',
     increaseForWeakWifi: 'Zvyšte pro tiskárny se slabým signálem WiFi',
+    // Printer address changes (#3598)
+    printerAddress: 'Změny adres tiskáren',
+    printerAddressDescription: 'Tiskárna, která dostává adresu z DHCP, se může vrátit s jinou. Dokud je tiskárna offline, Bambuddy naslouchá jejím ohlášením v síti a její karta nabídne novou adresu.',
+    printerAddressAutoUpdate: 'Aktualizovat adresu automaticky',
+    printerAddressAutoUpdateDescription: 'Použít novou adresu bez ptaní, jakmile tiskárna na ní ukáže stejné sériové číslo',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Připojte se k Home Assistant a ovládejte chytré zásuvky přes REST API HA. Podporuje entity switch, light, input_boolean a script.',

@@ -640,6 +640,15 @@ export default {
       chamberLightOff: 'Kamerverlichting uit',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Gezien op {{ip}}',
+      title: 'Printer gezien op een nieuw adres',
+      message: '{{name}} is offline op {{current}}, maar is net gezien op {{ip}}. Het nieuwe adres gebruiken?',
+      update: 'Adres bijwerken',
+      keep: '{{current}} behouden',
+      updated: '{{name}} verbindt nu op {{ip}}',
+      updateFailed: 'Het adres van de printer kon niet worden gewijzigd',
+    },
     connection: {
       connected: 'Verbonden',
       offline: 'Offline',
@@ -3485,6 +3494,11 @@ export default {
     second_other: '{{count}} seconden',
     nSeconds: '{{count}} seconden',
     increaseForWeakWifi: 'Verhoog dit voor printers met zwakke wifi',
+    // Printer address changes (#3598)
+    printerAddress: 'Gewijzigde printeradressen',
+    printerAddressDescription: 'Een printer die zijn adres via DHCP krijgt, kan terugkomen op een ander adres. Zolang een printer offline is, luistert Bambuddy of hij zich op het netwerk meldt, en zijn kaart biedt het nieuwe adres aan.',
+    printerAddressAutoUpdate: 'Adres automatisch bijwerken',
+    printerAddressAutoUpdateDescription: 'Het nieuwe adres zonder te vragen gebruiken, zodra de printer daar hetzelfde serienummer toont',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Verbind met Home Assistant om slimme stekkers via de REST-API van HA te bedienen. Ondersteunt switch-, light-, input_boolean- en script-entiteiten.',

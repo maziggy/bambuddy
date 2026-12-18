@@ -636,6 +636,15 @@ export default {
       chamberLightOff: 'チャンバーライトをオフにしました',
     },
     // Connection status
+    addressSighting: {
+      pill: '{{ip}} で検出',
+      title: 'プリンターが新しいアドレスで検出されました',
+      message: '{{name}} は {{current}} でオフラインですが、{{ip}} で検出されました。新しいアドレスを使用しますか？',
+      update: 'アドレスを更新',
+      keep: '{{current}} のままにする',
+      updated: '{{name}} は {{ip}} で接続されるようになりました',
+      updateFailed: 'プリンターのアドレスを変更できませんでした',
+    },
     connection: {
       connected: '接続中',
       offline: 'オフライン',
@@ -3464,6 +3473,11 @@ export default {
     second_other: '{{count}}秒',
     nSeconds: '{{count}}秒',
     increaseForWeakWifi: 'Wi-Fiが弱いプリンター用に増やしてください',
+    // Printer address changes (#3598)
+    printerAddress: 'プリンターのアドレス変更',
+    printerAddressDescription: 'DHCP でアドレスを取得するプリンターは、別のアドレスで戻ってくることがあります。プリンターがオフラインの間、Bambuddy はネットワーク上のプリンターのアナウンスを待ち受け、カードに新しいアドレスを表示します。',
+    printerAddressAutoUpdate: 'アドレスを自動的に更新',
+    printerAddressAutoUpdateDescription: '新しいアドレスのプリンターが同じシリアル番号を示した時点で、確認せずにそのアドレスを使用します',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Home Assistantに接続してHA REST API経由でスマートプラグを制御。switch、light、input_boolean、scriptエンティティをサポート。',

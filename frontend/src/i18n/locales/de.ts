@@ -637,6 +637,15 @@ export default {
       chamberLightOff: 'Kammerbeleuchtung ausgeschaltet',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Gesehen unter {{ip}}',
+      title: 'Drucker unter neuer Adresse gesehen',
+      message: '{{name}} ist unter {{current}} offline, wurde aber gerade unter {{ip}} gesehen. Neue Adresse verwenden?',
+      update: 'Adresse aktualisieren',
+      keep: '{{current}} behalten',
+      updated: '{{name}} verbindet sich jetzt unter {{ip}}',
+      updateFailed: 'Die Adresse des Druckers konnte nicht geändert werden',
+    },
     connection: {
       connected: 'Verbunden',
       offline: 'Offline',
@@ -3465,6 +3474,11 @@ export default {
     second_other: '{{count}} Sekunden',
     nSeconds: '{{count}} Sekunden',
     increaseForWeakWifi: 'Erhöhen für Drucker mit schwachem WLAN',
+    // Printer address changes (#3598)
+    printerAddress: 'Geänderte Druckeradressen',
+    printerAddressDescription: 'Ein Drucker, der seine Adresse per DHCP erhält, kann unter einer anderen zurückkommen. Solange ein Drucker offline ist, achtet Bambuddy darauf, wie er sich im Netzwerk meldet, und seine Karte bietet die neue Adresse an.',
+    printerAddressAutoUpdate: 'Adresse automatisch aktualisieren',
+    printerAddressAutoUpdateDescription: 'Die neue Adresse ohne Nachfrage verwenden, sobald der Drucker dort dieselbe Seriennummer zeigt',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Mit Home Assistant verbinden, um Smart Plugs über die HA REST-API zu steuern. Unterstützt Switch-, Light-, Input_Boolean- und Script-Entitäten.',

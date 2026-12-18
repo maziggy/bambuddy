@@ -637,6 +637,15 @@ export default {
       chamberLightOff: '腔室灯已关闭',
     },
     // Connection status
+    addressSighting: {
+      pill: '在 {{ip}} 发现',
+      title: '在新地址发现打印机',
+      message: '{{name}} 在 {{current}} 处离线，但刚刚在 {{ip}} 被发现。使用新地址？',
+      update: '更新地址',
+      keep: '保留 {{current}}',
+      updated: '{{name}} 现在通过 {{ip}} 连接',
+      updateFailed: '无法更改打印机地址',
+    },
     connection: {
       connected: '已连接',
       offline: '离线',
@@ -3456,6 +3465,11 @@ export default {
     second_other: '{{count}}秒',
     nSeconds: '{{count}}秒',
     increaseForWeakWifi: '对WiFi信号弱的打印机增加此值',
+    // Printer address changes (#3598)
+    printerAddress: '打印机地址变更',
+    printerAddressDescription: '通过 DHCP 获取地址的打印机可能会以另一个地址重新上线。打印机离线期间，Bambuddy 会监听它在网络上的广播，并在其卡片上提供新地址。',
+    printerAddressAutoUpdate: '自动更新地址',
+    printerAddressAutoUpdateDescription: '当新地址上的打印机显示相同的序列号时，无需询问直接使用新地址',
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: '连接到Home Assistant，通过HA REST API控制智能插座。支持switch、light、input_boolean和script实体。',
     homeAssistantUrl: 'Home Assistant URL',

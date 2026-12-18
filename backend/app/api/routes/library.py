@@ -6359,8 +6359,11 @@ async def slice_and_persist_as_archive(
         content_hash=hashlib.sha256(result.content).hexdigest(),
         thumbnail_path=thumbnail_path,
         # Inherit identity from the source archive so the new entry shows
-        # up alongside its sibling in the archives list.
-        print_name=(source_archive.print_name or base_name) + " (re-sliced)",
+        # up alongside its sibling in the archives list. One file per plate
+        # (#2818) names the plate, or every card would read the same.
+        print_name=(source_archive.print_name or base_name)
+        + (f" - plate {plate_of[0]}" if plate_of and source_archive.print_name else "")
+        + " (re-sliced)",
         print_time_seconds=result.print_time_seconds,
         filament_used_grams=filament_g or None,
         filament_type=new_filament_type,
@@ -6531,7 +6534,12 @@ async def slice_library_file(
                 raise http_exception_to_job_error(exc) from exc
         response = responses[0]
         if len(responses) > 1:
-            response = response.model_copy(update={"library_file_ids": [r.library_file_id for r in responses]})
+            # A later plate can fall back to managed storage when the first did
+            # not (a share unmounted mid-run): the warning names the first that did.
+            fallback = next((r.external_write_fallback for r in responses if r.external_write_fallback), None)
+            response = response.model_copy(
+                update={"library_file_ids": [r.library_file_id for r in responses], "external_write_fallback": fallback}
+            )
         return response.model_dump()
 
     job = await slice_dispatch.enqueue(

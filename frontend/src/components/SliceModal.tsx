@@ -1287,7 +1287,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // Body builder shared by the single-plate and slice-all paths. ``plate``
   // is the 1-indexed plate number to slice, or ``null`` for STL / single-
   // plate 3MF sources where the field is omitted entirely.
-  function buildSliceBody(plate: number | null): SliceRequest {
+  function buildSliceBody(plate: number | null, forPreview = false): SliceRequest {
     if (
       !printerPreset ||
       !processPreset ||
@@ -1338,7 +1338,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ),
       ...(mixedEdits.length > 0 ? { mixed_edits: mixedEdits } : {}),
       ...(plate != null ? { plate } : {}),
-      ...(plate === 0 && onePerPlate ? { one_file_per_plate: true } : {}),
+      // Not in a preview: it never splits by plate, and the flag would key a
+      // second, identical preview slice each time the box is ticked (#2818).
+      ...(plate === 0 && onePerPlate && !forPreview ? { one_file_per_plate: true } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
       // The preset refs above are still sent (the backend validator requires
       // them) but go unused when this flag is set — the slicer falls back on
@@ -1401,7 +1403,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // signature preserves object identity across renders without hiding any
   // rotation, position, preset, or automatic-option changes from the endpoint.
   const previewRequest = orientationExpanded && (autoOrient || effectiveAutoArrange) && isReady && !needsPlatePicker
-    ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate)
+    ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate, true)
     : null;
   const previewSignature = previewRequest ? JSON.stringify(previewRequest) : '';
 

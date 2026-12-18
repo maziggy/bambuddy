@@ -1563,6 +1563,20 @@ describe('SliceModal', () => {
       expect(body).not.toHaveProperty('one_file_per_plate');
     });
 
+    it('leaves the flag out of the orientation preview, which never splits by plate', async () => {
+      // Ticking the box must not key a second, identical preview slice.
+      const user = await openSliceAll();
+
+      await user.click(await screen.findByRole('checkbox', { name: /Slice all 2 plates/i }));
+      await user.click(screen.getByRole('checkbox', { name: /One file per plate/i }));
+      const autoArrange = screen.getByRole('checkbox', { name: /Auto-arrange/ });
+      if (!(autoArrange as HTMLInputElement).checked) await user.click(autoArrange);
+      await expandOrientationEditor();
+
+      await waitFor(() => expect(orientationMock.getPreviewRequest!()).toMatchObject({ plate: 0 }));
+      expect(orientationMock.getPreviewRequest!()).not.toHaveProperty('one_file_per_plate');
+    });
+
     it('is not sent for a single plate, whatever was ticked before', async () => {
       const user = await openSliceAll();
 

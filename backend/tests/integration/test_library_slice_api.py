@@ -2810,6 +2810,67 @@ class TestOneFilePerPlate:
         for made in ids:
             assert await db_session.get(PrintArchive, made) is not None
 
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_each_archive_is_named_after_its_plate(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """The archive cards show print_name: without the plate every card read the same."""
+        from backend.app.models.archive import PrintArchive
+
+        tmp_path = slice_test_setup["tmp_path"]
+        monkeypatch.setattr(app_settings, "archive_dir", tmp_path / "archive")
+        src_dir = tmp_path / "archives" / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        src_3mf = src_dir / "multi.3mf"
+        src_3mf.write_bytes(self._source(2))
+        printer = await printer_factory()
+        source = await archive_factory(
+            printer.id,
+            filename="multi.3mf",
+            file_path=str(src_3mf.relative_to(tmp_path)),
+            print_name="Statue",
+            with_run=False,
+        )
+        self._sidecar([])
+
+        resp = await async_client.post(
+            f"/api/v1/archives/{source.id}/slice",
+            json=self._request(slice_test_setup, plate=0, one_file_per_plate=True),
+        )
+        final = await _wait_for_job(async_client, resp.json()["job_id"], timeout=15.0)
+
+        assert final["status"] == "completed", final
+        names = [(await db_session.get(PrintArchive, made)).print_name for made in final["result"]["archive_ids"]]
+        assert names == ["Statue - plate 1 (re-sliced)", "Statue - plate 2 (re-sliced)"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_later_plate_falling_back_to_managed_storage_is_reported(
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
+    ):
+        """The job's result is the first file's: a share that fails for plate 2 only still warns."""
+        from backend.app.api.routes import library as library_routes
+
+        real = library_routes._resolve_slice_destination
+        seen = []
+
+        def resolve(folder, out_filename):
+            path, is_external, _reason = real(folder, out_filename)
+            seen.append(out_filename)
+            return path, is_external, ("not_writable" if len(seen) == 2 else None)
+
+        monkeypatch.setattr(library_routes, "_resolve_slice_destination", resolve)
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=2)
+        self._sidecar([])
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "completed", final
+        assert final["result"]["external_write_fallback"] == "not_writable"
+
 
 class TestSliceArchiveResliceModel:
     """Re-slicing an archive for a different printer must stamp the new

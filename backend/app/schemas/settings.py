@@ -106,6 +106,13 @@ class AppSettings(BaseModel):
             "when the print height is unknown or another job is queued for the printer."
         ),
     )
+    delete_timelapse_from_printer: bool = Field(
+        default=True,
+        description=(
+            "Delete a timelapse from the printer once its download to the archive is complete and "
+            "size-checked. Off keeps the videos on the printer's storage, to be moved off by hand."
+        ),
+    )
     default_filament_cost: float = Field(default=25.0, description="Default filament cost per kg")
     currency: str = Field(default="USD", description="Currency for cost tracking")
     energy_cost_per_kwh: float = Field(default=0.15, description="Electricity cost per kWh for energy tracking")
@@ -903,6 +910,7 @@ class AppSettingsUpdate(BaseModel):
     save_thumbnails: bool | None = None
     capture_finish_photo: bool | None = None
     finish_photo_restore_plate: bool | None = None
+    delete_timelapse_from_printer: bool | None = None
     default_filament_cost: float | None = None
     currency: str | None = None
     energy_cost_per_kwh: float | None = None

@@ -192,6 +192,7 @@ _BOOL_SETTING_KEYS = frozenset(
         "save_thumbnails",
         "capture_finish_photo",
         "finish_photo_restore_plate",
+        "delete_timelapse_from_printer",
         "spoolman_enabled",
         "spoolman_disable_weight_sync",
         "spoolman_report_partial_usage",

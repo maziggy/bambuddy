@@ -1386,6 +1386,7 @@ export function SettingsPage() {
       baseline.auto_archive !== localSettings.auto_archive ||
       baseline.capture_finish_photo !== localSettings.capture_finish_photo ||
       (baseline.finish_photo_restore_plate ?? true) !== (localSettings.finish_photo_restore_plate ?? true) ||
+      (baseline.delete_timelapse_from_printer ?? true) !== (localSettings.delete_timelapse_from_printer ?? true) ||
       baseline.default_filament_cost !== localSettings.default_filament_cost ||
       baseline.currency !== localSettings.currency ||
       (localSettings.energy_price_source !== 'homeassistant' &&
@@ -1532,6 +1533,7 @@ export function SettingsPage() {
         // whose settings payload predates this field saves what the user is
         // actually looking at rather than `undefined`.
         finish_photo_restore_plate: localSettings.finish_photo_restore_plate ?? true,
+        delete_timelapse_from_printer: localSettings.delete_timelapse_from_printer ?? true,
         default_filament_cost: localSettings.default_filament_cost,
         currency: localSettings.currency,
         // A price read from Home Assistant is the server's to set; the copy
@@ -2366,6 +2368,22 @@ export function SettingsPage() {
                   </div>
                 </div>
               )}
+
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-white">{t('settings.deleteTimelapseFromPrinter')}</p>
+                  <p className="text-sm text-bambu-gray">{t('settings.deleteTimelapseFromPrinterDescription')}</p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.delete_timelapse_from_printer ?? true}
+                    onChange={(e) => updateSetting('delete_timelapse_from_printer', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                </label>
+              </div>
 
               {/* Archive auto-purge (#1008 follow-up). Admin-only — gated on
                   archives:delete_all. Hard-deletes archives older than the

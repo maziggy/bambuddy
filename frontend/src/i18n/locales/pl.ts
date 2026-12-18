@@ -3365,6 +3365,8 @@ export default {
     captureFinishPhotoDescription: 'Zrób zdjęcie kamerą drukarki po ukończeniu wydruku. Podczas wydruku Bambuddy nagrywa krótki timelapse, aby zdjęcie mogło pochodzić z chwili przed opuszczeniem stołu; plik timelapse zostaje zachowany, jeśli włączono timelapse dla tego wydruku, w przeciwnym razie jest automatycznie usuwany po zrobieniu zdjęcia.',
     finishPhotoRestorePlate: 'Przywróć płytę do zdjęcia końcowego',
     finishPhotoRestorePlateDescription: 'Po zakończeniu wydruku drukarka opuszcza płytę roboczą o około 100 mm, przez co gotowy wydruk znajduje się poniżej kadru kamery. Bambuddy podnosi ją z powrotem tuż nad ostatnią wydrukowaną warstwę, robi zdjęcie, a potem znów ją opuszcza. Pomijane, gdy wysokość wydruku jest nieznana lub w kolejce czeka inne zadanie.',
+    deleteTimelapseFromPrinter: 'Usuwaj timelapse\'y z drukarki po archiwizacji',
+    deleteTimelapseFromPrinterDescription: 'Gdy timelapse zostanie pobrany do archiwum i sprawdzony jego rozmiar, Bambuddy usuwa go z pamięci drukarki. Wyłącz, aby zachować filmy na drukarce i przenosić je samodzielnie.',
     ffmpegNotInstalled: 'ffmpeg nie jest zainstalowany',
     ffmpegRequired: 'Przechwytywanie z kamery wymaga ffmpeg. Zainstaluj go poleceniem <brew>brew install ffmpeg</brew> (macOS) lub <apt>apt install ffmpeg</apt> (Linux).',
     // Camera

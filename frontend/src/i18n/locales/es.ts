@@ -6088,7 +6088,15 @@ export default {
         },
         box: {
           label: 'Box label (62 × 29 mm)',
-          hint: 'Una etiqueta por página; dimensionada para las etiquetas pequeñas de Brother PT/QL y Dymo.',
+          hint: 'Una etiqueta por página; el tamaño de las etiquetas Brother DK-11209.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 etiqueta de remitente (54 × 25 mm)',
+          hint: 'Una etiqueta por página; etiquetas de remitente DYMO. Imprime el PDF con el controlador de DYMO y la etiqueta 11352 seleccionada.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 etiqueta de dirección grande (89 × 36 mm)',
+          hint: 'Una etiqueta por página; etiquetas de dirección grandes DYMO, blancas o transparentes. Imprime el PDF con el controlador de DYMO y la etiqueta 99012 seleccionada.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4 sheet (38.1 × 63.5 mm × 21)',

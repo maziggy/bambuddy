@@ -1,6 +1,6 @@
 """PDF spool label rendering.
 
-Six fixed templates:
+Eight fixed templates:
 
 - ``ams_holder_74x33`` — 74×33 mm single label, matches the printable label
   STL bundled with the Makerworld AMS Filament Label Holder (model 752566).
@@ -10,8 +10,12 @@ Six fixed templates:
 - ``box_40x30``  — 40×30 mm single label, common DK/Brother roll size and a
   good fit for filament-bag/storage-bin labels (#809 follow-up). Roomy
   layout — swatch, QR, full text column with hex code.
-- ``box_62x29``  — 62×29 mm single label, sized for Brother PT/QL and Dymo
-  generic small labels. One label per page.
+- ``box_62x29``  — 62×29 mm single label, the size of Brother's DK-11209.
+  One label per page.
+- ``dymo_11352`` — 54×25 mm single label, DYMO 11352 return address labels
+  (#4032). One label per page, printed through the DYMO driver.
+- ``dymo_99012`` — 89×36 mm single label, DYMO 99012 and the transparent
+  99013 address labels (#4032).
 - ``avery_5160`` — US Letter sheet, 25.4×66.7 mm × 30 per sheet.
 - ``avery_l7160`` — A4 sheet, 38.1×63.5 mm × 21 per sheet.
 
@@ -154,6 +158,8 @@ TemplateName = Literal[
     "ams_holder_75x55",
     "box_40x30",
     "box_62x29",
+    "dymo_11352",
+    "dymo_99012",
     "avery_5160",
     "avery_l7160",
 ]
@@ -813,6 +819,8 @@ _SINGLE_LABEL_SIZES_MM: dict[str, tuple[float, float]] = {
     "ams_holder_75x55": (75.0, 55.0),
     "box_40x30": (40.0, 30.0),
     "box_62x29": (62.0, 29.0),
+    "dymo_11352": (54.0, 25.0),
+    "dymo_99012": (89.0, 36.0),
 }
 
 _SHEET_TEMPLATES: dict[str, SheetLayout] = {

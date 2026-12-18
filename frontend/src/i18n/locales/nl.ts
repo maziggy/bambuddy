@@ -6122,7 +6122,15 @@ export default {
         },
         box: {
           label: 'Dooslabel (62 × 29 mm)',
-          hint: 'Eén label per pagina; formaat voor kleine labels van Brother PT/QL en Dymo.',
+          hint: 'Eén label per pagina; het formaat van Brother DK-11209-labels.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 retouradresetiket (54 × 25 mm)',
+          hint: 'Eén label per pagina; DYMO-retouradresetiketten. Druk de PDF af via de DYMO-driver met etiket 11352 gekozen.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 breed adresetiket (89 × 36 mm)',
+          hint: 'Eén label per pagina; brede DYMO-adresetiketten, wit of transparant. Druk de PDF af via de DYMO-driver met etiket 99012 gekozen.',
         },
         averyL7160: {
           label: 'Avery L7160 — A4-vel (38,1 × 63,5 mm × 21)',

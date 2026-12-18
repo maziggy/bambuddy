@@ -6124,7 +6124,15 @@ export default {
         },
         box: {
           label: 'Etykieta na pudełko (62 × 29 mm)',
-          hint: 'Jedna etykieta na stronę; rozmiar dla małych etykiet Brother PT/QL i Dymo.',
+          hint: 'Jedna etykieta na stronę; rozmiar etykiet Brother DK-11209.',
+        },
+        dymo11352: {
+          label: 'DYMO 11352 etykieta na adres zwrotny (54 × 25 mm)',
+          hint: 'Jedna etykieta na stronę; etykiety DYMO na adres zwrotny. Wydrukuj PDF przez sterownik DYMO z wybraną etykietą 11352.',
+        },
+        dymo99012: {
+          label: 'DYMO 99012 / 99013 duża etykieta adresowa (89 × 36 mm)',
+          hint: 'Jedna etykieta na stronę; duże etykiety adresowe DYMO, białe lub przezroczyste. Wydrukuj PDF przez sterownik DYMO z wybraną etykietą 99012.',
         },
         averyL7160: {
           label: 'Avery L7160 — arkusz A4 (38,1 × 63,5 mm × 21)',

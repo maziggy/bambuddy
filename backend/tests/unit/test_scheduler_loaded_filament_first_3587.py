@@ -1018,7 +1018,7 @@ class TestNotificationSurvivesBusyFlaps:
         item_id = await _add_item(ctx, printer_id=1)
         scheduler = PrintScheduler()
         await _run(ctx, scheduler, deficit_items={item_id})
-        assert item_id in scheduler._filament_wait_notified
+        assert scheduler._wait_notices.held_by(item_id)
 
         async with ctx.session_maker() as db:
             row = await db.get(PrintQueueItem, item_id)
@@ -1027,7 +1027,7 @@ class TestNotificationSurvivesBusyFlaps:
         await _add_item(ctx, printer_id=2)
         await _run(ctx, scheduler)
 
-        assert item_id not in scheduler._filament_wait_notified
+        assert not scheduler._wait_notices.held_by(item_id)
 
     @pytest.mark.asyncio
     async def test_the_memory_is_cleared_when_the_queue_empties(self, ctx):
@@ -1035,14 +1035,14 @@ class TestNotificationSurvivesBusyFlaps:
         item_id = await _add_item(ctx, printer_id=1)
         scheduler = PrintScheduler()
         await _run(ctx, scheduler, deficit_items={item_id})
-        assert scheduler._filament_wait_notified
+        assert scheduler._wait_notices.standing()
 
         async with ctx.session_maker() as db:
             (await db.get(PrintQueueItem, item_id)).status = "cancelled"
             await db.commit()
         await _run(ctx, scheduler)
 
-        assert scheduler._filament_wait_notified == {}
+        assert not scheduler._wait_notices.standing()
 
 
 class TestSmartPlugWake:
@@ -1509,7 +1509,8 @@ class TestHeldByFilamentRules:
         assert (item.printer_id, item.waiting_reason) == (None, _NOT_ALLOWED)
         # Past the maximum wait, and still no printer is kept free for it.
         assert _dispatched(result) == [pinned]
-        assert scheduler._filament_wait_notified == {}
+        # No filament wait was told (#3587).
+        assert not [k for k in scheduler._wait_notices.standing() if k[1] != "ask"]
         result.assigned.assert_not_awaited()
         # The ordinary waiting notification, as with the mode off.
         result.waiting.assert_awaited_once()
@@ -1546,7 +1547,7 @@ class TestHeldByFilamentRules:
         result = await _run(ctx, scheduler, deficit_items={item_id}, unmappable=FilamentScopeHold(_NOT_ALLOWED))
 
         assert (await _get(ctx, item_id)).waiting_reason == _NOT_ALLOWED
-        assert scheduler._filament_wait_notified == {}
+        assert not [k for k in scheduler._wait_notices.standing() if k[1] != "ask"]
         result.waiting.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -1559,7 +1560,7 @@ class TestHeldByFilamentRules:
 
         item = await _get(ctx, item_id)
         assert (item.printer_id, item.waiting_reason) == (None, _NOT_ALLOWED)
-        assert scheduler._filament_wait_notified == {}
+        assert not [k for k in scheduler._wait_notices.standing() if k[1] != "ask"]
         result.assigned.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -1575,7 +1576,7 @@ class TestHeldByFilamentRules:
 
         power_on.assert_awaited_once()
         assert "Waiting for filament" not in ((await _get(ctx, item_id)).waiting_reason or "")
-        assert scheduler._filament_wait_notified == {}
+        assert not [k for k in scheduler._wait_notices.standing() if k[1] != "ask"]
 
 
 class TestAssignmentAnnouncedOnce:

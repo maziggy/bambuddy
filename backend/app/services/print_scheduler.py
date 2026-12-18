@@ -9,7 +9,7 @@ import time
 import uuid
 import zipfile
 from collections import OrderedDict, deque
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Set
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -1126,6 +1126,367 @@ def _filament_wait_suffix(item: PrintQueueItem, now: datetime, max_wait_hours: i
         return _HAS_PRIORITY, True
     hours_left = max(1, math.ceil((deadline - now).total_seconds() / 3600))
     return _PRIORITY_IN.format(hours=hours_left), False
+
+
+# What a queue wait asks the user for, read from its waiting reason (#3967).
+# An ask is (kind, text): ``_ASK`` for a clause about a printer or the job (a
+# plate to confirm, a plate changer to refill, a printer to switch on),
+# ``_FILAMENT`` for one filament to load and ``_STOCK`` for one the inventory
+# has none left of. Printer names, "Busy" clauses and refused uploads (told by
+# their own notice) are left out, so the same thing to do reads the same from
+# every job and copy, whichever printer happens to be named.
+_ASK = "ask"
+_FILAMENT = "filament"
+_STOCK = "stock"
+_NO_MATCH_WAITING_ON = f"{_NO_MATCH_PREFIX}. Waiting on "
+_NEEDS = " (needs "
+_GRAMS_RE = re.compile(r" \((?:-?\d+ g left, )?needs -?\d+ g\)")
+_SHORT_MARK = "\x00"
+# "PLA (Lava Red)", as a switched-off printer's trays and the model matcher name
+# a colour, against "PLA Lava Red" from a live printer's mapping: one filament.
+_PAREN_COLOUR_RE = re.compile(r"^(\S+) \((?!(?:left|right) nozzle\))([^()]+)\)")
+# Holds about the job itself rather than its printer (its file, its owner, the
+# spools its owner may use): another job with the same words is another thing
+# to do, so these are the job's own ask, as a short spool is.
+_JOB_OWN_ASKS = (
+    "File was sliced for ",
+    "It would print from a loaded spool ",
+    "This file doesn't list its filaments",
+    "Print anyway leaves ",
+    "Its owner no longer has access",
+    "This file needs a filament ",
+    "Every file for this job has been deleted",
+)
+# The same for a hold that names the job's file first: "'x.3mf' is in the library trash ..." (#3968).
+_JOB_OWN_ASK_ENDS = (_trashed_file_hold_reason("")[len("''") :],)
+# Where what was told is kept across a restart (#3967), as the stock alerts are.
+_WAIT_NOTICES_SETTING_KEY = "queue_wait_notified"
+
+_NoticeScope = tuple[str, int | tuple[str, ...]]
+_NoticeKey = tuple[_NoticeScope, str, str]
+
+
+def _filaments_named(body: str, printer: str | None = None) -> list[tuple[str, bool]]:
+    """The filaments a "Waiting for filament" or "Waiting on" clause names, without printers.
+
+    Reads both "X1C-2 (needs PLA (Red)); X1C-3 (needs PLA (Red), PETG)" from the
+    model matcher and the pinned "PLA (40 g left, needs 120 g), PLA #FFFFFF".
+    Each comes with whether it is a spool too short rather than a filament
+    missing: "more filament", or a name that came with grams. With *printer*,
+    only what the model matcher says that printer needs.
+    """
+    names: list[tuple[str, bool]] = []
+    for entry in _GRAMS_RE.sub(_SHORT_MARK, body).split("; "):
+        if printer is not None and not entry.startswith(f"{printer}{_NEEDS}"):
+            continue
+        start = entry.find(_NEEDS)
+        if start != -1 and entry.endswith(")"):
+            entry = entry[start + len(_NEEDS) : -1]
+        for name in entry.split(", "):
+            short = name.endswith(_SHORT_MARK) or name.strip() == _SHORT_FILAMENT_NEED
+            if name := name.replace(_SHORT_MARK, "").strip():
+                names.append((name, short))
+    return names
+
+
+def _priority_state(text: str) -> str:
+    """The priority state a filament ask carries ("" while it has none to show)."""
+    if text.endswith(_HAS_PRIORITY):
+        return _HAS_PRIORITY
+    return " · priority in" if text.endswith(" · priority in") else ""
+
+
+def _one_spelling(name: str) -> str:
+    """*name* as one filament ask, whichever way the reason spelled its colour (#3967)."""
+    return _PAREN_COLOUR_RE.sub(lambda m: f"{m[1].upper()} {m[2]}", name, count=1)
+
+
+def _wait_asks(
+    reason: str | None, models: tuple[str, ...] = (), job: str = "", on: str | None = None
+) -> set[tuple[str, str]]:
+    """What *reason* asks the user for, as ``(kind, text)`` pairs (#3967).
+
+    *models* are the job's models: a job with versions for several models
+    words its reason per model ("X1C: ...; P1S: ..."), and each part's asks
+    keep their model. A filament ask carries the wait's priority state, so
+    gaining priority is a new ask, as the queue has always told it. A spool
+    too short says nothing of which spool or how much, so it is *job*'s own
+    ask (the file it prints, shared by its copies): another job short on the
+    same printer may need another spool. With *on* (a printer name), only
+    the filament asks the reason makes of that printer.
+    """
+    if not reason:
+        return set()
+    tag = ""
+    if reason.endswith(_HAS_PRIORITY):
+        reason, tag = reason[: -len(_HAS_PRIORITY)], _HAS_PRIORITY
+    elif match := _PRIORITY_IN_RE.search(reason):
+        reason, tag = reason[: match.start()], " · priority in"
+    prefixes = [f"{model}: " for model in (*models, "unassigned") if model] if len(models) > 1 else []
+    parts = [reason]
+    if prefixes and reason.startswith(tuple(prefixes)):
+        parts = re.split("; (?=" + "|".join(re.escape(p) for p in prefixes) + ")", reason)
+    asks: set[tuple[str, str]] = set()
+    for part in parts:
+        label = next((p for p in prefixes if part.startswith(p)), "")
+        for clause in part[len(label) :].split(" | "):
+            clause = clause.strip()
+            if not clause or clause.startswith("Busy:") or clause.endswith(_REFUSED_UPLOAD_TAIL):
+                continue
+            if clause.startswith(_FILAMENT_WAIT_PREFIX):
+                names = _filaments_named(clause[len(_FILAMENT_WAIT_PREFIX) :], on)
+            elif clause.startswith(_NO_MATCH_WAITING_ON):
+                names = _filaments_named(clause[len(_NO_MATCH_WAITING_ON) :], on)
+            elif on is not None:
+                continue
+            else:
+                own = clause.startswith(_JOB_OWN_ASKS) or clause.endswith(_JOB_OWN_ASK_ENDS)
+                whose = f" [{job}]" if job and own else ""
+                asks.add((_ASK, f"{label}{clause}{whose}"))
+                continue
+            for name, short in names:
+                base = _one_spelling(name.removesuffix(_NO_STOCK_SUFFIX))
+                whose = f" [{job}]" if short and job else ""
+                asks.add((_FILAMENT, f"{label}{base}{whose}{tag}"))
+                if name.endswith(_NO_STOCK_SUFFIX):
+                    asks.add((_STOCK, f"{label}{base}"))
+    return asks
+
+
+def _item_models(item: PrintQueueItem) -> tuple[str, ...]:
+    """The models an unpinned job may print on: its own and its versions' (#671)."""
+    # Only when loaded: the queue pass loads them, and a lazy load would raise.
+    variants = vars(item).get("variants") or ()
+    return tuple(sorted({m for m in (item.target_model, *(v.target_model for v in variants)) if m}))
+
+
+def _notice_scope(item: PrintQueueItem) -> _NoticeScope:
+    """Whom a job's waits are told for: its printer, or the models it may take (#3967)."""
+    if item.printer_id:
+        return ("printer", item.printer_id)
+    return ("model", _item_models(item))
+
+
+def _names_printer(clause: str, name: str) -> bool:
+    """Whether a waiting-reason clause lists the printer *name* ("Offline: A, B")."""
+    return re.search(rf"(?:^|: |, ){re.escape(name)}(?:,|$| )", clause) is not None
+
+
+def _job_identity(item: PrintQueueItem) -> str:
+    """The file and plate a job prints, which its copies share (#3967).
+
+    Another plate of the same 3MF is another job: it may need another spool.
+    """
+    plate = f" plate {item.plate_id}" if item.plate_id else ""
+    if item.library_file_id:
+        return f"file {item.library_file_id}{plate}"
+    if item.archive_id:
+        return f"archive {item.archive_id}{plate}"
+    return f"job {item.id}"
+
+
+def _asks_of(item: PrintQueueItem, reason: str | None = None) -> set[tuple[str, str]]:
+    """What *reason* (by default the job's own) asks for, read for this job."""
+    return _wait_asks(item.waiting_reason if reason is None else reason, _item_models(item), _job_identity(item))
+
+
+class _WaitNotices:
+    """The one place that decides whether a queue wait was already told (#3967).
+
+    Several jobs and copies waiting for the same thing on the same printer (or
+    for the same models) each wrote their own reason, and each sent its own
+    "Queue Job Waiting" or "Filament Out of Stock". Here every ask that was told
+    is kept per printer or model (the scope) and kind of ask, together with the
+    pending jobs whose reason still shows it. A notice whose asks are all still
+    standing is not sent again, whichever job or copy would send it.
+
+    *Where* a notice is due stays with the code that writes the reason: this
+    only answers "was it told already". An ask stops standing when no pending
+    job shows it any more:
+
+    - a job whose reason no longer names it lets go of it at the end of the
+      pass, so a printer that prints in between asks for its next plate, and
+      a printer going offline twice is told twice, as before;
+    - a filament or out-of-stock ask is kept over a reason that names no
+      filament (a busy printer hides the colour wait), as the per-job memory
+      of the filament wait did before (#3587); a reason naming other
+      filaments, or no reason at all, lets go of it;
+    - a job matched to a printer keeps its asks while its upload runs, so a
+      refused upload that hands it back does not tell them again, unless
+      another job of the same printer or model shows the ask has ended;
+    - a job matched to a printer lets go of what it asked of that printer, and
+      a filament it waited for on that printer goes for every job;
+    - a job leaving the queue lets go of everything, and a printer's job that
+      leaves having started takes that printer's filament asks with it for
+      every job; one deleted or cancelled before it started does not.
+
+    Only what was sent, or shared by a job showing an ask that was sent, is
+    kept. It is saved in a settings row and read back after a restart, so a
+    restart neither tells it again nor takes an ask that was never sent for
+    told.
+    """
+
+    def __init__(self) -> None:
+        self._held: dict[int, set[_NoticeKey]] = {}
+        self.loaded = False
+        self.saved = ""
+
+    @staticmethod
+    def _keys(scope: _NoticeScope, asks: set[tuple[str, str]]) -> set[_NoticeKey]:
+        return {(scope, kind, text) for kind, text in asks}
+
+    def standing(self) -> set[_NoticeKey]:
+        """Every ask told and still shown by a pending job."""
+        return set().union(*self._held.values())
+
+    def held_by(self, item_id: int) -> set[_NoticeKey]:
+        return set(self._held.get(item_id, ()))
+
+    def claim(
+        self, item_id: int, scope: _NoticeScope, asks: set[tuple[str, str]], *, once_per_job: bool = False
+    ) -> bool:
+        """True when *asks* hold something not told yet, which is told now; the job holds them either way.
+
+        With *once_per_job* (a job's filament wait, #3587), a filament ask is
+        told already when the job still holds one of that scope and priority
+        state, however it is worded: a switched-off printer's trays name the
+        filament differently ("PETG" for "PETG #000000", no nozzle) from a
+        live printer's mapping. The rewording is held as told, as its job
+        showed it: another job on that printer whose own wait is worded the
+        same way while the printer is off ("PLA") is then not told either.
+        """
+        keys = self._keys(scope, asks)
+        standing = self.standing()
+        new = keys - standing
+        if once_per_job and new:
+            told = {(key[0], _priority_state(key[2])) for key in self._held.get(item_id, set()) if key[1] == _FILAMENT}
+            new = {key for key in new if key[1] != _FILAMENT or (key[0], _priority_state(key[2])) not in told}
+        self._held.setdefault(item_id, set()).update(keys)
+        return bool(new)
+
+    def settle(
+        self,
+        shown: dict[int, tuple[_NoticeScope, set[tuple[str, str]]] | None],
+        sent_to: dict[int, tuple[int, str]] | None = None,
+        met: set[_NoticeKey] | None = None,
+    ) -> None:
+        """At the end of a pass, from the jobs the pass looked at.
+
+        *shown* maps a job to its scope and what its reason asks for, or to
+        None for a job sent out (its upload may be refused). A job not in it
+        (an upload still running) or sent out keeps what it held, unless the
+        jobs of its scope that were looked at show that ask ended, or it was
+        about the printer the job was sent to (*sent_to*: job -> printer id
+        and name): that printer took it, so what it asked for there is done.
+        *met* are filament asks a job sent out had made of the printer that
+        took it: that printer has the filament now, so every job lets go of
+        them, and the filament running out again is new; unless a job this
+        pass still shows it, waiting for it on another printer.
+        """
+        if met:
+            met = met - {key for entry in shown.values() if entry for key in self._keys(*entry)}
+            self._held = {item_id: keys - met for item_id, keys in self._held.items() if keys - met}
+        for item_id, (printer_id, name) in (sent_to or {}).items():
+            if item_id in self._held:
+                self._held[item_id] = {
+                    key
+                    for key in self._held[item_id]
+                    if key[1] != _ASK
+                    or not (key[0] == ("printer", printer_id) or (name and _names_printer(key[2], name)))
+                }
+        standing = self.standing()
+        seen: dict[_NoticeScope, set[_NoticeKey]] = {}
+        names_filament: set[_NoticeScope] = set()
+        for entry in shown.values():
+            if entry is None:
+                continue
+            scope, asks = entry
+            seen.setdefault(scope, set()).update(self._keys(scope, asks))
+            if any(kind != _ASK for kind, _text in asks):
+                names_filament.add(scope)
+        for item_id in list(self._held):
+            old = self._held[item_id]
+            entry = shown.get(item_id)
+            if item_id in shown and entry is not None:
+                scope, asks = entry
+                held = self._keys(scope, asks) & standing
+                if not any(kind != _ASK for kind, _text in asks):
+                    held |= {key for key in old if key[0] == scope and key[1] != _ASK}
+            else:
+                held = {
+                    key
+                    for key in old
+                    if key[0] not in seen or key in seen[key[0]] or (key[1] != _ASK and key[0] not in names_filament)
+                }
+            if held:
+                self._held[item_id] = held
+            else:
+                del self._held[item_id]
+        # A job that had nothing yet shares an ask its reason shows and another job told.
+        for item_id, entry in shown.items():
+            if entry is not None and item_id not in self._held:
+                scope, asks = entry
+                if held := self._keys(scope, asks) & standing:
+                    self._held[item_id] = held
+
+    def forget(self, item_id: int) -> None:
+        self._held.pop(item_id, None)
+
+    def left(self, pending_ids: set[int]) -> set[int]:
+        """The jobs holding something that are no longer pending."""
+        return set(self._held) - pending_ids
+
+    def prune(self, pending_ids: set[int], printed: Set[int] = frozenset()) -> None:
+        """Jobs that left the queue let go of what they held.
+
+        A filament or out-of-stock ask for a printer goes for every job when one
+        of that printer's jobs that held it leaves having started (*printed*):
+        printed there, its filament was there, so it running out again is new.
+        A job deleted or cancelled before it started says nothing of the
+        filament, so the jobs still waiting keep it. A job for a model may have
+        printed on another printer than the one still waiting, so its asks stay.
+        """
+        gone = {
+            key
+            for item_id, keys in self._held.items()
+            if item_id not in pending_ids and item_id in printed
+            for key in keys
+        }
+        gone = {key for key in gone if key[1] != _ASK and key[0][0] == "printer"}
+        self._held = {
+            item_id: keys - gone for item_id, keys in self._held.items() if item_id in pending_ids and keys - gone
+        }
+
+    def dumps(self) -> str:
+        """What is held, as JSON in a fixed order, so an unchanged state compares equal."""
+        rows = [
+            [item_id, [scope[0], list(scope[1]) if isinstance(scope[1], tuple) else scope[1], kind, text]]
+            for item_id, keys in self._held.items()
+            for scope, kind, text in keys
+        ]
+        rows.sort(key=json.dumps)
+        return json.dumps(rows)
+
+    def loads(self, raw: str | None, keep: bool = False) -> None:
+        """Read what :meth:`dumps` wrote; anything unreadable is nothing told.
+
+        With *keep*, what was told before the read (a pass whose read failed)
+        stays as well.
+        """
+        held: dict[int, set[_NoticeKey]] = {}
+        try:
+            for item_id, (scope_kind, scope_value, kind, text) in json.loads(raw or "[]"):
+                value = tuple(str(m) for m in scope_value) if isinstance(scope_value, list) else int(scope_value)
+                held.setdefault(int(item_id), set()).add(((str(scope_kind), value), str(kind), str(text)))
+        except (ValueError, TypeError):
+            logger.warning("Ignoring unreadable %s setting", _WAIT_NOTICES_SETTING_KEY)
+            held = {}
+        before, self._held = self._held, held
+        # What the row holds; anything kept on top of it is still to be written.
+        self.saved = self.dumps()
+        if keep:
+            for item_id, keys in before.items():
+                self._held.setdefault(item_id, set()).update(keys)
 
 
 def _forced_override_requirements(item: PrintQueueItem) -> list[dict]:
@@ -2268,11 +2629,9 @@ class PrintScheduler:
         # When each "any model" job held for low filament last looked for
         # another printer (#3137), by queue item id.
         self._short_hold_checked_at: dict[int, float] = {}
-        # What a job skipped for filament has already been announced for (#3587),
-        # "start" or "priority", by queue item id. In memory because the saved
-        # waiting reason cannot hold it: a busy printer overwrites that reason
-        # and the next wait would announce again.
-        self._filament_wait_notified: dict[int, str] = {}
+        # What the queue's waiting notifications have told, per printer or
+        # model and kind of ask (#3967). See `_WaitNotices`.
+        self._wait_notices = _WaitNotices()
 
     async def run(self):
         """Main loop - check queue every interval."""
@@ -2838,7 +3197,10 @@ class PrintScheduler:
                 await self._check_auto_drying(db, [], inflight_printers)
                 await self._check_filament_low(db)
                 await self._check_stock_forecast(db)
-                self._filament_wait_notified.clear()
+                # A job whose upload is still running is pending all the same.
+                await self._load_wait_notices(db)
+                await self._prune_wait_notices(db, set(self._inflight))
+                await self._save_wait_notices(db, commit=True)
                 return bool(self._inflight)
 
             logger.info(
@@ -2851,9 +3213,12 @@ class PrintScheduler:
             self._short_hold_checked_at = {
                 item_id: at for item_id, at in self._short_hold_checked_at.items() if item_id in pending_ids
             }
-            self._filament_wait_notified = {
-                item_id: state for item_id, state in self._filament_wait_notified.items() if item_id in pending_ids
-            }
+            # What was told stays with a job whose upload outlasts the pass: a
+            # refusal hands it back, and it must not tell it all again (#3967).
+            await self._load_wait_notices(db)
+            await self._prune_wait_notices(db, pending_ids | set(self._inflight))
+            # Whom each job's waits were told for, and its reason, before this pass assigns printers.
+            reasons_before = {i.id: (_notice_scope(i), i.waiting_reason) for i in items}
 
             # Seed busy_printers with printers that already have an item in 'printing'
             # status. _is_printer_idle() alone is not sufficient as a dispatch gate —
@@ -2972,6 +3337,11 @@ class PrintScheduler:
                 *notify* is how a caller opts out. The sensor interlock does: it
                 has never sent this notification, and a change about what the
                 queue *displays* is not the place to start (#1148).
+
+                Every job on the printer goes through this when the printer
+                stops for something: one plate left behind is one ask, so it is
+                told once for the printer, not once per job queued on it, and a
+                job queued later does not tell it again (#3967).
                 """
                 if item.waiting_reason == reason:
                     return
@@ -2982,21 +3352,10 @@ class PrintScheduler:
                 await db.commit()
                 if not notify or not reason or was_asking or self._is_busy_only(reason):
                     return
-                try:
-                    job_name = await self._get_job_name(db, item)
-                    entry = pinned_printers.get(item.printer_id) if item.printer_id else None
-                    await notification_service.on_queue_job_waiting(
-                        job_name=job_name,
-                        target_model=(entry[1] if entry else "") or "",
-                        waiting_reason=reason,
-                        db=db,
-                        printer_id=item.printer_id,
-                    )
-                except Exception as e:
-                    # A queue that cannot say why it is waiting is the bug being
-                    # fixed here; a queue that stops dispatching because a
-                    # notification provider is down would be a worse one.
-                    logger.debug("Waiting notification failed for item %s: %s", item.id, e)
+                entry = pinned_printers.get(item.printer_id) if item.printer_id else None
+                await self._tell_waiting(
+                    db, item, reason, target_model=(entry[1] if entry else "") or "", printer_id=item.printer_id
+                )
 
             async def hold_for_printer(
                 item: PrintQueueItem,
@@ -4011,30 +4370,27 @@ class PrintScheduler:
                             and (not was_waiting or self._is_busy_only(previous_reason or ""))
                             and not _asks_nothing_new(waiting_reason)
                         ):
-                            job_name = await self._get_job_name(db, item)
-                            await notification_service.on_queue_job_waiting(
-                                job_name=job_name,
-                                target_model=_candidate_model_label(candidates) or item.target_model,
-                                waiting_reason=waiting_reason,
-                                db=db,
+                            await self._tell_waiting(
+                                db,
+                                item,
+                                waiting_reason,
+                                target_model=_candidate_model_label(candidates) or item.target_model or "",
                             )
-                        # Once per job, when the reason first names a filament
-                        # the inventory has none left of (#3590).
+                        # When the reason first names a filament the inventory
+                        # has none left of (#3590), unless already told (#3967).
                         if (
                             waiting_reason
                             and out_of_stock
                             and _NO_STOCK_SUFFIX in waiting_reason
                             and _NO_STOCK_SUFFIX not in (previous_reason or "")
                         ):
-                            try:
-                                await notification_service.on_filament_out_of_stock(
-                                    job_name=await self._get_job_name(db, item),
-                                    target_model=_candidate_model_label(candidates) or item.target_model,
-                                    filament=", ".join(out_of_stock),
-                                    db=db,
-                                )
-                            except Exception as e:
-                                logger.debug("Out-of-stock notification failed for item %s: %s", item.id, e)
+                            await self._tell_out_of_stock(
+                                db,
+                                item,
+                                waiting_reason,
+                                filament=", ".join(out_of_stock),
+                                target_model=_candidate_model_label(candidates) or item.target_model or "",
+                            )
 
                     if filament_wait and has_priority:
                         reserved = await self._reservable_printer_for_model(
@@ -4213,6 +4569,10 @@ class PrintScheduler:
                                     other.been_jumped = True
                             await db.commit()
 
+            await self._settle_wait_notices(db, items, set(dispatch_ids), reasons_before)
+            # Committed with the selections below.
+            wait_notices_written = await self._save_wait_notices(db)
+
             # Log the decisions BEFORE dispatching. The dispatch below blocks for
             # as long as the slowest upload takes (minutes on a big 3MF), and a
             # skip summary that only lands after the transfers have finished is
@@ -4267,6 +4627,8 @@ class PrintScheduler:
             # read a row that still says printer_id=None. This also releases the
             # connection back to the pool for the duration of the dispatch.
             await db.commit()
+            if wait_notices_written is not None:
+                self._wait_notices.saved = wait_notices_written
 
             if dispatch_ids:
                 item_printers = {it.id: it.printer_id for it in items}
@@ -11407,37 +11769,203 @@ class PrintScheduler:
         """Say once that a job skipped for filament needs a spool (#3587).
 
         With a limit the one moment is the job gaining priority; without one it
-        is the job starting to wait for filament. What was announced is kept in
-        ``_filament_wait_notified``, which a "Busy" reason cannot overwrite as it
-        does the saved one, so a printer flapping between busy and idle does not
-        repeat it. The saved reason is checked as well, so a restart does not
-        either when it already shows that state.
+        is the job starting to wait for filament. Whether that was told already,
+        by this job before a printer went busy in between or by a copy of it,
+        `_tell_waiting` decides (#3967).
         """
         previous = previous_reason or ""
         if new_reason.endswith(_HAS_PRIORITY):
-            state = "priority"
             saved_shows_it = previous.endswith(_HAS_PRIORITY)
         elif _PRIORITY_IN_RE.search(new_reason):
             return
         elif _is_filament_wait(new_reason):
-            state = "start"
             saved_shows_it = _is_filament_wait(previous)
         else:
             return
-        already = self._filament_wait_notified.get(item.id) == state
-        self._filament_wait_notified[item.id] = state
-        if already or saved_shows_it:
+        if saved_shows_it:
+            return
+        await self._tell_waiting(
+            db, item, new_reason, target_model=target_model, printer_id=printer_id, once_per_job=True
+        )
+
+    async def _tell_waiting(
+        self,
+        db: AsyncSession,
+        item: PrintQueueItem,
+        reason: str,
+        *,
+        target_model: str,
+        printer_id: int | None = None,
+        text: str | None = None,
+        once_per_job: bool = False,
+    ) -> None:
+        """Send "Queue Job Waiting" for *reason*, unless all it asks for was told already (#3967).
+
+        The callers decide that a notice is due, as each always has; whether
+        another job, a copy or this job before a refused upload already told
+        the same thing for the same printer or models, `_WaitNotices` decides.
+        *text* is what the notice says, when it is not the reason itself.
+        *once_per_job*: see `_WaitNotices.claim`.
+        """
+        asks = {ask for ask in _asks_of(item, reason) if ask[0] != _STOCK}
+        if asks and not self._wait_notices.claim(item.id, _notice_scope(item), asks, once_per_job=once_per_job):
+            logger.debug("Queue item %s: waiting notice already told — %s", item.id, reason)
             return
         try:
             await notification_service.on_queue_job_waiting(
                 job_name=await self._get_job_name(db, item),
                 target_model=target_model,
-                waiting_reason=new_reason,
+                waiting_reason=reason if text is None else text,
                 db=db,
                 printer_id=printer_id,
             )
         except Exception as e:
-            logger.debug("Filament wait notification failed for item %s: %s", item.id, e)
+            # A queue that stops dispatching because a notification provider
+            # is down would be worse than a notice that did not go out.
+            logger.debug("Waiting notification failed for item %s: %s", item.id, e)
+
+    async def _tell_out_of_stock(
+        self,
+        db: AsyncSession,
+        item: PrintQueueItem,
+        reason: str,
+        *,
+        filament: str,
+        target_model: str,
+        printer_id: int | None = None,
+        out_of_stock: list[str] | None = None,
+    ) -> None:
+        """Send "Filament Out of Stock" for *reason*, unless told already for its printer or models (#3590, #3967).
+
+        *out_of_stock* names the filaments when the reason is not one the
+        matcher writes (the staged unmatched-filament hold).
+        """
+        if out_of_stock is not None:
+            asks = {(_STOCK, _one_spelling(text)) for text in out_of_stock}
+        else:
+            asks = {ask for ask in _asks_of(item, reason) if ask[0] == _STOCK}
+        if asks and not self._wait_notices.claim(item.id, _notice_scope(item), asks):
+            logger.debug("Queue item %s: out-of-stock notice already told — %s", item.id, filament)
+            return
+        try:
+            await notification_service.on_filament_out_of_stock(
+                job_name=await self._get_job_name(db, item),
+                target_model=target_model,
+                filament=filament,
+                db=db,
+                printer_id=printer_id,
+            )
+        except Exception as e:
+            logger.debug("Out-of-stock notification failed for item %s: %s", item.id, e)
+
+    async def _settle_wait_notices(
+        self,
+        db: AsyncSession,
+        items: list[PrintQueueItem],
+        dispatched: set[int],
+        reasons_before: dict[int, tuple[_NoticeScope, str | None]],
+    ) -> None:
+        """Bring what was told in line with the reasons this pass left (#3967).
+
+        A job going out keeps what it was told while it is matched and its
+        upload runs: a refused upload hands it back with no reason, and the next
+        pass must not tell the same thing again. Any other job without a reason
+        is waiting for nothing and lets go of it all. A filament a job going out
+        waited for on the printer that took it (*reasons_before*: the scopes
+        and reasons the pass started from) was loaded there, so it is done for
+        every job.
+        """
+        shown: dict[int, tuple[_NoticeScope, set[tuple[str, str]]] | None] = {}
+        for item in items:
+            if item.waiting_reason is not None:
+                shown[item.id] = (_notice_scope(item), _asks_of(item))
+            elif item.id in dispatched:
+                shown[item.id] = None
+            else:
+                self._wait_notices.forget(item.id)
+        sent_to: dict[int, tuple[int, str]] = {}
+        targets = {item.id: item.printer_id for item in items if item.id in dispatched and item.printer_id}
+        met: set[_NoticeKey] = set()
+        if targets:
+            names: dict[int, str] = {}
+            try:
+                async with db.begin_nested():
+                    rows = await db.execute(
+                        select(Printer.id, Printer.name).where(Printer.id.in_(set(targets.values())))
+                    )
+                    names = {pid: name or "" for pid, name in rows.all()}
+            except Exception as e:
+                logger.warning("Could not read printer names for the queue waits told: %s", e)
+            sent_to = {item_id: (pid, names.get(pid, "")) for item_id, pid in targets.items()}
+            by_id = {item.id: item for item in items}
+            for item_id, (_pid, name) in sent_to.items():
+                item = by_id[item_id]
+                scope, before = reasons_before.get(item_id, (None, None))
+                if name and scope and before:
+                    asks = _wait_asks(before, _item_models(item), _job_identity(item), on=name)
+                    met |= {(scope, kind, text) for kind, text in asks}
+        self._wait_notices.settle(shown, sent_to, met)
+
+    async def _prune_wait_notices(self, db: AsyncSession, pending_ids: set[int]) -> None:
+        """Let jobs that left the queue go of what was told, reading which of them started (#3967)."""
+        printed: set[int] = set()
+        if left := self._wait_notices.left(pending_ids):
+            try:
+                async with db.begin_nested():
+                    rows = await db.execute(
+                        select(PrintQueueItem.id).where(
+                            PrintQueueItem.id.in_(left),
+                            or_(
+                                PrintQueueItem.started_at.is_not(None),
+                                PrintQueueItem.status.in_(("printing", "completed")),
+                            ),
+                        )
+                    )
+                    printed = set(rows.scalars().all())
+            except Exception as e:
+                # Read as not started: the waiting jobs keep the filament told.
+                logger.warning("Could not read which jobs that left the queue started: %s", e)
+        self._wait_notices.prune(pending_ids, printed)
+
+    async def _load_wait_notices(self, db: AsyncSession) -> None:
+        """Read what was told before a restart, once per process (#3967)."""
+        if self._wait_notices.loaded:
+            return
+        try:
+            async with db.begin_nested():
+                row = (
+                    await db.execute(select(Settings).where(Settings.key == _WAIT_NOTICES_SETTING_KEY))
+                ).scalar_one_or_none()
+        except Exception as e:
+            # Tried again next pass; nothing is saved over the row until it was read.
+            logger.warning("Could not read the queue waits already told: %s", e)
+            return
+        self._wait_notices.loads(row.value if row else None, keep=True)
+        self._wait_notices.loaded = True
+
+    async def _save_wait_notices(self, db: AsyncSession, *, commit: bool = False) -> str | None:
+        """Write what was told to its settings row when it changed (#3967).
+
+        In a savepoint, so a failure leaves the pass's own changes alone. With
+        *commit* it is committed here; otherwise the pass commits it with its
+        selections and marks it saved then, from what this returns.
+        """
+        serialized = self._wait_notices.dumps()
+        if not self._wait_notices.loaded or serialized == self._wait_notices.saved:
+            return None
+        try:
+            from backend.app.core.db_dialect import upsert_setting
+
+            async with db.begin_nested():
+                await upsert_setting(db, Settings, _WAIT_NOTICES_SETTING_KEY, serialized)
+            if commit:
+                await db.commit()
+                self._wait_notices.saved = serialized
+        except Exception as e:
+            # Kept in memory all the same; a restart may tell a copy again.
+            logger.warning("Could not save the queue waits already told: %s", e)
+            return None
+        return serialized
 
     async def _reservable_printer_for_model(
         self,
@@ -12054,35 +12582,33 @@ class PrintScheduler:
         await db.commit()
         await self._note_hold_state(db, item)
 
-        job_name = await self._get_job_name(db, item)
         logger.info(
             "Queue item %s blocked — printer %s has nothing loaded for %s; promoted to manual_start",
             item.id,
             held_by,
             wanted,
         )
-        try:
-            await notification_service.on_queue_job_waiting(
-                job_name=job_name,
-                target_model=(printer.model if printer else "") or "",
-                waiting_reason=f"needs {wanted}",
-                db=db,
-                # Released to the pool: no printer holds it any more.
-                printer_id=None if release_assignment else held_by,
-            )
-        except Exception as e:
-            logger.debug("filament_missing notification failed for item %s: %s", item.id, e)
+        # Copies staged for the same filament on the same printer (or, released,
+        # for the same models) are told once (#3967).
+        await self._tell_waiting(
+            db,
+            item,
+            item.waiting_reason or "",
+            target_model=(printer.model if printer else "") or "",
+            # Released to the pool: no printer holds it any more.
+            printer_id=None if release_assignment else held_by,
+            text=f"needs {wanted}",
+        )
         if out_of_stock and _NO_STOCK_SUFFIX not in (previous_reason or ""):
-            try:
-                await notification_service.on_filament_out_of_stock(
-                    job_name=job_name,
-                    target_model=(printer.model if printer else "") or "",
-                    filament=", ".join(out_of_stock),
-                    db=db,
-                    printer_id=None if release_assignment else held_by,
-                )
-            except Exception as e:
-                logger.debug("Out-of-stock notification failed for item %s: %s", item.id, e)
+            await self._tell_out_of_stock(
+                db,
+                item,
+                item.waiting_reason or "",
+                filament=", ".join(out_of_stock),
+                target_model=(printer.model if printer else "") or "",
+                printer_id=None if release_assignment else held_by,
+                out_of_stock=out_of_stock,
+            )
         return True
 
     @staticmethod

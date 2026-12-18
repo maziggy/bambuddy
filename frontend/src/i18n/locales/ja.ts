@@ -1270,6 +1270,8 @@ export default {
       stopped: '中止',
     },
     toast: {
+      printFileAttached: "印刷ファイルを添付しました",
+      failedAttachPrintFile: "印刷ファイルを添付できませんでした",
       source3mfAttached: 'ソース3MFを添付しました: {{filename}}',
       failedUploadSource3mf: 'ソース3MFのアップロードに失敗しました',
       source3mfRemoved: 'ソース3MFを削除しました',
@@ -1315,6 +1317,8 @@ export default {
       uploadTimelapse: 'タイムラプスをアップロード',
       removeTimelapse: 'タイムラプスを削除',
       downloadSource3mf: 'ソース3MFをダウンロード',
+      attachPrintFile: "印刷ファイルを添付",
+      attachPrintFileHint: "この印刷に使用したスライス済み .gcode.3mf をアップロードしてアーカイブを補完します",
       uploadSource3mf: 'ソース3MFをアップロード',
       replaceSource3mf: 'ソース3MFを置換',
       removeSource3mf: 'ソース3MFを削除',

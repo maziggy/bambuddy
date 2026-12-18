@@ -1271,6 +1271,8 @@ export default {
       stopped: 'Arrêté',
     },
     toast: {
+      printFileAttached: "Fichier d'impression joint",
+      failedAttachPrintFile: "Impossible de joindre le fichier d'impression",
       source3mfAttached: 'Source 3MF attachée : {{filename}}',
       failedUploadSource3mf: 'Échec téléversement 3MF',
       source3mfRemoved: 'Source 3MF retirée',
@@ -1316,6 +1318,8 @@ export default {
       uploadTimelapse: 'Importer un timelapse',
       removeTimelapse: 'Supprimer le timelapse',
       downloadSource3mf: 'Télécharger Source 3MF',
+      attachPrintFile: "Joindre le fichier d'impression",
+      attachPrintFileHint: "Téléversez le .gcode.3mf tranché utilisé pour cette impression pour compléter l'archive",
       uploadSource3mf: 'Téléverser Source 3MF',
       replaceSource3mf: 'Remplacer Source 3MF',
       removeSource3mf: 'Retirer Source 3MF',

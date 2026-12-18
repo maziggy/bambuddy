@@ -1276,6 +1276,8 @@ export default {
       stopped: 'Gestopt',
     },
     toast: {
+      printFileAttached: "Printbestand toegevoegd",
+      failedAttachPrintFile: "Printbestand toevoegen mislukt",
       source3mfAttached: 'Bron-3MF gekoppeld: {{filename}}',
       failedUploadSource3mf: 'Uploaden van bron-3MF mislukt',
       source3mfRemoved: 'Bron-3MF verwijderd',
@@ -1321,6 +1323,8 @@ export default {
       uploadTimelapse: 'Timelapse uploaden',
       removeTimelapse: 'Timelapse verwijderen',
       downloadSource3mf: 'Bron-3MF downloaden',
+      attachPrintFile: "Printbestand toevoegen",
+      attachPrintFileHint: "Upload de gesliceerde .gcode.3mf van deze print om het archief aan te vullen",
       uploadSource3mf: 'Bron-3MF uploaden',
       replaceSource3mf: 'Bron-3MF vervangen',
       removeSource3mf: 'Bron-3MF verwijderen',

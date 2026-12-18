@@ -1271,6 +1271,8 @@ export default {
       stopped: 'Durduruldu',
     },
     toast: {
+      printFileAttached: "Baskı dosyası eklendi",
+      failedAttachPrintFile: "Baskı dosyası eklenemedi",
       source3mfAttached: 'Kaynak 3MF eklendi: {{filename}}',
       failedUploadSource3mf: 'Kaynak 3MF yüklenemedi',
       source3mfRemoved: 'Kaynak 3MF kaldırıldı',
@@ -1316,6 +1318,8 @@ export default {
       uploadTimelapse: 'Zaman Atlamalı Video Yükle',
       removeTimelapse: 'Zaman Atlamalı Videoyu Kaldır',
       downloadSource3mf: 'Kaynak 3MF İndir',
+      attachPrintFile: "Baskı dosyası ekle",
+      attachPrintFileHint: "Arşivi tamamlamak için bu baskıda kullanılan dilimlenmiş .gcode.3mf dosyasını yükleyin",
       uploadSource3mf: 'Kaynak 3MF Yükle',
       replaceSource3mf: 'Kaynak 3MF Değiştir',
       removeSource3mf: 'Kaynak 3MF Kaldır',

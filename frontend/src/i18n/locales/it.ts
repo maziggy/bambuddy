@@ -1271,6 +1271,8 @@ export default {
       stopped: 'Fermato',
     },
     toast: {
+      printFileAttached: "File di stampa allegato",
+      failedAttachPrintFile: "Impossibile allegare il file di stampa",
       source3mfAttached: 'Sorgente 3MF allegata: {{filename}}',
       failedUploadSource3mf: 'Caricamento sorgente 3MF non riuscito',
       source3mfRemoved: 'Sorgente 3MF rimossa',
@@ -1316,6 +1318,8 @@ export default {
       uploadTimelapse: 'Carica timelapse',
       removeTimelapse: 'Rimuovi timelapse',
       downloadSource3mf: 'Scarica Sorgente 3MF',
+      attachPrintFile: "Allega file di stampa",
+      attachPrintFileHint: "Carica il .gcode.3mf elaborato usato da questa stampa per completare l'archivio",
       uploadSource3mf: 'Carica Sorgente 3MF',
       replaceSource3mf: 'Sostituisci Sorgente 3MF',
       removeSource3mf: 'Rimuovi Sorgente 3MF',

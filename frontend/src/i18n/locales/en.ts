@@ -1278,6 +1278,8 @@ export default {
       stopped: 'Stopped',
     },
     toast: {
+      printFileAttached: "Print file attached",
+      failedAttachPrintFile: "Failed to attach print file",
       source3mfAttached: 'Source 3MF attached: {{filename}}',
       failedUploadSource3mf: 'Failed to upload source 3MF',
       source3mfRemoved: 'Source 3MF removed',
@@ -1323,6 +1325,8 @@ export default {
       uploadTimelapse: 'Upload Timelapse',
       removeTimelapse: 'Remove Timelapse',
       downloadSource3mf: 'Download Source 3MF',
+      attachPrintFile: "Attach Print File",
+      attachPrintFileHint: "Upload the sliced .gcode.3mf this print used, to fill in the archive",
       uploadSource3mf: 'Upload Source 3MF',
       replaceSource3mf: 'Replace Source 3MF',
       removeSource3mf: 'Remove Source 3MF',

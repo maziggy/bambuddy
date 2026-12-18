@@ -1227,6 +1227,8 @@ export default {
       stopped: '정지됨'
     },
     toast: {
+      printFileAttached: "출력 파일이 첨부되었습니다",
+      failedAttachPrintFile: "출력 파일을 첨부하지 못했습니다",
       source3mfAttached: '소스 3MF 첨부됨: {{filename}}',
       failedUploadSource3mf: '소스 3MF 업로드 실패',
       source3mfRemoved: '소스 3MF 제거됨',
@@ -1272,6 +1274,8 @@ export default {
       uploadTimelapse: '타임랩스 업로드',
       removeTimelapse: '타임랩스 제거',
       downloadSource3mf: '소스 3MF 다운로드',
+      attachPrintFile: "출력 파일 첨부",
+      attachPrintFileHint: "이 출력에 사용된 슬라이스된 .gcode.3mf를 업로드하여 아카이브를 채웁니다",
       uploadSource3mf: '소스 3MF 업로드',
       replaceSource3mf: '소스 3MF 교체',
       removeSource3mf: '소스 3MF 제거',

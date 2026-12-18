@@ -1271,6 +1271,8 @@ export default {
       stopped: 'Gestoppt',
     },
     toast: {
+      printFileAttached: "Druckdatei angehängt",
+      failedAttachPrintFile: "Druckdatei konnte nicht angehängt werden",
       source3mfAttached: 'Quell-3MF angehängt: {{filename}}',
       failedUploadSource3mf: 'Fehler beim Hochladen der Quell-3MF',
       source3mfRemoved: 'Quell-3MF entfernt',
@@ -1316,6 +1318,8 @@ export default {
       uploadTimelapse: 'Zeitraffer hochladen',
       removeTimelapse: 'Zeitraffer entfernen',
       downloadSource3mf: 'Quell-3MF herunterladen',
+      attachPrintFile: "Druckdatei anhängen",
+      attachPrintFileHint: "Die für diesen Druck verwendete geslicte .gcode.3mf hochladen, um das Archiv zu vervollständigen",
       uploadSource3mf: 'Quell-3MF hochladen',
       replaceSource3mf: 'Quell-3MF ersetzen',
       removeSource3mf: 'Quell-3MF entfernen',

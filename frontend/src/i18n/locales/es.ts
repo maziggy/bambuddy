@@ -1271,6 +1271,8 @@ export default {
       stopped: 'Detenida',
     },
     toast: {
+      printFileAttached: "Archivo de impresión adjuntado",
+      failedAttachPrintFile: "No se pudo adjuntar el archivo de impresión",
       source3mfAttached: '3MF de origen adjuntado: {{filename}}',
       failedUploadSource3mf: 'Error al subir el 3MF de origen',
       source3mfRemoved: '3MF de origen eliminado',
@@ -1316,6 +1318,8 @@ export default {
       uploadTimelapse: 'Subir time-lapse',
       removeTimelapse: 'Eliminar time-lapse',
       downloadSource3mf: 'Descargar 3MF de origen',
+      attachPrintFile: "Adjuntar archivo de impresión",
+      attachPrintFileHint: "Sube el .gcode.3mf laminado que usó esta impresión para completar el archivo",
       uploadSource3mf: 'Subir 3MF de origen',
       replaceSource3mf: 'Reemplazar 3MF de origen',
       removeSource3mf: 'Eliminar 3MF de origen',

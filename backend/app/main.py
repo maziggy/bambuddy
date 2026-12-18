@@ -2949,6 +2949,85 @@ async def on_fts_inlet_change(printer_id: int, ams_id: int, inlet: str):
         logger.warning("[Printer %s] Could not re-apply K-profiles after inlet move: %s", printer_id, e)
 
 
+async def _retry_unconfirmed_tag_preset(printer_id: int, ams_id: int, tray_id: int, detail: dict) -> None:
+    """Send a spool's own preset over the tag's profile once more when it did not take (#4037).
+
+    ``tag_preset.claim_retry`` decides; the send goes the way a Re-read RFID
+    sends it, for inventory and Spoolman spools alike. Not on a slot feeding
+    a running print: the printer refuses slot changes then (#3434).
+    """
+    from backend.app.services import tag_preset
+
+    state = printer_manager.get_status(printer_id)
+    printing_now = (getattr(state, "state", "") or "").upper() in ("RUNNING", "PAUSE")
+    if printing_now and _slot_feeds_print(printer_id, ams_id, tray_id):
+        return
+    if not tag_preset.claim_retry(printer_id, ams_id, tray_id, str(detail.get("expected_tray_info_idx") or "")):
+        return
+    logging.getLogger(__name__).info(
+        "Spool preset on printer %d AMS%d-T%d did not take; sending it once more",
+        printer_id,
+        ams_id,
+        tray_id,
+    )
+    from backend.app.api.routes.printers import _apply_tag_preset_after_refresh
+
+    await _apply_tag_preset_after_refresh(printer_id, ams_id, tray_id, None)
+
+
+async def _broadcast_assignment_verified(printer_id: int, ams_id: int, tray_id: int, verified: bool, detail: dict):
+    """Surface the read-back result of a spool assignment to the UI (#2582).
+
+    The MQTT client confirms (or fails to confirm) that the tray telemetry
+    echoed back the filament id we pushed. We relay that as a websocket
+    event so the frontend can toast "loaded" / "assignment didn't take"
+    instead of the historic silent fire-and-forget, which made the
+    AMS→Studio hand-off feel random to users.
+    """
+    try:
+        from backend.app.services.spool_assignment_notifications import (
+            _slot_label_from_global_tray,
+        )
+
+        layout = printer_tray_layout(printer_id, printer_manager)
+        global_id = layout.tray_from_slot_key(ams_id, tray_id)
+        slot_label = _slot_label_from_global_tray(global_id, layout)
+
+        printer_info = printer_manager.get_printer(printer_id)
+        printer_name = printer_info.name if printer_info else f"Printer {printer_id}"
+
+        await ws_manager.broadcast(
+            {
+                "type": "spool_assignment_verified",
+                "printer_id": printer_id,
+                "printer_name": printer_name,
+                "ams_id": ams_id,
+                "tray_id": tray_id,
+                "slot": slot_label,
+                "verified": verified,
+                # Present on success: False means the filament setting landed
+                # but the K-profile (cali_idx) did not — the reporter's exact
+                # "loaded but no flow profile" symptom.
+                "kprofile_applied": detail.get("kprofile_applied", True),
+            }
+        )
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Failed to broadcast assignment verification for printer %d AMS%d-T%d: %s",
+            printer_id,
+            ams_id,
+            tray_id,
+            e,
+        )
+
+
+async def _on_assignment_verified(printer_id: int, ams_id: int, tray_id: int, verified: bool, detail: dict) -> None:
+    """The read-back of a spool assignment (#2582): told to the UI, and a preset sent over the tag that did not take is sent once more (#4037)."""
+    await _broadcast_assignment_verified(printer_id, ams_id, tray_id, verified, detail)
+    if not verified:
+        await _retry_unconfirmed_tag_preset(printer_id, ams_id, tray_id, detail)
+
+
 def _slot_feeds_print(printer_id: int, ams_id: int, tray_id: int) -> bool:
     """Is this slot the one feeding the printer right now?
 
@@ -13675,52 +13754,7 @@ async def lifespan(app: FastAPI):
 
     printer_manager.set_drying_cycle_end_callback(handle_drying_cycle_end)
 
-    async def on_assignment_verified(printer_id: int, ams_id: int, tray_id: int, verified: bool, detail: dict):
-        """Surface the read-back result of a spool assignment to the UI (#2582).
-
-        The MQTT client confirms (or fails to confirm) that the tray telemetry
-        echoed back the filament id we pushed. We relay that as a websocket
-        event so the frontend can toast "loaded" / "assignment didn't take"
-        instead of the historic silent fire-and-forget, which made the
-        AMS→Studio hand-off feel random to users.
-        """
-        try:
-            from backend.app.services.spool_assignment_notifications import (
-                _slot_label_from_global_tray,
-            )
-
-            layout = printer_tray_layout(printer_id, printer_manager)
-            global_id = layout.tray_from_slot_key(ams_id, tray_id)
-            slot_label = _slot_label_from_global_tray(global_id, layout)
-
-            printer_info = printer_manager.get_printer(printer_id)
-            printer_name = printer_info.name if printer_info else f"Printer {printer_id}"
-
-            await ws_manager.broadcast(
-                {
-                    "type": "spool_assignment_verified",
-                    "printer_id": printer_id,
-                    "printer_name": printer_name,
-                    "ams_id": ams_id,
-                    "tray_id": tray_id,
-                    "slot": slot_label,
-                    "verified": verified,
-                    # Present on success: False means the filament setting landed
-                    # but the K-profile (cali_idx) did not — the reporter's exact
-                    # "loaded but no flow profile" symptom.
-                    "kprofile_applied": detail.get("kprofile_applied", True),
-                }
-            )
-        except Exception as e:
-            logging.getLogger(__name__).warning(
-                "Failed to broadcast assignment verification for printer %d AMS%d-T%d: %s",
-                printer_id,
-                ams_id,
-                tray_id,
-                e,
-            )
-
-    printer_manager.set_assignment_verified_callback(on_assignment_verified)
+    printer_manager.set_assignment_verified_callback(_on_assignment_verified)
 
     async def on_tray_change(printer_id: int, tray_global: int, layer_num: int):
         """Persist a mid-print tray change for completion-time attribution.

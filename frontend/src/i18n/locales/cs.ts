@@ -6497,6 +6497,16 @@ export default {
     filamentPresetsLoadFailed: 'Předvolby této cívky pro jednotlivé modely nelze načíst',
     filamentPresetSaveFailed: 'Předvolby pro jednotlivé modely nelze uložit',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Podle barvy',
+      title: 'Zásoby podle barvy',
+      empty: 'Žádné aktivní cívky.',
+      material: 'Materiál',
+      color: 'Barva',
+      spools: 'Cívky',
+      remaining: 'Zbývá',
+      brands: 'Značky: {{brands}}',
+    },
     totalInventory: 'Celková zásoba',
     totalConsumed: 'Celkem spotřebováno',
     byMaterial: 'Podle materiálu',

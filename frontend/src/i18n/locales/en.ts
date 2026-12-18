@@ -6497,6 +6497,16 @@ export default {
     filamentPresetsLoadFailed: 'Could not load this spool\'s per-model presets',
     filamentPresetSaveFailed: 'Could not save the per-model presets',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'By colour',
+      title: 'Stock by colour',
+      empty: 'No active spools.',
+      material: 'Material',
+      color: 'Colour',
+      spools: 'Spools',
+      remaining: 'Remaining',
+      brands: 'Brands: {{brands}}',
+    },
     totalInventory: 'Total Inventory',
     totalConsumed: 'Total Consumed',
     byMaterial: 'By Material',

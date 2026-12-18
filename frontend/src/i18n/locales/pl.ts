@@ -6496,6 +6496,16 @@ export default {
     filamentPresetsLoadFailed: 'Nie udało się załadować profili tej szpuli dla poszczególnych modeli',
     filamentPresetSaveFailed: 'Nie udało się zapisać profili dla poszczególnych modeli',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Według koloru',
+      title: 'Zapas według koloru',
+      empty: 'Brak aktywnych szpul.',
+      material: 'Materiał',
+      color: 'Kolor',
+      spools: 'Szpule',
+      remaining: 'Pozostało',
+      brands: 'Marki: {{brands}}',
+    },
     totalInventory: 'Cały magazyn',
     totalConsumed: 'Łączne zużycie',
     byMaterial: 'Według materiału',

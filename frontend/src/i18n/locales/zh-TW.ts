@@ -6441,6 +6441,16 @@ export default {
     filamentPresetsLoadFailed: '無法載入此線材捲的各機型預設',
     filamentPresetSaveFailed: '無法儲存各機型預設',
     // Stats & enhanced table
+    stockByColor: {
+      open: '依顏色',
+      title: '依顏色統計庫存',
+      empty: '沒有使用中的線材卷。',
+      material: '材料',
+      color: '顏色',
+      spools: '線材卷',
+      remaining: '剩餘',
+      brands: '品牌：{{brands}}',
+    },
     totalInventory: '總庫存',
     totalConsumed: '總消耗',
     byMaterial: '按材料',

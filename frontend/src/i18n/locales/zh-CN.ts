@@ -6441,6 +6441,16 @@ export default {
     filamentPresetsLoadFailed: '无法加载该料卷的按机型预设',
     filamentPresetSaveFailed: '无法保存按机型预设',
     // Stats & enhanced table
+    stockByColor: {
+      open: '按颜色',
+      title: '按颜色统计库存',
+      empty: '没有活跃的耗材卷。',
+      material: '材料',
+      color: '颜色',
+      spools: '耗材卷',
+      remaining: '剩余',
+      brands: '品牌：{{brands}}',
+    },
     totalInventory: '总库存',
     totalConsumed: '总消耗',
     byMaterial: '按材料',

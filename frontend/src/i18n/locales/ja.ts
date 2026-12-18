@@ -6449,6 +6449,16 @@ export default {
     filamentPresetsLoadFailed: 'このスプールのモデル別プリセットを読み込めませんでした',
     filamentPresetSaveFailed: 'モデル別プリセットを保存できませんでした',
     // Stats & enhanced table
+    stockByColor: {
+      open: '色別',
+      title: '色別の在庫',
+      empty: 'アクティブなスプールはありません。',
+      material: '素材',
+      color: '色',
+      spools: 'スプール',
+      remaining: '残量',
+      brands: 'ブランド: {{brands}}',
+    },
     totalInventory: '在庫合計',
     totalConsumed: '総消費量',
     byMaterial: '素材別',

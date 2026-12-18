@@ -6435,6 +6435,16 @@ export default {
     filamentPresetsLoadFailed: 'Não foi possível carregar as predefinições por modelo deste carretel',
     filamentPresetSaveFailed: 'Não foi possível salvar as predefinições por modelo',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Por cor',
+      title: 'Estoque por cor',
+      empty: 'Nenhum carretel ativo.',
+      material: 'Material',
+      color: 'Cor',
+      spools: 'Carretéis',
+      remaining: 'Restante',
+      brands: 'Marcas: {{brands}}',
+    },
     totalInventory: 'Inventário Total',
     totalConsumed: 'Total Consumido',
     byMaterial: 'Por Material',

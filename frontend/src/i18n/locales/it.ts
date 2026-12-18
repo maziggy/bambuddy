@@ -6435,6 +6435,16 @@ export default {
     filamentPresetsLoadFailed: 'Impossibile caricare i preset per modello di questa bobina',
     filamentPresetSaveFailed: 'Impossibile salvare i preset per modello',
     // Stats & enhanced table
+    stockByColor: {
+      open: 'Per colore',
+      title: 'Scorte per colore',
+      empty: 'Nessuna bobina attiva.',
+      material: 'Materiale',
+      color: 'Colore',
+      spools: 'Bobine',
+      remaining: 'Rimanente',
+      brands: 'Marche: {{brands}}',
+    },
     totalInventory: 'Inventario totale',
     totalConsumed: 'Totale consumato',
     byMaterial: 'Per materiale',

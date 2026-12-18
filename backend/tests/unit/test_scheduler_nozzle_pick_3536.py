@@ -43,6 +43,7 @@ def _item(*, variants=None, archive=None, library_file=None):
         library_file=library_file,
         library_file_id=2 if library_file is not None else None,
         target_model="A1",
+        extra_models=[],
         required_filament_types=None,
         filament_overrides=None,
         plate_id=None,

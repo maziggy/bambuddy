@@ -135,8 +135,15 @@ def queued_for_model(model: str):
     (``_candidates_for``), so a printer of any of those models lists it too.
     """
     model = model.lower()
+    # A model the job may also run on (#2590): stored as a JSON list, so the
+    # quoted name is matched; LIKE's own wildcards in it are escaped.
+    quoted = '%"' + model.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + '"%'
     return or_(
         and_(~PrintQueueItem.variants.any(), func.lower(PrintQueueItem.target_model) == model),
+        and_(
+            ~PrintQueueItem.variants.any(),
+            func.lower(PrintQueueItem.extra_target_models).like(quoted, escape="\\"),
+        ),
         PrintQueueItem.variants.any(
             and_(
                 func.lower(PrintQueueVariant.target_model) == model,
@@ -150,7 +157,9 @@ def offered_to_model(item: PrintQueueItem, model: str) -> bool:
     """``queued_for_model`` for a loaded item: the models the scheduler offers it to."""
     model = model.lower()
     if not item.variants:
-        return bool(item.target_model) and item.target_model.lower() == model
+        return bool(item.target_model) and (
+            item.target_model.lower() == model or model in (m.lower() for m in item.extra_models)
+        )
     return any(
         variant.target_model.lower() == model
         and variant.library_file is not None
@@ -694,6 +703,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "id": item.id,
         "printer_id": item.printer_id,
         "target_model": item.target_model,
+        "extra_target_models": item.extra_models,
         "target_location": item.target_location,
         "required_filament_types": required_filament_types_parsed,
         "filament_overrides": filament_overrides_parsed,
@@ -930,6 +940,39 @@ async def _queue_item_sliced_for(db: AsyncSession, item: PrintQueueItem) -> str 
         lib = result.scalar_one_or_none()
         return (lib.file_metadata or {}).get("sliced_for_model") if lib else None
     return None
+
+
+async def _extra_models_json(
+    db: AsyncSession, extra_models: list[str] | None, target_model: str | None, sliced_for: str | None
+) -> str | None:
+    """The more models a job may run on, validated and stored as JSON (#2590).
+
+    Only models whose G-code is interchangeable with both the job's target model
+    and the model its file was sliced for: the operator's pick narrows the
+    family, never widens it. Unlike the target model's own check, unknown slice
+    metadata does not let anything through, since the target model then stands
+    in for it. Each needs an active printer, stored in the printers' spelling.
+    None when nothing is left.
+    """
+    if not extra_models:
+        return None
+    if not target_model:
+        raise HTTPException(400, "More models need a target model: they are for a job that waits for any printer")
+    chosen: list[str] = []
+    for raw in extra_models:
+        model = normalize_model_name(raw)
+        if not model or model.lower() == target_model.lower() or model.lower() in (m.lower() for m in chosen):
+            continue
+        if not is_gcode_compatible(target_model, model) or not is_gcode_compatible(sliced_for, model):
+            raise HTTPException(
+                400,
+                f"A job for {target_model} printers cannot also go to {model} printers: their G-code is not interchangeable",
+            )
+        active = await _active_printer_model(db, model)
+        if active is None:
+            raise HTTPException(400, f"No active printers for model: {model}")
+        chosen.append(active)
+    return json.dumps(chosen) if chosen else None
 
 
 async def _active_printer_model(db: AsyncSession, model: str) -> str | None:
@@ -1760,6 +1803,23 @@ async def add_to_queue(
         if mismatch := gcode_mismatch_message(sliced_for, gate_model):
             raise HTTPException(400, mismatch)
 
+    # More models the job may also run on (#2590). Not with alternatives: each
+    # of those names its own model already.
+    extra_target_models_json = None
+    if data.extra_target_models:
+        if data.variants:
+            raise HTTPException(400, "Cannot combine more models with variants — each variant names its model")
+        sliced_for_extra = (
+            archive.sliced_for_model
+            if archive
+            else (library_file.file_metadata or {}).get("sliced_for_model")
+            if library_file
+            else None
+        )
+        extra_target_models_json = await _extra_models_json(
+            db, data.extra_target_models, target_model_norm, sliced_for_extra
+        )
+
     # Extract filament types for model-based assignment (used by scheduler for validation)
     required_filament_types = None
     file_path = None
@@ -2020,6 +2080,7 @@ async def add_to_queue(
         item = PrintQueueItem(
             printer_id=data.printer_id,
             target_model=target_model_norm,
+            extra_target_models=extra_target_models_json,
             target_location=data.target_location,
             required_filament_types=required_filament_types,
             filament_overrides=filament_overrides_json,
@@ -3203,6 +3264,25 @@ async def update_queue_item(
         # a mismatched target can't be introduced by editing either.
         if mismatch := gcode_mismatch_message(await _queue_item_sliced_for(db, item), update_data["target_model"]):
             raise HTTPException(400, mismatch)
+
+    # More models the job may also run on (#2590): validated against the target
+    # it ends up with. A new target or a printer without a new list drops them,
+    # so a model picked for one target never rides along to another.
+    if "extra_target_models" in update_data:
+        extras = update_data["extra_target_models"]
+        if extras and item.variants:
+            raise HTTPException(400, "Cannot combine more models with variants — each variant names its model")
+        update_data["extra_target_models"] = (
+            await _extra_models_json(db, extras, new_target_model, await _queue_item_sliced_for(db, item))
+            if extras and not new_printer_id
+            else None
+        )
+        if extras and new_printer_id:
+            raise HTTPException(400, "More models need a target model: they are for a job that waits for any printer")
+    elif item.extra_target_models and (
+        new_printer_id or (new_target_model or "").lower() != (item.target_model or "").lower()
+    ):
+        update_data["extra_target_models"] = None
 
     # A job that now waits for any printer of a model keeps nothing that was
     # resolved against one printer: the scheduler picks the printer and maps

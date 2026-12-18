@@ -6179,6 +6179,16 @@ async def _run_migrations(conn):
             {"off": False},
         )
 
+    # Migration: a print paused on purpose (#2986), by a pause in the file or
+    # the user, told as its own event instead of a printer error. Off by
+    # default like the heads-up before it; the backfill as above.
+    await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_print_paused BOOLEAN DEFAULT FALSE")
+    async with conn.begin_nested():
+        await conn.execute(
+            text("UPDATE notification_providers SET on_print_paused = :off WHERE on_print_paused IS NULL"),
+            {"off": False},
+        )
+
     # Migration: per-print usage of Spoolman spools (#3407), so Spoolman mode
     # has the usage history the built-in inventory has.
     await _safe_execute(conn, "ALTER TABLE spool_usage_history ADD COLUMN spoolman_spool_id INTEGER")
@@ -6583,6 +6593,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("notification_providers", "on_plate_clear_required"),
     ("notification_providers", "on_print_confirm_request"),
     ("notification_providers", "on_print_pause_upcoming"),
+    ("notification_providers", "on_print_paused"),
     ("notification_providers", "on_stock_break_alert"),
     ("notification_providers", "on_stock_reorder_alert"),
     ("notification_providers", "telegram_verdict_mode"),

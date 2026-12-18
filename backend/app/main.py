@@ -2767,6 +2767,12 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     _HMS_NOTIFICATION_SUPPRESS = {
         "0500_400E",  # Printing was cancelled (user action, not an error)
     }
+    # A pause on purpose, not an error: the print file's pause command or the
+    # user's Pause. Which code means which differs by model (0300_8001 is the
+    # file's on most models and the user's on the H2D, H2C, H2S and P3C;
+    # 0300_8013 the other way round), so both are told as "Print Paused" with
+    # Bambu's own text for the model instead of a printer error (#2986).
+    _HMS_PAUSE_CODES = {"0300_8001", "0300_8013"}
 
     # Check for new HMS errors and send notifications
     current_hms_errors = getattr(state, "hms_errors", []) or []
@@ -2806,6 +2812,18 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
                         # short_code is still needed for the suppression set below.
                         description = error.description
                         if not description or short_code in _HMS_NOTIFICATION_SUPPRESS:
+                            continue
+
+                        if short_code in _HMS_PAUSE_CODES:
+                            await notification_service.on_print_paused(
+                                printer_id,
+                                printer_name,
+                                getattr(state, "subtask_name", None) or getattr(state, "gcode_file", None) or "",
+                                description,
+                                db,
+                                image_data=error_image_data,
+                            )
+                            sent_count += 1
                             continue
 
                         error_type = _hms_error_title(error.module)

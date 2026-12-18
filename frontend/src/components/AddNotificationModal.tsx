@@ -99,6 +99,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
   );
   const [onFirstLayerComplete, setOnFirstLayerComplete] = useState(provider?.on_first_layer_complete ?? false);
   const [onPrintPauseUpcoming, setOnPrintPauseUpcoming] = useState(provider?.on_print_pause_upcoming ?? false);
+  const [onPrintPaused, setOnPrintPaused] = useState(provider?.on_print_paused ?? false);
   const [onAppMessage, setOnAppMessage] = useState(provider?.on_app_message ?? false);
   // Only the photo events this provider sends; skipped ones that are hidden
   // keep their choice for when the event is switched back on.
@@ -321,6 +322,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
       on_location_ha_sensor_alert: onLocationHaSensorAlert,
       on_first_layer_complete: onFirstLayerComplete,
       on_print_pause_upcoming: onPrintPauseUpcoming,
+      on_print_paused: onPrintPaused,
       on_app_message: onAppMessage,
     };
 
@@ -1002,6 +1004,13 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
                   </div>
                   <Toggle checked={onPrintPauseUpcoming} onChange={setOnPrintPauseUpcoming} />
                 </div>
+                <div className="flex items-center justify-between col-span-2">
+                  <div>
+                    <span className="text-sm text-white">{t('notifications.printPausedLabel')}</span>
+                    <span className="text-xs text-bambu-gray ml-1">{t('notifications.printPausedDescription')}</span>
+                  </div>
+                  <Toggle checked={onPrintPaused} onChange={setOnPrintPaused} />
+                </div>
               </div>
             </div>
 
@@ -1115,6 +1124,7 @@ export function AddNotificationModal({ provider, onClose }: AddNotificationModal
               if (onBedCooled) enabledEvents.push({ key: 'on_bed_cooled', label: t('notifications.bedCooled') });
               if (onFirstLayerComplete) enabledEvents.push({ key: 'on_first_layer_complete', label: t('notifications.firstLayerCompleteLabel') });
               if (onPrintPauseUpcoming) enabledEvents.push({ key: 'on_print_pause_upcoming', label: t('notifications.pauseUpcomingLabel') });
+              if (onPrintPaused) enabledEvents.push({ key: 'on_print_paused', label: t('notifications.printPausedLabel') });
               if (onPrinterOffline) enabledEvents.push({ key: 'on_printer_offline', label: t('notifications.offline') });
               if (onPrinterError) enabledEvents.push({ key: 'on_printer_error', label: t('notifications.error') });
               if (onHaSensorAlert) enabledEvents.push({ key: 'on_ha_sensor_alert', label: t('notifications.haSensorAlert') });

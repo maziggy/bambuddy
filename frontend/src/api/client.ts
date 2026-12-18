@@ -3767,6 +3767,7 @@ export interface NotificationProvider {
   // First layer complete
   on_first_layer_complete: boolean;
   on_print_pause_upcoming: boolean;
+  on_print_paused: boolean;
   on_app_message: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert: boolean;
@@ -3841,6 +3842,7 @@ export interface NotificationProviderCreate {
   // First layer complete
   on_first_layer_complete?: boolean;
   on_print_pause_upcoming?: boolean;
+  on_print_paused?: boolean;
   on_app_message?: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert?: boolean;
@@ -3908,6 +3910,7 @@ export interface NotificationProviderUpdate {
   // First layer complete
   on_first_layer_complete?: boolean;
   on_print_pause_upcoming?: boolean;
+  on_print_paused?: boolean;
   on_app_message?: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert?: boolean;

@@ -2933,6 +2933,44 @@ class NotificationService:
             variables=variables,
         )
 
+    async def on_print_paused(
+        self,
+        printer_id: int,
+        printer_name: str,
+        filename: str,
+        reason: str,
+        db: AsyncSession,
+        image_data: bytes | None = None,
+    ):
+        """The print paused on purpose, for a pause in the file or by the user (#2986).
+
+        Sent instead of a printer error: the printer reports these pauses as
+        faults, but nothing went wrong. ``reason`` is Bambu's own text for the
+        code on this model, which tells the file's pause from the user's.
+        """
+        providers = await self._get_providers_for_event(db, "on_print_paused", printer_id)
+        if not providers:
+            return
+
+        variables = {
+            "printer": printer_name,
+            "filename": self._clean_filename(filename),
+            "reason": reason,
+        }
+
+        title, message = await self._build_message_from_template(db, "print_paused", variables)
+        await self._send_to_providers(
+            providers,
+            title,
+            message,
+            db,
+            "print_paused",
+            printer_id,
+            printer_name,
+            image_data=image_data,
+            variables=variables,
+        )
+
     def clear_template_cache(self):
         """Clear the template cache. Call this when templates are updated."""
         self._template_cache.clear()

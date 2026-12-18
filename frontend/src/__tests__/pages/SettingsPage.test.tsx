@@ -199,15 +199,15 @@ describe('SettingsPage', () => {
   describe('delete timelapses from the printer (#2842)', () => {
     const deleteLabel = 'Delete timelapses from the printer after archiving';
 
-    it('defaults to on when the backend has never stored the setting', async () => {
+    it('defaults to off when the backend has never stored the setting', async () => {
       render(<SettingsPage />);
 
       const label = await screen.findByText(deleteLabel);
       const row = label.closest('div')!.parentElement!;
-      expect(within(row).getByRole('checkbox')).toBeChecked();
+      expect(within(row).getByRole('checkbox')).not.toBeChecked();
     });
 
-    it('sends off on save', async () => {
+    it('sends on on save', async () => {
       let saved: Record<string, unknown> | null = null;
       server.use(
         http.put('/api/v1/settings/', async ({ request }) => {
@@ -223,7 +223,7 @@ describe('SettingsPage', () => {
       await userEvent.click(within(row).getByRole('checkbox'));
 
       await waitFor(() => {
-        expect(saved?.delete_timelapse_from_printer).toBe(false);
+        expect(saved?.delete_timelapse_from_printer).toBe(true);
       }, { timeout: 3000 });
     });
   });

@@ -3297,7 +3297,7 @@ export default {
     finishPhotoRestorePlate: 'Remonter le plateau pour la photo finale',
     finishPhotoRestorePlateDescription: 'L\'imprimante abaisse le plateau d\'environ 100 mm à la fin d\'une impression, plaçant l\'objet terminé sous le cadrage de la caméra. Bambuddy le remonte juste au-dessus de la dernière couche imprimée, prend la photo, puis le rabaisse. Ignoré si la hauteur d\'impression est inconnue ou si un autre travail est en file d\'attente.',
     deleteTimelapseFromPrinter: 'Supprimer les timelapses de l\'imprimante après l\'archivage',
-    deleteTimelapseFromPrinterDescription: 'Une fois un timelapse téléchargé dans l\'archive et sa taille vérifiée, Bambuddy le supprime du stockage de l\'imprimante. Désactivez pour garder les vidéos sur l\'imprimante et les déplacer vous-même.',
+    deleteTimelapseFromPrinterDescription: 'Activé, Bambuddy supprime un timelapse du stockage de l\'imprimante une fois téléchargé dans l\'archive et sa taille vérifiée. Désactivé, les vidéos restent sur l\'imprimante pour que vous les déplaciez vous-même.',
     ffmpegNotInstalled: 'ffmpeg non installé',
     ffmpegRequired: 'La capture caméra nécessite ffmpeg. Installez-le via <brew>brew install ffmpeg</brew> (macOS) ou <apt>apt install ffmpeg</apt> (Linux).',
     camera: 'Caméra',

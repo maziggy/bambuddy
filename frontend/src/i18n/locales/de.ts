@@ -3344,7 +3344,7 @@ export default {
     finishPhotoRestorePlate: 'Druckplatte für Abschlussfoto anheben',
     finishPhotoRestorePlateDescription: 'Der Drucker senkt die Druckplatte am Druckende um etwa 100 mm ab, wodurch der fertige Druck unterhalb des Kamerabildausschnitts liegt. Bambuddy hebt sie wieder bis knapp über die zuletzt gedruckte Schicht an, nimmt das Foto auf und senkt sie danach wieder ab. Wird übersprungen, wenn die Druckhöhe unbekannt ist oder ein weiterer Auftrag in der Warteschlange steht.',
     deleteTimelapseFromPrinter: 'Zeitraffer nach dem Archivieren vom Drucker löschen',
-    deleteTimelapseFromPrinterDescription: 'Sobald ein Zeitraffer ins Archiv heruntergeladen und seine Größe geprüft ist, löscht Bambuddy ihn vom Speicher des Druckers. Ausschalten, um die Videos auf dem Drucker zu behalten und selbst zu verschieben.',
+    deleteTimelapseFromPrinterDescription: 'Wenn aktiv, löscht Bambuddy ein Zeitraffer-Video vom Speicher des Druckers, sobald es ins Archiv heruntergeladen und seine Größe geprüft ist. Aus lässt die Videos auf dem Drucker, damit Sie sie selbst verschieben.',
     ffmpegNotInstalled: 'ffmpeg nicht installiert',
     ffmpegRequired: 'Kameraaufnahme benötigt ffmpeg. Installieren über <brew>brew install ffmpeg</brew> (macOS) oder <apt>apt install ffmpeg</apt> (Linux).',
     // Camera

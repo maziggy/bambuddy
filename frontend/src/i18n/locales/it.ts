@@ -3296,7 +3296,7 @@ export default {
     finishPhotoRestorePlate: 'Solleva il piatto per la foto finale',
     finishPhotoRestorePlateDescription: 'La stampante abbassa il piatto di circa 100 mm al termine di una stampa, lasciando l\'oggetto finito sotto l\'inquadratura della fotocamera. Bambuddy lo risolleva fino a poco sopra l\'ultimo strato stampato, scatta la foto e poi lo riabbassa. Ignorato se l\'altezza di stampa è sconosciuta o se un altro lavoro è in coda.',
     deleteTimelapseFromPrinter: 'Elimina i timelapse dalla stampante dopo l\'archiviazione',
-    deleteTimelapseFromPrinterDescription: 'Quando un timelapse è stato scaricato nell\'archivio e la sua dimensione verificata, Bambuddy lo elimina dalla memoria della stampante. Disattiva per tenere i video sulla stampante e spostarli tu stesso.',
+    deleteTimelapseFromPrinterDescription: 'Se attivo, Bambuddy elimina un timelapse dalla memoria della stampante dopo averlo scaricato nell\'archivio e verificato la dimensione. Disattivato, i video restano sulla stampante e li sposti tu.',
     ffmpegNotInstalled: 'ffmpeg non installato',
     ffmpegRequired: 'L\'acquisizione dalla fotocamera richiede ffmpeg. Installalo tramite <brew>brew install ffmpeg</brew> (macOS) o <apt>apt install ffmpeg</apt> (Linux).',
     camera: 'Fotocamera',

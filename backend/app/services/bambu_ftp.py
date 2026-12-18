@@ -2680,7 +2680,7 @@ async def remote_file_settled(
 
 
 async def _timelapse_delete_enabled(remote_path: str = "", printer_name: str = "") -> bool:
-    """Whether archived timelapses are deleted from the printer (#2842); on unless turned off.
+    """Whether archived timelapses are deleted from the printer (#2842); off unless turned on.
 
     A setting that cannot be read keeps the video: the delete cannot be undone.
     """
@@ -2698,7 +2698,7 @@ async def _timelapse_delete_enabled(remote_path: str = "", printer_name: str = "
             exc,
         )
         return False
-    if value is None or value.lower() == "true":
+    if value is not None and value.lower() == "true":
         return True
     logger.info(
         "[TIMELAPSE] Keeping %s on printer %s: deleting timelapses after archiving is turned off",

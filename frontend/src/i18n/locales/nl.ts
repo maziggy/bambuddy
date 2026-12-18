@@ -3364,7 +3364,7 @@ export default {
     finishPhotoRestorePlate: 'Plaat herstellen voor eindfoto',
     finishPhotoRestorePlateDescription: 'De printer laat de bouwplaat ongeveer 100 mm zakken wanneer een afdruk eindigt, waardoor de voltooide afdruk onder het camerabeeld komt. Bambuddy brengt de plaat terug tot net boven de laatst geprinte laag, maakt de foto en laat hem daarna weer zakken. Wordt overgeslagen wanneer de afdrukhoogte onbekend is of er een andere taak in de wachtrij staat.',
     deleteTimelapseFromPrinter: 'Timelapses na het archiveren van de printer verwijderen',
-    deleteTimelapseFromPrinterDescription: 'Zodra een timelapse naar het archief is gedownload en de grootte is gecontroleerd, verwijdert Bambuddy hem van de opslag van de printer. Zet uit om de video\'s op de printer te houden en ze zelf te verplaatsen.',
+    deleteTimelapseFromPrinterDescription: 'Indien aan, verwijdert Bambuddy een timelapse van de opslag van de printer zodra die naar het archief is gedownload en de grootte is gecontroleerd. Uit laat de video\'s op de printer staan, zodat je ze zelf verplaatst.',
     ffmpegNotInstalled: 'ffmpeg niet geïnstalleerd',
     ffmpegRequired: 'Camera-opname vereist ffmpeg. Installeer dit via <brew>brew install ffmpeg</brew> (macOS) of <apt>apt install ffmpeg</apt> (Linux).',
     // Camera

@@ -51,6 +51,7 @@ from backend.app.schemas.printer import (
     NozzleRackSlot,
     PandaBreathCommand,
     PandaBreathState,
+    PrinterAddressSighting,
     PrinterCreate,
     PrinterDiagnosticResult,
     PrinterFilesDownloadRequest,
@@ -87,6 +88,7 @@ from backend.app.services.panda_breath import panda_breath_service
 from backend.app.services.pause_eta import next_pause
 from backend.app.services.plate_changer import clear_count_unknown
 from backend.app.services.print_storage import ftp_probe_paths, print_file_reachable_over_ftp
+from backend.app.services.printer_address_watch import printer_address_watch
 from backend.app.services.printer_diagnostic import run_connection_diagnostic
 from backend.app.services.printer_file_cache import printer_file_cache
 from backend.app.services.printer_manager import (
@@ -545,6 +547,9 @@ async def update_printer(
     # Proxy virtual printers forward to the IP they were started with; the
     # sync restarts the ones aimed at this printer on the new one.
     if ip_changed:
+        # Whatever address the printer was seen at is answered now (#3598).
+        printer_address_watch.on_address_changed(printer_id)
+
         from backend.app.services.virtual_printer import virtual_printer_manager
 
         try:
@@ -759,6 +764,32 @@ async def get_printer_status(
     if not printer:
         raise HTTPException(404, "Printer not found")
     return await _printer_status(db, printer)
+
+
+@router.get("/{printer_id}/address-sighting", response_model=PrinterAddressSighting)
+async def get_printer_address_sighting(
+    printer_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_READ),
+):
+    """The address an offline printer was heard announcing itself from, if not its own (#3598).
+
+    Both fields are null when there is none. To use the address, update the
+    printer's ip_address; to keep the current one, delete the sighting.
+    """
+    sighting = printer_address_watch.get_sighting(printer_id)
+    if sighting is None:
+        return PrinterAddressSighting()
+    return PrinterAddressSighting(ip_address=sighting.ip_address, seen_at=sighting.seen_at)
+
+
+@router.delete("/{printer_id}/address-sighting", status_code=204)
+async def dismiss_printer_address_sighting(
+    printer_id: int,
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_UPDATE),
+):
+    """Keep the printer's address: no longer offer the one it was seen at (#3598)."""
+    printer_address_watch.dismiss(printer_id)
+    return Response(status_code=204)
 
 
 def _panda_breath_state(printer: Printer) -> PandaBreathState | None:

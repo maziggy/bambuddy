@@ -642,6 +642,15 @@ export default {
       chamberLightOff: 'Oświetlenie komory wyłączone',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Widziana pod {{ip}}',
+      title: 'Drukarka widziana pod nowym adresem',
+      message: '{{name}} jest offline pod {{current}}, ale właśnie była widziana pod {{ip}}. Użyć nowego adresu?',
+      update: 'Zaktualizuj adres',
+      keep: 'Zachowaj {{current}}',
+      updated: '{{name}} łączy się teraz pod {{ip}}',
+      updateFailed: 'Nie udało się zmienić adresu drukarki',
+    },
     connection: {
       connected: 'Połączono',
       offline: 'Offline',
@@ -3487,6 +3496,11 @@ export default {
     second_other: '{{count}} s',
     nSeconds: '{{count}} s',
     increaseForWeakWifi: 'Zwiększ dla drukarek ze słabym WiFi',
+    // Printer address changes (#3598)
+    printerAddress: 'Zmiany adresów drukarek',
+    printerAddressDescription: 'Drukarka, która dostaje adres z DHCP, może wrócić pod innym. Gdy drukarka jest offline, Bambuddy nasłuchuje jej ogłoszeń w sieci, a jej karta proponuje nowy adres.',
+    printerAddressAutoUpdate: 'Aktualizuj adres automatycznie',
+    printerAddressAutoUpdateDescription: 'Użyj nowego adresu bez pytania, gdy drukarka pod nim pokaże ten sam numer seryjny',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Połącz się z Home Assistant, aby sterować inteligentnymi gniazdkami przez REST API HA. Obsługuje encje switch, light, input_boolean i script.',

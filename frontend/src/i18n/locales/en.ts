@@ -642,6 +642,15 @@ export default {
       chamberLightOff: 'Chamber light off',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Seen at {{ip}}',
+      title: 'Printer seen at a new address',
+      message: '{{name}} is offline at {{current}}, but it was just seen at {{ip}}. Use the new address?',
+      update: 'Update address',
+      keep: 'Keep {{current}}',
+      updated: '{{name}} now connects at {{ip}}',
+      updateFailed: 'Could not change the printer\'s address',
+    },
     connection: {
       connected: 'Connected',
       offline: 'Offline',
@@ -3487,6 +3496,11 @@ export default {
     second_other: '{{count}} seconds',
     nSeconds: '{{count}} seconds',
     increaseForWeakWifi: 'Increase for printers with weak WiFi',
+    // Printer address changes (#3598)
+    printerAddress: 'Printer Address Changes',
+    printerAddressDescription: 'A printer that gets its address from DHCP can come back at another one. While a printer is offline, Bambuddy listens for it announcing itself on the network, and its card offers the new address.',
+    printerAddressAutoUpdate: 'Update the address automatically',
+    printerAddressAutoUpdateDescription: 'Use the new address without asking, once the printer there shows the same serial number',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Connect to Home Assistant to control smart plugs via HA\'s REST API. Supports switch, light, input_boolean, and script entities.',

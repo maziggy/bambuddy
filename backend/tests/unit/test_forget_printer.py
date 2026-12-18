@@ -194,6 +194,12 @@ async def test_forget_printer_clears_the_services():
     from backend.app.services.printer_file_cache import printer_file_cache
 
     printer_file_cache._keep((GONE, "/cache/a.3mf"), b"3mf")
+    from datetime import datetime, timezone
+
+    from backend.app.services.printer_address_watch import AddressSighting, printer_address_watch
+
+    printer_address_watch._sightings[GONE] = AddressSighting("192.168.1.50", datetime.now(timezone.utc))
+    printer_address_watch._dismissed[GONE] = "192.168.1.51"
 
     await main.forget_printer(GONE)
 
@@ -213,6 +219,8 @@ async def test_forget_printer_clears_the_services():
     assert GONE not in camera._stream_start_times
     assert GONE not in camera._active_external_streams
     assert GONE not in camera._external_live_readers
+    assert printer_address_watch.get_sighting(GONE) is None
+    assert GONE not in printer_address_watch._dismissed
     assert GONE not in printers._cover_cache
     assert GONE not in printers._cover_404_cache
     assert not [key for key in printer_file_cache._entries if key[0] == GONE]

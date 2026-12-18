@@ -637,6 +637,15 @@ export default {
       chamberLightOff: 'Lumière de la chambre éteinte',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Vue à {{ip}}',
+      title: 'Imprimante vue à une nouvelle adresse',
+      message: '{{name}} est hors ligne à {{current}}, mais vient d\'être vue à {{ip}}. Utiliser la nouvelle adresse ?',
+      update: 'Mettre à jour l\'adresse',
+      keep: 'Garder {{current}}',
+      updated: '{{name}} se connecte maintenant à {{ip}}',
+      updateFailed: 'Impossible de modifier l\'adresse de l\'imprimante',
+    },
     connection: {
       connected: 'Connecté',
       offline: 'Hors ligne',
@@ -3412,6 +3421,11 @@ export default {
     second_other: '{{count}} secondes',
     nSeconds: '{{count}} secondes',
     increaseForWeakWifi: 'Augmenter pour les imprimantes avec un WiFi faible',
+    // Printer address changes (#3598)
+    printerAddress: 'Changements d\'adresse des imprimantes',
+    printerAddressDescription: 'Une imprimante qui obtient son adresse par DHCP peut revenir avec une autre. Tant qu\'une imprimante est hors ligne, Bambuddy écoute ses annonces sur le réseau et sa carte propose la nouvelle adresse.',
+    printerAddressAutoUpdate: 'Mettre à jour l\'adresse automatiquement',
+    printerAddressAutoUpdateDescription: 'Utiliser la nouvelle adresse sans demander, dès que l\'imprimante qui s\'y trouve présente le même numéro de série',
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Se connecter à Home Assistant pour contrôler les prises connectées via l\'API REST HA. Supporte les entités switch, light, input_boolean et script.',
     homeAssistantUrl: 'URL Home Assistant',

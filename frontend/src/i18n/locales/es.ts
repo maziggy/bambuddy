@@ -637,6 +637,15 @@ export default {
       chamberLightOff: 'Luz de la cámara apagada',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Visto en {{ip}}',
+      title: 'Impresora vista en una nueva dirección',
+      message: '{{name}} está sin conexión en {{current}}, pero se acaba de ver en {{ip}}. ¿Usar la nueva dirección?',
+      update: 'Actualizar dirección',
+      keep: 'Mantener {{current}}',
+      updated: '{{name}} ahora se conecta en {{ip}}',
+      updateFailed: 'No se pudo cambiar la dirección de la impresora',
+    },
     connection: {
       connected: 'Conectada',
       offline: 'Desconectada',
@@ -3467,6 +3476,11 @@ export default {
     second_other: '{{count}} segundos',
     nSeconds: '{{count}} segundos',
     increaseForWeakWifi: 'Aumente para impresoras con Wi-Fi débil',
+    // Printer address changes (#3598)
+    printerAddress: 'Cambios de dirección de impresoras',
+    printerAddressDescription: 'Una impresora que obtiene su dirección por DHCP puede volver con otra. Mientras una impresora está sin conexión, Bambuddy escucha cuando se anuncia en la red y su tarjeta ofrece la nueva dirección.',
+    printerAddressAutoUpdate: 'Actualizar la dirección automáticamente',
+    printerAddressAutoUpdateDescription: 'Usar la nueva dirección sin preguntar, una vez que la impresora allí muestre el mismo número de serie',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Conéctese a Home Assistant para controlar enchufes inteligentes mediante la API REST de HA. Admite las entidades switch, light, input_boolean y script.',

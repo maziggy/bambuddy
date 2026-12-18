@@ -14139,6 +14139,9 @@ PUBLIC_API_PREFIXES = [
     "/api/v1/ws",
     # OIDC authorize redirects — include provider_id in path
     "/api/v1/auth/oidc/authorize/",
+    # Connected apps: whether a native app may sign in here (#3293), asked
+    # by the app before anyone is signed in. Names and an on/off flag only.
+    "/api/v1/connect/clients/",
     # One-tap outcome-verdict links from push notifications (#1898). Tapped on
     # a phone with no session, so no header can carry a JWT — the single-use
     # capability token in the path IS the credential (same reasoning as the
@@ -14488,7 +14491,7 @@ async def auth_middleware(request, call_next):
         # Reject revoked tokens first (defense-in-depth gateway check), reusing
         # this session so the gateway adds a single pooled checkout, not two (#2572).
         async with async_session() as db:
-            if await is_jti_revoked(jti, db):
+            if await is_jti_revoked(jti, db, payload):
                 return JSONResponse(
                     status_code=401,
                     content={"detail": "Token has been revoked"},

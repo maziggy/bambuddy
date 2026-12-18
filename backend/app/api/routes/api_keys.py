@@ -6,7 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.notifications import forget_app_senders
-from backend.app.core.auth import RequirePermissionIfAuthEnabled, generate_api_key
+from backend.app.core.auth import RequirePermissionIfAuthEnabled, generate_api_key, refuse_app_session
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
 from backend.app.core.printer_scope import ensure_printers_exist
@@ -47,6 +47,9 @@ async def create_api_key(
     IMPORTANT: The full API key is only returned in this response.
     Store it securely - it cannot be retrieved again.
     """
+    # A key would outlive a connected app's login token, and the app's access
+    # being revoked (#3293).
+    refuse_app_session("API keys")
     # Reject can_access_cloud on auth-disabled deployments — there's no per-user
     # cloud_token to read against, so the flag would just silently do nothing.
     # Surfacing the rejection at create time prevents the user from thinking
@@ -135,6 +138,8 @@ async def update_api_key(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.API_KEYS_UPDATE),
 ):
     """Update an API key."""
+    # Changing a key's expiry or scope is as good as a new key (#3293).
+    refuse_app_session("API keys")
     result = await db.execute(select(APIKey).where(APIKey.id == key_id))
     api_key = result.scalar_one_or_none()
 

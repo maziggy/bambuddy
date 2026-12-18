@@ -6,6 +6,10 @@
  * the backend whether the request is valid, shows a one-time consent screen,
  * and sends the browser back to the app with a single-use code.
  *
+ * A native app (phone or desktop) asks on every sign-in, with a warning: any
+ * app on the phone can claim its callback scheme and start a sign-in (#3293).
+ * An app that acts as the user says so, since it gets a Bambuddy session.
+ *
  * It never redirects anywhere until the backend has confirmed that the
  * callback URL is the one registered for that app, so it can't be used as an
  * open redirect. Every error before that point is shown here instead.
@@ -138,8 +142,19 @@ export function ConnectAuthorizePage() {
               </p>
             </div>
             <p className="text-sm text-bambu-gray">
-              {t('connectedApps.authorize.sharedData', { app: phase.info.app_name })}
+              {phase.info.acts_as_user
+                ? t('connectedApps.authorize.actsAsUser', {
+                    app: phase.info.app_name,
+                    username: phase.info.username,
+                  })
+                : t('connectedApps.authorize.sharedData', { app: phase.info.app_name })}
             </p>
+            {phase.info.client_type === 'native' && (
+              <p className="flex items-start gap-2 text-sm text-yellow-600 dark:text-yellow-400">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                {t('connectedApps.authorize.nativeWarning')}
+              </p>
+            )}
             <div className="flex gap-3">
               <button
                 type="button"

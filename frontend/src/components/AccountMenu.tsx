@@ -1,15 +1,15 @@
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Key, MonitorSmartphone, UserRound } from 'lucide-react';
+import { AppWindow, Key, MonitorSmartphone, UserRound } from 'lucide-react';
 import { LanguageSelect } from './LanguageSelect';
 import { useFooterPopover } from '../hooks/useFooterPopover';
 
 const MENU_WIDTH = 220;
 
 /**
- * The signed-in user's own things, from the sidebar footer: change password
- * and Connect slicer (#3602). One icon where the password key was, so the
+ * The signed-in user's own things, from the sidebar footer: change password,
+ * Connect slicer (#3602) and the connected apps they let in (#3293). One icon where the password key was, so the
  * footer row keeps its width.
  *
  * Rendered in a portal: the collapsed sidebar's footer scrolls, which would
@@ -70,6 +70,16 @@ export function AccountMenu({ username, onChangePassword }: { username: string; 
             >
               <MonitorSmartphone className="w-4 h-4" />
               {t('connectSlicer.title')}
+            </button>
+            <button
+              className={item}
+              onClick={() => {
+                close();
+                navigate('/connected-apps');
+              }}
+            >
+              <AppWindow className="w-4 h-4" />
+              {t('myConnectedApps.title')}
             </button>
           </div>,
           document.body,

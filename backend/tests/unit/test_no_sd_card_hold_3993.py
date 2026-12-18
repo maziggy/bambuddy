@@ -174,3 +174,33 @@ class TestTodo:
 
         [group] = todo["groups"]
         assert [(e["kind"], [j["id"] for j in e["jobs"]]) for e in group["entries"]] == [(KIND_NO_SD_CARD, [7])]
+
+
+class TestForcedColour:
+    """A forced colour loaded only on a printer without its card (#4039)."""
+
+    @pytest.mark.asyncio
+    async def test_the_reason_names_the_card_not_the_colour(self):
+        from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import ctx as make_ctx
+        from backend.tests.unit.test_scheduler_out_of_stock_3590 import FORCED, MISSING
+
+        async for fleet in make_ctx.__wrapped__():
+            scheduler = PrintScheduler()
+            scheduler._no_sd_card = {5: "P1S-5"}
+            holds: dict = {}
+            # P1S-4 is idle without the colour; P1S-5 has it but no card.
+            with (
+                patch(f"{SCHED}.printer_manager.is_connected", MagicMock(return_value=True)),
+                patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+                patch.object(
+                    scheduler, "_missing_force_color_pairs", MagicMock(return_value=[(MISSING[0], FORCED[0])])
+                ),
+            ):
+                async with fleet.session_maker() as db:
+                    printer, reason = await scheduler._find_idle_printer_for_model(
+                        db, "P1S", set(), filament_overrides=FORCED, holds_out=holds
+                    )
+
+            assert printer is None
+            assert reason == "No SD card: P1S-5"
+            assert holds == {}

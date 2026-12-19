@@ -41,7 +41,7 @@ import {
   Scale,
 } from 'lucide-react';
 import { api, MAINTENANCE_NOTES_MAX_LENGTH } from '../api/client';
-import type { MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, MaintenanceIntervalType, Permission } from '../api/client';
+import type { MaintenanceStatus, PrinterMaintenanceOverview, MaintenanceType, MaintenanceIntervalType, MaintenanceEarlierReset, Permission } from '../api/client';
 import { getMaintenanceWikiUrl } from '../utils/maintenanceWikiUrls';
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
@@ -548,7 +548,36 @@ function PrinterSection({
   );
 }
 
-// Asks for an optional comment before a reset, which goes into the maintenance log.
+// The value of a datetime-local input for a moment, in the browser's time zone.
+function toLocalInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+interface ResetMaintenanceRequest {
+  notes: string;
+  earlier?: MaintenanceEarlierReset;
+}
+
+// The counter of a task's own interval type that the reset dialog shows, with
+// its estimate and current value; none for calendar days (#3923).
+const COUNTER_FIELD: Record<Exclude<MaintenanceIntervalType, 'days'>, {
+  key: 'hours' | 'prints' | 'grams';
+  label: string;
+  step: number;
+}> = {
+  hours: { key: 'hours', label: 'maintenance.resetHoursLabel', step: 0.1 },
+  prints: { key: 'prints', label: 'maintenance.resetPrintsLabel', step: 1 },
+  grams: { key: 'grams', label: 'maintenance.resetGramsLabel', step: 1 },
+};
+
+function formatCounter(value: number, type: Exclude<MaintenanceIntervalType, 'days'>, t: TFunction): string {
+  if (type === 'hours') return `${value.toFixed(1)} h`;
+  return formatCount(value, type, t);
+}
+
+// Asks for an optional comment before a reset, which goes into the maintenance log,
+// and when the work was done: now, or earlier for maintenance logged after the fact (#3923).
 function ResetMaintenanceModal({
   item,
   isLoading,
@@ -558,22 +587,139 @@ function ResetMaintenanceModal({
 }: {
   item: MaintenanceStatus;
   isLoading: boolean;
-  onConfirm: (notes: string) => void;
+  onConfirm: (request: ResetMaintenanceRequest) => void;
   onCancel: () => void;
   t: TFunction;
 }) {
   const [notes, setNotes] = useState('');
+  const [when, setWhen] = useState<'now' | 'earlier'>('now');
+  const intervalType = item.interval_type as MaintenanceIntervalType;
+  // Days count from a date only; yesterday's date at this time otherwise, as an
+  // unlogged task is usually recent.
+  const [earlierAt, setEarlierAt] = useState(() => {
+    const value = toLocalInputValue(new Date(Date.now() - 86400000));
+    return intervalType === 'days' ? value.slice(0, 10) : value;
+  });
+  const [counterText, setCounterText] = useState<string | null>(null); // null: use the estimate
+  const nowInput = toLocalInputValue(new Date());
+  // A date alone is noon that day, so it can't land on another day in UTC or in the future today.
+  const earlierDate = earlierAt ? new Date(intervalType === 'days' ? `${earlierAt}T12:00` : earlierAt) : null;
+  if (earlierDate && intervalType === 'days' && earlierDate.getTime() > Date.now()) {
+    earlierDate.setTime(Date.now());
+  }
+  const earlierValid =
+    earlierDate !== null && !Number.isNaN(earlierDate.getTime()) && earlierDate.getTime() <= Date.now();
+  const field = intervalType === 'days' ? null : COUNTER_FIELD[intervalType];
+
+  const { data: counters, isFetching: estimating } = useQuery({
+    queryKey: ['maintenanceCountersAt', item.printer_id, earlierDate?.toISOString()],
+    queryFn: () => api.getPrinterCountersAt(item.printer_id, earlierDate!.toISOString()),
+    enabled: when === 'earlier' && earlierValid && field !== null,
+  });
+  const current = field && counters ? counters[`current_${field.key}`] : undefined;
+  const counterValue = counterText === null ? undefined : Number(counterText);
+  const counterValid =
+    counterValue === undefined ||
+    (counterText !== '' &&
+      Number.isFinite(counterValue) &&
+      counterValue >= 0 &&
+      (current === undefined || counterValue <= current + 0.01) &&
+      (field?.key !== 'prints' || Number.isInteger(counterValue)));
+
+  const confirm = () => {
+    if (when === 'now') {
+      onConfirm({ notes });
+      return;
+    }
+    const earlier: MaintenanceEarlierReset = { performedAt: earlierDate!.toISOString() };
+    if (field && counterValue !== undefined) earlier[field.key] = counterValue;
+    onConfirm({ notes, earlier });
+  };
+
   return (
     <ConfirmModal
       title={t('maintenance.resetDialogTitle', { task: item.maintenance_type_name })}
       message={t('maintenance.resetDialogMessage', { printer: item.printer_name })}
       confirmText={t('common.reset')}
       isLoading={isLoading}
-      // A stray click outside or Escape must not throw a typed comment away.
-      dismissible={notes.trim() === ''}
-      onConfirm={() => onConfirm(notes)}
+      confirmDisabled={when === 'earlier' && (!earlierValid || !counterValid)}
+      // A stray click outside or Escape must not throw a typed comment or date away.
+      dismissible={notes.trim() === '' && when === 'now'}
+      onConfirm={confirm}
       onCancel={onCancel}
     >
+      <fieldset className="mb-4">
+        <legend className="block text-sm text-bambu-gray mb-1.5">{t('maintenance.resetWhenLabel')}</legend>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <label className="flex items-center gap-2 text-sm text-white cursor-pointer">
+            <input
+              type="radio"
+              name="maintenance-reset-when"
+              checked={when === 'now'}
+              onChange={() => setWhen('now')}
+              className="accent-bambu-green"
+            />
+            {t('maintenance.resetWhenNow')}
+          </label>
+          <label className="flex items-center gap-2 text-sm text-white cursor-pointer">
+            <input
+              type="radio"
+              name="maintenance-reset-when"
+              checked={when === 'earlier'}
+              onChange={() => setWhen('earlier')}
+              className="accent-bambu-green"
+            />
+            {t('maintenance.resetWhenEarlier')}
+          </label>
+          {when === 'earlier' && (
+            <input
+              type={intervalType === 'days' ? 'date' : 'datetime-local'}
+              aria-label={t('maintenance.resetWhenEarlier')}
+              value={earlierAt}
+              max={intervalType === 'days' ? nowInput.slice(0, 10) : nowInput}
+              onChange={(e) => {
+                setEarlierAt(e.target.value);
+                setCounterText(null);
+              }}
+              className="px-2 py-1 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm [color-scheme:dark] focus:outline-none focus:border-bambu-green"
+            />
+          )}
+        </div>
+        {when === 'earlier' && !earlierValid && (
+          <p className="text-xs text-red-400 mt-1.5">{t('maintenance.resetWhenFuture')}</p>
+        )}
+        {when === 'earlier' && earlierValid && field && intervalType !== 'days' && (
+          <div className="mt-3">
+            <label htmlFor="maintenance-reset-counter" className="block text-sm text-bambu-gray mb-1.5">
+              {t(field.label)}
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id="maintenance-reset-counter"
+                type="number"
+                min={0}
+                max={current}
+                step={field.step}
+                value={
+                  counterText ??
+                  (counters ? (field.key === 'hours' ? counters.hours.toFixed(1) : String(Math.round(counters[field.key]))) : '')
+                }
+                placeholder={estimating ? '…' : undefined}
+                onChange={(e) => setCounterText(e.target.value)}
+                className="w-28 px-2 py-1 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:outline-none focus:border-bambu-green"
+              />
+              <span className="text-sm text-bambu-gray">{intervalUnitLabel(intervalType, t)}</span>
+            </div>
+            {current !== undefined && (
+              <p className={`text-xs mt-1 ${counterValid ? 'text-bambu-gray' : 'text-red-400'}`}>
+                {counterValid
+                  ? t('maintenance.resetCounterHint', { current: formatCounter(current, intervalType, t) })
+                  : t('maintenance.resetCounterInvalid', { current: formatCounter(current, intervalType, t) })}
+              </p>
+            )}
+          </div>
+        )}
+      </fieldset>
       <label htmlFor="maintenance-reset-comment" className="block text-sm text-bambu-gray mb-1.5">
         {t('maintenance.commentLabel')}
       </label>
@@ -1238,8 +1384,8 @@ export function MaintenancePage() {
   });
 
   const performMutation = useMutation({
-    mutationFn: ({ id, notes }: { id: number; notes?: string }) =>
-      api.performMaintenance(id, notes),
+    mutationFn: ({ id, notes, earlier }: { id: number; notes?: string; earlier?: MaintenanceEarlierReset }) =>
+      api.performMaintenance(id, notes, earlier),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['maintenanceOverview'] });
       queryClient.invalidateQueries({ queryKey: ['maintenanceSummary'] });
@@ -1526,7 +1672,9 @@ export function MaintenancePage() {
         <ResetMaintenanceModal
           item={resetItem}
           isLoading={performMutation.isPending}
-          onConfirm={(notes) => performMutation.mutate({ id: resetItem.id, notes: notes.trim() || undefined })}
+          onConfirm={({ notes, earlier }) =>
+            performMutation.mutate({ id: resetItem.id, notes: notes.trim() || undefined, earlier })
+          }
           onCancel={() => setResetItem(null)}
           t={t}
         />

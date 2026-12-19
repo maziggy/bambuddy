@@ -27,6 +27,7 @@ from backend.app.models.maintenance import (
     MaintenanceType,
     PrinterMaintenance,
 )
+from backend.app.models.print_log import PrintLogEntry
 from backend.app.models.printer import Printer
 from backend.app.models.user import User
 from backend.app.schemas.maintenance import (
@@ -38,12 +39,14 @@ from backend.app.schemas.maintenance import (
     MaintenanceTypeResponse,
     MaintenanceTypeUpdate,
     PerformMaintenanceRequest,
+    PrinterCountersAtResponse,
     PrinterMaintenanceOverview,
     PrinterMaintenanceResponse,
     PrinterMaintenanceUpdate,
 )
 from backend.app.services.export import ExportService
 from backend.app.services.notification_service import notification_service
+from backend.app.services.print_log import COUNTED_RUN_STATUSES
 from backend.app.utils.http import build_content_disposition
 from backend.app.utils.local_time import utcnow_naive
 from backend.app.utils.printer_models import get_rod_type, normalize_printer_model_id
@@ -335,6 +338,69 @@ def _counters_now(printer: Printer | None) -> dict:
         "last_performed_prints": printer.print_count or 0,
         "last_performed_grams": printer.filament_grams_total or 0.0,
     }
+
+
+# A backdated reset may sit this far ahead of the server clock (a browser's
+# clock running fast) before it is refused as a time in the future; one this
+# close to now is a reset now (#3923).
+_PERFORMED_AT_CLOCK_SKEW = timedelta(minutes=5)
+
+
+def _as_naive_utc(value: datetime) -> datetime:
+    """An aware request time as the database stores it: naive, in UTC."""
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+async def estimate_printer_counters_at(
+    db: AsyncSession, printer: Printer, at: datetime, current_hours: float
+) -> tuple[float, int, float]:
+    """The printer's print hours, prints and grams at a past moment (naive UTC), #3923.
+
+    No history of the counters is kept, so this works back from their current
+    values: less every print run on the printer that ended after `at`, with
+    the statuses the counters count. Runs, not archives: an archive can be
+    deleted and covers several runs. A run that straddles `at` counts as one
+    print after it, with only its share of time and filament after it.
+
+    Run durations include pauses, which the runtime counter leaves out, so the
+    hours come out a little low; prints without a run (auto-archive off) are
+    not in the log at all. Each value is an editable estimate, kept between 0
+    and the current value.
+    """
+    current_prints = printer.print_count or 0
+    current_grams = printer.filament_grams_total or 0.0
+    result = await db.execute(
+        select(
+            PrintLogEntry.started_at,
+            PrintLogEntry.completed_at,
+            PrintLogEntry.duration_seconds,
+            PrintLogEntry.filament_used_grams,
+        ).where(
+            PrintLogEntry.printer_id == printer.id,
+            PrintLogEntry.status.in_(COUNTED_RUN_STATUSES),
+            PrintLogEntry.completed_at.is_not(None),
+            PrintLogEntry.completed_at > at,
+        )
+    )
+    seconds_after = 0.0
+    prints_after = 0
+    grams_after = 0.0
+    for started_at, completed_at, duration_seconds, grams in result.all():
+        if completed_at is None:  # excluded by the query; narrows the type
+            continue
+        prints_after += 1
+        if started_at is None or started_at > completed_at:
+            started_at = completed_at - timedelta(seconds=duration_seconds or 0)
+        span = (completed_at - started_at).total_seconds()
+        # The share of the run after `at`, in proportion to its span.
+        share = 1.0 if span <= 0 else (completed_at - max(started_at, at)).total_seconds() / span
+        seconds_after += (duration_seconds if duration_seconds else max(span, 0.0)) * share
+        grams_after += (grams or 0.0) * share
+    return (
+        min(current_hours, max(0.0, current_hours - seconds_after / 3600.0)),
+        min(current_prints, max(0, current_prints - prints_after)),
+        min(current_grams, max(0.0, current_grams - grams_after)),
+    )
 
 
 async def _printer_models_present(db: AsyncSession) -> set[str]:
@@ -896,16 +962,59 @@ async def perform_maintenance(
 
     # Get current hours
     current_hours = await get_printer_total_hours(db, item.printer_id)
+    current_prints = printer.print_count or 0
+    current_grams = printer.filament_grams_total or 0.0
 
     now_utc = datetime.now(timezone.utc)
     # Stored naive, as UTC, like every other time in the database.
     now = now_utc.replace(tzinfo=None)
 
+    # When the work was done: now, or earlier for maintenance logged after the
+    # fact (#3923). A time within the clock skew of now is a reset now.
+    performed_at = now
+    if data.performed_at is not None:
+        requested_at = _as_naive_utc(data.performed_at)
+        if requested_at > now + _PERFORMED_AT_CLOCK_SKEW:
+            raise HTTPException(status_code=422, detail="Maintenance cannot be logged in the future")
+        if requested_at < now - _PERFORMED_AT_CLOCK_SKEW:
+            performed_at = requested_at
+    backdated = performed_at != now
+
+    # The counters at that time: current now, else estimated from the print
+    # log. Given values win; none may exceed the printer's current one.
+    hours, prints, grams = current_hours, current_prints, current_grams
+    if backdated:
+        hours, prints, grams = await estimate_printer_counters_at(db, printer, performed_at, current_hours)
+    for name, given, current in (
+        ("hours", data.hours_at_maintenance, current_hours),
+        ("prints", data.prints_at_maintenance, current_prints),
+        ("grams", data.grams_at_maintenance, current_grams),
+    ):
+        if given is not None and given > current + 0.01:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{name} at maintenance cannot exceed the printer's current {current:g}",
+            )
+    if data.hours_at_maintenance is not None:
+        hours = data.hours_at_maintenance
+    if data.prints_at_maintenance is not None:
+        prints = data.prints_at_maintenance
+    if data.grams_at_maintenance is not None:
+        grams = data.grams_at_maintenance
+
+    # A late entry older than the task's last one goes into the history and
+    # the log only: it never winds the counters back past newer work, and
+    # sends no reset message.
+    last_at = item.last_performed_at
+    if last_at is not None and last_at.tzinfo is not None:
+        last_at = _as_naive_utc(last_at)
+    moves_counter = last_at is None or performed_at >= last_at
+
     # Create history entry
     history = MaintenanceHistory(
         printer_maintenance_id=item.id,
-        performed_at=now,
-        hours_at_maintenance=current_hours,
+        performed_at=performed_at,
+        hours_at_maintenance=hours,
         notes=data.notes,
     )
     db.add(history)
@@ -919,34 +1028,45 @@ async def perform_maintenance(
             printer_name=printer.name,
             maintenance_type_id=item.maintenance_type_id,
             maintenance_type_name=item.maintenance_type.name,
-            hours_at_maintenance=current_hours,
+            hours_at_maintenance=hours,
             notes=data.notes,
             performed_by_id=performed_by_id,
             performed_by_username=performed_by_username,
-            performed_at=now,
+            performed_at=performed_at,
+            recorded_at=now if backdated else None,
             history_id=history.id,
         )
     )
 
-    # Update item
-    item.last_performed_at = now_utc
-    item.last_performed_hours = current_hours
-    item.last_performed_prints = printer.print_count or 0
-    item.last_performed_grams = printer.filament_grams_total or 0.0
+    # Update item: all three counters, whatever the task counts.
+    if moves_counter:
+        item.last_performed_at = now_utc if not backdated else performed_at
+        item.last_performed_hours = hours
+        item.last_performed_prints = prints
+        item.last_performed_grams = grams
 
     await db.commit()
 
-    # MQTT relay - publish maintenance reset
-    try:
-        from backend.app.services.mqtt_relay import mqtt_relay
+    # MQTT relay - publish maintenance reset, unless the counters stayed put
+    if moves_counter:
+        try:
+            from backend.app.services.mqtt_relay import mqtt_relay
 
-        await mqtt_relay.on_maintenance_reset(
-            printer_id=item.printer_id,
-            printer_name=printer.name,
-            maintenance_type=item.maintenance_type.name,
-        )
-    except Exception:
-        pass  # Don't fail if MQTT fails
+            await mqtt_relay.on_maintenance_reset(
+                printer_id=item.printer_id,
+                printer_name=printer.name,
+                maintenance_type=item.maintenance_type.name,
+            )
+        except Exception:
+            pass  # Don't fail if MQTT fails
+
+    if backdated or not moves_counter:
+        # The task may be due again already, or still counted from newer work:
+        # report its real status, as the overview computes it.
+        overview = await _get_printer_maintenance_internal(item.printer_id, db, commit=True)
+        for status in overview.maintenance_items:
+            if status.id == item.id:
+                return status
 
     # Calculate status
     interval = item.custom_interval_hours or item.maintenance_type.default_interval_hours
@@ -999,6 +1119,31 @@ async def get_maintenance_history(
         .order_by(MaintenanceHistory.performed_at.desc())
     )
     return result.scalars().all()
+
+
+@router.get("/printers/{printer_id}/counters-at", response_model=PrinterCountersAtResponse)
+async def get_printer_counters_at(
+    printer_id: int,
+    at: datetime = Query(..., description="The past moment, with a time zone"),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePrinterPermissionIfAuthEnabled(Permission.MAINTENANCE_READ),
+):
+    """Estimate a printer's maintenance counters at a past moment, for logging maintenance late (#3923)."""
+    if at.tzinfo is None:
+        raise HTTPException(status_code=422, detail="at needs a time zone")
+    printer = await _ensure_printer(db, printer_id)
+    current_hours = await get_printer_total_hours(db, printer_id)
+    at_utc = min(_as_naive_utc(at), datetime.now(timezone.utc).replace(tzinfo=None))
+    hours, prints, grams = await estimate_printer_counters_at(db, printer, at_utc, current_hours)
+    return PrinterCountersAtResponse(
+        at=at_utc,
+        hours=hours,
+        prints=prints,
+        grams=grams,
+        current_hours=current_hours,
+        current_prints=printer.print_count or 0,
+        current_grams=printer.filament_grams_total or 0.0,
+    )
 
 
 # ============== Maintenance Log ==============

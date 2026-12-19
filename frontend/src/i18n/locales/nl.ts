@@ -922,6 +922,7 @@ export default {
       spoolInSlot: '{{spool}} in sleuf {{slot}}',
       spoolSlot: '{{spool}} (sleuf {{slot}})',
       clickToAssign: 'Klik om een spoel toe te wijzen',
+      unassignSpool: '{{spool}} loskoppelen',
       slotEmpty: 'Leeg',
       notLoaded: 'niet geladen',
       notLoadedTitle: 'Niet geladen: de printer meldt deze sleuf als leeg, maar bij het drogen telt de toegewezen spoel wel mee',

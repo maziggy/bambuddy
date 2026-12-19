@@ -2881,6 +2881,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Impressões iniciadas na impressora, no Bambu Studio ou no app Handy também são arquivadas pelo Bambuddy. Com esta opção, elas recebem a mesma pergunta de resultado das impressões da fila.',
     confirmDefaultGoodOnPlateClear: 'Contar resultados sem resposta como bons ao liberar a placa',
     confirmDefaultGoodOnPlateClearDescription: 'Quando a placa é liberada (manualmente ou pela próxima impressão na fila) e a pergunta sobre o resultado da impressão ainda não foi respondida, registrá-la automaticamente como peça boa. A impressão passa a contar como boa assim que a placa é liberada; uma resposta posterior por Telegram ou por link apenas mostra o resultado registrado.',
+    queueWakeAwaitingPlateClear: "Ligar uma impressora aguardando a confirmação da placa",
+    queueWakeAwaitingPlateClearDescription: "Para um trabalho na fila de uma impressora específica. Desligado: uma impressora desligada continua desligada até a placa ser confirmada; então a fila a liga pela tomada inteligente. Ligado: ela é ligada mesmo assim, por exemplo para verificar a placa pela câmera. Trabalhos para um modelo de impressora nunca ligam uma impressora aguardando a placa.",
     defaultNozzleOffsetCali: 'Calibração de offset dos bicos',
     defaultNozzleOffsetCaliDesc: 'Calibrar offsets entre hotends',
     tempFanPresetsTitle: 'Predefinições de temperatura e ventilador',

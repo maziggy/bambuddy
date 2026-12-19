@@ -2739,6 +2739,9 @@ class PrintScheduler:
             # blocking dispatch to FINISH-state printers forever with no UI path
             # to clear it (#1865).
             require_plate_clear = await self._get_bool_setting(db, "require_plate_clear", default=False)
+            # Off by default: a printer waiting for its plate is not switched on
+            # for a job it cannot start yet (#3345).
+            wake_awaiting_plate = await self._get_bool_setting(db, "queue_wake_awaiting_plate_clear", default=False)
 
             # Dispatch and track scheduled drying runs (#2638)
             await self._check_scheduled_dryings(db)
@@ -3410,6 +3413,34 @@ class PrintScheduler:
                     # Check if printer is idle
                     printer_idle = self._is_printer_idle(item.printer_id, require_plate_clear)
                     printer_connected = printer_manager.is_connected(item.printer_id)
+
+                    # An offline printer waiting for its plate stays off unless the
+                    # user wants it on anyway, e.g. to check the plate on its
+                    # camera (#3345). Auto Off and a manual off are respected; the
+                    # plate can be confirmed with the printer off, and the next
+                    # pass then powers it on for this job.
+                    if (
+                        not printer_connected
+                        and not wake_awaiting_plate
+                        and _plate_clear_holds(item.printer_id, require_plate_clear)
+                    ):
+                        plate_reason = self._pinned_hold_reason(
+                            item.printer_id, printer_label(item.printer_id), require_plate_clear
+                        )
+                        if item.waiting_reason != plate_reason:
+                            logger.info(
+                                "Not powering on printer %s for queue item %s: it is awaiting plate-clear acknowledgment",
+                                item.printer_id,
+                                item.id,
+                            )
+                        await hold_for_printer(
+                            item,
+                            item.printer_id,
+                            "offline, awaiting plate-clear acknowledgment",
+                            plate_reason,
+                            name_short_spool=True,
+                        )
+                        continue
 
                     # If printer not connected, try to power on via smart plug
                     if not printer_connected:

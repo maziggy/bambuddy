@@ -2925,6 +2925,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'プリンター本体、Bambu Studio、Handy アプリから開始した印刷も Bambuddy がアーカイブします。この設定をオンにすると、キューの印刷と同じ結果確認が届きます。',
     confirmDefaultGoodOnPlateClear: 'プレートクリア時に未回答の結果を良品として記録',
     confirmDefaultGoodOnPlateClearDescription: 'プレートがクリアされた際（手動またはキューの次の印刷による）、その印刷の結果確認が未回答の場合、自動的に良品として記録します。プレートがクリアされた時点でその印刷は良品として扱われ、その後に Telegram やリンクから回答しても、記録済みの結果が表示されるだけです。',
+    queueWakeAwaitingPlateClear: "プレート確認待ちのプリンターの電源を入れる",
+    queueWakeAwaitingPlateClearDescription: "特定のプリンターにキューされたジョブが対象です。オフ：電源が切れているプリンターは、プレートが確認されるまでオフのままで、確認後にキューがスマートプラグで電源を入れます。オン：それでも電源を入れます（例：カメラでプレートを確認するため）。プリンターモデル向けのジョブは、プレート確認待ちのプリンターの電源を入れることはありません。",
     defaultNozzleOffsetCali: 'ノズルオフセットキャリブレーション',
     defaultNozzleOffsetCaliDesc: 'ホットエンド間のオフセットを校正',
     tempFanPresetsTitle: '温度・ファンプリセット',

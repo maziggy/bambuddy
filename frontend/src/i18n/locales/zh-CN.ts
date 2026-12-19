@@ -2926,6 +2926,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: '在打印机、Bambu Studio 或 Handy 应用中启动的打印同样会被 Bambuddy 归档。开启后，它们会收到与队列打印相同的成品确认。',
     confirmDefaultGoodOnPlateClear: '打印板清空时将未回答的结果计为良品',
     confirmDefaultGoodOnPlateClearDescription: '当打印板被清空（手动或由下一个排队打印触发）而该打印的结果询问仍未回答时，自动将其记录为良品。打印板被清空后，该打印即算作良品；此后通过 Telegram 或链接作答只会显示已记录的结果。',
+    queueWakeAwaitingPlateClear: "开启等待热床确认的打印机",
+    queueWakeAwaitingPlateClearDescription: "适用于排队到指定打印机的任务。关闭：已关机的打印机会保持关机，直到确认热床已清理，之后队列通过智能插座开启它。开启：仍会开启，例如用于通过摄像头检查热床。按打印机型号排队的任务从不开启等待热床确认的打印机。",
     defaultNozzleOffsetCali: '喷嘴偏移校准',
     defaultNozzleOffsetCaliDesc: '校准热端之间的偏移',
     tempFanPresetsTitle: '温度与风扇预设',

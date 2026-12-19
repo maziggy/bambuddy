@@ -2946,6 +2946,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Prints die op de printer, in Bambu Studio of in de Handy-app zijn gestart, worden ook door Bambuddy gearchiveerd. Met deze optie krijgen ze dezelfde resultaatvraag als prints uit de wachtrij.',
     confirmDefaultGoodOnPlateClear: 'Onbeantwoorde resultaten als goed tellen bij plaatvrijgave',
     confirmDefaultGoodOnPlateClearDescription: 'Wanneer de plaat wordt vrijgegeven (handmatig of door de volgende afdruk in de wachtrij) en de resultaatvraag van de afdruk nog onbeantwoord is, wordt deze automatisch als goed onderdeel geregistreerd. De afdruk geldt dan als goed zodra de plaat wordt vrijgegeven; een antwoord via Telegram of link daarna toont alleen nog het opgeslagen resultaat.',
+    queueWakeAwaitingPlateClear: "Printer inschakelen die wacht op bevestiging van de plaat",
+    queueWakeAwaitingPlateClearDescription: "Voor een taak die voor één printer in de wachtrij staat. Uit: een uitgeschakelde printer blijft uit tot de plaat is bevestigd; daarna schakelt de wachtrij hem in via zijn slimme stekker. Aan: hij wordt toch ingeschakeld, bijvoorbeeld om de plaat via zijn camera te controleren. Taken voor een printermodel schakelen nooit een printer in die op zijn plaat wacht.",
     defaultNozzleOffsetCali: 'Nozzle-offsetkalibratie',
     defaultNozzleOffsetCaliDesc: 'Offsets tussen hotends kalibreren',
     tempFanPresetsTitle: 'Voorinstellingen temperatuur en ventilator',

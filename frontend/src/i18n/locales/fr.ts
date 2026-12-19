@@ -2881,6 +2881,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Les impressions lancées sur l\'imprimante, dans Bambu Studio ou dans l\'application Handy sont elles aussi archivées par Bambuddy. Avec cette option, elles reçoivent la même demande de résultat que les travaux de la file d\'attente.',
     confirmDefaultGoodOnPlateClear: 'Compter les résultats sans réponse comme bons à la libération du plateau',
     confirmDefaultGoodOnPlateClearDescription: 'Lorsque le plateau est libéré (manuellement ou par l\'impression suivante en file d\'attente) et que la demande de résultat de l\'impression reste sans réponse, l\'enregistrer automatiquement comme bonne pièce. Une fois le plateau libéré, la pièce compte comme bonne ; une réponse ultérieure par Telegram ou par lien affiche seulement le résultat enregistré.',
+    queueWakeAwaitingPlateClear: "Allumer une imprimante en attente de confirmation du plateau",
+    queueWakeAwaitingPlateClearDescription: "Pour une tâche en file sur une imprimante précise. Désactivé : une imprimante éteinte reste éteinte jusqu'à la confirmation de son plateau ; la file l'allume ensuite via sa prise connectée. Activé : elle est allumée quand même, par exemple pour vérifier le plateau avec sa caméra. Les tâches pour un modèle d'imprimante n'allument jamais une imprimante en attente de son plateau.",
     defaultNozzleOffsetCali: 'Calibration du décalage des buses',
     defaultNozzleOffsetCaliDesc: 'Calibrer les décalages entre les hotends',
     tempFanPresetsTitle: 'Préréglages de température et de ventilateur',

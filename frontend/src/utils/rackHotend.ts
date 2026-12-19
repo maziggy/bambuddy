@@ -1,4 +1,5 @@
 import type { NozzleRackSlot } from '../api/client';
+import { FLOW_NAME_KEYS, normaliseFlow, volumeTypeFlow, type NozzleFlow } from './nozzleFlow';
 import { EXTERNAL_AMS_ID, externalHotend, externalTrayId, isRackAms, layoutAmsType, trayLayoutOf } from './trayIds';
 
 /**
@@ -17,6 +18,8 @@ import { EXTERNAL_AMS_ID, externalHotend, externalTrayId, isRackAms, layoutAmsTy
 /** A rack hotend's id in the nozzle list and its `nozzle_pos` in a K profile: 16 + its position. */
 export const RACK_NOZZLE_ID_BASE = 16;
 const MOUNTED_NOZZLE_ID = 0;
+/** How far two nozzle sizes may differ and still be one size ("0.4" against "0.40"). Mirrors the backend's NOZZLE_DIAMETER_TOLERANCE. */
+const NOZZLE_DIAMETER_TOLERANCE = 0.05;
 
 export interface RackHotend {
   /** 0-based rack position; the hotend is shown as number `position + 1`. */
@@ -82,4 +85,102 @@ export function rackHotends(status: RackStatus | null | undefined): Required<Rac
 export function kProfileHotendNumber(nozzlePos: number | null | undefined): number | null {
   if (typeof nozzlePos !== 'number' || nozzlePos < RACK_NOZZLE_ID_BASE) return null;
   return nozzlePos - RACK_NOZZLE_ID_BASE + 1;
+}
+
+/** The size and flow of the rack hotend a slot feeds, as the filament matcher compares them (#3883). */
+export interface RackHotendNozzle {
+  diameter: number;
+  /** Null when the printer does not say. */
+  flow: NozzleFlow | null;
+}
+
+/**
+ * The size and flow of the hotend the stored slot `(amsId, trayId)` feeds;
+ * undefined wherever `rackHotendForSlot` names no listed hotend, or the
+ * printer lists it without a size. Mirrors `rack_hotend_nozzle` in the
+ * backend's `slot_nozzle.py`.
+ */
+export function rackHotendNozzle(
+  status: RackStatus | null | undefined,
+  amsId: number,
+  trayId: number,
+): RackHotendNozzle | undefined {
+  const nozzle = rackHotendForSlot(status, amsId, trayId)?.nozzle;
+  const diameter = Number.parseFloat(nozzle?.nozzle_diameter ?? '');
+  if (!nozzle || !(diameter > 0)) return undefined;
+  return { diameter, flow: normaliseFlow(nozzle.nozzle_type) };
+}
+
+/**
+ * Whether a slot's rack hotend is the nozzle a filament was sliced for (#3883).
+ *
+ * Unknown on either side fits: a slot whose hotend is not reported, a printer
+ * without a rack and a file that names no nozzle keep the matching they had.
+ * The flow counts only when both sides name one. Mirrors `rack_hotend_fits` in
+ * the backend's `slot_nozzle.py`, so the print dialog and the scheduler agree.
+ */
+export function rackHotendFits(
+  hotend: RackHotendNozzle | undefined,
+  diameter: string | null | undefined,
+  volumeType?: string | null,
+): boolean {
+  if (!hotend) return true;
+  const wanted = Number.parseFloat(diameter ?? '');
+  if (!(wanted > 0)) return true;
+  if (Math.abs(hotend.diameter - wanted) >= NOZZLE_DIAMETER_TOLERANCE) return false;
+  const wantedFlow = volumeTypeFlow(volumeType);
+  return !wantedFlow || !hotend.flow || wantedFlow === hotend.flow;
+}
+
+/** What a filament requirement says of the rack hotend it was sliced for (#3883). */
+export interface SlicedHotend {
+  /** "0.60" */
+  nozzle_diameter?: string;
+  /** "High Flow" */
+  volume_type?: string;
+}
+
+/** What a loaded tray says of the rack hotend it feeds (#3883). */
+export interface RackTray {
+  rackHotend?: RackHotendNozzle;
+}
+
+/** Whether a requirement names a rack hotend at all, so the matcher filters on it. */
+export function namesSlicedHotend(req: SlicedHotend): boolean {
+  return Boolean(req.nozzle_diameter);
+}
+
+/**
+ * Whether a tray feeds a rack hotend of the size and flow a requirement was
+ * sliced for (#3883).
+ *
+ * On an H3C / P3C the printer prints a filament from the hotend of the slot it
+ * is mapped to, whichever rack position the file placed it on (#3895), so any
+ * slot whose hotend fits will do. Unknown on either side is not filtered.
+ * Mirrors `_tray_feeds_sliced_hotend` in the backend's print scheduler.
+ */
+export function feedsSlicedHotend(req: SlicedHotend, tray: RackTray): boolean {
+  return rackHotendFits(tray.rackHotend, req.nozzle_diameter, req.volume_type);
+}
+
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+/**
+ * "0.6 mm High Flow hotend": the rack hotend an H3C / P3C file was sliced for
+ * (#3883), in the user's language. A flow name that is not a known one is
+ * shown as the slicer wrote it. Empty when the size is not known.
+ */
+export function formatRackHotend(
+  t: Translate,
+  hotend: { diameter?: string | null; volumeType?: string | null },
+): string {
+  const { diameter, volumeType } = hotend;
+  const flow = volumeTypeFlow(volumeType);
+  const flowName = flow ? t(FLOW_NAME_KEYS[flow]) : (volumeType ?? '').trim();
+  const size = Number.parseFloat(diameter ?? '');
+  const shown = size > 0 ? String(size) : '';
+  if (!shown) return '';
+  return flowName
+    ? t('queueTodo.hotend', { diameter: shown, flow: flowName })
+    : t('queueTodo.hotendAnyFlow', { diameter: shown });
 }

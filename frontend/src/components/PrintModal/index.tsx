@@ -486,9 +486,13 @@ export function PrintModal({
     queryFn: api.getPrinters,
   });
 
+  // An admin may bill any active center (as the server allows), so editing a
+  // job offers them all (#4026). Adding a print keeps their own list: its
+  // default is the private center, and the full list holds everyone's.
+  const listsAllCostCenters = mode === 'edit-queue-item' && user?.is_admin === true;
   const { data: myCostCenters, isLoading: loadingCostCenters } = useQuery({
-    queryKey: ['finance', 'cost-centers', 'mine'],
-    queryFn: api.getMyCostCenters,
+    queryKey: listsAllCostCenters ? ['finance', 'cost-centers', 'active'] : ['finance', 'cost-centers', 'mine'],
+    queryFn: listsAllCostCenters ? () => api.listCostCenters() : api.getMyCostCenters,
     enabled: !!user && billingEnabled,
   });
 
@@ -500,15 +504,35 @@ export function PrintModal({
     () => printableCostCenters.find((center) => center.id === selectedCostCenterId) ?? null,
     [printableCostCenters, selectedCostCenterId],
   );
+  // Editing keeps the job on its cost center until the user picks another
+  // (#4026), also one the editor may not bill themselves: it stays an
+  // option, by the name the queue item carries.
+  const itemCostCenterId = mode === 'edit-queue-item' ? queueItem?.cost_center_id ?? null : null;
+  const keepsItemCostCenter = itemCostCenterId != null && selectedCostCenterId === itemCostCenterId;
+  const itemCostCenterOption = useMemo(
+    () =>
+      itemCostCenterId != null && !printableCostCenters.some((center) => center.id === itemCostCenterId)
+        ? { id: itemCostCenterId, name: queueItem?.cost_center_name ?? `#${itemCostCenterId}` }
+        : null,
+    [itemCostCenterId, printableCostCenters, queueItem?.cost_center_name],
+  );
+  // Sent on an edit only when changed: the server checks the editor's right
+  // to the center only then.
+  const editCostCenterId =
+    billingEnabled && selectedCostCenterId !== (queueItem?.cost_center_id ?? null) ? selectedCostCenterId : undefined;
 
   useEffect(() => {
+    if (keepsItemCostCenter) return;
     if (printableCostCenters.length === 0) return;
     if (selectedCostCenterId != null && printableCostCenters.some((center) => center.id === selectedCostCenterId)) {
       return;
     }
-    const preferredPrivate = printableCostCenters.find((center) => center.is_private);
+    // The admin's full list holds everyone's private centers: theirs is the default
+    const preferredPrivate = printableCostCenters.find(
+      (center) => center.is_private && (!listsAllCostCenters || center.owner_user_id === user?.id),
+    );
     setSelectedCostCenterId(preferredPrivate?.id ?? printableCostCenters[0].id);
-  }, [printableCostCenters, selectedCostCenterId]);
+  }, [keepsItemCostCenter, listsAllCostCenters, printableCostCenters, selectedCostCenterId, user?.id]);
 
   // Fetch per-printer Map<globalTrayId, gramsRemaining> via the dedicated
   // backend endpoint (#1766). Server-side mirrors `_build_inventory_remain_overrides`
@@ -1396,7 +1420,7 @@ export function PrintModal({
   ) => {
     e?.preventDefault();
 
-    if (billingEnabled && selectedCostCenter == null) {
+    if (billingEnabled && selectedCostCenter == null && !keepsItemCostCenter) {
       showToast(t('printModal.noPrintableCostCenters'), 'error');
       return;
     }
@@ -2217,7 +2241,7 @@ export function PrintModal({
                 ? new Date(scheduleOptions.scheduledTime).toISOString()
                 : null,
               ...printOptions,
-              cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
+              cost_center_id: editCostCenterId,
               estimated_cost: billingEnabled && selectedCostCenterId != null ? estimatedCost : undefined,
             };
             if (hasEditingVariants) delete updateData.clears_plate;
@@ -2289,7 +2313,7 @@ export function PrintModal({
                   ? new Date(scheduleOptions.scheduledTime).toISOString()
                   : null,
                 ...printOptions,
-                cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
+                cost_center_id: editCostCenterId,
                 estimated_cost: billingEnabled && selectedCostCenterId != null
                   ? (plateId != null && isMultiPlateSelection
                     ? estimatedCostsByPlate[plateId] ?? null
@@ -2417,7 +2441,7 @@ export function PrintModal({
     // Billing requires a server-authorized cost center. Wait for the query and
     // keep submission disabled when the user has no printable center, rather
     // than letting the API fail with an unexplained 400.
-    if (billingEnabled && (loadingCostCenters || selectedCostCenter == null)) return false;
+    if (billingEnabled && (loadingCostCenters || (selectedCostCenter == null && !keepsItemCostCenter))) return false;
 
     // Need valid printer/model selection
     if (assignmentMode === 'printer' && selectedPrinters.length === 0) return false;
@@ -2469,6 +2493,7 @@ export function PrintModal({
     billingEnabled,
     loadingCostCenters,
     selectedCostCenter,
+    keepsItemCostCenter,
   ]);
 
   // Quantity only applies for single-printer or model-based assignment (not multi-printer)
@@ -3062,14 +3087,15 @@ export function PrintModal({
               />
             )}
 
-            {billingEnabled && printableCostCenters.length > 0 && (
+            {billingEnabled && (printableCostCenters.length > 0 || itemCostCenterOption) && (
               <CostCenterSelect
                 costCenters={printableCostCenters}
+                itemCostCenter={itemCostCenterOption}
                 selectedCostCenterId={selectedCostCenterId}
                 onChange={setSelectedCostCenterId}
               />
             )}
-            {billingEnabled && !loadingCostCenters && printableCostCenters.length === 0 && (
+            {billingEnabled && !loadingCostCenters && printableCostCenters.length === 0 && !itemCostCenterOption && (
               <div
                 role="alert"
                 className="p-3 bg-yellow-100 dark:bg-yellow-500/20 border border-yellow-500/50 rounded-lg text-sm text-yellow-800 dark:text-yellow-300 flex items-start gap-2"

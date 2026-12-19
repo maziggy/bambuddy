@@ -1743,6 +1743,7 @@ export default {
       tooltip: 'Trabalho mais curto primeiro — o agendador prioriza impressões mais curtas',
     },
     addedBy: 'Adicionado por {{name}}',
+    costCenter: 'Centro de custo: {{name}}',
     nextInQueue: 'Próximo na fila',
     alternative: 'Alternativa',
     alternativeHint: 'A primeira escolha é {{model}}; esta impressora assume o trabalho quando nenhuma {{model}} estiver livre.',

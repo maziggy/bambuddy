@@ -1755,6 +1755,7 @@ export default {
       tooltip: 'Nejkratší úloha první – plánovač upřednostňuje kratší tisky',
     },
     addedBy: 'Přidal(a) {{name}}',
+    costCenter: 'Nákladové středisko: {{name}}',
     nextInQueue: 'Další ve frontě',
     alternative: 'Alternativa',
     alternativeHint: 'První volbou je {{model}}; tato tiskárna převezme úlohu, když není volná žádná {{model}}.',

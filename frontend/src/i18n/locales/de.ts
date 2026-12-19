@@ -1743,6 +1743,7 @@ export default {
       tooltip: 'Kürzester Auftrag zuerst — Scheduler bevorzugt kürzere Drucke',
     },
     addedBy: 'Hinzugefügt von {{name}}',
+    costCenter: 'Kostenstelle: {{name}}',
     nextInQueue: 'Nächster in der Warteschlange',
     alternative: 'Alternative',
     alternativeHint: 'Erste Wahl ist {{model}}; dieser Drucker übernimmt den Auftrag, wenn kein {{model}} frei ist.',

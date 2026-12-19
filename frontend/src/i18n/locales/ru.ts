@@ -1691,6 +1691,7 @@ export default {
       tooltip: "Shortest Job First — планировщик отдаёт приоритет более коротким заданиям",
     },
     addedBy: "Добавил: {{name}}",
+    costCenter: "Центр затрат: {{name}}",
     nextInQueue: "Следующее в очереди",
     alternative: "Альтернатива",
     alternativeHint: "Первый выбор — {{model}}; этот принтер возьмёт задание, если ни один {{model}} не свободен.",

@@ -561,6 +561,23 @@ def _queue_item_display_name(item: PrintQueueItem) -> str:
     return f"File #{file_id}" if file_id is not None else f"#{item.id}"
 
 
+def _moves_cost_center(item: PrintQueueItem, update_data: dict) -> bool:
+    """Whether an edit bills the job to another cost center (#4026)."""
+    return "cost_center_id" in update_data and update_data["cost_center_id"] != item.cost_center_id
+
+
+def _cost_center_name(item: PrintQueueItem) -> str | None:
+    """The job's cost center by name (#4026), or None if it wasn't loaded.
+
+    Shown on the queue row, and in the edit dialog of someone who may not read
+    the center. Guarded like ``_variant_summaries``: a lazy load on an async
+    session raises.
+    """
+    if "cost_center" in inspect(item).unloaded or item.cost_center is None:
+        return None
+    return item.cost_center.name
+
+
 def _effective_clears_plate(item: PrintQueueItem) -> bool:
     """What a pending job's plate clearing reads as (#3576).
 
@@ -711,6 +728,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "archive_id": item.archive_id,
         "library_file_id": item.library_file_id,
         "cost_center_id": item.cost_center_id,
+        "cost_center_name": _cost_center_name(item),
         "estimated_cost": item.estimated_cost,
         "position": item.position,
         "scheduled_time": item.scheduled_time,
@@ -998,6 +1016,7 @@ _QUEUE_ITEM_LOADS = (
     selectinload(PrintQueueItem.library_file),
     selectinload(PrintQueueItem.created_by),
     selectinload(PrintQueueItem.batch),
+    selectinload(PrintQueueItem.cost_center),
     # Cross-model candidates (#671) and their files, for the card label.
     selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
 )
@@ -2148,7 +2167,7 @@ async def add_to_queue(
     # Refresh the first item for the response
     item = items[0]
     await db.refresh(item)
-    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch"])
+    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch", "cost_center"])
 
     source_name = f"archive {data.archive_id}" if data.archive_id else f"library file {data.library_file_id}"
     target_desc = data.printer_id or (f"model {target_model_norm}" if target_model_norm else "unassigned")
@@ -2301,6 +2320,7 @@ async def bulk_update_queue_items(
                 estimated_cost=trusted_estimated_cost,
                 current_user=actor,
                 exclude_queue_item_id=item.id,
+                check_access=_moves_cost_center(item, item_update_data),  # as the single edit (#4026)
             )
 
         # Re-check right before changing it, as the single edit does (#2615):
@@ -3133,6 +3153,7 @@ async def get_queue_item(
             selectinload(PrintQueueItem.library_file),
             selectinload(PrintQueueItem.created_by),
             selectinload(PrintQueueItem.batch),
+            selectinload(PrintQueueItem.cost_center),
             # Cross-model candidates (#671) and their files, for the card label.
             selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
         )
@@ -3337,12 +3358,16 @@ async def update_queue_item(
     )
     update_data["estimated_cost"] = trusted_estimated_cost
 
+    # The editor's right to bill the center is checked only when the edit
+    # moves the job to another one (#4026): a job stays on its own center
+    # when someone with queue:update_all edits it, member or not.
     await validate_print_budget(
         db,
         cost_center_id=update_data.get("cost_center_id", item.cost_center_id),
         estimated_cost=trusted_estimated_cost,
         current_user=actor,
         exclude_queue_item_id=item.id,
+        check_access=_moves_cost_center(item, update_data),
     )
 
     # Another plate takes another time: shortest-job-first orders by it (#3375).
@@ -3369,7 +3394,7 @@ async def update_queue_item(
         setattr(item, field, value)
 
     await db.commit()
-    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch"])
+    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch", "cost_center"])
 
     logger.info("Updated queue item %s", item_id)
     return _enrich_response(item)
@@ -4028,7 +4053,7 @@ async def start_queue_item(
     if user is not None and item.created_by_id is None:
         item.created_by_id = user.id
     await db.commit()
-    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch"])
+    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch", "cost_center"])
 
     logger.info(
         "Manually started queue item %s (cleared manual_start; skip_filament_check=%s%s)",

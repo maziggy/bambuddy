@@ -1755,6 +1755,7 @@ export default {
       tooltip: 'Shortest Job First — scheduler prioritizes shorter prints',
     },
     addedBy: 'Added by {{name}}',
+    costCenter: 'Cost center: {{name}}',
     nextInQueue: 'Next in queue',
     alternative: 'Alternative',
     alternativeHint: 'First choice is {{model}}; this printer takes the job when no {{model}} is free.',

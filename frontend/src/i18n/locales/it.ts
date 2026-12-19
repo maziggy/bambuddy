@@ -1743,6 +1743,7 @@ export default {
       tooltip: 'Lavoro più breve prima — lo scheduler dà priorità alle stampe più brevi',
     },
     addedBy: 'Aggiunto da {{name}}',
+    costCenter: 'Centro di costo: {{name}}',
     nextInQueue: 'Prossimo in coda',
     alternative: 'Alternativa',
     alternativeHint: 'La prima scelta è {{model}}; questa stampante prende il lavoro quando nessuna {{model}} è libera.',

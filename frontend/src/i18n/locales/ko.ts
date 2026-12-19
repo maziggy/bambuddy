@@ -1667,6 +1667,7 @@ export default {
       tooltip: '최단 작업 우선 — 스케줄러가 짧은 인쇄를 우선합니다'
     },
     addedBy: '{{name}}님이 추가함',
+    costCenter: '비용 센터: {{name}}',
     nextInQueue: '다음 대기',
     alternative: '대안',
     alternativeHint: '첫 번째 선택은 {{model}}입니다. 사용 가능한 {{model}}이(가) 없으면 이 프린터가 작업을 맡습니다.',

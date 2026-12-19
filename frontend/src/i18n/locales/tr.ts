@@ -1743,6 +1743,7 @@ export default {
       tooltip: 'En Kısa İş İlk — planlayıcı daha kısa baskılara öncelik verir',
     },
     addedBy: '{{name}} tarafından eklendi',
+    costCenter: 'Masraf merkezi: {{name}}',
     nextInQueue: 'Kuyrukta sıradaki',
     alternative: 'Alternatif',
     alternativeHint: 'İlk tercih {{model}}; boşta {{model}} olmadığında bu yazıcı işi alır.',

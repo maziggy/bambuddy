@@ -1753,6 +1753,7 @@ export default {
       tooltip: 'Shortest Job First — scheduler geeft voorrang aan kortere afdrukken',
     },
     addedBy: 'Toegevoegd door {{name}}',
+    costCenter: 'Kostenplaats: {{name}}',
     nextInQueue: 'Volgende in wachtrij',
     alternative: 'Alternatief',
     alternativeHint: 'Eerste keus is {{model}}; deze printer neemt de taak over als er geen {{model}} vrij is.',

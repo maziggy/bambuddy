@@ -1743,6 +1743,7 @@ export default {
       tooltip: '最短任務優先 — 排程器優先處理較短的列印任務',
     },
     addedBy: '由 {{name}} 新增',
+    costCenter: '成本中心：{{name}}',
     nextInQueue: '佇列中的下一個',
     alternative: '備選',
     alternativeHint: '首選是 {{model}}；沒有空閒的 {{model}} 時，這台印表機接手此工作。',

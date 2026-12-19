@@ -4487,7 +4487,13 @@ class BambuMQTTClient:
             listed = {ams_unit.get("id") for ams_unit in ams_list}
             for ams_id in [i for i in existing_by_id if i not in listed]:
                 if unit_reported_absent(ams_id, ams_list, ams_data.get("ams_exist_bits")):
-                    logger.info("[%s] AMS %s no longer attached, removing it", self.serial_number, ams_id)
+                    logger.info(
+                        "[%s] AMS %s no longer attached, removing it (ams_exist_bits=%s, units listed=%d)",
+                        self.serial_number,
+                        ams_id,
+                        ams_data.get("ams_exist_bits"),
+                        len(ams_list),
+                    )
                     del existing_by_id[ams_id]
 
         # Convert back to list, sorted by ID for consistent ordering

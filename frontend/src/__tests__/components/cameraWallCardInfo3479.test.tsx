@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -224,6 +224,95 @@ describe('tile controls', () => {
 
     expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /chamber light/ })).not.toBeInTheDocument();
+  });
+});
+
+// Chamber / BirdsEye on a tile (#3870): one icon, behind printers:control.
+describe('tile camera switch (#3870)', () => {
+  const TWO_CAMERAS: CameraWallStatus = { ...PRINTING, cameras: ['chamber', 'birdseye'], active_camera: 'birdseye' };
+
+  it('switches to the other camera', async () => {
+    let asked: string | null = null;
+    server.use(
+      http.post('/api/v1/printers/:id/camera/liveview', ({ request }) => {
+        asked = new URL(request.url).searchParams.get('camera');
+        return HttpResponse.json({ active_camera: 'chamber' });
+      }),
+    );
+    renderWall(TWO_CAMERAS);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Switch to Chamber' }));
+
+    await waitFor(() => expect(asked).toBe('chamber'));
+    expect(await screen.findByText('Live view: Chamber. Bambu Studio and Handy switched too.')).toBeInTheDocument();
+  });
+
+  it('leaves the tile controls clickable while it runs, and a click on its overlay opens nothing', async () => {
+    let release: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post('/api/v1/printers/:id/camera/liveview', async () => {
+        await answered;
+        return HttpResponse.json({ active_camera: 'chamber' });
+      }),
+    );
+    // The tile on screen, so it shows its picture and the overlay over it.
+    const Hidden = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      callback: IntersectionObserverCallback;
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback;
+      }
+      observe(target: Element) {
+        this.callback([{ target, isIntersecting: true } as unknown as IntersectionObserverEntry], this as never);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+    onTestFinished(() => {
+      globalThis.IntersectionObserver = Hidden;
+    });
+    const onTileClick = vi.fn();
+    renderWall(TWO_CAMERAS, { showControls: true, onTileClick });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Switch to Chamber' }));
+    const overlay = (await screen.findByText('Switching to Chamber…')).closest('[role="status"]') as HTMLElement;
+
+    // The overlay covers the tile at z-10; the controls beside the tile stack
+    // above it, or a click on Pause lands on the overlay and opens the camera.
+    expect(overlay).toHaveClass('z-10');
+    expect(screen.getByTestId('camwall-tile-controls')).toHaveClass('z-20');
+    // The overlay is inside the tile's button: its click must not open the camera.
+    await userEvent.click(overlay);
+    expect(onTileClick).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(await screen.findByText(/pause the current print on "Farm-5"/)).toBeInTheDocument();
+    release();
+  });
+
+  it('is not there for a user without printers:control', async () => {
+    canControl = false;
+    renderWall(TWO_CAMERAS);
+
+    await screen.findByText('0 live, 0 snapshots, 1 total');
+    expect(screen.queryByRole('button', { name: 'Switch to Chamber' })).not.toBeInTheDocument();
+  });
+
+  it('is not on a single-camera printer', async () => {
+    renderWall(PRINTING);
+    await screen.findByRole('button', { name: 'Turn on chamber light' });
+    expect(screen.queryByRole('button', { name: /Switch to/ })).not.toBeInTheDocument();
+  });
+
+  it('is not on a wall without controls (the kiosk)', async () => {
+    renderWall(TWO_CAMERAS, { showControls: false });
+    await screen.findByTitle('Bed');
+    expect(screen.queryByRole('button', { name: /Switch to/ })).not.toBeInTheDocument();
+    // The label is information, also on a kiosk.
+    expect(screen.getByTestId('live-camera-label')).toHaveTextContent('BirdsEye');
   });
 });
 

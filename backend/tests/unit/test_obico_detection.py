@@ -898,6 +898,86 @@ class TestNoVerdictIsNotSafe:
         assert "connection refused" in entry["error"]
 
     @pytest.mark.asyncio
+    async def test_other_camera_live_pauses_with_code(self):
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        svc = ObicoDetectionService()
+        with patch.object(svc, "_capture_frame", new=AsyncMock(side_effect=CameraNotLiveError("chamber", "birdseye"))):
+            await svc._check_printer(1, self._status(), self.SETTINGS)
+
+        entry = svc.get_per_printer()[1]
+        assert entry["class"] == "error"
+        assert entry["error_code"] == "camera_not_live"
+        assert "birdseye" in entry["error"]
+
+    @pytest.mark.asyncio
+    async def test_camera_pause_code_clears_once_a_poll_succeeds(self):
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        svc = ObicoDetectionService()
+        with patch.object(svc, "_capture_frame", new=AsyncMock(side_effect=CameraNotLiveError("chamber", "birdseye"))):
+            await svc._check_printer(1, self._status(), self.SETTINGS)
+        assert svc.get_per_printer()[1]["error_code"] == "camera_not_live"
+
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"detections": []}
+        with (
+            patch(
+                "backend.app.services.obico_detection.httpx.AsyncClient",
+                return_value=self._client(return_value=response),
+            ),
+            patch.object(svc, "_capture_frame", new=AsyncMock(return_value=FAKE_JPEG)),
+        ):
+            await svc._check_printer(1, self._status(), self.SETTINGS)
+        entry = svc.get_per_printer()[1]
+        assert entry["class"] != "error"
+        assert entry["error_code"] is None
+
+    @pytest.mark.asyncio
+    async def test_camera_pause_is_not_a_service_error(self):
+        """A pause is the printer's own state, not the service's (#3870)."""
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        svc = ObicoDetectionService()
+        with patch.object(svc, "_capture_frame", new=AsyncMock(side_effect=CameraNotLiveError("chamber", "birdseye"))):
+            await svc._check_printer(1, self._status(), self.SETTINGS)
+
+        status = svc.get_status()
+        assert status["per_printer"][1]["error_code"] == "camera_not_live"
+        assert status["last_error"] is None
+
+    @pytest.mark.asyncio
+    async def test_camera_pause_keeps_another_printers_real_error(self):
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        svc = ObicoDetectionService()
+        with patch.object(svc, "_capture_frame", new=AsyncMock(return_value=None)):
+            await svc._check_printer(2, self._status(), self.SETTINGS)
+        real = svc.get_status()["last_error"]
+        assert real
+
+        with patch.object(svc, "_capture_frame", new=AsyncMock(side_effect=CameraNotLiveError("chamber", "birdseye"))):
+            await svc._check_printer(1, self._status(), self.SETTINGS)
+
+        assert svc.get_status()["last_error"] == real
+
+    @pytest.mark.asyncio
+    async def test_camera_pause_drops_the_printers_own_earlier_error(self):
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        svc = ObicoDetectionService()
+        with patch.object(svc, "_capture_frame", new=AsyncMock(return_value=None)):
+            await svc._check_printer(1, self._status(), self.SETTINGS)
+        assert svc.get_status()["last_error"]
+
+        with patch.object(svc, "_capture_frame", new=AsyncMock(side_effect=CameraNotLiveError("chamber", "birdseye"))):
+            await svc._check_printer(1, self._status(), self.SETTINGS)
+
+        status = svc.get_status()
+        assert status["per_printer"][1]["error_code"] == "camera_not_live"
+        assert status["last_error"] is None
+
+    @pytest.mark.asyncio
     async def test_failed_capture_reports_error(self):
         svc = ObicoDetectionService()
         with patch.object(svc, "_capture_frame", new=AsyncMock(return_value=None)):
@@ -975,3 +1055,93 @@ class TestNoVerdictIsNotSafe:
         assert svc._errors == {}
         assert svc._last_class == {}
         assert svc.get_per_printer() == {}
+
+
+class TestTheLongTermBaselineIsPerCamera:
+    """The ~20 h baseline is "what the camera always sees" (#3459): another
+    camera sees something else, so its baseline is its own (#3870)."""
+
+    SETTINGS = {
+        "enabled": True,
+        "ml_url": "http://obico:3333",
+        "ml_token": None,
+        "sensitivity": "medium",
+        "action": "notify",
+        "poll_interval": 10,
+        "enabled_printers": None,
+        "snapshot_base_url": "http://bambuddy:8000",
+    }
+
+    @staticmethod
+    def _status(task="job"):
+        return MagicMock(state="RUNNING", task_name=task, subtask_name="", subtask_id=None)
+
+    @staticmethod
+    def _client(score: float):
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"detections": [["failure", score, [0, 0, 1, 1]]]} if score else {}
+        response.raise_for_status = MagicMock()
+        client = MagicMock()
+        client.get = AsyncMock(return_value=response)
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=False)
+        return client
+
+    async def _poll(self, svc, view: str, score: float = 0.5, task: str = "job"):
+        async def capture(_printer_id, *, on_view=None, **_kwargs):
+            on_view(view)
+            return FAKE_JPEG
+
+        with (
+            patch("backend.app.services.failure_detection_camera.capture_detection_frame", capture),
+            patch("backend.app.services.obico_detection.httpx.AsyncClient", return_value=self._client(score)),
+        ):
+            await svc._check_printer(1, self._status(task), self.SETTINGS)
+
+    @pytest.mark.asyncio
+    async def test_a_new_camera_starts_from_its_own_baseline(self):
+        svc = ObicoDetectionService()
+        for _ in range(5):
+            await self._poll(svc, "chamber", task="first")
+        chamber = svc._states[1].baseline
+        assert chamber.mean > 0
+
+        await self._poll(svc, "birdseye", score=0.0, task="second")
+
+        assert svc._states[1].baseline is not chamber
+        assert svc._states[1].baseline.mean == 0
+
+    @pytest.mark.asyncio
+    async def test_back_on_a_camera_its_baseline_is_kept(self):
+        svc = ObicoDetectionService()
+        for _ in range(5):
+            await self._poll(svc, "chamber", task="first")
+        chamber = svc._states[1].baseline
+        await self._poll(svc, "birdseye", task="second")
+
+        await self._poll(svc, "chamber", task="third")
+
+        assert svc._states[1].baseline is chamber
+
+    @pytest.mark.asyncio
+    async def test_a_change_mid_print_starts_the_score_over(self):
+        """The print's own smoothing is of the old view too: warm up again."""
+        svc = ObicoDetectionService()
+        for _ in range(5):
+            await self._poll(svc, "chamber")
+        assert svc._states[1].frame_count == 5
+
+        await self._poll(svc, "birdseye")
+
+        assert svc._states[1].frame_count == 1
+        assert svc._state_keys[1] == "job"
+
+    @pytest.mark.asyncio
+    async def test_forgetting_a_printer_drops_every_cameras_baseline(self):
+        svc = ObicoDetectionService()
+        await self._poll(svc, "chamber", task="first")
+        await self._poll(svc, "birdseye", task="second")
+
+        svc.forget_printer(1)
+
+        assert not [key for key in svc._baselines if key[0] == 1]

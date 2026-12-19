@@ -87,10 +87,12 @@ class _FakeServer:
 
 
 class _TimeoutReader:
-    """stdout that immediately reports a read timeout (stalled RTSP)."""
+    """stdout that never delivers (stalled RTSP): read() blocks like a real
+    StreamReader with no output, and the stream's read timeout detects it."""
 
     async def read(self, _size: int = -1) -> bytes:
-        raise TimeoutError
+        await asyncio.Event().wait()
+        return b""
 
 
 class _SingleFrameReader:
@@ -260,6 +262,8 @@ async def test_rtsp_stream_reconnects_past_unreaped_ffmpeg(monkeypatch):
     monkeypatch.setattr(camera, "create_tls_proxy", fake_create_tls_proxy)
     monkeypatch.setattr(camera.asyncio, "create_subprocess_exec", fake_create_subprocess_exec)
     monkeypatch.setattr(camera, "_FFMPEG_KILL_TIMEOUT", 0.01)
+    # The stalled read is detected by the read timeout, cut short here.
+    monkeypatch.setattr(camera, "_RTSP_READ_TIMEOUT", 0.3)
 
     stream = camera.generate_rtsp_mjpeg_stream(
         ip_address="192.0.2.17",

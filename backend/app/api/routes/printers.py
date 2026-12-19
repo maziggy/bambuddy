@@ -67,7 +67,13 @@ from backend.app.schemas.printer import (
     WLEDPresetTestRequest,
     hms_error_responses,
 )
-from backend.app.services import camera_light as camera_light_service, drying_preflight, kprofile_drift, plate_clear
+from backend.app.services import (
+    camera_light as camera_light_service,
+    camera_switch,
+    drying_preflight,
+    kprofile_drift,
+    plate_clear,
+)
 from backend.app.services.bambu_ftp import (
     DownloadDeadlineExceeded,
     FileNotOnPrinterError,
@@ -133,6 +139,7 @@ from backend.app.utils.filament_types import is_material_name, printer_filament_
 from backend.app.utils.fts_routing import slot_extruder
 from backend.app.utils.http import build_content_disposition, download_error_response, safe_download_filename
 from backend.app.utils.kprofile_lookup import build_slot_k_resolver
+from backend.app.utils.printer_cameras import camera_name, exposed_cameras
 from backend.app.utils.printer_models import MAX_CHAMBER_TEMP_C, aux_fan_sides, uses_exhaust_fan_label
 from backend.app.utils.tray_ids import (
     AMS_HT_IDS,
@@ -639,6 +646,9 @@ async def delete_printer(
         notify = await delete_provider(db, provider) or notify
 
     printer_manager.disconnect_printer(printer_id)
+    # Here, not in disconnect_printer: that also runs on every reconnect, and
+    # forgetting a switch there could serve a frame from before it (#3870).
+    camera_switch.forget(printer_id)
     wled_manager.remove_printer(printer_id)
     try:
         from backend.app.services.mqtt_relay import mqtt_relay
@@ -940,6 +950,8 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
         store_to_sdcard=state.store_to_sdcard,
         timelapse=state.timelapse,
         ipcam=state.ipcam,
+        cameras=exposed_cameras(state.liveview_cameras),
+        active_camera=camera_name(state.liveview_camera),
         wifi_signal=state.wifi_signal,
         wired_network=state.wired_network,
         door_open=state.door_open,

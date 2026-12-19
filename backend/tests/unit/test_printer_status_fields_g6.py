@@ -74,6 +74,8 @@ def _push_state(**overrides):
         "developer_mode": False,
         "print_ams_mapping": None,
         "airduct_mode": 0,
+        "liveview_camera": 4,
+        "liveview_cameras": [4, 5],
     }
     fields.update(overrides)
     return SimpleNamespace(**fields)
@@ -122,6 +124,9 @@ class TestAChangeAloneIsPushed:
             {"airduct_mode": 1},
             {"nozzles": [NozzleInfo(nozzle_type="stainless_steel", nozzle_diameter="0.6")]},
             {"print_ams_mapping": [0, 2]},
+            # A switch from Studio, Handy or the screen on an idle printer (#3870).
+            {"liveview_camera": 5},
+            {"liveview_cameras": [4]},
         ],
     )
     async def test_it_breaks_the_dedup(self, ws_mgr, change):

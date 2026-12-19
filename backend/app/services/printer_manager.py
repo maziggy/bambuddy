@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.printer import Printer
+from backend.app.services import camera_switch
 from backend.app.services.bambu_mqtt import (
     STAGE_NAMES,
     BambuMQTTClient,
@@ -22,6 +23,7 @@ from backend.app.services.panda_breath import panda_breath_service
 from backend.app.services.pause_eta import next_pause
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.kprofile_lookup import build_slot_k_resolver
+from backend.app.utils.printer_cameras import camera_name, exposed_cameras
 from backend.app.utils.printer_models import model_rack_ams
 from backend.app.utils.tray_ids import (
     RACK_SLOT_COUNT,
@@ -942,6 +944,13 @@ class PrinterManager:
             if self._on_drying_complete:
                 self._schedule_async(self._on_drying_complete(printer_id, ams_id))
 
+        def on_liveview_change(_camera: int | None):
+            # A switch made anywhere (Bambuddy, Studio, Handy, the screen):
+            # drop the old camera's frames and restart the stream (#3870).
+            # Also for None (an unreadable report): the picture changed either
+            # way. Runs on the MQTT thread and cannot raise.
+            camera_switch.note_switch(printer_id)
+
         def on_drying_cycle_end(cycle: DryingCycleEnd):
             if self._on_drying_cycle_end:
                 self._schedule_async(self._on_drying_cycle_end(printer_id, cycle))
@@ -974,6 +983,7 @@ class PrinterManager:
             on_finish_photo_moment=on_finish_photo_moment,
             on_assignment_verified=on_assignment_verified,
             on_tray_change=on_tray_change,
+            on_liveview_change=on_liveview_change,
         )
 
         client.connect()
@@ -1955,6 +1965,9 @@ def printer_state_to_dict(
         "exhaust_fan_present": state.exhaust_fan_present,
         # Chamber light state
         "chamber_light": state.chamber_light,
+        # Live-view cameras (#3870); the websocket merge needs them as REST has them.
+        "cameras": exposed_cameras(state.liveview_cameras),
+        "active_camera": camera_name(state.liveview_camera),
         # Active extruder for dual-nozzle printers (0=right, 1=left)
         "active_extruder": state.active_extruder,
         # Print speed mode (1=silent, 2=standard, 3=sport, 4=ludicrous)

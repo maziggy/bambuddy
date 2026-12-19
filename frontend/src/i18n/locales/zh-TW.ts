@@ -6607,6 +6607,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: '更換線材',
+    spoolFromInventory: '從庫存選擇線軸',
     title: 'AMS',
     slot: '槽位',
     empty: '空',
@@ -8601,6 +8603,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: '返回',
+    quickPickMaterial: '材料',
+    quickMoreOptions: '更多選項',
+    quickInStock: '庫存 {{n}}',
+    quickClose: '關閉',
     title: '設定 AMS 槽位',
     slotConfigured: '槽位已設定！',
     configuringSlot: '正在設定槽位：',

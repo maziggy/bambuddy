@@ -6697,6 +6697,8 @@ errors: {
 
   // AMS
   ams: {
+    changeFilament: 'Byt filament',
+    spoolFromInventory: 'Spole från lagret',
     title: 'AMS',
     slot: 'Fack',
     empty: 'Tomt',
@@ -8698,6 +8700,11 @@ errors: {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: 'Tillbaka',
+    quickPickMaterial: 'Material',
+    quickMoreOptions: 'Fler alternativ',
+    quickInStock: '{{n}} i lager',
+    quickClose: 'Stäng',
     title: 'Konfigurera AMS-fack',
     slotConfigured: 'Fack konfigurerat!',
     configuringSlot: 'Konfigurerar fack:',

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useLayoutEffect, type ReactNode } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +6,7 @@ import { Droplets, Copy, Check, Settings2, Package, Unlink, Tag } from 'lucide-r
 import { isBambuLabBrand } from '../utils/amsHelpers';
 import { isLightColor, resolveSpoolColorName } from '../utils/colors';
 import { buildFilamentBackground, parseStops } from './filamentSwatchHelpers';
+import { prefersTouchUi } from '../utils/touchUi';
 
 interface FilamentData {
   vendor: 'Bambu Lab' | 'Generic';
@@ -215,6 +216,11 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
   // z-index because z-index doesn't cross stacking-context boundaries.
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
   const [copied, setCopied] = useState(false);
+  // Opened with a finger, the card leads with two large buttons (see below).
+  // Decided as it opens, after the tap that opened it.
+  const touchUi = useMemo(() => isVisible && prefersTouchUi(), [isVisible]);
+  const canAssignFromInventory = !!inventory?.onAssignSpool && !inventory.assignedSpool
+    && !inventory.onLinkExistingSpool && !inventory.isAssigned;
 
   const handleCopyUuid = () => {
     const uuid = data.trayUuid;
@@ -273,7 +279,10 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
         spaceAbove < cardHeight + 12 && spaceBelow > spaceAbove ? 'bottom' : 'top';
       const centerX = triggerRect.left + triggerRect.width / 2;
       const left = Math.max(8, Math.min(centerX - cardWidth / 2, window.innerWidth - cardWidth - 8));
-      const top = placement === 'top' ? triggerRect.top - cardHeight - 8 : triggerRect.bottom + 8;
+      const wanted = placement === 'top' ? triggerRect.top - cardHeight - 8 : triggerRect.bottom + 8;
+      // Kept on screen: on a short screen (an 800 x 480 touch panel) the card
+      // is taller than the room above or below the slot, and would be cut off.
+      const top = Math.max(8, Math.min(wanted, window.innerHeight - cardHeight - 8));
       setPosition(placement);
       setCoords({ top, left });
     };
@@ -404,11 +413,11 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
           {...hoverProps}
         >
           {/* Card container */}
-          <div className="
-            w-52 bg-bambu-dark-secondary border border-bambu-dark-tertiary
-            rounded-lg shadow-xl overflow-hidden
+          <div className={`
+            ${touchUi ? 'w-64' : 'w-52'} bg-bambu-dark-secondary border border-bambu-dark-tertiary
+            rounded-lg shadow-xl overflow-x-hidden overflow-y-auto max-h-[calc(100vh-16px)]
             backdrop-blur-sm
-          ">
+          `}>
             {/* Color swatch header - the hero element */}
             <div
               className="h-12 relative overflow-hidden"
@@ -449,6 +458,34 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
 
             {/* Details section */}
             <div className="p-3 space-y-2.5">
+              {touchUi && (configureSlot?.enabled || canAssignFromInventory) && (
+                <div className="space-y-2" data-testid="slot-touch-actions">
+                  {configureSlot?.enabled && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        dismiss();
+                        configureSlot.onConfigure?.();
+                      }}
+                      className="w-full h-12 rounded-md bg-bambu-green text-white text-base font-semibold"
+                    >
+                      {t('ams.changeFilament')}
+                    </button>
+                  )}
+                  {canAssignFromInventory && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        dismiss();
+                        inventory?.onAssignSpool?.();
+                      }}
+                      className="w-full h-12 rounded-md border border-bambu-dark-tertiary text-white text-base"
+                    >
+                      {t('ams.spoolFromInventory')}
+                    </button>
+                  )}
+                </div>
+              )}
               {/* Profile name */}
               <div className="flex items-center justify-between">
                 <span className="text-[10px] uppercase tracking-wider text-bambu-gray font-medium">
@@ -645,7 +682,7 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
                       <Tag className="w-3.5 h-3.5 shrink-0" />
                       {t('inventory.rfidLink.linkExisting')}
                     </button>
-                  ) : inventory.onAssignSpool ? (
+                  ) : inventory.onAssignSpool && !(touchUi && canAssignFromInventory) ? (
                     <button
                       onClick={inventory.isAssigned ? undefined : (e) => {
                         e.stopPropagation();
@@ -665,7 +702,7 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
               )}
 
               {/* Configure slot section - always show if enabled */}
-              {configureSlot?.enabled && (
+              {configureSlot?.enabled && !touchUi && (
                 <div className={`${spoolman?.enabled && data.trayUuid ? '' : 'pt-2 mt-2 border-t border-bambu-dark-tertiary'}`}>
                   <button
                     onClick={(e) => {
@@ -729,6 +766,7 @@ interface EmptySlotHoverCardProps {
 export function EmptySlotHoverCard({ children, className = '', configureSlot, onAssignSpool, actions, kind, assigned }: EmptySlotHoverCardProps) {
   const { t } = useTranslation();
   const { isVisible, triggerRef, cardRef, triggerProps, hoverProps, dismiss } = useSlotCard();
+  const touchUi = useMemo(() => isVisible && prefersTouchUi(), [isVisible]);
   // Screen-space coords for the portaled card — same pattern as
   // FilamentHoverCard, see comment there (#1336 follow-up).
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
@@ -745,7 +783,8 @@ export function EmptySlotHoverCard({ children, className = '', configureSlot, on
       const cardWidth = cardRef.current.offsetWidth;
       const centerX = triggerRect.left + triggerRect.width / 2;
       const left = Math.max(8, Math.min(centerX - cardWidth / 2, window.innerWidth - cardWidth - 8));
-      const top = triggerRect.top - cardHeight - 8;
+      // Kept below the top edge, as FilamentHoverCard is.
+      const top = Math.max(8, triggerRect.top - cardHeight - 8);
       setCoords({ top, left });
     };
     compute();
@@ -817,7 +856,23 @@ export function EmptySlotHoverCard({ children, className = '', configureSlot, on
                     {t('inventory.unassignSpool')}
                   </button>
                 )}
-                {onAssignSpool && !assigned && (
+                {touchUi && configureSlot?.enabled && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); dismiss(); configureSlot.onConfigure?.(); }}
+                    className="w-56 h-12 rounded-md bg-bambu-green text-white text-base font-semibold"
+                  >
+                    {t('ams.changeFilament')}
+                  </button>
+                )}
+                {touchUi && onAssignSpool && !assigned && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); dismiss(); onAssignSpool(); }}
+                    className="w-56 h-12 rounded-md border border-bambu-dark-tertiary text-white text-base block"
+                  >
+                    {t('ams.spoolFromInventory')}
+                  </button>
+                )}
+                {!touchUi && onAssignSpool && !assigned && (
                   <button
                     onClick={(e) => { e.stopPropagation(); dismiss(); onAssignSpool(); }}
                     className="w-full flex items-center justify-start gap-1.5 px-2 py-1.5 text-xs font-medium rounded transition-colors bg-bambu-blue/20 hover:bg-bambu-blue/40 text-bambu-blue"
@@ -826,7 +881,7 @@ export function EmptySlotHoverCard({ children, className = '', configureSlot, on
                     {t('inventory.assignSpool')}
                   </button>
                 )}
-                {configureSlot?.enabled && (
+                {configureSlot?.enabled && !touchUi && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();

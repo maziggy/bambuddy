@@ -77,6 +77,10 @@ class VirtualPrinter(Base):
     # archive keeps its own copy). Rides on the queue item's
     # cleanup_library_after_dispatch.
     queue_remove_after_print: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    respect_reservations: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true"
+    )  # stamped onto every job this VP queues (#2785): the job is not started on
+    # a reserved printer or into a reservation window. On by default.
     model: Mapped[str | None] = mapped_column(String(50), nullable=True)  # SSDP model code (server mode)
     access_code: Mapped[str | None] = mapped_column(String(8), nullable=True)  # 8 chars (server mode)
     target_printer_id: Mapped[int | None] = mapped_column(

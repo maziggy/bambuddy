@@ -68,6 +68,7 @@ CLONED_SETTING_COLUMNS = (
     "plate_id",
     "print_time_seconds",
     "gcode_injection",
+    "respect_reservations",
     "nozzle_mapping",
     "nozzle_rack_choice",
     "require_previous_success",

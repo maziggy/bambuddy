@@ -768,6 +768,9 @@ class PrinterStatus(BaseModel):
     printable_objects_count: int = 0
     # The next pause the slicer put into the print, while it is running (#2984)
     next_pause: NextPause | None = None
+    # The reservation a print started outside Bambuddy runs in (#2785):
+    # {reservation_id, label, start, end}, start/end as UTC ISO strings.
+    reservation_warning: dict | None = None
     # Fan speeds (0-100 percentage, None if not available for this model)
     cooling_fan_speed: int | None = None  # Part cooling fan
     big_fan1_speed: int | None = None  # Auxiliary fan

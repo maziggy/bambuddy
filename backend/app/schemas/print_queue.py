@@ -147,6 +147,9 @@ class PrintQueueItemCreate(BaseModel):
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=MAX_CHAMBER_TEMP_C)
     # Auto-print G-code injection
     gcode_injection: bool = False
+    # Keep out of printer reservations (#2785): don't start on a reserved
+    # printer or run into a reservation window. Off = this job ignores them.
+    respect_reservations: bool = True
     # Batch: create multiple copies (creates a batch if > 1)
     quantity: int = 1
     # Existing batch to add this item into. When set, the item's batch_id is
@@ -204,6 +207,7 @@ class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=MAX_CHAMBER_TEMP_C)
     # Auto-print G-code injection
     gcode_injection: bool | None = None
+    respect_reservations: bool | None = None
     cost_center_id: int | None = None
     estimated_cost: float | None = None
     label: QueueLabel = None
@@ -358,6 +362,7 @@ class PrintQueueItemResponse(BaseModel):
 
     # Auto-print G-code injection
     gcode_injection: bool = False
+    respect_reservations: bool = True
     cleanup_library_after_dispatch: bool = False
 
     # H2C dual-nozzle-rack slicer pick (#1780). Surface for any future
@@ -455,6 +460,7 @@ class PrintQueueBulkUpdate(IgnoresNullForRequiredColumns):
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=MAX_CHAMBER_TEMP_C)
     # Auto-print G-code injection
     gcode_injection: bool | None = None
+    respect_reservations: bool | None = None
     cost_center_id: int | None = None
     estimated_cost: float | None = None
     label: QueueLabel = None

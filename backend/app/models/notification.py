@@ -170,6 +170,9 @@ class NotificationProvider(Base):
     # The print paused on purpose: a pause in the file or the user (#2986).
     # These were sent as printer errors. Off by default.
     on_print_paused: Mapped[bool | None] = mapped_column(Boolean, default=False, server_default=false())
+    # A print started outside Bambuddy during a printer reservation (#2785).
+    # On by default: it only fires once someone has made a reservation.
+    on_print_during_reservation: Mapped[bool | None] = mapped_column(Boolean, default=True, server_default=true())
     # Messages another application sends through Bambuddy (POST /notifications/app-message),
     # e.g. Bambuddy Orders' "an order needs you". Off by default: nothing new arrives on upgrade.
     on_app_message: Mapped[bool | None] = mapped_column(Boolean, default=False, server_default=false())

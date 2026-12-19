@@ -162,6 +162,8 @@ def _provider_to_dict(provider: NotificationProvider) -> dict:
         "on_print_pause_upcoming": bool(provider.on_print_pause_upcoming),
         # A pause the print file or the user asked for (#2986)
         "on_print_paused": bool(provider.on_print_paused),
+        # A print started outside Bambuddy during a reservation (#2785)
+        "on_print_during_reservation": provider.on_print_during_reservation is not False,
         # Messages from connected apps
         "on_app_message": bool(provider.on_app_message),
         # Inventory stock alerts. Absent here, the toggles above always read
@@ -322,6 +324,7 @@ async def create_notification_provider(
         on_first_layer_complete=provider_data.on_first_layer_complete,
         on_print_pause_upcoming=provider_data.on_print_pause_upcoming,
         on_print_paused=provider_data.on_print_paused,
+        on_print_during_reservation=provider_data.on_print_during_reservation,
         on_app_message=provider_data.on_app_message,
         # Inventory stock alerts
         on_stock_reorder_alert=provider_data.on_stock_reorder_alert,

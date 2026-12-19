@@ -215,7 +215,8 @@ import { PrinterHASensorRow } from '../components/PrinterHASensorRow';
 import { AMSHistoryModal } from '../components/AMSHistoryModal';
 import { AmsBackupModal } from '../components/AmsBackupModal';
 import { HeaterHistoryModal } from '../components/HeaterHistoryModal';
-import type { DryingPlan, HeaterSensorKind } from '../api/client';
+import type { DryingPlan, HeaterSensorKind, ReservationOccurrence } from '../api/client';
+import { PrinterReservationNotice } from '../components/PrinterReservationNotice';
 import { FilamentHoverCard, EmptySlotHoverCard } from '../components/FilamentHoverCard';
 import { AssignSpoolModal } from '../components/AssignSpoolModal';
 import { DRYING_CONTROL_HEIGHT, DRYING_FOCUS_RING, DRYING_TOUCH_HEIGHT, DryerSlotTiles, DryerSlotsHeader, DryingPlanSummary, DryingStatusView, type DryerTile } from '../components/DryingPopoverParts';
@@ -2311,8 +2312,11 @@ function PrinterCard({
   aiDetection,
   aiLastError = null,
   aiLastErrorCode = null,
+  reservations,
 }: {
   printer: Printer;
+  /** Reservation windows around now, for the "Reserved for X" badge (#2785). */
+  reservations?: ReservationOccurrence[];
   hideIfDisconnected?: boolean;
   maintenanceInfo?: PrinterMaintenanceInfo;
   viewMode?: ViewMode;
@@ -5131,6 +5135,15 @@ function PrinterCard({
             </Card>
           </div>
         )}
+
+        {/* Printer reservation (#2785): shown for the whole window, printing
+            or not; a warning when a print started outside Bambuddy runs in it. */}
+        <PrinterReservationNotice
+          printerId={printer.id}
+          occurrences={reservations}
+          warning={status?.reservation_warning}
+          timeFormat={timeFormat}
+        />
 
         {/* Status — see the equivalent defensive `=== false` check on the
             header pill above for why this is not `!printer.is_active`. */}
@@ -10682,6 +10695,22 @@ export function PrintersPage() {
     queryFn: api.getObicoPrinterStatus,
     refetchInterval: 10000,
   });
+  // Printer reservations around now, for the cards' "Reserved for X" badge
+  // (#2785). A day each way covers every window that can be running now.
+  const canReadReservations = hasPermission('reservations:read_all') || hasPermission('reservations:read_own');
+  const { data: reservationOccurrences } = useQuery({
+    queryKey: ['printer-reservation-occurrences', 'printers-page'],
+    queryFn: () => {
+      const now = Date.now();
+      return api.listReservationOccurrences(
+        new Date(now - 24 * 3600 * 1000).toISOString(),
+        new Date(now + 24 * 3600 * 1000).toISOString(),
+      );
+    },
+    enabled: canReadReservations,
+    refetchInterval: 60 * 1000,
+  });
+
   const { data: octoEverywherePrinterStatus } = useQuery({
     queryKey: ['octoeverywhere-printer-status'],
     queryFn: api.getOctoEverywherePrinterStatus,
@@ -11711,6 +11740,7 @@ export function PrintersPage() {
                       aiDetection={aiPrinterStatus?.enabled ? aiPrinterStatus.per_printer[String(printer.id)] : undefined}
                       aiLastError={aiPrinterStatus?.last_error ?? null}
                       aiLastErrorCode={octoEverywherePrinterStatus?.enabled ? octoEverywherePrinterStatus.last_error_code : null}
+                      reservations={reservationOccurrences}
                     />
                   ))}
                 </div>
@@ -11765,6 +11795,7 @@ export function PrintersPage() {
               aiDetection={aiPrinterStatus?.enabled ? aiPrinterStatus.per_printer[String(printer.id)] : undefined}
               aiLastError={aiPrinterStatus?.last_error ?? null}
               aiLastErrorCode={octoEverywherePrinterStatus?.enabled ? octoEverywherePrinterStatus.last_error_code : null}
+              reservations={reservationOccurrences}
             />
           ))}
         </div>

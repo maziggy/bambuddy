@@ -672,6 +672,39 @@ export interface ScheduledDrying {
   completed_at: string | null;
 }
 
+/** A weekly window keeping printers free for someone (#2785). Times are
+ *  minutes after local midnight on the server's clock; end <= start runs past
+ *  midnight. days_mask bit 0 = Monday … bit 6 = Sunday. */
+export interface PrinterReservationInput {
+  label: string;
+  printer_ids: number[];
+  days_mask: number;
+  all_day: boolean;
+  start_minute: number;
+  end_minute: number;
+  valid_from: string | null;
+  valid_until: string | null;
+}
+
+export interface PrinterReservation extends PrinterReservationInput {
+  id: number;
+  created_by_id: number | null;
+  created_by_username: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** One concrete window of a reservation, for the timeline. UTC ISO with Z. */
+export interface ReservationOccurrence {
+  reservation_id: number;
+  label: string;
+  printer_ids: number[];
+  created_by_id: number | null;
+  created_by_username: string | null;
+  start: string;
+  end: string;
+}
+
 export interface NozzleInfo {
   // Two vocabularies live in this field, by printer generation. Legacy
   // printers (X1/P1) report the nozzle MATERIAL -- "stainless_steel",
@@ -893,6 +926,8 @@ export interface PrinterStatus {
   // The next pause the slicer put into the running print (#2984). minutes is
   // null while the printer reports no time left yet.
   next_pause?: { layer: number; minutes: number | null } | null;
+  /** The reservation a print started outside Bambuddy runs in (#2785). UTC ISO. */
+  reservation_warning?: { reservation_id: number; label: string; start: string; end: string } | null;
   // Fan speeds (0-100 percentage, null if not available for this model)
   cooling_fan_speed: number | null;  // Part cooling fan
   big_fan1_speed: number | null;     // Auxiliary fan
@@ -3341,6 +3376,7 @@ export interface PrintQueueItem {
   // Auto-print G-code injection
   gcode_injection?: boolean;
   label?: string | null;  // The user's own label, such as an order number (#3847)
+  respect_reservations?: boolean;
   cleanup_library_after_dispatch?: boolean;
   /** Which rack position each filament group prints from, on a nozzle-rack
    *  machine (#1784): `{ [group_id]: 1-based position }`. Re-checked against
@@ -3464,6 +3500,8 @@ export interface PrintQueueItemCreate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  /** Don't start on a reserved printer or into a reservation window (#2785). On by default. */
+  respect_reservations?: boolean;
   label?: string | null;  // The user's own label, such as an order number (#3847)
   // Batch: create multiple copies (creates a batch if > 1)
   quantity?: number;
@@ -3562,6 +3600,8 @@ export interface PrintQueueItemUpdate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  /** Don't start on a reserved printer or into a reservation window (#2785). On by default. */
+  respect_reservations?: boolean;
   label?: string | null;  // The user's own label, such as an order number (#3847)
   cost_center_id?: number | null;
   estimated_cost?: number | null;
@@ -3594,6 +3634,8 @@ export interface PrintQueueBulkUpdate {
   preheat_chamber_target_override?: number | null;
   // Auto-print G-code injection
   gcode_injection?: boolean;
+  /** Don't start on a reserved printer or into a reservation window (#2785). On by default. */
+  respect_reservations?: boolean;
   label?: string | null;  // The user's own label, such as an order number (#3847)
   cost_center_id?: number | null;
   estimated_cost?: number | null;
@@ -3778,6 +3820,8 @@ export interface NotificationProvider {
   on_first_layer_complete: boolean;
   on_print_pause_upcoming: boolean;
   on_print_paused: boolean;
+  /** A print started outside Bambuddy during a printer reservation (#2785) */
+  on_print_during_reservation: boolean;
   on_app_message: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert: boolean;
@@ -3853,6 +3897,7 @@ export interface NotificationProviderCreate {
   on_first_layer_complete?: boolean;
   on_print_pause_upcoming?: boolean;
   on_print_paused?: boolean;
+  on_print_during_reservation?: boolean;
   on_app_message?: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert?: boolean;
@@ -3921,6 +3966,7 @@ export interface NotificationProviderUpdate {
   on_first_layer_complete?: boolean;
   on_print_pause_upcoming?: boolean;
   on_print_paused?: boolean;
+  on_print_during_reservation?: boolean;
   on_app_message?: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert?: boolean;
@@ -5283,6 +5329,8 @@ export type Permission =
   | 'queue:read' | 'queue:read_own' | 'queue:read_all' | 'queue:create'
   | 'queue:update_own' | 'queue:update_all' | 'queue:delete_own' | 'queue:delete_all'
   | 'queue:reorder' | 'queue:start_unreviewed'
+  | 'reservations:read_own' | 'reservations:read_all' | 'reservations:create'
+  | 'reservations:update_own' | 'reservations:update_all' | 'reservations:delete_own' | 'reservations:delete_all'
   | 'library:read' | 'library:read_own' | 'library:read_all' | 'library:upload'
   | 'library:update_own' | 'library:update_all' | 'library:delete_own' | 'library:delete_all'
   | 'library:purge'
@@ -6294,6 +6342,19 @@ export const api = {
     ),
   cancelScheduledDrying: (id: number) =>
     request<{ status: string; id: number }>(`/scheduled-dryings/${id}`, { method: 'DELETE' }),
+
+  // Printer reservations (#2785)
+  listPrinterReservations: () => request<PrinterReservation[]>('/printer-reservations'),
+  listReservationOccurrences: (start: string, end: string) =>
+    request<ReservationOccurrence[]>(
+      `/printer-reservations/occurrences?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`
+    ),
+  createPrinterReservation: (data: PrinterReservationInput) =>
+    request<PrinterReservation>('/printer-reservations', { method: 'POST', body: JSON.stringify(data) }),
+  updatePrinterReservation: (id: number, data: PrinterReservationInput) =>
+    request<PrinterReservation>(`/printer-reservations/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deletePrinterReservation: (id: number) =>
+    request<{ status: string; id: number }>(`/printer-reservations/${id}`, { method: 'DELETE' }),
 
   // AMS Filament Backup (auto-switch to a backup spool when one runs out)
   setAmsFilamentBackup: (printerId: number, enabled: boolean) =>
@@ -7652,8 +7713,12 @@ export const api = {
    * payload so the caller can confirm and retry. Pass `skipFilamentCheck`
    * after the user confirms "Print Anyway" (#1496).
    */
-  startQueueItem: (id: number, opts?: { skipFilamentCheck?: boolean }) => {
-    const qs = opts?.skipFilamentCheck ? '?skip_filament_check=true' : '';
+  startQueueItem: (id: number, opts?: { skipFilamentCheck?: boolean; overrideReservation?: boolean }) => {
+    const params = new URLSearchParams();
+    if (opts?.skipFilamentCheck) params.set('skip_filament_check', 'true');
+    // Starting into a printer reservation needs a confirm (#2785).
+    if (opts?.overrideReservation) params.set('override_reservation', 'true');
+    const qs = params.toString() ? `?${params}` : '';
     return request<PrintQueueItem>(`/queue/${id}/start${qs}`, { method: 'POST' });
   },
   /**
@@ -10212,6 +10277,7 @@ export interface VirtualPrinterConfig {
   queue_force_color_match: boolean;
   save_ams_mapping: boolean;
   gcode_injection: boolean;
+  respect_reservations?: boolean;
   tailscale_disabled: boolean;
   bind_ip: string | null;
   remote_interface_ip: string | null;
@@ -10242,6 +10308,7 @@ export const multiVirtualPrinterApi = {
     queue_force_color_match?: boolean;
     save_ams_mapping?: boolean;
     gcode_injection?: boolean;
+    respect_reservations?: boolean;
     bind_ip?: string;
     remote_interface_ip?: string;
   }) =>
@@ -10265,6 +10332,7 @@ export const multiVirtualPrinterApi = {
     queue_force_color_match?: boolean;
     save_ams_mapping?: boolean;
     gcode_injection?: boolean;
+    respect_reservations?: boolean;
     tailscale_disabled?: boolean;
     bind_ip?: string;
     remote_interface_ip?: string;

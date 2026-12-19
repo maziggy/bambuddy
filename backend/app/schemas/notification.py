@@ -138,6 +138,11 @@ class NotificationProviderBase(BaseModel):
         default=False, description="Notify when the print pauses for a pause in the file or by the user"
     )
 
+    # Event triggers - A print started outside Bambuddy during a reservation (#2785)
+    on_print_during_reservation: bool = Field(
+        default=True, description="Notify when a print started outside Bambuddy runs into a printer reservation"
+    )
+
     # Messages from connected apps (POST /notifications/app-message)
     on_app_message: bool = Field(default=False, description="Deliver messages other applications send")
 
@@ -264,6 +269,9 @@ class NotificationProviderUpdate(IgnoresNullForRequiredColumns):
     # Event triggers - A slicer pause coming up
     on_print_pause_upcoming: bool | None = None
     on_print_paused: bool | None = None
+
+    # Event triggers - A print started outside Bambuddy during a reservation
+    on_print_during_reservation: bool | None = None
 
     # Messages from connected apps
     on_app_message: bool | None = None

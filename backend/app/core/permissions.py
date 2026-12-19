@@ -55,6 +55,17 @@ class Permission(StrEnum):
     # queue:create still decides whether they may queue at all.
     QUEUE_START_UNREVIEWED = "queue:start_unreviewed"
 
+    # Printer reservations (#2785). The same own/all split as the queue, with
+    # the reservation's creator as its owner. Owning one grants nothing at
+    # print time: a reservation keeps a printer free for a purpose, not a person.
+    RESERVATIONS_READ_OWN = "reservations:read_own"
+    RESERVATIONS_READ_ALL = "reservations:read_all"
+    RESERVATIONS_CREATE = "reservations:create"
+    RESERVATIONS_UPDATE_OWN = "reservations:update_own"
+    RESERVATIONS_UPDATE_ALL = "reservations:update_all"
+    RESERVATIONS_DELETE_OWN = "reservations:delete_own"
+    RESERVATIONS_DELETE_ALL = "reservations:delete_all"
+
     # Library
     LIBRARY_READ = "library:read"
     LIBRARY_READ_OWN = "library:read_own"
@@ -248,6 +259,15 @@ PERMISSION_CATEGORIES = {
         Permission.QUEUE_REORDER,
         Permission.QUEUE_START_UNREVIEWED,
     ],
+    "Reservations": [
+        Permission.RESERVATIONS_READ_OWN,
+        Permission.RESERVATIONS_READ_ALL,
+        Permission.RESERVATIONS_CREATE,
+        Permission.RESERVATIONS_UPDATE_OWN,
+        Permission.RESERVATIONS_UPDATE_ALL,
+        Permission.RESERVATIONS_DELETE_OWN,
+        Permission.RESERVATIONS_DELETE_ALL,
+    ],
     "Library": [
         Permission.LIBRARY_READ,  # legacy — kept for back-compat with custom roles
         Permission.LIBRARY_READ_OWN,
@@ -427,6 +447,12 @@ DEFAULT_GROUPS = {
             Permission.QUEUE_DELETE_OWN.value,
             Permission.QUEUE_REORDER.value,
             Permission.QUEUE_START_UNREVIEWED.value,
+            # Reservations - see all, so the timeline shows why a printer is
+            # kept free; change own only
+            Permission.RESERVATIONS_READ_ALL.value,
+            Permission.RESERVATIONS_CREATE.value,
+            Permission.RESERVATIONS_UPDATE_OWN.value,
+            Permission.RESERVATIONS_DELETE_OWN.value,
             # Library - own items only
             Permission.LIBRARY_READ_OWN.value,
             Permission.LIBRARY_UPLOAD.value,
@@ -525,6 +551,7 @@ DEFAULT_GROUPS = {
             Permission.PRINTERS_READ.value,
             Permission.ARCHIVES_READ_OWN.value,
             Permission.QUEUE_READ_OWN.value,
+            Permission.RESERVATIONS_READ_ALL.value,
             Permission.LIBRARY_READ_OWN.value,
             Permission.PROJECTS_READ.value,
             Permission.FILAMENTS_READ.value,

@@ -299,6 +299,7 @@ export function PrintModal({
         requireManualStart: queueItem.manual_start,
         requirePreviousSuccess: queueItem.require_previous_success,
         autoOffAfter: queueItem.auto_off_after,
+        respectReservations: queueItem.respect_reservations ?? true,
         gcodeInjection: queueItem.gcode_injection ?? false,
         label: queueItem.label ?? '',
         staggerEnabled: false,
@@ -306,7 +307,7 @@ export function PrintModal({
         staggerIntervalMinutes: DEFAULT_SCHEDULE_OPTIONS.staggerIntervalMinutes,
       };
     }
-    return resumedSettings?.scheduleOptions ?? DEFAULT_SCHEDULE_OPTIONS;
+    return resumedSettings?.scheduleOptions ? { ...DEFAULT_SCHEDULE_OPTIONS, ...resumedSettings.scheduleOptions } : DEFAULT_SCHEDULE_OPTIONS;
   });
 
   // Manual slot overrides: slot_id (1-indexed) -> globalTrayId (default mapping for single printer or all printers)
@@ -1836,6 +1837,7 @@ export function PrintModal({
             batch_id: useAltPlateGrid ? run.batchId ?? undefined : undefined,
             target_location: targetLocation,
             require_previous_success: scheduleOptions.requirePreviousSuccess,
+            respect_reservations: scheduleOptions.respectReservations,
             auto_off_after: scheduleOptions.autoOffAfter,
             gcode_injection: scheduleOptions.gcodeInjection,
             label: scheduleOptions.label ?? '',
@@ -1974,6 +1976,7 @@ export function PrintModal({
               extra_target_models: assignmentMode === 'model' && extraModels.length ? extraModels : undefined,
               target_location: assignmentMode === 'model' ? targetLocation : null,
               require_previous_success: scheduleOptions.requirePreviousSuccess,
+              respect_reservations: scheduleOptions.respectReservations,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
               label: scheduleOptions.label ?? '',
@@ -2157,6 +2160,7 @@ export function PrintModal({
       archive_id: isLibraryFile ? undefined : archiveId,
       library_file_id: isLibraryFile ? libraryFileId : undefined,
       require_previous_success: scheduleOptions.requirePreviousSuccess,
+      respect_reservations: scheduleOptions.respectReservations,
       auto_off_after: scheduleOptions.autoOffAfter,
       gcode_injection: scheduleOptions.gcodeInjection,
       label: scheduleOptions.label ?? '',
@@ -2207,6 +2211,7 @@ export function PrintModal({
               target_location: targetLocation,
               filament_overrides: filamentOverridesArray || null,
               require_previous_success: scheduleOptions.requirePreviousSuccess,
+              respect_reservations: scheduleOptions.respectReservations,
               auto_off_after: scheduleOptions.autoOffAfter,
               gcode_injection: scheduleOptions.gcodeInjection,
               label: scheduleOptions.label ?? '',
@@ -2271,6 +2276,7 @@ export function PrintModal({
                 // user did with them here (#3133).
                 filament_overrides: printerOverridesForPlate(printerId, plateId) ?? null,
                 require_previous_success: scheduleOptions.requirePreviousSuccess,
+                respect_reservations: scheduleOptions.respectReservations,
                 auto_off_after: scheduleOptions.autoOffAfter,
                 gcode_injection: scheduleOptions.gcodeInjection,
                 label: scheduleOptions.label ?? '',

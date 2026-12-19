@@ -54,6 +54,7 @@ EVENT_NAMES = {
     "first_layer_complete": "First Layer Complete",
     "print_pause_upcoming": "Pause Coming Up",
     "print_paused": "Print Paused",
+    "print_during_reservation": "Print During Reservation",
     "test": "Test Notification",
     # Queue notifications
     "queue_job_added": "Queue Job Added",

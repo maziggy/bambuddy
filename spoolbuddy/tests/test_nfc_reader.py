@@ -410,3 +410,104 @@ class TestPollLoopAfterAnError:
 
         assert not reader.available
         reader.poll.assert_not_called()
+
+
+class TestBrokenReader:
+    """#4044: a reader that stays broken is polled on, but rarely, and doesn't flood the log."""
+
+    HOUR = 3600.0
+
+    class Clock:
+        def __init__(self):
+            self.now = 1000.0
+
+        def sleep(self, seconds):
+            self.now += seconds
+
+        def monotonic(self):
+            return self.now
+
+    BUSY_STUCK = ("reset", "activate_type_a")  # every command times out
+    ACTIVATION_ONLY = ("activate_type_a",)  # the reset still works
+
+    def _broken(self, monkeypatch, calls: tuple[str, ...], tag_present: bool):
+        """A reader whose *calls* start to time out."""
+        clock = self.Clock()
+        nfc = DeafReader()
+        reader = _polling(nfc, monkeypatch)
+        monkeypatch.setattr(nfc_reader, "time", clock)
+        if tag_present:
+            assert reader.poll()[0] == "tag_detected"
+        failed_at: list[float] = []
+
+        def fail(*_args):
+            clock.sleep(2.0)
+            failed_at.append(clock.now)
+            raise TimeoutError("BUSY timeout")
+
+        working = {name: getattr(nfc, name) for name in calls}
+
+        def repair():
+            for name, call in working.items():
+                setattr(nfc, name, call)
+
+        for name in calls:
+            setattr(nfc, name, fail)
+        return clock, nfc, reader, failed_at, repair
+
+    @staticmethod
+    def _poll_for(clock, reader, seconds) -> list[str]:
+        """What nfc_poll_loop does: poll, then wait the poll interval."""
+        events = []
+        end = clock.now + seconds
+        while clock.now < end:
+            events.append(reader.poll()[0])
+            clock.sleep(0.3)
+        return events
+
+    @pytest.mark.parametrize("tag_present", [False, True], ids=["idle", "tag-present"])
+    @pytest.mark.parametrize("calls", [BUSY_STUCK, ACTIVATION_ONLY], ids=["busy-stuck", "activation-only"])
+    def test_an_hour_with_a_broken_reader_logs_little(self, monkeypatch, caplog, calls, tag_present):
+        clock, _nfc, reader, failed_at, _repair = self._broken(monkeypatch, calls, tag_present)
+
+        caplog.clear()
+        with caplog.at_level("WARNING", logger="daemon.nfc_reader"):
+            events = self._poll_for(clock, reader, self.HOUR)
+
+        assert set(events) == {"none"}
+        assert not reader.ok
+        # Retried about every 30 s, not every 2.3 s, with a warning for the first and every 10th
+        assert 100 < len(failed_at) < 130
+        assert len(caplog.records) == 1 + len(failed_at) // nfc_reader.ERROR_LOG_INTERVAL
+
+    def test_the_wait_grows_only_while_errors_keep_coming(self, monkeypatch):
+        clock, _nfc, reader, failed_at, _repair = self._broken(monkeypatch, self.BUSY_STUCK, tag_present=False)
+
+        self._poll_for(clock, reader, 300)
+
+        waits = [later - earlier - 2.0 for earlier, later in zip(failed_at, failed_at[1:], strict=False)]
+        # The first retries come at the poll interval, so a single error costs no time
+        assert all(wait < 0.5 for wait in waits[: nfc_reader.ERROR_FAST_RETRIES])
+        slow = waits[nfc_reader.ERROR_FAST_RETRIES :]
+        for wait, expected in zip(slow, [1, 2, 4, 8, 16, 30, 30], strict=False):
+            assert expected <= wait <= expected + 0.5
+
+    def test_a_reader_that_comes_back_finds_the_tag_and_starts_over(self, monkeypatch, caplog):
+        clock, nfc, reader, failed_at, repair = self._broken(monkeypatch, self.BUSY_STUCK, tag_present=False)
+        self._poll_for(clock, reader, 600)
+
+        repair()
+        assert "tag_detected" in self._poll_for(clock, reader, nfc_reader.ERROR_RETRY_MAX_S + 1)
+        assert reader.ok
+
+        # The next error is logged again and retried at the normal rate
+        nfc.errors = (nfc.tries + 1,)
+        with caplog.at_level("WARNING", logger="daemon.nfc_reader"):
+            caplog.clear()
+            reader.poll()
+            assert not reader.ok
+            assert [r.getMessage() for r in caplog.records] == ["NFC poll error: BUSY timeout"]
+            clock.sleep(0.3)
+            reader.poll()
+        assert reader.ok
+        assert reader.state == NFCState.TAG_PRESENT

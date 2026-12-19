@@ -58,6 +58,11 @@ class NFCReader:
             return False
 
     @property
+    def available(self) -> bool:
+        """Whether there is a reader to poll, also while `ok` is False after an error."""
+        return self._nfc is not None
+
+    @property
     def reader_type(self) -> str:
         """Return NFC reader hardware type."""
         return "PN5180" if self._nfc is not None else "Unknown"
@@ -225,6 +230,15 @@ class NFCReader:
                 self._init_rf()
             except Exception as e:
                 logger.warning("NFC pre-poll reset failed: %s", e)
+        elif self._miss_count > 0:
+            # The last try got no answer, which leaves the PN5180 deaf until a
+            # reset (see above). With only the light RF cycle the remaining tries
+            # would miss as well, and a tag still lying there would be reported
+            # as removed (#4044).
+            try:
+                self._init_rf()
+            except Exception as e:
+                logger.warning("NFC reset after a miss failed: %s", e)
         else:
             # Tag present: light RF cycle to reset card from ACTIVE back to IDLE
             # state after previous SELECT, so it responds to the next WUPA/REQA.

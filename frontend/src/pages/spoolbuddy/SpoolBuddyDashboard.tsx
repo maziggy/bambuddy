@@ -28,6 +28,8 @@ function tagsEquivalent(a: string | null | undefined, b: string | null | undefin
 
 // Above this many grams of stable weight a spool counts as lying on the scale
 const SPOOL_ON_SCALE_GRAMS = 20;
+// A stable weight that differs this much from the last one is another spool
+const SPOOL_SWAP_GRAMS = 50;
 // How long a spool lies there without a tag before the user is asked to turn it.
 // The reader keeps searching all the time.
 const TURN_HINT_DELAY_MS = 4000;
@@ -272,28 +274,37 @@ export function SpoolBuddyDashboard() {
   const currentWeight = sbState.weight;
   const weightStable = sbState.weightStable;
 
-  // Whether a spool lies on the scale. Only a stable weight changes the answer, so
-  // drift, taring or a hand turning the spool doesn't flicker between the states.
-  const [spoolOnScale, setSpoolOnScale] = useState(false);
+  // Which spool lies on the scale: 0 when it is empty, otherwise counted up with each
+  // spool put on it. Only a stable weight changes the answer, so drift, taring or a hand
+  // turning the spool doesn't flicker between the states. The scale may not report it as
+  // empty when spools are swapped quickly, so a spool-sized step counts as another spool.
+  const [spoolOnScale, setSpoolOnScale] = useState(0);
+  const lastStableWeight = useRef<number | null>(null);
   useEffect(() => {
     if (currentWeight === null) {
-      setSpoolOnScale(false);
-    } else if (weightStable) {
-      setSpoolOnScale(currentWeight > SPOOL_ON_SCALE_GRAMS);
+      lastStableWeight.current = null;
+      setSpoolOnScale(0);
+      return;
+    }
+    if (!weightStable) return;
+    const previous = lastStableWeight.current ?? 0;
+    lastStableWeight.current = currentWeight;
+    if (currentWeight <= SPOOL_ON_SCALE_GRAMS) {
+      setSpoolOnScale(0);
+    } else if (previous <= SPOOL_ON_SCALE_GRAMS || Math.abs(currentWeight - previous) >= SPOOL_SWAP_GRAMS) {
+      setSpoolOnScale((n) => n + 1);
     }
   }, [currentWeight, weightStable]);
 
-  // Runs from the moment the spool is on the scale until the scale is empty again
+  // Starts over with each spool and ends when the scale is empty
   const [turnHint, setTurnHint] = useState(false);
   useEffect(() => {
-    if (!spoolOnScale) {
-      setTurnHint(false);
-      return;
-    }
+    setTurnHint(false);
+    if (spoolOnScale === 0) return;
     const timer = setTimeout(() => setTurnHint(true), TURN_HINT_DELAY_MS);
     return () => clearTimeout(timer);
   }, [spoolOnScale]);
-  const scanState: ScanState = !spoolOnScale || currentTagId ? 'ready' : turnHint ? 'turn' : 'searching';
+  const scanState: ScanState = spoolOnScale === 0 || currentTagId ? 'ready' : turnHint ? 'turn' : 'searching';
 
   // Stabilized scale display: only update when change exceeds threshold to prevent bouncing
   const stableDisplayWeight = useRef<number | null>(null);

@@ -251,10 +251,45 @@ describe('SpoolBuddyDashboard', () => {
       expect(screen.getByText('Still searching…')).toBeDefined();
     });
 
+    it('starts over for another spool put down before the scale reported empty', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      wait(4000);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+
+      // Quick swap: the empty scale is only seen as an unstable reading
+      setSbState({ weight: 3, weightStable: false });
+      setSbState({ weight: 900, weightStable: false });
+      setSbState({ weight: 900, weightStable: true });
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(3999);
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(1);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+    });
+
+    it('does not start over when the weight of the same spool settles', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      wait(3000);
+      setSbState({ weight: 492, weightStable: true });
+      wait(1000);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+    });
+
     it('is ready again when the scale stops reporting', () => {
       const setSbState = renderLive({ weight: 480, weightStable: true });
       setSbState({ weight: null, weightStable: false });
       expect(screen.getByText('Ready to scan')).toBeDefined();
+    });
+
+    it('does not claim the tag is missing when its card was closed', () => {
+      const tagged = { weight: 480, weightStable: true, unknownTagUid: 'EE:FF' as unknown as null };
+      renderLive(tagged);
+      fireEvent.click(screen.getByText('Close'));
+      wait(4000);
+      expect(screen.getByText('Ready to scan')).toBeDefined();
+      expect(screen.queryByText('Searching for tag…')).toBeNull();
+      expect(screen.queryByText('Still searching…')).toBeNull();
+      expect(arc()).toBeNull();
     });
 
     it('shows the spool card instead once the tag is read', () => {

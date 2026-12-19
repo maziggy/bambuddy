@@ -224,8 +224,7 @@ class NFCReader:
             # Full hardware reset before every idle poll. Each activate_type_a()
             # call that returns None corrupts the PN5180 state — subsequent calls
             # silently fail even when a tag is present. Only a full RST pin toggle
-            # recovers the reader. ~240ms overhead per poll, giving ~1.8 Hz poll
-            # rate which is fine for a spool tag reader.
+            # recovers the reader.
             try:
                 self._init_rf()
             except Exception as e:

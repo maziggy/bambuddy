@@ -500,6 +500,7 @@ class BusyLines:
         self.busy = list(busy)
         self.now = 0.0
         self.nss_low_at: list[float] = []
+        self.rst_at: list[tuple[float, object]] = []
         monkeypatch.setattr(mod, "time", types.SimpleNamespace(sleep=self._sleep, monotonic=lambda: self.now))
 
     def _sleep(self, seconds):
@@ -514,6 +515,8 @@ class BusyLines:
     def set_value(self, pin, value):
         if pin == self.mod.NSS_PIN and value == self.mod.gpiod.line.Value.INACTIVE:
             self.nss_low_at.append(self.now)
+        if pin == self.mod.RST_PIN:
+            self.rst_at.append((self.now, value))
 
     def reader(self):
         nfc = self.mod.PN5180.__new__(self.mod.PN5180)
@@ -562,3 +565,25 @@ class TestBusyHandshake:
             lines.reader().write_reg(0x03, 0xFFFFFFFF)
 
         assert lines.nss_low_at == []
+
+
+class TestReset:
+    """The reset waits are short, but keep the datasheet's minimums and the wait for BUSY LOW (#4044)."""
+
+    def test_the_datasheet_times_are_kept(self, pn5180_mod, monkeypatch):
+        lines = BusyLines(pn5180_mod, monkeypatch)
+
+        lines.reader().reset()
+
+        value = pn5180_mod.gpiod.line.Value
+        (low_at, low), (high_at, high) = lines.rst_at
+        assert (low, high) == (value.INACTIVE, value.ACTIVE)
+        assert high_at - low_at >= 10e-6  # t_reset, Table 129
+        assert lines.now - high_at >= 2.5e-3  # t_boot, Table 141
+
+    def test_a_reader_still_booting_is_waited_for(self, pn5180_mod, monkeypatch):
+        lines = BusyLines(pn5180_mod, monkeypatch, busy=[(0.0, 0.300)])
+
+        lines.reader().reset()
+
+        assert lines.now >= 0.300

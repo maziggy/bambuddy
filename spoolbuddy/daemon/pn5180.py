@@ -44,6 +44,14 @@ SPI_SPEED_HZ = _env_int("SPOOLBUDDY_NFC_SPI_SPEED_HZ", 500_000)
 # the HIGH never comes: waiting longer only adds that time to every command (#4044)
 BUSY_HIGH_TIMEOUT_S = 0.001
 
+# Reset timing. The PN5180 datasheet asks for at least 10 us of RESET_N LOW
+# (t_reset, Table 129) and gives 2.3-2.5 ms until the chip takes commands
+# (t_boot, Table 141); both waits leave a wide margin. reset() still waits for
+# BUSY LOW afterwards (#4044).
+RESET_LOW_S = 0.005
+RESET_BOOT_S = 0.015
+RESET_SETTLE_S = 0.005
+
 # Bambu Lab MIFARE Classic key derivation constants (from pico-nfc-bridge.ino)
 BAMBU_MASTER_KEY = bytes(
     [
@@ -222,11 +230,11 @@ class PN5180:
 
     def reset(self):
         self._lines.set_value(RST_PIN, gpiod.line.Value.INACTIVE)
-        time.sleep(0.050)
+        time.sleep(RESET_LOW_S)
         self._lines.set_value(RST_PIN, gpiod.line.Value.ACTIVE)
-        time.sleep(0.100)
+        time.sleep(RESET_BOOT_S)
         self._wait_busy(2.0)
-        time.sleep(0.050)
+        time.sleep(RESET_SETTLE_S)
 
     def load_rf_config(self, tx, rx):
         self.write_reg(0x03, 0xFFFFFFFF)  # Clear IRQs first

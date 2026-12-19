@@ -1,8 +1,22 @@
-"""Tests for daemon.nfc_reader — tray UUID extraction and raw blocks from Bambu tag blocks."""
+"""Tests for daemon.nfc_reader — tag presence, NTAG writes, and tray UUID and raw blocks from Bambu tag blocks."""
 
-from unittest.mock import MagicMock
+import asyncio
+import types
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from daemon.nfc_reader import NFCReader, NFCState, _extract_tray_uuid, _raw_blocks, capacity_refusal, choose_ndef
+import pytest
+from daemon import nfc_reader
+from daemon.config import Config
+from daemon.main import nfc_poll_loop
+from daemon.nfc_reader import (
+    MISS_THRESHOLD,
+    NFCReader,
+    NFCState,
+    _extract_tray_uuid,
+    _raw_blocks,
+    capacity_refusal,
+    choose_ndef,
+)
 
 # Measured on a real spool: block 9 equals the tray_uuid the AMS reports (#984).
 BLOCK9 = bytes.fromhex("9E0B0717BEE94D7887EB1D8DFD1A14F3")
@@ -246,3 +260,153 @@ class TestCapacityRefusal:
     def test_an_unread_cc_proves_nothing(self):
         assert capacity_refusal(None, 500) is None
         assert capacity_refusal(b"\xe1", 500) is None
+
+
+class DeafReader:
+    """A PN5180 that, after a try without an answer, hears nothing until it is reset (#4044)."""
+
+    UID = bytes.fromhex("04A1B2C3D4E5F6")
+
+    def __init__(self, misses=(), errors=(), removed_at=None):
+        self.misses = misses  # numbers of the tries the tag on the reader does not answer
+        self.errors = errors  # numbers of the tries that raise
+        self.removed_at = removed_at  # number of the first try without a tag
+        self.tries = 0
+        self.resets = 0
+        self.deaf = False
+
+    def reset(self):
+        self.resets += 1
+        self.deaf = False
+
+    def load_rf_config(self, _tx, _rx):
+        pass
+
+    def rf_on(self):
+        pass
+
+    def rf_off(self):
+        pass
+
+    def set_transceive_mode(self):
+        pass
+
+    def activate_type_a(self):
+        self.tries += 1
+        if self.tries in self.errors:
+            raise TimeoutError("BUSY timeout")
+        gone = self.removed_at is not None and self.tries >= self.removed_at
+        if self.deaf or gone or self.tries in self.misses:
+            self.deaf = True
+            return None
+        return self.UID, 0x00
+
+
+def _polling(nfc: DeafReader, monkeypatch) -> NFCReader:
+    monkeypatch.setattr(nfc_reader, "time", types.SimpleNamespace(sleep=lambda _s: None, monotonic=lambda: 0.0))
+    reader = NFCReader()  # no hardware in the tests, so it starts without a reader
+    reader._nfc = nfc
+    reader._ok = True
+    return reader
+
+
+class TestMissWithTagPresent:
+    """#4044: one missed answer must not report a tag as removed that still lies on the reader."""
+
+    def test_a_single_miss_keeps_the_tag(self, monkeypatch):
+        reader = _polling(DeafReader(misses=(3,)), monkeypatch)
+
+        events = [reader.poll()[0] for _ in range(10)]
+
+        assert events == ["tag_detected"] + ["none"] * 9
+        assert reader.state == NFCState.TAG_PRESENT
+
+    def test_the_reader_is_reset_only_after_a_miss(self, monkeypatch):
+        nfc = DeafReader(misses=(3,))
+        reader = _polling(nfc, monkeypatch)
+
+        resets = []
+        for _ in range(5):
+            reader.poll()
+            resets.append(nfc.resets)
+
+        # Try 1 finds the tag (idle poll), try 3 misses, so only try 4 starts with a reset
+        assert resets == [1, 1, 1, 2, 2]
+
+    def test_a_removed_tag_is_still_reported_after_the_same_number_of_misses(self, monkeypatch):
+        reader = _polling(DeafReader(removed_at=2), monkeypatch)
+
+        events = [reader.poll()[0] for _ in range(1 + MISS_THRESHOLD)]
+
+        assert events == ["tag_detected"] + ["none"] * (MISS_THRESHOLD - 1) + ["tag_removed"]
+        assert reader.state == NFCState.IDLE
+
+    def test_a_failed_reset_after_a_miss_does_not_escape_poll(self, monkeypatch):
+        nfc = DeafReader(misses=(2,))
+        reader = _polling(nfc, monkeypatch)
+        reader.poll()
+        reader.poll()
+        nfc.reset = MagicMock(side_effect=TimeoutError("BUSY timeout"))
+
+        assert reader.poll() == ("none", None)
+
+
+class TestPollLoopAfterAnError:
+    """#4044: one reader error stopped the search until the service was restarted."""
+
+    async def _run(self, nfc, until) -> AsyncMock:
+        api = AsyncMock()
+        config = Config(
+            backend_url="http://localhost:5000",
+            api_key="test-key",
+            device_id="dev-1",
+            hostname="test-host",
+            nfc_poll_interval=0.0,
+        )
+
+        async def _inline_to_thread(fn, *args, **kwargs):
+            return fn(*args, **kwargs)
+
+        with patch("daemon.main.asyncio.to_thread", _inline_to_thread):
+            task = asyncio.create_task(nfc_poll_loop(config, api, {"nfc": nfc, "display": MagicMock()}))
+            for _ in range(50):
+                await asyncio.sleep(0)
+                if until(api):
+                    break
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        return api
+
+    @pytest.mark.asyncio
+    async def test_the_tag_is_found_after_a_reader_error(self, monkeypatch):
+        nfc = DeafReader(errors=(1,))
+        reader = _polling(nfc, monkeypatch)
+        nfc.close = MagicMock()
+
+        api = await self._run(reader, lambda api: api.tag_scanned.await_count)
+
+        api.tag_scanned.assert_awaited_once()
+        assert api.tag_scanned.await_args.kwargs["tag_uid"] == DeafReader.UID.hex().upper()
+        assert reader.ok
+
+    def test_ok_is_false_until_a_poll_succeeds_again(self, monkeypatch):
+        reader = _polling(DeafReader(errors=(1,)), monkeypatch)
+
+        reader.poll()
+        assert not reader.ok
+        assert reader.available
+
+        reader.poll()
+        assert reader.ok
+
+    @pytest.mark.asyncio
+    async def test_without_a_reader_nothing_is_polled(self):
+        reader = NFCReader()
+        reader._nfc = None
+        reader.poll = MagicMock()
+
+        await self._run(reader, lambda api: False)
+
+        assert not reader.available
+        reader.poll.assert_not_called()

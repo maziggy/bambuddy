@@ -2,7 +2,8 @@
 
 Key learnings from pico-nfc-bridge.ino:
 - Must call setTransceiveMode() before every SEND_DATA
-- waitBusy() must wait for HIGH then LOW (not just LOW)
+- waitBusy() must wait for HIGH then LOW (not just LOW), and only briefly for
+  HIGH: after a short command BUSY is usually LOW again already (#4044)
 - Bambu tags are MIFARE Classic 1K (ISO 14443A), not ISO 15693
 - SPI at 500kHz, 5us CS setup, 100us post-CS delay
 - MFC_AUTHENTICATE (0x0C) is a PN5180 host command — Crypto1 handled in hardware
@@ -37,6 +38,11 @@ NSS_PIN = _env_int("SPOOLBUDDY_NFC_NSS_PIN", 23)  # Manual CS by default
 SPI_BUS = _env_int("SPOOLBUDDY_NFC_SPI_BUS", 0)
 SPI_DEVICE = _env_int("SPOOLBUDDY_NFC_SPI_DEVICE", 0)
 SPI_SPEED_HZ = _env_int("SPOOLBUDDY_NFC_SPI_SPEED_HZ", 500_000)
+
+# How long to wait for BUSY to go HIGH after a command. BUSY rises while the frame
+# is still being sent, so once NSS is back HIGH a short command is often done and
+# the HIGH never comes: waiting longer only adds that time to every command (#4044)
+BUSY_HIGH_TIMEOUT_S = 0.001
 
 # Bambu Lab MIFARE Classic key derivation constants (from pico-nfc-bridge.ino)
 BAMBU_MASTER_KEY = bytes(
@@ -150,7 +156,17 @@ class PN5180:
         self._lines.release()
         self._chip.close()
 
+    def _wait_busy_low(self, timeout_s=1.0):
+        """Wait until the PN5180 is done with the previous frame; raises TimeoutError."""
+        deadline = time.monotonic() + timeout_s
+        while self._lines.get_value(BUSY_PIN) == gpiod.line.Value.ACTIVE:
+            if time.monotonic() > deadline:
+                raise TimeoutError("BUSY timeout")
+            time.sleep(0.0001)
+
     def _cs_low(self):
+        # A frame may only start with BUSY LOW (PN5180 datasheet, 11.4.1)
+        self._wait_busy_low()
         self._lines.set_value(NSS_PIN, gpiod.line.Value.INACTIVE)
         time.sleep(0.000005)  # 5us setup
 
@@ -160,18 +176,14 @@ class PN5180:
 
     def _wait_busy(self, timeout_s=1.0):
         """Wait for BUSY to go HIGH (processing) then LOW (done) — matches Pico firmware."""
-        deadline = time.monotonic() + min(timeout_s, 0.010)
+        deadline = time.monotonic() + min(timeout_s, BUSY_HIGH_TIMEOUT_S)
         # Wait for BUSY HIGH (PN5180 started processing)
         while self._lines.get_value(BUSY_PIN) != gpiod.line.Value.ACTIVE:
             if time.monotonic() > deadline:
                 break  # Timeout waiting for HIGH — command may have processed already
             time.sleep(0.00001)
         # Wait for BUSY LOW (PN5180 done)
-        deadline = time.monotonic() + timeout_s
-        while self._lines.get_value(BUSY_PIN) == gpiod.line.Value.ACTIVE:
-            if time.monotonic() > deadline:
-                raise TimeoutError("BUSY timeout")
-            time.sleep(0.0001)
+        self._wait_busy_low(timeout_s)
 
     def _cmd(self, data):
         self._cs_low()

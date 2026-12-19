@@ -118,7 +118,9 @@ async def nfc_poll_loop(config: Config, api: APIClient, shared: dict):
                 continue
 
             nfc: NFCReader | None = shared.get("nfc")
-            if not nfc or not nfc.ok:
+            # Not nfc.ok: it is False after a reader error, and poll() is what
+            # recovers from one (#4044)
+            if not nfc or not nfc.available:
                 await asyncio.sleep(config.nfc_poll_interval)
                 continue
 

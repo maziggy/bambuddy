@@ -2989,6 +2989,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Utskrifter som startats på skrivaren, i Bambu Studio eller i Handy-appen arkiveras också av Bambuddy. Med detta påslaget får de samma resultatfråga som utskrifter från kön.',
     confirmDefaultGoodOnPlateClear: 'Räkna obesvarade resultat som godkända när plattan rensas',
     confirmDefaultGoodOnPlateClearDescription: 'När plattan rensas (manuellt eller av nästa utskrift i kön) och utskriftens resultatfråga fortfarande är obesvarad, registreras utskriften automatiskt som en godkänd del. Utskriften räknas då som godkänd så snart plattan rensas; ett svar via Telegram eller länk därefter visar bara det registrerade resultatet.',
+    queueWakeAwaitingPlateClear: "Slå på en skrivare som väntar på bekräftelse av tömd platta",
+    queueWakeAwaitingPlateClearDescription: "För ett jobb i kö för en viss skrivare. Av: en avstängd skrivare förblir avstängd tills plattan är bekräftad som tömd; sedan slår kön på den via dess smarta kontakt. På: den slås på ändå, till exempel för att kontrollera plattan med kameran. Jobb för en skrivarmodell slår aldrig på en skrivare som väntar på den bekräftelsen.",
     defaultNozzleOffsetCali: 'Munstyckesoffsetkalibrering',
     defaultNozzleOffsetCaliDesc: 'Kalibrera offsetar mellan värmeblock',
     tempFanPresetsTitle: 'Temperatur- och fläktförinställningar',

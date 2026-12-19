@@ -2959,6 +2959,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Wydruki uruchomione na drukarce, w Bambu Studio lub w aplikacji Handy również są archiwizowane przez Bambuddy. Po włączeniu otrzymują to samo pytanie o wynik co wydruki z kolejki.',
     confirmDefaultGoodOnPlateClear: 'Traktuj nieudzielone odpowiedzi o wyniku jako dobre po zwolnieniu płyty',
     confirmDefaultGoodOnPlateClearDescription: 'Gdy płyta zostanie zwolniona (ręcznie lub przez następny wydruk z kolejki), a pytanie o wynik wydruku nadal nie ma odpowiedzi, automatycznie zapisz go jako dobrą część. Wydruk liczy się wtedy jako dobry od razu po zwolnieniu płyty; późniejsza odpowiedź przez Telegram lub link pokazuje już tylko zapisany wynik.',
+    queueWakeAwaitingPlateClear: "Włącz drukarkę czekającą na potwierdzenie płyty",
+    queueWakeAwaitingPlateClearDescription: "Dla zadania w kolejce na konkretnej drukarce. Wyłączone: wyłączona drukarka pozostaje wyłączona, dopóki jej płyta nie zostanie potwierdzona; potem kolejka włącza ją przez inteligentne gniazdko. Włączone: drukarka jest włączana mimo to, na przykład aby sprawdzić płytę przez kamerę. Zadania dla modelu drukarki nigdy nie włączają drukarki czekającej na swoją płytę.",
     defaultNozzleOffsetCali: 'Kalibracja przesunięcia dysz',
     defaultNozzleOffsetCaliDesc: 'Kalibruj przesunięcia między hotendami',
     tempFanPresetsTitle: 'Wartości temperatury i wentylatora',

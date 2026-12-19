@@ -2814,6 +2814,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: '프린터, Bambu Studio 또는 Handy 앱에서 시작한 인쇄도 Bambuddy에 보관됩니다. 이 옵션을 켜면 대기열 인쇄와 동일한 결과 확인을 받습니다.',
     confirmDefaultGoodOnPlateClear: '플레이트 비움 시 미응답 결과를 양품으로 기록',
     confirmDefaultGoodOnPlateClearDescription: '플레이트 비움이 확인될 때(수동 또는 다음 대기열 인쇄에 의해) 해당 인쇄의 결과 확인이 아직 응답되지 않았다면 자동으로 양품으로 기록합니다. 플레이트를 비우는 순간 해당 인쇄는 양품으로 처리되며, 그 뒤에 텔레그램이나 링크로 답해도 이미 기록된 결과만 표시됩니다.',
+    queueWakeAwaitingPlateClear: "플레이트 확인을 기다리는 프린터 켜기",
+    queueWakeAwaitingPlateClearDescription: "특정 프린터에 대기 중인 작업에 적용됩니다. 끔: 꺼진 프린터는 플레이트가 확인될 때까지 꺼진 상태로 유지되며, 확인 후 대기열이 스마트 플러그로 켭니다. 켬: 그래도 켭니다(예: 카메라로 플레이트를 확인하기 위해). 프린터 모델용 작업은 플레이트 확인을 기다리는 프린터를 켜지 않습니다.",
     defaultNozzleOffsetCali: '노즐 오프셋 보정',
     defaultNozzleOffsetCaliDesc: '핫엔드 간 오프셋 보정',
     tempFanPresetsTitle: '온도 및 팬 프리셋',

@@ -2937,6 +2937,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Drucke, die am Drucker, in Bambu Studio oder in der Handy-App gestartet wurden, landen ebenfalls im Archiv. Mit dieser Option bekommen sie dieselbe Ergebnisabfrage wie Aufträge aus der Warteschlange.',
     confirmDefaultGoodOnPlateClear: 'Unbeantwortete Ergebnisse beim Räumen der Druckplatte als gut zählen',
     confirmDefaultGoodOnPlateClearDescription: 'Wenn die Druckplatte als geräumt gilt (manuell bestätigt oder durch den nächsten geplanten Druck) und die Ergebnisabfrage des Drucks noch unbeantwortet ist, wird er automatisch als Gutteil erfasst. Der Druck gilt dann als gut, sobald die Druckplatte als geräumt gilt; eine Telegram- oder Link-Antwort danach zeigt nur noch das gespeicherte Ergebnis.',
+    queueWakeAwaitingPlateClear: "Drucker einschalten, der auf die Räumbestätigung wartet",
+    queueWakeAwaitingPlateClearDescription: "Für einen Auftrag, der für einen bestimmten Drucker eingereiht ist. Aus: Ein ausgeschalteter Drucker bleibt aus, bis seine Druckplatte als geräumt bestätigt ist; dann schaltet die Warteschlange ihn über seinen Smart Plug ein. An: Er wird trotzdem eingeschaltet, etwa um die Druckplatte über seine Kamera zu prüfen. Aufträge für ein Druckermodell schalten einen Drucker, der auf die Räumbestätigung wartet, nie ein.",
     defaultNozzleOffsetCali: 'Düsenversatz-Kalibrierung',
     defaultNozzleOffsetCaliDesc: 'Versatz zwischen den Hotends kalibrieren',
     tempFanPresetsTitle: 'Temperatur- und Lüfter-Vorgaben',

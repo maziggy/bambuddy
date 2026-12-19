@@ -2892,6 +2892,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Le stampe avviate sulla stampante, in Bambu Studio o nell\'app Handy vengono archiviate anche da Bambuddy. Con questa opzione ricevono la stessa richiesta di esito dei lavori in coda.',
     confirmDefaultGoodOnPlateClear: 'Conta gli esiti senza risposta come buoni alla liberazione del piatto',
     confirmDefaultGoodOnPlateClearDescription: 'Quando il piatto viene liberato (manualmente o dalla stampa successiva in coda) e la richiesta di esito della stampa è ancora senza risposta, registra automaticamente il pezzo come buono. La stampa vale come buona non appena il piatto viene liberato; una risposta successiva via Telegram o tramite link mostra solo il risultato registrato.',
+    queueWakeAwaitingPlateClear: "Accendi una stampante in attesa della conferma del piatto",
+    queueWakeAwaitingPlateClearDescription: "Per un lavoro in coda su una stampante specifica. Disattivato: una stampante spenta resta spenta finché il suo piatto non è confermato; poi la coda la accende tramite la sua presa smart. Attivato: viene accesa comunque, ad esempio per controllare il piatto con la sua telecamera. I lavori per un modello di stampante non accendono mai una stampante in attesa del suo piatto.",
     defaultNozzleOffsetCali: 'Calibrazione offset ugelli',
     defaultNozzleOffsetCaliDesc: 'Calibra gli offset tra gli hotend',
     tempFanPresetsTitle: 'Preset di temperatura e ventola',

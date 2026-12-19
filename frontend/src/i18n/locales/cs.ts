@@ -2959,6 +2959,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Tisky spuštěné na tiskárně, v Bambu Studiu nebo v aplikaci Handy Bambuddy také archivuje. Je-li tato volba zapnutá, dostanou stejný dotaz na výsledek jako tisky z fronty.',
     confirmDefaultGoodOnPlateClear: 'Při uvolnění podložky počítat nezodpovězené výsledky jako dobré',
     confirmDefaultGoodOnPlateClearDescription: 'Když je podložka uvolněna (ručně nebo dalším tiskem z fronty) a dotaz na výsledek tisku stále není zodpovězen, zaznamená se automaticky jako dobrý díl. Tisk se pak počítá jako dobrý hned po uvolnění podložky; pozdější odpověď přes Telegram nebo odkaz už jen zobrazí zaznamenaný výsledek.',
+    queueWakeAwaitingPlateClear: "Zapnout tiskárnu, která čeká na potvrzení podložky",
+    queueWakeAwaitingPlateClearDescription: "Pro úlohu zařazenou na jednu tiskárnu. Vypnuto: vypnutá tiskárna zůstane vypnutá, dokud není potvrzena její podložka; potom ji fronta zapne přes chytrou zásuvku. Zapnuto: zapne se i tak, například kvůli kontrole podložky kamerou. Úlohy pro model tiskárny nikdy nezapnou tiskárnu, která čeká na svou podložku.",
     defaultNozzleOffsetCali: 'Kalibrace odsazení trysek',
     defaultNozzleOffsetCaliDesc: 'Kalibrovat odsazení mezi hotendy',
     tempFanPresetsTitle: 'Předvolby teplot a ventilátoru',

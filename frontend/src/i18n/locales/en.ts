@@ -2959,6 +2959,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Prints started at the printer, in Bambu Studio or in the Handy app are archived by Bambuddy too. With this on, they get the same outcome prompt as queued prints.',
     confirmDefaultGoodOnPlateClear: 'Count unanswered outcomes as good on plate release',
     confirmDefaultGoodOnPlateClearDescription: 'When the plate is released (manually or by the next queued print) and the print\'s outcome prompt is still unanswered, record it as a good part automatically. The print then counts as good as soon as the plate is released; a Telegram or link answer after that only shows the recorded result.',
+    queueWakeAwaitingPlateClear: "Switch on a printer waiting for plate confirmation",
+    queueWakeAwaitingPlateClearDescription: "For a job queued on one printer. Off: a printer that is switched off stays off until its plate is confirmed, then the queue switches it on through its smart plug. On: it is switched on anyway, for example to check the plate on its camera. Jobs for a printer model never switch on a printer waiting for its plate.",
     defaultNozzleOffsetCali: 'Nozzle Offset Calibration',
     defaultNozzleOffsetCaliDesc: 'Calibrate the offsets between hotends',
     tempFanPresetsTitle: 'Temperature & Fan Presets',

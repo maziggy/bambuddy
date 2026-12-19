@@ -2940,6 +2940,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Las impresiones iniciadas en la impresora, en Bambu Studio o en la app Handy también se archivan en Bambuddy. Con esta opción reciben la misma pregunta de resultado que los trabajos de la cola.',
     confirmDefaultGoodOnPlateClear: 'Contar resultados sin responder como buenos al despejar la cama',
     confirmDefaultGoodOnPlateClearDescription: 'Cuando se despeja la cama (manualmente o por la siguiente impresión en cola) y la pregunta sobre el resultado de la impresión sigue sin responder, registrarla automáticamente como pieza buena. La impresión cuenta entonces como buena en cuanto se despeja la cama; una respuesta posterior por Telegram o por enlace solo muestra el resultado ya registrado.',
+    queueWakeAwaitingPlateClear: "Encender una impresora que espera la confirmación de cama despejada",
+    queueWakeAwaitingPlateClearDescription: "Para un trabajo en cola en una impresora concreta. Desactivado: una impresora apagada sigue apagada hasta que se confirme que su cama está despejada; entonces la cola la enciende con su enchufe inteligente. Activado: se enciende de todos modos, por ejemplo para revisar la cama con su cámara. Los trabajos para un modelo de impresora nunca encienden una impresora que espera esa confirmación.",
     defaultNozzleOffsetCali: 'Calibración del offset de boquillas',
     defaultNozzleOffsetCaliDesc: 'Calibrar los desplazamientos entre fusores',
     tempFanPresetsTitle: 'Predefinidos de temperatura y ventilador',

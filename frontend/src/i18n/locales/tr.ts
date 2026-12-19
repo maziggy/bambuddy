@@ -2941,6 +2941,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: 'Yazıcıda, Bambu Studio\'da veya Handy uygulamasında başlatılan baskılar da Bambuddy tarafından arşivlenir. Bu seçenek açıkken, kuyruktaki baskılarla aynı sonuç sorusunu alırlar.',
     confirmDefaultGoodOnPlateClear: 'Plaka temizlendiğinde yanıtsız sonuçları iyi olarak say',
     confirmDefaultGoodOnPlateClearDescription: 'Plaka temizlendi olarak onaylandığında (elle veya kuyruktaki bir sonraki baskıyla) ve baskının sonuç sorusu hâlâ yanıtsızsa, otomatik olarak iyi parça olarak kaydet. Plaka temizlendiği anda baskı iyi sayılır; sonrasında Telegram veya bağlantı üzerinden verilen yanıt yalnızca kayıtlı sonucu gösterir.',
+    queueWakeAwaitingPlateClear: "Plaka onayı bekleyen yazıcıyı aç",
+    queueWakeAwaitingPlateClearDescription: "Belirli bir yazıcıya sıraya alınmış bir iş için. Kapalı: kapalı bir yazıcı, plakası onaylanana kadar kapalı kalır; ardından sıra onu akıllı prizi üzerinden açar. Açık: yine de açılır, örneğin plakayı kamerasından kontrol etmek için. Bir yazıcı modeli için olan işler, plakasını bekleyen bir yazıcıyı asla açmaz.",
     defaultNozzleOffsetCali: 'Nozül Ofset Kalibrasyonu',
     defaultNozzleOffsetCaliDesc: 'Hotendler arasındaki ofsetleri kalibre et',
     tempFanPresetsTitle: 'Sıcaklık ve Fan Ön Ayarları',

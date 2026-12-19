@@ -2937,6 +2937,8 @@ export default {
     confirmOutcomeExternalPrintsDesc: '在印表機、Bambu Studio 或 Handy 應用程式中啟動的列印同樣會被 Bambuddy 封存。開啟後，它們會收到與佇列列印相同的成品確認。',
     confirmDefaultGoodOnPlateClear: '熱床清空時將未回答的結果計為良品',
     confirmDefaultGoodOnPlateClearDescription: '當熱床被清空（手動或由下一個佇列列印觸發）而該列印的成品結果詢問仍未回答時，自動將其記錄為良品。熱床被清空後，該列印即算作良品；之後透過 Telegram 或連結作答只會顯示已記錄的結果。',
+    queueWakeAwaitingPlateClear: "開啟等待熱床確認的印表機",
+    queueWakeAwaitingPlateClearDescription: "適用於排入指定印表機的任務。關閉：已關機的印表機會保持關機，直到確認熱床已清理，之後佇列透過智慧插座開啟它。開啟：仍會開啟，例如用於透過攝影機檢查熱床。依印表機型號排入的任務從不開啟等待熱床確認的印表機。",
     defaultNozzleOffsetCali: '噴嘴偏移校準',
     defaultNozzleOffsetCaliDesc: '校準熱端之間的偏移',
     tempFanPresetsTitle: '溫度與風扇預設',

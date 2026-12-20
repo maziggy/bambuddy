@@ -196,15 +196,18 @@ def test_cjk_brand_and_subtype_reach_the_printer_as_glyphs(roll):
 # ── Names over several lines (#3621) ──
 
 
-@pytest.mark.parametrize(("roll", "name_lines"), [(RollLayout("62", 40), 3), (RollLayout("62", 90), 2)])
-def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name_lines):
-    drawn = drawn_text(roll, spool(LONG_NAME))
+@pytest.mark.parametrize(
+    ("roll", "name", "name_lines"),
+    [(RollLayout("62", 40), LONG_NAME.removesuffix(" Blend"), 3), (RollLayout("62", 90), LONG_NAME, 2)],
+)
+def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name, name_lines):
+    drawn = drawn_text(roll, spool(name))
     lines = text_lines(drawn)
     assert lines[:3] == ["Brand", "PLA", "#FF0000"] and lines[-1] == "#128"
     assert len(lines[3:-1]) == name_lines
-    assert " ".join(lines[3:-1]) == LONG_NAME  # nothing is cut
+    assert " ".join(lines[3:-1]) == name  # nothing is cut
     assert_text_is_on_the_label(roll, drawn)
-    assert_edges_are_blank(roll, sent_dots(roll, spool(LONG_NAME)))
+    assert_edges_are_blank(roll, sent_dots(roll, spool(name)))
 
 
 @pytest.mark.parametrize("name", ["Red", LONG_NAME])

@@ -51,6 +51,7 @@ for label-printer software that takes images.
 from __future__ import annotations
 
 import io
+import math
 import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -63,6 +64,7 @@ from PIL import Image
 from reportlab.lib.colors import Color, HexColor, black, white
 from reportlab.lib.pagesizes import A4, letter
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as rl_canvas
@@ -289,12 +291,7 @@ def _hex_code_label(rgba: str | None) -> str:
 # ── QR generation ────────────────────────────────────────────────────────────
 
 
-def _qr_png_bytes(payload: str, *, box_size: int = 4, border: int = 2) -> bytes:
-    """Render ``payload`` as a tight QR PNG. Empty payload returns empty bytes
-    so callers can skip drawing without checking ahead of time.
-    """
-    if not payload:
-        return b""
+def _make_qr(payload: str, *, box_size: int = 4, border: int = 2) -> qrcode.QRCode:
     qr = qrcode.QRCode(
         version=None,
         # ERROR_CORRECT_L (7% recovery) rather than M (15%): a label QR only
@@ -309,7 +306,16 @@ def _qr_png_bytes(payload: str, *, box_size: int = 4, border: int = 2) -> bytes:
     )
     qr.add_data(payload)
     qr.make(fit=True)
-    img = qr.make_image(fill_color="black", back_color="white")
+    return qr
+
+
+def _qr_png_bytes(payload: str, *, box_size: int = 4, border: int = 2) -> bytes:
+    """Render ``payload`` as a tight QR PNG. Empty payload returns empty bytes
+    so callers can skip drawing without checking ahead of time.
+    """
+    if not payload:
+        return b""
+    img = _make_qr(payload, box_size=box_size, border=border).make_image(fill_color="black", back_color="white")
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -363,10 +369,61 @@ def _draw_qr(c: rl_canvas.Canvas, x: float, y: float, size: float, payload: str)
     png = _qr_png_bytes(payload)
     if not png:
         return
-    from reportlab.lib.utils import ImageReader
-
     img = ImageReader(io.BytesIO(png))
     c.drawImage(img, x, y, width=size, height=size, mask="auto")
+
+
+# One dot of a 203 dpi label printer, in points. A module that is not a whole
+# number of dots prints two or three dots wide by turns, and the black of a
+# thermal print grows into the narrow gaps, so phones fail to read it (#4056).
+_DOT = 72 / 203
+
+
+def _whole_dot_qr(payload: str, inner_w: float, inner_h: float) -> tuple[Image.Image, float] | None:
+    """The QR for a black-and-white label as (bitmap, edge length in points),
+    each module a whole number of 203 dpi dots and the bitmap one pixel a dot.
+
+    Four dots a module where that fits, else fewer; more where four would make
+    the code smaller than ``_roomy_qr_size``, which it never is. ``None`` when
+    there is nothing to encode or no whole number of dots fits.
+    """
+    if not payload:
+        return None
+    qr = _make_qr(payload)
+    modules = qr.modules_count + 2 * qr.border
+    smallest = _roomy_qr_size(inner_w, inner_h)
+    largest = min(inner_h, inner_w * 0.45)
+    dots = max(4, math.ceil(smallest / (modules * _DOT)))
+    while dots * modules * _DOT > largest:
+        dots -= 1
+    size = dots * modules * _DOT
+    if size < smallest:
+        return None
+    qr.box_size = dots
+    image = qr.make_image(fill_color="black", back_color="white").get_image().convert("L")
+    return image, size
+
+
+def _snap_to_dots(c: rl_canvas.Canvas, x: float, y: float, size: float) -> tuple[float, float]:
+    """Move a square at (x, y) left and up by less than a dot, onto the 203 dpi
+    grid, which starts at the top left corner of the page."""
+    page_h: float = c._pagesize[1]  # pyright: ignore[reportAttributeAccessIssue]
+    # The small addition keeps a square that is on the grid where it is.
+    left = math.floor(x / _DOT + 1e-6)
+    top = math.floor((page_h - y - size) / _DOT + 1e-6)
+    return left * _DOT, page_h - top * _DOT - size
+
+
+def _draw_whole_dot_qr(c: rl_canvas.Canvas, x: float, y: float, size: float, image: Image.Image) -> None:
+    """Draw the bitmap of ``_whole_dot_qr`` at a place from ``_snap_to_dots``.
+
+    Its edges are drawn a fraction of a dot inside the dots they belong to. A
+    renderer takes in every dot an edge touches, and a page is stretched to a
+    whole number of dots, so an edge exactly between two dots often took in one
+    more, and with it a row or column of the code printed twice.
+    """
+    near, far = 0.1 * _DOT, 0.45 * _DOT
+    c.drawImage(ImageReader(image), x + near, y + far, width=size - near - far, height=size - near - far)
 
 
 def _truncate_to_width(c: rl_canvas.Canvas, text: str, font: str, size: float, max_w: float) -> str:
@@ -593,11 +650,19 @@ def _draw_label_roomy(
 
     # Without the QR the text column runs to the right-hand padding.
     if "qr" in fields:
-        qr_size = _roomy_qr_size(inner_w, inner_h)
+        # Black-and-white labels come from a label printer, so the code is made
+        # of whole printer dots (#4056).
+        whole_dots = _whole_dot_qr(data.deeplink_url, inner_w, inner_h) if monochrome else None
+        qr_size = whole_dots[1] if whole_dots else _roomy_qr_size(inner_w, inner_h)
         qr_x = x + w - pad - qr_size
         qr_y = inner_y + (inner_h - qr_size) / 2
-        _draw_qr(c, qr_x, qr_y, qr_size, data.deeplink_url)
-        text_right = qr_x - 1.5 * mm
+        if whole_dots:
+            qr_x, qr_y = _snap_to_dots(c, qr_x, qr_y, qr_size)
+            _draw_whole_dot_qr(c, qr_x, qr_y, qr_size, whole_dots[0])
+        else:
+            _draw_qr(c, qr_x, qr_y, qr_size, data.deeplink_url)
+        # The code carries its own blank border, so beside a larger one less is left.
+        text_right = qr_x - (0.5 if whole_dots else 1.5) * mm
     else:
         text_right = inner_x + inner_w
 

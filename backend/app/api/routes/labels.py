@@ -466,7 +466,14 @@ def enqueue_print(
         # built in the one PDF worker, like every label PDF (shared fonts).
         # Monochrome always: the printer has no grey, so the swatch would print as a block.
         pdf = await render_pdf_in_worker(
-            render_labels, roll, data_list, monochrome=True, fields=fields, draw=draw, subject=subject
+            render_labels,
+            roll,
+            data_list,
+            monochrome=True,
+            fields=fields,
+            draw=draw,
+            subject=subject,
+            dpi=PRINT_DPI,
         )
         prepared = await asyncio.to_thread(rasterise, pdf)
 

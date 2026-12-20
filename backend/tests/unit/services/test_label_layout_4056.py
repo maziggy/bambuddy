@@ -1,14 +1,15 @@
-"""Black-and-white spool labels from 25 mm: the QR code at the bottom right,
+"""Black-and-white spool labels from 38 x 25 mm: the QR code at the bottom right,
 the spool ID at the top right, and every chosen line on the label (#4056).
 
-Colour labels, project labels and labels under 20 mm are pinned to what they
-drew before.
+Colour labels, project labels and smaller labels are pinned to what they drew
+before.
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+import math
 from datetime import date
 from unittest.mock import patch
 
@@ -25,6 +26,7 @@ from backend.app.services.label_renderer import (
     RollLayout,
     SheetLayout,
     _draw_label,
+    _label_rows,
     _text_width,
     label_size_mm,
     render_labels,
@@ -45,6 +47,16 @@ TEMPLATES = (
     "avery_5160",
     "avery_l7160",
 )
+# The sizes with this layout: the templates, rolls for direct printing and
+# custom sizes, down to the smallest.
+SIZES = [
+    *(label_size_mm(template) for template in TEMPLATES),
+    *(label_size_mm(RollLayout(*roll)) for roll in (("29", 38), ("29", 60), ("38", 40), ("50", 40), ("62", 30))),
+    (38, 25),
+    (45, 25),
+    (50, 50),
+    (100, 50),
+]
 ALL = frozenset(ALL_LABEL_FIELDS)
 PAD = 1.2 * mm
 URL = "https://bambuddy.example.com/inventory?spool=12345"
@@ -121,7 +133,7 @@ def _lines(text: list[tuple]) -> list[str]:
 # ── Every chosen line is on the label ──
 
 
-@pytest.mark.parametrize("template", TEMPLATES)
+@pytest.mark.parametrize("template", [*TEMPLATES, RollLayout("29", 60), RollLayout("62", 40)])
 def test_every_chosen_field_is_in_the_pdf_text(template):
     """All fields on and long values. Values that mean nothing without their
     end are whole; the others show at least how they start."""
@@ -133,13 +145,55 @@ def test_every_chosen_field_is_in_the_pdf_text(template):
         assert start in text
 
 
-@pytest.mark.parametrize("template", TEMPLATES)
-def test_short_values_are_all_printed_in_full(template):
-    text, _ = _drawn(*label_size_mm(template), _short())
+@pytest.mark.parametrize("size_mm", SIZES)
+def test_short_values_are_all_printed_in_full(size_mm):
+    text, _ = _drawn(*size_mm, _short())
     joined = " · ".join(_lines(text))
     for value in ("Bambu Lab", "PLA · Matte", "#E8F0E0", "Jade White", "Shelf 2", "MN-15", "190–230 °C", "1000 g"):
         assert value in joined
     assert "Dry first" in joined and "2026-09-30" in joined and "#128" in joined
+
+
+def _drawn_before(w_mm: float, h_mm: float, data: LabelData, fields=ALL) -> tuple[list[tuple], list[tuple]]:
+    """The label as it was before #4056: the roomy layout, with the smaller code."""
+    with (
+        patch.object(label_renderer, "_CORNER_MIN_H", math.inf),
+        patch.object(label_renderer, "_whole_dot_qr", lambda *_args: None),
+    ):
+        return _drawn(w_mm, h_mm, data, fields)
+
+
+def _shown(value: str, text: list[tuple]) -> int:
+    """How many characters of ``value`` are on the label, from its start."""
+
+    def bare(piece: str) -> str:
+        return piece.replace(" ", "").replace("·", "")
+
+    value, drawn = bare(value), "".join(bare(piece[2]) for piece in text)
+    return next((n for n in range(len(value), 0, -1) if value[:n] in drawn), 0)
+
+
+@pytest.mark.parametrize("fields", [DEFAULT_LABEL_FIELDS, ALL, ALL - {"qr"}, ALL - {"spool_id"}])
+@pytest.mark.parametrize(
+    "data",
+    [
+        _short(),
+        _long(),
+        _long(name="Transparent", brand="Polymaker"),
+        _long(spool_id=7, note=None),
+        _short(name="Matte Charcoal Black Limited Edition Extra Tough", brand="A Rather Long Brand Name Ltd"),
+    ],
+    ids=["short", "long", "long-details", "long-no-note", "long-names"],
+)
+@pytest.mark.parametrize("size_mm", SIZES)
+def test_no_field_shows_less_than_before(size_mm, data, fields):
+    text, _ = _drawn(*size_mm, data, fields)
+    before, _ = _drawn_before(*size_mm, data, fields)
+    values = {row[0]: row[1] for row in _label_rows(data, fields)}
+    shown = {field: _shown(value, text) for field, value in values.items()}
+    assert all(shown.values())
+    shorter = {field: n for field, value in values.items() if shown[field] < (n := _shown(value, before))}
+    assert not shorter
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
@@ -168,9 +222,7 @@ def test_the_lines_keep_their_order(template, data):
 
 @pytest.mark.parametrize("data", [_short(), _long(), _long(deeplink_url=LONG_URL)], ids=["short", "long", "long-url"])
 @pytest.mark.parametrize("fields", [DEFAULT_LABEL_FIELDS, ALL, ALL - {"qr"}, ALL - {"spool_id"}])
-@pytest.mark.parametrize(
-    "size_mm", [*(label_size_mm(t) for t in TEMPLATES), (40, 25), (100, 50), label_size_mm(RollLayout("29", 26))]
-)
+@pytest.mark.parametrize("size_mm", [*SIZES, (40, 25), label_size_mm(RollLayout("29", 26)), (62, 24)])
 def test_nothing_overlaps_or_leaves_the_label(size_mm, fields, data):
     text, codes = _drawn(*size_mm, data, fields)
     w, h = size_mm[0] * mm, size_mm[1] * mm
@@ -199,6 +251,15 @@ def test_the_code_is_bottom_right_and_the_id_top_right():
     assert id_y + 0.72 * id_size == pytest.approx(h - PAD)
 
 
+def test_the_id_takes_the_corner_of_a_code_that_is_off():
+    """Beside short values at the end, not beside the brand."""
+    text, codes = _drawn(40, 30, _short(), ALL - {"qr"})
+    assert not codes
+    [(id_x, id_y, _, font, id_size)] = [piece for piece in text if piece[2] == "#128"]
+    assert id_x + _text_width("#128", font, id_size) == pytest.approx(40 * mm - PAD)
+    assert id_y == pytest.approx(PAD)
+
+
 def test_lines_above_the_code_run_over_it():
     text, [(x, _y, _size)] = _drawn(
         40, 30, _short(subtype="Carbon Fibre Reinforced"), DEFAULT_LABEL_FIELDS - {"spool_id"}
@@ -218,9 +279,58 @@ def test_text_grows_with_the_room_it_has():
     assert brand_size((75, 55), few) == pytest.approx(8 * 1.8)
 
 
-def test_short_values_share_a_line_only_where_it_is_tight():
+def _size_of(start: str, text: list[tuple]) -> float:
+    return next(size for _x, _y, piece, _font, size in text if piece.startswith(start))
+
+
+def test_short_values_share_a_line_where_it_is_tight():
+    """So that the text keeps its size: on lines of their own they would not fit."""
     assert "PLA · Matte" in _lines(_drawn(75, 55, _short())[0])
-    assert "PLA · Matte · #E8F0E0" in _lines(_drawn(54, 25, _short())[0])
+    text, _ = _drawn(54, 25, _short())
+    assert "PLA · Matte · #E8F0E0" in _lines(text)
+    assert "MN-15 · 190–230 °C · 1000 g" in _lines(text)
+    assert _size_of("Bambu", text) >= 8
+
+
+def test_the_spool_id_gets_smaller_before_the_text_does():
+    """Ten lines on 40 x 30 mm have the room they need only beside a smaller ID."""
+    text, _ = _drawn(40, 30, _short())
+    assert _size_of("#128", text) == 12.5
+    assert _size_of("Bambu", text) >= 8
+    assert _size_of("#128", _drawn(54, 25, _short())[0]) == 16
+
+
+# ── What does not fit ──
+
+
+@pytest.mark.parametrize("size_mm", SIZES)
+def test_no_word_is_broken_over_two_lines(size_mm):
+    """A word too long for its line is cut with an ellipsis."""
+    word = "Donaudampfschifffahrtsgesellschaftskapitän"
+    text, _ = _drawn(*size_mm, _long(brand="Polymakerpolymakerpolymaker", name=word, note=f"{word} {word}"))
+    words = {word, "Polymakerpolymakerpolymaker"}
+    for line in _lines(text):
+        for piece in line.split():
+            if any(full.startswith(piece.rstrip("…")) and len(piece) > 3 for full in words):
+                assert piece in words or piece.endswith("…"), line
+            assert not any(piece in full and not full.startswith(piece) and len(piece) > 3 for full in words), line
+
+
+def test_a_value_shrunk_to_its_line_is_not_cut():
+    """Shrunk to exactly the width it has, a text can measure a hair wider."""
+    for tenths in range(380, 620):
+        text, _ = _drawn(tenths / 10, 25, _long())
+        joined = " · ".join(_lines(text))
+        for value in ("#E8F0E0", "10045-GF-2026/17", "240–280 °C", "1000 g", "2026-09-30"):
+            assert value in joined, tenths
+
+
+@pytest.mark.parametrize("size_mm", SIZES)
+def test_a_long_label_is_planned_in_a_few_passes(size_mm):
+    """Labels are drawn in the one PDF worker, where previews wait for them."""
+    with patch.object(label_renderer, "_plan_text", wraps=label_renderer._plan_text) as plan:
+        _drawn(*size_mm, _long())
+    assert plan.call_count <= 20
 
 
 def test_a_long_chinese_name_is_printed_in_full():
@@ -235,9 +345,20 @@ def test_a_label_without_an_address_uses_the_whole_width():
     assert _lines(text) == _lines(_drawn(40, 30, _short(), ALL - {"qr"})[0])
 
 
-def test_lower_labels_keep_the_spool_id_at_the_bottom():
-    text, _ = _drawn(62, 24.9, _short(), DEFAULT_LABEL_FIELDS)
-    assert _lines(text)[-1] == "#128"
+@pytest.mark.parametrize("size_mm", [(62, 24.9), (37.9, 30), label_size_mm(RollLayout("29", 35))])
+def test_smaller_labels_keep_the_spool_id_at_the_bottom(size_mm):
+    text, _ = _drawn(*size_mm, _short(spool_id=7), DEFAULT_LABEL_FIELDS)
+    assert _lines(text)[-1] == "#7"
+
+
+def test_text_keeps_its_distance_from_a_code_of_the_old_size():
+    """Where no whole number of dots fits, the code is drawn as before, and the
+    text beside it ends where it did."""
+    data = _short(name="Transparent Blue Extra Long Name For This Label")
+    with patch.object(label_renderer, "_whole_dot_qr", lambda *_args: None):
+        text, [(qr_x, _, _)] = _drawn(62, 24, data)
+        assert max(x + _text_width(piece, font, size) for x, _y, piece, font, size in text) <= qr_x - 1.5 * mm + 0.01
+    assert text == _drawn_before(62, 24, data)[0]
 
 
 # ── What must not change ──
@@ -269,6 +390,7 @@ def _drawing(template, data, fields, monochrome: bool, draw=None) -> str:
         patch.object(rl_canvas.Canvas, "drawString", string),
         patch.object(rl_canvas.Canvas, "rect", rect),
         patch.object(label_renderer, "_draw_qr", code),
+        patch.object(label_renderer, "_draw_whole_dot_qr", lambda c, x, y, size, _image: code(c, x, y, size, "dots")),
         patch.object(project_label_renderer, "_draw_qr", code),
     ):
         render_labels(template, data, monochrome=monochrome, fields=fields, draw=draw)
@@ -318,6 +440,24 @@ PROJECT_LABELS = {
 TIGHT_LABELS = {False: "64115d72d8bc1aaf", True: "413c5a9996e9389f"}
 
 
+# The black-and-white labels too small for the new layout, with the code of
+# whole dots: taken from before the layout came, with that code already in.
+SMALL_LAYOUTS = {
+    "low": SheetLayout("a4", 60, 24, 1, 3, 5, 5),
+    "lowest": SheetLayout("a4", 40, 20, 1, 3, 5, 5),
+    "narrow": RollLayout("29", 35),
+    "roll": RollLayout("29", 30),
+    "die-cut": RollLayout("62x29", 29),
+}
+SMALL_MONOCHROME_LABELS = {
+    "low": ("921f7e6563376423", "921f7e6563376423"),
+    "lowest": ("9e0f87cd239489d1", "9e0f87cd239489d1"),
+    "narrow": ("163de4749acc724d", "17024329ce46149f"),
+    "roll": ("6304f602abc68019", "37219b7182bc17e0"),
+    "die-cut": ("b07f47be323f46e8", "b07f47be323f46e8"),
+}
+
+
 @pytest.mark.parametrize("template", [*TEMPLATES, "custom"])
 def test_colour_labels_are_unchanged(template):
     layout = SheetLayout("a4", 60, 20, 1, 3, 5, 5) if template == "custom" else template
@@ -335,3 +475,9 @@ def test_project_labels_are_unchanged(template):
 @pytest.mark.parametrize("monochrome", [False, True])
 def test_tight_labels_are_unchanged(monochrome):
     assert _drawing(_TIGHT, _SPOOLS, ALL, monochrome) == TIGHT_LABELS[monochrome]
+
+
+@pytest.mark.parametrize("name", SMALL_LAYOUTS)
+def test_small_monochrome_labels_are_unchanged(name):
+    drawings = tuple(_drawing(SMALL_LAYOUTS[name], _SPOOLS, f, True) for f in (DEFAULT_LABEL_FIELDS, ALL))
+    assert drawings == SMALL_MONOCHROME_LABELS[name]

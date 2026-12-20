@@ -2468,6 +2468,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     prev_connected = _printer_last_connected.get(printer_id)
     _printer_last_connected[printer_id] = state.connected
     if prev_connected is True and not state.connected:
+        # A slot seen empty before the printer went away is no evidence about
+        # it after the reconnect: held unlinks start over (#4040).
+        slot_unlink_grace.forget_printer(printer_id)
         existing = _printer_offline_notify_tasks.get(printer_id)
         if existing is None or existing.done():
             logging.getLogger(__name__).info(
@@ -3154,6 +3157,15 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                         continue
                 else:
                     current_tray = _find_tray_in_ams_data(ams_data, assignment.ams_id, assignment.tray_id)
+                    if not current_tray and not any(
+                        isinstance(unit, dict) and str(unit.get("id")) == str(assignment.ams_id)
+                        for unit in ams_data or []
+                    ):
+                        # The whole unit is missing, which an X2D reports after
+                        # every power-on and sometimes for an hour (#4040). That
+                        # says nothing about its slots: keep the assignment and
+                        # let the first push that lists the unit decide.
+                        continue
                 if not current_tray:
                     if printing_now:
                         logger.info(

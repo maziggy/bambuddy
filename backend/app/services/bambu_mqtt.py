@@ -497,6 +497,65 @@ def _hex_mask(value: object) -> int | None:
     return None
 
 
+class AllZeroExistBitsHold:
+    """Tell a printer's shutdown report from the last spool coming out (#4048).
+
+    A printer shutting down sends one last report with ``tray_exist_bits`` 0
+    and ``power_on_flag`` false; clearing every slot on it deleted the spool
+    assignments (#765), so ``apply_tray_exist_bits`` skips that pattern. But the
+    H2C, H3C and X1C send ``power_on_flag`` false in normal use too, so taking
+    the last spool out looked the same and the slot never emptied.
+
+    The difference is what follows: after a shutdown nothing, after a removal
+    the printer keeps reporting. So the all-zero report is held, and once a
+    report arrives ``CONFIRM_AFTER`` seconds later on the same connection it
+    counts as real. Bits set again, or a report with ``power_on_flag`` true,
+    end it; so does a disconnect.
+    """
+
+    CONFIRM_AFTER = 5.0
+
+    def __init__(self) -> None:
+        self._held_since: float | None = None
+        self.confirmed = False
+
+    def power_on_flag(self, tray_exist_bits, power_on_flag, now: float) -> bool:
+        """The ``power_on_flag`` to give ``apply_tray_exist_bits`` for this report."""
+        if tray_exist_bits is None or tray_exist_bits == "":
+            return power_on_flag
+        if power_on_flag or _exist_bits_int(tray_exist_bits) != 0:
+            self.reset()
+            return power_on_flag
+        if self.confirmed:
+            return True
+        if self._held_since is None:
+            self._held_since = now
+        return False
+
+    @property
+    def held(self) -> bool:
+        return self._held_since is not None
+
+    def due(self, now: float) -> bool:
+        """Has a report arrived long enough after a held all-zero one?"""
+        return not self.confirmed and self._held_since is not None and now - self._held_since >= self.CONFIRM_AFTER
+
+    def confirm(self) -> None:
+        self.confirmed = True
+        self._held_since = None
+
+    def reset(self) -> None:
+        self._held_since = None
+        self.confirmed = False
+
+
+def _exist_bits_int(value) -> int | None:
+    try:
+        return value if isinstance(value, int) else int(value, 16)
+    except (TypeError, ValueError):
+        return None
+
+
 def apply_tray_exist_bits(
     units: list,
     tray_exist_bits_str: str | int | None,
@@ -1918,6 +1977,8 @@ class BambuMQTTClient:
         self._previous_ams_hash: str | None = None  # Track AMS changes
         # Each AMS slot's last presence bit, for on_ams_presence_change (#3756).
         self._slot_presence: dict[tuple[int, int], bool] = {}
+        # An all-zero tray_exist_bits report waiting to be told from a shutdown (#4048).
+        self.exist_bits_hold = AllZeroExistBitsHold()
         # Track external-spool (vt_tray) identity changes separately: the AMS
         # hash above covers only AMS units, so an external-spool-only filament
         # swap would never re-trigger inventory reconciliation (#2575).
@@ -2399,6 +2460,9 @@ class BambuMQTTClient:
             self._dev_mode_probe_failures = 0
             self._connect_time = time.monotonic()
             self._report_messages_since_connect = 0
+            # An all-zero report from before is no longer confirmable: if the
+            # printer shut down, this connection is a new one (#4048).
+            self.exist_bits_hold.reset()
             self._last_ams_cmd_time = 0.0
             self._ams_cmd_unanswered = 0
             # Drop any assignment verifications that were mid-flight before the
@@ -2661,8 +2725,19 @@ class BambuMQTTClient:
             if self._logging_enabled:
                 self._log_message(msg.topic, "in", raw)
             self._process_message(payload)
+            if msg.topic == self.topic_subscribe and self.exist_bits_hold.due(time.monotonic()):
+                self._confirm_all_slots_empty()
         except json.JSONDecodeError:
             pass  # Ignore non-JSON MQTT messages (e.g. binary or malformed payloads)
+
+    def _confirm_all_slots_empty(self) -> None:
+        """The printer kept reporting after an all-zero tray_exist_bits: apply it (#4048)."""
+        self.exist_bits_hold.confirm()
+        logger.info("[%s] Printer still reporting: no spool in any AMS slot, clearing them", self.serial_number)
+        try:
+            self._handle_ams_data({"ams": [], "tray_exist_bits": "0", "power_on_flag": False})
+        except Exception as e:
+            logger.error("[%s] Error clearing AMS slots: %s", self.serial_number, e)
 
     @property
     def _captured_ams_mapping(self):
@@ -4487,7 +4562,13 @@ class BambuMQTTClient:
             listed = {ams_unit.get("id") for ams_unit in ams_list}
             for ams_id in [i for i in existing_by_id if i not in listed]:
                 if unit_reported_absent(ams_id, ams_list, ams_data.get("ams_exist_bits")):
-                    logger.info("[%s] AMS %s no longer attached, removing it", self.serial_number, ams_id)
+                    logger.info(
+                        "[%s] AMS %s no longer attached, removing it (ams_exist_bits=%s, units listed=%d)",
+                        self.serial_number,
+                        ams_id,
+                        ams_data.get("ams_exist_bits"),
+                        len(ams_list),
+                    )
                     del existing_by_id[ams_id]
 
         # Convert back to list, sorted by ID for consistent ordering
@@ -4498,10 +4579,20 @@ class BambuMQTTClient:
         # sync with Bambuddy's AMS card (#1726). See the helper's docstring
         # for the full rationale and the printer-shutdown guard.
         if isinstance(ams_data, dict):
+            held_before = self.exist_bits_hold.held
+            power_on = self.exist_bits_hold.power_on_flag(
+                ams_data.get("tray_exist_bits"), ams_data.get("power_on_flag", True), time.monotonic()
+            )
+            if self.exist_bits_hold.held and not held_before:
+                logger.info(
+                    "[%s] No spool reported in any AMS slot with power_on_flag false: kept until the "
+                    "printer reports again, as a shutdown looks the same",
+                    self.serial_number,
+                )
             apply_tray_exist_bits(
                 merged_ams,
                 ams_data.get("tray_exist_bits"),
-                power_on_flag=ams_data.get("power_on_flag", True),
+                power_on_flag=power_on,
                 log_label=self.serial_number,
                 annotate_exists=True,
             )

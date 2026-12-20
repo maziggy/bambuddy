@@ -1,0 +1,200 @@
+2026-12-20 04:17:20,122 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] PRINT COMPLETE detected - state: FINISH, status: completed, file: obj_2_TEE Organizer v4.gcode.3mf, subtask: obj_2_TEE Organizer v4, was_running: True, timelapse_during_print: False
+2026-12-20 04:17:20,123 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] FINISH PHOTO MOMENT (FINISH fallback) — stage-22 never fired; capturing at FINISH-state transition
+2026-12-20 04:17:20,124 INFO [backend.app.main] [-] [FINISH-PHOTO-MOMENT] printer=1 trigger=finish_state timelapse_active=False
+2026-12-20 04:17:20,126 INFO [backend.app.main] [-] [CALLBACK] on_print_complete started for printer 1
+2026-12-20 04:17:20,127 INFO [backend.app.main] [-] [TIMING] WebSocket send_print_complete: 0.001s elapsed
+2026-12-20 04:17:20,148 INFO [backend.app.main] [-] Print complete - filename: obj_2_TEE Organizer v4.gcode.3mf, subtask: obj_2_TEE Organizer v4, status: completed
+2026-12-20 04:17:20,149 INFO [backend.app.main] [-] Looking for archive in _active_prints, keys to try: [(1, 'obj_2_TEE Organizer v4.3mf'), (1, 'obj_2_TEE Organizer v4.gcode.3mf'), (1, 'obj_2_TEE Organizer v4'), (1, 'obj_2_TEE Organizer v4.gcode.3mf'), (1, 'obj_2_TEE Organizer v4.gcode.3mf')]...
+2026-12-20 04:17:20,149 INFO [backend.app.main] [-] Current _active_prints: [(1, 'obj_2_TEE Organizer v4.3mf'), (1, 'obj_2_TEE Organizer v4.gcode.3mf'), (1, 'obj_2_TEE Organizer v4')]
+2026-12-20 04:17:20,149 INFO [backend.app.main] [-] Found archive 455 with key (1, 'obj_2_TEE Organizer v4.3mf')
+2026-12-20 04:17:20,219 INFO [backend.app.main] [-] [PLATE-RESTORE] printer 1: plate to Z136.20 (print top 126.20 + 10.0 clearance), settling 12s
+2026-12-20 04:17:21,217 INFO [backend.app.services.bambu_ftp] [-] FTP connected successfully to [IP] (model=P1S, prot_c=False)
+2026-12-20 04:17:22,025 INFO [backend.app.services.bambu_ftp] [-] FTP connected successfully to [IP] (model=P1S, prot_c=False)
+2026-12-20 04:17:22,827 INFO [backend.app.services.bambu_ftp] [-] FTP connected successfully to [IP] (model=P1S, prot_c=False)
+2026-12-20 04:17:22,863 INFO [backend.app.main] [-] [TIMING] SD card cleanup: 2.737s elapsed
+2026-12-20 04:17:22,868 INFO [backend.app.main] [-] [TIMING] Queue item update: 2.742s elapsed
+2026-12-20 04:17:22,874 INFO [backend.app.main] [-] [BED-COOL] Registered waiter for printer 1 (threshold: 40°C)
+2026-12-20 04:17:22,882 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] on_print_complete: printer=1, archive=455, session=yes, ams_mapping=[1]
+2026-12-20 04:17:22,882 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] PRINT COMPLETE printer 1: mapping=None, tray_now=255, last_loaded_tray=1
+2026-12-20 04:17:22,887 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] 3MF: archive 455, plate_id=None, filament_usage=[{'slot_id': 1, 'used_g': 291.95, 'type': 'PLA', 'color': '#0086D6', 'slicer_used': True}]
+2026-12-20 04:17:22,888 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] 3MF: slot_to_tray=[1] (source: print_cmd)
+2026-12-20 04:17:22,888 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] 3MF: slot_id=1 -> global_tray=1 -> AMS0-T1 (used_g=291.9, tray_now_override=None)
+2026-12-20 04:17:22,899 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] Spool 22 consumed 291.9g (3MF, print_cmd_map) on printer 1 AMS0-T1 (completed)
+2026-12-20 04:17:22,900 INFO [backend.app.services.usage_tracker] [-] [UsageTracker] VT254: not in print mapping/tray_change_log — skipping fallback for printer 1
+2026-12-20 04:17:22,917 INFO [backend.app.main] [-] [TIMING] Usage tracker: 2.790s elapsed
+2026-12-20 04:17:22,923 INFO [backend.app.services.spoolman_tracking] [-] [SPOOLMAN] No tracking data for print (printer=1, archive=455)
+2026-12-20 04:17:22,924 INFO [backend.app.main] [-] [TIMING] Spoolman usage report: 2.798s elapsed
+2026-12-20 04:17:22,926 INFO [backend.app.main] [-] [TIMING] Filament usage tracking: 2.800s elapsed
+2026-12-20 04:17:22,926 INFO [backend.app.main] [-] [TIMING] Archive lookup: 2.800s elapsed
+2026-12-20 04:17:22,926 INFO [backend.app.main] [-] [ARCHIVE] Updating archive 455 status...
+2026-12-20 04:17:22,933 INFO [backend.app.main] [-] [ARCHIVE] Archive 455 status updated to completed, failure_reason=None
+2026-12-20 04:17:22,936 INFO [backend.app.main] [-] [ARCHIVE] WebSocket notification sent for archive 455
+2026-12-20 04:17:22,936 INFO [backend.app.main] [-] [TIMING] Archive status update: 2.810s elapsed
+2026-12-20 04:17:22,945 INFO [backend.app.services.finance_billing] [-] Billing is disabled; skipping print charge for archive ID 455.
+2026-12-20 04:17:22,946 INFO [backend.app.main] [-] [TIMING] Finance charge update: 2.820s elapsed
+2026-12-20 04:17:22,954 INFO [backend.app.main] [-] [PRINT_LOG] Log entry written for archive 455
+2026-12-20 04:17:22,958 INFO [backend.app.main] [-] [TIMING] Print log entry: 2.832s elapsed
+2026-12-20 04:17:22,958 INFO [backend.app.main] [-] [TIMING] Background tasks scheduled (energy, photo): 2.832s elapsed
+2026-12-20 04:17:22,958 INFO [backend.app.main] [-] [TIMING] All background tasks scheduled: 2.832s elapsed
+2026-12-20 04:17:22,958 INFO [backend.app.main] [-] [CALLBACK] on_print_complete finished for printer 1, archive 455
+2026-12-20 04:17:22,959 INFO [backend.app.main] [-] [ENERGY-BG] Starting energy calculation for archive 455
+2026-12-20 04:17:22,959 INFO [backend.app.main] [-] [PHOTO-BG] Starting finish photo capture for archive 455
+2026-12-20 04:17:22,960 INFO [backend.app.main] [-] [AUTO-OFF-BG] Starting smart plug automation for printer 1
+2026-12-20 04:17:22,960 INFO [backend.app.main] [-] [MAINT-BG] Starting maintenance check for printer 1
+2026-12-20 04:17:22,961 INFO [backend.app.main] [-] [LAYER-TL] Stitching layer timelapse for printer 1
+2026-12-20 04:17:22,971 INFO [backend.app.main] [-] [AUTO-OFF-BG] Completed
+2026-12-20 04:17:23,010 INFO [backend.app.services.notification_service] [-] Found 1 providers for maintenance_due: ['Telgram']
+2026-12-20 04:17:23,016 INFO [backend.app.main] [-] [ENERGY-BG] Energy response from plug 'Socket [PRINTER]': {'power': 23.2, 'voltage': None, 'current': None, 'today': 0.53, 'total': 67.154, 'yesterday': None, 'factor': None, 'apparent_power': None, 'reactive_power': None}
+2026-12-20 04:17:23,016 INFO [backend.app.main] [-] [ENERGY-BG] Per-print energy: 0.974 kWh
+2026-12-20 04:17:23,022 INFO [backend.app.main] [-] [ENERGY-BG] Saved: 0.974 kWh, cost=0.312
+2026-12-20 04:17:23,262 INFO [backend.app.services.notification_service] [-] Sent notification via Telgram
+2026-12-20 04:17:23,262 INFO [backend.app.main] [-] [MAINT-BG] Sent notification: 1 items need attention
+2026-12-20 04:17:28,966 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 04:17:32,222 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using chamber image protocol (model: P1S)
+2026-12-20 04:17:33,829 INFO [backend.app.main] [-] [FINISH-PHOTO-MOMENT] captured RTSP frame (45961 bytes)
+2026-12-20 04:17:33,830 INFO [backend.app.main] [-] [PLATE-RESTORE] printer 1: plate back to the end G-code's Z224.20
+2026-12-20 04:17:33,837 INFO [backend.app.main] [-] [PHOTO-BG] Saved stage-22 pre-captured frame: finish_20261220_041733_ee265d29.jpg (45961 bytes)
+2026-12-20 04:17:33,850 INFO [backend.app.main] [-] [PHOTO-BG] Saved: finish_20261220_041733_ee265d29.jpg
+2026-12-20 04:17:33,851 INFO [backend.app.main] [-] [PHOTO-NOTIFY] Photo task returned: finish_20261220_041733_ee265d29.jpg
+2026-12-20 04:17:33,851 INFO [backend.app.main] [-] [NOTIFY-BG] Starting notifications for printer 1, photo=finish_20261220_041733_ee265d29.jpg
+2026-12-20 04:17:33,859 INFO [backend.app.main] [-] [NOTIFY-BG] Loaded finish photo bytes: 45961 bytes
+2026-12-20 04:17:33,859 INFO [backend.app.services.notification_service] [-] on_print_complete called for printer 1 ([PRINTER]), status=completed
+2026-12-20 04:17:33,861 INFO [backend.app.services.notification_service] [-] Found 1 providers for on_print_complete: ['Telgram']
+2026-12-20 04:17:34,040 INFO [backend.app.services.notification_service] [-] Sent notification via Telgram
+2026-12-20 04:17:34,043 INFO [backend.app.main] [-] [NOTIFY-BG] Completed
+2026-12-20 04:22:28,984 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 04:27:29,001 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 04:30:01,809 INFO [backend.app.main] [-] [BED-COOL] Bed cooled to 40.0°C on printer 1 (threshold: 40°C)
+2026-12-20 04:30:01,957 INFO [backend.app.services.notification_service] [-] Sent notification via Telgram
+2026-12-20 04:32:29,017 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 04:37:29,035 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 04:42:29,057 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 04:47:29,075 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 04:52:29,095 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 04:57:29,111 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:00:00,049 INFO [backend.app.services.smart_plug_manager] [-] Captured 1 energy snapshot(s)
+2026-12-20 05:02:29,129 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:07:29,147 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:12:29,164 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:17:29,183 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:22:29,207 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:27:29,214 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:32:29,229 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:37:29,244 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:42:29,261 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:47:29,279 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:52:29,295 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 05:57:29,313 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:00:00,051 INFO [backend.app.services.smart_plug_manager] [-] Captured 1 energy snapshot(s)
+2026-12-20 06:02:29,321 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:07:29,334 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:12:29,352 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:17:29,368 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:22:29,387 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:27:29,403 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:32:29,419 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:37:29,436 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:42:29,454 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:47:29,472 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:52:29,482 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 06:57:29,500 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:00:00,049 INFO [backend.app.services.smart_plug_manager] [-] Captured 1 energy snapshot(s)
+2026-12-20 07:02:29,513 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:07:29,535 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:12:29,554 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:17:29,570 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:22:29,588 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:27:29,605 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:32:29,623 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:37:29,639 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:42:29,655 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:47:29,671 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:52:29,685 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 07:57:29,702 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:00:00,048 INFO [backend.app.services.smart_plug_manager] [-] Captured 1 energy snapshot(s)
+2026-12-20 08:02:29,720 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:07:29,728 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:12:29,745 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:17:29,765 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:22:29,783 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:27:29,797 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:32:29,815 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:37:29,832 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:42:29,840 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:47:29,857 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:52:29,875 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 08:57:29,895 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:00:00,047 INFO [backend.app.services.smart_plug_manager] [-] Captured 1 energy snapshot(s)
+2026-12-20 09:02:29,911 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:07:29,927 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:12:29,944 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:17:29,958 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:22:29,975 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:27:29,993 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:32:30,011 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:37:30,027 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:42:30,039 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:47:30,056 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:52:30,064 INFO [backend.app.main] [-] Recorded 1 AMS sensor history entries
+2026-12-20 09:54:09,762 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/auth/login HTTP/1.1" 200
+2026-12-20 09:54:09,844 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-20 09:54:09,849 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-20 09:54:10,085 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-20 09:54:10,285 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-20 09:54:10,308 INFO [uvicorn.error] [-] [IP]:0 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-20 09:54:10,308 INFO [uvicorn.error] [-] connection open
+2026-12-20 09:54:10,400 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-20 09:54:10,401 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-20 09:54:10,427 INFO [backend.app.api.routes.cloud] [fff855d2] get_filament_info called with 2 IDs: ['GFA00', 'GFG00']
+2026-12-20 09:54:10,845 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-20 09:55:59,918 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-20 09:56:17,623 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-20 09:56:17,674 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-20 09:56:17,676 INFO [uvicorn.error] [-] [IP]:0 - "WebSocket /api/v1/ws?token=[REDACTED]" [accepted]
+2026-12-20 09:56:17,676 INFO [uvicorn.error] [-] connection open
+2026-12-20 09:56:17,682 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-20 09:56:17,682 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 1 printers
+2026-12-20 09:56:31,633 INFO [backend.app.api.routes.support] [2727fa28] Log level changed to DEBUG
+2026-12-20 09:56:31,633 INFO [backend.app.api.routes.bug_report] [2727fa28] Bug report: enabled debug logging
+2026-12-20 09:56:31,633 DEBUG [backend.app.services.bambu_mqtt] [2727fa28] [[SERIAL]] Requesting status update (pushall)
+2026-12-20 09:56:31,634 INFO [uvicorn.access] [-] [IP]:0 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-20 09:56:31,686 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: FINISH, gcode_file: , subtask_name: obj_2_TEE Organizer v4
+2026-12-20 09:56:31,686 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '1', 'tray_exist_bits': 'f', 'tray_is_bbl_bits': 'f', 'tray_tar': '255', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': 'f', 'tray_reading_bits': '0', 'version': 31, 'insert_flag': True, 'power_on_flag': False}
+2026-12-20 09:56:31,687 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 255
+2026-12-20 09:56:31,688 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 1 new units, 1 total
+2026-12-20 09:56:31,688 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS 0 info=0x2003 -> extruder 0
+2026-12-20 09:56:31,688 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-20 09:56:31,688 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 0 (main=0, sub=0)
+2026-12-20 09:56:31,688 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-20 09:56:31,688 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-12-20 09:56:31,689 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-12-20 09:56:31,689 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=5.0, heating=False, respect_local=False
+2026-12-20 09:56:31,689 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 5.0, target: 0.0, heating: False
+2026-12-20 09:56:31,689 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-20 09:56:31,689 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'ipcam_dev': '1', 'ipcam_record': 'enable', 'timelapse': 'disable', 'resolution': '', 'tutk_server': 'disable', 'mode_bits': 3}
+2026-12-20 09:56:31,689 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -46dBm
+2026-12-20 09:56:31,689 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'on'}]
+2026-12-20 09:56:31,690 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: FINISH -> FINISH, file: , subtask: obj_2_TEE Organizer v4
+2026-12-20 09:56:33,455 DEBUG [backend.app.services.virtual_printer.ssdp_server] [-] Received SSDP from printer [IP]: [PRINTER]
+2026-12-20 09:56:33,455 DEBUG [backend.app.services.virtual_printer.ssdp_server] [-] Rewrote SSDP for proxy:
+NOTIFY * HTTP/1.1
+HOST: [IP]:1900
+Server: UPnP/1.0
+Location: [IP]
+NT: urn:bambulab-com:device:3dprinter:1
+USN: [SERIAL]
+Cache-Control: max-age=1800
+DevModel.bambu.com: C12
+DevName.bambu.com: [PRINTER]
+DevSignal.bambu.com: -44
+DevConnect.bambu.com: lan
+DevBind.bambu.com: free
+Devseclink.bambu.com: secure
+DevVersion.bambu.com: 01.10.00.00
+DevCap.bambu.com: 1
+
+
+2026-12-20 09:56:33,456 DEBUG [backend.app.services.virtual_printer.ssdp_server] [-] Broadcast SSDP for '[PRINTER]' on LAN B ([IP])
+2026-12-20 09:56:33,792 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0}
+2026-12-20 09:56:33,792 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-20 09:56:33,793 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -43dBm

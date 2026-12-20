@@ -56,6 +56,7 @@ import unicodedata
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -373,56 +374,64 @@ def _draw_qr(c: rl_canvas.Canvas, x: float, y: float, size: float, payload: str)
     c.drawImage(img, x, y, width=size, height=size, mask="auto")
 
 
-# One dot of a 203 dpi label printer, in points. A module that is not a whole
-# number of dots prints two or three dots wide by turns, and the black of a
-# thermal print grows into the narrow gaps, so phones fail to read it (#4056).
-_DOT = 72 / 203
+# The resolution a PDF or PNG label is made for: that of common label printers.
+# Direct printing knows its printer's and passes that instead.
+LABEL_DPI = 203
+# The module a QR on a black-and-white label should have: four dots at 203 dpi.
+_QR_MODULE = 4 * 72 / LABEL_DPI
 
 
-def _whole_dot_qr(payload: str, inner_w: float, inner_h: float) -> tuple[Image.Image, float] | None:
+def _whole_dot_qr(payload: str, inner_w: float, inner_h: float, dpi: int) -> tuple[Image.Image, float] | None:
     """The QR for a black-and-white label as (bitmap, edge length in points),
-    each module a whole number of 203 dpi dots and the bitmap one pixel a dot.
+    each module a whole number of ``dpi`` dots and the bitmap one pixel a dot.
+    A module that isn't prints one dot wider or narrower by turns, and the black
+    of a thermal print grows into the narrow gaps, so phones fail to read it
+    (#4056).
 
-    Four dots a module where that fits, else fewer; more where four would make
-    the code smaller than ``_roomy_qr_size``, which it never is. ``None`` when
-    there is nothing to encode or no whole number of dots fits.
+    A module is ``_QR_MODULE`` where that fits, else fewer dots; more where the
+    code would be smaller than ``_roomy_qr_size``, which it never is. ``None``
+    when there is nothing to encode or no whole number of dots fits.
     """
     if not payload:
         return None
     qr = _make_qr(payload)
     modules = qr.modules_count + 2 * qr.border
+    dot = 72 / dpi
     smallest = _roomy_qr_size(inner_w, inner_h)
     largest = min(inner_h, inner_w * 0.45)
-    dots = max(4, math.ceil(smallest / (modules * _DOT)))
-    while dots * modules * _DOT > largest:
+    # The small subtraction keeps a whole number of dots from being rounded up.
+    dots = math.ceil(max(_QR_MODULE, smallest / modules) / dot - 1e-6)
+    while dots * modules * dot > largest:
         dots -= 1
-    size = dots * modules * _DOT
+    size = dots * modules * dot
     if size < smallest:
         return None
     qr.box_size = dots
-    image = qr.make_image(fill_color="black", back_color="white").get_image().convert("L")
-    return image, size
+    return qr.make_image(fill_color="black", back_color="white").get_image().convert("L"), size
 
 
-def _snap_to_dots(c: rl_canvas.Canvas, x: float, y: float, size: float) -> tuple[float, float]:
-    """Move a square at (x, y) left and up by less than a dot, onto the 203 dpi
+def _snap_to_dots(c: rl_canvas.Canvas, x: float, y: float, size: float, dpi: int) -> tuple[float, float]:
+    """Move a square at (x, y) left and up by less than a dot, onto the ``dpi``
     grid, which starts at the top left corner of the page."""
     page_h: float = c._pagesize[1]  # pyright: ignore[reportAttributeAccessIssue]
+    dot = 72 / dpi
     # The small addition keeps a square that is on the grid where it is.
-    left = math.floor(x / _DOT + 1e-6)
-    top = math.floor((page_h - y - size) / _DOT + 1e-6)
-    return left * _DOT, page_h - top * _DOT - size
+    left = math.floor(x / dot + 1e-6)
+    top = math.floor((page_h - y - size) / dot + 1e-6)
+    return left * dot, page_h - top * dot - size
 
 
 def _draw_whole_dot_qr(c: rl_canvas.Canvas, x: float, y: float, size: float, image: Image.Image) -> None:
     """Draw the bitmap of ``_whole_dot_qr`` at a place from ``_snap_to_dots``.
 
-    Its edges are drawn a fraction of a dot inside the dots they belong to. A
-    renderer takes in every dot an edge touches, and a page is stretched to a
-    whole number of dots, so an edge exactly between two dots often took in one
-    more, and with it a row or column of the code printed twice.
+    Its edges are drawn a fraction of a dot inside the dots they belong to,
+    because a renderer takes in every dot an edge touches. That keeps the code
+    dot for dot where the page is a whole number of dots, or nearly. Any other
+    page is stretched to one by up to a dot, which can be more than the inset
+    takes up: then one row or column of the code still comes out a dot wider.
     """
-    near, far = 0.1 * _DOT, 0.45 * _DOT
+    dot = size / image.width
+    near, far = 0.1 * dot, 0.45 * dot
     c.drawImage(ImageReader(image), x + near, y + far, width=size - near - far, height=size - near - far)
 
 
@@ -493,8 +502,10 @@ def _draw_label(
     data: LabelData,
     monochrome: bool = False,
     fields: frozenset[LabelField] = DEFAULT_LABEL_FIELDS,
+    dpi: int = LABEL_DPI,
 ) -> None:
     """Render one label inside the box (x, y, w, h). Origin is bottom-left.
+    ``dpi`` is the printer's, for the QR of a monochrome label.
 
     Two layouts, picked by available height:
 
@@ -525,7 +536,7 @@ def _draw_label(
     if is_tight:
         _draw_label_tight(c, x, y, w, h, inner_x, inner_y, inner_w, inner_h, pad, data, monochrome, fields)
     else:
-        _draw_label_roomy(c, x, y, w, h, inner_x, inner_y, inner_w, inner_h, pad, data, monochrome, fields)
+        _draw_label_roomy(c, x, y, w, h, inner_x, inner_y, inner_w, inner_h, pad, data, monochrome, fields, dpi)
 
 
 def _draw_label_tight(
@@ -634,6 +645,7 @@ def _draw_label_roomy(
     data: LabelData,
     monochrome: bool = False,
     fields: frozenset[LabelField] = DEFAULT_LABEL_FIELDS,
+    dpi: int = LABEL_DPI,
 ) -> None:
     """Box-label / Avery layout. Swatch left, QR right, text middle."""
     # Swatch: full inner height, ~18% of inner width but capped so we never
@@ -652,12 +664,12 @@ def _draw_label_roomy(
     if "qr" in fields:
         # Black-and-white labels come from a label printer, so the code is made
         # of whole printer dots (#4056).
-        whole_dots = _whole_dot_qr(data.deeplink_url, inner_w, inner_h) if monochrome else None
+        whole_dots = _whole_dot_qr(data.deeplink_url, inner_w, inner_h, dpi) if monochrome else None
         qr_size = whole_dots[1] if whole_dots else _roomy_qr_size(inner_w, inner_h)
         qr_x = x + w - pad - qr_size
         qr_y = inner_y + (inner_h - qr_size) / 2
         if whole_dots:
-            qr_x, qr_y = _snap_to_dots(c, qr_x, qr_y, qr_size)
+            qr_x, qr_y = _snap_to_dots(c, qr_x, qr_y, qr_size, dpi)
             _draw_whole_dot_qr(c, qr_x, qr_y, qr_size, whole_dots[0])
         else:
             _draw_qr(c, qr_x, qr_y, qr_size, data.deeplink_url)
@@ -1028,6 +1040,7 @@ def render_labels(
     fields: frozenset[Any] = DEFAULT_LABEL_FIELDS,
     draw: DrawLabel | None = None,
     subject: str = "spool",
+    dpi: int = LABEL_DPI,
 ) -> bytes:
     """Render ``data_list`` to a PDF using ``template``: a built-in template
     name, or a ``SheetLayout`` for a custom sheet (#3296). Returns bytes.
@@ -1047,8 +1060,11 @@ def render_labels(
     ``draw`` draws one label and ``subject`` names them in the PDF title: a
     spool label by default, a project label with the project renderer's
     (#3655).
+
+    ``dpi`` is the resolution a monochrome spool label is printed at, so that
+    its QR is made of whole dots (#4056). The default suits a PDF or PNG.
     """
-    kind = {"draw": draw, "subject": subject}
+    kind = {"draw": draw or partial(_draw_label, dpi=dpi), "subject": subject}
     if isinstance(template, RollLayout):
         problem = template.problem()
         if problem:

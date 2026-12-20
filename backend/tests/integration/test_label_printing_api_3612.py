@@ -27,6 +27,7 @@ from backend.app.services.label_printers.base import (
     PrinterUnreachable,
     WrongMedia,
 )
+from backend.app.services.label_renderer import iter_pdf_images, render_labels
 
 _PW = "Aa1!" + secrets.token_urlsafe(12)  # pragma: allowlist secret
 ROLL = {"template": "roll", "roll": {"tape": "50", "length_mm": 40}}
@@ -197,6 +198,19 @@ class TestPrintEndpoint:
         assert height > width // 20
         assert (config.host, config.port, config.tape) == ("192.168.1.50", 9101, "50")
         assert driver.calls[1][0] == "deliver" and driver.calls[1][1].pages == 1
+
+    @pytest.mark.asyncio
+    async def test_labels_are_made_for_the_printers_resolution(self, async_client: AsyncClient, db_session, spool):
+        """The QR code is built of whole dots of the printer's 300 dpi (#4056)."""
+        await configure(db_session)
+        with (
+            patched(FakeDriver()),
+            patch("backend.app.api.routes.labels.render_labels", wraps=render_labels) as render,
+            patch("backend.app.api.routes.labels.iter_pdf_images", wraps=iter_pdf_images) as rasterise,
+        ):
+            job = await print_and_wait(async_client, {"spool_ids": [spool.id], **ROLL})
+        assert job["state"] == "done", job
+        assert render.call_args.kwargs["dpi"] == rasterise.call_args.args[1] == 300
 
     @pytest.mark.asyncio
     async def test_pages_are_taken_lazily_one_at_a_time(self, async_client: AsyncClient, db_session):

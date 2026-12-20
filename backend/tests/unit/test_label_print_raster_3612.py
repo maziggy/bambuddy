@@ -129,6 +129,12 @@ def text_lines(drawn: list[tuple]) -> list[str]:
     return [lines[y] for y in sorted(lines, reverse=True)]
 
 
+def lines_without_id(drawn: list[tuple]) -> list[str]:
+    """The lines beside and under the spool ID, which is at the top right of a
+    label from 25 mm (#4056)."""
+    return text_lines([piece for piece in drawn if piece[2] != "#128"])
+
+
 def assert_text_is_on_the_label(roll: RollLayout, drawn: list[tuple]) -> None:
     """No text runs past the label's padding, and no line prints over another."""
     w_mm, h_mm = label_size_mm(roll)
@@ -196,18 +202,15 @@ def test_cjk_brand_and_subtype_reach_the_printer_as_glyphs(roll):
 # ── Names over several lines (#3621) ──
 
 
-@pytest.mark.parametrize(
-    ("roll", "name", "name_lines"),
-    [(RollLayout("62", 40), LONG_NAME.removesuffix(" Blend"), 3), (RollLayout("62", 90), LONG_NAME, 2)],
-)
-def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name, name_lines):
-    drawn = drawn_text(roll, spool(name))
-    lines = text_lines(drawn)
-    assert lines[:3] == ["Brand", "PLA", "#FF0000"] and lines[-1] == "#128"
-    assert len(lines[3:-1]) == name_lines
-    assert " ".join(lines[3:-1]) == name  # nothing is cut
+@pytest.mark.parametrize(("roll", "name_lines"), [(RollLayout("62", 40), 3), (RollLayout("62", 90), 2)])
+def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name_lines):
+    drawn = drawn_text(roll, spool(LONG_NAME))
+    lines = lines_without_id(drawn)
+    assert lines[:3] == ["Brand", "PLA", "#FF0000"]
+    assert len(lines[3:]) == name_lines
+    assert " ".join(lines[3:]) == LONG_NAME  # nothing is cut
     assert_text_is_on_the_label(roll, drawn)
-    assert_edges_are_blank(roll, sent_dots(roll, spool(name)))
+    assert_edges_are_blank(roll, sent_dots(roll, spool(LONG_NAME)))
 
 
 @pytest.mark.parametrize("name", ["Red", LONG_NAME])
@@ -232,14 +235,12 @@ def test_spool_label_fits_the_29_mm_die_cut_label(name):
 
 
 def test_long_name_continues_on_29_mm_tape():
-    """The narrowest tape with the full layout: the name takes the lines the
-    label has left and is cut on the last."""
+    """The narrowest tape with the full layout has three lines for the name."""
     roll = RollLayout("29", 60)
     drawn = drawn_text(roll, spool(LONG_NAME))
-    name_lines = text_lines(drawn)[3:-1]
-    assert len(name_lines) == 2
-    assert name_lines[-1].endswith("…")
-    assert LONG_NAME.startswith(" ".join(name_lines).rstrip("…"))
+    name_lines = lines_without_id(drawn)[3:]
+    assert len(name_lines) == 3
+    assert " ".join(name_lines) == LONG_NAME
     assert_text_is_on_the_label(roll, drawn)
     assert_edges_are_blank(roll, sent_dots(roll, spool(LONG_NAME)))
 
@@ -247,7 +248,7 @@ def test_long_name_continues_on_29_mm_tape():
 def test_long_chinese_name_breaks_between_characters_on_a_roll():
     roll = RollLayout("62", 40)
     drawn = drawn_text(roll, spool(LONG_CJK_NAME))
-    name_lines = text_lines(drawn)[3:-1]
+    name_lines = lines_without_id(drawn)[3:]
     assert len(name_lines) > 1
     assert "".join(name_lines) == LONG_CJK_NAME
     assert_text_is_on_the_label(roll, drawn)

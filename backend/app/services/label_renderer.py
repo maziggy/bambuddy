@@ -508,7 +508,7 @@ def _draw_label(
 ) -> None:
     """Render one label inside the box (x, y, w, h). Origin is bottom-left.
 
-    Two layouts, picked by available height:
+    The layout is picked by available height:
 
     - **Tight** (h < 20 mm): swatch on the left, three lines of text on the
       right (brand, material+subtype, big spool ID). No QR — at very small
@@ -521,6 +521,12 @@ def _draw_label(
       on the left, QR on the right, multi-line text in the middle column.
       Large spool ID anchored at bottom-left under the swatch so it stays
       readable at arm's length.
+
+    In monochrome there is no swatch, and from 25 mm a third one takes the
+    roomy one's place (#4056):
+
+    - **Corner**: QR at the bottom right, spool ID at the top right, and text
+      as large as the label has room for.
     """
     pad = 1.2 * mm
     inner_x, inner_y = x + pad, y + pad
@@ -536,6 +542,8 @@ def _draw_label(
 
     if is_tight:
         _draw_label_tight(c, x, y, w, h, inner_x, inner_y, inner_w, inner_h, pad, data, monochrome, fields)
+    elif monochrome and h >= _CORNER_MIN_H:
+        _draw_label_corner(c, inner_x, inner_y, inner_w, inner_h, data, fields)
     else:
         _draw_label_roomy(c, x, y, w, h, inner_x, inner_y, inner_w, inner_h, pad, data, monochrome, fields)
 
@@ -632,6 +640,241 @@ def _draw_label_tight(
     c.drawString(text_x, inner_y + 0.5, id_text)
 
 
+# One line of text a label may carry: (field, text, font, size, gap below).
+_Row = tuple[LabelField, str, str, float, float]
+
+
+def _label_rows(data: LabelData, fields: frozenset[LabelField]) -> list[_Row]:
+    """The text lines of a roomy label, top to bottom: the chosen ``fields``
+    the spool has a value for."""
+    name = data.name or ""
+    # The name line is dropped when it only repeats the brand, or the subtype
+    # already printed beside the material (a Spoolman filament named after
+    # its colour yields both).
+    repeats = {data.brand or ""}
+    if "material" in fields and data.subtype:
+        repeats.add(data.subtype)
+    # (field, text, font, size, gap below). Sizes and gaps of the first five
+    # are what the label has always used; the rest share the location's.
+    rows: list[_Row] = [
+        # Brand — bumped to bold + larger per the #809 follow-up.
+        ("brand", data.brand or "", FONT_BOLD, 8, 1.2),
+        ("material", " · ".join(filter(None, [data.material, data.subtype])), FONT_REGULAR, 7, 1.5),
+        # Hex colour code — useful for telling near-identical material+colour
+        # spools apart when the swatch is small or the user is colour-blind.
+        ("hex", _hex_code_label(data.rgba), FONT_REGULAR, 6.5, 1.2),
+        ("name", name if name not in repeats else "", FONT_BOLD, 9, 1.2),
+        ("location", data.storage_location or "", FONT_ITALIC, 6.5, 1.2),
+        ("material_number", data.material_number or "", FONT_REGULAR, 6.5, 1.2),
+        ("temps", _temps_text(data), FONT_REGULAR, 6.5, 1.2),
+        ("weight", _weight_text(data), FONT_REGULAR, 6.5, 1.2),
+        ("note", data.note or "", FONT_ITALIC, 6.5, 1.2),
+        ("added", data.added.isoformat() if data.added else "", FONT_REGULAR, 6.5, 1.2),
+    ]
+
+    return [row for row in rows if row[0] in fields and row[1]]
+
+
+def _draw_monochrome_qr(
+    c: rl_canvas.Canvas, right: float, bottom: float, inner_w: float, inner_h: float, payload: str, *, centred: bool
+) -> tuple[float, float]:
+    """Draw the QR of a black-and-white label against ``right``, on ``bottom``
+    or centred in the height, and return its (left, top) edges. The label comes
+    from a label printer, so the code is made of whole printer dots (#4056)."""
+    whole_dots = _whole_dot_qr(payload, inner_w, inner_h)
+    size = whole_dots[1] if whole_dots else _roomy_qr_size(inner_w, inner_h)
+    x, y = right - size, bottom + ((inner_h - size) / 2 if centred else 0)
+    if whole_dots:
+        x, y = _snap_to_dots(c, x, y, size)
+        _draw_whole_dot_qr(c, x, y, size, whole_dots[0])
+    else:
+        _draw_qr(c, x, y, size, payload)
+    return x, y + size
+
+
+# ── Corner layout (#4056) ────────────────────────────────────────────────────
+
+# Lower labels have no room for the spool ID above the QR.
+_CORNER_MIN_H = 25 * mm
+
+# Text grows up to this much where the label has room for it.
+_MAX_TEXT_SCALE = 1.8
+# To show a text in full, all text may shrink this much before it is cut.
+_MIN_FULL_TEXT_SCALE = 0.85
+# To give every line its place, text may shrink this much.
+_MIN_TEXT_SCALE = 0.6
+# A long material shrinks to this size on its own rather than hold back the others.
+_MIN_MATERIAL_SIZE = 6.0
+# The size a value that must not be cut, such as a date, may shrink to.
+_MIN_VALUE_SIZE = 4.5
+
+# Short values that may share a line with the one before them.
+_SHORT_FIELDS: frozenset[LabelField] = frozenset({"material", "hex", "material_number", "temps", "weight", "added"})
+# Of those, the ones that shrink rather than lose their end.
+_EXACT_FIELDS: frozenset[LabelField] = frozenset({"hex", "material_number", "temps", "weight", "added"})
+
+
+@dataclass(frozen=True)
+class _CornerSpace:
+    """Where text may go on a corner label: from ``left`` to ``right``, short of
+    the spool ID in the lines beside it, and of the QR in the lines beside that."""
+
+    left: float
+    right: float
+    top: float
+    floor: float
+    id_x: float
+    id_y: float  # the ID's baseline
+    qr_x: float
+    qr_top: float
+
+    def width(self, baseline: float, size: float) -> float:
+        right = self.right
+        # From the top of a capital to the bottom of a "g".
+        if baseline + 0.75 * size > self.id_y - 1:
+            right = min(right, self.id_x - 1.5 * mm)
+        if baseline - 0.22 * size < self.qr_top:
+            right = min(right, self.qr_x - 0.5 * mm)
+        return right - self.left
+
+
+@dataclass(frozen=True)
+class _TextPlan:
+    lines: list[tuple[float, str, str, float]]  # (baseline, text, font, size)
+    full: bool  # nothing is cut, and no word broken
+    placed: bool  # every row has a line
+
+
+def _breaks_cleanly(text: str, lines: list[str]) -> bool:
+    """Whether ``lines`` are all of ``text``, with no word broken in two."""
+    pos = 0
+    for line in lines:
+        if not text.startswith(line, pos):
+            return False  # cut with an ellipsis
+        pos += len(line)
+        if pos < len(text) and not _breaks_before(text, pos):
+            return False
+        pos += len(text[pos:]) - len(text[pos:].lstrip())
+    return pos == len(text)
+
+
+def _plan_text(
+    c: rl_canvas.Canvas, rows: list[_Row], space: _CornerSpace, scale: float, *, share: bool, cut: bool
+) -> _TextPlan:
+    """Lay ``rows`` out at ``scale``. With ``share``, short neighbouring values
+    stand on one line where they fit it; with ``cut``, the caller takes a plan
+    that cuts text, so exact values shrink to stay whole."""
+    lines: list[tuple[float, str, str, float]] = []
+    full = placed = True
+    cursor = space.top
+    i = 0
+    while i < len(rows):
+        field, text, font, size, gap = rows[i]
+        size, gap = size * scale, gap * scale
+        i += 1
+        width = space.width(cursor - size, size)
+        exact = field in _EXACT_FIELDS
+        if share and field in _SHORT_FIELDS:
+            while i < len(rows) and rows[i][0] in _SHORT_FIELDS:
+                joined = f"{text} · {rows[i][1]}"
+                if _text_width(joined, font, size) > width:
+                    break
+                text = joined
+                i += 1
+
+        smallest = _MIN_MATERIAL_SIZE if field == "material" else _MIN_VALUE_SIZE if exact and cut else size
+        if size > smallest and (needed := _text_width(text, font, 1)) * size > width:
+            size = max(smallest, width / needed)
+            width = space.width(cursor - size, size)
+
+        # Enlarged text stays in one piece, but for a name on two lines.
+        most = _ROW_MAX_LINES if scale <= 1 or field == "note" else 2 if field == "name" else 1
+        below = sum((s + g) * scale for _f, _t, _fo, s, g in rows[i:])
+        room = 1
+        while room < most and not exact and cursor - (room + 1) * (size + gap) - below >= space.floor:
+            room += 1
+
+        row_lines: list[str] = []
+        rest = text
+        while rest:
+            baseline = cursor - size
+            if baseline < space.floor - 0.001:
+                placed = placed and bool(row_lines)
+                break
+            width = space.width(baseline, size)
+            last = len(row_lines) == room - 1
+            # The lines differ in width, so they are broken one by one.
+            line = _wrap_to_width(c, rest, font, size, width, 1 if last else 2)[0]
+            row_lines.append(line)
+            lines.append((baseline, line, font, size))
+            cursor = baseline - gap
+            if last:
+                break
+            rest = rest[len(line) :].lstrip()
+        full = full and _breaks_cleanly(text, row_lines)
+    return _TextPlan(lines, full, placed)
+
+
+def _draw_label_corner(
+    c: rl_canvas.Canvas,
+    inner_x: float,
+    inner_y: float,
+    inner_w: float,
+    inner_h: float,
+    data: LabelData,
+    fields: frozenset[LabelField],
+) -> None:
+    """Black-and-white layout from 25 mm: QR at the bottom right, spool ID at the
+    top right, so the lines above the QR have the width of the label (#4056).
+
+    The text is as large as the label has room for. Only where it is tight do
+    short neighbouring values share a line, and the spool ID is smaller. What
+    still does not fit is cut, but every row keeps a line."""
+    right, top = inner_x + inner_w, inner_y + inner_h
+    qr_x, qr_top = right, inner_y
+    if "qr" in fields and data.deeplink_url:
+        qr_x, qr_top = _draw_monochrome_qr(c, right, inner_y, inner_w, inner_h, data.deeplink_url, centred=False)
+    c.setFillColor(black)
+
+    rows = _label_rows(data, fields)
+    id_text = f"#{data.spool_id}" if "spool_id" in fields else ""
+
+    def space_beside(id_size: float) -> _CornerSpace:
+        # The top of the ID's digits is at the top of the label.
+        id_y = top - 0.72 * id_size if id_text else top + id_size
+        # Above the QR, or left of one that fills the height.
+        id_right = right if id_y >= qr_top else qr_x - 0.5 * mm
+        id_x = id_right - _text_width(id_text, FONT_BOLD, id_size)
+        return _CornerSpace(inner_x + 1.5 * mm, right, top, inner_y, id_x, id_y, qr_x, qr_top)
+
+    def plan() -> tuple[float, _CornerSpace, _TextPlan]:
+        # In order: lines of their own, shared lines, a smaller ID, smaller text.
+        for lowest in (1.0, _MIN_FULL_TEXT_SCALE):
+            percents = range(round(_MAX_TEXT_SCALE * 100), round(lowest * 100) - 1, -5)
+            for id_size in (16.0, 12.5):
+                space = space_beside(id_size)
+                for share in (False, True):
+                    for percent in percents:
+                        text = _plan_text(c, rows, space, percent / 100, share=share, cut=False)
+                        if text.full and text.placed:
+                            return id_size, space, text
+        # Something is too long for the label.
+        id_size, space = 12.5, space_beside(12.5)
+        text = _TextPlan([], full=False, placed=False)
+        for percent in range(100, round(_MIN_TEXT_SCALE * 100) - 1, -5):
+            text = _plan_text(c, rows, space, percent / 100, share=True, cut=True)
+            if text.placed:
+                break
+        return id_size, space, text
+
+    id_size, space, text = plan()
+    for baseline, line, font, size in text.lines:
+        _draw_text(c, space.left, baseline, line, font, size)
+    if id_text:
+        c.setFont(FONT_BOLD, id_size)
+        c.drawString(space.id_x, space.id_y, id_text)
+
+
 def _draw_label_roomy(
     c: rl_canvas.Canvas,
     x: float,
@@ -662,19 +905,16 @@ def _draw_label_roomy(
 
     # Without the QR the text column runs to the right-hand padding.
     if "qr" in fields:
-        # Black-and-white labels come from a label printer, so the code is made
-        # of whole printer dots (#4056).
-        whole_dots = _whole_dot_qr(data.deeplink_url, inner_w, inner_h) if monochrome else None
-        qr_size = whole_dots[1] if whole_dots else _roomy_qr_size(inner_w, inner_h)
-        qr_x = x + w - pad - qr_size
-        qr_y = inner_y + (inner_h - qr_size) / 2
-        if whole_dots:
-            qr_x, qr_y = _snap_to_dots(c, qr_x, qr_y, qr_size)
-            _draw_whole_dot_qr(c, qr_x, qr_y, qr_size, whole_dots[0])
+        if monochrome:
+            qr_x, _ = _draw_monochrome_qr(c, x + w - pad, inner_y, inner_w, inner_h, data.deeplink_url, centred=True)
+            # The code carries its own blank border, so beside a larger one less is left.
+            text_right = qr_x - 0.5 * mm
         else:
+            qr_size = _roomy_qr_size(inner_w, inner_h)
+            qr_x = x + w - pad - qr_size
+            qr_y = inner_y + (inner_h - qr_size) / 2
             _draw_qr(c, qr_x, qr_y, qr_size, data.deeplink_url)
-        # The code carries its own blank border, so beside a larger one less is left.
-        text_right = qr_x - (0.5 if whole_dots else 1.5) * mm
+            text_right = qr_x - 1.5 * mm
     else:
         text_right = inner_x + inner_w
 
@@ -691,35 +931,10 @@ def _draw_label_roomy(
     show_id = "spool_id" in fields
     floor_y = inner_y + 0.5 + id_size if show_id else inner_y
 
-    name = data.name or ""
-    # The name line is dropped when it only repeats the brand, or the subtype
-    # already printed beside the material (a Spoolman filament named after
-    # its colour yields both).
-    repeats = {data.brand or ""}
-    if "material" in fields and data.subtype:
-        repeats.add(data.subtype)
-    # (field, text, font, size, gap below). Sizes and gaps of the first five
-    # are what the label has always used; the rest share the location's.
-    rows: list[tuple[LabelField, str, str, float, float]] = [
-        # Brand — bumped to bold + larger per the #809 follow-up.
-        ("brand", data.brand or "", FONT_BOLD, 8, 1.2),
-        ("material", " · ".join(filter(None, [data.material, data.subtype])), FONT_REGULAR, 7, 1.5),
-        # Hex colour code — useful for telling near-identical material+colour
-        # spools apart when the swatch is small or the user is colour-blind.
-        ("hex", _hex_code_label(data.rgba), FONT_REGULAR, 6.5, 1.2),
-        ("name", name if name not in repeats else "", FONT_BOLD, 9, 1.2),
-        ("location", data.storage_location or "", FONT_ITALIC, 6.5, 1.2),
-        ("material_number", data.material_number or "", FONT_REGULAR, 6.5, 1.2),
-        ("temps", _temps_text(data), FONT_REGULAR, 6.5, 1.2),
-        ("weight", _weight_text(data), FONT_REGULAR, 6.5, 1.2),
-        ("note", data.note or "", FONT_ITALIC, 6.5, 1.2),
-        ("added", data.added.isoformat() if data.added else "", FONT_REGULAR, 6.5, 1.2),
-    ]
-
-    active = [row for row in rows if row[0] in fields and row[1]]
+    active = _label_rows(data, fields)
     top_y = y + h - pad
 
-    def name_gets_a_line(candidates: list[tuple[LabelField, str, str, float, float]]) -> bool:
+    def name_gets_a_line(candidates: list[_Row]) -> bool:
         # A row continues on further lines only while every row below it keeps
         # its own (#3621), so where the lines run out each row above the name
         # takes exactly one.

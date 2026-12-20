@@ -292,6 +292,44 @@ describe('SpoolBuddyDashboard', () => {
       expect(arc()).toBeNull();
     });
 
+    it.each([
+      ['its card is open', false],
+      ['its card was closed', true],
+    ])('does not ask to turn a spool that is lifted off after its tag was read, when %s', (_name, closeCard) => {
+      const tagged = { weight: 480, weightStable: true, unknownTagUid: 'EE:FF' as unknown as null };
+      const setSbState = renderLive(tagged);
+      if (closeCard) fireEvent.click(screen.getByText('Close'));
+      wait(10000);
+
+      // Lift-off: the reader drops the tag before the scale reports empty
+      setSbState({ weight: 480, weightStable: true });
+      expect(screen.queryByText('Still searching…')).toBeNull();
+      setSbState({ weight: 210, weightStable: false });
+      wait(2000);
+      expect(screen.queryByText('Still searching…')).toBeNull();
+
+      setSbState({ weight: 0, weightStable: true });
+      wait(10000);
+      expect(screen.getByText('Ready to scan')).toBeDefined();
+      expect(screen.queryByText('Still searching…')).toBeNull();
+    });
+
+    it('starts the 4 s over when a read tag goes away and the spool stays', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      wait(4000);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+      setSbState({ weight: 480, weightStable: true, unknownTagUid: 'EE:FF' as unknown as null });
+      fireEvent.click(screen.getByText('Close'));
+      wait(10000);
+
+      setSbState({ weight: 480, weightStable: true });
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(3999);
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(1);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+    });
+
     it('shows the spool card instead once the tag is read', () => {
       const setSbState = renderLive({ weight: 480, weightStable: true });
       setSbState({ weight: 480, weightStable: true, unknownTagUid: 'EE:FF' as unknown as null });

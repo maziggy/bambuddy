@@ -296,15 +296,17 @@ export function SpoolBuddyDashboard() {
     }
   }, [currentWeight, weightStable]);
 
-  // Starts over with each spool and ends when the scale is empty
+  // Starts over with each spool, ends when the scale is empty, and waits while a tag is
+  // read: a spool being lifted off loses its tag before the scale reports empty.
   const [turnHint, setTurnHint] = useState(false);
+  const hasTag = currentTagId !== null;
   useEffect(() => {
     setTurnHint(false);
-    if (spoolOnScale === 0) return;
+    if (spoolOnScale === 0 || hasTag) return;
     const timer = setTimeout(() => setTurnHint(true), TURN_HINT_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [spoolOnScale]);
-  const scanState: ScanState = spoolOnScale === 0 || currentTagId ? 'ready' : turnHint ? 'turn' : 'searching';
+  }, [spoolOnScale, hasTag]);
+  const scanState: ScanState = spoolOnScale === 0 || hasTag ? 'ready' : turnHint ? 'turn' : 'searching';
 
   // Stabilized scale display: only update when change exceeds threshold to prevent bouncing
   const stableDisplayWeight = useRef<number | null>(null);

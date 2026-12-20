@@ -103,11 +103,17 @@ export function flowApplies(
   return stored === fitted;
 }
 
-/** A slice's `volume_type` and the flow a hotend reports for it; any other name is unknown. */
+/**
+ * A slice's `volume_type` and the flow a hotend reports for it; any other name
+ * is unknown. The H3C rack's TPU 2.85 mm and E3D High Flow hotends are written
+ * as `TPU285` and `E3D High Flow` by the rack slicing (#3987).
+ */
 const FLOW_BY_VOLUME_TYPE: Record<string, NozzleFlow> = {
   standard: 'HS',
   'high flow': 'HH',
   'tpu high flow': 'HU',
+  tpu285: 'HT',
+  'e3d high flow': 'HB',
 };
 
 /**

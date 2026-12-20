@@ -136,6 +136,11 @@ describe('rackHotendFits (#3883)', () => {
     [{ diameter: 0.6, flow: 'HH' as const }, '0.6', 'Standard', false],
     [{ diameter: 0.4, flow: 'HS' as const }, '0.60', 'High Flow', false],
     [{ diameter: 0.4, flow: 'HT' as const }, '0.4', 'Standard', false],
+    [{ diameter: 0.4, flow: 'HT' as const }, '0.4', 'TPU285', true],
+    [{ diameter: 0.4, flow: 'HS' as const }, '0.4', 'TPU285', false],
+    [{ diameter: 0.4, flow: 'HB' as const }, '0.4', 'E3D High Flow', true],
+    [{ diameter: 0.4, flow: 'HH' as const }, '0.4', 'E3D High Flow', false],
+    [{ diameter: 0.4, flow: 'HH' as const }, '0.6', 'High Flow', false],
     [{ diameter: 0.6, flow: null }, '0.6', 'High Flow', true],
     [{ diameter: 0.6, flow: 'HH' as const }, '0.6', 'Hybrid', true],
     [undefined, '0.6', 'High Flow', true],
@@ -163,6 +168,12 @@ describe('feedsSlicedHotend (#3883)', () => {
   it('refuses another size', () => {
     const req = { nozzle_diameter: '0.60', volume_type: 'High Flow' };
     expect(feedsSlicedHotend(req, { rackHotend: hs04 })).toBe(false);
+  });
+
+  it('refuses another size of the same flow', () => {
+    const req = { nozzle_diameter: '0.60', volume_type: 'High Flow' };
+    expect(feedsSlicedHotend(req, { rackHotend: { diameter: 0.4, flow: 'HH' } })).toBe(false);
+    expect(feedsSlicedHotend(req, { rackHotend: { diameter: 0.6, flow: 'HH' } })).toBe(true);
   });
 
   it('does not filter on what either side leaves unknown', () => {

@@ -3403,6 +3403,93 @@ describe('PrintModal — a deliberate material substitution is acknowledged (#27
   });
 });
 
+describe('PrintModal — a manual pick on another rack hotend is acknowledged (#3883)', () => {
+  // On an H3C a slot feeds its own hotend. A slot picked by hand on another
+  // hotend than the file was sliced for is kept like a wrong-type pick: without
+  // skip_filament_check the scheduler's re-check would drop the whole mapping.
+  const mockOnClose = vi.fn();
+  const hotend = (id: number, diameter: string, type: string, addrId: number | null = null) => ({
+    id, nozzle_diameter: diameter, nozzle_type: type, addr_id: addrId, wear: null, stat: null,
+    max_temp: 0, serial_number: `SN${id}`, filament_color: '', filament_id: '', filament_type: '',
+  });
+
+  type Patched = { ams_mapping?: number[] | null; skip_filament_check?: boolean };
+  let patched: Patched[];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    patched = [];
+    server.use(
+      http.get('/api/v1/printers/', () =>
+        HttpResponse.json([
+          { id: 1, name: 'H3C', model: 'H3C', ip_address: '192.168.1.101', enabled: true, is_active: true },
+        ]),
+      ),
+      http.get('/api/v1/archives/:id/plates', () => HttpResponse.json({ is_multi_plate: false, plates: [] })),
+      http.get('/api/v1/archives/:id/filament-requirements', () =>
+        HttpResponse.json({
+          filaments: [{
+            slot_id: 1, type: 'PETG', color: '#61C680', tray_info_idx: '', used_grams: 50,
+            nozzle_diameter: '0.60', volume_type: 'High Flow',
+          }],
+        }),
+      ),
+      // Slot 1 (tray 28) feeds the 0.4 on the toolhead, slot 4 (tray 31) the 0.6 High Flow.
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json({
+          connected: true,
+          state: 'IDLE',
+          ams: [{
+            id: 32,
+            ams_type: 6,
+            tray: [
+              { id: 0, tray_type: 'PETG', tray_color: '61C680FF' },
+              { id: 3, tray_type: 'PETG', tray_color: '06402BFF' },
+            ],
+          }],
+          vt_tray: [],
+          nozzle_rack: [hotend(0, '0.4', 'HS01', 0), hotend(19, '0.6', 'HH01')],
+        }),
+      ),
+      http.get('/api/v1/printers/:id/assignments', () => HttpResponse.json([])),
+      http.patch('/api/v1/queue/:id', async ({ request }) => {
+        patched.push((await request.json()) as Patched);
+        return HttpResponse.json({ id: 1, status: 'pending' });
+      }),
+    );
+  });
+
+  const pickTrayAndSave = async (option: number) => {
+    const user = userEvent.setup();
+    const item = createMockQueueItem({ printer_id: 1, target_model: null } as Partial<PrintQueueItem>);
+    render(<PrintModal mode="edit-queue-item" archiveId={1} archiveName="Job" queueItem={item} onClose={mockOnClose} />);
+
+    await user.click(await screen.findByText(/filament mapping/i));
+    await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
+    const listbox = await screen.findByRole('listbox');
+    await user.click(within(listbox).getAllByRole('option')[option]);
+    await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+
+    await waitFor(() => expect(patched).toHaveLength(1));
+    return patched[0];
+  };
+
+  it('sends skip_filament_check for a slot on another hotend', async () => {
+    // Option 0 is the empty '-- Select slot --'; 1 is slot 1, 2 is slot 4.
+    const saved = await pickTrayAndSave(1);
+
+    expect(saved.ams_mapping).toEqual([28]);
+    expect(saved.skip_filament_check).toBe(true);
+  });
+
+  it('sends nothing extra for a slot on the sliced hotend', async () => {
+    const saved = await pickTrayAndSave(2);
+
+    expect(saved.ams_mapping).toEqual([31]);
+    expect(saved.skip_filament_check).toBeUndefined();
+  });
+});
+
 describe('PrintModal edit: moving a job to another printer', () => {
   const mockOnClose = vi.fn();
   let patched: Record<string, unknown>[];

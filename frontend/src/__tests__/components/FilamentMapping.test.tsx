@@ -627,4 +627,18 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
     );
     expect(screen.queryByText('(Ready)')).not.toBeInTheDocument();
   });
+
+  it('still shows the type problem of a wrong-type pick on another hotend', async () => {
+    // Tray 29 (slot 2) holds PLA and feeds the 0.4 hotend 2.
+    renderMapping({ 1: 29 });
+
+    const warning = await screen.findByTestId('wrong-hotend');
+    expect(warning).toHaveAttribute(
+      'title',
+      'Filament type not loaded. This slot feeds another hotend; the file was sliced for the 0.6 mm High Flow hotend',
+    );
+    expect(screen.getByText('(Type not found)')).toBeInTheDocument();
+    expect(screen.getByText('Required filament type not found in printer.')).toBeInTheDocument();
+    expect(screen.getByTestId('wrong-hotend-notice')).toBeInTheDocument();
+  });
 });

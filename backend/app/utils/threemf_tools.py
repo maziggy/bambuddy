@@ -735,7 +735,6 @@ class SlicedHotend:
 
     nozzle_diameter: str
     volume_type: str = ""
-    volume_type: str = ""
 
 
 def extract_rack_nozzles_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, SlicedHotend] | None:

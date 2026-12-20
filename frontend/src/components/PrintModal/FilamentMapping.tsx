@@ -169,7 +169,12 @@ export function FilamentMapping({
   // hotend" rather than "type not found" when the filament is loaded, only not
   // on the hotend the file was sliced for.
   const hasWrongHotend = filamentComparison.some((f) => f.wrongHotend);
-  const hasMissingType = filamentComparison.some((f) => f.status === 'mismatch' && !f.wrongHotend);
+  // A manual pick of the wrong type on another hotend has both problems, and
+  // the type one still shows; only an auto slot that is unmatched because the
+  // filament sits on other hotends is a hotend problem alone.
+  const typeNotFound = (item: (typeof filamentComparison)[number]) =>
+    item.status === 'mismatch' && (item.isManual || !item.wrongHotend);
+  const hasMissingType = filamentComparison.some(typeNotFound);
   const wrongHotendText = (item: (typeof filamentComparison)[number]) =>
     t(item.isManual ? 'printModal.slotOnOtherHotend' : 'printModal.noSlotOnHotend', {
       hotend: formatRackHotend(t, {
@@ -177,6 +182,10 @@ export function FilamentMapping({
         volumeType: item.volume_type,
       }),
     });
+  const wrongHotendTitle = (item: (typeof filamentComparison)[number]) =>
+    typeNotFound(item)
+      ? `${t('printModal.filamentTypeNotLoaded')}. ${wrongHotendText(item)}`
+      : wrongHotendText(item);
 
   // Filaments this file needs that the user's group may not print with
   // (#3522). The server refuses such a job; this says so before submitting.
@@ -624,8 +633,8 @@ export function FilamentMapping({
                   <span
                     data-testid="wrong-hotend"
                     role="img"
-                    title={wrongHotendText(item)}
-                    aria-label={wrongHotendText(item)}
+                    title={wrongHotendTitle(item)}
+                    aria-label={wrongHotendTitle(item)}
                   >
                     <AlertTriangle className="w-3 h-3 text-orange-600 dark:text-orange-400" />
                   </span>

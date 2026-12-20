@@ -327,11 +327,15 @@ def rack_hotend_nozzle(state, ams_id: int, tray_id: int) -> RackHotend | None:
 
 
 # A slice's ``volume_type`` and the flow code a hotend reports for it. Only the
-# names the slicer is known to write; any other leaves the flow unknown.
+# names the slicer is known to write; any other leaves the flow unknown. The
+# H3C rack's TPU 2.85 mm and E3D High Flow hotends are written as ``TPU285``
+# and ``E3D High Flow`` by the rack slicing (#3987) and report HT / HB.
 _FLOW_BY_VOLUME_TYPE = {
     "standard": "HS",
     "high flow": "HH",
     "tpu high flow": "HU",
+    "tpu285": "HT",
+    "e3d high flow": "HB",
 }
 
 

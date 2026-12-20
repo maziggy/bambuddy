@@ -164,6 +164,24 @@ class TestNoFallback:
         assert _match([PETG_06_HF], state) == [252]
 
 
+class TestTheSizeAlone:
+    """Two hotends of one flow and different sizes: the size alone decides (#3883 review)."""
+
+    # Hotend 2 (rack id 17) is a 0.6 High Flow and hotend 4 (19) a 0.4 High Flow.
+    RACK = [_hotend(0, "0.4", "HS01", addr_id=0), _hotend(17, "0.6", "HH01"), _hotend(19, "0.4", "HH01")]
+
+    def test_the_slot_of_the_other_size_is_not_taken(self):
+        # Slot 4 holds the file's colour, on a High Flow hotend of the wrong size.
+        trays = [_tray(3, "PETG", "61C680FF")]
+
+        assert _match([PETG_06_HF], _h3c(trays, nozzle_rack=self.RACK)) == [-1]
+
+    def test_the_slot_of_the_sliced_size_is(self):
+        trays = [_tray(1, "PETG", "06402BFF"), _tray(3, "PETG", "61C680FF")]
+
+        assert _match([PETG_06_HF], _h3c(trays, nozzle_rack=self.RACK)) == [29]
+
+
 class TestTodaysBehaviourIsKept:
     def test_a_slot_whose_hotend_is_not_reported_is_not_filtered_by_size(self):
         # The printer has not listed hotend 4 yet, nor any other. Slot 1 holds
@@ -218,6 +236,11 @@ class TestTheRackHelpers:
             (RackHotend(0.4, "HS"), "0.60", "High Flow", False),
             (RackHotend(0.4, "HS"), "0.4", "Standard", True),
             (RackHotend(0.4, "HT"), "0.4", "Standard", False),  # the 2.85 mm TPU hotend
+            (RackHotend(0.4, "HT"), "0.4", "TPU285", True),
+            (RackHotend(0.4, "HS"), "0.4", "TPU285", False),
+            (RackHotend(0.4, "HB"), "0.4", "E3D High Flow", True),
+            (RackHotend(0.4, "HH"), "0.4", "E3D High Flow", False),
+            (RackHotend(0.4, "HH"), "0.6", "High Flow", False),  # same flow, another size
             (RackHotend(0.6, None), "0.6", "High Flow", True),  # flow not reported
             (RackHotend(0.6, "HH"), "0.6", "Hybrid", True),  # a flow name not known
             (None, "0.6", "High Flow", True),  # hotend not reported
@@ -232,6 +255,9 @@ class TestTheRackHelpers:
         assert volume_type_flow("High Flow") == "HH"
         assert volume_type_flow(" standard ") == "HS"
         assert volume_type_flow("TPU High Flow") == "HU"
+        # The H3C rack's other two hotends, as the rack slicing writes them (#3987).
+        assert volume_type_flow("TPU285") == "HT"
+        assert volume_type_flow("E3D High Flow") == "HB"
         assert volume_type_flow("Hybrid") is None
         assert volume_type_flow(None) is None
 
@@ -515,3 +541,28 @@ def test_one_read_gives_the_nozzles_and_the_plan(tmp_path):
     assert nozzles == {1: SlicedHotend("0.60", "High Flow"), 2: SlicedHotend("0.20", "Standard")}
     assert plan is None  # a one-extruder rack has no H2C group plan
     assert extract_rack_requirements_from_3mf(tmp_path / "missing.3mf") == (None, None)
+
+
+class TestTheHoldStateReadsTheRack:
+    """A staged job held for its hotend is read again once the hotend is swapped (#3883 review)."""
+
+    @staticmethod
+    async def _state(state):
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=[])
+        with patch("backend.app.services.print_scheduler.printer_manager") as pm:
+            pm.get_status.return_value = state
+            return await PrintScheduler()._hold_state(db, _item())
+
+    @pytest.mark.asyncio
+    async def test_a_swapped_hotend_changes_the_state(self):
+        swapped = [*H3C_RACK[:3], _hotend(19, "0.4", "HS01")]
+
+        before = await self._state(_h3c(REPORT_TRAYS))
+        after = await self._state(_h3c(REPORT_TRAYS, nozzle_rack=swapped))
+
+        assert before != after
+
+    @pytest.mark.asyncio
+    async def test_the_same_rack_reads_the_same_state(self):
+        assert await self._state(_h3c(REPORT_TRAYS)) == await self._state(_h3c(REPORT_TRAYS))

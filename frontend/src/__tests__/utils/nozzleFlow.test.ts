@@ -65,6 +65,9 @@ describe('volumeTypeFlow (#3883)', () => {
     expect(volumeTypeFlow('High Flow')).toBe('HH');
     expect(volumeTypeFlow(' standard ')).toBe('HS');
     expect(volumeTypeFlow('TPU High Flow')).toBe('HU');
+    // The H3C rack's other two hotends, as the rack slicing writes them (#3987).
+    expect(volumeTypeFlow('TPU285')).toBe('HT');
+    expect(volumeTypeFlow('E3D High Flow')).toBe('HB');
   });
 
   it('leaves any other name unknown', () => {

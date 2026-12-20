@@ -2617,8 +2617,9 @@ class PrintScheduler:
         """What a staged job's filament hold depends on (#3968).
 
         The job's printer, model and filament overrides, the filaments its
-        printer reports (not their remaining amount, which moves while the
-        printer prints something else) and the spools assigned there with
+        printer reports with the rack hotend each tray feeds (not their
+        remaining amount, which moves while the printer prints something
+        else) and the spools assigned there with
         their weights. A Spoolman spool counts by its id only: its weight
         would take a call to Spoolman on every pass. The trays are None while
         the printer reports none (switched off, not connected yet).
@@ -2634,7 +2635,16 @@ class PrintScheduler:
             if loaded:
                 trays = tuple(
                     sorted(
-                        (f["global_tray_id"], f["type"], f["color"], f.get("tray_info_idx"), f.get("extruder_id"))
+                        (
+                            f["global_tray_id"],
+                            f["type"],
+                            f["color"],
+                            f.get("tray_info_idx"),
+                            f.get("extruder_id"),
+                            # The rack hotend the tray feeds (#3883): a hotend
+                            # swapped since the hold was written reads it again.
+                            f.get("rack_hotend"),
+                        )
                         for f in loaded
                     )
                 )

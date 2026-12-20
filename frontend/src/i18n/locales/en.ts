@@ -924,6 +924,7 @@ export default {
       spoolInSlot: '{{spool}} in slot {{slot}}',
       spoolSlot: '{{spool}} (slot {{slot}})',
       clickToAssign: 'Click to assign a spool',
+      unassignSpool: 'Unassign {{spool}}',
       slotEmpty: 'Empty',
       notLoaded: 'not loaded',
       notLoadedTitle: 'Not loaded: the printer reports this slot empty, but drying still counts the assigned spool',

@@ -877,6 +877,7 @@ export default {
       spoolInSlot: "{{spool}} в слоте {{slot}}",
       spoolSlot: "{{spool}} (слот {{slot}})",
       clickToAssign: "Нажмите, чтобы назначить катушку",
+      unassignSpool: 'Снять назначение: {{spool}}',
       slotEmpty: "Пусто",
       notLoaded: "не заправлена",
       notLoadedTitle: "Не заправлена: принтер сообщает, что слот пуст, но сушка всё равно учитывает назначенную катушку",

@@ -910,6 +910,7 @@ export default {
       spoolInSlot: '槽位 {{slot}} 中的 {{spool}}',
       spoolSlot: '{{spool}}（槽位 {{slot}}）',
       clickToAssign: '點擊分配料盤',
+      unassignSpool: '取消分配 {{spool}}',
       slotEmpty: '空',
       notLoaded: '未裝入',
       notLoadedTitle: '未裝入：印表機回報此槽位為空，但烘乾仍會計入已分配的料盤',

@@ -913,6 +913,7 @@ export default {
       spoolInSlot: "{{spool}} у слоті {{slot}}",
       spoolSlot: "{{spool}} (слот {{slot}})",
       clickToAssign: "Натисніть, щоб призначити котушку",
+      unassignSpool: 'Зняти призначення: {{spool}}',
       slotEmpty: "Порожній",
       notLoaded: "не заправлена",
       notLoadedTitle: "Не заправлена: принтер повідомляє, що слот порожній, але сушіння все одно враховує призначену котушку",

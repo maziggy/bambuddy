@@ -910,6 +910,7 @@ export default {
       spoolInSlot: '{{spool}} nello slot {{slot}}',
       spoolSlot: '{{spool}} (slot {{slot}})',
       clickToAssign: 'Clicca per assegnare una bobina',
+      unassignSpool: 'Annulla assegnazione di {{spool}}',
       slotEmpty: 'Vuoto',
       notLoaded: 'non caricata',
       notLoadedTitle: 'Non caricata: la stampante segnala questo slot come vuoto, ma l\'essiccazione tiene comunque conto della bobina assegnata',

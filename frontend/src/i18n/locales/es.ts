@@ -918,6 +918,7 @@ export default {
       spoolInSlot: '{{spool}} en la ranura {{slot}}',
       spoolSlot: '{{spool}} (ranura {{slot}})',
       clickToAssign: 'Haz clic para asignar una bobina',
+      unassignSpool: 'Desasignar {{spool}}',
       slotEmpty: 'Vacía',
       notLoaded: 'no cargada',
       notLoadedTitle: 'No cargada: la impresora indica que esta ranura está vacía, pero el secado sigue teniendo en cuenta la bobina asignada',

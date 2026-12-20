@@ -33,10 +33,14 @@ All notable changes to Bambuddy will be documented in this file.
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 =======
 =======
 =======
 =======
+=======
+- **Default maintenance tasks are shown in your language, and renaming one through the API lost its tracking (#4052, reported by @1234205a)** — The built-in maintenance tasks were stored and shown in English only. Bambuddy also recognises them by that English name, so renaming one through the API made the next load replace it with a fresh copy, which dropped every printer's last-performed time and hours for that task and unlinked its log entries. The default tasks are now translated in the UI in all languages, and the API refuses to change the name or description of a default task; custom tasks can still be renamed. Wiki updated.
+>>>>>>> ad8fd7768 (Maintenance: default tasks translated, renaming one refused (#4052))
 - **A printer waiting for plate confirmation was switched back on for its queue (#3345, reported by @LewisSpring)** — A job queued on one printer switched that printer on through its Auto Power On plug even while it waited for its plate to be confirmed, so it booted only to wait again, and Auto Off or a manual off was undone on the next queue check. It now stays off and the job shows "Waiting for plate confirmation"; once the plate is confirmed, which works with the printer off, the queue switches it on and starts the job. Jobs for a printer model already passed such a printer over. To have it switched on anyway, for example to check the plate on its camera, turn on **Switch on a printer waiting for plate confirmation** under Settings > Workflow > Queue & Dispatch.
 >>>>>>> 26eabbf23 (Queue: keep a printer waiting for its plate switched off (#3345))
 - **An archive whose print file was not found can now be completed by uploading it (#4024, reported by @vfosterm)** — For a print started from the slicer, the printer reports the project title and the plate, never the name the file was saved under. A file renamed in Bambu Studio's Send dialog was therefore not found, and the archive kept only name and timing. Such an archive now has **Attach Print File** in its context menu: upload the sliced .gcode.3mf and the archive is filled in from the plate the print used, with thumbnail, filament and slicer settings. A file that is not sliced or lacks that plate is refused. A title containing "&" was also reported entity-encoded ("HP &amp;amp; MP"); the archive now shows it plainly, and the plain name is also tried when looking for the file. Wiki updated.

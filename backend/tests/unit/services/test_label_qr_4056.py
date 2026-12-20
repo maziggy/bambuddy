@@ -182,6 +182,26 @@ def test_a_colour_label_keeps_its_code(template):
     )
 
 
+@pytest.mark.parametrize("template", TEMPLATES)
+def test_the_code_reads_when_black_prints_a_dot_wider(template):
+    """What thermal paper does to it, here on every side."""
+    grown = cv2.erode(_render(template, 203), np.ones((3, 3), np.uint8))
+    assert _decode(grown, 203) == URL
+
+
+def test_black_areas_are_one_dot_narrower():
+    bitmap = np.array(_whole_dot_qr(URL, *_inner("box_40x30"))[0]) == 0
+    matrix = np.array(_make_qr(URL).get_matrix())
+    full = np.kron(matrix, np.ones((4, 4), dtype=bool))
+    # The top of a finder pattern: seven modules of black, two from the edge.
+    assert full[8, 8:36].all() and not full[8, 36]
+    assert bitmap[8, 8:35].all() and not bitmap[8, 35]
+    assert bitmap[8:35, 8].all() and not bitmap[35, 8]
+    # Grown back by that dot it is the full code again.
+    grown = bitmap | np.roll(bitmap, 1, 0)
+    assert np.array_equal(grown | np.roll(grown, 1, 1), full)
+
+
 def test_a_label_without_an_address_still_prints():
     pdf = render_labels("box_40x30", [_label("")], monochrome=True)
     assert isinstance(next(iter_pdf_images(pdf, 203)), Image.Image)

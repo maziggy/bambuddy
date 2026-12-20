@@ -60,7 +60,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import qrcode
-from PIL import Image
+from PIL import Image, ImageChops
 from reportlab.lib.colors import Color, HexColor, black, white
 from reportlab.lib.pagesizes import A4, letter
 from reportlab.lib.units import mm
@@ -379,6 +379,15 @@ def _draw_qr(c: rl_canvas.Canvas, x: float, y: float, size: float, payload: str)
 _DOT = 72 / 203
 
 
+def _thin_black(image: Image.Image) -> Image.Image:
+    """Take one dot off the right and the bottom of every black area. Black
+    prints wider than it is drawn on thermal paper, about as much as this (#4056)."""
+    for dx, dy in ((-1, 0), (0, -1)):
+        # The code has a white border, so nothing wraps around the edges.
+        image = ImageChops.lighter(image, ImageChops.offset(image, dx, dy))
+    return image
+
+
 def _whole_dot_qr(payload: str, inner_w: float, inner_h: float) -> tuple[Image.Image, float] | None:
     """The QR for a black-and-white label as (bitmap, edge length in points),
     each module a whole number of 203 dpi dots and the bitmap one pixel a dot.
@@ -401,6 +410,9 @@ def _whole_dot_qr(payload: str, inner_w: float, inner_h: float) -> tuple[Image.I
         return None
     qr.box_size = dots
     image = qr.make_image(fill_color="black", back_color="white").get_image().convert("L")
+    # A module of one or two dots has none to spare.
+    if dots >= 3:
+        image = _thin_black(image)
     return image, size
 
 

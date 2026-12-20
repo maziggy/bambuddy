@@ -168,6 +168,7 @@ from backend.app.services.print_storage import (
     ftp_probe_paths,
     print_file_reachable_over_ftp,
 )
+from backend.app.services.printer_address_watch import printer_address_watch
 from backend.app.services.printer_manager import (
     init_printer_connections,
     parse_plate_id,
@@ -1561,6 +1562,7 @@ async def forget_printer(printer_id: int) -> None:
     usage_tracker.forget_printer(printer_id)
     obico_detection_service.forget_printer(printer_id)
     octoeverywhere_detection_service.forget_printer(printer_id)
+    printer_address_watch.forget_printer(printer_id)
     bambu_ftp.clear_3mf_cache(printer_id)
     await camera.forget_printer(printer_id)
     printers.clear_cover_cache(printer_id)
@@ -2467,6 +2469,13 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     # online on the reconnect that follows a published offline.
     prev_connected = _printer_last_connected.get(printer_id)
     _printer_last_connected[printer_id] = state.connected
+    # An offline printer may come back at another address (#3598): listen for
+    # it while it is away. Guarded: nothing here may stop the broadcast below.
+    if prev_connected != state.connected:
+        try:
+            printer_address_watch.on_connection_change(printer_id, state.connected)
+        except Exception:
+            logging.getLogger(__name__).exception("[Printer %s] Address watch update failed", printer_id)
     if prev_connected is True and not state.connected:
         # A slot seen empty before the printer went away is no evidence about
         # it after the reconnect: held unlinks start over (#4040).
@@ -13984,6 +13993,9 @@ async def lifespan(app: FastAPI):
     # Start the backstop for MQTT sessions paho has stopped recovering (#2732)
     start_connection_watchdog()
 
+    # Listen for offline printers announcing themselves at another address (#3598)
+    printer_address_watch.start()
+
     # One-shot sweep for timelapse session directories orphaned by a crash
     # or restart that happened mid-print (in-memory session tracking can't
     # survive that, and nothing else reaps the leftover frames/output file)
@@ -14062,6 +14074,7 @@ async def lifespan(app: FastAPI):
     stop_spoolbuddy_watchdog()
     stop_camera_cleanup()
     stop_connection_watchdog()
+    printer_address_watch.stop()
     from backend.app.services.loop_watchdog import stop_loop_watchdog
 
     stop_loop_watchdog()

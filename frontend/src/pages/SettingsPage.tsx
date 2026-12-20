@@ -158,6 +158,7 @@ registerSettingsSearch({ labelKey: 'inventory.profileDefaults.title', tab: 'fila
 registerSettingsSearch({ labelKey: 'settings.labelPrinter.title', labelFallback: 'Label printer', tab: 'filament', keywords: 'label printer brother ql direct print spool labels tape network', anchor: 'card-label-printer' });
 registerSettingsSearch({ labelKey: 'settings.externalUrl', tab: 'network', keywords: 'external url reverse proxy public notification link', anchor: 'card-externalurl' });
 registerSettingsSearch({ labelKey: 'settings.ftpRetry', tab: 'network', keywords: 'ftp retry upload retries backoff', anchor: 'card-ftpretry' });
+registerSettingsSearch({ labelKey: 'settings.printerAddress', tab: 'network', keywords: 'printer address ip dhcp changed moved new address offline ssdp', anchor: 'card-printeraddress' });
 registerSettingsSearch({ labelKey: 'settings.homeAssistant', tab: 'network', keywords: 'home assistant ha hass mqtt integration', anchor: 'card-ha' });
 registerSettingsSearch({ labelKey: 'settings.mqttPublishing', tab: 'network', keywords: 'mqtt publish broker topic', anchor: 'card-mqtt' });
 registerSettingsSearch({ labelKey: 'settings.prometheusMetrics', tab: 'network', keywords: 'prometheus metrics grafana monitoring bearer token', anchor: 'card-prometheus' });
@@ -1428,6 +1429,7 @@ export function SettingsPage() {
       baseline.ftp_retry_count !== localSettings.ftp_retry_count ||
       baseline.ftp_retry_delay !== localSettings.ftp_retry_delay ||
       baseline.ftp_timeout !== localSettings.ftp_timeout ||
+      (baseline.printer_address_auto_update ?? false) !== (localSettings.printer_address_auto_update ?? false) ||
       baseline.mqtt_enabled !== localSettings.mqtt_enabled ||
       baseline.mqtt_broker !== localSettings.mqtt_broker ||
       baseline.mqtt_port !== localSettings.mqtt_port ||
@@ -1581,6 +1583,7 @@ export function SettingsPage() {
         ftp_retry_count: localSettings.ftp_retry_count,
         ftp_retry_delay: localSettings.ftp_retry_delay,
         ftp_timeout: localSettings.ftp_timeout,
+        printer_address_auto_update: localSettings.printer_address_auto_update ?? false,
         mqtt_enabled: localSettings.mqtt_enabled,
         mqtt_broker: localSettings.mqtt_broker,
         mqtt_port: localSettings.mqtt_port,
@@ -3478,6 +3481,42 @@ export function SettingsPage() {
                   </div>
                 </div>
               )}
+            </CardContent>
+          </Card>
+
+          <Card id="card-printeraddress">
+            <CardHeader>
+              <h2 className="text-lg font-semibold text-white flex items-center gap-2">
+                <Wifi className="w-5 h-5 text-bambu-green" />
+                {t('settings.printerAddress')}
+              </h2>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <p className="text-sm text-bambu-gray">
+                {t('settings.printerAddressDescription')}
+              </p>
+
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <label htmlFor="printer-address-auto-update" className="text-white cursor-pointer">
+                    {t('settings.printerAddressAutoUpdate')}
+                  </label>
+                  <p id="printer-address-auto-update-desc" className="text-sm text-bambu-gray">
+                    {t('settings.printerAddressAutoUpdateDescription')}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    id="printer-address-auto-update"
+                    type="checkbox"
+                    aria-describedby="printer-address-auto-update-desc"
+                    checked={localSettings.printer_address_auto_update ?? false}
+                    onChange={(e) => updateSetting('printer_address_auto_update', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                </label>
+              </div>
             </CardContent>
           </Card>
 

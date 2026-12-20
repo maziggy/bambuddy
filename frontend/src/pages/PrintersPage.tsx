@@ -199,6 +199,7 @@ import type { Printer, PrinterCreate, PrinterStatus, PandaBreathCommand, PandaBr
 import { Card, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { PrinterAddressSighting } from '../components/PrinterAddressSighting';
 import { BulkPrinterToolbar, type PrinterState } from '../components/BulkPrinterToolbar';
 import { FileManagerModal } from '../components/FileManagerModal';
 import { useEmbeddedCameras } from '../contexts/EmbeddedCameraContext';
@@ -4884,6 +4885,10 @@ function PrinterCard({
                   <Stethoscope className="w-[var(--pc-i3,0.75rem)] h-[var(--pc-i3,0.75rem)]" />
                   {t('diagnostic.runButton')}
                 </button>
+              )}
+              {/* Heard announcing itself at another address (#3598) */}
+              {printer.is_active !== false && connectionState === 'offline' && (
+                <PrinterAddressSighting printer={printer} />
               )}
               {/* Network connection indicator */}
               {status?.connected && status?.wired_network && (

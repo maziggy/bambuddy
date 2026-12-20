@@ -610,6 +610,15 @@ export default {
       chamberLightOn: '챔버 조명 켜짐',
       chamberLightOff: '챔버 조명 꺼짐',
     },
+    addressSighting: {
+      pill: '{{ip}}에서 발견됨',
+      title: '새 주소에서 프린터가 발견됨',
+      message: '{{name}}이(가) {{current}}에서 오프라인이지만 방금 {{ip}}에서 발견되었습니다. 새 주소를 사용하시겠습니까?',
+      update: '주소 업데이트',
+      keep: '{{current}} 유지',
+      updated: '{{name}}이(가) 이제 {{ip}}에서 연결됩니다',
+      updateFailed: '프린터 주소를 변경할 수 없습니다',
+    },
     connection: {
       connected: '연결됨',
       offline: '오프라인',
@@ -3351,6 +3360,11 @@ export default {
     second_other: '{{count}}초',
     nSeconds: '{{count}}초',
     increaseForWeakWifi: 'WiFi가 약한 프린터에서 늘리세요',
+    // Printer address changes (#3598)
+    printerAddress: '프린터 주소 변경',
+    printerAddressDescription: 'DHCP로 주소를 받는 프린터는 다른 주소로 돌아올 수 있습니다. 프린터가 오프라인인 동안 Bambuddy는 네트워크에서 프린터의 알림을 수신하고, 카드에 새 주소를 표시합니다.',
+    printerAddressAutoUpdate: '주소 자동 업데이트',
+    printerAddressAutoUpdateDescription: '새 주소의 프린터가 같은 일련번호를 보이면 묻지 않고 새 주소를 사용합니다',
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Home Assistant의 REST API를 통해 스마트 플러그를 제어하려면 연결하세요.',
     homeAssistantUrl: 'Home Assistant URL',

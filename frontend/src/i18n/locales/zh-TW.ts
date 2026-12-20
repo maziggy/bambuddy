@@ -637,6 +637,15 @@ export default {
       chamberLightOff: '腔室燈已關閉',
     },
     // Connection status
+    addressSighting: {
+      pill: '在 {{ip}} 發現',
+      title: '在新位址發現印表機',
+      message: '{{name}} 在 {{current}} 處離線，但剛剛在 {{ip}} 被發現。使用新位址？',
+      update: '更新位址',
+      keep: '保留 {{current}}',
+      updated: '{{name}} 現在透過 {{ip}} 連線',
+      updateFailed: '無法變更印表機位址',
+    },
     connection: {
       connected: '已連線',
       offline: '離線',
@@ -3484,6 +3493,11 @@ export default {
     second_other: '{{count}} 秒',
     nSeconds: '{{count}} 秒',
     increaseForWeakWifi: '對Wi-Fi 訊號弱的印表機增加此值',
+    // Printer address changes (#3598)
+    printerAddress: '印表機位址變更',
+    printerAddressDescription: '透過 DHCP 取得位址的印表機可能會以另一個位址重新上線。印表機離線期間，Bambuddy 會監聽它在網路上的廣播，並在其卡片上提供新位址。',
+    printerAddressAutoUpdate: '自動更新位址',
+    printerAddressAutoUpdateDescription: '當新位址上的印表機顯示相同的序號時，不需詢問直接使用新位址',
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: '連線到Home Assistant，透過HA REST API控制智慧插座。支援switch、light、input_boolean和script實體。',
     homeAssistantUrl: 'Home Assistant URL',

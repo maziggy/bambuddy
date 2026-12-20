@@ -503,6 +503,15 @@ export function useWebSocket() {
         debouncedInvalidate('queue-todo');
         break;
 
+      case 'printer_address_seen':
+        // An offline printer was heard at another address (#3598): its card
+        // offers it, or Bambuddy already moved the printer there.
+        debouncedInvalidate('printerAddressSighting');
+        if (message.data?.updated === true) {
+          debouncedInvalidate('printers');
+        }
+        break;
+
       case 'printer_locations_changed':
         // A location was created, renamed, restyled or deleted, or printers moved
         // between them (#2962). Every page that shows a printer's location reads

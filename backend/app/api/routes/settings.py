@@ -205,6 +205,7 @@ _BOOL_SETTING_KEYS = frozenset(
         "announcements_enabled",
         "announcements_all_users",
         "ftp_retry_enabled",
+        "printer_address_auto_update",
         "mqtt_enabled",
         "mqtt_use_tls",
         "mqtt_ha_discovery_enabled",

@@ -679,6 +679,13 @@ class QueuePreheat(BaseModel):
     chamber_reached: float | None = None
 
 
+class PrinterAddressSighting(BaseModel):
+    """An offline printer heard announcing itself from another address (#3598)."""
+
+    ip_address: str | None = None
+    seen_at: datetime | None = None
+
+
 class PrinterStatus(BaseModel):
     id: int
     name: str

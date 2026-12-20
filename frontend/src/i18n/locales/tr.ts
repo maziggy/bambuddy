@@ -637,6 +637,15 @@ export default {
       chamberLightOff: 'Hazne ışığı kapalı',
     },
     // Bağlantı durumu
+    addressSighting: {
+      pill: '{{ip}} adresinde görüldü',
+      title: 'Yazıcı yeni bir adreste görüldü',
+      message: '{{name}}, {{current}} adresinde çevrimdışı, ancak az önce {{ip}} adresinde görüldü. Yeni adres kullanılsın mı?',
+      update: 'Adresi güncelle',
+      keep: '{{current}} kalsın',
+      updated: '{{name}} artık {{ip}} adresinden bağlanıyor',
+      updateFailed: 'Yazıcının adresi değiştirilemedi',
+    },
     connection: {
       connected: 'Bağlı',
       offline: 'Çevrimdışı',
@@ -3496,6 +3505,11 @@ export default {
     second_other: '{{count}} saniye',
     nSeconds: '{{count}} saniye',
     increaseForWeakWifi: 'Zayıf WiFi\'li yazıcılar için artırın',
+    // Printer address changes (#3598)
+    printerAddress: 'Yazıcı Adresi Değişiklikleri',
+    printerAddressDescription: 'Adresini DHCP ile alan bir yazıcı başka bir adresle geri gelebilir. Bir yazıcı çevrimdışıyken Bambuddy ağdaki duyurularını dinler ve yazıcının kartı yeni adresi önerir.',
+    printerAddressAutoUpdate: 'Adresi otomatik güncelle',
+    printerAddressAutoUpdateDescription: 'Oradaki yazıcı aynı seri numarasını gösterdiğinde, sormadan yeni adresi kullan',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'HA\'nın REST API\'si üzerinden akıllı prizleri kontrol etmek için Home Assistant\'a bağlanın. switch, light, input_boolean ve script varlıklarını destekler.',

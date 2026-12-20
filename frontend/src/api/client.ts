@@ -502,6 +502,11 @@ export interface WLEDConnectionInfo {
   version: string | null;
 }
 
+export interface PrinterAddressSighting {
+  ip_address: string | null;
+  seen_at: string | null;
+}
+
 export interface Printer {
   id: number;
   name: string;
@@ -1722,6 +1727,7 @@ export interface AppSettings {
   light_accent: 'green' | 'teal' | 'blue' | 'orange' | 'purple' | 'red';
   // FTP retry settings
   ftp_retry_enabled: boolean;
+  printer_address_auto_update: boolean;
   ftp_retry_count: number;
   ftp_retry_delay: number;
   ftp_timeout: number;
@@ -6140,6 +6146,11 @@ export const api = {
       body: JSON.stringify({ printer_ids: printerIds, location }),
     }),
   getPrinterStatus: (id: number) => printerStatusBatch(id),
+  // An offline printer heard announcing itself at another address (#3598).
+  getPrinterAddressSighting: (id: number) =>
+    request<PrinterAddressSighting>(`/printers/${id}/address-sighting`),
+  dismissPrinterAddressSighting: (id: number) =>
+    request<void>(`/printers/${id}/address-sighting`, { method: 'DELETE' }),
   refreshPrinterStatus: (id: number) =>
     request<{ status: string }>(`/printers/${id}/refresh-status`, {
       method: 'POST',

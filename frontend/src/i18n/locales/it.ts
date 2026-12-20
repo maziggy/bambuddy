@@ -637,6 +637,15 @@ export default {
       chamberLightOff: 'Luce camera spenta',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Vista a {{ip}}',
+      title: 'Stampante vista a un nuovo indirizzo',
+      message: '{{name}} è offline a {{current}}, ma è appena stata vista a {{ip}}. Usare il nuovo indirizzo?',
+      update: 'Aggiorna indirizzo',
+      keep: 'Mantieni {{current}}',
+      updated: '{{name}} ora si connette a {{ip}}',
+      updateFailed: 'Impossibile modificare l\'indirizzo della stampante',
+    },
     connection: {
       connected: 'Connesso',
       offline: 'Offline',
@@ -3439,6 +3448,11 @@ export default {
     second_other: '{{count}} secondi',
     nSeconds: '{{count}} secondi',
     increaseForWeakWifi: 'Aumenta per stampanti con WiFi debole',
+    // Printer address changes (#3598)
+    printerAddress: 'Cambi di indirizzo delle stampanti',
+    printerAddressDescription: 'Una stampante che riceve l\'indirizzo via DHCP può tornare con un altro. Finché una stampante è offline, Bambuddy ascolta i suoi annunci sulla rete e la sua scheda propone il nuovo indirizzo.',
+    printerAddressAutoUpdate: 'Aggiorna l\'indirizzo automaticamente',
+    printerAddressAutoUpdateDescription: 'Usa il nuovo indirizzo senza chiedere, quando la stampante lì mostra lo stesso numero di serie',
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Connetti a Home Assistant per controllare le prese smart tramite l\'API REST HA. Supporta entità switch, light, input_boolean e script.',
     homeAssistantUrl: 'URL Home Assistant',

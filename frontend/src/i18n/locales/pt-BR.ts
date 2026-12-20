@@ -637,6 +637,15 @@ export default {
       chamberLightOff: 'Luz da câmara desligada',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Vista em {{ip}}',
+      title: 'Impressora vista em um novo endereço',
+      message: '{{name}} está offline em {{current}}, mas acabou de ser vista em {{ip}}. Usar o novo endereço?',
+      update: 'Atualizar endereço',
+      keep: 'Manter {{current}}',
+      updated: '{{name}} agora conecta em {{ip}}',
+      updateFailed: 'Não foi possível alterar o endereço da impressora',
+    },
     connection: {
       connected: 'Conectado',
       offline: 'Offline',
@@ -3439,6 +3448,11 @@ export default {
     second_other: '{{count}} segundos',
     nSeconds: '{{count}} segundos',
     increaseForWeakWifi: 'Aumente para impressoras com WiFi fraco',
+    // Printer address changes (#3598)
+    printerAddress: 'Mudanças de endereço das impressoras',
+    printerAddressDescription: 'Uma impressora que recebe o endereço por DHCP pode voltar com outro. Enquanto uma impressora está offline, o Bambuddy escuta seus anúncios na rede e o cartão dela oferece o novo endereço.',
+    printerAddressAutoUpdate: 'Atualizar o endereço automaticamente',
+    printerAddressAutoUpdateDescription: 'Usar o novo endereço sem perguntar, quando a impressora lá mostrar o mesmo número de série',
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Conecte ao Home Assistant para controlar plugues inteligentes via API REST do HA. Suporta entidades switch, light, input_boolean e script.',
     homeAssistantUrl: 'URL do Home Assistant',

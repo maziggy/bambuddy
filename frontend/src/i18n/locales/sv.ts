@@ -640,6 +640,15 @@ export default {
       chamberLightOff: 'Kammarljus av',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Sedd på {{ip}}',
+      title: 'Skrivare sedd på en ny adress',
+      message: '{{name}} är offline på {{current}}, men sågs just på {{ip}}. Använda den nya adressen?',
+      update: 'Uppdatera adress',
+      keep: 'Behåll {{current}}',
+      updated: '{{name}} ansluter nu på {{ip}}',
+      updateFailed: 'Det gick inte att ändra skrivarens adress',
+    },
     connection: {
       connected: 'Ansluten',
       offline: 'Offline',
@@ -3545,6 +3554,11 @@ export default {
     second_other: '{{count}} sekunder',
     nSeconds: '{{count}} sekunder',
     increaseForWeakWifi: 'Öka för skrivare med svag WiFi',
+    // Printer address changes (#3598)
+    printerAddress: 'Ändrade skrivaradresser',
+    printerAddressDescription: 'En skrivare som får sin adress via DHCP kan komma tillbaka på en annan. Medan en skrivare är offline lyssnar Bambuddy efter när den annonserar sig på nätverket, och dess kort erbjuder den nya adressen.',
+    printerAddressAutoUpdate: 'Uppdatera adressen automatiskt',
+    printerAddressAutoUpdateDescription: 'Använd den nya adressen utan att fråga, när skrivaren där visar samma serienummer',
     // Home Assistant
     homeAssistant: 'Home Assistant',
     homeAssistantFullDescription: 'Anslut till Home Assistant för att styra smarta kontakter via HA:s REST API. Stöder switch, light, input_boolean och script-entiteter.',

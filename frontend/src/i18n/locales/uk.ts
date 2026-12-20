@@ -640,6 +640,15 @@ export default {
       chamberLightOff: 'Світло в камері вимкнено',
     },
     // Connection status
+    addressSighting: {
+      pill: 'Помічено на {{ip}}',
+      title: 'Принтер помічено за новою адресою',
+      message: '{{name}} не в мережі за адресою {{current}}, але щойно був помічений на {{ip}}. Використати нову адресу?',
+      update: 'Оновити адресу',
+      keep: 'Залишити {{current}}',
+      updated: '{{name}} тепер підключається за адресою {{ip}}',
+      updateFailed: 'Не вдалося змінити адресу принтера',
+    },
     connection: {
       connected: "Підключено",
       offline: "Не в мережі",
@@ -3510,6 +3519,11 @@ export default {
     second_other: "{{count}} секунд",
     nSeconds: "{{count}} секунд",
     increaseForWeakWifi: "Підвищення для принтерів із слабким WiFi",
+    // Printer address changes (#3598)
+    printerAddress: 'Зміна адрес принтерів',
+    printerAddressDescription: 'Принтер, що отримує адресу через DHCP, може повернутися з іншою. Поки принтер не в мережі, Bambuddy слухає його оголошення в мережі, а картка принтера пропонує нову адресу.',
+    printerAddressAutoUpdate: 'Оновлювати адресу автоматично',
+    printerAddressAutoUpdateDescription: 'Використовувати нову адресу без запиту, коли принтер за нею покаже той самий серійний номер',
     // Home Assistant
     homeAssistant: "Home Assistant",
     homeAssistantFullDescription: "Підключіться до Home Assistant, щоб керувати розумними розетками через REST API HA. Підтримує об’єкти switch, light, input_boolean і script.",

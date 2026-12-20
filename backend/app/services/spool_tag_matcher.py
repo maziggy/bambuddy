@@ -229,9 +229,12 @@ async def create_spool_from_tray(db: AsyncSession, tray_data: dict) -> Spool:
         remain_pct = int(remain_raw) if remain_raw is not None else 100
     except (TypeError, ValueError):
         remain_pct = 100
-    # Clamp to valid range: negative means unknown, >100 is invalid
-    if remain_pct < 0 or remain_pct > 100:
-        remain_pct = 100  # Unknown → assume full
+    # Negative means unknown and >100 is invalid. 0 is what the AMS reports
+    # for a new spool before it has measured it, and the weight sync never
+    # lowers weight_used again, so a spool created at 0 stayed empty for good
+    # (#4041). All three: assume full, the first real reading corrects it.
+    if remain_pct <= 0 or remain_pct > 100:
+        remain_pct = 100
     weight_used = round(label_weight * (100 - remain_pct) / 100.0, 1)
 
     # A new spool of an already-numbered product inherits its material number

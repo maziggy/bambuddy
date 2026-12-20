@@ -5757,7 +5757,11 @@ async def slice_archive(
     user originally sent to slice) → ``file_path`` (the sliced 3MF/gcode that
     actually printed).
     """
-    from backend.app.api.routes.library import guard_nozzle_class_reslice, slice_and_persist_as_archive
+    from backend.app.api.routes.library import (
+        guard_nozzle_class_reslice,
+        slice_and_persist_as_archive,
+        slice_each_plate,
+    )
     from backend.app.core.database import async_session
     from backend.app.services.slice_dispatch import (
         http_exception_to_job_error,
@@ -5832,19 +5836,28 @@ async def slice_archive(
                     HTTPException(status_code=404, detail="Archive disappeared during slice")
                 )
             try:
-                response = await slice_and_persist_as_archive(
-                    task_db,
-                    model_bytes=model_bytes,
-                    model_filename=src_filename,
-                    request=request,
-                    source_archive=src_archive,
-                    current_user_id=user_id,
-                    printer_scope=printer_scope,
-                    job_id=job_id,
-                    owner_id=owner_id,
+                responses = await slice_each_plate(
+                    lambda name, part, plate_of: slice_and_persist_as_archive(
+                        task_db,
+                        model_bytes=model_bytes,
+                        model_filename=name,
+                        request=part,
+                        source_archive=src_archive,
+                        current_user_id=user_id,
+                        printer_scope=printer_scope,
+                        job_id=job_id,
+                        owner_id=owner_id,
+                        plate_of=plate_of,
+                    ),
+                    model_bytes,
+                    src_filename,
+                    request,
                 )
             except HTTPException as exc:
                 raise http_exception_to_job_error(exc) from exc
+        response = responses[0]
+        if len(responses) > 1:
+            response = response.model_copy(update={"archive_ids": [r.archive_id for r in responses]})
         return response.model_dump()
 
     job = await slice_dispatch.enqueue(
@@ -6192,6 +6205,88 @@ async def upload_source_3mf(
         "source_3mf_path": archive.source_3mf_path,
         "filename": source_filename,
     }
+
+
+@router.post("/{archive_id}/print-file")
+async def attach_print_file(
+    archive_id: int,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
+        require_ownership_permission(
+            Permission.ARCHIVES_UPDATE_ALL,
+            Permission.ARCHIVES_UPDATE_OWN,
+        )
+    ),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """Complete an archive that has no print file with the sliced 3MF it printed (#4024).
+
+    For a print whose file Bambuddy could not find on the printer, e.g. one
+    saved under a name other than its project's. The archive is filled in as if
+    the file had been found: thumbnail, filament, slicer settings.
+    """
+    import uuid
+
+    from backend.app.main import _recover_fallback_archive
+
+    user, can_modify_all = auth_result
+    result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
+    archive = await _ensure_archive_visible(result.scalar_one_or_none(), user, can_modify_all, printer_scope)
+    await _ensure_whole_archive(archive, printer_scope)
+    if archive.file_path:
+        raise HTTPException(409, "This archive already has its print file")
+    printer_id = archive.printer_id
+    if printer_id is None:
+        raise HTTPException(409, "The printer of this archive was removed")
+    if not file.filename or not file.filename.lower().endswith(".3mf"):
+        raise HTTPException(400, "File must be a sliced .3mf file")
+
+    temp_dir = settings.archive_dir / "temp"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    temp_path = temp_dir / f"attach_{archive_id}_{uuid.uuid4().hex}.3mf"
+    try:
+        with temp_path.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                out.write(chunk)
+        plate = _archive_plate(archive)
+        names = await asyncio.to_thread(_zip_names, temp_path)
+        if names is None:
+            raise HTTPException(400, "File is not a readable 3MF")
+        gcodes = {name for name in names if _re.fullmatch(r"Metadata/plate_\d+\.gcode", name)}
+        if not gcodes:
+            raise HTTPException(400, "File is not sliced: it has no G-code")
+        if plate is not None and f"Metadata/plate_{plate}.gcode" not in gcodes:
+            raise HTTPException(400, f"File has no sliced plate {plate}, the plate this print used")
+
+        # Release the session's read before the recovery opens its own.
+        await db.commit()
+        if not await _recover_fallback_archive(archive_id, temp_path, printer_id):
+            raise HTTPException(409, "The print file could not be attached")
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    db.expire_all()
+    archive = (await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))).scalar_one()
+    return {"status": "attached", "print_name": archive.print_name, "plate_id": archive.plate_id}
+
+
+def _archive_plate(archive: PrintArchive) -> int | None:
+    """The plate an archive without its file printed, from the printer's report."""
+    print_data = (archive.extra_data or {}).get("_print_data") or {}
+    for name in (print_data.get("filename"), archive.filename):
+        match = _re.search(r"plate_(\d+)\.gcode$", name or "")
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _zip_names(path: Path) -> list[str] | None:
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return zf.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return None
 
 
 @router.get("/{archive_id}/source")

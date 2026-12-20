@@ -6158,6 +6158,10 @@ async def _run_migrations(conn):
     # on SQLite and Postgres.
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN color_substitutions TEXT")
 
+    # Migration: more models an "Any <model>" job may run on, picked per job
+    # from the same G-code family (#2590). Nullable TEXT (JSON), no default.
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN extra_target_models TEXT")
+
     # Migration: spools assigned to a tray while a print runs, so a hand swap
     # splits the print between them across a restart (#3325). Nullable JSON, no
     # default -- identical DDL on SQLite and Postgres.
@@ -6180,6 +6184,16 @@ async def _run_migrations(conn):
             text(
                 "UPDATE notification_providers SET on_print_pause_upcoming = :off WHERE on_print_pause_upcoming IS NULL"
             ),
+            {"off": False},
+        )
+
+    # Migration: a print paused on purpose (#2986), by a pause in the file or
+    # the user, told as its own event instead of a printer error. Off by
+    # default like the heads-up before it; the backfill as above.
+    await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_print_paused BOOLEAN DEFAULT FALSE")
+    async with conn.begin_nested():
+        await conn.execute(
+            text("UPDATE notification_providers SET on_print_paused = :off WHERE on_print_paused IS NULL"),
             {"off": False},
         )
 
@@ -6587,6 +6601,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("notification_providers", "on_plate_clear_required"),
     ("notification_providers", "on_print_confirm_request"),
     ("notification_providers", "on_print_pause_upcoming"),
+    ("notification_providers", "on_print_paused"),
     ("notification_providers", "on_stock_break_alert"),
     ("notification_providers", "on_stock_reorder_alert"),
     ("notification_providers", "telegram_verdict_mode"),

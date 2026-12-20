@@ -1,8 +1,9 @@
 """Spread a multi-colour slice across both nozzles of a dual-nozzle printer.
 
-Without a filament map the slicer CLI puts every filament on extruder 1, so a
-two-colour job on an H2D or X2D swaps filament at every colour change while
-the other nozzle stays cold. Measured on one plate, giving the second colour
+Without a filament map Bambu Studio's CLI puts every filament on extruder 1
+(OrcaSlicer's spreads them on its own, #4054), so a two-colour job on an H2D
+or X2D swaps filament at every colour change while the other nozzle stays
+cold. Measured on one plate, giving the second colour
 to the second nozzle took the print from 2h29m29s / 76.91 g to 1h54m9s /
 70.02 g.
 

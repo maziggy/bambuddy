@@ -356,6 +356,14 @@ export function PrintModal({
     return resumedSettings?.targetModel ?? null;
   });
 
+  // More models the job may also run on, from the target's G-code family (#2590)
+  const [extraModels, setExtraModels] = useState<string[]>(() => {
+    if (mode === 'edit-queue-item' && queueItem?.target_model) {
+      return queueItem.extra_target_models ?? [];
+    }
+    return resumedSettings?.extraModels ?? [];
+  });
+
   // Target location for model-based assignment (optional filter)
   const [targetLocation, setTargetLocation] = useState<string | null>(() => {
     if (mode === 'edit-queue-item' && queueItem?.target_location) {
@@ -1963,6 +1971,7 @@ export function PrintModal({
               plate_id: plateId,
               printer_id: assignmentMode === 'printer' ? printerId : null,
               target_model: assignmentMode === 'model' ? targetModel : null,
+              extra_target_models: assignmentMode === 'model' && extraModels.length ? extraModels : undefined,
               target_location: assignmentMode === 'model' ? targetLocation : null,
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
@@ -2037,6 +2046,7 @@ export function PrintModal({
                 assignmentMode,
                 printerIds: selectedPrinters,
                 targetModel,
+                extraModels,
                 targetLocation,
                 quantity,
                 printOptions,
@@ -2140,6 +2150,7 @@ export function PrintModal({
       return {
       printer_id: assignmentMode === 'printer' ? printerId : null,
       target_model: assignmentMode === 'model' ? targetModel : null,
+      extra_target_models: assignmentMode === 'model' && extraModels.length ? extraModels : undefined,
       target_location: assignmentMode === 'model' ? targetLocation : null,
       filament_overrides: assignmentMode === 'model' ? overridesForPlate(plateId) : printerOverridesForPlate(printerId, plateId),
       // Use library_file_id for library files, archive_id for archives
@@ -2192,6 +2203,7 @@ export function PrintModal({
             const updateData: PrintQueueItemUpdate = {
               printer_id: null,
               target_model: targetModel,
+              extra_target_models: extraModels,
               target_location: targetLocation,
               filament_overrides: filamentOverridesArray || null,
               require_previous_success: scheduleOptions.requirePreviousSuccess,
@@ -2810,6 +2822,8 @@ export function PrintModal({
                 onAssignmentModeChange={setAssignmentMode}
                 targetModel={targetModel}
                 onTargetModelChange={setTargetModel}
+                extraModels={extraModels}
+                onExtraModelsChange={setExtraModels}
                 targetLocation={targetLocation}
                 onTargetLocationChange={setTargetLocation}
                 slicedForModel={selectorModel}

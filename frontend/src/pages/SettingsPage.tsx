@@ -102,7 +102,7 @@ registerSettingsSearch({ labelKey: 'settings.messageTemplates', tab: 'notificati
 registerSettingsSearch({ labelKey: 'settings.defaultPrintOptions', labelFallback: 'Default Print Options', tab: 'queue', keywords: 'print bed leveling flow calibration vibration first layer timelapse', anchor: 'card-print-options' });
 registerSettingsSearch({ labelKey: 'settings.tempFanPresetsTitle', labelFallback: 'Temperature & Fan Presets', tab: 'queue', keywords: 'temperature fan presets nozzle bed chamber quick buttons popover', anchor: 'card-temp-fan-presets' });
 registerSettingsSearch({ labelKey: 'settings.staggeredStart', labelFallback: 'Staggered Start', tab: 'queue', keywords: 'staggered batch delay start queue group', anchor: 'card-staggered' });
-registerSettingsSearch({ labelKey: 'settings.plateClear', labelFallback: 'Plate-Clear Confirmation', tab: 'queue', keywords: 'plate clear confirm auto queue', anchor: 'card-plate' });
+registerSettingsSearch({ labelKey: 'settings.plateClear', labelFallback: 'Plate-Clear Confirmation', tab: 'queue', keywords: 'plate clear confirm auto queue power smart plug switch on wake', anchor: 'card-plate' });
 registerSettingsSearch({ labelKey: 'settings.dispatchOrderTitle', labelFallback: 'Printer Order for Any-Model Jobs', tab: 'queue', keywords: 'printer order any model dispatch pick wear hours least recently used idle priority farm balance', anchor: 'card-dispatch-order' });
 registerSettingsSearch({ labelKey: 'settings.inventoryColoursTitle', labelFallback: 'Inventory Colours in the Filament Override', tab: 'queue', keywords: 'inventory colours colors filament override stock spool print dialog out of stock', anchor: 'card-inventory-colours' }); // (#3590)
 registerSettingsSearch({ labelKey: 'settings.concurrentUploadsTitle', labelFallback: 'Concurrent Uploads', tab: 'queue', keywords: 'concurrent parallel upload transfer ftp queue slow farm simultaneous', anchor: 'card-concurrent-uploads' });
@@ -1386,6 +1386,7 @@ export function SettingsPage() {
       baseline.auto_archive !== localSettings.auto_archive ||
       baseline.capture_finish_photo !== localSettings.capture_finish_photo ||
       (baseline.finish_photo_restore_plate ?? true) !== (localSettings.finish_photo_restore_plate ?? true) ||
+      (baseline.delete_timelapse_from_printer ?? false) !== (localSettings.delete_timelapse_from_printer ?? false) ||
       baseline.default_filament_cost !== localSettings.default_filament_cost ||
       baseline.currency !== localSettings.currency ||
       (localSettings.energy_price_source !== 'homeassistant' &&
@@ -1468,6 +1469,7 @@ export function SettingsPage() {
       (baseline.stagger_group_size ?? 2) !== (localSettings.stagger_group_size ?? 2) ||
       (baseline.stagger_interval_minutes ?? 5) !== (localSettings.stagger_interval_minutes ?? 5) ||
       (baseline.require_plate_clear ?? false) !== (localSettings.require_plate_clear ?? false) ||
+      (baseline.queue_wake_awaiting_plate_clear ?? false) !== (localSettings.queue_wake_awaiting_plate_clear ?? false) ||
       (baseline.queue_max_concurrent_uploads ?? 4) !== (localSettings.queue_max_concurrent_uploads ?? 4) ||
       (baseline.queue_loaded_filament_first ?? false) !== (localSettings.queue_loaded_filament_first ?? false) ||
       (baseline.queue_reread_unidentified_spools ?? false) !== (localSettings.queue_reread_unidentified_spools ?? false) ||
@@ -1532,6 +1534,7 @@ export function SettingsPage() {
         // whose settings payload predates this field saves what the user is
         // actually looking at rather than `undefined`.
         finish_photo_restore_plate: localSettings.finish_photo_restore_plate ?? true,
+        delete_timelapse_from_printer: localSettings.delete_timelapse_from_printer ?? false,
         default_filament_cost: localSettings.default_filament_cost,
         currency: localSettings.currency,
         // A price read from Home Assistant is the server's to set; the copy
@@ -1619,6 +1622,7 @@ export function SettingsPage() {
         stagger_group_size: localSettings.stagger_group_size,
         stagger_interval_minutes: localSettings.stagger_interval_minutes,
         require_plate_clear: localSettings.require_plate_clear,
+        queue_wake_awaiting_plate_clear: localSettings.queue_wake_awaiting_plate_clear ?? false,
         queue_max_concurrent_uploads: localSettings.queue_max_concurrent_uploads,
         queue_loaded_filament_first: localSettings.queue_loaded_filament_first ?? false,
         queue_reread_unidentified_spools: localSettings.queue_reread_unidentified_spools ?? false,
@@ -2366,6 +2370,22 @@ export function SettingsPage() {
                   </div>
                 </div>
               )}
+
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-white">{t('settings.deleteTimelapseFromPrinter')}</p>
+                  <p className="text-sm text-bambu-gray">{t('settings.deleteTimelapseFromPrinterDescription')}</p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.delete_timelapse_from_printer ?? false}
+                    onChange={(e) => updateSetting('delete_timelapse_from_printer', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                </label>
+              </div>
 
               {/* Archive auto-purge (#1008 follow-up). Admin-only — gated on
                   archives:delete_all. Hard-deletes archives older than the
@@ -5650,6 +5670,27 @@ export function SettingsPage() {
                     type="checkbox"
                     checked={localSettings.require_plate_clear ?? false}
                     onChange={(e) => updateSetting('require_plate_clear', e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>
+                </label>
+              </div>
+              {/* Whether a printer waiting for its plate is switched on for
+                  a job queued on it (#3345). */}
+              <div className="flex items-center justify-between">
+                <div className="flex-1 mr-4">
+                  <p className="text-sm text-white">
+                    {t('settings.queueWakeAwaitingPlateClear', 'Switch on a printer waiting for plate confirmation')}
+                  </p>
+                  <p className="text-xs text-bambu-gray mt-1">
+                    {t('settings.queueWakeAwaitingPlateClearDescription', 'For a job queued on one printer. Off: a printer that is switched off stays off until its plate is confirmed, then the queue switches it on through its smart plug. On: it is switched on anyway, for example to check the plate on its camera. Jobs for a printer model never switch on a printer waiting for its plate.')}
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={localSettings.queue_wake_awaiting_plate_clear ?? false}
+                    onChange={(e) => updateSetting('queue_wake_awaiting_plate_clear', e.target.checked)}
                     className="sr-only peer"
                   />
                   <div className="w-11 h-6 bg-bambu-dark-tertiary peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-bambu-green"></div>

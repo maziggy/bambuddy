@@ -121,6 +121,7 @@ from backend.app.services.spool_assignment_notifications import (
     _global_tray_from_assignment,
     _slot_label_from_global_tray,
 )
+from backend.app.services.spool_identity import forced_variant, forced_variants_match
 from backend.app.utils.ams_drying import is_countdown_parked
 from backend.app.utils.archive_paths import archive_photos_dir
 from backend.app.utils.color_utils import color6_key, forced_colors_match, perceptual_color_distance
@@ -842,7 +843,7 @@ def _could_take_printer(item: PrintQueueItem, printer_id: int, printer_model: st
     if not printer_model:
         return False
     wanted = (normalize_printer_model(printer_model) or printer_model).lower()
-    models = [v.target_model for v in item.variants] if item.variants else [item.target_model]
+    models = [v.target_model for v in item.variants] if item.variants else [item.target_model, *item.extra_models]
     return any(m and (normalize_printer_model(m) or m).lower() == wanted for m in models)
 
 
@@ -867,15 +868,26 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
             # on "No archive_id or library_file_id"; the caller holds the item
             # with an explanation instead.
             return []
+        # The same file for each model the job may run on: its target model
+        # first, then the ones the operator added (#2590). Each passes the
+        # cross-model gate below against the file, and an added model must
+        # share the target model's G-code too: a file that does not say what
+        # it was sliced for would pass that gate for any model, and a row
+        # written past the queue routes could name one from another family.
+        models = [
+            item.target_model,
+            *(m for m in item.extra_models if item.target_model and is_gcode_compatible(item.target_model, m)),
+        ]
         return [
             _ModelCandidate(
-                target_model=item.target_model,
+                target_model=model,
                 sliced_for=_sliced_for_model(item.archive, item.library_file),
                 required_filament_types=item.required_filament_types,
                 filament_overrides=item.filament_overrides,
                 sliced_nozzle=_sliced_nozzle(item.archive, item.library_file),
                 extruder_nozzles=_file_extruder_nozzles(item.archive, item.library_file, item.plate_id),
             )
+            for model in models
         ]
 
     # Drop candidates whose file is gone or in the trash. Both are reachable and
@@ -1337,6 +1349,7 @@ _DISPATCH_INPUTS = (
     # Decides the feed, so it is part of the filament check too (#3522).
     "use_ams",
     "target_model",
+    "extra_target_models",
     "target_location",
 )
 
@@ -2810,6 +2823,9 @@ class PrintScheduler:
             # blocking dispatch to FINISH-state printers forever with no UI path
             # to clear it (#1865).
             require_plate_clear = await self._get_bool_setting(db, "require_plate_clear", default=False)
+            # Off by default: a printer waiting for its plate is not switched on
+            # for a job it cannot start yet (#3345).
+            wake_awaiting_plate = await self._get_bool_setting(db, "queue_wake_awaiting_plate_clear", default=False)
 
             # Dispatch and track scheduled drying runs (#2638)
             await self._check_scheduled_dryings(db)
@@ -3493,6 +3509,34 @@ class PrintScheduler:
                     # Check if printer is idle
                     printer_idle = self._is_printer_idle(item.printer_id, require_plate_clear)
                     printer_connected = printer_manager.is_connected(item.printer_id)
+
+                    # An offline printer waiting for its plate stays off unless the
+                    # user wants it on anyway, e.g. to check the plate on its
+                    # camera (#3345). Auto Off and a manual off are respected; the
+                    # plate can be confirmed with the printer off, and the next
+                    # pass then powers it on for this job.
+                    if (
+                        not printer_connected
+                        and not wake_awaiting_plate
+                        and _plate_clear_holds(item.printer_id, require_plate_clear)
+                    ):
+                        plate_reason = self._pinned_hold_reason(
+                            item.printer_id, printer_label(item.printer_id), require_plate_clear
+                        )
+                        if item.waiting_reason != plate_reason:
+                            logger.info(
+                                "Not powering on printer %s for queue item %s: it is awaiting plate-clear acknowledgment",
+                                item.printer_id,
+                                item.id,
+                            )
+                        await hold_for_printer(
+                            item,
+                            item.printer_id,
+                            "offline, awaiting plate-clear acknowledgment",
+                            plate_reason,
+                            name_short_spool=True,
+                        )
+                        continue
 
                     # If printer not connected, try to power on via smart plug
                     if not printer_connected:
@@ -5608,8 +5652,15 @@ class PrintScheduler:
                 # Same for a printer that is merely offline: Bambuddy switches that one on
                 # by itself, so the job is not actually waiting on anybody to change a
                 # spool (#2876 — offline printers reach this list now that a switched-off
-                # printer's own filament is read).
-                if not printers_busy and not printers_offline and not printers_refused and not printers_plate_empty:
+                # printer's own filament is read). A printer that only waits for its
+                # SD card has the colour too (#4039).
+                if (
+                    not printers_busy
+                    and not printers_offline
+                    and not printers_refused
+                    and not printers_plate_empty
+                    and not printers_no_card
+                ):
                     if colour_missing:
                         all_missing = sorted({c for _, cols in colour_missing for c in cols})
                         marked_todo: set[TodoFilament] = set()
@@ -5824,17 +5875,17 @@ class PrintScheduler:
         # a slot open to any variant cannot use up the one a later slot needs.
         missing = []
         taken: set[int] = set()
-        for o in sorted(force_overrides, key=lambda o: not o.get("tray_info_idx")):
+        for o in sorted(force_overrides, key=lambda o: not forced_variant(o.get("tray_info_idx"))):
             o_type = canonical_filament_type(o.get("type") or "")
             o_color = color6_key(o.get("color"))
-            o_idx = o.get("tray_info_idx") or ""
+            o_idx = forced_variant(o.get("tray_info_idx"))
             fits = [
                 i
                 for i, (t_type, t_color, t_idx) in enumerate(loaded)
                 if i not in taken
                 and t_type == o_type
                 and forced_colors_match(t_color, o_color)
-                and (not o_idx or not t_idx or o_idx == t_idx)
+                and forced_variants_match(o_idx, t_idx)
             ]
             pick = next((i for i in fits if o_idx and loaded[i][2] == o_idx), fits[0] if fits else None)
             if pick is not None:
@@ -6976,10 +7027,8 @@ class PrintScheduler:
 
             # A forced slot fits only a tray the matcher would give it (#3280).
             if req.get("force_color_match"):
-                want_idx = req.get("tray_info_idx") or ""
-                have_idx = loaded_tray.get("tray_info_idx") or ""
-                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or (
-                    want_idx and have_idx and want_idx != have_idx
+                if not forced_colors_match(req.get("color"), loaded_tray.get("color")) or not forced_variants_match(
+                    req.get("tray_info_idx"), loaded_tray.get("tray_info_idx")
                 ):
                     return (
                         f"slot {slot_id} is forced to {req.get('type')} {req.get('color')} "
@@ -7214,9 +7263,65 @@ class PrintScheduler:
             inventory_remain_overrides = await self._build_inventory_remain_overrides(db, printer_id, loaded_filaments)
 
         # Compute mapping: match required filaments to available slots
-        return self._match_filaments_to_slots(
+        mapping = self._match_filaments_to_slots(
             filament_reqs, loaded_filaments, prefer_lowest, inventory_remain_overrides, fts_installed
         )
+        if mapping and item.skip_filament_check:
+            mapping = self._print_anyway_unforced(
+                item, mapping, filament_reqs, loaded_filaments, prefer_lowest, inventory_remain_overrides, fts_installed
+            )
+        return mapping
+
+    def _print_anyway_unforced(
+        self,
+        item: PrintQueueItem,
+        mapping: list[int],
+        filament_reqs: list[dict],
+        loaded_filaments: list[dict],
+        prefer_lowest: bool,
+        inventory_remain_overrides: dict[int, float] | None,
+        fts_installed: bool,
+    ) -> list[int]:
+        """Map the forced slots nothing matched as unforced ones, for a job started with "Print anyway" (#4036).
+
+        "Print anyway" accepts the spool the printer has. A forced slot with no
+        exact match stayed unresolved, and the job went out with no mapping,
+        which a two-nozzle printer refuses ("Failed to get AMS mapping table").
+        Those slots take the best tray of their type among the trays the other
+        slots left free, as an unforced slot would.
+        """
+        unresolved = {
+            r["slot_id"]
+            for r in filament_reqs
+            if r.get("force_color_match")
+            and isinstance(r.get("slot_id"), int)
+            and 0 < r["slot_id"] <= len(mapping)
+            and mapping[r["slot_id"] - 1] == -1
+        }
+        if not unresolved:
+            return mapping
+        taken = {tray for tray in mapping if tray >= 0}
+        retry = self._match_filaments_to_slots(
+            [{**r, "force_color_match": False} for r in filament_reqs if r.get("slot_id") in unresolved],
+            [f for f in loaded_filaments if f["global_tray_id"] not in taken],
+            prefer_lowest,
+            inventory_remain_overrides,
+            fts_installed,
+        )
+        if not retry:
+            return mapping
+        filled = list(mapping)
+        for slot_id in sorted(unresolved):
+            if slot_id <= len(retry) and retry[slot_id - 1] >= 0:
+                filled[slot_id - 1] = retry[slot_id - 1]
+        if filled != mapping:
+            logger.info(
+                "Queue item %s: Print anyway mapped forced slot(s) %s without the exact colour: %s",
+                item.id,
+                sorted(unresolved),
+                filled,
+            )
+        return filled
 
     def _apply_filament_overrides(self, item: PrintQueueItem, filament_reqs: list[dict]) -> None:
         """Rewrite ``filament_reqs`` in place with the item's per-slot overrides.
@@ -7758,11 +7863,7 @@ class PrintScheduler:
                     for f in available
                     if canonical_filament_type((f.get("type") or "").upper()) == want_type
                     and forced_colors_match(f.get("color", ""), req_color)
-                    and (
-                        not req_tray_info_idx
-                        or not f.get("tray_info_idx")
-                        or f.get("tray_info_idx") == req_tray_info_idx
-                    )
+                    and forced_variants_match(req_tray_info_idx, f.get("tray_info_idx"))
                 ]
                 # The very same hex before one no eye tells apart; stable, so the
                 # caller's order decides among equals.

@@ -1031,7 +1031,7 @@ function SortableQueueItem({
               {(item.variants?.length ?? 0) > 1 && !item.printer_id
                 ? `${t('queue.filter.any')} ${item.variants!.map(v => v.target_model).join(' / ')}${item.target_location ? ` @ ${item.target_location}` : ''}`
                 : item.target_model && !item.printer_id
-                ? `${t('queue.filter.any')} ${item.target_model}${item.target_location ? ` @ ${item.target_location}` : ''}${item.required_filament_types?.length ? ` (${item.required_filament_types.join(', ')})` : ''}`
+                ? `${t('queue.filter.any')} ${[item.target_model, ...(item.extra_target_models ?? [])].join(' / ')}${item.target_location ? ` @ ${item.target_location}` : ''}${item.required_filament_types?.length ? ` (${item.required_filament_types.join(', ')})` : ''}`
                 : item.printer_id === null
                   ? t('queue.filter.unassigned')
                   : (item.printer_name || `${t('common.printer')} #${item.printer_id}`)}
@@ -2869,6 +2869,18 @@ export function QueuePage() {
       // run on — and the row underneath already says "Any H2D / X1C".
       if ((item.variants?.length ?? 0) > 1) {
         const models = item.variants!.map((v) => v.target_model).join(' / ');
+        return {
+          key: `models:${models}`,
+          label: `${t('queue.filter.any')} ${models}`,
+          printerId: null,
+          targetModel: null,
+          isUnassigned: false,
+        };
+      }
+      // A job that may also run on more models (#2590) waits on all of them,
+      // filed like a cross-model item rather than under its first model.
+      if (item.target_model && item.extra_target_models?.length) {
+        const models = [item.target_model, ...item.extra_target_models].join(' / ');
         return {
           key: `models:${models}`,
           label: `${t('queue.filter.any')} ${models}`,

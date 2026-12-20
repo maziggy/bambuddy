@@ -262,6 +262,12 @@ class TestDeleteIsBestEffort:
     """A printer that refuses the delete must not break the flow — the video
     is already in the archive, and the diff excludes it by name from then on."""
 
+    @pytest.fixture(autouse=True)
+    def _delete_turned_on(self):
+        # The setting (#2842) is on by default; these tests have no database to read it from.
+        with patch("backend.app.services.bambu_ftp._timelapse_delete_enabled", AsyncMock(return_value=True)):
+            yield
+
     @pytest.mark.asyncio
     async def test_reports_success_on_delete(self):
         from backend.app.services.bambu_ftp import DeleteResult, delete_archived_timelapse

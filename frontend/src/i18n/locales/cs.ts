@@ -1048,6 +1048,19 @@ export default {
       cooling: 'Chlazení',
       heating: 'Ohřev',
     },
+    airPurifier: {
+      title: 'Čistička vzduchu',
+      pm25: 'PM2.5',
+      fan: 'Ventilátor',
+      filterUsed: 'Opotřebení filtru',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standardní',
+        silent: 'Tichý',
+        off: 'Vypnuto',
+      },
+    },
     noSdCard: 'Bez SD',
     door: {
       open: 'Otevřeno',

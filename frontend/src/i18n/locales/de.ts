@@ -1041,6 +1041,19 @@ export default {
       cooling: 'Kühlen',
       heating: 'Heizen',
     },
+    airPurifier: {
+      title: 'Luftreiniger',
+      pm25: 'PM2.5',
+      fan: 'Lüfter',
+      filterUsed: 'Filter verbraucht',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standard',
+        silent: 'Leise',
+        off: 'Aus',
+      },
+    },
     noSdCard: 'Keine SD',
     door: {
       open: 'Offen',

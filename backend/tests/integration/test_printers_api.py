@@ -2891,6 +2891,116 @@ class TestAirductModeAPI:
         assert response.status_code == 500
 
 
+class TestAirPurifierAPI:
+    """POST /printers/{id}/air-purifier: the attached E1's mode (#4064)."""
+
+    @staticmethod
+    def _client(present: bool = True, sent: bool = True):
+        client = MagicMock()
+        client.state.air_purifier.present = present
+        client.set_air_purifier_mode.return_value = sent
+        return client
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_invalid_mode_rejected(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="P", model="P3C")
+        response = await async_client.post(f"/api/v1/printers/{printer.id}/air-purifier?mode=turbo")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_not_connected(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="P", model="P3C")
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = None
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/air-purifier?mode=auto")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_no_purifier_attached(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="P", model="P3C")
+        client = self._client(present=False)
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/air-purifier?mode=auto")
+        assert response.status_code == 400
+        assert "air purifier" in response.json()["detail"]
+        client.set_air_purifier_mode.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("mode", ["auto", "max", "standard", "silent", "off"])
+    async def test_success(self, async_client: AsyncClient, printer_factory, mode):
+        printer = await printer_factory(name="P", model="P3C")
+        client = self._client()
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/air-purifier?mode={mode}")
+        assert response.status_code == 200
+        assert response.json()["success"] is True
+        client.set_air_purifier_mode.assert_called_once_with(mode)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_failure_returns_500(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory(name="P", model="P3C")
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = self._client(sent=False)
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/air-purifier?mode=auto")
+        assert response.status_code == 500
+
+    @staticmethod
+    async def _user_token(
+        async_client: AsyncClient, permissions: list[str], printer_ids: list[int] | None = None
+    ) -> str:
+        """A user in one group with these permissions, limited to printer_ids if given."""
+        await async_client.post(
+            "/api/v1/auth/setup",
+            json={"auth_enabled": True, "admin_username": "apsadmin", "admin_password": "AdminPass1!"},
+        )
+        login = await async_client.post("/api/v1/auth/login", json={"username": "apsadmin", "password": "AdminPass1!"})
+        admin = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        group: dict = {"name": "aps", "permissions": permissions}
+        if printer_ids is not None:
+            group.update(restrict_printers=True, printer_ids=printer_ids)
+        group_id = (await async_client.post("/api/v1/groups/", headers=admin, json=group)).json()["id"]
+        await async_client.post(
+            "/api/v1/users/",
+            headers=admin,
+            json={"username": "apsuser", "password": "UserPass1!", "group_ids": [group_id]},
+        )
+        login = await async_client.post("/api/v1/auth/login", json={"username": "apsuser", "password": "UserPass1!"})
+        return login.json()["access_token"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("permissions", "on_this_printer", "status"),
+        [
+            (["printers:read"], True, 403),  # no printers:control
+            (["printers:read", "printers:control"], False, 404),  # control, but on another printer
+            (["printers:read", "printers:control"], True, 200),
+        ],
+    )
+    async def test_needs_printers_control_on_this_printer(
+        self, async_client: AsyncClient, printer_factory, permissions, on_this_printer, status
+    ):
+        printer = await printer_factory(name="P", model="P3C")
+        other = await printer_factory(name="Other", model="P3C")
+        token = await self._user_token(async_client, permissions, [printer.id if on_this_printer else other.id])
+        client = self._client()
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(
+                f"/api/v1/printers/{printer.id}/air-purifier?mode=max",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert response.status_code == status, response.text
+        assert client.set_air_purifier_mode.called is (status == 200)
+
+
 class TestClearHMSErrorsAPI:
     """Integration tests for clear HMS errors endpoint."""
 

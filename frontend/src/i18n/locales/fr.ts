@@ -1041,6 +1041,19 @@ export default {
       cooling: 'Refroidissement',
       heating: 'Chauffage',
     },
+    airPurifier: {
+      title: 'Purificateur d\'air',
+      pm25: 'PM2.5',
+      fan: 'Ventilateur',
+      filterUsed: 'Filtre utilisé',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standard',
+        silent: 'Silencieux',
+        off: 'Arrêt',
+      },
+    },
     noSdCard: 'Pas de SD',
     door: {
       open: 'Ouverte',

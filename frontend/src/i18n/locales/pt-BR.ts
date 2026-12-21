@@ -3127,7 +3127,7 @@ export default {
     financeBudgetResetDay: 'Dia de Redefinição',
     financeBudgetResetDayHelp: 'Para meses curtos, a redefinição utiliza o último dia do mês.',
     financeBudgetResetTimezone: 'Fuso Horário de Redefinição',
-    financeBudgetResetTimezoneHelp: 'Der Budget-Fenster-Start wird in dieser Zeitzone berechnet.',
+    financeBudgetResetTimezoneHelp: 'O início do período do orçamento é calculado neste fuso horário.',
     rebuildLedger: 'Reconstruir razão da carteira',
     rebuildLedgerStarted: 'Reconstrução da razão iniciada',
     rebuildLedgerConfirmTitle: 'Reconstruir razão da carteira?',

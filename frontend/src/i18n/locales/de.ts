@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: 'Warten auf Filament: {{what}}',
+      notLoaded: 'Warten, bis das Filament geladen ist: {{what}}',
       noMatch: 'Kein passendes Material/keine passende Farbe. Warten auf {{what}}',
       priorityIn: 'Vorrang in {{hours}} Std.',
       hasPriority: 'hat Vorrang',
@@ -5629,6 +5630,7 @@ export default {
     processSettingsUnchanged: 'Profilstandard',
     title: 'Modell slicen',
     action: 'Slicen',
+    archiveNoModel: 'Dieses Archiv enthält nur die Druckdatei, und sie hat kein 3D-Modell: Der Slicer, der sie erstellt hat, hat nur den G-Code behalten. Füge das Originalprojekt über Quell-3MF hochladen an der Archivkarte hinzu und slice dann erneut.',
     actionAll: 'Alle {{count}} Platten slicen',
     actionAllTitle: 'Alle Platten in einem Durchgang zu einer gemeinsamen Datei slicen (ein Archiv). Die Filamentauswahl gilt für jeden Slot des Projekts.',
     allPlatesToggle: 'Alle {{count}} Platten slicen',

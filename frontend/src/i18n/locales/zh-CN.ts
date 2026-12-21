@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: '等待耗材：{{what}}',
+      notLoaded: '等待装载耗材：{{what}}',
       noMatch: '没有匹配的材料/颜色。正在等待{{what}}',
       priorityIn: '{{hours}} 小时后优先',
       hasPriority: '已获优先权',
@@ -5616,6 +5617,7 @@ export default {
     processSettingsUnchanged: '预设默认值',
     title: '切片模型',
     action: '切片',
+    archiveNoModel: '此归档只有打印文件，其中没有 3D 模型：生成它的切片软件只保留了 G-code。请在归档卡片上通过“上传源 3MF”添加原始项目，然后重新切片。',
     actionAll: '切片全部 {{count}} 个盘面',
     actionAllTitle: '将所有盘面切片为单个多盘面输出（一个归档）。耗材选择覆盖项目定义的每个槽位。',
     allPlatesToggle: '切片全部 {{count}} 个盘面',

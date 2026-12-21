@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: 'Aguardando filamento: {{what}}',
+      notLoaded: 'Aguardando o carregamento do filamento: {{what}}',
       noMatch: 'Nenhum material/cor correspondente. Aguardando {{what}}',
       priorityIn: 'prioridade em {{hours}} h',
       hasPriority: 'tem prioridade',
@@ -3127,7 +3128,7 @@ export default {
     financeBudgetResetDay: 'Dia de Redefinição',
     financeBudgetResetDayHelp: 'Para meses curtos, a redefinição utiliza o último dia do mês.',
     financeBudgetResetTimezone: 'Fuso Horário de Redefinição',
-    financeBudgetResetTimezoneHelp: 'Der Budget-Fenster-Start wird in dieser Zeitzone berechnet.',
+    financeBudgetResetTimezoneHelp: 'O início do período do orçamento é calculado neste fuso horário.',
     rebuildLedger: 'Reconstruir razão da carteira',
     rebuildLedgerStarted: 'Reconstrução da razão iniciada',
     rebuildLedgerConfirmTitle: 'Reconstruir razão da carteira?',
@@ -5616,6 +5617,7 @@ export default {
     processSettingsUnchanged: 'Padrões do perfil',
     title: 'Fatiar modelo',
     action: 'Fatiar',
+    archiveNoModel: 'Este arquivo tem apenas o arquivo de impressão, e ele não tem modelo 3D: o fatiador que o criou manteve só o G-code. Adicione o projeto original com Enviar Source 3MF no cartão do arquivo e fatie novamente.',
     actionAll: 'Fatiar todas as {{count}} bandejas',
     actionAllTitle: 'Fatiar todas as bandejas em uma saída multi-bandeja única (um único arquivo). A seleção de filamento cobre cada slot definido pelo projeto.',
     allPlatesToggle: 'Fatiar todas as {{count}} bandejas',

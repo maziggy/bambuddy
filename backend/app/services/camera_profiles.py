@@ -72,6 +72,11 @@ class CameraProfile:
     # changing the dataclass shape. Tuple, not list, so the dataclass
     # stays hashable / frozen-friendly.
     extra_ffmpeg_input_args: tuple[str, ...] = field(default_factory=tuple)
+    # Seconds a new RTSP session may go without its first frame before ffmpeg
+    # is restarted (#4063). A session opened while another connection held the
+    # camera can hang without output; after the first frame the read timeout
+    # is 30 s.
+    rtsp_first_frame_timeout: float = 12.0
 
 
 # ---------------------------------------------------------------------------

@@ -1687,6 +1687,7 @@ export default {
     subtitle: 'Baskı işlerinizi zamanlayın ve yönetin',
     waiting: {
       filament: 'Filament bekleniyor: {{what}}',
+      notLoaded: 'Filamentin yüklenmesi bekleniyor: {{what}}',
       noMatch: 'Eşleşen malzeme/renk yok. {{what}} bekleniyor',
       priorityIn: '{{hours}} sa sonra öncelik',
       hasPriority: 'önceliği var',

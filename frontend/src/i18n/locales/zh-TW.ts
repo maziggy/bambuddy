@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: '等待耗材：{{what}}',
+      notLoaded: '等待載入耗材：{{what}}',
       noMatch: '沒有符合的材料/顏色。正在等待{{what}}',
       priorityIn: '{{hours}} 小時後優先',
       hasPriority: '已獲優先權',

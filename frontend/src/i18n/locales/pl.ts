@@ -1699,6 +1699,7 @@ export default {
     subtitle: 'Planuj zadania druku i zarządzaj nimi',
     waiting: {
       filament: 'Oczekiwanie na filament: {{what}}',
+      notLoaded: 'Oczekiwanie na załadowanie filamentu: {{what}}',
       noMatch: 'Brak pasującego materiału/koloru. Oczekiwanie na {{what}}',
       priorityIn: 'priorytet za {{hours}} godz.',
       hasPriority: 'ma priorytet',

@@ -50,6 +50,7 @@ from backend.app.services.camera import (
     read_next_chamber_frame,
     rtsp_socket_timeout_flag,
     test_camera_connection,
+    wait_for_inflight_capture,
 )
 from backend.app.services.camera_fanout import (
     MjpegBroadcaster,
@@ -71,6 +72,11 @@ from backend.app.utils.ffmpeg_output import (
 )
 
 logger = logging.getLogger(__name__)
+
+# How long a live stream about to connect waits for a one-shot capture of the
+# same camera, and a capture for a starting stream's first frame (#4063).
+_INFLIGHT_CAPTURE_WAIT = 15.0
+_LIVE_FRAME_WAIT = 10.0
 router = APIRouter(prefix="/printers", tags=["camera"])
 
 # Grace period for a SIGTERMed ffmpeg to shut down before we SIGKILL it. Only
@@ -399,6 +405,32 @@ def live_frame_for_capture(printer_id: int) -> tuple[bool, bytes | None]:
     if not is_stream_active(printer_id):
         return False, None
     return True, _last_frames.get(printer_id)
+
+
+def _builtin_stream_active(printer_id: int) -> bool:
+    """A live view of the printer's own camera (RTSP or chamber image) is registered; not an external camera's."""
+    return any(
+        k.startswith(f"{printer_id}-") and not k.startswith(f"{printer_id}-ext-") for k in _active_streams
+    ) or any(k.startswith(f"{printer_id}-") for k in _active_chamber_streams)
+
+
+async def wait_for_live_frame(printer_id: int, timeout: float = _LIVE_FRAME_WAIT) -> tuple[bool, bytes | None]:
+    """For a capture from the printer's own camera: ``(streaming, frame)`` of its live view (#4063).
+
+    A capture taken while that live view is starting would open a second
+    camera connection, and the view then gets no frames, so this waits up to
+    ``timeout`` s for its first frame. ``streaming`` True with no frame means
+    do not capture. ``(False, None)`` when no live view of the built-in camera
+    runs, an external camera's included: the caller captures as before.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        if not _builtin_stream_active(printer_id):
+            return False, None
+        frame = _last_frames.get(printer_id)
+        if frame is not None or time.monotonic() >= deadline:
+            return True, frame
+        await asyncio.sleep(0.25)
 
 
 def _release_printer_frame_state(printer_id: int | None) -> None:
@@ -813,6 +845,12 @@ async def generate_rtsp_mjpeg_stream(
                 if disconnect_event and disconnect_event.is_set():
                     break
 
+            # A one-shot capture holding the camera leaves a session opened
+            # now without frames on a printer that allows one connection (#4063).
+            await wait_for_inflight_capture(ip_address, _INFLIGHT_CAPTURE_WAIT)
+            if disconnect_event and disconnect_event.is_set():
+                break
+
             # Spawn ffmpeg
             process = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -873,7 +911,10 @@ async def generate_rtsp_mjpeg_stream(
                     break
 
                 try:
-                    chunk = await asyncio.wait_for(process.stdout.read(8192), timeout=30.0)
+                    # Short until the first frame: a session that hangs at
+                    # its start is restarted instead of leaving the view blank (#4063).
+                    read_timeout = 30.0 if session_got_frames else profile.rtsp_first_frame_timeout
+                    chunk = await asyncio.wait_for(process.stdout.read(8192), timeout=read_timeout)
 
                     if not chunk:
                         # ffmpeg exited — log stderr and break to reconnect
@@ -991,7 +1032,12 @@ async def generate_rtsp_mjpeg_stream(
                     stderr_text = await _read_ffmpeg_stderr(process)
                     if stderr_text:
                         logger.warning("ffmpeg stderr on timeout: %s", stderr_text)
-                    logger.warning("RTSP read timeout for %s (stream_id=%s)", ip_address, stream_id)
+                    logger.warning(
+                        "RTSP read timeout for %s (stream_id=%s)%s",
+                        ip_address,
+                        stream_id,
+                        "" if session_got_frames else ", no first frame",
+                    )
                     stream_ended = True
                     break
                 except asyncio.CancelledError:

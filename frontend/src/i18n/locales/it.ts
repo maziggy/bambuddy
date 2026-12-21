@@ -5616,6 +5616,7 @@ export default {
     processSettingsUnchanged: 'Valori del profilo',
     title: 'Slicing modello',
     action: 'Slice',
+    archiveNoModel: 'Questo archivio contiene solo il file di stampa, e non ha un modello 3D: lo slicer che lo ha creato ha conservato solo il G-code. Aggiungi il progetto originale con Carica Sorgente 3MF sulla scheda dell\'archivio, poi esegui di nuovo lo slice.',
     actionAll: 'Slicia tutti i {{count}} piatti',
     actionAllTitle: 'Slicia tutti i piatti in un unico output multi-piatto (un solo archivio). La selezione del filamento copre ogni slot definito dal progetto.',
     allPlatesToggle: 'Slicia tutti i {{count}} piatti',

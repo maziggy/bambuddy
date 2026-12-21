@@ -5629,6 +5629,7 @@ export default {
     processSettingsUnchanged: 'Profilstandard',
     title: 'Modell slicen',
     action: 'Slicen',
+    archiveNoModel: 'Dieses Archiv enthält nur die Druckdatei, und sie hat kein 3D-Modell: Der Slicer, der sie erstellt hat, hat nur den G-Code behalten. Füge das Originalprojekt über Quell-3MF hochladen an der Archivkarte hinzu und slice dann erneut.',
     actionAll: 'Alle {{count}} Platten slicen',
     actionAllTitle: 'Alle Platten in einem Durchgang zu einer gemeinsamen Datei slicen (ein Archiv). Die Filamentauswahl gilt für jeden Slot des Projekts.',
     allPlatesToggle: 'Alle {{count}} Platten slicen',

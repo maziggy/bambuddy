@@ -143,7 +143,7 @@ class TestInjectPlateThumbnails:
 
         calls: list[set[int] | None] = []
 
-        def render(_blob, *, instance_indexes=None):
+        def render(_blob, *, instance_indexes=None, **_kw):
             calls.append(instance_indexes)
             plate_id = next(iter(instance_indexes or {0})) + 1
             return f"large-{plate_id}".encode(), f"small-{plate_id}".encode()
@@ -194,7 +194,7 @@ class TestInjectPlateThumbnails:
 
         calls: list[set[int] | None] = []
 
-        def render(_blob, *, instance_indexes=None):
+        def render(_blob, *, instance_indexes=None, **_kw):
             calls.append(instance_indexes)
             return b"selected-large", b"selected-small"
 

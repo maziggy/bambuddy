@@ -166,6 +166,7 @@ from backend.app.utils.printer_models import gcode_mismatch_message, is_nozzle_r
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
 from backend.app.utils.slicer_strings import first_slicer_string
 from backend.app.utils.threemf_tools import (
+    PRINTED_3MF_WITHOUT_MODEL_DETAIL,
     REGION_SLOT_KEYS,
     SUPPORT_SLOT_KEYS,
     carries_gcode,
@@ -176,6 +177,7 @@ from backend.app.utils.threemf_tools import (
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
     is_unsliced_3mf,
+    printed_3mf_without_model,
     process_slots_in_config,
     read_model_settings,
     repair_3mf_model_settings,
@@ -6093,7 +6095,13 @@ async def slice_and_persist(
             content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, replace_existing=True)
         )
     else:
-        result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+        # The source too: an image it carried over shows the old colour when
+        # this slice changed the plate's one filament (#4065).
+        result = result._replace(
+            content=await asyncio.to_thread(
+                inject_plate_thumbnails_if_missing, result.content, source_bytes=model_bytes
+            )
+        )
     out_path.write_bytes(result.content)
 
     # Extract thumbnail from the produced 3MF so the library card shows a
@@ -6258,7 +6266,13 @@ async def slice_and_persist_as_archive(
             content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content, replace_existing=True)
         )
     else:
-        result = result._replace(content=await asyncio.to_thread(inject_plate_thumbnails_if_missing, result.content))
+        # The source too: an image it carried over shows the old colour when
+        # this slice changed the plate's one filament (#4065).
+        result = result._replace(
+            content=await asyncio.to_thread(
+                inject_plate_thumbnails_if_missing, result.content, source_bytes=model_bytes
+            )
+        )
     out_path.write_bytes(result.content)
 
     # Extract a thumbnail for the new archive card. Priority order:
@@ -6473,6 +6487,9 @@ async def slice_library_file(
     # Capture inputs the bg task needs — the request DB session is closed
     # before the background task runs.
     model_bytes = src_path.read_bytes()
+    # A print file from Studio or the printer has no model left to slice (#4065).
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_3MF_WITHOUT_MODEL_DETAIL)
     folder_id = lib_file.folder_id
     source_lib_file_id = lib_file.id
     # API-keyed callers get None from the auth gate (auth.py keeps that
@@ -6637,6 +6654,8 @@ async def preview_library_file_geometry(
     )
 
     model_bytes, model_sha256 = await asyncio.to_thread(read_geometry_preview_source, src_path)
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_3MF_WITHOUT_MODEL_DETAIL)
     preview_request = request.model_copy(update={"export_3mf": True})
     scope_key = (
         f"{'anonymous' if actor is None else f'{type(actor).__name__}:{actor.id}'}"

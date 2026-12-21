@@ -5618,6 +5618,7 @@ export default {
     processSettingsUnchanged: 'Ön ayar varsayılanları',
     title: 'Modeli dilimle',
     action: 'Dilimle',
+    archiveNoModel: 'Bu arşivde yalnızca baskı dosyası var ve onda 3D model yok: onu oluşturan dilimleyici yalnızca G-code\'u tuttu. Arşiv kartındaki Kaynak 3MF Yükle ile orijinal projeyi ekleyin, sonra yeniden dilimleyin.',
     actionAll: 'Tüm {{count}} plakayı dilimle',
     actionAllTitle: 'Her plakayı tek bir çok plakalı çıktıya dilimle (tek arşiv). Filament seçimi projenin tanımladığı her yuvayı kapsar.',
     allPlatesToggle: 'Tüm {{count}} plakayı dilimle',

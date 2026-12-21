@@ -5616,6 +5616,7 @@ export default {
     processSettingsUnchanged: '預設預設值',
     title: '切片模型',
     action: '切片',
+    archiveNoModel: '此封存只有列印檔案，其中沒有 3D 模型：產生它的切片軟體只保留了 G-code。請在封存卡片上透過「上傳源 3MF」加入原始專案，然後重新切片。',
     actionAll: '切片全部 {{count}} 個盤面',
     actionAllTitle: '將所有盤面切片為單一的多盤面輸出（單一封存）。線材選擇涵蓋專案定義的每個槽位。',
     allPlatesToggle: '切片全部 {{count}} 個盤面',

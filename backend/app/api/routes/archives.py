@@ -87,6 +87,7 @@ from backend.app.utils.mixed_filaments import (
 )
 from backend.app.utils.safe_path import safe_join_under
 from backend.app.utils.threemf_tools import (
+    PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL,
     default_plate_gcode_name,
     expand_to_project_slots,
     extract_build_volume_from_3mf,
@@ -94,6 +95,7 @@ from backend.app.utils.threemf_tools import (
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
     names_carry_gcode,
+    printed_3mf_without_model,
     read_model_settings,
     select_plate_gcode_name,
     slice_filament_is_used,
@@ -5816,6 +5818,10 @@ async def slice_archive(
     )
 
     model_bytes = src_path.read_bytes()
+    # Without a source project, the printed file is all there is, and a print
+    # file from Studio or the printer has no model to slice (#4065).
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL)
     archive_id_local = archive.id
     user_id = current_user.id if current_user else None
     # The new archive is its owner's also when a key, which resolves no cloud
@@ -5914,6 +5920,8 @@ async def preview_archive_geometry(
     )
 
     model_bytes, model_sha256 = await asyncio.to_thread(read_geometry_preview_source, src_path)
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL)
     user_id = current_user.id if current_user else None
     target_printer_id: int | None = archive.printer_id
     await guard_nozzle_class_reslice(db, current_user, request, archive.sliced_for_model)

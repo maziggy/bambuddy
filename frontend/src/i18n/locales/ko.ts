@@ -5421,6 +5421,7 @@ export default {
     processSettingsUnchanged: '프리셋 기본값',
     title: '모델 슬라이싱',
     action: '슬라이싱',
+    archiveNoModel: '이 아카이브에는 출력 파일만 있고 3D 모델이 없습니다. 이 파일을 만든 슬라이서가 G-code만 남겼습니다. 아카이브 카드의 소스 3MF 업로드로 원본 프로젝트를 추가한 다음 다시 슬라이싱하세요.',
     slicing: '슬라이싱 중…',
     printer: '프린터 프로필',
     process: '프로세스 프로필',

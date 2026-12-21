@@ -794,7 +794,7 @@ export type AirPurifierMode = 'auto' | 'max' | 'standard' | 'silent' | 'off';
 // An E1 Air Purifier attached to the printer (#4064).
 export interface AirPurifierStatus {
   mode: AirPurifierMode | null;
-  pm25: number | null;          // chamber PM2.5, µg/m³
+  pm25: number | null;          // PM2.5 of the filtered exhaust, µg/m³
   fan_rpm: number | null;
   // The purifier's own filter counter: used and rated life, as it reports them
   filter_used: number | null;

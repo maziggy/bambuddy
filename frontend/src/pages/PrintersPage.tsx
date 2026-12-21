@@ -5976,7 +5976,7 @@ function PrinterCard({
                       })()}
 
                       {/* E1 Air Purifier, when one is attached (#4064). Colored by the
-                          chamber PM2.5 like Bambu Studio's card: orange over 50,
+                          PM2.5 it reads in its filtered exhaust, like Bambu Studio's card: orange over 50,
                           red over 100 µg/m³. */}
                       {status.air_purifier && (() => {
                         const purifier = status.air_purifier;

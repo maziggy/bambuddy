@@ -1047,7 +1047,7 @@ export default {
       fan: 'Ventilador',
       filterUsed: 'Filtro usado',
       modes: {
-        auto: 'Auto',
+        auto: 'Automático',
         max: 'Máx.',
         standard: 'Estándar',
         silent: 'Silencioso',

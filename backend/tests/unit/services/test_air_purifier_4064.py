@@ -75,6 +75,24 @@ class TestParsing:
         assert client.state.air_purifier.present is False
         assert client.state.air_purifier.to_dict() is None
 
+    def test_a_purifier_plugged_back_in_starts_from_its_own_readings(self, client):
+        """Unplugging forgets the old unit's readings, so a report that only
+        carries aux (no aps yet) shows nothing stale."""
+        client._update_state(_report(P3C_APS))
+        client._update_state(_report(aux=P3C_AUX_WITHOUT_PURIFIER))
+
+        client._update_state(_report(aux=P3C_AUX_WITH_PURIFIER))
+
+        assert client.state.air_purifier.present is True
+        assert client.state.air_purifier.to_dict() == {
+            "mode": None,
+            "pm25": None,
+            "fan_rpm": None,
+            "filter_used": None,
+            "filter_life": None,
+            "filter_used_percent": None,
+        }
+
     def test_aps_without_aux_bit_37_is_not_present(self, client):
         """Like Bambu Studio, only aux says the purifier is in place."""
         client._update_state(_report(P3C_APS, aux=None))

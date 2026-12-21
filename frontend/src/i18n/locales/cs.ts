@@ -1054,7 +1054,7 @@ export default {
       fan: 'Ventilátor',
       filterUsed: 'Opotřebení filtru',
       modes: {
-        auto: 'Auto',
+        auto: 'Automatický',
         max: 'Max',
         standard: 'Standardní',
         silent: 'Tichý',

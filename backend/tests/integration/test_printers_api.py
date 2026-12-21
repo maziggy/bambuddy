@@ -2905,8 +2905,13 @@ class TestAirPurifierAPI:
     @pytest.mark.integration
     async def test_invalid_mode_rejected(self, async_client: AsyncClient, printer_factory):
         printer = await printer_factory(name="P", model="P3C")
-        response = await async_client.post(f"/api/v1/printers/{printer.id}/air-purifier?mode=turbo")
+        client = self._client()
+        with patch("backend.app.api.routes.printers.printer_manager") as mock_pm:
+            mock_pm.get_client.return_value = client
+            response = await async_client.post(f"/api/v1/printers/{printer.id}/air-purifier?mode=turbo")
         assert response.status_code == 400
+        assert "Mode must be" in response.json()["detail"]
+        client.set_air_purifier_mode.assert_not_called()
 
     @pytest.mark.asyncio
     @pytest.mark.integration

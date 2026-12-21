@@ -148,7 +148,10 @@ class TestTheAirPurifierIsPushed:
             (AirPurifierState(), _purifier()),  # plugged in
             (_purifier(), AirPurifierState()),  # unplugged
             (_purifier(), _purifier(gear=1)),  # Auto -> Silent
-            (_purifier(), _purifier(pm25=60)),
+            (_purifier(), _purifier(pm25=60)),  # crosses 50: orange
+            (_purifier(pm25=60), _purifier(pm25=101)),  # crosses 100: red
+            (_purifier(pm25=101), _purifier(pm25=3)),  # back to green
+            (_purifier(pm25=None), _purifier()),  # first reading
             (_purifier(), _purifier(filter_used=72)),
         ],
     )
@@ -157,6 +160,14 @@ class TestTheAirPurifierIsPushed:
         await _push(ws_mgr, _push_state(air_purifier=after))
 
         assert ws_mgr.send_printer_status.await_count == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("before", "after"), [(3, 50), (51, 100), (101, 400)])
+    async def test_pm25_inside_its_band_is_not(self, ws_mgr, before, after):
+        await _push(ws_mgr, _push_state(air_purifier=_purifier(pm25=before)))
+        await _push(ws_mgr, _push_state(air_purifier=_purifier(pm25=after)))
+
+        assert ws_mgr.send_printer_status.await_count == 1
 
     @pytest.mark.asyncio
     async def test_the_fan_rpm_alone_is_not(self, ws_mgr):

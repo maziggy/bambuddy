@@ -630,7 +630,7 @@ class AirPurifierStatus(BaseModel):
 
     # "auto" | "max" | "standard" | "silent" | "off"; None for a mode not known yet
     mode: str | None = None
-    pm25: int | None = None  # chamber PM2.5, µg/m³
+    pm25: int | None = None  # PM2.5 of the filtered exhaust, µg/m³
     fan_rpm: int | None = None
     # The purifier's own filter counter: used and rated life, as it reports them
     filter_used: int | None = None

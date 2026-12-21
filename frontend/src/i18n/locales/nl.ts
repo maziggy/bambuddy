@@ -6695,6 +6695,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'Filament wisselen',
+    spoolFromInventory: 'Spoel uit voorraad',
     title: 'AMS',
     slot: 'Sleuf',
     empty: 'Leeg',
@@ -8696,6 +8698,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: 'Terug',
+    quickPickMaterial: 'Materiaal',
+    quickMoreOptions: 'Meer opties',
+    quickInStock: '{{n}} op voorraad',
+    quickClose: 'Sluiten',
     title: 'AMS-slot configureren',
     slotConfigured: 'Slot geconfigureerd!',
     configuringSlot: 'Slot configureren:',

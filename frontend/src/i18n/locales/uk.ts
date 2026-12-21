@@ -6690,6 +6690,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'Змінити філамент',
+    spoolFromInventory: 'Котушка зі складу',
     title: "AMS",
     slot: "Слот",
     empty: "Порожній",
@@ -8686,6 +8688,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: 'Назад',
+    quickPickMaterial: 'Матеріал',
+    quickMoreOptions: 'Інші параметри',
+    quickInStock: 'На складі: {{n}}',
+    quickClose: 'Закрити',
     title: "Налаштувати слот AMS.",
     slotConfigured: "Слот налаштовано!",
     configuringSlot: "Налаштування слота:",

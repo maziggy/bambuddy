@@ -6411,6 +6411,8 @@ export default {
     noTimelapses: "Таймлапсы отсутствуют",
   },
   ams: {
+    changeFilament: 'Сменить филамент',
+    spoolFromInventory: 'Катушка со склада',
     title: "AMS",
     slot: "Слот",
     empty: "Пусто",
@@ -8322,6 +8324,11 @@ export default {
     endpointCount: 'Конечных точек: {{endpoints}}, категорий: {{categories}}',
   },
   configureAmsSlot: {
+    quickBack: 'Назад',
+    quickPickMaterial: 'Материал',
+    quickMoreOptions: 'Другие параметры',
+    quickInStock: 'На складе: {{n}}',
+    quickClose: 'Закрыть',
     title: "Настройка слота AMS",
     slotConfigured: "Слот настроен!",
     configuringSlot: "Настраивается слот:",

@@ -6657,6 +6657,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'Cambiar filamento',
+    spoolFromInventory: 'Bobina del inventario',
     title: 'AMS',
     slot: 'Ranura',
     empty: 'Vacía',
@@ -8653,6 +8655,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: 'Atrás',
+    quickPickMaterial: 'Material',
+    quickMoreOptions: 'Más opciones',
+    quickInStock: '{{n}} en stock',
+    quickClose: 'Cerrar',
     title: 'Configurar la ranura del AMS',
     slotConfigured: '¡Ranura configurada!',
     configuringSlot: 'Configurando la ranura:',

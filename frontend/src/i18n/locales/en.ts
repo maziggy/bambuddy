@@ -6698,6 +6698,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'Change filament',
+    spoolFromInventory: 'Spool from inventory',
     title: 'AMS',
     slot: 'Slot',
     empty: 'Empty',
@@ -8699,6 +8701,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: 'Back',
+    quickPickMaterial: 'Material',
+    quickMoreOptions: 'More options',
+    quickInStock: '{{n}} in stock',
+    quickClose: 'Close',
     title: 'Configure AMS Slot',
     slotConfigured: 'Slot Configured!',
     configuringSlot: 'Configuring slot:',

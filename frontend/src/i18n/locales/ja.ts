@@ -1676,6 +1676,7 @@ export default {
   queue: {
     waiting: {
       filament: 'フィラメント待ち: {{what}}',
+      notLoaded: 'フィラメントのロード待ち: {{what}}',
       noMatch: '一致する素材/色がありません。{{what}}を待機中',
       priorityIn: '{{hours}}時間後に優先',
       hasPriority: '優先中',

@@ -1689,6 +1689,7 @@ export default {
     subtitle: 'Schemalägg och hantera dina utskriftsjobb',
     waiting: {
       filament: 'Väntar på filament: {{what}}',
+      notLoaded: 'Väntar på att filamentet laddas: {{what}}',
       noMatch: 'Inget matchande material/färg. Väntar på {{what}}',
       priorityIn: 'prioritet om {{hours}} h',
       hasPriority: 'har prioritet',

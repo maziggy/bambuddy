@@ -1699,6 +1699,7 @@ export default {
     subtitle: 'Plánujte a spravujte své tiskové úlohy',
     waiting: {
       filament: 'Čeká na filament: {{what}}',
+      notLoaded: 'Čeká na zavedení filamentu: {{what}}',
       noMatch: 'Žádný odpovídající materiál/barva. Čeká na {{what}}',
       priorityIn: 'priorita za {{hours}} h',
       hasPriority: 'má prioritu',

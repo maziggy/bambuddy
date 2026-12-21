@@ -1689,6 +1689,7 @@ export default {
     subtitle: 'Plan en beheer je afdruktaken',
     waiting: {
       filament: 'Wachten op filament: {{what}}',
+      notLoaded: 'Wachten tot het filament is geladen: {{what}}',
       noMatch: 'Geen passend materiaal/kleur. Wachten op {{what}}',
       priorityIn: 'voorrang over {{hours}} u',
       hasPriority: 'heeft voorrang',

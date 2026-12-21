@@ -1677,6 +1677,7 @@ export default {
   queue: {
     waiting: {
       filament: 'In attesa di filamento: {{what}}',
+      notLoaded: 'In attesa del caricamento del filamento: {{what}}',
       noMatch: 'Nessun materiale/colore corrispondente. In attesa di {{what}}',
       priorityIn: 'priorità tra {{hours}} h',
       hasPriority: 'ha la priorità',

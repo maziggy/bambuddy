@@ -1968,6 +1968,7 @@ export default {
     },
     waiting: {
       filament: '필라멘트 대기 중: {{what}}',
+      notLoaded: '필라멘트 로드 대기 중: {{what}}',
       noMatch: '일치하는 소재/색상이 없습니다. {{what}} 대기 중',
       priorityIn: '{{hours}}시간 후 우선',
       hasPriority: '우선권 있음',

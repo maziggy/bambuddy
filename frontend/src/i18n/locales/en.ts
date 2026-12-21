@@ -1691,6 +1691,7 @@ export default {
     subtitle: 'Schedule and manage your print jobs',
     waiting: {
       filament: 'Waiting for filament: {{what}}',
+      notLoaded: 'Waiting for filament to be loaded: {{what}}',
       noMatch: 'No matching material/color. Waiting on {{what}}',
       priorityIn: 'priority in {{hours}} h',
       hasPriority: 'has priority',

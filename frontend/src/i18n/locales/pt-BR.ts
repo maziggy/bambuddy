@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: 'Aguardando filamento: {{what}}',
+      notLoaded: 'Aguardando o carregamento do filamento: {{what}}',
       noMatch: 'Nenhum material/cor correspondente. Aguardando {{what}}',
       priorityIn: 'prioridade em {{hours}} h',
       hasPriority: 'tem prioridade',
@@ -5615,6 +5616,7 @@ export default {
     processSettingsUnchanged: 'Padrões do perfil',
     title: 'Fatiar modelo',
     action: 'Fatiar',
+    archiveNoModel: 'Este arquivo tem apenas o arquivo de impressão, e ele não tem modelo 3D: o fatiador que o criou manteve só o G-code. Adicione o projeto original com Enviar Source 3MF no cartão do arquivo e fatie novamente.',
     actionAll: 'Fatiar todas as {{count}} bandejas',
     actionAllTitle: 'Fatiar todas as bandejas em uma saída multi-bandeja única (um único arquivo). A seleção de filamento cobre cada slot definido pelo projeto.',
     allPlatesToggle: 'Fatiar todas as {{count}} bandejas',

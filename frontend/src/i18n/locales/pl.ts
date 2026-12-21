@@ -1699,6 +1699,7 @@ export default {
     subtitle: 'Planuj zadania druku i zarządzaj nimi',
     waiting: {
       filament: 'Oczekiwanie na filament: {{what}}',
+      notLoaded: 'Oczekiwanie na załadowanie filamentu: {{what}}',
       noMatch: 'Brak pasującego materiału/koloru. Oczekiwanie na {{what}}',
       priorityIn: 'priorytet za {{hours}} godz.',
       hasPriority: 'ma priorytet',
@@ -5665,6 +5666,7 @@ export default {
     processSettingsUnchanged: 'Domyślne profilu',
     title: 'Pokrój model',
     action: 'Pokrój',
+    archiveNoModel: 'To archiwum zawiera tylko plik wydruku, a on nie ma modelu 3D: slicer, który go utworzył, zachował tylko G-code. Dodaj oryginalny projekt przez Prześlij źródłowy plik 3MF na karcie archiwum, a potem pokrój ponownie.',
     actionAll: 'Pokrój wszystkie płyty ({{count}})',
     actionAllTitle: 'Pokrój każdą płytę do jednego wielopłytowego wyniku (jedno archiwum). Wybór filamentu obejmuje każdy slot zdefiniowany w projekcie.',
     allPlatesToggle: 'Pokrój wszystkie płyty ({{count}})',

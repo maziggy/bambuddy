@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: 'En attente de filament : {{what}}',
+      notLoaded: 'En attente du chargement du filament : {{what}}',
       noMatch: 'Aucun matériau/couleur correspondant. En attente de {{what}}',
       priorityIn: 'priorité dans {{hours}} h',
       hasPriority: 'est prioritaire',
@@ -5616,6 +5617,7 @@ export default {
     processSettingsUnchanged: 'Valeurs du profil',
     title: 'Slicer le modèle',
     action: 'Slicer',
+    archiveNoModel: 'Cette archive ne contient que le fichier d\'impression, et il n\'a pas de modèle 3D : le slicer qui l\'a créé n\'a conservé que le G-code. Ajoutez le projet d\'origine avec Téléverser Source 3MF sur la carte de l\'archive, puis relancez le découpage.',
     actionAll: 'Slicer les {{count}} plateaux',
     actionAllTitle: "Slicer tous les plateaux dans une sortie multi-plateaux (une seule archive). La sélection de filament couvre chaque emplacement défini par le projet.",
     allPlatesToggle: 'Slicer les {{count}} plateaux',

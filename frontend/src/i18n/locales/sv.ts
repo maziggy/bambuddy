@@ -1697,6 +1697,7 @@ export default {
     subtitle: 'Schemalägg och hantera dina utskriftsjobb',
     waiting: {
       filament: 'Väntar på filament: {{what}}',
+      notLoaded: 'Väntar på att filamentet laddas: {{what}}',
       noMatch: 'Inget matchande material/färg. Väntar på {{what}}',
       priorityIn: 'prioritet om {{hours}} h',
       hasPriority: 'har prioritet',
@@ -5695,6 +5696,7 @@ errors: {
     processSettingsUnchanged: 'Standardförinställningar',
     title: 'Slica modell',
     action: 'Slica',
+    archiveNoModel: 'Det här arkivet har bara utskriftsfilen, och den har ingen 3D-modell: slicern som skapade den behöll bara G-koden. Lägg till originalprojektet med Ladda upp 3MF-källfil på arkivkortet och slica sedan igen.',
     actionAll: 'Slica alla {{count}} plattor',
     actionAllTitle: 'Slica varje platta till en enda flerplattsutskrift (ett enda arkiv). Filamentvalet täcker alla fack som projektet definierar.',
     allPlatesToggle: 'Slica alla {{count}} plattor',

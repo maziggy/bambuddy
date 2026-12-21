@@ -1699,6 +1699,7 @@ export default {
     subtitle: 'Schedule and manage your print jobs',
     waiting: {
       filament: 'Waiting for filament: {{what}}',
+      notLoaded: 'Waiting for filament to be loaded: {{what}}',
       noMatch: 'No matching material/color. Waiting on {{what}}',
       priorityIn: 'priority in {{hours}} h',
       hasPriority: 'has priority',
@@ -5665,6 +5666,7 @@ export default {
     processSettingsUnchanged: 'Preset defaults',
     title: 'Slice model',
     action: 'Slice',
+    archiveNoModel: 'This archive has only the printed file, and it has no 3D model: the slicer that made it kept only the G-code. Add the original project with Upload Source 3MF on the archive card, then slice again.',
     actionAll: 'Slice all {{count}} plates',
     actionAllTitle: 'Slice every plate into one multi-plate output (single archive). Filament selection covers every slot the project defines.',
     allPlatesToggle: 'Slice all {{count}} plates',

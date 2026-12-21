@@ -1697,6 +1697,7 @@ export default {
     subtitle: 'Plan en beheer je afdruktaken',
     waiting: {
       filament: 'Wachten op filament: {{what}}',
+      notLoaded: 'Wachten tot het filament is geladen: {{what}}',
       noMatch: 'Geen passend materiaal/kleur. Wachten op {{what}}',
       priorityIn: 'voorrang over {{hours}} u',
       hasPriority: 'heeft voorrang',
@@ -5663,6 +5664,7 @@ export default {
     processSettingsUnchanged: 'Presetstandaarden',
     title: 'Model slicen',
     action: 'Slicen',
+    archiveNoModel: 'Dit archief bevat alleen het printbestand, en dat heeft geen 3D-model: de slicer die het maakte, heeft alleen de G-code bewaard. Voeg het oorspronkelijke project toe met Bron-3MF uploaden op de archiefkaart en slice daarna opnieuw.',
     actionAll: 'Alle {{count}} platen slicen',
     actionAllTitle: 'Slice elke plaat naar één uitvoer met meerdere platen (één archief). Filamentselectie omvat elke sleuf die het project definieert.',
     allPlatesToggle: 'Alle {{count}} platen slicen',

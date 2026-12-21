@@ -1684,6 +1684,7 @@ export default {
   queue: {
     waiting: {
       filament: 'フィラメント待ち: {{what}}',
+      notLoaded: 'フィラメントのロード待ち: {{what}}',
       noMatch: '一致する素材/色がありません。{{what}}を待機中',
       priorityIn: '{{hours}}時間後に優先',
       hasPriority: '優先中',
@@ -5628,6 +5629,7 @@ export default {
     processSettingsUnchanged: 'プリセットの既定値',
     title: 'モデルをスライス',
     action: 'スライス',
+    archiveNoModel: 'このアーカイブには印刷ファイルしかなく、3Dモデルが含まれていません。作成したスライサーがGコードだけを残したためです。アーカイブカードの「ソース3MFをアップロード」で元のプロジェクトを追加してから、もう一度スライスしてください。',
     actionAll: '{{count}} プレートすべてをスライス',
     actionAllTitle: 'すべてのプレートを 1 つのマルチプレート出力としてスライスします（アーカイブは 1 件）。フィラメントの選択はプロジェクトで定義されたすべてのスロットを対象とします。',
     allPlatesToggle: '{{count}} プレートすべてをスライス',

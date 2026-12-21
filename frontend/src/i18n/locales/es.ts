@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: 'Esperando filamento: {{what}}',
+      notLoaded: 'Esperando a que se cargue el filamento: {{what}}',
       noMatch: 'Ningún material/color coincide. Esperando {{what}}',
       priorityIn: 'prioridad en {{hours}} h',
       hasPriority: 'tiene prioridad',
@@ -5630,6 +5631,7 @@ export default {
     processSettingsUnchanged: 'Valores del perfil',
     title: 'Laminar modelo',
     action: 'Laminar',
+    archiveNoModel: 'Este archivo solo tiene el archivo de impresión, y no tiene modelo 3D: el laminador que lo creó solo conservó el G-code. Añade el proyecto original con Subir 3MF de origen en la tarjeta del archivo y vuelve a laminar.',
     actionAll: 'Laminar las {{count}} bandejas',
     actionAllTitle: 'Laminar todas las bandejas en una salida única de varias bandejas (un solo archivo). La selección de filamento cubre cada hueco que defina el proyecto.',
     allPlatesToggle: 'Laminar las {{count}} bandejas',

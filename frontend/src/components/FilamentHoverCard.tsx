@@ -273,7 +273,10 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
         spaceAbove < cardHeight + 12 && spaceBelow > spaceAbove ? 'bottom' : 'top';
       const centerX = triggerRect.left + triggerRect.width / 2;
       const left = Math.max(8, Math.min(centerX - cardWidth / 2, window.innerWidth - cardWidth - 8));
-      const top = placement === 'top' ? triggerRect.top - cardHeight - 8 : triggerRect.bottom + 8;
+      const wanted = placement === 'top' ? triggerRect.top - cardHeight - 8 : triggerRect.bottom + 8;
+      // Kept on screen: on a short screen (an 800 x 480 touch panel) the card
+      // is taller than the room above or below the slot, and would be cut off.
+      const top = Math.max(8, Math.min(wanted, window.innerHeight - cardHeight - 8));
       setPosition(placement);
       setCoords({ top, left });
     };
@@ -406,7 +409,7 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
           {/* Card container */}
           <div className="
             w-52 bg-bambu-dark-secondary border border-bambu-dark-tertiary
-            rounded-lg shadow-xl overflow-hidden
+            rounded-lg shadow-xl overflow-x-hidden overflow-y-auto max-h-[calc(100vh-16px)]
             backdrop-blur-sm
           ">
             {/* Color swatch header - the hero element */}
@@ -745,7 +748,8 @@ export function EmptySlotHoverCard({ children, className = '', configureSlot, on
       const cardWidth = cardRef.current.offsetWidth;
       const centerX = triggerRect.left + triggerRect.width / 2;
       const left = Math.max(8, Math.min(centerX - cardWidth / 2, window.innerWidth - cardWidth - 8));
-      const top = triggerRect.top - cardHeight - 8;
+      // Kept below the top edge, as FilamentHoverCard is.
+      const top = Math.max(8, triggerRect.top - cardHeight - 8);
       setCoords({ top, left });
     };
     compute();

@@ -1668,6 +1668,7 @@ export default {
       tooltip: '최단 작업 우선 — 스케줄러가 짧은 인쇄를 우선합니다'
     },
     addedBy: '{{name}}님이 추가함',
+    costCenter: '비용 센터: {{name}}',
     nextInQueue: '다음 대기',
     alternative: '대안',
     alternativeHint: '첫 번째 선택은 {{model}}입니다. 사용 가능한 {{model}}이(가) 없으면 이 프린터가 작업을 맡습니다.',
@@ -6577,6 +6578,7 @@ export default {
     insufficientBudget: '예산 부족',
     unlimitedNoBudget: '무제한 – 예산 한도가 설정되지 않았습니다.',
     noPrintableCostCenters: '인쇄에 사용할 수 있는 활성 비용 센터가 없습니다. 관리자에게 인쇄 권한을 요청하세요.',
+    costCenterNoNewJobs: '{{name}}에는 작업을 추가할 수 없습니다. 프린터를 하나만 선택하거나 다른 비용 센터를 선택하세요.',
     askForOutcome: '결과 묻기',
     askForOutcomeTitle: '완료 후 출력 결과가 어땠는지 물어보기',
     clearsPlate: '플레이트 자동 비움',

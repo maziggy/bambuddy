@@ -6511,6 +6511,12 @@ class BambuMQTTClient:
                         ],
                         key=lambda x: x["id"],
                     )
+                    # Which slot each hotend holds, on change: whether a job
+                    # waits for its filament to be loaded follows it (#4051).
+                    hotend_slots = [(n["id"], n["snow"]) for n in self.state.nozzle_rack if n["snow"] is not None]
+                    if hotend_slots and hotend_slots != getattr(self, "_hotend_slots_logged", None):
+                        self._hotend_slots_logged = hotend_slots
+                        logger.debug("[%s] Hotend filament (id, snow): %s", self.serial_number, hotend_slots)
                     if not hasattr(self, "_nozzle_rack_logged") and nozzle_info:
                         self._nozzle_rack_logged = True
                         logger.debug(

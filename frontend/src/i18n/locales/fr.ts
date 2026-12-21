@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: 'En attente de filament : {{what}}',
+      notLoaded: 'En attente du chargement du filament : {{what}}',
       noMatch: 'Aucun matériau/couleur correspondant. En attente de {{what}}',
       priorityIn: 'priorité dans {{hours}} h',
       hasPriority: 'est prioritaire',
@@ -1744,6 +1745,7 @@ export default {
       tooltip: 'Travail le plus court en premier — le planificateur priorise les impressions plus courtes',
     },
     addedBy: 'Ajouté par {{name}}',
+    costCenter: 'Centre de coûts : {{name}}',
     nextInQueue: 'Prochain en file',
     alternative: 'Alternative',
     alternativeHint: 'Le premier choix est {{model}} ; cette imprimante prend la tâche quand aucune {{model}} n\'est libre.',
@@ -5616,6 +5618,7 @@ export default {
     processSettingsUnchanged: 'Valeurs du profil',
     title: 'Slicer le modèle',
     action: 'Slicer',
+    archiveNoModel: 'Cette archive ne contient que le fichier d\'impression, et il n\'a pas de modèle 3D : le slicer qui l\'a créé n\'a conservé que le G-code. Ajoutez le projet d\'origine avec Téléverser Source 3MF sur la carte de l\'archive, puis relancez le découpage.',
     actionAll: 'Slicer les {{count}} plateaux',
     actionAllTitle: "Slicer tous les plateaux dans une sortie multi-plateaux (une seule archive). La sélection de filament couvre chaque emplacement défini par le projet.",
     allPlatesToggle: 'Slicer les {{count}} plateaux',
@@ -6792,6 +6795,7 @@ export default {
     insufficientBudget: 'Budget insuffisant',
     unlimitedNoBudget: 'Illimité – aucune limite de budget n’est définie.',
     noPrintableCostCenters: 'Aucun centre de coûts actif n’est disponible pour l’impression. Demandez à un administrateur de vous accorder l’accès à l’impression.',
+    costCenterNoNewJobs: 'Vous ne pouvez pas ajouter de tâches à {{name}}. Sélectionnez une seule imprimante ou choisissez un autre centre de coûts.',
     askForOutcome: 'Demander le résultat',
     askForOutcomeTitle: 'Demander comment l’impression s’est déroulée une fois terminée',
     clearsPlate: 'Libère le plateau automatiquement',

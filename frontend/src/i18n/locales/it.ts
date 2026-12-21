@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: 'In attesa di filamento: {{what}}',
+      notLoaded: 'In attesa del caricamento del filamento: {{what}}',
       noMatch: 'Nessun materiale/colore corrispondente. In attesa di {{what}}',
       priorityIn: 'priorità tra {{hours}} h',
       hasPriority: 'ha la priorità',
@@ -1744,6 +1745,7 @@ export default {
       tooltip: 'Lavoro più breve prima — lo scheduler dà priorità alle stampe più brevi',
     },
     addedBy: 'Aggiunto da {{name}}',
+    costCenter: 'Centro di costo: {{name}}',
     nextInQueue: 'Prossimo in coda',
     alternative: 'Alternativa',
     alternativeHint: 'La prima scelta è {{model}}; questa stampante prende il lavoro quando nessuna {{model}} è libera.',
@@ -5615,6 +5617,7 @@ export default {
     processSettingsUnchanged: 'Valori del profilo',
     title: 'Slicing modello',
     action: 'Slice',
+    archiveNoModel: 'Questo archivio contiene solo il file di stampa, e non ha un modello 3D: lo slicer che lo ha creato ha conservato solo il G-code. Aggiungi il progetto originale con Carica Sorgente 3MF sulla scheda dell\'archivio, poi esegui di nuovo lo slice.',
     actionAll: 'Slicia tutti i {{count}} piatti',
     actionAllTitle: 'Slicia tutti i piatti in un unico output multi-piatto (un solo archivio). La selezione del filamento copre ogni slot definito dal progetto.',
     allPlatesToggle: 'Slicia tutti i {{count}} piatti',
@@ -6791,6 +6794,7 @@ export default {
     insufficientBudget: 'Budget insufficiente',
     unlimitedNoBudget: 'Illimitato – non è impostato alcun limite di budget.',
     noPrintableCostCenters: 'Non è disponibile alcun centro di costo attivo per la stampa. Chiedi a un amministratore di concederti l’accesso alla stampa.',
+    costCenterNoNewJobs: 'Non puoi aggiungere lavori a {{name}}. Seleziona una sola stampante o scegli un altro centro di costo.',
     askForOutcome: 'Chiedi l’esito',
     askForOutcomeTitle: 'Chiedi com’è venuta la stampa una volta completata',
     clearsPlate: 'Libera il piatto automaticamente',

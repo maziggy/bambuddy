@@ -1685,6 +1685,7 @@ export default {
   queue: {
     waiting: {
       filament: 'Esperando filamento: {{what}}',
+      notLoaded: 'Esperando a que se cargue el filamento: {{what}}',
       noMatch: 'Ningún material/color coincide. Esperando {{what}}',
       priorityIn: 'prioridad en {{hours}} h',
       hasPriority: 'tiene prioridad',
@@ -1744,6 +1745,7 @@ export default {
       tooltip: 'Trabajo más corto primero — el planificador prioriza las impresiones más cortas',
     },
     addedBy: 'Añadido por {{name}}',
+    costCenter: 'Centro de costes: {{name}}',
     nextInQueue: 'Siguiente en la cola',
     alternative: 'Alternativa',
     alternativeHint: 'La primera opción es {{model}}; esta impresora toma el trabajo cuando no hay ninguna {{model}} libre.',
@@ -5630,6 +5632,7 @@ export default {
     processSettingsUnchanged: 'Valores del perfil',
     title: 'Laminar modelo',
     action: 'Laminar',
+    archiveNoModel: 'Este archivo solo tiene el archivo de impresión, y no tiene modelo 3D: el laminador que lo creó solo conservó el G-code. Añade el proyecto original con Subir 3MF de origen en la tarjeta del archivo y vuelve a laminar.',
     actionAll: 'Laminar las {{count}} bandejas',
     actionAllTitle: 'Laminar todas las bandejas en una salida única de varias bandejas (un solo archivo). La selección de filamento cubre cada hueco que defina el proyecto.',
     allPlatesToggle: 'Laminar las {{count}} bandejas',
@@ -6812,6 +6815,7 @@ export default {
     insufficientBudget: 'Presupuesto insuficiente',
     unlimitedNoBudget: 'Ilimitado: no se ha establecido ningún límite de presupuesto.',
     noPrintableCostCenters: 'No hay ningún centro de costes activo disponible para imprimir. Pide a un administrador que te conceda acceso de impresión.',
+    costCenterNoNewJobs: 'No puedes añadir trabajos a {{name}}. Selecciona una sola impresora o elige otro centro de costes.',
     askForOutcome: 'Preguntar el resultado',
     askForOutcomeTitle: 'Preguntar cómo salió la impresión al terminar',
     clearsPlate: 'Despeja la cama automáticamente',

@@ -5666,6 +5666,7 @@ export default {
     processSettingsUnchanged: 'Výchozí hodnoty předvolby',
     title: 'Slicovat model',
     action: 'Slicovat',
+    archiveNoModel: 'Tento archiv obsahuje jen tiskový soubor a ten nemá 3D model: slicer, který ho vytvořil, ponechal jen G-code. Přidejte původní projekt pomocí Nahrát zdrojový 3MF na kartě archivu a pak slicujte znovu.',
     actionAll: 'Slicovat všechny podložky ({{count}})',
     actionAllTitle: 'Slicovat všechny podložky do jednoho výstupu s více podložkami (jeden archiv). Výběr filamentu pokrývá všechny sloty, které projekt definuje.',
     allPlatesToggle: 'Slicovat všechny podložky ({{count}})',

@@ -3,11 +3,12 @@
  * Focuses on fill level display and Spoolman source indicator.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '../utils';
 import { act } from '@testing-library/react';
 import { FilamentHoverCard, EmptySlotHoverCard } from '../../components/FilamentHoverCard';
 import { setColorCatalog, __resetColorCatalogForTests } from '../../utils/colors';
+import { __resetPointerTypeForTests } from '../../utils/touchUi';
 
 const baseFilamentData = {
   vendor: 'Bambu Lab' as const,
@@ -930,6 +931,8 @@ describe('slot cards on a touch screen (#3577)', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
   });
+  // A tap records a touch, which gives the cards their touch layout (#3984).
+  afterEach(() => __resetPointerTypeForTests());
 
   function renderSlot(props: Partial<React.ComponentProps<typeof FilamentHoverCard>> = {}) {
     render(
@@ -1062,10 +1065,11 @@ describe('slot cards on a touch screen (#3577)', () => {
     expect(tile).toHaveAttribute('role', 'button');
 
     tap(screen.getByText('Empty'));
-    expect(screen.getByText(/configure/i)).toBeInTheDocument();
+    // Opened with a finger: the touch layout's Change filament (#3984).
+    expect(screen.getByText('Change filament')).toBeInTheDocument();
 
     press(document.body, 'touch');
-    await waitFor(() => expect(screen.queryByText(/configure/i)).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Change filament')).not.toBeInTheDocument());
   });
 });
 

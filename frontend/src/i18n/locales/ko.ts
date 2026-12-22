@@ -6423,6 +6423,8 @@ export default {
     noTimelapses: '사용 가능한 타임랩스 없음'
   },
   ams: {
+    changeFilament: '필라멘트 변경',
+    spoolFromInventory: '재고에서 스풀 선택',
     title: 'AMS',
     slot: '슬롯',
     empty: '비어 있음',
@@ -8337,6 +8339,11 @@ export default {
     endpointCount: '{{categories}}개 카테고리에 {{endpoints}}개 엔드포인트',
   },
   configureAmsSlot: {
+    quickBack: '뒤로',
+    quickPickMaterial: '재료',
+    quickMoreOptions: '추가 옵션',
+    quickInStock: '재고 {{n}}개',
+    quickClose: '닫기',
     title: 'AMS 슬롯 구성',
     slotConfigured: '슬롯 구성됨!',
     configuringSlot: '슬롯 구성 중:',

@@ -6651,6 +6651,8 @@ export default {
 
   // AMS
   ams: {
+    changeFilament: 'フィラメントを変更',
+    spoolFromInventory: '在庫のスプール',
     title: 'AMS',
     slot: 'スロット',
     empty: '<空>',
@@ -8648,6 +8650,11 @@ export default {
 
   // Configure AMS Slot Modal
   configureAmsSlot: {
+    quickBack: '戻る',
+    quickPickMaterial: '素材',
+    quickMoreOptions: 'その他のオプション',
+    quickInStock: '在庫 {{n}}',
+    quickClose: '閉じる',
     title: 'AMSスロットの設定',
     slotConfigured: 'スロットを設定しました！',
     configuringSlot: 'スロットを設定中：',

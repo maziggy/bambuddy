@@ -78,7 +78,9 @@ _render_lock = threading.Lock()
 _PLATE_GCODE_RE = re.compile(r"^Metadata/plate_(\d+)\.gcode$")
 
 
-def inject_plate_thumbnails_if_missing(threemf_bytes: bytes, *, replace_existing: bool = False) -> bytes:
+def inject_plate_thumbnails_if_missing(
+    threemf_bytes: bytes, *, replace_existing: bool = False, source_bytes: bytes | None = None
+) -> bytes:
     """Return ``threemf_bytes`` with ``plate_N.png`` injected.
 
     By default only missing thumbnails are added, and the no-op fast path
@@ -89,14 +91,25 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes, *, replace_existing
     replacements use per-plate instances and leave unmappable plates untouched
     rather than putting one mixed-model render on every plate.
 
+    A plate printed with one filament is rendered in that filament's colour
+    (#4065). With ``source_bytes``, the file that was sliced, a plate image
+    carried over from it is also re-rendered when the slice changed that one
+    filament's colour: it would show the old one.
+
     On any failure the input bytes are returned unchanged. A missing
     thumbnail is a visual degradation; failing the slice would be worse.
     """
     try:
         with zipfile.ZipFile(io.BytesIO(threemf_bytes), "r") as zf:
             names = set(zf.namelist())
+            colours = _single_filament_colours(zf)
             missing = _plate_ids(names) if replace_existing else _missing_plate_ids(names)
-            if not missing:
+            recoloured = (
+                _recoloured_plate_ids(names, colours, zf, source_bytes)
+                if not replace_existing and source_bytes is not None
+                else []
+            )
+            if not missing and not recoloured:
                 return threemf_bytes
             if _MODEL_ROOT not in names:
                 logger.debug(
@@ -109,11 +122,26 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes, *, replace_existing
         return threemf_bytes
 
     if replace_existing:
-        return _replace_plate_specific_thumbnails(threemf_bytes, missing)
+        return _replace_plate_specific_thumbnails(threemf_bytes, missing, colours)
 
+    if recoloured:
+        # Only the plates whose image is there but in the old colour: a plate
+        # this cannot map keeps the slicer's image, as a rotated one does.
+        threemf_bytes = _replace_plate_specific_thumbnails(threemf_bytes, recoloured, colours)
+    if not missing:
+        return threemf_bytes
+
+    # One render of the whole model for every missing plate, as before. It is
+    # in the plates' colour when they all share one, else in Bambu green: a
+    # render per colour would cost a whole-model render each.
+    shared = {colours.get(plate_id, _BAMBU_GREEN) for plate_id in missing}
+    colour = shared.pop() if len(shared) == 1 else _BAMBU_GREEN
     try:
         with _render_lock:
-            large_png, small_png = _render_model_thumbnails(threemf_bytes)
+            large_png, small_png = _render_model_thumbnails(threemf_bytes, colour=colour)
+            if large_png is None or small_png is None:
+                return threemf_bytes
+            rendered = dict.fromkeys(missing, (large_png, small_png))
     except Exception as exc:
         logger.warning(
             "plate_thumbnail: render failed, returning sliced 3MF without injected thumbs: %s",
@@ -122,14 +150,99 @@ def inject_plate_thumbnails_if_missing(threemf_bytes: bytes, *, replace_existing
         )
         return threemf_bytes
 
-    if large_png is None or small_png is None:
-        return threemf_bytes
-
     try:
-        return _inject_pngs(threemf_bytes, missing, large_png, small_png)
+        return _inject_rendered_pngs(threemf_bytes, rendered)
     except (zipfile.BadZipFile, OSError) as exc:
         logger.warning("plate_thumbnail: zip re-pack failed: %s", exc)
         return threemf_bytes
+
+
+_HEX_COLOUR_RE = re.compile(r"^#?([0-9A-Fa-f]{6})(?:[0-9A-Fa-f]{2})?$")
+
+
+def _normalise_colour(value: object) -> str | None:
+    """``#RRGGBB`` (upper case) of a ``#RRGGBB`` / ``#RRGGBBAA`` string, else None."""
+    if not isinstance(value, str):
+        return None
+    match = _HEX_COLOUR_RE.match(value.strip())
+    return f"#{match.group(1).upper()}" if match else None
+
+
+def _used_filaments(zf: zipfile.ZipFile) -> dict[int, list[tuple[int, str | None]]]:
+    """Per plate index, the ``(slot id, colour)`` of each filament ``slice_info.config`` lists as used."""
+    import defusedxml.ElementTree as ET
+
+    try:
+        root = ET.fromstring(zf.read("Metadata/slice_info.config"))
+    except (KeyError, ET.ParseError, ValueError):
+        return {}
+    plates: dict[int, list[tuple[int, str | None]]] = {}
+    for plate in root.iter("plate"):
+        index = next(
+            (m.get("value") for m in plate.findall("metadata") if m.get("key") == "index"),
+            None,
+        )
+        try:
+            plate_id = int(index) if index is not None else None
+        except ValueError:
+            plate_id = None
+        if plate_id is None:
+            continue
+        used: list[tuple[int, str | None]] = []
+        for fil in plate.findall("filament"):
+            try:
+                if float(fil.get("used_g") or 0) <= 0 and float(fil.get("used_m") or 0) <= 0:
+                    continue
+                slot = int(fil.get("id") or 0)
+            except ValueError:
+                continue
+            used.append((slot, _normalise_colour(fil.get("color"))))
+        plates[plate_id] = used
+    return plates
+
+
+def _single_filament_colours(zf: zipfile.ZipFile) -> dict[int, str]:
+    """The colour of each plate printed with exactly one filament."""
+    return {
+        plate_id: used[0][1]
+        for plate_id, used in _used_filaments(zf).items()
+        if len(used) == 1 and used[0][1] is not None
+    }
+
+
+def _source_slot_colours(source_bytes: bytes) -> list[str | None]:
+    """``filament_colour`` of the sliced file's project settings, by slot (0-based); [] when unknown."""
+    import json
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(source_bytes), "r") as zf:
+            settings = json.loads(zf.read("Metadata/project_settings.config"))
+    except (KeyError, zipfile.BadZipFile, OSError, ValueError):
+        return []
+    colours = settings.get("filament_colour") if isinstance(settings, dict) else None
+    return [_normalise_colour(c) for c in colours] if isinstance(colours, list) else []
+
+
+def _recoloured_plate_ids(
+    names: set[str], colours: dict[int, str], zf: zipfile.ZipFile, source_bytes: bytes
+) -> list[int]:
+    """Sliced plates with an image whose one filament the slice gave a colour other than the source's.
+
+    A source without a colour for that slot says nothing either way, and its
+    image is kept: a slicer's own render is better than this one.
+    """
+    candidates = [p for p in _plate_ids(names) if f"Metadata/plate_{p}.png" in names and p in colours]
+    if not candidates:
+        return []
+    source = _source_slot_colours(source_bytes)
+    used = _used_filaments(zf)
+    recoloured = []
+    for plate_id in candidates:
+        slot = used[plate_id][0][0]
+        before = source[slot - 1] if 0 < slot <= len(source) else None
+        if before is not None and before != colours[plate_id]:
+            recoloured.append(plate_id)
+    return recoloured
 
 
 def _plate_ids(names: set[str]) -> list[int]:
@@ -222,7 +335,9 @@ def _plate_instance_indices(threemf_bytes: bytes) -> dict[int, set[int]]:
         return {}
 
 
-def _replace_plate_specific_thumbnails(threemf_bytes: bytes, plate_ids: list[int]) -> bytes:
+def _replace_plate_specific_thumbnails(
+    threemf_bytes: bytes, plate_ids: list[int], colours: dict[int, str] | None = None
+) -> bytes:
     """Re-render each mappable plate independently, never as one mixed plate."""
     assignments = _plate_instance_indices(threemf_bytes)
     rendered: dict[int, tuple[bytes, bytes]] = {}
@@ -235,7 +350,11 @@ def _replace_plate_specific_thumbnails(threemf_bytes: bytes, plate_ids: list[int
                     continue
                 if not indexes:
                     continue
-                large, small = _render_model_thumbnails(threemf_bytes, instance_indexes=indexes)
+                large, small = _render_model_thumbnails(
+                    threemf_bytes,
+                    instance_indexes=indexes,
+                    colour=(colours or {}).get(plate_id, _BAMBU_GREEN),
+                )
                 if large is not None and small is not None:
                     rendered[plate_id] = (large, small)
     except Exception as exc:
@@ -254,6 +373,7 @@ def _render_model_thumbnails(
     threemf_bytes: bytes,
     *,
     instance_indexes: set[int] | None = None,
+    colour: str = _BAMBU_GREEN,
 ) -> tuple[bytes | None, bytes | None]:
     """Render an isometric view of the 3MF's model at both plate sizes.
 
@@ -304,8 +424,8 @@ def _render_model_thumbnails(
     # ``_shade_kwargs``.
     shade_kw = _shade_kwargs(poly3d, LightSource)
 
-    large = _render_at_size(poly3d, _PLATE_PNG_SIZE, Poly3DCollection, shade_kw)
-    small = _render_at_size(poly3d, _PLATE_PNG_SMALL_SIZE, Poly3DCollection, shade_kw)
+    large = _render_at_size(poly3d, _PLATE_PNG_SIZE, Poly3DCollection, shade_kw, colour)
+    small = _render_at_size(poly3d, _PLATE_PNG_SMALL_SIZE, Poly3DCollection, shade_kw, colour)
     return large, small
 
 
@@ -548,7 +668,40 @@ def _load_plate_geometry(
     return np.vstack(all_vertices), np.vstack(all_faces)
 
 
-def _render_at_size(poly3d, size: int, Poly3DCollection, shade_kw: dict) -> bytes:
+# Lowest relative luminance a model colour is drawn with. Black or near-black
+# filament on the dark background would leave an empty square, so such colours
+# are lifted towards grey; the hue stays.
+_MIN_MODEL_LUMINANCE = 0.15
+
+
+def _visible_colour(colour: str) -> str:
+    """``colour`` lightened just enough to stand out from the dark background."""
+    hex_value = colour.lstrip("#")
+    if len(hex_value) != 6:
+        return colour
+    try:
+        rgb = [int(hex_value[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    except ValueError:
+        return colour
+
+    def luminance(channels: list[float]) -> float:
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    if luminance(rgb) >= _MIN_MODEL_LUMINANCE:
+        return colour
+    low, high = 0.0, 1.0
+    for _ in range(20):
+        mid = (low + high) / 2
+        if luminance([c + (1 - c) * mid for c in rgb]) < _MIN_MODEL_LUMINANCE:
+            low = mid
+        else:
+            high = mid
+    lifted = [round((c + (1 - c) * high) * 255) for c in rgb]
+    return "#" + "".join(f"{c:02X}" for c in lifted)
+
+
+def _render_at_size(poly3d, size: int, Poly3DCollection, shade_kw: dict, colour: str = _BAMBU_GREEN) -> bytes:
     """Render the prepared poly3d collection to an in-memory PNG.
 
     Matplotlib's object API, not pyplot. This runs in a worker thread (#3135)
@@ -567,6 +720,7 @@ def _render_at_size(poly3d, size: int, Poly3DCollection, shade_kw: dict) -> byte
 
     from backend.app.services.stl_thumbnail import VIEW_AZIM_DEG, VIEW_ELEV_DEG
 
+    colour = _visible_colour(colour)
     fig = Figure(figsize=(size / 100, size / 100), dpi=100)
     FigureCanvasAgg(fig)
     fig.patch.set_facecolor(_BACKGROUND_COLOR)
@@ -578,8 +732,8 @@ def _render_at_size(poly3d, size: int, Poly3DCollection, shade_kw: dict) -> byte
     ax.add_collection3d(
         Poly3DCollection(
             poly3d,
-            facecolors=_BAMBU_GREEN,
-            edgecolors=_BAMBU_GREEN,
+            facecolors=colour,
+            edgecolors=colour,
             linewidths=0.1,
             alpha=0.9,
             **shade_kw,
@@ -604,19 +758,6 @@ def _render_at_size(poly3d, size: int, Poly3DCollection, shade_kw: dict) -> byte
         dpi=100,
     )
     return buf.getvalue()
-
-
-def _inject_pngs(
-    threemf_bytes: bytes,
-    plate_ids: list[int],
-    large_png: bytes,
-    small_png: bytes,
-) -> bytes:
-    """Add or replace one rendered image pair for each requested plate."""
-    return _inject_rendered_pngs(
-        threemf_bytes,
-        dict.fromkeys(plate_ids, (large_png, small_png)),
-    )
 
 
 def _inject_rendered_pngs(threemf_bytes: bytes, rendered: dict[int, tuple[bytes, bytes]]) -> bytes:

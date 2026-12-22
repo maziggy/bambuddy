@@ -2544,3 +2544,36 @@ def sanitize_project_settings_sentinels(zip_bytes: bytes) -> bytes:
             return dst.getvalue()
     except (zipfile.BadZipFile, OSError):
         return zip_bytes
+
+
+def printed_3mf_without_model(model_bytes: bytes) -> bool:
+    """Whether ``model_bytes`` is a sliced 3MF that carries no 3D model (#4065).
+
+    A print file saved by Bambu Studio or downloaded from a printer keeps the
+    plate G-code but empties ``3D/3dmodel.model`` (no objects, an empty
+    ``<build/>``). The slicer reports such a file as "empty", so it cannot be
+    sliced again; only the original project file can. False for anything that
+    is not a sliced 3MF, or that still has a mesh in any model part.
+    """
+    try:
+        with zipfile.ZipFile(io.BytesIO(model_bytes)) as zf:
+            names = zf.namelist()
+            if not names_carry_gcode(names):
+                return False
+            # The same mesh test as the archive capabilities' ``has_model``,
+            # which the Slice dialog reads to say so before anything is sent.
+            return not any(
+                b"<mesh" in data or b"<vertex" in data for data in (zf.read(n) for n in names if n.endswith(".model"))
+            )
+    except (zipfile.BadZipFile, OSError, KeyError):
+        return False
+
+
+PRINTED_3MF_WITHOUT_MODEL_DETAIL = (
+    "This file is a print file without a 3D model: the slicer that made it kept only the G-code. "
+    "It cannot be sliced again. Slice the original project file instead."
+)
+PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL = (
+    "This archive has only the printed file, which has no 3D model: the slicer that made it kept only the "
+    "G-code. Attach the original project file with Upload Source 3MF, then slice again."
+)

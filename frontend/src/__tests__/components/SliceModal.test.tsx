@@ -976,6 +976,44 @@ describe('SliceModal', () => {
     expect(mockApi.sliceArchive.mock.calls[0][1]).toMatchObject({ auto_orient: true, auto_arrange: true });
   });
 
+  it('refuses an archive whose print file has no model and no source (#4065)', async () => {
+    mockApi.getArchiveCapabilities.mockResolvedValue({
+      has_model: false,
+      has_gcode: true,
+      has_source: false,
+      build_volume: { x: 256, y: 256, z: 256 },
+      filament_colors: [],
+    });
+    renderWithTracker({
+      source: { kind: 'archive', id: 86, filename: 'printed.gcode.3mf' },
+      onClose: vi.fn(),
+    });
+
+    await screen.findByText(/This archive has only the printed file, and it has no 3D model/);
+    // Everything else the button waits for is ready: only the missing model holds it.
+    await waitFor(() => expect(mockApi.getArchiveFilamentRequirements).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByRole('button', { name: /^Slice$/ })).toBeDisabled();
+    expect(mockApi.sliceArchive).not.toHaveBeenCalled();
+  });
+
+  it('does not refuse an archive whose print file kept its model', async () => {
+    mockApi.getArchiveCapabilities.mockResolvedValue({
+      has_model: true,
+      has_gcode: true,
+      has_source: false,
+      build_volume: { x: 256, y: 256, z: 256 },
+      filament_colors: [],
+    });
+    renderWithTracker({
+      source: { kind: 'archive', id: 86, filename: 'printed.gcode.3mf' },
+      onClose: vi.fn(),
+    });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Slice$/ })).toBeEnabled());
+    expect(screen.queryByText(/This archive has only the printed file/)).toBeNull();
+  });
+
   it('locks movement for a forced cross-nozzle-class arrange without changing the request checkbox', async () => {
     mockApi.getSlicerPresets.mockResolvedValue(makeUnified({
       standard: {

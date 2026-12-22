@@ -11,6 +11,7 @@ import {
   User,
   AlertCircle,
   Weight,
+  Wallet,
 } from 'lucide-react';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
 import { ThumbnailHoverPreview } from './ThumbnailHoverPreview';
@@ -46,6 +47,7 @@ export function CompactHistoryRow({
   timeFormat = 'system',
   hasPermission,
   canModify,
+  billingEnabled = false,
   t,
 }: {
   item: PrintQueueItem;
@@ -55,6 +57,8 @@ export function CompactHistoryRow({
   timeFormat?: TimeFormat;
   hasPermission: (permission: Permission) => boolean;
   canModify: (resource: 'queue' | 'archives' | 'library', action: 'update' | 'delete' | 'reprint', createdById: number | null | undefined) => boolean;
+  // Shows the cost center the job was billed to (#4026)
+  billingEnabled?: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   const config = STATUS_CONFIG[item.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.cancelled;
@@ -166,6 +170,16 @@ export function CompactHistoryRow({
           >
             <User className="w-3 h-3" />
             <span className="truncate max-w-[120px]">{item.created_by_username}</span>
+          </span>
+        )}
+        {billingEnabled && item.cost_center_name && (
+          <span
+            data-testid="history-item-cost-center"
+            className="flex items-center gap-1 shrink-0"
+            title={t('queue.costCenter', { name: item.cost_center_name })}
+          >
+            <Wallet className="w-3 h-3" />
+            <span className="truncate max-w-[120px]">{item.cost_center_name}</span>
           </span>
         )}
       </div>

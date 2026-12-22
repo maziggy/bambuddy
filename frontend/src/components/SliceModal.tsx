@@ -535,6 +535,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     staleTime: 60_000,
   });
   const archiveSourceUnavailable = source.kind === 'archive' && archiveCapabilitiesQuery.data?.has_source === false;
+  // A print file from Studio or the printer keeps only the G-code, and with no
+  // source project there is nothing to slice: the slicer reads it as empty
+  // (#4065). Same rule as the backend's refusal.
+  const archiveHasNoModel =
+    source.kind === 'archive' &&
+    archiveCapabilitiesQuery.data?.has_gcode === true &&
+    archiveCapabilitiesQuery.data?.has_model === false;
   useEffect(() => {
     if (archiveSourceUnavailable) setOrientationExpanded(false);
   }, [archiveSourceUnavailable]);
@@ -2253,6 +2260,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
             </>
           )}
 
+          {archiveHasNoModel && (
+            <div className="text-sm text-amber-700 dark:text-amber-300 bg-amber-900/20 border border-amber-900/40 rounded p-2" role="status">
+              {t('slice.archiveNoModel')}
+            </div>
+          )}
+
           {errorMessage && (
             <div className="text-sm text-red-700 dark:text-red-400 bg-red-900/20 border border-red-900/40 rounded p-2" role="alert">
               {errorMessage}
@@ -2312,7 +2325,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
               const platePayload = sliceAllPlates ? 0 : selectedPlate;
               enqueueMutation.mutate(platePayload);
             }}
-            disabled={!isReady || isEnqueuing || orcaMixed}
+            disabled={!isReady || isEnqueuing || orcaMixed || archiveHasNoModel}
             className="px-3 py-1.5 text-sm rounded-md bg-bambu-green hover:bg-bambu-green/90 text-bambu-dark font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {isEnqueuing ? (

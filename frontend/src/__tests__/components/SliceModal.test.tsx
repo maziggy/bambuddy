@@ -1304,6 +1304,44 @@ describe('SliceModal', () => {
     });
   });
 
+  it('leaves the placement to the slicer while there are copies, and keeps the rotations (#3865)', async () => {
+    mockApi.sliceLibraryFile.mockResolvedValue({
+      job_id: 42,
+      status: 'pending',
+      status_url: '/api/v1/slice-jobs/42',
+    });
+    renderWithTracker({
+      source: { kind: 'libraryFile', id: 100, filename: 'Copies.3mf' },
+      onClose: vi.fn(),
+    });
+    await expandOrientationEditor();
+    await waitFor(() => expect(orientationMock.onChange).toBeTypeOf('function'));
+    act(() => {
+      orientationMock.onChange!({ 2: { x: 0, y: 15, z: 90 } });
+      orientationMock.onPositionsChange!({ 2: { x: 6, y: 7 } });
+    });
+    expect(orientationMock.autoArrange).toBe(false);
+
+    const user = userEvent.setup();
+    const copies = screen.getByRole('spinbutton', { name: /Copies of the plate/ });
+    await user.clear(copies);
+    await user.type(copies, '3');
+
+    // Locks the move controls. The preview stays on the source's own objects:
+    // an edit on a copy would name an instance the source does not have.
+    await waitFor(() => expect(orientationMock.autoArrange).toBe(true));
+    expect(orientationMock.getPreviewRequest!()).toBeNull();
+    await user.click(screen.getByRole('checkbox', { name: /Auto-orient objects/ }));
+    await waitFor(() => expect(orientationMock.getPreviewRequest!()).toMatchObject({ auto_orient: true }));
+    expect(orientationMock.getPreviewRequest!()).not.toHaveProperty('copies');
+
+    await user.click(screen.getByRole('button', { name: /^Slice$/ }));
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalled());
+    const body = mockApi.sliceLibraryFile.mock.calls[0][1] as SliceRequest;
+    expect(body.copies).toBe(3);
+    expect(body.object_rotations).toEqual([{ instance_index: 2, x: 0, y: 15, z: 90 }]);
+  });
+
   it('sends no copies for one copy, and offers none for an STL (#3865)', async () => {
     mockApi.sliceLibraryFile.mockResolvedValue({
       job_id: 42,

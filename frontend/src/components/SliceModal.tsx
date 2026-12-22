@@ -918,7 +918,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     sourcePrinterModel != null &&
     profileModel != null &&
     extruderCount(sourcePrinterModel) !== extruderCount(profileModel);
-  const effectiveAutoArrange = autoArrange || forcedAutoArrange;
+  const arrangesSource = autoArrange || forcedAutoArrange;
+  const effectiveAutoArrange = arrangesSource || copiesActive;
   const designOverrides = useMemo<DesignOverride[]>(
     () => platesQuery.data?.design_overrides ?? [],
     [platesQuery.data],
@@ -1390,7 +1391,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ...(autoOrient ? { auto_orient: true } : {}),
       ...(objectRotations.length > 0 ? { object_rotations: objectRotations } : {}),
       ...(autoArrange ? { auto_arrange: true } : {}),
-      ...(canCopy && copies > 1 && plate !== 0 ? { copies } : {}),
+      // The editor lists the objects of the previewed file, and an edit on a
+      // copy would name an instance the source does not have.
+      ...(canCopy && copies > 1 && plate !== 0 && !forPreview ? { copies } : {}),
       ...(sendNozzleFlows ? { nozzle_volume_type: nozzleFlows } : {}),
       // Sent only when a side was picked; all Auto is the same as none.
       ...(showNozzleSide && nozzleSides.some((side) => side !== 0)
@@ -1420,7 +1423,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // Automatic previews use the exact same body as a real slice. The semantic
   // signature preserves object identity across renders without hiding any
   // rotation, position, preset, or automatic-option changes from the endpoint.
-  const previewRequest = orientationExpanded && (autoOrient || effectiveAutoArrange) && isReady && !needsPlatePicker
+  const previewRequest = orientationExpanded && (autoOrient || arrangesSource) && isReady && !needsPlatePicker
     ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate, true)
     : null;
   const previewSignature = previewRequest ? JSON.stringify(previewRequest) : '';

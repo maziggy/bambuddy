@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 import struct
 import threading
 import zipfile
@@ -2508,6 +2509,30 @@ class TestCrossClassSliceAllLoop:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_copies_that_cannot_be_arranged_are_not_sliced_as_laid_out(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """Copies (#3865) sit on top of each other until they are arranged, so
+        the retry without arrange would complete with a stacked print."""
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            plate=1,
+            auto_arrange=False,
+            copies=3,
+        )
+        assert final["status"] == "failed", final
+        assert "could not arrange 3 copies" in final["error_detail"]
+        assert "Try fewer copies" in final["error_detail"]
+        assert calls == [(1, True, True)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_forced_arrange_other_failure_is_not_retried_without_arrange(
         self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
     ):
@@ -4045,6 +4070,47 @@ class TestSliceCopies:
         assert model.count('<item objectid="2"') == 1
         plate_2 = settings[settings.index('key="plater_id" value="2"') :]
         assert plate_2.count("<model_instance>") == 6
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_copies_of_a_rotated_object_are_rotated_too(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        """A rotation from the Slice dialog (#3978) holds for every copy; a move
+        does not, because the slicer places the copies."""
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        captured: list[bytes] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            captured.append(bytes(request.content))
+            return httpx.Response(
+                status_code=200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "10", "x-filament-used-g": "0.1", "x-filament-used-mm": "1.0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            json={
+                **self._presets(slice_test_setup),
+                "copies": 3,
+                "object_rotations": [{"instance_index": 0, "z": 90, "translate_x_mm": 30}],
+            },
+        )
+        assert response.status_code == 202, response.text
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+
+        with zipfile.ZipFile(io.BytesIO(self._model_sent(captured[0]))) as sent:
+            model = sent.read("3D/3dmodel.model").decode()
+        build = model[model.index("<build") :]
+        transforms = [[float(v) for v in t.split()] for t in re.findall(r'<item [^>]*transform="([^"]+)"', build)]
+        # A quarter turn about the centre of the 10 mm cube at (120, 120), not moved by 30.
+        assert transforms == [pytest.approx([0, 1, 0, -1, 0, 0, 0, 0, 1, 130, 120, 0], abs=1e-6)] * 3
 
     @pytest.mark.asyncio
     @pytest.mark.integration

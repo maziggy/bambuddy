@@ -4800,20 +4800,6 @@ async def _run_slicer_with_fallback(
     # specific fields the user changed (printer/process/filament) while
     # the embedded plate / model definitions remain intact.
     is_3mf = model_filename.lower().endswith(".3mf")
-    # Copies of the plate (#3865): one more build item per copy, laid out by
-    # the slicer's own arrange, which is forced on further down.
-    if request.copies > 1:
-        from backend.app.services.plate_copies import PlateCopiesError, repeat_plate
-
-        if not is_3mf:
-            raise HTTPException(
-                status_code=400,
-                detail="Copies are for 3MF files. Use Combine to 3MF to put copies of an STL on one plate.",
-            )
-        try:
-            model_bytes = await asyncio.to_thread(repeat_plate, model_bytes, request.plate or 1, request.copies)
-        except PlateCopiesError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
     primary_bytes = model_bytes
     manual_edits = []
     manual_edited_instance_indices: set[int] = set()
@@ -4831,14 +4817,15 @@ async def _run_slicer_with_fallback(
         # manual controls. Independent controls stay manual: orient still allows
         # placement edits, while arrange still allows rotation edits. This is
         # the same precedence as the controls' locked state in the UI.
+        arrange_owns_placement = request.auto_arrange or request.copies > 1
         manual_edits = [
             rotation.model_copy(
                 update={
                     "x": 0.0 if request.auto_orient else rotation.x,
                     "y": 0.0 if request.auto_orient else rotation.y,
                     "z": 0.0 if request.auto_orient else rotation.z,
-                    "translate_x_mm": 0.0 if request.auto_arrange else rotation.translate_x_mm,
-                    "translate_y_mm": 0.0 if request.auto_arrange else rotation.translate_y_mm,
+                    "translate_x_mm": 0.0 if arrange_owns_placement else rotation.translate_x_mm,
+                    "translate_y_mm": 0.0 if arrange_owns_placement else rotation.translate_y_mm,
                 }
             )
             for rotation in request.object_rotations
@@ -4863,6 +4850,21 @@ async def _run_slicer_with_fallback(
                 or rotation.translate_y_mm != 0
             )
         }
+    # Copies of the plate (#3865): one more build item per copy, laid out by
+    # the slicer's own arrange, which is forced on further down. After the
+    # manual edits, so every copy of a rotated object is rotated too.
+    if request.copies > 1:
+        from backend.app.services.plate_copies import PlateCopiesError, repeat_plate
+
+        if not is_3mf:
+            raise HTTPException(
+                status_code=400,
+                detail="Copies are for 3MF files. Use Combine to 3MF to put copies of an STL on one plate.",
+            )
+        try:
+            primary_bytes = await asyncio.to_thread(repeat_plate, primary_bytes, request.plate or 1, request.copies)
+        except PlateCopiesError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     if is_3mf:
         # Strip inherit/unset sentinels from Metadata/project_settings.config
         # so the CLI's StaticPrintConfig range validator accepts the file
@@ -5535,8 +5537,9 @@ async def _run_slicer_with_fallback(
     # CLI gives up with "An error occurred when auto-arranging object(s)",
     # while the object's own position slices and prints (#3945). That slice
     # is retried as laid out. An arrange the user asked for is theirs, so its
-    # failure is reported.
-    arrange_forced = cross_class_arrange and not request.auto_arrange
+    # failure is reported. Copies need theirs: as laid out, they are stacked on
+    # top of each other (#3865).
+    arrange_forced = cross_class_arrange and not request.auto_arrange and request.copies <= 1
 
     async def _keep_layout_if_arrange_fails(slice_call, **kwargs):
         try:

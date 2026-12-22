@@ -5780,6 +5780,8 @@ export default {
       previewUpdating: 'Aktualizace náhledu pomocí sliceru…',
       previewFailed: 'Nepodařilo se načíst náhled orientace: {{error}}',
     },
+    copies: 'Kopie podložky',
+    copiesHint: 'Vytiskne obsah podložky tolikrát na jednu podložku. Slicer kopie rozmístí a slicování selže, pokud se nevejdou všechny.',
     enqueuing: 'Odesílání úlohy slicování…',
     queued: 'Ve frontě…',
     failed: 'Slicování selhalo. Zkontrolujte protokoly sidecaru slicru.',

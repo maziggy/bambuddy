@@ -446,6 +446,8 @@ function ArchiveCard({
     mutationFn: (file: File) => api.uploadSource3mf(archive.id, file),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['archives'] });
+      // The Slice dialog decides from these whether there is a model to slice (#4065).
+      queryClient.invalidateQueries({ queryKey: ['sliceArchiveCapabilities'] });
       showToast(t('archives.toast.source3mfAttached', { filename: data.filename }));
     },
     onError: (error: Error) => {
@@ -457,6 +459,8 @@ function ArchiveCard({
     mutationFn: () => api.deleteSource3mf(archive.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['archives'] });
+      // The Slice dialog decides from these whether there is a model to slice (#4065).
+      queryClient.invalidateQueries({ queryKey: ['sliceArchiveCapabilities'] });
       showToast(t('archives.toast.source3mfRemoved'));
     },
     onError: (error: Error) => {
@@ -2116,6 +2120,8 @@ function ArchiveListRow({
     mutationFn: (file: File) => api.uploadSource3mf(archive.id, file),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['archives'] });
+      // The Slice dialog decides from these whether there is a model to slice (#4065).
+      queryClient.invalidateQueries({ queryKey: ['sliceArchiveCapabilities'] });
       showToast(t('archives.toast.source3mfAttached', { filename: data.filename }));
     },
     onError: (error: Error) => {
@@ -2127,6 +2133,8 @@ function ArchiveListRow({
     mutationFn: () => api.deleteSource3mf(archive.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['archives'] });
+      // The Slice dialog decides from these whether there is a model to slice (#4065).
+      queryClient.invalidateQueries({ queryKey: ['sliceArchiveCapabilities'] });
       showToast(t('archives.toast.source3mfRemoved'));
     },
     onError: (error: Error) => {

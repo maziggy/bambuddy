@@ -1,0 +1,200 @@
+2026-12-23 00:12:52,601 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:12:52,601 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:52,602 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:52,603 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:12:52,604 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:12:52,604 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:12:52,605 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:12:52,605 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:12:52,606 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:12:52,609 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:53,652 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:12:53,652 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:12:53,653 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:12:53,653 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:53,654 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:53,655 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:12:53,656 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:12:53,656 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:12:53,657 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:12:53,657 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:12:53,658 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:12:53,659 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:53,750 DEBUG [backend.app.api.routes.printers] [80bf1a14] API returning ams_mapping: [-1, -1, -1, -1, 128], ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:53,751 DEBUG [backend.app.api.routes.printers] [80bf1a14] Using tray_now directly as global ID: 255
+2026-12-23 00:12:54,687 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:12:54,687 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:12:54,688 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:12:54,688 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:54,689 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:54,690 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:12:54,690 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:12:54,691 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:12:54,691 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:12:54,692 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:12:54,693 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:12:54,693 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:55,727 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:12:55,728 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:12:55,728 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:12:55,728 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:55,729 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:55,730 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:12:55,730 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:12:55,731 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:12:55,731 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:12:55,732 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:12:55,733 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:12:55,733 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:56,763 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:12:56,764 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:12:56,764 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:12:56,764 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:56,765 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:56,766 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:12:56,767 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:12:56,767 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:12:56,768 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:12:56,768 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:12:56,770 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:12:56,770 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:56,846 DEBUG [backend.app.api.routes.printers] [5b0eaf42] API returning ams_mapping: [-1, -1, -1, -1, 128], ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:56,848 DEBUG [backend.app.api.routes.printers] [5b0eaf42] Using tray_now directly as global ID: 255
+2026-12-23 00:12:57,803 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:12:57,803 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:12:57,806 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:12:57,810 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:57,815 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:57,815 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:12:57,816 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:12:57,821 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:12:57,822 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:12:57,822 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:12:57,823 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:12:57,824 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:58,837 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:12:58,838 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:12:58,839 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:12:58,839 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:58,840 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:58,841 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:12:58,841 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:12:58,842 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:12:58,842 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:12:58,843 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:12:58,844 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:12:58,844 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:59,895 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:12:59,896 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:12:59,896 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:12:59,896 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:59,897 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:59,898 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:12:59,899 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:12:59,899 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:12:59,899 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:12:59,900 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:12:59,901 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:12:59,901 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:12:59,941 DEBUG [backend.app.api.routes.printers] [4c014b01] API returning ams_mapping: [-1, -1, -1, -1, 128], ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:12:59,942 DEBUG [backend.app.api.routes.printers] [4c014b01] Using tray_now directly as global ID: 255
+2026-12-23 00:13:00,940 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:13:00,941 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:13:00,941 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:13:00,941 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:00,942 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:00,943 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:13:00,943 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:13:00,944 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:13:00,945 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:13:00,945 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:13:00,946 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:13:00,946 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:01,986 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:13:01,986 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:13:01,986 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:13:01,987 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:01,988 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:01,988 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:13:01,989 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:13:01,989 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:13:01,990 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:13:01,991 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:13:01,991 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:13:01,992 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:03,012 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:13:03,012 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:13:03,013 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:13:03,013 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:03,014 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:03,014 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:13:03,015 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:13:03,016 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:13:03,016 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:13:03,017 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:13:03,017 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:13:03,018 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:03,049 DEBUG [backend.app.api.routes.printers] [bdb7738a] API returning ams_mapping: [-1, -1, -1, -1, 128], ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:03,050 DEBUG [backend.app.api.routes.printers] [bdb7738a] Using tray_now directly as global ID: 255
+2026-12-23 00:13:04,060 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:13:04,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:13:04,061 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:13:04,062 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:04,063 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:04,063 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:13:04,064 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:13:04,065 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:13:04,065 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:13:04,066 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:13:04,067 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:13:04,067 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:05,092 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:13:05,093 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:13:05,093 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:13:05,094 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:05,094 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:05,095 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:13:05,096 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:13:05,096 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:13:05,097 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:13:05,097 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:13:05,098 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:13:05,099 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:06,146 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:13:06,147 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:13:06,147 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:13:06,148 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:06,152 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:06,153 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:13:06,154 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:13:06,155 DEBUG [backend.app.api.routes.printers] [52b0d16f] API returning ams_mapping: [-1, -1, -1, -1, 128], ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:06,156 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:13:06,156 DEBUG [backend.app.api.routes.printers] [52b0d16f] Using tray_now directly as global ID: 255
+2026-12-23 00:13:06,157 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:13:06,160 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:13:06,164 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:13:06,165 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:07,199 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:13:07,200 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:13:07,200 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:13:07,200 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:07,201 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:07,202 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:13:07,203 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:13:07,203 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:13:07,204 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:13:07,204 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:13:07,205 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:13:07,205 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:08,230 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-23 00:13:08,230 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-23 00:13:08,231 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-23 00:13:08,231 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: PAUSE, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set
+2026-12-23 00:13:08,232 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_extruder_map: {'0': 0, '128': 0}
+2026-12-23 00:13:08,233 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 00:13:08,233 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp encoded: 3932219 -> current=59, decoded_target=60
+2026-12-23 00:13:08,234 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 00:13:08,235 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] print_error: 83918958 (0x0500806e) -> short_code=0500_806E
+2026-12-23 00:13:08,235 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-23 00:13:08,236 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [65535, 65535, 65535, 65535, 32768]
+2026-12-23 00:13:08,236 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: PAUSE -> PAUSE, file: /data/Metadata/plate_1.gcode, subtask: Christmas_Cuties_–_Mini_Figurine_Set_Christmas_Cuties_–_Mini_Figurine_Set

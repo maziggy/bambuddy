@@ -220,6 +220,7 @@ _BOOL_SETTING_KEYS = frozenset(
         "ambient_drying_enabled",
         "print_drying_enabled",
         "require_plate_clear",
+        "queue_wake_awaiting_plate_clear",
         "queue_shortest_first",
         "queue_loaded_filament_first",
         "queue_reread_unidentified_spools",

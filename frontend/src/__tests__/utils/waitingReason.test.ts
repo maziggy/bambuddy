@@ -125,6 +125,15 @@ describe('formatWaitingReason (#3587)', () => {
     );
   });
 
+  it('translates the filament-not-loaded reason, not as a filament wait (#4051)', () => {
+    expect(formatWaitingReason('Waiting for filament to be loaded: P3C B-1, B-3', t)).toBe(
+      'queue.waiting.notLoaded(P3C B-1, B-3)',
+    );
+    expect(formatWaitingReason('Busy: P1 | Waiting for filament to be loaded: P3C B-1', t)).toBe(
+      'Busy: P1 | queue.waiting.notLoaded(P3C B-1)',
+    );
+  });
+
   it('leaves busy-only and plain strings untouched', () => {
     expect(formatWaitingReason('Busy: P1 | Busy: P2', t)).toBe('Busy: P1 | Busy: P2');
     expect(formatWaitingReason('Waiting for matching printer', t)).toBe('Waiting for matching printer');

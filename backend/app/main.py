@@ -2468,6 +2468,9 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
     prev_connected = _printer_last_connected.get(printer_id)
     _printer_last_connected[printer_id] = state.connected
     if prev_connected is True and not state.connected:
+        # A slot seen empty before the printer went away is no evidence about
+        # it after the reconnect: held unlinks start over (#4040).
+        slot_unlink_grace.forget_printer(printer_id)
         existing = _printer_offline_notify_tasks.get(printer_id)
         if existing is None or existing.done():
             logging.getLogger(__name__).info(
@@ -3154,6 +3157,15 @@ async def _unlink_stale_assignments(printer_id: int, ams_data: list, printing_no
                         continue
                 else:
                     current_tray = _find_tray_in_ams_data(ams_data, assignment.ams_id, assignment.tray_id)
+                    if not current_tray and not any(
+                        isinstance(unit, dict) and str(unit.get("id")) == str(assignment.ams_id)
+                        for unit in ams_data or []
+                    ):
+                        # The whole unit is missing, which an X2D reports after
+                        # every power-on and sometimes for an hour (#4040). That
+                        # says nothing about its slots: keep the assignment and
+                        # let the first push that lists the unit decide.
+                        continue
                 if not current_tray:
                     if printing_now:
                         logger.info(
@@ -4821,17 +4833,20 @@ async def _capture_snapshot_frame(printer_id: int, printer, logger) -> bytes | N
                 logger.info("[SNAPSHOT] External camera frame: %s bytes", len(frame_data))
                 return _apply_camera_rotation(frame_data, printer, logger)
 
-        # Try buffered frame from active stream
-        from backend.app.api.routes.camera import _active_chamber_streams, _active_streams, get_buffered_frame
+        # A live view is running: its frame, waiting for the first while it
+        # starts. A capture of our own would open a second camera connection,
+        # and the view then gets no frames (#4063).
+        from backend.app.api.routes.camera import wait_for_live_frame
 
-        active_for_printer = [k for k in _active_streams if k.startswith(f"{printer_id}-")]
-        active_chamber = [k for k in _active_chamber_streams if k.startswith(f"{printer_id}-")]
-        buffered_frame = get_buffered_frame(printer_id)
-
-        if (active_for_printer or active_chamber) and buffered_frame:
-            logger.info("[SNAPSHOT] Using buffered frame for printer %s: %s bytes", printer_id, len(buffered_frame))
-            if len(buffered_frame) <= 2_500_000:
+        streaming, buffered_frame = await wait_for_live_frame(printer_id)
+        if streaming:
+            if buffered_frame and len(buffered_frame) <= 2_500_000:
+                logger.info("[SNAPSHOT] Using buffered frame for printer %s: %s bytes", printer_id, len(buffered_frame))
                 return _apply_camera_rotation(buffered_frame, printer, logger)
+            logger.info(
+                "[SNAPSHOT] Live view for printer %s has no frame yet; not opening a second connection", printer_id
+            )
+            return None
 
         # Fresh capture from printer camera
         logger.info("[SNAPSHOT] Capturing fresh frame for printer %s", printer_id)
@@ -10008,15 +10023,19 @@ async def on_finish_photo_moment(printer_id: int, data: dict):
                         len(frame_bytes),
                     )
             elif frame_bytes is None:
-                from backend.app.api.routes.camera import get_buffered_frame
+                from backend.app.api.routes.camera import wait_for_live_frame
 
-                buffered = get_buffered_frame(printer_id)
+                # While a live view starts, its first frame rather than a second
+                # camera connection, which would leave the view blank (#4063).
+                streaming, buffered = await wait_for_live_frame(printer_id)
                 if buffered:
                     frame_bytes = buffered
                     logger.info(
                         "[FINISH-PHOTO-MOMENT] used buffered RTSP frame (%d bytes)",
                         len(frame_bytes),
                     )
+                elif streaming:
+                    logger.info("[FINISH-PHOTO-MOMENT] live view has no frame yet; not opening a second connection")
                 else:
                     from backend.app.services.camera import capture_camera_frame_bytes
 
@@ -11745,8 +11764,6 @@ async def _close_out_print(printer_id: int, data: dict):
         try:
             logger.info("[PHOTO-BG] Starting finish photo capture for archive %s", archive_id)
 
-            from backend.app.api.routes.camera import _active_chamber_streams, _active_streams, get_buffered_frame
-
             # Read phase: settings + printer + archive in a short session, released
             # BEFORE the capture pipeline below. The capture (timelapse last-frame,
             # stage-22 wait, external-camera grab, or a fresh RTSP shot) can take
@@ -11912,15 +11929,16 @@ async def _close_out_print(printer_id: int, data: dict):
                             await asyncio.to_thread(photo_path.write_bytes, frame_data)
                             logger.info("[PHOTO-BG] Saved external camera frame: %s", photo_filename)
                     else:
-                        # Check if camera stream is active - use buffered frame to avoid freeze
-                        # Check both RTSP streams (_active_streams) and chamber image streams (_active_chamber_streams)
-                        active_for_printer = [k for k in _active_streams if k.startswith(f"{printer_id}-")]
-                        active_chamber_for_printer = [
-                            k for k in _active_chamber_streams if k.startswith(f"{printer_id}-")
-                        ]
-                        buffered_frame = get_buffered_frame(printer_id)
+                        # A live view: its frame, waiting for the first while it
+                        # starts, and no capture of our own, which would open a
+                        # second camera connection and blank the view (#4063).
+                        from backend.app.api.routes.camera import wait_for_live_frame
 
-                        if (active_for_printer or active_chamber_for_printer) and buffered_frame:
+                        streaming, buffered_frame = await wait_for_live_frame(printer_id)
+
+                        if streaming and not buffered_frame:
+                            logger.info("[PHOTO-BG] Live view has no frame yet; not opening a second connection")
+                        elif buffered_frame:
                             # Use frame from active stream
                             logger.info("[PHOTO-BG] Using buffered frame from active stream")
                             buffered_frame = _apply_camera_rotation(buffered_frame, printer, logger)

@@ -1,0 +1,200 @@
+2026-12-22 19:27:25,724 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp direct: 22°C (heater OFF)
+2026-12-22 19:27:25,724 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ctc_info keys: ['temp']
+2026-12-22 19:27:25,724 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=22.0, heating=False, respect_local=False
+2026-12-22 19:27:25,725 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 22.0, target: 0.0, heating: False
+2026-12-22 19:27:25,725 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-22 19:27:25,725 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'agora_service': 'disable', 'brtc_service': 'enable', 'bs_state': 0, 'cap_pic_enable': 'invalid', 'cfg': '0', 'ipcam_dev': '1', 'ipcam_record': 'enable', 'laser_preview_res': 6, 'mode_bits': 2, 'resolution': '1080p', 'rtsp_url': 'rtsps://[IP]:322/streaming/live/1', 'timelapse': 'disable', 'tl_store_hpd_type': 2, 'tl_store_path_type': 2, 'tutk_server': 'disable'}
+2026-12-22 19:27:25,726 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -60dBm
+2026-12-22 19:27:25,726 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:25,727 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:25,727 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:26,449 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=186.2
+2026-12-22 19:27:26,450 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.797507
+2026-12-22 19:27:26,451 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=186.2
+2026-12-22 19:27:26,451 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.797507
+2026-12-22 19:27:26,599 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 2: power=65.1
+2026-12-22 19:27:26,599 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 2: energy_total=14.296657999999999
+2026-12-22 19:27:26,821 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 1797559, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:26,821 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:26,821 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 1797559 (binary: 0b110110110110110110111)
+2026-12-22 19:27:26,822 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:26,823 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:26,823 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-22 19:27:26,824 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:26,824 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:26,824 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:26,848 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:26,849 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:26,849 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-22 19:27:26,850 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Respooler_H2D_Petg-CF
+2026-12-22 19:27:26,852 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:26,853 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 117449472, 'code': 131109, 'ts_boot': 81631312, 'ts_unix': '20261211115745'}]
+2026-12-22 19:27:26,853 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:26,854 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [3]
+2026-12-22 19:27:26,854 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Respooler_H2D_Petg-CF
+2026-12-22 19:27:27,479 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=168.4
+2026-12-22 19:27:27,480 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.797507
+2026-12-22 19:27:27,481 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=168.4
+2026-12-22 19:27:27,481 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.797507
+2026-12-22 19:27:27,544 DEBUG [backend.app.api.routes.printers] [b5d92302] API returning ams_mapping: [5], ams_extruder_map: {}
+2026-12-22 19:27:27,544 DEBUG [backend.app.api.routes.printers] [b5d92302] Using tray_now directly as global ID: 255
+2026-12-22 19:27:27,794 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:27,795 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:27,795 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-22 19:27:27,796 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Respooler_H2D_Petg-CF
+2026-12-22 19:27:27,797 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:27,798 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 117449472, 'code': 131109, 'ts_boot': 81631312, 'ts_unix': '20261211115745'}]
+2026-12-22 19:27:27,799 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:27,800 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [3]
+2026-12-22 19:27:27,800 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Respooler_H2D_Petg-CF
+2026-12-22 19:27:27,979 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 1797559, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:27,979 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:27,980 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 1797559 (binary: 0b110110110110110110111)
+2026-12-22 19:27:27,980 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:27,981 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:27,981 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-22 19:27:27,982 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:27,982 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:27,983 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:28,120 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: gcode_line
+2026-12-22 19:27:28,121 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_line content: {"command": "gcode_line", "err_code": 0, "param": "M400\n", "reason": "SUCCESS", "result": "SUCCESS", "sequence_id": "2023", "source": 3072}
+2026-12-22 19:27:28,121 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:28,141 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: gcode_line
+2026-12-22 19:27:28,141 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_line content: {"command": "gcode_line", "reason": "SUCCESS", "result": "SUCCESS", "return_code": "42", "sequence_id": "2100"}
+2026-12-22 19:27:28,141 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:28,504 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=136.4
+2026-12-22 19:27:28,505 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.79772
+2026-12-22 19:27:28,506 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=136.4
+2026-12-22 19:27:28,506 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.79772
+2026-12-22 19:27:28,654 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 2: power=60.8
+2026-12-22 19:27:28,655 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 2: energy_total=14.296657999999999
+2026-12-22 19:27:28,872 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:28,873 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:28,873 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-22 19:27:28,873 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Respooler_H2D_Petg-CF
+2026-12-22 19:27:28,874 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:28,874 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 117449472, 'code': 131109, 'ts_boot': 81631312, 'ts_unix': '20261211115745'}]
+2026-12-22 19:27:28,875 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:28,875 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [3]
+2026-12-22 19:27:28,876 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Respooler_H2D_Petg-CF
+2026-12-22 19:27:28,982 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 1797559, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:28,982 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:28,982 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 1797559 (binary: 0b110110110110110110111)
+2026-12-22 19:27:28,982 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:28,983 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:28,984 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-22 19:27:28,984 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:28,985 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:28,985 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:29,536 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=192.0
+2026-12-22 19:27:29,536 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.79772
+2026-12-22 19:27:29,537 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=192.0
+2026-12-22 19:27:29,537 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.79772
+2026-12-22 19:27:29,921 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:29,921 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:29,921 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-22 19:27:29,921 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Respooler_H2D_Petg-CF
+2026-12-22 19:27:29,922 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:29,922 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp direct: 33°C (heater OFF)
+2026-12-22 19:27:29,923 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=33.0, heating=False, respect_local=False
+2026-12-22 19:27:29,923 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 33.0, target: 0.0, heating: False
+2026-12-22 19:27:29,924 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 117449472, 'code': 131109, 'ts_boot': 81631312, 'ts_unix': '20261211115745'}]
+2026-12-22 19:27:29,924 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:29,924 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [3]
+2026-12-22 19:27:29,924 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Respooler_H2D_Petg-CF
+2026-12-22 19:27:30,105 DEBUG [backend.app.services.camera] [-] TLS proxy for [IP]:322 listening on [IP]:51965
+2026-12-22 19:27:30,105 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: H2C)
+2026-12-22 19:27:30,548 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=182.2
+2026-12-22 19:27:30,548 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.79772
+2026-12-22 19:27:30,943 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:30,943 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:30,943 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-22 19:27:30,943 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Respooler_H2D_Petg-CF
+2026-12-22 19:27:30,945 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:30,946 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] info.temp direct: 34°C (heater OFF)
+2026-12-22 19:27:30,946 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=34.0, heating=False, respect_local=False
+2026-12-22 19:27:30,947 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 34.0, target: 0.0, heating: False
+2026-12-22 19:27:30,947 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 117449472, 'code': 131109, 'ts_boot': 81631312, 'ts_unix': '20261211115745'}]
+2026-12-22 19:27:30,948 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:30,949 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [3]
+2026-12-22 19:27:30,949 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Respooler_H2D_Petg-CF
+2026-12-22 19:27:30,985 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: gcode_line
+2026-12-22 19:27:30,985 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_line content: {"command": "gcode_line", "reason": "SUCCESS", "result": "SUCCESS", "return_code": "43", "sequence_id": "2111"}
+2026-12-22 19:27:30,986 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:31,006 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: gcode_line
+2026-12-22 19:27:31,007 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_line content: {"command": "gcode_line", "err_code": 0, "param": "G91\nG380 S4 Y-40 F60000\nG90\nT1000 S\nM640.1 R\nG28 A T300\nM973 S8 P1\nM400\nM973 S3 P24\nG90\nT1100\nM960 S0 P0\nM960 S7 P0\nM960 S4 P1\nM973 S1\nG90\nG0 X260 Y329 F9000\nG380 S2 Z5 F1800\nM400 P200\nM963 T1\nM400 P1000\nM964.1\nM400 P200\nG91\nG0 X40 Y-5 F60000\nG90\nM400 P500\nM972 S34 P2 C3\nG91\nG0 X38 Y-325 F9000\nG90\nM400 P500\nM972 S34 P2 C2\nM400 P200\nG380 S2 Z10 F1800\nG0 X175 Y280 F60000\nT1000 R0\nM973 S4\nM960 S0 P0\nM972 S34 P1\n\n", "reason": "SUCCESS", "result": "SUCCESS", "sequence_id": "2023", "source": 3072}
+2026-12-22 19:27:31,007 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:31,008 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: gcode_line
+2026-12-22 19:27:31,015 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_line content: {"command": "gcode_line", "reason": "SUCCESS", "result": "SUCCESS", "return_code": "44", "sequence_id": "2112"}
+2026-12-22 19:27:31,015 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:31,097 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 1797559, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:31,098 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:31,098 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 1797559 (binary: 0b110110110110110110111)
+2026-12-22 19:27:31,098 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:31,098 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '17', 'ams_exist_bits_raw': '17', 'cali_id': 255, 'cali_stat': 0, 'cfs': [], 'insert_flag': True, 'power_on_flag': True, 'tray_exist_bits': '10fff', 'tray_hall_out_bits': '0', 'tray_is_bbl_bits': '10fff', 'tray_now': '255', 'tray_pre': '255', 'tray_read_done_bits': '10fff', 'tray_reading_bits': '0', 'tray_tar': '255', 'unbind_ams_stat': 0, 'version': 218}
+2026-12-22 19:27:31,100 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:31,101 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-22 19:27:31,101 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:31,102 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:31,102 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:31,594 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=172.1
+2026-12-22 19:27:31,595 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.79772
+2026-12-22 19:27:31,595 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=172.1
+2026-12-22 19:27:31,596 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.79772
+2026-12-22 19:27:31,992 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:31,994 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:31,994 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-22 19:27:31,995 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Respooler_H2D_Petg-CF
+2026-12-22 19:27:31,997 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:31,998 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 117449472, 'code': 131109, 'ts_boot': 81631312, 'ts_unix': '20261211115745'}]
+2026-12-22 19:27:31,999 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:32,000 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [3]
+2026-12-22 19:27:32,007 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Respooler_H2D_Petg-CF
+2026-12-22 19:27:32,161 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 1797559, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:32,162 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:32,163 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 1797559 (binary: 0b110110110110110110111)
+2026-12-22 19:27:32,164 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:32,172 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:32,173 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-22 19:27:32,174 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:32,176 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:32,176 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:32,183 INFO [backend.app.services.camera] [-] Successfully captured camera frame bytes: 448938 bytes
+2026-12-22 19:27:32,620 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=134.8
+2026-12-22 19:27:32,621 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.797933
+2026-12-22 19:27:32,622 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=134.8
+2026-12-22 19:27:32,623 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.797933
+2026-12-22 19:27:32,784 WARNING [backend.app.services.obico_detection] [-] ML API call failed for printer 1: Request URL is missing an 'http://' or 'https://' protocol.
+2026-12-22 19:27:32,810 DEBUG [backend.app.services.camera] [-] TLS proxy for [IP]:322 listening on [IP]:51968
+2026-12-22 19:27:32,811 INFO [backend.app.services.camera] [-] Capturing camera frame bytes from [IP] using RTSP (model: H2D)
+2026-12-22 19:27:33,486 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 1797559, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:33,487 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:33,487 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 1797559 (binary: 0b110110110110110110111)
+2026-12-22 19:27:33,487 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:33,488 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:33,489 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-22 19:27:33,489 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:33,490 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:33,490 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:33,577 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 8089015, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:33,578 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:33,578 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 8089015 (binary: 0b11110110110110110110111)
+2026-12-22 19:27:33,579 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Respooler_H2D_Petg-CF
+2026-12-22 19:27:33,580 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:33,581 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: [{'attr': 117449472, 'code': 131109, 'ts_boot': 81631312, 'ts_unix': '20261211115745'}]
+2026-12-22 19:27:33,581 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:33,582 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [3]
+2026-12-22 19:27:33,582 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Respooler_H2D_Petg-CF
+2026-12-22 19:27:33,645 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=186.0
+2026-12-22 19:27:33,645 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.797933
+2026-12-22 19:27:33,646 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: power=186.0
+2026-12-22 19:27:33,646 DEBUG [backend.app.services.mqtt_smart_plug] [-] MQTT smart plug 3: energy_total=11.797933
+2026-12-22 19:27:34,508 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Found xcam inside print data: {'allow_skip_parts': False, 'buildplate_marker_detector': True, 'cfg': 1797559, 'first_layer_inspector': True, 'halt_print_sensitivity': 'medium', 'print_halt': True, 'printing_monitor': True, 'spaghetti_detector': True}
+2026-12-22 19:27:34,509 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Parsing xcam data - all fields: ['allow_skip_parts', 'buildplate_marker_detector', 'cfg', 'first_layer_inspector', 'halt_print_sensitivity', 'print_halt', 'printing_monitor', 'spaghetti_detector']
+2026-12-22 19:27:34,509 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] xcam cfg bitmask: 1797559 (binary: 0b110110110110110110111)
+2026-12-22 19:27:34,509 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: RUNNING, gcode_file: /data/Metadata/plate_1.gcode, subtask_name: Cat_Head_Ragdoll_H2c_Petg
+2026-12-22 19:27:34,510 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-22 19:27:34,511 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-22 19:27:34,512 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'mode': 'on', 'node': 'chamber_light'}, {'mode': 'flashing', 'node': 'work_light'}, {'mode': 'on', 'node': 'chamber_light2'}]
+2026-12-22 19:27:34,512 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] MQTT mapping field: [257]
+2026-12-22 19:27:34,512 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: RUNNING -> RUNNING, file: /data/Metadata/plate_1.gcode, subtask: Cat_Head_Ragdoll_H2c_Petg

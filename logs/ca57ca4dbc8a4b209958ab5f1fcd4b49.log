@@ -1,0 +1,200 @@
+2026-12-21 15:14:30,498 INFO [backend.app.services.virtual_printer.certificate] [bd375111] Deleted printer certificate (CA preserved)
+2026-12-21 15:14:30,498 INFO [backend.app.services.virtual_printer.certificate] [bd375111] Generating certificates for virtual printer (serial: [SERIAL])...
+2026-12-21 15:14:30,749 INFO [backend.app.services.virtual_printer.certificate] [bd375111] Using existing CA certificate (expires in 7163 days)
+2026-12-21 15:14:30,860 INFO [backend.app.services.virtual_printer.certificate] [bd375111] Generating printer certificate with CN=[SERIAL], local IP: [IP]
+2026-12-21 15:14:30,860 INFO [backend.app.services.virtual_printer.certificate] [bd375111] Added additional SAN IP: [IP]
+2026-12-21 15:14:30,865 INFO [backend.app.services.virtual_printer.certificate] [bd375111] Generated certificate chain at /app/data/virtual_printer/certs/1
+2026-12-21 15:14:30,865 INFO [backend.app.services.virtual_printer.certificate] [bd375111]   CA: CN=Virtual Printer CA
+2026-12-21 15:14:30,865 INFO [backend.app.services.virtual_printer.certificate] [bd375111]   Printer: CN=[SERIAL]
+2026-12-21 15:14:30,866 INFO [backend.app.services.virtual_printer.mqtt_bridge] [bd375111] [REX / X1C] MQTT bridge IP encoding NOT armed: target_client is None (bridge not bound to a printer)
+2026-12-21 15:14:30,866 INFO [backend.app.services.virtual_printer.ftp_server] [bd375111] [REX / X1C] Starting virtual printer implicit FTPS on [IP]:990
+2026-12-21 15:14:30,867 INFO [backend.app.services.virtual_printer.ftp_server] [bd375111] FTP SSL context created with standard settings
+2026-12-21 15:14:30,867 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] Starting simple MQTT server on port 8883
+2026-12-21 15:14:30,886 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] MQTT SSL cert info: subject=CN=[SERIAL]
+issuer=CN=Virtual Printer CA
+2026-12-21 15:14:30,886 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] MQTT SSL context: TLS 1.2+, cert=/app/data/virtual_printer/certs/1/virtual_printer.crt
+2026-12-21 15:14:30,887 INFO [backend.app.services.virtual_printer.bind_server] [bd375111] Starting bind server on ports [3000, 3002] (serial=[SERIAL], model=BL-P001, tls=True)
+2026-12-21 15:14:30,887 INFO [backend.app.services.virtual_printer.ssdp_server] [bd375111] Starting virtual printer SSDP server: REX / X1C ([SERIAL])
+2026-12-21 15:14:30,887 INFO [backend.app.services.virtual_printer.ssdp_server] [bd375111] SSDP server listening on port 2021, advertising IP: [IP]
+2026-12-21 15:14:30,887 INFO [backend.app.services.virtual_printer.ssdp_server] [bd375111] Virtual printer: REX / X1C ([SERIAL]) model=BL-P001
+2026-12-21 15:14:30,887 INFO [backend.app.services.virtual_printer.ssdp_server] [bd375111] SSDP server also listening on [IP]:2021
+2026-12-21 15:14:30,888 INFO [backend.app.services.virtual_printer.ssdp_server] [bd375111] Sent initial SSDP NOTIFY announcement
+2026-12-21 15:14:30,889 INFO [backend.app.services.virtual_printer.ftp_server] [bd375111] Implicit FTPS server started on port 990
+2026-12-21 15:14:30,889 INFO [backend.app.services.virtual_printer.ftp_server] [bd375111] FTP passive data port range: 50000-50009
+2026-12-21 15:14:30,890 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] Simple MQTT server listening on port 8883
+2026-12-21 15:14:30,890 INFO [backend.app.services.virtual_printer.bind_server] [bd375111] Bind server listening on [IP]:3000 (plain)
+2026-12-21 15:14:30,890 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] Starting periodic status push task
+2026-12-21 15:14:30,891 INFO [backend.app.services.virtual_printer.bind_server] [bd375111] Bind server listening on [IP]:3002 (TLS)
+2026-12-21 15:14:30,892 INFO [backend.app.services.virtual_printer.manager] [bd375111] [VP REX / X1C] Server-mode services started on [IP]
+2026-12-21 15:14:30,892 INFO [backend.app.services.virtual_printer.manager] [bd375111] Started server-mode VP: REX / X1C on [IP]
+2026-12-21 15:14:30,894 INFO [uvicorn.access] [-] [IP]:56420 - "PUT /api/v1/virtual-printers/1 HTTP/1.1" 200
+2026-12-21 15:14:42,348 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] MQTT TLS connection from ('[IP]', 49684) - cipher=('TLS_AES_256_GCM_SHA384', 'TLSv1.3', 256), version=TLSv1.3
+2026-12-21 15:14:42,348 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] MQTT client connected: [IP]:49684
+2026-12-21 15:14:42,351 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] MQTT client authenticated successfully
+2026-12-21 15:14:42,351 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] MQTT client [IP]:49684 authenticated (negotiated keepalive=10s, idle disconnect disabled)
+2026-12-21 15:14:42,355 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] MQTT subscribe: device/[SERIAL]/report QoS=0
+2026-12-21 15:15:30,941 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] 1Hz status push: 49 pushes/min to [IP]:49684
+2026-12-21 15:15:33,140 INFO [uvicorn.access] [-] [IP]:54250 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 15:15:33,155 INFO [uvicorn.access] [-] [IP]:59743 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 15:15:34,088 INFO [backend.app.api.routes.cloud] [53f5be8e] get_filament_info called with 2 IDs: ['GFA10', 'GFS05']
+2026-12-21 15:15:34,089 INFO [uvicorn.access] [-] [IP]:60998 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-21 15:15:34,112 INFO [backend.app.api.routes.cloud] [09a202e9] get_filament_info called with 3 IDs: ['GFA10', 'GFA01', 'GFS05']
+2026-12-21 15:15:34,113 INFO [uvicorn.access] [-] [IP]:56756 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-21 15:15:34,191 INFO [backend.app.api.routes.cloud] [6a027cfd] get_filament_info called with 4 IDs: ['GFG99', 'GFG00', 'GFA10', 'GFS05']
+2026-12-21 15:15:34,192 INFO [uvicorn.access] [-] [IP]:60998 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-21 15:15:34,195 INFO [backend.app.api.routes.cloud] [56b25e60] get_filament_info called with 2 IDs: ['GFA10', 'GFS02']
+2026-12-21 15:15:34,201 INFO [uvicorn.access] [-] [IP]:59743 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-21 15:15:36,061 INFO [uvicorn.access] [-] [IP]:56756 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-21 15:15:36,198 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-21 15:15:36,199 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-21 15:15:36,200 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2026-12-21 15:16:30,997 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] 1Hz status push: 60 pushes/min to [IP]:49684
+2026-12-21 15:17:23,540 INFO [backend.app.services.virtual_printer.certificate] [2e894aa8] Using existing CA certificate (expires in 7163 days)
+2026-12-21 15:17:31,048 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] 1Hz status push: 60 pushes/min to [IP]:49684
+2026-12-21 15:17:32,268 INFO [backend.app.api.routes.virtual_printers] [59e251e2] Updated virtual printer: REX / X1C (id=1)
+2026-12-21 15:17:32,271 INFO [backend.app.services.virtual_printer.ftp_server] [59e251e2] Stopping FTP server
+2026-12-21 15:17:32,271 INFO [backend.app.services.virtual_printer.mqtt_server] [59e251e2] Stopping simple MQTT server
+2026-12-21 15:17:32,271 INFO [backend.app.services.virtual_printer.ftp_server] [bd375111] Stopping FTP server
+2026-12-21 15:17:32,271 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] Periodic status push task stopped
+2026-12-21 15:17:32,277 WARNING [backend.app.services.virtual_printer.mqtt_server] [bd375111] [REX / X1C] MQTT client session error from [IP]:49684: [SSL: APPLICATION_DATA_AFTER_CLOSE_NOTIFY] application data after close notify (_ssl.c:2788)
+2026-12-21 15:17:32,277 INFO [backend.app.services.virtual_printer.bind_server] [59e251e2] Stopping bind server
+2026-12-21 15:17:32,277 INFO [backend.app.services.virtual_printer.ssdp_server] [59e251e2] Stopping SSDP server
+2026-12-21 15:17:32,278 INFO [backend.app.services.virtual_printer.mqtt_server] [bd375111] Stopping simple MQTT server
+2026-12-21 15:17:32,278 INFO [backend.app.services.virtual_printer.bind_server] [bd375111] Stopping bind server
+2026-12-21 15:17:32,278 INFO [backend.app.services.virtual_printer.manager] [59e251e2] Removed VP instance: REX / X1C
+2026-12-21 15:17:32,279 INFO [uvicorn.access] [-] [IP]:49672 - "PUT /api/v1/virtual-printers/1 HTTP/1.1" 200
+2026-12-21 15:17:36,563 INFO [backend.app.api.routes.virtual_printers] [1a173c11] Updated virtual printer: LEX / H2S (id=2)
+2026-12-21 15:17:36,568 INFO [backend.app.services.virtual_printer.ftp_server] [1a173c11] Stopping FTP server
+2026-12-21 15:17:36,568 INFO [backend.app.services.virtual_printer.mqtt_server] [1a173c11] Stopping simple MQTT server
+2026-12-21 15:17:36,568 INFO [backend.app.services.virtual_printer.ftp_server] [b0743c4e] Stopping FTP server
+2026-12-21 15:17:36,569 INFO [backend.app.services.virtual_printer.mqtt_server] [b0743c4e] Periodic status push task stopped
+2026-12-21 15:17:36,569 INFO [backend.app.services.virtual_printer.bind_server] [1a173c11] Stopping bind server
+2026-12-21 15:17:36,569 INFO [backend.app.services.virtual_printer.ssdp_server] [1a173c11] Stopping SSDP server
+2026-12-21 15:17:36,569 INFO [backend.app.services.virtual_printer.mqtt_server] [b0743c4e] Stopping simple MQTT server
+2026-12-21 15:17:36,570 INFO [backend.app.services.virtual_printer.bind_server] [b0743c4e] Stopping bind server
+2026-12-21 15:17:36,570 INFO [backend.app.services.virtual_printer.manager] [1a173c11] Removed VP instance: LEX / H2S
+2026-12-21 15:17:36,571 INFO [uvicorn.access] [-] [IP]:59687 - "PUT /api/v1/virtual-printers/2 HTTP/1.1" 200
+2026-12-21 15:17:38,175 INFO [backend.app.api.routes.virtual_printers] [eaf2b28e] Updated virtual printer: RADAR / X2D (id=3)
+2026-12-21 15:17:38,177 INFO [backend.app.services.virtual_printer.ftp_server] [eaf2b28e] Stopping FTP server
+2026-12-21 15:17:38,177 INFO [backend.app.services.virtual_printer.mqtt_server] [eaf2b28e] Stopping simple MQTT server
+2026-12-21 15:17:38,177 INFO [backend.app.services.virtual_printer.ftp_server] [6a9f831f] Stopping FTP server
+2026-12-21 15:17:38,178 INFO [backend.app.services.virtual_printer.mqtt_server] [6a9f831f] Periodic status push task stopped
+2026-12-21 15:17:38,178 INFO [backend.app.services.virtual_printer.bind_server] [eaf2b28e] Stopping bind server
+2026-12-21 15:17:38,178 INFO [backend.app.services.virtual_printer.ssdp_server] [eaf2b28e] Stopping SSDP server
+2026-12-21 15:17:38,178 INFO [backend.app.services.virtual_printer.mqtt_server] [6a9f831f] Stopping simple MQTT server
+2026-12-21 15:17:38,179 INFO [backend.app.services.virtual_printer.bind_server] [6a9f831f] Stopping bind server
+2026-12-21 15:17:38,179 INFO [backend.app.services.virtual_printer.manager] [eaf2b28e] Removed VP instance: RADAR / X2D
+2026-12-21 15:17:38,180 INFO [uvicorn.access] [-] [IP]:49672 - "PUT /api/v1/virtual-printers/3 HTTP/1.1" 200
+2026-12-21 15:17:43,162 INFO [backend.app.api.routes.virtual_printers] [00430e40] Updated virtual printer: LIDAR / X2D (id=4)
+2026-12-21 15:17:43,164 INFO [backend.app.services.virtual_printer.ftp_server] [00430e40] Stopping FTP server
+2026-12-21 15:17:43,164 INFO [backend.app.services.virtual_printer.mqtt_server] [00430e40] Stopping simple MQTT server
+2026-12-21 15:17:43,165 INFO [backend.app.services.virtual_printer.ftp_server] [d7026800] Stopping FTP server
+2026-12-21 15:17:43,165 INFO [backend.app.services.virtual_printer.mqtt_server] [d7026800] Periodic status push task stopped
+2026-12-21 15:17:43,165 INFO [backend.app.services.virtual_printer.bind_server] [00430e40] Stopping bind server
+2026-12-21 15:17:43,165 INFO [backend.app.services.virtual_printer.ssdp_server] [00430e40] Stopping SSDP server
+2026-12-21 15:17:43,165 INFO [backend.app.services.virtual_printer.mqtt_server] [d7026800] Stopping simple MQTT server
+2026-12-21 15:17:43,166 INFO [backend.app.services.virtual_printer.bind_server] [d7026800] Stopping bind server
+2026-12-21 15:17:43,166 INFO [backend.app.services.virtual_printer.manager] [00430e40] Removed VP instance: LIDAR / X2D
+2026-12-21 15:17:43,167 INFO [uvicorn.access] [-] [IP]:59687 - "PUT /api/v1/virtual-printers/4 HTTP/1.1" 200
+2026-12-21 15:33:26,026 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-21 15:33:53,306 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-21 15:33:56,363 INFO [uvicorn.access] [-] [IP]:62567 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-21 15:33:56,497 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-21 15:33:56,499 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-21 15:33:56,499 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2026-12-21 16:04:15,797 INFO [uvicorn.access] [-] [IP]:63070 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 16:04:15,814 INFO [uvicorn.access] [-] [IP]:63070 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 16:54:15,817 INFO [uvicorn.access] [-] [IP]:50868 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 16:54:15,835 INFO [uvicorn.access] [-] [IP]:50868 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 17:39:29,136 INFO [backend.app.services.announcements] [-] Announcements feed #20: 2 for this install
+2026-12-21 17:44:15,836 INFO [uvicorn.access] [-] [IP]:59396 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 17:44:15,871 INFO [uvicorn.access] [-] [IP]:59396 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 18:34:15,862 INFO [uvicorn.access] [-] [IP]:61337 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 18:34:15,897 INFO [uvicorn.access] [-] [IP]:61337 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 19:24:15,891 INFO [uvicorn.access] [-] [IP]:53510 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 19:24:15,925 INFO [uvicorn.access] [-] [IP]:53510 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 20:14:15,914 INFO [uvicorn.access] [-] [IP]:50431 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 20:14:15,948 INFO [uvicorn.access] [-] [IP]:50431 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 21:04:15,934 INFO [uvicorn.access] [-] [IP]:54586 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 21:04:15,969 INFO [uvicorn.access] [-] [IP]:54586 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 21:54:15,956 INFO [uvicorn.access] [-] [IP]:64046 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 21:54:16,006 INFO [uvicorn.access] [-] [IP]:64046 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 22:44:15,979 INFO [uvicorn.access] [-] [IP]:63383 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 22:44:16,028 INFO [uvicorn.access] [-] [IP]:63383 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-21 23:34:16,011 INFO [uvicorn.access] [-] [IP]:64373 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-21 23:34:16,060 INFO [uvicorn.access] [-] [IP]:64373 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 00:04:14,653 INFO [backend.app.services.announcements] [-] Announcements feed #20: 2 for this install
+2026-12-22 00:24:16,035 INFO [uvicorn.access] [-] [IP]:51531 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 00:24:16,084 INFO [uvicorn.access] [-] [IP]:51531 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 01:14:16,066 INFO [uvicorn.access] [-] [IP]:58959 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 01:14:16,117 INFO [uvicorn.access] [-] [IP]:58959 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 02:04:16,097 INFO [uvicorn.access] [-] [IP]:65364 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 02:04:16,146 INFO [uvicorn.access] [-] [IP]:65364 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 02:54:16,131 INFO [uvicorn.access] [-] [IP]:57603 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 02:54:16,181 INFO [uvicorn.access] [-] [IP]:57603 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 03:44:16,151 INFO [uvicorn.access] [-] [IP]:53539 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 03:44:16,218 INFO [uvicorn.access] [-] [IP]:53539 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 04:34:16,171 INFO [uvicorn.access] [-] [IP]:54694 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 04:34:16,252 INFO [uvicorn.access] [-] [IP]:54694 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 05:24:16,202 INFO [uvicorn.access] [-] [IP]:59657 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 05:24:16,284 INFO [uvicorn.access] [-] [IP]:59657 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 06:10:12,823 INFO [backend.app.services.announcements] [-] Announcements feed #20: 2 for this install
+2026-12-22 06:14:16,223 INFO [uvicorn.access] [-] [IP]:49671 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 06:14:16,304 INFO [uvicorn.access] [-] [IP]:49671 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 07:04:16,250 INFO [uvicorn.access] [-] [IP]:65400 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 07:04:16,331 INFO [uvicorn.access] [-] [IP]:65400 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 07:54:16,273 INFO [uvicorn.access] [-] [IP]:51816 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 07:54:16,355 INFO [uvicorn.access] [-] [IP]:51816 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 08:44:16,293 INFO [uvicorn.access] [-] [IP]:59438 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 08:44:16,374 INFO [uvicorn.access] [-] [IP]:59438 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 09:57:28,071 INFO [uvicorn.access] [-] [IP]:61601 - "POST /api/v1/auth/login HTTP/1.1" 200
+2026-12-22 09:57:28,386 INFO [uvicorn.access] [-] [IP]:61601 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 09:57:28,489 INFO [uvicorn.access] [-] [IP]:61604 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 09:57:28,873 INFO [uvicorn.access] [-] [IP]:61605 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-22 09:57:29,002 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-22 09:57:29,004 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-22 09:57:29,004 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2026-12-22 09:57:29,981 INFO [uvicorn.access] [-] [IP]:61602 - "POST /api/v1/sponsor-prompt/dismiss HTTP/1.1" 204
+2026-12-22 09:58:25,168 INFO [uvicorn.access] [-] [IP]:61614 - "POST /api/v1/users/ HTTP/1.1" 201
+2026-12-22 09:58:39,069 INFO [uvicorn.access] [-] [IP]:61619 - "POST /api/v1/users/ HTTP/1.1" 201
+2026-12-22 09:59:40,558 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-22 10:25:45,865 INFO [uvicorn.access] [-] [IP]:62977 - "POST /api/v1/auth/login HTTP/1.1" 200
+2026-12-22 10:25:45,964 INFO [uvicorn.access] [-] [IP]:62977 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 10:25:45,985 INFO [uvicorn.access] [-] [IP]:62984 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 10:25:46,035 INFO [uvicorn.access] [-] [IP]:62986 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-22 10:25:46,194 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-22 10:25:46,197 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-22 10:25:46,198 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2026-12-22 11:57:58,161 INFO [uvicorn.access] [-] [IP]:49345 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 11:57:58,171 INFO [uvicorn.access] [-] [IP]:49341 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 12:18:38,268 INFO [backend.app.services.announcements] [-] Announcements feed #20: 2 for this install
+2026-12-22 12:26:07,219 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-22 12:26:07,831 INFO [uvicorn.access] [-] [IP]:50143 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 12:26:08,113 INFO [uvicorn.access] [-] [IP]:50143 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 12:26:08,332 INFO [uvicorn.access] [-] [IP]:50153 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-22 12:26:08,373 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-22 12:26:08,375 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-22 12:26:08,375 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2026-12-22 12:32:13,528 INFO [uvicorn.access] [-] [IP]:50370 - "POST /api/v1/auth/oidc/providers HTTP/1.1" 201
+2026-12-22 12:41:39,115 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-22 12:41:39,422 INFO [uvicorn.access] [-] [IP]:50715 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 12:41:39,443 INFO [uvicorn.access] [-] [IP]:50716 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 12:41:39,632 INFO [uvicorn.access] [-] [IP]:50712 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-22 12:41:39,667 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-22 12:41:39,670 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-22 12:41:39,670 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2026-12-22 12:44:09,355 INFO [uvicorn.access] [-] [IP]:50795 - "PUT /api/v1/auth/oidc/providers/1 HTTP/1.1" 200
+2026-12-22 12:47:21,540 INFO [backend.app.api.routes.websocket] [-] WebSocket client disconnected normally
+2026-12-22 12:47:21,872 INFO [uvicorn.access] [-] [IP]:50916 - "POST /api/v1/auth/media-token HTTP/1.1" 200
+2026-12-22 12:47:21,883 INFO [uvicorn.access] [-] [IP]:50926 - "POST /api/v1/printers/camera/stream-token HTTP/1.1" 200
+2026-12-22 12:47:21,904 INFO [uvicorn.access] [-] [IP]:50928 - "POST /api/v1/auth/ws-token HTTP/1.1" 200
+2026-12-22 12:47:21,970 INFO [backend.app.api.routes.websocket] [-] WebSocket client connecting (principal=[USER])
+2026-12-22 12:47:21,981 INFO [backend.app.api.routes.websocket] [-] WebSocket client connected
+2026-12-22 12:47:21,981 INFO [backend.app.api.routes.websocket] [-] Sent initial status for 0 printers
+2026-12-22 13:01:40,327 INFO [uvicorn.access] [-] [IP]:51450 - "PUT /api/v1/auth/oidc/providers/1 HTTP/1.1" 200
+2026-12-22 13:01:41,194 INFO [uvicorn.access] [-] [IP]:51450 - "PUT /api/v1/auth/oidc/providers/1 HTTP/1.1" 200
+2026-12-22 13:12:26,786 INFO [uvicorn.access] [-] [IP]:51823 - "PUT /api/v1/auth/oidc/providers/1 HTTP/1.1" 200
+2026-12-22 13:12:54,696 INFO [uvicorn.access] [-] [IP]:51845 - "PUT /api/v1/auth/oidc/providers/1 HTTP/1.1" 200
+2026-12-22 13:14:47,045 INFO [backend.app.api.routes.support] [cf459e65] Log level changed to DEBUG
+2026-12-22 13:14:47,045 INFO [backend.app.api.routes.bug_report] [cf459e65] Bug report: enabled debug logging
+2026-12-22 13:14:47,046 INFO [uvicorn.access] [-] [IP]:51931 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200

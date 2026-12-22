@@ -400,6 +400,20 @@ class TestPollLoopAfterAnError:
         reader.poll()
         assert reader.ok
 
+    def test_with_a_tag_present_the_poll_after_an_error_starts_with_a_full_reset(self, monkeypatch):
+        nfc = DeafReader(errors=(3,))
+        reader = _polling(nfc, monkeypatch)
+        reader._init_rf = MagicMock(wraps=reader._init_rf)
+
+        full_resets = []
+        for _ in range(5):
+            reader.poll()
+            full_resets.append(reader._init_rf.call_count)
+
+        # Try 1 finds the tag (idle poll), try 3 fails, so only try 4 starts with a full reset
+        assert full_resets == [1, 1, 1, 2, 2]
+        assert reader.state == NFCState.TAG_PRESENT
+
     @pytest.mark.asyncio
     async def test_without_a_reader_nothing_is_polled(self):
         reader = NFCReader()

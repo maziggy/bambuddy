@@ -2054,6 +2054,16 @@ async def add_to_queue(
         quantity=quantity,
     )
 
+    # An option the request leaves out takes the Settings > Print Queue
+    # default (#4086); one it sends, an explicit off included, is kept.
+    from backend.app.services.print_defaults import default_print_options
+
+    defaults = await default_print_options(db)
+    options = {
+        key: value if (value := getattr(data, key)) is not None else defaults[key]
+        for key in ("bed_levelling", "flow_cali", "vibration_cali", "layer_inspect", "timelapse", "nozzle_offset_cali")
+    }
+
     items = []
     for i in range(quantity):
         item = PrintQueueItem(
@@ -2076,13 +2086,13 @@ async def add_to_queue(
             ams_mapping=ams_mapping_json,
             nozzle_rack_choice=nozzle_rack_choice_json,
             plate_id=plate_id,
-            bed_levelling=data.bed_levelling,
-            flow_cali=data.flow_cali,
-            vibration_cali=data.vibration_cali,
-            layer_inspect=data.layer_inspect,
-            timelapse=data.timelapse,
+            bed_levelling=options["bed_levelling"],
+            flow_cali=options["flow_cali"],
+            vibration_cali=options["vibration_cali"],
+            layer_inspect=options["layer_inspect"],
+            timelapse=options["timelapse"],
             use_ams=data.use_ams,
-            nozzle_offset_cali=data.nozzle_offset_cali,
+            nozzle_offset_cali=options["nozzle_offset_cali"],
             confirm_outcome=data.confirm_outcome,
             clears_plate=clears_plate,
             preheat_override=data.preheat_override,

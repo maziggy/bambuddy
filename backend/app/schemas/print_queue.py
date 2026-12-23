@@ -122,17 +122,19 @@ class PrintQueueItemCreate(BaseModel):
     # Plate ID for multi-plate 3MF files (1-indexed, None = auto-detect/plate 1)
     plate_id: int | None = None
     # Print options. bed_levelling / flow_cali / nozzle_offset_cali are tri-state
-    # (off/on/auto), defaulting to "auto" to match BambuStudio. vibration_cali /
-    # layer_inspect / timelapse stay on/off (BambuStudio exposes no auto for them).
-    bed_levelling: TriState = "auto"
-    flow_cali: TriState = "auto"
-    vibration_cali: bool = True
-    layer_inspect: bool = False
-    timelapse: bool = False
+    # (off/on/auto); vibration_cali / layer_inspect / timelapse stay on/off
+    # (BambuStudio exposes no auto for them). None is "not sent": the job takes
+    # the default from Settings > Print Queue (#4086), as the print dialog and
+    # the virtual printer do. A slicer plugin sends none of them.
+    bed_levelling: TriState | None = None
+    flow_cali: TriState | None = None
+    vibration_cali: bool | None = None
+    layer_inspect: bool | None = None
+    timelapse: bool | None = None
     use_ams: bool = True
     # Nozzle offset calibration — dual-nozzle printers only (#1682). The MQTT
     # layer ignores the value on single-nozzle printers so the wire stays "skip".
-    nozzle_offset_cali: TriState = "auto"
+    nozzle_offset_cali: TriState | None = None
     # Ask for a post-print outcome verdict when this job completes (#1898)
     confirm_outcome: bool = False
     # The file clears its own plate (#3576). None = take it from the library file,

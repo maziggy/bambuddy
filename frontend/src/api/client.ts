@@ -1209,6 +1209,7 @@ export interface ArchiveSlim {
 export interface PrintLogEntry {
   id: number;
   archive_id: number | null;
+  queue_item_id?: number | null;
   print_name: string | null;
   plate_id?: number | null;
   printer_name: string | null;
@@ -4525,7 +4526,7 @@ export const DEFAULT_SPOOL_LABEL_FIELDS: SpoolLabelField[] = [
 
 // A sheet of identical labels in a grid, in millimetres (#3296). Mirror of
 // backend.app.schemas.label_template.SheetLayoutSpec.
-export type LabelPageSize = 'a4' | 'letter';
+export type LabelPageSize = 'a4' | 'letter' | '4x6';
 export interface LabelSheetLayout {
   page: LabelPageSize;
   label_w_mm: number;
@@ -5634,6 +5635,7 @@ export interface OIDCProvider {
   // #1589: when true, the LoginPage redirects unauthenticated visitors
   // straight to this provider on mount. At most one provider may carry this.
   is_autologin: boolean;
+  autologin_remember: boolean;  // #4082
   // #2593: defined by BAMBUDDY_OIDC_* and rewritten from the environment on
   // every boot. The API answers 409 to any write, so the settings UI must not
   // offer edit/delete controls that cannot succeed. Optional so a response
@@ -5658,6 +5660,7 @@ export interface OIDCProviderCreate {
   icon_url?: string | null;
   default_group_id?: number | null;
   is_autologin?: boolean;  // #1589
+  autologin_remember?: boolean;  // #4082
 }
 
 export interface OIDCLink {
@@ -5690,6 +5693,8 @@ export interface AdvancedAuthStatus {
   // #1589: when set, LoginPage redirects to this provider's authorize URL
   // on mount unless ?fallback=local is in the URL or the redirect times out.
   autologin_provider_id: number | null;
+  // #4082: an autologin sign-in is kept like a ticked Remember Me.
+  autologin_remember?: boolean;
 }
 
 export interface LDAPStatus {

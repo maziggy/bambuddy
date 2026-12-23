@@ -1167,6 +1167,7 @@ export interface ArchiveSlim {
 export interface PrintLogEntry {
   id: number;
   archive_id: number | null;
+  queue_item_id?: number | null;
   print_name: string | null;
   plate_id?: number | null;
   printer_name: string | null;

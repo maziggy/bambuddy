@@ -3653,6 +3653,8 @@ export default {
         defaultGroupViewersFallback: 'Viewers（預設）',
         autologin: '自動登入',
         autologinDesc: '將未驗證的訪客直接重新導向至此提供者。此旗標僅能由一個提供者持有。',
+        autologinRemember: '保持自動登入',
+        autologinRememberDesc: '關閉分頁或應用程式後仍保留自動登入，直到工作階段原則的有效期限結束。在共用電腦上請保持關閉。',
         groupClaim: '群組 Claim',
         groupClaimDesc: '包含使用者在身分提供者所屬群組的 JWT 宣告。大多數提供者使用 \'groups\'；值可以是 JSON 陣列或字串。',
         groupMapping: '群組對應',

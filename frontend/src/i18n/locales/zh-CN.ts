@@ -3653,6 +3653,8 @@ export default {
         defaultGroupViewersFallback: 'Viewers（默认）',
         autologin: '自动登录',
         autologinDesc: '将未认证的访问者直接重定向到该提供商。只有一个提供商可以携带此标志。',
+        autologinRemember: '保持自动登录',
+        autologinRememberDesc: '关闭标签页或应用后仍保留自动登录，直到会话策略的有效期结束。在共享电脑上请保持关闭。',
         groupClaim: '组 Claim',
         groupClaimDesc: '包含用户在身份提供者处所属组的 JWT 声明。大多数提供者使用 \'groups\'；值可以是 JSON 数组或字符串。',
         groupMapping: '组映射',

@@ -3609,6 +3609,8 @@ export default {
         defaultGroupViewersFallback: 'Viewers (par défaut)',
         autologin: 'Connexion automatique',
         autologinDesc: 'Rediriger les visiteurs non authentifiés directement vers ce fournisseur. Un seul fournisseur peut porter cet indicateur.',
+        autologinRemember: 'Conserver les connexions automatiques',
+        autologinRememberDesc: 'Mémoriser une connexion automatique après la fermeture de l\'onglet ou de l\'application, jusqu\'à la fin de la durée de la politique de session. Laissez désactivé sur les ordinateurs partagés.',
         groupClaim: 'Claim de groupes',
         groupClaimDesc: 'Claim JWT contenant les groupes de l\'utilisateur auprès du fournisseur d\'identité. La plupart des fournisseurs utilisent \'groups\' ; la valeur peut être un tableau JSON ou une chaîne.',
         groupMapping: 'Mappage des groupes',

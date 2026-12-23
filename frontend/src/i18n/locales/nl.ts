@@ -3688,6 +3688,8 @@ export default {
         defaultGroupViewersFallback: 'Kijkers (standaard)',
         autologin: 'Automatisch inloggen',
         autologinDesc: 'Stuur niet-geauthenticeerde bezoekers rechtstreeks door naar deze provider. Slechts één provider kan deze vlag hebben.',
+        autologinRemember: 'Autologin-aanmeldingen bewaren',
+        autologinRememberDesc: 'Een autologin-aanmelding onthouden nadat het tabblad of de app is gesloten, totdat de looptijd van het sessiebeleid afloopt. Laat uit op gedeelde computers.',
         groupClaim: 'Groepsclaim',
         groupClaimDesc: 'JWT-claim met de groepen van de gebruiker bij de identiteitsprovider. De meeste providers gebruiken \'groups\'; de waarde kan een JSON-array of een string zijn.',
         groupMapping: 'Groepskoppeling',

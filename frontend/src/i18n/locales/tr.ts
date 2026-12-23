@@ -3670,6 +3670,8 @@ export default {
         defaultGroupViewersFallback: 'Viewers (varsayılan)',
         autologin: 'Otomatik oturum açma',
         autologinDesc: 'Kimlik doğrulaması yapılmamış ziyaretçileri doğrudan bu sağlayıcıya yönlendir. Bu işareti yalnızca bir sağlayıcı taşıyabilir.',
+        autologinRemember: 'Otomatik oturum açmaları koru',
+        autologinRememberDesc: 'Otomatik oturum açmayı sekme veya uygulama kapatıldıktan sonra da oturum politikasının süresi dolana kadar hatırla. Paylaşılan bilgisayarlarda kapalı bırakın.',
         groupClaim: 'Grup talebi',
         groupClaimDesc: 'Kimlik sağlayıcıdaki kullanıcının gruplarını içeren JWT talebi. Çoğu sağlayıcı \'groups\' kullanır; değer bir JSON dizisi veya dize olabilir.',
         groupMapping: 'Grup Eşlemesi',

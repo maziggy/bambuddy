@@ -5592,6 +5592,7 @@ export interface OIDCProvider {
   // #1589: when true, the LoginPage redirects unauthenticated visitors
   // straight to this provider on mount. At most one provider may carry this.
   is_autologin: boolean;
+  autologin_remember: boolean;  // #4082
   // #2593: defined by BAMBUDDY_OIDC_* and rewritten from the environment on
   // every boot. The API answers 409 to any write, so the settings UI must not
   // offer edit/delete controls that cannot succeed. Optional so a response
@@ -5616,6 +5617,7 @@ export interface OIDCProviderCreate {
   icon_url?: string | null;
   default_group_id?: number | null;
   is_autologin?: boolean;  // #1589
+  autologin_remember?: boolean;  // #4082
 }
 
 export interface OIDCLink {
@@ -5648,6 +5650,8 @@ export interface AdvancedAuthStatus {
   // #1589: when set, LoginPage redirects to this provider's authorize URL
   // on mount unless ?fallback=local is in the URL or the redirect times out.
   autologin_provider_id: number | null;
+  // #4082: an autologin sign-in is kept like a ticked Remember Me.
+  autologin_remember?: boolean;
 }
 
 export interface LDAPStatus {

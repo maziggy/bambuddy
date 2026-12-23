@@ -3690,6 +3690,8 @@ export default {
         defaultGroupViewersFallback: 'Prohlížející (výchozí)',
         autologin: 'Automatické přihlášení',
         autologinDesc: 'Přesměrovat nepřihlášené návštěvníky rovnou na tohoto poskytovatele. Tento příznak může mít jen jeden poskytovatel.',
+        autologinRemember: 'Zachovat přihlášení přes autologin',
+        autologinRememberDesc: 'Pamatovat si přihlášení přes autologin i po zavření karty nebo aplikace, dokud nevyprší doba platnosti zásady relace. Na sdílených počítačích nechte vypnuté.',
         groupClaim: 'Claim skupin',
         groupClaimDesc: 'Claim JWT obsahující skupiny uživatele u poskytovatele identity. Většina poskytovatelů používá \'groups\'; hodnotou může být pole JSON nebo řetězec.',
         groupMapping: 'Přiřazení skupin',

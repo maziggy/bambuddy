@@ -424,7 +424,8 @@ class SliceRequest(BaseModel):
             "copies out, and the slice fails when they do not fit on the bed. "
             "Needs one plate, so not ``plate=0``. ``object_rotations`` name the "
             "source's own instances and apply to every copy; their moves are "
-            "ignored. An STL, or more than 400 objects, fails the slice job."
+            "ignored. An STL, or more than 400 objects with the copies, fails the "
+            "slice job."
         ),
     )
 

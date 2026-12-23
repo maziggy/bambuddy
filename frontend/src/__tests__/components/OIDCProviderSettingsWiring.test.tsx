@@ -77,6 +77,33 @@ beforeEach(() => {
 });
 
 describe('OIDCProviderSettings wiring', () => {
+  // #4082: offered only for the autologin provider, and saved with the edit.
+  it('the autologin provider can keep its sign-ins, sent with the edit', async () => {
+    server.use(
+      http.get('*/api/v1/auth/oidc/providers/all', () =>
+        HttpResponse.json([provider(7, 'Alpha'), provider(9, 'Beta', { is_autologin: true, autologin_remember: false })]),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<OIDCProviderSettings />);
+
+    await user.click(await screen.findByTestId('edit-provider-9'));
+    await user.click(screen.getByText('Keep autologin sign-ins'));
+    await user.click(screen.getByRole('button', { name: /^save$/i }));
+
+    await waitFor(() => expect(captured).toHaveLength(1));
+    expect(captured[0].body).toMatchObject({ is_autologin: true, autologin_remember: true });
+  });
+
+  it('a provider without autologin does not offer to keep its sign-ins', async () => {
+    const user = userEvent.setup();
+    render(<OIDCProviderSettings />);
+
+    await user.click(await screen.findByTestId('edit-provider-9'));
+
+    expect(screen.queryByText('Keep autologin sign-ins')).toBeNull();
+  });
+
   it('editing a provider PUTs to its id without client_secret when the secret is left blank', async () => {
     const user = userEvent.setup();
     render(<OIDCProviderSettings />);

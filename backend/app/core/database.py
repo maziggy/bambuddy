@@ -5621,6 +5621,12 @@ async def _run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE oidc_providers ADD COLUMN is_autologin BOOLEAN DEFAULT false")
 
+    # Migration: keep autologin sign-ins past the tab, per provider (#4082).
+    if is_sqlite():
+        await _safe_execute(conn, "ALTER TABLE oidc_providers ADD COLUMN autologin_remember BOOLEAN DEFAULT 0")
+    else:
+        await _safe_execute(conn, "ALTER TABLE oidc_providers ADD COLUMN autologin_remember BOOLEAN DEFAULT false")
+
     # Migration: Add is_env_managed column to oidc_providers (#2593). Marks the
     # provider upserted from BAMBUDDY_OIDC_* env vars on startup. Postgres
     # rejects ``DEFAULT 0`` for BOOLEAN columns.
@@ -6608,6 +6614,7 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("oidc_providers", "require_email_verified"),
     ("oidc_providers", "email_claim"),
     ("oidc_providers", "is_autologin"),
+    ("oidc_providers", "autologin_remember"),
     ("oidc_providers", "is_env_managed"),
     ("print_archives", "bambuddy_forced_timelapse"),
     ("print_archives", "timelapse_baseline_unread"),

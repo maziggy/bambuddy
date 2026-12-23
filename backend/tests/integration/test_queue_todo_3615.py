@@ -101,6 +101,7 @@ class TestTodoEntries:
                 "filaments": [],
                 "detail": None,
                 "plate_capacity": None,
+                "model": None,
             }
         ]
 
@@ -193,6 +194,21 @@ class TestTodoEntries:
             patch("backend.app.api.routes.print_queue.plate_clear.applies", lambda pid, setting: False),
         ):
             assert (await async_client.get(URL)).json()["count"] == 0
+
+    async def test_a_printer_without_its_sd_card_is_listed(self, async_client, printer_factory, make_item):
+        """The entry has to pass the response model too (#3993)."""
+        a = await printer_factory(name="A", model="P1S")
+        item = await make_item(a.id, name="Waiting")
+        no_card = MagicMock(sdcard=False, sdcard_reported=True)
+        with (
+            patch("backend.app.api.routes.print_queue.printer_manager.is_connected", lambda pid: True),
+            patch("backend.app.api.routes.print_queue.printer_manager.get_status", lambda pid: no_card),
+        ):
+            response = await async_client.get(URL)
+        assert response.status_code == 200
+        entry = _only_entries(response.json())[0]
+        assert entry["kind"] == "no_sd_card"
+        assert entry["jobs"] == [{"id": item.id, "name": "Waiting", "can_start": False}]
 
     async def test_model_job_makes_every_matching_printer_a_candidate(self, async_client, printer_factory, make_item):
         a = await printer_factory(name="A", model="X1C")
@@ -380,6 +396,7 @@ class TestPlateChangerEmpty:
                 "filaments": [],
                 "detail": None,
                 "plate_capacity": 5,
+                "model": None,
             }
         ]
 

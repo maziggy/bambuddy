@@ -47,6 +47,7 @@ from backend.app.services.camera import (
     read_next_chamber_frame,
     rtsp_socket_timeout_flag,
     test_camera_connection,
+    wait_for_inflight_capture,
 )
 from backend.app.services.camera_fanout import (
     MjpegBroadcaster,
@@ -67,6 +68,11 @@ from backend.app.utils.ffmpeg_output import (
 )
 
 logger = logging.getLogger(__name__)
+
+# How long a live stream about to connect waits for a one-shot capture of the
+# same camera, and a capture for a starting stream's first frame (#4063).
+_INFLIGHT_CAPTURE_WAIT = 15.0
+_LIVE_FRAME_WAIT = 10.0
 router = APIRouter(prefix="/printers", tags=["camera"])
 
 # Grace period for a SIGTERMed ffmpeg to shut down before we SIGKILL it. Only
@@ -147,9 +153,44 @@ _stream_last_frame_times: dict[str, float] = {}
 
 # A viewer id (a random id per viewer mount, sent with its stream and its
 # /camera/stop): what the frontend generates, and nothing that could forge a log
-# line. Every camera fans out now, so the subscriber guard of the stop route
-# decides; the id is accepted for the frontends that send it.
+# line. A stop with it ends that viewer's own streams (#4002); other viewers of
+# the shared upstream keep theirs.
 ViewerId = Annotated[str | None, Query(pattern=r"^[A-Za-z0-9_-]{1,64}$")]
+
+# The stop events of the streams each viewer has open, by printer and viewer id
+# (#4002). A viewer's /camera/stop ends its own streams from the server side:
+# Safari keeps an MJPEG <img> connection open after the viewer is gone, whatever
+# the frontend does to the element, and that connection kept the camera (and
+# its ffmpeg) running as a subscriber until the tab closed.
+_viewer_stops: dict[tuple[int, str], set[asyncio.Event]] = {}
+
+
+@contextlib.contextmanager
+def _viewer_stream(printer_id: int, viewer: str | None):
+    """A stop event for one stream of a viewer, registered while the stream runs."""
+    if not viewer:
+        yield None
+        return
+    key = (printer_id, viewer)
+    event = asyncio.Event()
+    _viewer_stops.setdefault(key, set()).add(event)
+    try:
+        yield event
+    finally:
+        events = _viewer_stops.get(key)
+        if events is not None:
+            events.discard(event)
+            if not events:
+                _viewer_stops.pop(key, None)
+
+
+def _stop_viewer_streams(printer_id: int, viewer: str) -> int:
+    """End the streams a viewer has open on a printer; how many there were."""
+    events = _viewer_stops.pop((printer_id, viewer), set())
+    for event in events:
+        event.set()
+    return len(events)
+
 
 # How much of a streaming ffmpeg's stderr to retain: enough for the input
 # analysis plus a burst of errors, capped so a long-running stream can't grow it.
@@ -360,6 +401,32 @@ def live_frame_for_capture(printer_id: int) -> tuple[bool, bytes | None]:
     if not is_stream_active(printer_id):
         return False, None
     return True, _last_frames.get(printer_id)
+
+
+def _builtin_stream_active(printer_id: int) -> bool:
+    """A live view of the printer's own camera (RTSP or chamber image) is registered; not an external camera's."""
+    return any(
+        k.startswith(f"{printer_id}-") and not k.startswith(f"{printer_id}-ext-") for k in _active_streams
+    ) or any(k.startswith(f"{printer_id}-") for k in _active_chamber_streams)
+
+
+async def wait_for_live_frame(printer_id: int, timeout: float = _LIVE_FRAME_WAIT) -> tuple[bool, bytes | None]:
+    """For a capture from the printer's own camera: ``(streaming, frame)`` of its live view (#4063).
+
+    A capture taken while that live view is starting would open a second
+    camera connection, and the view then gets no frames, so this waits up to
+    ``timeout`` s for its first frame. ``streaming`` True with no frame means
+    do not capture. ``(False, None)`` when no live view of the built-in camera
+    runs, an external camera's included: the caller captures as before.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        if not _builtin_stream_active(printer_id):
+            return False, None
+        frame = _last_frames.get(printer_id)
+        if frame is not None or time.monotonic() >= deadline:
+            return True, frame
+        await asyncio.sleep(0.25)
 
 
 def _release_printer_frame_state(printer_id: int | None) -> None:
@@ -774,6 +841,12 @@ async def generate_rtsp_mjpeg_stream(
                 if disconnect_event and disconnect_event.is_set():
                     break
 
+            # A one-shot capture holding the camera leaves a session opened
+            # now without frames on a printer that allows one connection (#4063).
+            await wait_for_inflight_capture(ip_address, _INFLIGHT_CAPTURE_WAIT)
+            if disconnect_event and disconnect_event.is_set():
+                break
+
             # Spawn ffmpeg
             process = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -834,7 +907,10 @@ async def generate_rtsp_mjpeg_stream(
                     break
 
                 try:
-                    chunk = await asyncio.wait_for(process.stdout.read(8192), timeout=30.0)
+                    # Short until the first frame: a session that hangs at
+                    # its start is restarted instead of leaving the view blank (#4063).
+                    read_timeout = 30.0 if session_got_frames else profile.rtsp_first_frame_timeout
+                    chunk = await asyncio.wait_for(process.stdout.read(8192), timeout=read_timeout)
 
                     if not chunk:
                         # ffmpeg exited — log stderr and break to reconnect
@@ -952,7 +1028,12 @@ async def generate_rtsp_mjpeg_stream(
                     stderr_text = await _read_ffmpeg_stderr(process)
                     if stderr_text:
                         logger.warning("ffmpeg stderr on timeout: %s", stderr_text)
-                    logger.warning("RTSP read timeout for %s (stream_id=%s)", ip_address, stream_id)
+                    logger.warning(
+                        "RTSP read timeout for %s (stream_id=%s)%s",
+                        ip_address,
+                        stream_id,
+                        "" if session_got_frames else ", no first frame",
+                    )
                     stream_ended = True
                     break
                 except asyncio.CancelledError:
@@ -1326,16 +1407,18 @@ async def camera_stream(
                 try:
                     # aclosing, so a closed response unsubscribes at once, not
                     # when the generator is collected.
-                    async with contextlib.aclosing(
-                        iter_subscriber(
-                            broadcaster,
-                            queue,
-                            is_disconnected=_is_client_gone,
-                            on_unsubscribe=_log_external_detach,
-                        )
-                    ) as chunks:
-                        async for chunk in chunks:
-                            yield chunk
+                    with _viewer_stream(printer_id, viewer) as stop_event:
+                        async with contextlib.aclosing(
+                            iter_subscriber(
+                                broadcaster,
+                                queue,
+                                is_disconnected=_is_client_gone,
+                                on_unsubscribe=_log_external_detach,
+                                stop_event=stop_event,
+                            )
+                        ) as chunks:
+                            async for chunk in chunks:
+                                yield chunk
                 finally:
                     remaining = _active_external_streams.get(printer_id, 0) - 1
                     if remaining > 0:
@@ -1439,13 +1522,15 @@ async def camera_stream(
         # Chamber light while this viewer watches (#1655). Held per viewer, so
         # it goes off once the last one leaves.
         async with camera_light(printer, wait=False):
-            async for chunk in iter_subscriber(
-                broadcaster,
-                queue,
-                is_disconnected=_is_disconnected,
-                on_unsubscribe=_log_detach,
-            ):
-                yield chunk
+            with _viewer_stream(printer_id, viewer) as stop_event:
+                async for chunk in iter_subscriber(
+                    broadcaster,
+                    queue,
+                    is_disconnected=_is_disconnected,
+                    on_unsubscribe=_log_detach,
+                    stop_event=stop_event,
+                ):
+                    yield chunk
 
     return StreamingResponse(
         _while_allowed(_generate(), opener, printer_id),
@@ -1481,6 +1566,13 @@ async def stop_camera_stream(
     External cameras fan out too (RC-C6), under their own broadcaster key, so
     their viewers count the same way.
     """
+    if viewer:
+        ended = _stop_viewer_streams(printer_id, viewer)
+        if ended:
+            # Each leaves the broadcaster at its next frame or disconnect poll;
+            # the grace teardown stops the upstream if nobody else watches.
+            logger.info("Ending %d camera stream(s) of a closed viewer on printer %s", ended, printer_id)
+            return {"stopped": 0, "viewer_streams": ended}
     remaining_subscribers = sum(get_subscriber_count(key) for key in _printer_broadcaster_keys(printer_id))
     if remaining_subscribers >= 1:
         logger.info(

@@ -7,7 +7,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings
 
 # Application version - single source of truth
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.1"
 GITHUB_REPO = "maziggy/bambuddy"
 BUG_REPORT_RELAY_URL = os.environ.get("BUG_REPORT_RELAY_URL", "https://bambuddy.cool/api/bug-report")
 
@@ -165,6 +165,7 @@ _INTENTIONAL_UNSETTINGS = {
     "BAMBUDDY_OIDC_GROUP_MAPPING",
     "BAMBUDDY_OIDC_ICON_URL",
     "BAMBUDDY_OIDC_AUTOLOGIN",
+    "BAMBUDDY_OIDC_AUTOLOGIN_REMEMBER",
     "BAMBUDDY_OIDC_DEFAULT_GROUP",
 }
 

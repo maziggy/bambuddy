@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Droplets, Copy, Check, Settings2, Package, Unlink, Tag } from 'lucide-react';
+import { isBambuLabBrand } from '../utils/amsHelpers';
 import { isLightColor, resolveSpoolColorName } from '../utils/colors';
 import { buildFilamentBackground, parseStops } from './filamentSwatchHelpers';
 
@@ -325,6 +326,10 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
       )
     : null;
   const assignedRemainingWeight = inventory?.assignedSpool?.remainingWeightGrams ?? null;
+  // A read tag is Bambu's; without one (the external slot has no reader) the
+  // assigned spool's brand says it (#4027). The preset does not: a Bambu preset
+  // on another maker's spool is common.
+  const isBambuLab = data.vendor === 'Bambu Lab' || isBambuLabBrand(inventory?.assignedSpool?.brand);
 
   // The header paints the spool's own swatch whenever the spool describes more
   // than one colour, or any surface effect (#2967). Telemetry cannot: a tray
@@ -434,11 +439,11 @@ export function FilamentHoverCard({ data, children, disabled, className = '', sp
               {/* Vendor badge - solid background for visibility on any color */}
               <div className={`
                 absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider
-                ${data.vendor === 'Bambu Lab'
+                ${isBambuLab
                   ? 'bg-black/60 text-white'
                   : 'bg-black/50 text-white/90'}
               `}>
-                {data.vendor === 'Bambu Lab' ? 'BBL' : 'GEN'}
+                {isBambuLab ? 'BBL' : 'GEN'}
               </div>
             </div>
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -82,14 +81,18 @@ async def _model_job(farm) -> int:
         return item.id
 
 
-async def _run(farm, item_id: int, waiting=None) -> PrintQueueItem:
-    async def matcher(db, model, exclude, *args, **kwargs):
-        for printer_id in (farm.ids.a, farm.ids.b):
-            if printer_id not in exclude:
+async def _run(farm, item_id: int, waiting=None, scheduler_out: list | None = None) -> PrintQueueItem:
+    async def matcher(db, model, exclude, *args, failed_ids=None, **kwargs):
+        # The real matcher names the failed printers itself (#3965).
+        free = [pid for pid in (farm.ids.a, farm.ids.b) if pid not in exclude]
+        for printer_id in free:
+            if printer_id not in (failed_ids or ()):
                 return printer_id, None
-        return None, "All matching printers are busy"
+        return None, MODEL_GATE_WAIT_REASON if free else "All matching printers are busy"
 
     async with _scheduler(farm, idle=True) as scheduler:
+        if scheduler_out is not None:
+            scheduler_out.append(scheduler)
         with (
             patch.object(scheduler, "_find_idle_printer_for_model", matcher),
             patch(
@@ -226,7 +229,23 @@ async def test_resuming_a_model_keeps_to_the_callers_printers(async_client, db_s
     assert {row.printer_id: row.gate_acknowledged for row in rows} == {ours_id: True, theirs_id: False}
 
 
-def test_the_queue_page_knows_the_wait_reason():
-    """The queue page offers Resume for jobs waiting with exactly this reason."""
-    page = Path(__file__).resolve().parents[3] / "frontend" / "src" / "pages" / "QueuePage.tsx"
-    assert f"'{MODEL_GATE_WAIT_REASON}'" in page.read_text()
+async def test_the_queue_page_is_told_the_model_to_resume(farm):
+    """The Resume banner reads the models from the scheduler, not the reason text (#3965)."""
+    await _last_print(farm, farm.ids.a, "failed")
+    await _last_print(farm, farm.ids.b, "failed")
+    item_id = await _model_job(farm)
+    out: list = []
+
+    await _run(farm, item_id, scheduler_out=out)
+
+    assert out[0]._gate_models == {item_id: ["X1C"]}
+
+
+async def test_a_job_that_found_a_printer_names_no_model(farm):
+    await _last_print(farm, farm.ids.a, "failed")
+    item_id = await _model_job(farm)
+    out: list = []
+
+    await _run(farm, item_id, scheduler_out=out)
+
+    assert out[0]._gate_models == {}

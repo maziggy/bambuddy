@@ -1167,6 +1167,7 @@ export interface ArchiveSlim {
 export interface PrintLogEntry {
   id: number;
   archive_id: number | null;
+  queue_item_id?: number | null;
   print_name: string | null;
   plate_id?: number | null;
   printer_name: string | null;
@@ -1650,6 +1651,7 @@ export interface AppSettings {
   save_thumbnails: boolean;
   capture_finish_photo: boolean;
   finish_photo_restore_plate: boolean;
+  delete_timelapse_from_printer?: boolean;
   default_filament_cost: number;
   currency: string;
   energy_cost_per_kwh: number;
@@ -1816,6 +1818,8 @@ export interface AppSettings {
   finance_budget_reset_timezone: string;
   // Plate-clear confirmation
   require_plate_clear: boolean;
+  // Switch on a printer waiting for plate confirmation for its own queue (#3345)
+  queue_wake_awaiting_plate_clear: boolean;
   // Shortest job first scheduling
   queue_shortest_first: boolean;
   // Offer the built-in inventory's colours in the print dialog's filament override (#3590).
@@ -2319,6 +2323,9 @@ export interface SliceRequest {
   // preset's own default_filament_colour, then the source plate's colour).
   filament_colours?: string[];
   plate?: number;
+  // With plate 0 on a multi-plate 3MF: one file per plate instead of one
+  // multi-plate file (#2818).
+  one_file_per_plate?: boolean;
   export_3mf?: boolean;
   // Build-plate override (#1337). When omitted, the slicer uses the process
   // preset's curr_bed_type as-is. A name from BambuStudio / OrcaSlicer's
@@ -2354,12 +2361,26 @@ export interface SliceRequest {
   // Design settings carried from the source 3MF (#2622) — a list of keys the
   // file flags as changed from the system preset, not values.
   design_overrides?: string[];
+  // Additional printer-space angles per original 3MF build item (STL index 0).
+  // Omitted until edited; Auto-orient overrides rotation fields and
+  // Auto-arrange overrides translation fields independently.
+  object_rotations?: Array<{
+    instance_index: number;
+    x: number;
+    y: number;
+    z: number;
+    translate_x_mm?: number;
+    translate_y_mm?: number;
+  }>;
   // Layout passes the slicer runs before slicing (#2548), both off by
   // default because they move or rotate the objects the user laid out.
   // Unlike the fields above these are CLI actions rather than profile
   // values, so they apply on the embedded-settings path too.
   auto_orient?: boolean;
   auto_arrange?: boolean;
+  // 3MF only (#3865): copies of the plate on one bed. Above 1 the backend
+  // repeats the plate's objects and slices with arrange on. One plate only.
+  copies?: number;
   // One flow per slicer extruder (#3136); omitted, the backend reads it from
   // the printers, and slices for Standard when none says.
   nozzle_volume_type?: ('Standard' | 'High Flow')[];
@@ -2609,6 +2630,9 @@ export interface SliceResponse {
    * slice. Surfaced to the user — a file filed somewhere they aren't looking
    * with no signal is what made #2810 invisible from the UI. */
   external_write_fallback?: string | null;
+  /** Every file the slice made, in plate order, when it made one per plate
+   * (#2818); the fields above describe the first of them. */
+  library_file_ids?: number[] | null;
 }
 
 export interface SliceArchiveResponse {
@@ -2618,6 +2642,8 @@ export interface SliceArchiveResponse {
   filament_used_g: number;
   filament_used_mm: number;
   used_embedded_settings: boolean;
+  /** As library_file_ids: every archive made, one per plate. */
+  archive_ids?: number[] | null;
 }
 
 // Background slice-job lifecycle. POST /slice returns 202 + this shape;
@@ -3168,10 +3194,13 @@ export interface DiscoveredTasmotaDevice {
 export type QueueTodoKind =
   | 'plate_clear'
   | 'plate_changer_empty'
+  | 'no_sd_card'
   | 'load_filament'
   | 'start_staged'
   | 'sensor_interlock'
-  | 'power_on_failed';
+  | 'power_on_failed'
+  | 'last_print_failed'
+  | 'restore_file';
 export interface QueueTodoFilament {
   type: string;
   color: string;
@@ -3191,10 +3220,13 @@ export interface QueueTodoEntry {
   jobs: { id: number; name: string; can_start: boolean }[];
   filaments: QueueTodoFilament[];
   // Model-group load_filament: printers where loading lets the job start.
+  // last_print_failed: the printers whose failed last print holds the jobs.
   printers: { id: number; name: string }[];
   detail: string | null;
   // plate_changer_empty: the count a refill resets the plate changer to (#3575).
   plate_capacity?: number | null;
+  // last_print_failed: the model whose printers Resume clears (#4021).
+  model?: string | null;
 }
 export interface QueueTodoGroup {
   printer_id: number | null;
@@ -3213,6 +3245,9 @@ export interface PrintQueueItem {
   target_location: string | null;  // Target location filter for model-based assignment
   required_filament_types: string[] | null;  // Required filament types for model-based assignment
   waiting_reason: string | null;  // Why this job hasn't started yet (empty once it can)
+  // Models whose printers a waiting "any model" job is held from by their failed
+  // last print, for the Resume banner (#3965). Empty otherwise.
+  gate_failed_models?: string[];
   // Cross-model alternatives (#671), in priority order. Empty for ordinary
   // items. Present until dispatch resolves one, after which library_file_id and
   // target_model name the candidate that actually ran.
@@ -3233,6 +3268,8 @@ export interface PrintQueueItem {
   archive_id: number | null;
   library_file_id: number | null;
   cost_center_id: number | null;
+  // The center's name, readable by anyone who may see the item (#4026)
+  cost_center_name?: string | null;
   estimated_cost: number | null;
   position: number;
   scheduled_time: string | null;
@@ -3738,6 +3775,7 @@ export interface NotificationProvider {
   // First layer complete
   on_first_layer_complete: boolean;
   on_print_pause_upcoming: boolean;
+  on_print_paused: boolean;
   on_app_message: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert: boolean;
@@ -3812,6 +3850,7 @@ export interface NotificationProviderCreate {
   // First layer complete
   on_first_layer_complete?: boolean;
   on_print_pause_upcoming?: boolean;
+  on_print_paused?: boolean;
   on_app_message?: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert?: boolean;
@@ -3879,6 +3918,7 @@ export interface NotificationProviderUpdate {
   // First layer complete
   on_first_layer_complete?: boolean;
   on_print_pause_upcoming?: boolean;
+  on_print_paused?: boolean;
   on_app_message?: boolean;
   // Inventory stock alerts
   on_stock_reorder_alert?: boolean;
@@ -4402,6 +4442,8 @@ export type SpoolLabelTemplate =
   | 'ams_holder_75x55'
   | 'box_40x30'
   | 'box_62x29'
+  | 'dymo_11352'
+  | 'dymo_99012'
   | 'avery_5160'
   | 'avery_l7160';
 
@@ -4434,7 +4476,7 @@ export const DEFAULT_SPOOL_LABEL_FIELDS: SpoolLabelField[] = [
 
 // A sheet of identical labels in a grid, in millimetres (#3296). Mirror of
 // backend.app.schemas.label_template.SheetLayoutSpec.
-export type LabelPageSize = 'a4' | 'letter';
+export type LabelPageSize = 'a4' | 'letter' | '4x6';
 export interface LabelSheetLayout {
   page: LabelPageSize;
   label_w_mm: number;
@@ -5543,6 +5585,7 @@ export interface OIDCProvider {
   // #1589: when true, the LoginPage redirects unauthenticated visitors
   // straight to this provider on mount. At most one provider may carry this.
   is_autologin: boolean;
+  autologin_remember: boolean;  // #4082
   // #2593: defined by BAMBUDDY_OIDC_* and rewritten from the environment on
   // every boot. The API answers 409 to any write, so the settings UI must not
   // offer edit/delete controls that cannot succeed. Optional so a response
@@ -5567,6 +5610,7 @@ export interface OIDCProviderCreate {
   icon_url?: string | null;
   default_group_id?: number | null;
   is_autologin?: boolean;  // #1589
+  autologin_remember?: boolean;  // #4082
 }
 
 export interface OIDCLink {
@@ -5599,6 +5643,8 @@ export interface AdvancedAuthStatus {
   // #1589: when set, LoginPage redirects to this provider's authorize URL
   // on mount unless ?fallback=local is in the URL or the redirect times out.
   autologin_provider_id: number | null;
+  // #4082: an autologin sign-in is kept like a ticked Remember Me.
+  autologin_remember?: boolean;
 }
 
 export interface LDAPStatus {
@@ -6925,6 +6971,24 @@ export const api = {
   getSourceSlicerDownloadUrl: (archiveId: number, token: string, filename: string) => {
     const safe = filename.replace(/[/\\?#]/g, '_');
     return `${API_BASE}/archives/${archiveId}/source-dl/${token}/${encodeURIComponent(safe.endsWith('.3mf') ? safe : safe + '.3mf')}`;
+  },
+  attachPrintFile: async (archiveId: number, file: File): Promise<{ status: string; print_name: string | null; plate_id: number | null }> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const headers: Record<string, string> = {};
+    if (authToken) {
+      headers['Authorization'] = `Bearer ${authToken}`;
+    }
+    const response = await fetch(`${API_BASE}/archives/${archiveId}/print-file`, {
+      method: 'POST',
+      headers,
+      body: formData,
+    });
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || `HTTP ${response.status}`);
+    }
+    return response.json();
   },
   uploadSource3mf: async (archiveId: number, file: File): Promise<{ status: string; filename: string }> => {
     const formData = new FormData();
@@ -9351,6 +9415,12 @@ export const api = {
     }),
   getSliceJob: (jobId: number) =>
     request<SliceJobState>(`/slice-jobs/${jobId}`),
+  // Actual slicer output 3MF, held only in memory. These are previews, not
+  // background slice jobs and never create a file or archive in Bambuddy.
+  previewLibraryGeometry: (fileId: number, body: SliceRequest, signal?: AbortSignal) =>
+    postForBlob(`/library/files/${fileId}/geometry-preview`, body, signal),
+  previewArchiveGeometry: (archiveId: number, body: SliceRequest, signal?: AbortSignal) =>
+    postForBlob(`/archives/${archiveId}/geometry-preview`, body, signal),
 
   // Unified slicer-preset listing — cloud + local + standard, deduped by name.
   // Used by the SliceModal; see UnifiedPresetsResponse for the shape and
@@ -10259,7 +10329,9 @@ export interface VPDiagnosticCheck {
     | 'port_ftps'
     | 'port_mqtt'
     | 'port_bind'
-    | 'certificate';
+    | 'privileged_ports'
+    | 'certificate'
+    | 'slicer_trust';
   status: VPDiagnosticStatus;
   params: Record<string, string | number>;
 }

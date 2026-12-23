@@ -72,6 +72,7 @@ import {
   ListChecks,
   Flame,
   Tag,
+  Wallet,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
@@ -106,8 +107,6 @@ import { useExternalSlots } from '../utils/externalSlot';
 import { hasGcodeSnippets, useUiSettings } from '../hooks/useUiSettings';
 import { formatWaitingReason, isShortFilamentWaitingReason } from '../utils/waitingReason';
 
-// The scheduler's MODEL_GATE_WAIT_REASON (print_scheduler.py).
-const MODEL_GATE_WAIT_REASON = 'The last print failed on every free matching printer';
 
 type QueueFilamentDisplay = {
   slotId: number;
@@ -713,6 +712,7 @@ function SortableQueueItem({
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   const { hasAnyPermission } = useAuth();
+  const { data: uiSettings } = useUiSettings();
   // Their waiting jobs are started by someone who manages the queue (#1620)
   const awaitingReview = !hasAnyPermission('queue:update_all', 'queue:start_unreviewed');
   const hasPhysicalAmsMapping =
@@ -1092,6 +1092,17 @@ function SortableQueueItem({
                 {item.created_by_username}
               </span>
             )}
+            {/* Who the job is billed to, beside who added it (#4026) */}
+            {uiSettings?.billing_enabled && item.cost_center_name && (
+              <span
+                data-testid="queue-item-cost-center"
+                className="hidden sm:flex items-center gap-1.5"
+                title={t('queue.costCenter', { name: item.cost_center_name })}
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span className="truncate max-w-[160px]">{item.cost_center_name}</span>
+              </span>
+            )}
             {/* A staged job shows its time too when it has one: it waits for that
                 time and then for Play (#3819). Without one it waits for Play alone. */}
             {isPending && (!item.manual_start || !!item.scheduled_time) && (
@@ -1351,7 +1362,7 @@ function SortableQueueItem({
                 {/* Waiting for a spool that is too short (Loaded filament
                     first, #3587) is not staged, so there is no Start: this
                     asks the same "Insufficient filament" question (#3659). */}
-                {!item.manual_start && isShortFilamentWaitingReason(item.waiting_reason) && (
+                {!item.manual_start && isShortFilamentWaitingReason(item.waiting_reason, { pinned: item.printer_id != null }) && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -1743,6 +1754,7 @@ interface HistorySectionProps {
   onSortAscToggle: () => void;
   onRemove: (item: PrintQueueItem) => void;
   onRequeue: (item: PrintQueueItem) => void;
+  requeueBusy: boolean;
   timeFormat: TimeFormat;
   batchCollapsed: Record<number, boolean>;
   toggleBatchCollapsed: (id: number) => void;
@@ -1750,6 +1762,7 @@ interface HistorySectionProps {
   hasPermission: (p: any) => boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   canModify: (resource: any, action: any, createdById?: number | null) => boolean;
+  billingEnabled: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
 }
 
@@ -1764,11 +1777,13 @@ function HistorySection({
   onSortAscToggle,
   onRemove,
   onRequeue,
+  requeueBusy,
   timeFormat,
   batchCollapsed,
   toggleBatchCollapsed,
   hasPermission,
   canModify,
+  billingEnabled,
   t,
 }: HistorySectionProps) {
   if (items.length === 0) {
@@ -1841,9 +1856,11 @@ function HistorySection({
                 item={row.item}
                 onRemove={() => onRemove(row.item)}
                 onRequeue={() => onRequeue(row.item)}
+                requeueBusy={requeueBusy}
                 timeFormat={timeFormat}
                 hasPermission={hasPermission}
                 canModify={canModify}
+                billingEnabled={billingEnabled}
                 t={t}
               />
             );
@@ -1922,9 +1939,11 @@ function HistorySection({
                       item={child}
                       onRemove={() => onRemove(child)}
                       onRequeue={() => onRequeue(child)}
+                      requeueBusy={requeueBusy}
                       timeFormat={timeFormat}
                       hasPermission={hasPermission}
                       canModify={canModify}
+                      billingEnabled={billingEnabled}
                       t={t}
                     />
                   ))}
@@ -1974,7 +1993,6 @@ export function QueuePage() {
   }, [filterLabel]);
   const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
   const [editItem, setEditItem] = useState<PrintQueueItem | null>(null);
-  const [requeueItem, setRequeueItem] = useState<PrintQueueItem | null>(null);
   const [confirmAction, setConfirmAction] = useState<{
     type: 'cancel' | 'remove' | 'stop';
     item: PrintQueueItem;
@@ -2245,7 +2263,9 @@ export function QueuePage() {
       const toast = bulkUpdateToast(result);
       showToast(t(toast.key, toast.params), toast.type);
     },
-    onError: () => showToast(t('queue.toast.updateFailed'), 'error'),
+    // The server's reason, e.g. a job's creator who can't print on the new
+    // cost center (#4026).
+    onError: (error: Error) => showToast(error.message || t('queue.toast.updateFailed'), 'error'),
   });
 
   const bulkCancelMutation = useMutation({
@@ -2265,24 +2285,32 @@ export function QueuePage() {
   });
 
   // One request for every copy; the backend skips the jobs it may not copy and says how many.
+  // Re-queue from History is the same copy of one job, with the settings it was queued with (#4018).
   const duplicateMutation = useMutation({
-    mutationFn: ({ items }: { items: PrintQueueItem[]; skipped: number; clearSelection: boolean }) =>
+    mutationFn: ({ items }: { items: PrintQueueItem[]; skipped: number; clearSelection: boolean; requeue?: boolean }) =>
       api.duplicateQueueItems(items.map((item) => item.id)),
-    onSuccess: ({ created_ids, skipped_count }, { skipped, clearSelection }) => {
+    onSuccess: ({ created_ids, skipped_count }, { skipped, clearSelection, requeue }) => {
       if (clearSelection) setSelectedItems([]);
+      if (requeue) {
+        if (created_ids.length) showToast(t('queue.toast.requeued'));
+        else showToast(t('queue.toast.requeueFailed'), 'error');
+        return;
+      }
       const added = created_ids.length;
       const notCopied = skipped + skipped_count;
       if (!added) showToast(t('queue.toast.duplicateFailed'), 'error');
       else if (notCopied) showToast(t('queue.toast.duplicateSkipped', { count: added, skipped: notCopied }), 'warning');
       else showToast(t('queue.toast.duplicated', { count: added }));
     },
-    onError: () => showToast(t('queue.toast.duplicateFailed'), 'error'),
+    onError: (_error, { requeue }) =>
+      showToast(t(requeue ? 'queue.toast.requeueFailed' : 'queue.toast.duplicateFailed'), 'error'),
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['queue'] });
       queryClient.invalidateQueries({ queryKey: ['queue-todo'] }); // #3615
     },
   });
   const runDuplicate = duplicateMutation.mutate;
+  const requeue = (item: PrintQueueItem) => runDuplicate({ items: [item], skipped: 0, clearSelection: false, requeue: true });
   const duplicateContext = useMemo(
     () => ({
       run: (items: PrintQueueItem[]) => runDuplicate({ items, skipped: 0, clearSelection: false }),
@@ -2918,18 +2946,15 @@ export function QueuePage() {
       .sort((a, b) => a.printerName.localeCompare(b.printerName));
   }, [queue]);
 
-  // Models whose "any printer" jobs wait because the last print failed on
-  // every free printer of the model (the scheduler's MODEL_GATE_WAIT_REASON).
+  // Models whose "any printer" jobs wait on a printer whose last print failed.
+  // Named by the scheduler per job (#3965): the job's own target_model is the
+  // version it checked last, and its reason may name other waits too.
   const gateBlockedModels = useMemo<Array<{ model: string; waitingCount: number }>>(() => {
     const counts = new Map<string, number>();
     queue?.forEach((item) => {
-      if (
-        item.status === 'pending' &&
-        !item.printer_id &&
-        item.target_model &&
-        item.waiting_reason === MODEL_GATE_WAIT_REASON
-      ) {
-        counts.set(item.target_model, (counts.get(item.target_model) ?? 0) + 1);
+      if (item.status !== 'pending' || item.printer_id) return;
+      for (const model of item.gate_failed_models ?? []) {
+        counts.set(model, (counts.get(model) ?? 0) + 1);
       }
     });
     return Array.from(counts.entries())
@@ -3235,7 +3260,7 @@ export function QueuePage() {
           sjfEnabled={settings?.queue_shortest_first ?? false}
           onItemClick={(item) => {
             if (['completed', 'failed', 'skipped', 'cancelled'].includes(item.status)) {
-              setRequeueItem(item);
+              if (hasPermission('queue:create') && !duplicateMutation.isPending) requeue(item);
             } else if (item.status === 'pending') {
               setEditItem(item);
             } else if (item.status === 'printing') {
@@ -3255,12 +3280,14 @@ export function QueuePage() {
           onSortByChange={setHistorySortBy}
           onSortAscToggle={() => setHistorySortAsc(!historySortAsc)}
           onRemove={(item) => setConfirmAction({ type: 'remove', item })}
-          onRequeue={setRequeueItem}
+          onRequeue={requeue}
+          requeueBusy={duplicateMutation.isPending}
           timeFormat={timeFormat}
           batchCollapsed={batchCollapsed}
           toggleBatchCollapsed={toggleBatchCollapsed}
           hasPermission={hasPermission}
           canModify={canModify}
+          billingEnabled={settings?.billing_enabled === true}
           t={t}
         />
       ) : (
@@ -3546,18 +3573,6 @@ export function QueuePage() {
           archiveName={queueItemDisplayName(editItem, (n) => t('common.plusNMore', { count: n }))}
           queueItem={editItem}
           onClose={() => setEditItem(null)}
-        />
-      )}
-
-      {/* Re-queue Modal */}
-      {requeueItem && (
-        <PrintModal
-          mode="create"
-          archiveId={requeueItem.archive_id ?? undefined}
-          libraryFileId={requeueItem.library_file_id ?? undefined}
-          archiveName={queueItemDisplayName(requeueItem, (n) => t('common.plusNMore', { count: n }))}
-          preselectPlateId={requeueItem.plate_id}
-          onClose={() => setRequeueItem(null)}
         />
       )}
 

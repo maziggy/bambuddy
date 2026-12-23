@@ -12,6 +12,7 @@ import pytest
 
 from backend.app.core.printer_scope import ALL_PRINTERS
 from backend.app.services.bambu_ftp import FileListResult
+from backend.tests.timelapse_listing import directories_from_files, directories_from_results
 
 # Patch paths for lazy imports inside functions
 _FTP_MODULE = "backend.app.services.bambu_ftp"
@@ -180,7 +181,10 @@ class TestListTimelapseVideos:
             {"name": "video3.avi", "is_directory": False, "size": 500, "path": "/timelapse/video3.avi"},
         ]
 
-        with patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list:
+        with (
+            patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list,
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_files()),
+        ):
             mock_list.return_value = mock_files
 
             from backend.app.main import _list_timelapse_videos
@@ -204,7 +208,10 @@ class TestListTimelapseVideos:
                 return [{"name": "clip.mp4", "is_directory": False, "size": 500, "path": "/record/clip.mp4"}]
             return []
 
-        with patch(f"{_FTP_MODULE}.list_files_async", side_effect=mock_list_files):
+        with (
+            patch(f"{_FTP_MODULE}.list_files_async", side_effect=mock_list_files),
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_files()),
+        ):
             from backend.app.main import _list_timelapse_videos
 
             mp4s, path = await _list_timelapse_videos(mock_printer)
@@ -221,7 +228,10 @@ class TestListTimelapseVideos:
         mock_printer.access_code = "12345678"
         mock_printer.model = "X1C"
 
-        with patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list:
+        with (
+            patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list,
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_files()),
+        ):
             mock_list.return_value = []
 
             from backend.app.main import _list_timelapse_videos
@@ -244,7 +254,10 @@ class TestListTimelapseVideos:
             {"name": "real.mp4", "is_directory": False, "size": 1000, "path": "/timelapse/real.mp4"},
         ]
 
-        with patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list:
+        with (
+            patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list,
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_files()),
+        ):
             mock_list.return_value = mock_files
 
             from backend.app.main import _list_timelapse_videos
@@ -327,6 +340,7 @@ class TestScanForTimelapseWithRetries:
             patch(
                 f"{_FTP_MODULE}.list_files_result_async", AsyncMock(return_value=FileListResult(baseline_files, True))
             ),
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_results()),
             patch("backend.app.main.ws_manager") as mock_ws,
             patch("backend.app.main.asyncio.sleep", new_callable=AsyncMock),
             patch("backend.app.main.ArchiveService", return_value=mock_service),
@@ -376,6 +390,7 @@ class TestScanForTimelapseWithRetries:
             patch(
                 f"{_FTP_MODULE}.list_files_result_async", AsyncMock(return_value=FileListResult(baseline_files, True))
             ),
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_results()),
             patch("backend.app.main.ws_manager") as mock_ws,
             patch("backend.app.main.asyncio.sleep", new_callable=AsyncMock),
             patch("backend.app.main.ArchiveService", return_value=mock_service),
@@ -432,6 +447,7 @@ class TestScanForTimelapseWithRetries:
             patch(
                 f"{_FTP_MODULE}.list_files_result_async", AsyncMock(return_value=FileListResult(baseline_files, True))
             ),
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_results()),
             patch("backend.app.main.ws_manager") as mock_ws,
             patch("backend.app.main.asyncio.sleep", new_callable=AsyncMock),
             patch("backend.app.main.ArchiveService", return_value=mock_service),
@@ -525,6 +541,7 @@ class TestScanForTimelapseWithRetries:
             patch("backend.app.main.async_session", return_value=mock_session),
             patch("backend.app.main._list_timelapse_videos", side_effect=mock_list_mp4s),
             patch(f"{_FTP_MODULE}.list_files_result_async", AsyncMock(return_value=FileListResult([], True))),
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_results()),
             patch("backend.app.main.ws_manager") as mock_ws,
             patch("backend.app.main.asyncio.sleep", new_callable=AsyncMock) as mock_sleep,
             patch("backend.app.main.ArchiveService", return_value=mock_service),
@@ -569,7 +586,10 @@ class TestListTimelapseVideosAvi:
             },
         ]
 
-        with patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list:
+        with (
+            patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list,
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_files()),
+        ):
             mock_list.return_value = mock_files
 
             from backend.app.main import _list_timelapse_videos
@@ -592,7 +612,10 @@ class TestListTimelapseVideosAvi:
             {"name": "VIDEO.AVI", "is_directory": False, "size": 1000, "path": "/timelapse/VIDEO.AVI"},
         ]
 
-        with patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list:
+        with (
+            patch(f"{_FTP_MODULE}.list_files_async", new_callable=AsyncMock) as mock_list,
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_files()),
+        ):
             mock_list.return_value = mock_files
 
             from backend.app.main import _list_timelapse_videos
@@ -655,6 +678,7 @@ class TestListTimelapseVideosAvi:
             patch("backend.app.main.async_session", return_value=mock_session),
             patch("backend.app.main._list_timelapse_videos", side_effect=mock_list_videos),
             patch(f"{_FTP_MODULE}.list_files_result_async", AsyncMock(return_value=FileListResult([], True))),
+            patch(f"{_FTP_MODULE}.list_directories_result_async", new=directories_from_results()),
             patch("backend.app.main.ws_manager") as mock_ws,
             patch("backend.app.main.asyncio.sleep", new_callable=AsyncMock),
             patch("backend.app.main.ArchiveService", return_value=mock_service),

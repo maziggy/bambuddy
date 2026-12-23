@@ -245,6 +245,7 @@ import { NumberInput } from '../components/NumberInput';
 import { getCurrencySymbol } from '../utils/currency';
 import { useUiSettings } from '../hooks/useUiSettings';
 import { isSlicedLibraryFile, mayBeSlicedFileName } from '../utils/libraryFiles';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 /** The spool Bambuddy has assigned to a slot the printer reports loaded but
  *  blank: typically one swapped in mid-print after a runout, which the printer
@@ -2287,6 +2288,7 @@ function PrinterCard({
   spoolmanUrl,
   onGetAssignment,
   onUnassignSpool,
+  unassigningSpool = false,
   spoolmanSpools,
   spoolmanSlotAssignments,
   spoolmanLoading = false,
@@ -2330,6 +2332,8 @@ function PrinterCard({
   spoolmanUrl?: string | null;
   onGetAssignment?: (printerId: number, amsId: number, trayId: number) => SpoolAssignment | undefined;
   onUnassignSpool?: (printerId: number, amsId: number, trayId: number) => void;
+  /** An unassign is running, until the assignments without it are loaded. */
+  unassigningSpool?: boolean;
   spoolmanSpools?: InventorySpool[];
   spoolmanSlotAssignments?: SpoolmanSlotAssignmentRow[];
   spoolmanLoading?: boolean;
@@ -2440,6 +2444,8 @@ function PrinterCard({
   // The controls the user changed in this open: a plan that arrives (or
   // changes) afterwards leaves those alone and fills in the rest.
   const dryingUserEditedRef = useRef(new Set<'temp' | 'hours' | 'filament'>());
+  // What the open filled in, for a plan that has nothing to recommend.
+  const dryingDefaultsRef = useRef<{ filament: string; temp: number; hours: number } | null>(null);
   const editDryingTemp = (temp: number) => {
     dryingUserEditedRef.current.add('temp');
     setDryingTemp(temp);
@@ -2464,9 +2470,15 @@ function PrinterCard({
     const preset = dryingPresets[filType] ?? DRYING_PRESETS['PLA'];
     // The H3C's AMS 3H (n10a) dries at 45-85 °C like the AMS-HT, so it takes the HT presets and range.
     const moduleType = (isAms3hUnit(ams) ? 'n3s' : ams.module_type) as 'n3f' | 'n3s';
-    setDryingFilament(filType);
-    setDryingTemp(preset[moduleType] || preset.n3f);
-    setDryingDuration(moduleType === 'n3s' ? preset.n3s_hours : preset.n3f_hours);
+    const defaults = {
+      filament: filType,
+      temp: preset[moduleType] || preset.n3f,
+      hours: moduleType === 'n3s' ? preset.n3s_hours : preset.n3f_hours,
+    };
+    dryingDefaultsRef.current = defaults;
+    setDryingFilament(defaults.filament);
+    setDryingTemp(defaults.temp);
+    setDryingDuration(defaults.hours);
     setDryingRotateTray(false);
     setDryingStartMode('now');
     setDryingDelayMinutes(120);
@@ -2511,6 +2523,11 @@ function PrinterCard({
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [isDropUploading, setIsDropUploading] = useState(false);
   const printerActionsMenuRef = useRef<HTMLDivElement>(null);
+  // The "More" menu is drawn in a portal at `position: fixed` (#4025): opening
+  // upward inside the card, it ran off the top of the page for a card in the
+  // first row of a short window, and Edit could not be reached.
+  const printerActionsPanelRef = useRef<HTMLDivElement>(null);
+  const [actionsMenuPos, setActionsMenuPos] = useState<{ left: number; top: number; maxHeight?: number } | null>(null);
   // Viewport coordinates, because the camera mode menu is a `ContextMenu` at
   // `position: fixed`. The button sits in the card's footer, so a menu drawn
   // inside the card would have to open upward into the card body; anchored to
@@ -3164,6 +3181,16 @@ function PrinterCard({
   useEffect(() => {
     if (!dryingPlan) return;
     const edited = dryingUserEditedRef.current;
+    if (dryingPlan.temp == null) {
+      // Nothing to recommend, as after unassigning the only spool it counted
+      // (#3975): not that spool's settings, but what the popover opened with.
+      const defaults = dryingDefaultsRef.current;
+      if (!defaults) return;
+      if (!edited.has('temp')) setDryingTemp(defaults.temp);
+      if (!edited.has('hours')) setDryingDuration(defaults.hours);
+      if (!edited.has('filament')) setDryingFilament(defaults.filament);
+      return;
+    }
     const temp = dryingPlan.inlet_safe_temp ?? dryingPlan.temp;
     if (temp != null && !edited.has('temp')) setDryingTemp(clampDryingTemp(temp, dryingPopoverModuleType));
     if (dryingPlan.hours != null && !edited.has('hours')) setDryingDuration(Math.min(24, Math.max(1, dryingPlan.hours)));
@@ -4089,18 +4116,53 @@ function PrinterCard({
     };
   }, [status?.ams_status_main, refreshingSlot]);
 
+  // Above the button when it fits, below it when not, and pinned to the
+  // window (scrolling) when neither side has room.
+  useLayoutEffect(() => {
+    if (!showMenu) {
+      setActionsMenuPos(null);
+      return;
+    }
+    const anchor = printerActionsMenuRef.current?.getBoundingClientRect();
+    const panel = printerActionsPanelRef.current;
+    if (!anchor || !panel) return;
+    const margin = 8;
+    const gap = 8;
+    const height = panel.offsetHeight;
+    const left = Math.max(margin, Math.min(anchor.left, window.innerWidth - panel.offsetWidth - margin));
+    if (anchor.top - gap - height >= margin) {
+      setActionsMenuPos({ left, top: anchor.top - gap - height });
+    } else if (anchor.bottom + gap + height <= window.innerHeight - margin) {
+      setActionsMenuPos({ left, top: anchor.bottom + gap });
+    } else {
+      setActionsMenuPos({ left, top: margin, maxHeight: window.innerHeight - 2 * margin });
+    }
+  }, [showMenu]);
+
   useEffect(() => {
     if (!showMenu) return;
 
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (!printerActionsMenuRef.current?.contains(target)) {
+      if (!printerActionsMenuRef.current?.contains(target) && !printerActionsPanelRef.current?.contains(target)) {
         setShowMenu(false);
       }
     };
+    // A fixed menu would stay put while its button moves away.
+    const handleScroll = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Node) || !printerActionsPanelRef.current?.contains(target)) setShowMenu(false);
+    };
+    const handleResize = () => setShowMenu(false);
 
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
+    };
   }, [showMenu]);
 
   if (shouldHide) {
@@ -4370,8 +4432,19 @@ function PrinterCard({
       >
         <MoreVertical className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
       </Button>
-      {showMenu && (
-        <div className="absolute left-0 bottom-full mb-2 w-48 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg z-20">
+      {showMenu && createPortal(
+        <div
+          ref={printerActionsPanelRef}
+          data-testid="printer-actions-menu"
+          className="fixed w-48 overflow-y-auto bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg z-50"
+          style={{
+            ...cardScaleStyle,
+            left: actionsMenuPos?.left ?? 0,
+            top: actionsMenuPos?.top ?? 0,
+            maxHeight: actionsMenuPos?.maxHeight,
+            visibility: actionsMenuPos ? 'visible' : 'hidden',
+          }}
+        >
           <button
             className={`w-full px-4 py-2 text-left text-sm flex items-center gap-2 ${
               hasPermission('printers:update')
@@ -4491,7 +4564,8 @@ function PrinterCard({
             <Trash2 className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
             {t('common.delete')}
           </button>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -4562,9 +4636,23 @@ function PrinterCard({
       // Assign where the card's slot offers it: on a loaded slot only while no
       // spool is assigned and the spool has no RFID tag (whose tag decides
       // which spool it is); on a blank slot only while it shows no assigned
-      // spool. Elsewhere the card offers Unassign instead.
-      const canAssign = assignable && inventoryReady && hasPermission('inventory:update')
-        && (material ? !assigned && !isBambuLabSpool(tray) : !spool);
+      // spool. Elsewhere the card offers Unassign, and so does the row
+      // (onUnassign): on a loaded slot for an assigned spool without an RFID
+      // tag, on a blank slot for any assigned spool.
+      const canEdit = assignable && inventoryReady && hasPermission('inventory:update');
+      const canAssign = canEdit && (material ? !assigned && !isBambuLabSpool(tray) : !spool);
+      const mayUnassign = material ? !isBambuLabSpool(tray) : notLoaded;
+      const unassign = canEdit && mayUnassign
+        ? spoolmanEnabled
+          ? (spool ? () => onUnassignSpoolmanSpool?.(spool.id) : undefined)
+          : (inventoryAssignment ? () => onUnassignSpool?.(printer.id, assignAmsId, assignTrayId) : undefined)
+        : undefined;
+      // The button goes with the assignment: focus moves to the popover, or it
+      // would fall to the page behind it.
+      const onUnassign = unassign && (() => {
+        dryingPopoverRef.current?.focus({ preventScroll: true });
+        unassign();
+      });
       return {
         slot,
         material: notLoaded ? spool!.material : material,
@@ -4589,6 +4677,8 @@ function PrinterCard({
                 : { type: '', material: undefined, profile: '', color: '', location, emptyKind: getEmptySlotKind(tray) },
             })
           : undefined,
+        onUnassign,
+        unassigning: unassigningSpool,
       };
     });
   };
@@ -4596,9 +4686,11 @@ function PrinterCard({
   return (
     <Card
       id={`printer-card-${printer.id}`}
-      className={`relative flex h-full flex-col ${isSelected ? 'ring-2 ring-bambu-green' : ''} ${selectionMode || viewMode === 'compact' ? 'cursor-pointer' : ''}`}
+      className={`relative flex h-full flex-col ${isSelected ? 'ring-2 ring-bambu-green' : ''} `}
       style={cardScaleStyle}
-      onClick={handleCardClick}
+      // Card adds the pointer cursor whenever it has an onClick, and the click
+      // only does something in compact view or selection mode.
+      onClick={selectionMode || viewMode === 'compact' ? handleCardClick : undefined}
       onDragEnter={handleCardDragEnter}
       onDragOver={handleCardDragOver}
       onDragLeave={handleCardDragLeave}
@@ -8543,7 +8635,7 @@ function PrinterCard({
           <>
             {/* Backdrop */}
             <div
-              className="fixed inset-0 z-[100]"
+              className="fixed inset-0 z-[100] cursor-default"
               data-testid="drying-popover-backdrop"
               onMouseDown={() => {
                 // The click that dismisses the native datetime picker lands
@@ -8573,7 +8665,7 @@ function PrinterCard({
               tabIndex={-1}
               role="dialog"
               aria-label={`${cycleRunning ? t('printers.drying.active') : t('printers.drying.start')}${popoverAmsLabel ? ` · ${popoverAmsLabel}` : ''}`}
-              className="fixed z-[101] flex flex-col w-[280px] outline-none bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl overflow-hidden"
+              className="fixed z-[101] flex flex-col w-[280px] cursor-default outline-none bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-xl shadow-2xl overflow-hidden"
               style={{
                 left: dryingPopoverPos.left,
                 ...(dryingPopoverPos.placement === 'above'
@@ -8954,7 +9046,7 @@ function PrinterCard({
                       }
                     }
                   }}
-                  disabled={planLoading || startPending || scheduleDryingMutation.isPending || (dryingStartMode === 'at_time' && !dryingStartAt)}
+                  disabled={planLoading || unassigningSpool || startPending || scheduleDryingMutation.isPending || (dryingStartMode === 'at_time' && !dryingStartAt)}
                   data-testid="drying-start-confirm"
                   className={`flex-1 min-w-0 px-2 truncate ${DRYING_CONTROL_HEIGHT} bg-bambu-green hover:bg-bambu-green/80 text-white text-[length:var(--pc-t11,11px)] font-semibold rounded-lg transition-colors disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${DRYING_TOUCH_HEIGHT}`}
                 >
@@ -9007,6 +9099,7 @@ function AccessCodeInput({
   return (
     <div className="relative">
       <input
+        {...NO_AUTOFILL_SECRET}
         type={shown ? 'text' : 'password'}
         required={required}
         aria-label={t('printers.accessCode')}
@@ -10601,8 +10694,12 @@ export function PrintersPage() {
   const unassignMutation = useMutation({
     mutationFn: ({ printerId, amsId, trayId }: { printerId: number; amsId: number; trayId: number }) =>
       api.unassignSpool(printerId, amsId, trayId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['spool-assignments'] });
+    onSuccess: (_data, { printerId }) => {
+      // The drying plan counts an assigned spool on a blank slot, and its key
+      // only follows the printer's tray data, so it needs its own refresh.
+      queryClient.invalidateQueries({ queryKey: ['drying-plan', printerId] });
+      // Returned, so it stays pending until the slot no longer shows the spool.
+      return queryClient.invalidateQueries({ queryKey: ['spool-assignments'] });
     },
     // Called fire-and-forget from the card: without this a failure is silent
     // and the spool simply stays assigned.
@@ -10627,7 +10724,10 @@ export function PrintersPage() {
     mutationFn: (spoolmanSpoolId: number) => api.unassignSpoolmanSlot(spoolmanSpoolId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['spoolman-inventory-spools'] });
-      queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] });
+      // Only the spool id is known here, so refresh every printer's drying plan.
+      queryClient.invalidateQueries({ queryKey: ['drying-plan'] });
+      // Returned, so it stays pending until the slot no longer shows the spool.
+      return queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] });
     },
     onError: (error: Error) => showToast(error.message || t('spoolman.unlinkFailed'), 'error'),
   });
@@ -11556,6 +11656,7 @@ export function PrintersPage() {
                       spoolmanUrl={spoolmanStatus?.url}
                       onGetAssignment={getAssignment}
                       onUnassignSpool={(pid, aid, tid) => unassignMutation.mutate({ printerId: pid, amsId: aid, trayId: tid })}
+                      unassigningSpool={unassignMutation.isPending || unassignSpoolmanMutation.isPending}
                       spoolmanSpools={spoolmanSpools}
                       spoolmanSlotAssignments={spoolmanSlotAssignments}
                       spoolmanLoading={spoolmanSpoolsLoading || spoolmanAssignmentsLoading}
@@ -11604,6 +11705,7 @@ export function PrintersPage() {
               spoolmanUrl={spoolmanStatus?.url}
               onGetAssignment={getAssignment}
               onUnassignSpool={(pid, aid, tid) => unassignMutation.mutate({ printerId: pid, amsId: aid, trayId: tid })}
+              unassigningSpool={unassignMutation.isPending || unassignSpoolmanMutation.isPending}
               spoolmanSpools={spoolmanSpools}
               spoolmanSlotAssignments={spoolmanSlotAssignments}
               spoolmanLoading={spoolmanSpoolsLoading || spoolmanAssignmentsLoading}

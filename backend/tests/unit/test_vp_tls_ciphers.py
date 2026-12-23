@@ -32,6 +32,7 @@ from unittest.mock import patch
 
 import pytest
 
+from backend.app.services.virtual_printer import mqtt_server as mqtt_server_module
 from backend.app.services.virtual_printer.bind_server import BindServer
 from backend.app.services.virtual_printer.certificate import CertificateService
 from backend.app.services.virtual_printer.ftp_server import VirtualPrinterFTPServer
@@ -131,10 +132,15 @@ class TestMqttServerTlsCiphers:
         )
 
         captured: dict[str, ssl.SSLContext] = {}
+        # The handshake runs in tls_handler (#4030), so the context is the one
+        # handed to it rather than start_server's ssl= argument.
+        real_tls_handler = mqtt_server_module.tls_handler
 
-        async def _capture(*_args, ssl=None, **_kwargs):
-            captured["ctx"] = ssl
+        def _capture_tls(context, *args, **kwargs):
+            captured["ctx"] = context
+            return real_tls_handler(context, *args, **kwargs)
 
+        async def _capture(*_args, **_kwargs):
             class _FakeServer:
                 sockets = []
 
@@ -149,10 +155,13 @@ class TestMqttServerTlsCiphers:
 
             return _FakeServer()
 
-        with patch("asyncio.start_server", _capture):
+        with (
+            patch("asyncio.start_server", _capture),
+            patch.object(mqtt_server_module, "tls_handler", _capture_tls),
+        ):
             await server.start()
         try:
-            assert "ctx" in captured, "asyncio.start_server was not invoked"
+            assert "ctx" in captured, "tls_handler was not given the server context"
             _assert_required_ciphers(captured["ctx"], "mqtt_server.start")
         finally:
             await server.stop()

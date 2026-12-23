@@ -109,6 +109,15 @@ describe('formatWaitingReason (#3587)', () => {
     ).toBe('H2S: queue.waiting.noMatch(P1); H2C: Busy: P3');
   });
 
+  it('translates the filament-not-loaded reason, not as a filament wait (#4051)', () => {
+    expect(formatWaitingReason('Waiting for filament to be loaded: P3C B-1, B-3', t)).toBe(
+      'queue.waiting.notLoaded(P3C B-1, B-3)',
+    );
+    expect(formatWaitingReason('Busy: P1 | Waiting for filament to be loaded: P3C B-1', t)).toBe(
+      'Busy: P1 | queue.waiting.notLoaded(P3C B-1)',
+    );
+  });
+
   it('leaves busy-only and plain strings untouched', () => {
     expect(formatWaitingReason('Busy: P1 | Busy: P2', t)).toBe('Busy: P1 | Busy: P2');
     expect(formatWaitingReason('Waiting for matching printer', t)).toBe('Waiting for matching printer');
@@ -137,5 +146,31 @@ describe('isShortFilamentWaitingReason', () => {
   it('does not read busy-only or empty reasons', () => {
     expect(isShortFilamentWaitingReason('Busy: P1S left')).toBe(false);
     expect(isShortFilamentWaitingReason(null)).toBe(false);
+  });
+
+  // A job on its own printer names a missing filament next to a short spool
+  // (#3966); "Print anyway" would print without it, so it is not offered.
+  describe('on a job pinned to its printer', () => {
+    const pinned = { pinned: true };
+
+    it('reads short spools only', () => {
+      expect(isShortFilamentWaitingReason('Waiting for filament: PLA (196 g left, needs 505 g) · has priority', pinned)).toBe(true);
+      expect(
+        isShortFilamentWaitingReason('Waiting for filament: PLA (196 g left, needs 505 g), PETG (needs 80 g) · priority in 5 h', pinned),
+      ).toBe(true);
+      expect(isShortFilamentWaitingReason('Waiting for filament: PLA (needs 505 g) | Busy: X1C-1', pinned)).toBe(true);
+    });
+
+    it('does not read a short spool next to a missing filament', () => {
+      expect(
+        isShortFilamentWaitingReason('Waiting for filament: PETG #2850E0, PLA (196 g left, needs 505 g) · has priority', pinned),
+      ).toBe(false);
+      expect(isShortFilamentWaitingReason('Waiting for filament: PLA (needs 505 g), PLA Earth Brown', pinned)).toBe(false);
+    });
+
+    it('leaves an any-model job as it was: one short printer is enough', () => {
+      const reason = 'Waiting for filament: P1S left (needs PLA (Red)); P1S right (needs more filament)';
+      expect(isShortFilamentWaitingReason(reason)).toBe(true);
+    });
   });
 });

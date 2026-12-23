@@ -156,6 +156,7 @@ EVENT_VARIABLES: dict[str, list[str]] = {
     "ha_sensor_alert": ["printer", "sensor", "state", "timestamp", "app_name"],
     "location_ha_sensor_alert": ["location", "sensor", "state", "timestamp", "app_name"],
     "first_layer_complete": ["printer", "filename", "total_layers", "timestamp", "app_name"],
+    "print_paused": ["printer", "filename", "reason", "timestamp", "app_name"],
     "print_pause_upcoming": [
         "printer",
         "filename",
@@ -448,6 +449,13 @@ SAMPLE_DATA: dict[str, dict[str, str]] = {
         "filename": "Benchy.3mf",
         "total_layers": "184",
         "timestamp": "2024-01-15 14:35",
+        "app_name": "Bambuddy",
+    },
+    "print_paused": {
+        "printer": "Bambu X1C",
+        "filename": "Wifi_QR_NFC.3mf",
+        "reason": "Printing paused due to the pause command added to the printing file.",
+        "timestamp": "2024-01-15 16:05",
         "app_name": "Bambuddy",
     },
     "print_pause_upcoming": {

@@ -362,6 +362,7 @@ function ArchiveCard({
   const [showPlateNav, setShowPlateNav] = useState(false);
   const [platePickerPlates, setPlatePickerPlates] = useState<PlateMetadata[] | null>(null);
   const source3mfInputRef = useRef<HTMLInputElement>(null);
+  const printFileInputRef = useRef<HTMLInputElement>(null);
   const f3dInputRef = useRef<HTMLInputElement>(null);
   const timelapseInputRef = useRef<HTMLInputElement>(null);
 
@@ -429,10 +430,24 @@ function ArchiveCard({
     },
   });
 
+  // An archive recorded without its print file is completed from it (#4024).
+  const printFileAttachMutation = useMutation({
+    mutationFn: (file: File) => api.attachPrintFile(archive.id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['archives'] });
+      showToast(t('archives.toast.printFileAttached'));
+    },
+    onError: (error: Error) => {
+      showToast(error.message || t('archives.toast.failedAttachPrintFile'), 'error');
+    },
+  });
+
   const source3mfUploadMutation = useMutation({
     mutationFn: (file: File) => api.uploadSource3mf(archive.id, file),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['archives'] });
+      // The Slice dialog decides from these whether there is a model to slice (#4065).
+      queryClient.invalidateQueries({ queryKey: ['sliceArchiveCapabilities'] });
       showToast(t('archives.toast.source3mfAttached', { filename: data.filename }));
     },
     onError: (error: Error) => {
@@ -444,6 +459,8 @@ function ArchiveCard({
     mutationFn: () => api.deleteSource3mf(archive.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['archives'] });
+      // The Slice dialog decides from these whether there is a model to slice (#4065).
+      queryClient.invalidateQueries({ queryKey: ['sliceArchiveCapabilities'] });
       showToast(t('archives.toast.source3mfRemoved'));
     },
     onError: (error: Error) => {
@@ -685,6 +702,15 @@ function ArchiveCard({
       title: !canModify('archives', 'update', archive.created_by_id) ? t('archives.permission.noUpdateArchives') : undefined,
     }] : []),
     { label: '', divider: true, onClick: () => {} },
+    ...(!archive.file_path ? [{
+      label: t('archives.menu.attachPrintFile'),
+      icon: <Upload className="w-4 h-4" />,
+      onClick: () => printFileInputRef.current?.click(),
+      disabled: !canModify('archives', 'update', archive.created_by_id),
+      title: !canModify('archives', 'update', archive.created_by_id)
+        ? t('archives.permission.noUploadFiles')
+        : t('archives.menu.attachPrintFileHint'),
+    }] : []),
     {
       label: archive.source_3mf_path ? t('archives.menu.downloadSource3mf') : t('archives.menu.uploadSource3mf'),
       icon: <FileCode className="w-4 h-4" />,
@@ -1331,7 +1357,7 @@ function ArchiveCard({
                 </div>
               )}
               {(totals.cost != null || totals.energyCost != null || totals.wearCost != null) && (
-                <div className="flex items-center gap-3 text-bambu-gray">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-bambu-gray" data-testid="archive-costs">
                   {totals.cost != null && (
                     <div
                       className="flex items-center gap-1.5"
@@ -1378,7 +1404,7 @@ function ArchiveCard({
             </div>
           )}
           {(archive.cost != null || archive.energy_cost != null || archive.wear_cost != null) && (
-            <div className="flex items-center gap-3 text-bambu-gray">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-bambu-gray" data-testid="archive-costs">
               {archive.cost != null && (
                 // A running print's cost is an estimate until completion re-prices it (#3261).
                 // A run that did not finish leaves one full print's figure; its
@@ -1905,6 +1931,23 @@ function ArchiveCard({
         />
       )}
 
+      {/* Hidden file input for the print file of an archive without one */}
+      {!archive.file_path && (
+        <input
+          ref={printFileInputRef}
+          type="file"
+          accept=".3mf"
+          className="hidden"
+          data-testid="attach-print-file-input"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              printFileAttachMutation.mutate(file);
+            }
+            e.target.value = '';
+          }}
+        />
+      )}
       {/* Hidden file input for source 3MF upload */}
       <input
         ref={source3mfInputRef}
@@ -2012,6 +2055,7 @@ function ArchiveListRow({
   const [showDeleteTimelapseConfirm, setShowDeleteTimelapseConfirm] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
   const source3mfInputRef = useRef<HTMLInputElement>(null);
+  const printFileInputRef = useRef<HTMLInputElement>(null);
   const f3dInputRef = useRef<HTMLInputElement>(null);
   const timelapseInputRef = useRef<HTMLInputElement>(null);
   const [platePickerPlates, setPlatePickerPlates] = useState<PlateMetadata[] | null>(null);
@@ -2060,10 +2104,24 @@ function ArchiveListRow({
     },
   });
 
+  // An archive recorded without its print file is completed from it (#4024).
+  const printFileAttachMutation = useMutation({
+    mutationFn: (file: File) => api.attachPrintFile(archive.id, file),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['archives'] });
+      showToast(t('archives.toast.printFileAttached'));
+    },
+    onError: (error: Error) => {
+      showToast(error.message || t('archives.toast.failedAttachPrintFile'), 'error');
+    },
+  });
+
   const source3mfUploadMutation = useMutation({
     mutationFn: (file: File) => api.uploadSource3mf(archive.id, file),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['archives'] });
+      // The Slice dialog decides from these whether there is a model to slice (#4065).
+      queryClient.invalidateQueries({ queryKey: ['sliceArchiveCapabilities'] });
       showToast(t('archives.toast.source3mfAttached', { filename: data.filename }));
     },
     onError: (error: Error) => {
@@ -2075,6 +2133,8 @@ function ArchiveListRow({
     mutationFn: () => api.deleteSource3mf(archive.id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['archives'] });
+      // The Slice dialog decides from these whether there is a model to slice (#4065).
+      queryClient.invalidateQueries({ queryKey: ['sliceArchiveCapabilities'] });
       showToast(t('archives.toast.source3mfRemoved'));
     },
     onError: (error: Error) => {
@@ -2302,6 +2362,15 @@ function ArchiveListRow({
       title: !canModify('archives', 'update', archive.created_by_id) ? t('archives.permission.noUpdateArchives') : undefined,
     }] : []),
     { label: '', divider: true, onClick: () => {} },
+    ...(!archive.file_path ? [{
+      label: t('archives.menu.attachPrintFile'),
+      icon: <Upload className="w-4 h-4" />,
+      onClick: () => printFileInputRef.current?.click(),
+      disabled: !canModify('archives', 'update', archive.created_by_id),
+      title: !canModify('archives', 'update', archive.created_by_id)
+        ? t('archives.permission.noUploadFiles')
+        : t('archives.menu.attachPrintFileHint'),
+    }] : []),
     {
       label: archive.source_3mf_path ? t('archives.menu.downloadSource3mf') : t('archives.menu.uploadSource3mf'),
       icon: <FileCode className="w-4 h-4" />,
@@ -3038,6 +3107,23 @@ function ArchiveListRow({
         />
       )}
 
+      {/* Hidden file input for the print file of an archive without one */}
+      {!archive.file_path && (
+        <input
+          ref={printFileInputRef}
+          type="file"
+          accept=".3mf"
+          className="hidden"
+          data-testid="attach-print-file-input"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) {
+              printFileAttachMutation.mutate(file);
+            }
+            e.target.value = '';
+          }}
+        />
+      )}
       {/* Hidden file input for source 3MF upload */}
       <input
         ref={source3mfInputRef}

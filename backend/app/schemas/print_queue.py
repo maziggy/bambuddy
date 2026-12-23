@@ -122,17 +122,19 @@ class PrintQueueItemCreate(BaseModel):
     # Plate ID for multi-plate 3MF files (1-indexed, None = auto-detect/plate 1)
     plate_id: int | None = None
     # Print options. bed_levelling / flow_cali / nozzle_offset_cali are tri-state
-    # (off/on/auto), defaulting to "auto" to match BambuStudio. vibration_cali /
-    # layer_inspect / timelapse stay on/off (BambuStudio exposes no auto for them).
-    bed_levelling: TriState = "auto"
-    flow_cali: TriState = "auto"
-    vibration_cali: bool = True
-    layer_inspect: bool = False
-    timelapse: bool = False
+    # (off/on/auto); vibration_cali / layer_inspect / timelapse stay on/off
+    # (BambuStudio exposes no auto for them). None is "not sent": the job takes
+    # the default from Settings > Print Queue (#4086), as the print dialog and
+    # the virtual printer do. A slicer plugin sends none of them.
+    bed_levelling: TriState | None = None
+    flow_cali: TriState | None = None
+    vibration_cali: bool | None = None
+    layer_inspect: bool | None = None
+    timelapse: bool | None = None
     use_ams: bool = True
     # Nozzle offset calibration — dual-nozzle printers only (#1682). The MQTT
     # layer ignores the value on single-nozzle printers so the wire stays "skip".
-    nozzle_offset_cali: TriState = "auto"
+    nozzle_offset_cali: TriState | None = None
     # Ask for a post-print outcome verdict when this job completes (#1898)
     confirm_outcome: bool = False
     # The file clears its own plate (#3576). None = take it from the library file,
@@ -247,9 +249,15 @@ class PrintQueueItemResponse(BaseModel):
     required_filament_types: list[str] | None = None  # Required filament types for model-based assignment
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
     waiting_reason: str | None = None  # Why this job hasn't started yet (empty once it can)
+    # Models whose printers a waiting "any model" job is held from by their
+    # failed last print, for the Resume banner (#3965). Empty otherwise.
+    gate_failed_models: list[str] = []
     archive_id: int | None  # None if library_file_id is set (archive created at print start)
     library_file_id: int | None  # For queue items from library files
     cost_center_id: int | None = None
+    # The center's name, for the queue row and for an editor who may not
+    # read the center itself (#4026)
+    cost_center_name: str | None = None
     estimated_cost: float | None = None
     position: int
     scheduled_time: UTCDatetime
@@ -662,19 +670,25 @@ class QueueTodoEntry(BaseModel):
     kind: Literal[
         "plate_clear",
         "plate_changer_empty",
+        "no_sd_card",
         "load_filament",
         "start_staged",
         "sensor_interlock",
         "power_on_failed",
+        "last_print_failed",
+        "restore_file",
     ]
     jobs: list[QueueTodoJob]
     # What a load_filament entry waits for: filaments to load, or spools that are too short.
     filaments: list[QueueTodoFilament] = []
-    # Printers where loading ``filaments`` lets a model job start; empty for other kinds.
+    # Printers where loading ``filaments`` lets a model job start, or whose failed
+    # last print holds it (last_print_failed); empty for other kinds.
     printers: list[QueueTodoPrinter] = []
     detail: str | None = None
     # plate_changer_empty: the count a refill resets the plate changer to (#3575).
     plate_capacity: int | None = None
+    # last_print_failed: the model whose printers Resume clears (#4021).
+    model: str | None = None
 
 
 class QueueTodoGroup(BaseModel):

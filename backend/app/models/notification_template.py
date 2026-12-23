@@ -205,6 +205,12 @@ DEFAULT_TEMPLATES = [
         "body_template": "{printer}: {filename}\nPauses in {time_to_pause} (about {eta}), at layer {layer}/{total_layers}",
     },
     {
+        "event_type": "print_paused",
+        "name": "Print Paused",
+        "title_template": "Print Paused",
+        "body_template": "{printer}: {filename}\n{reason}",
+    },
+    {
         "event_type": "test",
         "name": "Test Notification",
         "title_template": "Bambuddy Test",

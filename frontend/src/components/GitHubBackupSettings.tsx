@@ -45,6 +45,7 @@ import { GitHubRestoreModal } from './GitHubRestoreModal';
 import { useToast } from '../contexts/ToastContext';
 import { formatRelativeTime, parseUTCDate } from '../utils/date';
 import { NumberInput } from './NumberInput';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 function formatDateTime(dateStr: string | null): string {
   if (!dateStr) return '-';
@@ -710,6 +711,7 @@ export function GitHubBackupSettings() {
                     {t('backup.repositoryUrl')}
                   </label>
                   <input
+                    {...NO_AUTOFILL}
                     type="text"
                     value={repoUrl}
                     onChange={(e) => { setRepoUrl(e.target.value); setTestResult(null); setSaveError(null); }}
@@ -736,6 +738,7 @@ export function GitHubBackupSettings() {
                     {t('backup.personalAccessToken')} {config?.has_token && <span className="text-green-700 dark:text-green-400">{t('backup.tokenSaved')}</span>}
                   </label>
                   <input
+                    {...NO_AUTOFILL_SECRET}
                     type="password"
                     value={accessToken}
                     onChange={(e) => { setAccessToken(e.target.value); setTestResult(null); setSaveError(null); }}

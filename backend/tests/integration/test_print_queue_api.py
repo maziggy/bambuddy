@@ -1056,6 +1056,16 @@ class TestPrintQueueAPI:
 class TestQueueStartEndpoint:
     """Tests for the /queue/{item_id}/start endpoint."""
 
+    @pytest.fixture(autouse=True)
+    def _printer_reports_trays(self):
+        """The questions are asked while the printer reports its trays (#4022)."""
+        from unittest.mock import MagicMock, patch
+
+        with patch(
+            "backend.app.services.print_scheduler.scheduler.start_mapping_unjudged", MagicMock(return_value=False)
+        ):
+            yield
+
     @pytest.fixture
     async def printer_factory(self, db_session):
         """Factory to create test printers."""
@@ -1176,7 +1186,7 @@ class TestQueueStartEndpoint:
             response = await async_client.post(f"/api/v1/queue/{item.id}/start")
 
         assert response.status_code == 409
-        assert response.json()["detail"] == {"code": "unmatched_filament", "missing": ["PETG #2850E0"]}
+        assert response.json()["detail"] == {"code": "unmatched_filament", "missing": ["PETG #2850E0"], "deficit": []}
         await db_session.refresh(item)
         assert item.manual_start is True
 
@@ -1288,7 +1298,7 @@ class TestQueueStartEndpoint:
 
         item = await queue_item_factory(manual_start=True)
 
-        async def _fake_deficit(_db, _item):
+        async def _fake_deficit(_db, _item, **_kwargs):
             return [
                 fd_module.FilamentDeficit(
                     slot_id=1,
@@ -1334,7 +1344,7 @@ class TestQueueStartEndpoint:
         item = await queue_item_factory(manual_start=True, filament_short=True)
         called_with = {}
 
-        async def _fake_deficit(_db, _item):
+        async def _fake_deficit(_db, _item, **_kwargs):
             called_with["called"] = True
             return [
                 fd_module.FilamentDeficit(

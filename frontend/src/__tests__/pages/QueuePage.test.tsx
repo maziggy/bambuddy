@@ -1894,16 +1894,13 @@ describe('QueuePage', () => {
       expect(requeueButtons.length).toBeGreaterThan(0);
     });
 
-    it('re-queues the plate the job printed (#3395)', async () => {
-      const plate = (index: number) => ({
-        index, name: '', has_thumbnail: false, thumbnail_url: null, objects: [`Part ${index}`],
-        filaments: [], print_time_seconds: 600, filament_used_grams: 5,
-      });
+    it('re-queues the job as a copy with its own settings, without a dialog (#4018)', async () => {
+      const requests: number[][] = [];
       server.use(
-        ...serveQueue(mockQueueItems.map((i) => (i.id === 3 ? { ...i, plate_id: 2 } : i))),
-        http.get('/api/v1/archives/:id/plates', () =>
-          HttpResponse.json({ is_multi_plate: true, plates: [plate(1), plate(2), plate(3)] }),
-        ),
+        http.post('/api/v1/queue/duplicate', async ({ request }) => {
+          requests.push(((await request.json()) as { item_ids: number[] }).item_ids);
+          return HttpResponse.json({ created_ids: [100], skipped_count: 0 });
+        }),
       );
       const user = userEvent.setup();
       render(<QueuePage />);
@@ -1912,9 +1909,25 @@ describe('QueuePage', () => {
       await screen.findByText('Completed Print');
       await user.click(screen.getAllByTitle('Re-queue')[0]);
 
-      await waitFor(() => {
-        expect(screen.getByTestId('selected-plates-summary')).toHaveTextContent(/^Plate 2$/);
-      });
+      await waitFor(() => expect(requests).toEqual([[3]]));
+      expect(await screen.findByText('Re-queued with its original settings')).toBeInTheDocument();
+      expect(screen.queryByTestId('selected-plates-summary')).not.toBeInTheDocument();
+    });
+
+    it('says when a job cannot be re-queued (#4018)', async () => {
+      server.use(
+        http.post('/api/v1/queue/duplicate', () => HttpResponse.json({ created_ids: [], skipped_count: 1 })),
+      );
+      const user = userEvent.setup();
+      render(<QueuePage />);
+
+      await user.click(await screen.findByRole('button', { name: /^History/ }));
+      await screen.findByText('Completed Print');
+      await user.click(screen.getAllByTitle('Re-queue')[0]);
+
+      expect(
+        await screen.findByText("This job can't be re-queued: its file is gone or you may not queue it"),
+      ).toBeInTheDocument();
     });
   });
 
@@ -2292,6 +2305,47 @@ describe('QueuePage', () => {
       await screen.findByText(/needs PLA \(Red\)/);
       expect(screen.queryByTitle('Print Anyway')).not.toBeInTheDocument();
     });
+
+    // A job on its own printer names a missing filament next to its short
+    // spool; "Print Anyway" would print without it (#3966).
+    it('is not offered on a pinned job that also lacks a filament', async () => {
+      server.use(
+        http.get('/api/v1/queue/', () =>
+          HttpResponse.json([
+            {
+              ...waitingItem,
+              printer_id: 1,
+              target_model: null,
+              waiting_reason: 'Waiting for filament: PETG #2850E0, PLA (196 g left, needs 505 g)',
+            },
+          ]),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      await screen.findByText(/PETG #2850E0/);
+      expect(screen.queryByTitle('Print Anyway')).not.toBeInTheDocument();
+    });
+
+    it('is offered on a pinned job whose spools are only short', async () => {
+      server.use(
+        http.get('/api/v1/queue/', () =>
+          HttpResponse.json([
+            {
+              ...waitingItem,
+              printer_id: 1,
+              target_model: null,
+              waiting_reason: 'Waiting for filament: PLA (196 g left, needs 505 g)',
+            },
+          ]),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      expect(await screen.findByTitle('Print Anyway')).toBeInTheDocument();
+    });
   });
 
   describe('filament-not-loaded ▶ flow (#2799)', () => {
@@ -2338,6 +2392,34 @@ describe('QueuePage', () => {
 
       await waitFor(() => expect(secondCallSkippedCheck).toBe(true));
       expect(attempts).toBe(2);
+    });
+
+    // "Print Anyway" skips both checks, so one question names both (#3966).
+    it('names the short spools in the same question', async () => {
+      server.use(
+        http.get('/api/v1/queue/', () => HttpResponse.json([heldItem])),
+        http.post('/api/v1/queue/:id/start', () =>
+          HttpResponse.json(
+            {
+              detail: {
+                code: 'unmatched_filament',
+                missing: ['PETG #2850E0'],
+                deficit: [{ slot_id: 1, required_grams: 270, remaining_grams: 200, filament_type: 'PLA' }],
+              },
+            },
+            { status: 409 },
+          ),
+        ),
+      );
+
+      render(<QueuePage />);
+
+      await userEvent.click(await screen.findByTitle(/Start Print|do not have permission to start prints/i));
+
+      await screen.findByText('Filament not loaded');
+      expect(
+        screen.getByText(/no tray with this filament[\s\S]*PETG #2850E0[\s\S]*Slot 1: needs 270 g, 200 g remaining/),
+      ).toBeInTheDocument();
     });
   });
 
@@ -2479,6 +2561,18 @@ describe('QueuePage', () => {
       await waitFor(() => expect(patchBody).not.toBeNull());
       expect(patchBody!.manual_start).toBe(true);
       expect('gcode_injection' in patchBody!).toBe(false);
+    });
+
+    it("shows the server's reason when the edit is refused (#4026)", async () => {
+      const reason = "owner created this job and can't print on that cost center";
+      server.use(http.patch('/api/v1/queue/bulk', () => HttpResponse.json({ detail: reason }, { status: 403 })));
+
+      const dialog = await openBulkEdit();
+      const stagedRow = screen.getByText('Staged (manual start)').closest('div')!;
+      await userEvent.click(within(stagedRow).getByText('On'));
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+
+      expect(await screen.findByText(reason)).toBeInTheDocument();
     });
   });
 
@@ -2820,8 +2914,8 @@ describe('QueuePage', () => {
   });
 });
 
-describe('QueuePage: jobs held by failed prints on every printer of their model', () => {
-  it('offers Resume for the model', async () => {
+describe('QueuePage: jobs held by failed prints on printers of their model', () => {
+  it('offers Resume for the model the scheduler names', async () => {
     let resumed: string | null = null;
     server.use(
       http.get('/api/v1/queue/', () =>
@@ -2830,9 +2924,11 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
             ...mockQueueItems[0],
             printer_id: null,
             printer_name: null,
-            target_model: 'X1C',
+            // The version checked last, not the one whose printer failed (#3965).
+            target_model: 'P1S',
             require_previous_success: true,
-            waiting_reason: 'The last print failed on every free matching printer',
+            waiting_reason: 'X1C: Last print failed: X1C-1; P1S: Busy: P1S-1',
+            gate_failed_models: ['X1C'],
           },
         ]),
       ),
@@ -2850,6 +2946,28 @@ describe('QueuePage: jobs held by failed prints on every printer of their model'
     await user.click(screen.getAllByRole('button', { name: /resume after failure/i })[1]);
 
     await waitFor(() => expect(resumed).toBe('X1C'));
+  });
+
+  it('offers nothing for a job no failed printer holds', async () => {
+    server.use(
+      http.get('/api/v1/queue/', () =>
+        HttpResponse.json([
+          {
+            ...mockQueueItems[0],
+            printer_id: null,
+            printer_name: null,
+            target_model: 'X1C',
+            require_previous_success: true,
+            waiting_reason: 'Busy: X1C-1',
+            gate_failed_models: [],
+          },
+        ]),
+      ),
+    );
+    render(<QueuePage />);
+
+    expect(await screen.findByText('Busy: X1C-1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /resume after failure/i })).toBeNull();
   });
 });
 

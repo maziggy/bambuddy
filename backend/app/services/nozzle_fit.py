@@ -1,8 +1,9 @@
 """Print each filament from a nozzle of the size the slice is for (#3814).
 
 A dual-nozzle printer can carry two nozzle sizes, an H2D with 0.2 mm on the
-left and 0.4 mm on the right. Without a filament map the slicer prints every
-filament from extruder 1, the left nozzle, so a slice with "Bambu Lab H2D 0.4
+left and 0.4 mm on the right. Without a filament map the slicer picks the
+sides itself (Bambu Studio's CLI puts every filament on extruder 1,
+OrcaSlicer spreads them over both, #4054), so a slice with "Bambu Lab H2D 0.4
 nozzle" came out as G-code for a 0.4 nozzle run through the 0.2 one, with no
 warning. The spool plan (``filament_map``) never looked at sizes either.
 
@@ -61,13 +62,18 @@ def fit_filament_map(
 ) -> list[int] | None:
     """``filament_map`` with every filament on a side of the profile's nozzle size.
 
-    ``filament_map`` is the map so far, ``None`` for the slicer's default (all
-    on extruder 1). ``used_slots`` are the 1-based slots the plate prints
-    with, ``None`` for all; a stand-in for an unused slot stays where it is.
-    ``locked`` are the 0-based filaments the caller placed by hand.
+    ``filament_map`` is the map so far, ``None`` when the slicer is left to
+    pick the sides; it is then fitted as all on extruder 1. ``used_slots``
+    are the 1-based slots the plate prints with, ``None`` for all; a stand-in
+    for an unused slot stays where it is. ``locked`` are the 0-based
+    filaments the caller placed by hand.
 
-    Returns ``filament_map`` itself when nothing moves, so a slice on a
-    printer whose nozzles both fit is sent exactly as before.
+    Returns ``filament_map`` itself when nothing moves and the sizes leave
+    the sides open, so a slice on a printer whose nozzles both fit is sent
+    exactly as before. Without a map, when the sizes decide the side (one
+    fits, the other does not), the fitted map is returned even when nothing
+    moved: the slicer left to itself may put a filament on the other side
+    (OrcaSlicer does, #4054).
     """
     fits = side_fits(printer_json, fitted, model)
     if fits is None or filament_count < 1:
@@ -82,7 +88,20 @@ def fit_filament_map(
         other = AUX_EXTRUDER if side == HOME_EXTRUDER else HOME_EXTRUDER
         if fits.get(side) is False and fits.get(other) is True:
             moved[i] = other
-    return moved if moved != base else filament_map
+    if moved != base or (filament_map is None and _sizes_decide(fits)):
+        return moved
+    return filament_map
+
+
+def _sizes_decide(fits: dict[int, bool | None]) -> bool:
+    """Whether one side has the profile's nozzle size and the other another size."""
+    return sorted(v for v in fits.values() if v is not None) == [False, True]
+
+
+def _constrains(printer_json: str, nozzles: Sequence[FittedNozzle], model: str | None) -> bool:
+    """Whether a printer's nozzles rule out a side: one has another size than the profile's."""
+    fits = side_fits(printer_json, nozzles, model)
+    return fits is not None and any(v is False for v in fits.values())
 
 
 def used_extruders(filament_map: list[int] | None, filament_count: int, used_slots: set[int] | None) -> set[int]:
@@ -150,10 +169,14 @@ def fit_for_printers(
     A slice without a target printer (the Slice dialog, a pipeline for a
     printer class) may print on any of them. When their nozzles call for
     different sides, no one map suits them all, so the map stays as it is
-    and the queue sends the file to a printer whose nozzles fit it.
+    and the queue sends the file to a printer whose nozzles fit it. A printer
+    whose nozzles both fit, or whose sizes are unknown, suits any map and has
+    no say (#4054).
     """
+    model = kwargs.get("model")
+    deciding = [(name, nozzles) for name, nozzles in printers if _constrains(printer_json, nozzles, model)]
     fitted = [
-        fit_filament_map(printer_json, filament_map, filament_count, nozzles, **kwargs) for _, nozzles in printers
+        fit_filament_map(printer_json, filament_map, filament_count, nozzles, **kwargs) for _, nozzles in deciding
     ]
     if not fitted or any(f != fitted[0] for f in fitted[1:]):
         return filament_map

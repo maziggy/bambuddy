@@ -50,6 +50,7 @@ class _Seen:
     awaiting_answer: bool = False  # a preset was sent; the next id is the printer's answer
     tag_idx: str = ""  # the id the tag set at the load; "" when no load was seen
     sent_idx: str = ""  # the filament id of the preset last sent here
+    retried: bool = False  # the send was refused or never applied and was sent again (#4037)
 
 
 # (printer_id, ams_id, tray_id) -> what the slot last reported, for one spool.
@@ -119,6 +120,7 @@ def _should_decide(
         # The same spool loaded again after the slot reported empty.
         seen.tray_info_idx = tray_info_idx
         seen.tag_idx = tray_info_idx
+        seen.retried = False
         return True
     if tag_read:
         # Not on the tag's profile (the re-read still running, say): the report
@@ -154,6 +156,32 @@ def _sent(key: tuple[int, int, int], ok: bool, sent_idx: str = "") -> None:
     else:
         # Nothing reached the printer: the next report decides again.
         seen.tray_info_idx = None
+
+
+def claim_retry(printer_id: int, ams_id: int, tray_id: int, expected_idx: str) -> bool:
+    """True once per load when the preset sent over the tag did not take and is to be sent again (#4037).
+
+    Called when the read-back after a send times out. A printer can refuse the
+    send right after it read the tag (a P3C answered result=fail with no reason),
+    and the slot then reports the tag's id, which the wait for the printer's
+    answer takes for a report from before the send: nothing tried again. Sent
+    once more after the read-back window, when the slot has settled. Only for
+    this module's own send while it still waits for the printer's answer (a
+    report with another id ends the wait), and once per load, so a printer that
+    keeps refusing is not sent it again and again. The send itself goes only
+    while the slot reports the tag's profile, as after a Re-read RFID.
+    """
+    seen = _seen.get((printer_id, ams_id, tray_id))
+    if (
+        seen is None
+        or seen.retried
+        or not seen.awaiting_answer
+        or not seen.sent_idx
+        or not _same_id(seen.sent_idx, expected_idx)
+    ):
+        return False
+    seen.retried = True
+    return True
 
 
 async def _lookup_user(db: AsyncSession, user_id: int | None, user=None):

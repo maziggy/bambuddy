@@ -97,6 +97,23 @@ async def test_create_spool_from_tray_weight_from_remain(db_session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("remain", [0, -1, 101, None, "x"])
+async def test_create_spool_from_tray_unknown_remain_is_full(db_session, remain):
+    """The AMS reports remain 0 for a new spool it has not measured yet (#4041).
+
+    Recorded as used up, the spool never recovered: the weight sync only
+    raises weight_used. So 0 counts as unknown, like the other bad values."""
+    spool = await create_spool_from_tray(db_session, {**SAMPLE_TRAY, "remain": remain})
+    assert spool.weight_used == 0
+
+
+@pytest.mark.asyncio
+async def test_create_spool_from_tray_low_remain_still_counts(db_session):
+    spool = await create_spool_from_tray(db_session, {**SAMPLE_TRAY, "remain": 1})
+    assert spool.weight_used == 990.0
+
+
+@pytest.mark.asyncio
 async def test_create_spool_from_tray_inherits_material_number(db_session):
     """A scanned refill of an already-numbered product arrives costed (#2870).
 

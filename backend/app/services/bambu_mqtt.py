@@ -497,6 +497,65 @@ def _hex_mask(value: object) -> int | None:
     return None
 
 
+class AllZeroExistBitsHold:
+    """Tell a printer's shutdown report from the last spool coming out (#4048).
+
+    A printer shutting down sends one last report with ``tray_exist_bits`` 0
+    and ``power_on_flag`` false; clearing every slot on it deleted the spool
+    assignments (#765), so ``apply_tray_exist_bits`` skips that pattern. But the
+    H2C, H3C and X1C send ``power_on_flag`` false in normal use too, so taking
+    the last spool out looked the same and the slot never emptied.
+
+    The difference is what follows: after a shutdown nothing, after a removal
+    the printer keeps reporting. So the all-zero report is held, and once a
+    report arrives ``CONFIRM_AFTER`` seconds later on the same connection it
+    counts as real. Bits set again, or a report with ``power_on_flag`` true,
+    end it; so does a disconnect.
+    """
+
+    CONFIRM_AFTER = 5.0
+
+    def __init__(self) -> None:
+        self._held_since: float | None = None
+        self.confirmed = False
+
+    def power_on_flag(self, tray_exist_bits, power_on_flag, now: float) -> bool:
+        """The ``power_on_flag`` to give ``apply_tray_exist_bits`` for this report."""
+        if tray_exist_bits is None or tray_exist_bits == "":
+            return power_on_flag
+        if power_on_flag or _exist_bits_int(tray_exist_bits) != 0:
+            self.reset()
+            return power_on_flag
+        if self.confirmed:
+            return True
+        if self._held_since is None:
+            self._held_since = now
+        return False
+
+    @property
+    def held(self) -> bool:
+        return self._held_since is not None
+
+    def due(self, now: float) -> bool:
+        """Has a report arrived long enough after a held all-zero one?"""
+        return not self.confirmed and self._held_since is not None and now - self._held_since >= self.CONFIRM_AFTER
+
+    def confirm(self) -> None:
+        self.confirmed = True
+        self._held_since = None
+
+    def reset(self) -> None:
+        self._held_since = None
+        self.confirmed = False
+
+
+def _exist_bits_int(value) -> int | None:
+    try:
+        return value if isinstance(value, int) else int(value, 16)
+    except (TypeError, ValueError):
+        return None
+
+
 def apply_tray_exist_bits(
     units: list,
     tray_exist_bits_str: str | int | None,
@@ -1884,6 +1943,12 @@ class BambuMQTTClient:
         # reason); cleared when the next start is sent. The start watchdog
         # reads it to stop waiting for a print that will not come.
         self.last_start_refusal: tuple[str, str | None] | None = None
+        # Every gcode_state the printer reported since the last print start was
+        # sent, in order; cleared when the next start is sent. The start
+        # watchdog polls every few seconds, and a printer that refuses a file
+        # during setup (H3C, HMS 0502-4014) can pass through PREPARE between
+        # two polls; this keeps that visible (#3886).
+        self.states_since_start: list[str] = []
         self._is_dual_nozzle: bool = False  # Set when device.extruder.info has >= 2 entries
         self._message_log: deque[MQTTLogEntry] = deque(maxlen=100)
         self._logging_enabled: bool = False
@@ -1912,6 +1977,8 @@ class BambuMQTTClient:
         self._previous_ams_hash: str | None = None  # Track AMS changes
         # Each AMS slot's last presence bit, for on_ams_presence_change (#3756).
         self._slot_presence: dict[tuple[int, int], bool] = {}
+        # An all-zero tray_exist_bits report waiting to be told from a shutdown (#4048).
+        self.exist_bits_hold = AllZeroExistBitsHold()
         # Track external-spool (vt_tray) identity changes separately: the AMS
         # hash above covers only AMS units, so an external-spool-only filament
         # swap would never re-trigger inventory reconciliation (#2575).
@@ -2393,6 +2460,9 @@ class BambuMQTTClient:
             self._dev_mode_probe_failures = 0
             self._connect_time = time.monotonic()
             self._report_messages_since_connect = 0
+            # An all-zero report from before is no longer confirmable: if the
+            # printer shut down, this connection is a new one (#4048).
+            self.exist_bits_hold.reset()
             self._last_ams_cmd_time = 0.0
             self._ams_cmd_unanswered = 0
             # Drop any assignment verifications that were mid-flight before the
@@ -2655,8 +2725,19 @@ class BambuMQTTClient:
             if self._logging_enabled:
                 self._log_message(msg.topic, "in", raw)
             self._process_message(payload)
+            if msg.topic == self.topic_subscribe and self.exist_bits_hold.due(time.monotonic()):
+                self._confirm_all_slots_empty()
         except json.JSONDecodeError:
             pass  # Ignore non-JSON MQTT messages (e.g. binary or malformed payloads)
+
+    def _confirm_all_slots_empty(self) -> None:
+        """The printer kept reporting after an all-zero tray_exist_bits: apply it (#4048)."""
+        self.exist_bits_hold.confirm()
+        logger.info("[%s] Printer still reporting: no spool in any AMS slot, clearing them", self.serial_number)
+        try:
+            self._handle_ams_data({"ams": [], "tray_exist_bits": "0", "power_on_flag": False})
+        except Exception as e:
+            logger.error("[%s] Error clearing AMS slots: %s", self.serial_number, e)
 
     @property
     def _captured_ams_mapping(self):
@@ -4481,7 +4562,13 @@ class BambuMQTTClient:
             listed = {ams_unit.get("id") for ams_unit in ams_list}
             for ams_id in [i for i in existing_by_id if i not in listed]:
                 if unit_reported_absent(ams_id, ams_list, ams_data.get("ams_exist_bits")):
-                    logger.info("[%s] AMS %s no longer attached, removing it", self.serial_number, ams_id)
+                    logger.info(
+                        "[%s] AMS %s no longer attached, removing it (ams_exist_bits=%s, units listed=%d)",
+                        self.serial_number,
+                        ams_id,
+                        ams_data.get("ams_exist_bits"),
+                        len(ams_list),
+                    )
                     del existing_by_id[ams_id]
 
         # Convert back to list, sorted by ID for consistent ordering
@@ -4492,10 +4579,20 @@ class BambuMQTTClient:
         # sync with Bambuddy's AMS card (#1726). See the helper's docstring
         # for the full rationale and the printer-shutdown guard.
         if isinstance(ams_data, dict):
+            held_before = self.exist_bits_hold.held
+            power_on = self.exist_bits_hold.power_on_flag(
+                ams_data.get("tray_exist_bits"), ams_data.get("power_on_flag", True), time.monotonic()
+            )
+            if self.exist_bits_hold.held and not held_before:
+                logger.info(
+                    "[%s] No spool reported in any AMS slot with power_on_flag false: kept until the "
+                    "printer reports again, as a shutdown looks the same",
+                    self.serial_number,
+                )
             apply_tray_exist_bits(
                 merged_ams,
                 ams_data.get("tray_exist_bits"),
-                power_on_flag=ams_data.get("power_on_flag", True),
+                power_on_flag=power_on,
                 log_label=self.serial_number,
                 annotate_exists=True,
             )
@@ -5252,6 +5349,8 @@ class BambuMQTTClient:
 
         # Update state fields
         if "gcode_state" in data:
+            if data["gcode_state"] != self.state.state and len(self.states_since_start) < 32:
+                self.states_since_start.append(data["gcode_state"])
             self.state.state = data["gcode_state"]
         if "gcode_file" in data:
             self.state.gcode_file = data["gcode_file"]
@@ -6412,6 +6511,12 @@ class BambuMQTTClient:
                         ],
                         key=lambda x: x["id"],
                     )
+                    # Which slot each hotend holds, on change: whether a job
+                    # waits for its filament to be loaded follows it (#4051).
+                    hotend_slots = [(n["id"], n["snow"]) for n in self.state.nozzle_rack if n["snow"] is not None]
+                    if hotend_slots and hotend_slots != getattr(self, "_hotend_slots_logged", None):
+                        self._hotend_slots_logged = hotend_slots
+                        logger.debug("[%s] Hotend filament (id, snow): %s", self.serial_number, hotend_slots)
                     if not hasattr(self, "_nozzle_rack_logged") and nozzle_info:
                         self._nozzle_rack_logged = True
                         logger.debug(
@@ -7312,6 +7417,7 @@ class BambuMQTTClient:
             # the archive even before the printer echoes subtask_id back (#1485).
             self.last_dispatch_subtask_id = submission_id
             self.last_start_refusal = None
+            self.states_since_start = []
 
             # Tri-state calibration options → BambuStudio's getValueInt encoding:
             # off=0 (never), on=1 (force every print), auto=2 (printer runs it
@@ -8567,9 +8673,15 @@ class BambuMQTTClient:
         Returns:
             True if command was sent, False otherwise
         """
-        # Use M104 for non-blocking
-        # Always use T parameter for H2D compatibility
-        result = self.send_gcode(f"M104 T{nozzle} S{target}")
+        from backend.app.utils.printer_models import is_dual_nozzle_model
+
+        # M104 is non-blocking. On a two-nozzle printer T picks the nozzle; a
+        # single-nozzle printer gets the plain form its slicer profile sends,
+        # as the H3C ignores "M104 T0 S..." (#3962).
+        if nozzle != 0 or self._is_dual_nozzle or is_dual_nozzle_model(self.model):
+            result = self.send_gcode(f"M104 T{nozzle} S{target}")
+        else:
+            result = self.send_gcode(f"M104 S{target}")
         # H2D quirk: left nozzle (nozzle=1) target isn't reported in MQTT
         # Track it locally so we can display it correctly
         if result and nozzle == 1:

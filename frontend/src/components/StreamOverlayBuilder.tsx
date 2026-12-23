@@ -22,6 +22,7 @@ import { CreateTokenForm } from '../pages/CameraTokensPage';
 import { NumberInput } from './NumberInput';
 import { OverlayFrame } from './OverlayFrame';
 import { OVERLAY_DIMENSIONS, type OverlayLayout } from '../utils/overlayLayout';
+import { NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 type OverlaySize = 'small' | 'medium' | 'large';
 
@@ -351,7 +352,8 @@ export function StreamOverlayBuilder({ onTokenCreated }: { onTokenCreated?: () =
 
       <div className="mb-4 space-y-2">
         <label htmlFor="overlay-builder-import" className="block text-sm font-medium text-white">{t('streamOverlay.builder.importUrl')}</label>
-        <input id="overlay-builder-import" type="password" autoComplete="new-password" spellCheck={false} value={importUrl} disabled={submittingToken || brandingBusy}
+        <input
+          {...NO_AUTOFILL_SECRET} id="overlay-builder-import" type="password" spellCheck={false} value={importUrl} disabled={submittingToken || brandingBusy}
           onChange={(event) => { setImportUrl(event.target.value); setImportError(false); }}
           className="w-full min-w-0 px-3 py-2 bg-bambu-dark rounded-md text-white border border-bambu-dark-tertiary" />
         <button type="button" disabled={submittingToken || brandingBusy || !importUrl.trim()} onClick={importExistingUrl} className="px-3 py-2 bg-bambu-dark-tertiary text-white rounded-md disabled:opacity-50">{t('streamOverlay.builder.importAction')}</button>
@@ -492,11 +494,11 @@ export function StreamOverlayBuilder({ onTokenCreated }: { onTokenCreated?: () =
             {t('streamOverlay.builder.manualToken')}
           </label>
           <input
+            {...NO_AUTOFILL_SECRET}
             id="overlay-builder-manual-token"
             type={revealToken ? 'text' : 'password'}
             value={manualToken}
             disabled={submittingToken}
-            autoComplete="new-password"
             spellCheck={false}
             onChange={(event) => {
               setPreview(false);

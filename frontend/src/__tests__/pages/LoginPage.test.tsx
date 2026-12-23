@@ -847,6 +847,45 @@ describe('LoginPage', () => {
       });
       expect(sessionStorage.getItem('auth_post_login_redirect')).toBeNull();
     });
+
+    // #4082: the token came back for this tab only, so a closed tab or PWA
+    // went through SSO again. The provider's setting carries Remember Me.
+    function autologinStatus(remember: boolean) {
+      server.use(
+        http.get('/api/v1/auth/advanced-auth/status', () =>
+          HttpResponse.json({
+            advanced_auth_enabled: true,
+            smtp_configured: false,
+            local_login_enabled: false,
+            autologin_provider_id: 101,
+            autologin_remember: remember,
+          })
+        ),
+      );
+    }
+
+    it('carries Remember Me through the redirect when the provider keeps autologin sign-ins', async () => {
+      autologinStatus(true);
+      arriveAtLogin();
+      render(<LoginPage />);
+
+      await waitFor(() => {
+        expect(window.location.href).toBe('https://auth.test/authorize?state=xyz');
+      });
+      expect(sessionStorage.getItem('auth_remember_me')).toBe('1');
+    });
+
+    it('keeps an autologin sign-in for the tab only when the provider does not', async () => {
+      autologinStatus(false);
+      sessionStorage.setItem('auth_remember_me', '1');
+      arriveAtLogin();
+      render(<LoginPage />);
+
+      await waitFor(() => {
+        expect(window.location.href).toBe('https://auth.test/authorize?state=xyz');
+      });
+      expect(sessionStorage.getItem('auth_remember_me')).toBeNull();
+    });
   });
 
   // #1333: icon proxy — login page renders <img src> from /icon endpoint

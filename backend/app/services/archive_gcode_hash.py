@@ -25,6 +25,7 @@ import hashlib
 import logging
 import re
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -69,7 +70,17 @@ def gcode_fingerprint(path: Path) -> str | None:
                 for chunk in iter(lambda: handle.read(_CHUNK), b""):
                     digest.update(chunk)
             return digest.hexdigest()
-    except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError, ValueError) as exc:
+    # zlib.error: a damaged plate in a readable zip. EOFError: a file cut short
+    # while it is read.
+    except (
+        OSError,
+        EOFError,
+        zipfile.BadZipFile,
+        zipfile.LargeZipFile,
+        zlib.error,
+        RuntimeError,
+        ValueError,
+    ) as exc:
         logger.debug("G-code fingerprint of %s failed: %s", path, exc)
     return None
 
@@ -103,7 +114,7 @@ async def refresh_gcode_hash_async(archive: PrintArchive) -> None:
 async def fill_gcode_hashes(session_factory, batch: int = 100) -> int:
     """Give every archive not yet read its G-code fingerprint, from its file.
     An archive whose file is missing or unreadable gets ``NO_GCODE``: it is
-    read once. Returns how many were read.
+    read once, and never stops the ones after it. Returns how many were read.
 
     Each is written only while it is still unread: an archive given its file
     meanwhile (``refresh_gcode_hash``) keeps what that read."""
@@ -122,7 +133,11 @@ async def fill_gcode_hashes(session_factory, batch: int = 100) -> int:
             if not rows:
                 return filled
             for row in rows:
-                fingerprint = await asyncio.to_thread(read_gcode_hash, row)
+                try:
+                    fingerprint = await asyncio.to_thread(read_gcode_hash, row)
+                except Exception:
+                    logger.warning("Reading the G-code fingerprint of archive %s failed", row.id, exc_info=True)
+                    fingerprint = NO_GCODE
                 written = await db.execute(
                     update(PrintArchive)
                     .where(PrintArchive.id == row.id, PrintArchive.gcode_hash.is_(None))

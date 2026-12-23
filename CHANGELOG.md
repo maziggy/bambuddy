@@ -2,7 +2,7 @@
 
 All notable changes to Bambuddy will be documented in this file.
 
-## [1.4.1] - Unreleased
+## [1.4.1] - 2026-12-23
 
 ### Added
 - **Print log API and archive export: the queue job, filament colour and who started each print (#3342, requested by @JmanB52D and @seh-len)** — `GET /print-log/` and `GET /archives/{id}/runs` now return `queue_item_id`, the queue job that started each print, so an app that submits jobs can find their prints, reprints included, without matching names or times. The archive export gains three per-print columns: Filament Colour, Started By and Queue Item ID, so it carries every print log field a report needs.

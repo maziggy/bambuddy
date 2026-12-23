@@ -27,6 +27,7 @@ const EMPTY_FORM: OIDCProviderCreate = {
   icon_url: undefined,
   default_group_id: null,
   is_autologin: false,
+  autologin_remember: false,
 };
 
 // ─── Provider form (create / edit) ───────────────────────────────────────────
@@ -204,6 +205,18 @@ function ProviderForm({
             <p className="text-bambu-gray text-xs">{t('settings.oidc.form.autologinDesc')}</p>
           </div>
         </label>
+        {form.is_autologin && (
+          <label className="flex items-center gap-3 cursor-pointer w-full pl-6">
+            <Toggle
+              checked={form.autologin_remember ?? false}
+              onChange={(v) => set('autologin_remember', v)}
+            />
+            <div>
+              <p className="text-white text-sm">{t('settings.oidc.form.autologinRemember')}</p>
+              <p className="text-bambu-gray text-xs">{t('settings.oidc.form.autologinRememberDesc')}</p>
+            </div>
+          </label>
+        )}
       </div>
 
       <div>
@@ -600,6 +613,7 @@ export function OIDCProviderSettings() {
                     icon_url: provider.icon_url ?? undefined,
                     default_group_id: provider.default_group_id ?? null,
                     is_autologin: provider.is_autologin,
+                    autologin_remember: provider.autologin_remember,
                   }}
                   onSave={(data) => updateMutation.mutate({ id: provider.id, data })}
                   onCancel={() => setEditingId(null)}

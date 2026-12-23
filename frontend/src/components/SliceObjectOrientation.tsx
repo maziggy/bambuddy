@@ -26,6 +26,9 @@ interface SliceObjectOrientationProps {
   positions: ObjectPositionMap;
   autoOrient: boolean;
   autoArrange: boolean;
+  /** Placement is locked by copies of the plate, which the slicer lays out
+   *  when slicing, not by an arrange the preview shows (#3865). */
+  copiesPlacement?: boolean;
   /** Archive capability already read by the parent; avoids a duplicate fetch. */
   hasSource?: boolean;
   disabled?: boolean;
@@ -44,6 +47,7 @@ export function SliceObjectOrientation({
   positions = {},
   autoOrient = false,
   autoArrange = false,
+  copiesPlacement = false,
   hasSource,
   disabled = false,
   onRotationsChange,
@@ -351,7 +355,9 @@ export function SliceObjectOrientation({
               {interactionMode === 'move' && (
                 <div className="space-y-2 border-t border-bambu-dark-tertiary pt-3">
                   {movementLocked ? (
-                    <p className="text-xs text-bambu-gray/70">{t('slice.orientation.autoArrangeLocked')}</p>
+                    <p className="text-xs text-bambu-gray/70">
+                      {t(copiesPlacement && !disabled ? 'slice.orientation.copiesLocked' : 'slice.orientation.autoArrangeLocked')}
+                    </p>
                   ) : (
                     (['x', 'y'] as const).map((axis) => (
                       <div key={`${selectedIndex}-position-${axis}`} className="grid grid-cols-[2.5rem_minmax(5rem,1fr)_2.5rem] items-center gap-1.5">

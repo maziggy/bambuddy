@@ -74,7 +74,7 @@ router = APIRouter(tags=["labels"])
 # largest realistic batch (an Avery sheet at 30/page × ~10 pages).
 MAX_LABELS_PER_REQUEST = 500
 
-# PNG export of sheets: pages × dpi. A sheet page is a whole A4 or Letter
+# PNG export of sheets: pages × dpi. A sheet page is a whole A4, Letter or 4 × 6
 # page, rasterised under the process-wide PDFium lock that PDF thumbnails also
 # wait on, so a custom one-label-per-page sheet of 500 spools at 600 dpi would
 # hold it for minutes. 15 000 is 25 pages at 600 dpi, 50 at 300 and 73 at 203;

@@ -1145,8 +1145,10 @@ export interface Archive {
   total_energy_kwh?: number | null;
   total_energy_cost?: number | null;
   total_wear_cost?: number | null;
-  // Where its filament goes, as sliced (#3781). Null until its file has been
-  // read, and for a file without G-code: no breakdown rather than zeros.
+  // Where the filament of its latest print's plate goes, as sliced (#3781).
+  // Null until its file has been read, for a file without G-code, and for a
+  // file of several plates whose printed plate is not known: no breakdown
+  // rather than zeros.
   filament_breakdown?: FilamentBreakdown | null;
 }
 

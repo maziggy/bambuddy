@@ -395,10 +395,18 @@ def parse_gcode_filament_breakdown(lines: Iterable[str]) -> dict | None:
     return {"parts": {part: round(g, 2) for part, g in totals.items()}, "filaments": filaments}
 
 
-def extract_filament_breakdown(file_path: Path, plate_id: int | None = None) -> dict | None:
-    """``parse_gcode_filament_breakdown`` for a sliced 3MF's plate, or a plain
-    ``.gcode`` file, with ``"plate"``: the number of the plate read (None for
-    a plain G-code file). None when the file holds no G-code for that plate.
+# The key of a file's only G-code when it names no plate: a plain ``.gcode``
+# file, or a 3MF of a slicer without the ``plate_<n>`` naming.
+UNNUMBERED_PLATE = ""
+
+
+def extract_filament_breakdowns(file_path: Path) -> dict[str, dict]:
+    """``parse_gcode_filament_breakdown`` for each plate of a sliced 3MF, by
+    plate number like ``extract_plate_estimates_from_3mf``:
+    ``{"2": {"parts": {...}, "filaments": {...}}}``. A plain ``.gcode`` file
+    has one, under ``UNNUMBERED_PLATE``. A plate that feeds no filament is
+    ``{}``, so the file still counts as one of several plates. Empty when no
+    plate has a breakdown (not sliced).
 
     The G-code is streamed from the file rather than read into memory: a large
     print's runs to hundreds of MB.
@@ -406,14 +414,21 @@ def extract_filament_breakdown(file_path: Path, plate_id: int | None = None) -> 
     if file_path.suffix.lower() == ".gcode":
         with file_path.open(encoding="utf-8", errors="ignore") as handle:
             breakdown = parse_gcode_filament_breakdown(handle)
-        return {**breakdown, "plate": None} if breakdown else None
+        return {UNNUMBERED_PLATE: breakdown} if breakdown else {}
+    breakdowns: dict[str, dict] = {}
     with zipfile.ZipFile(file_path, "r") as zf:
-        gcode_path = _printed_plate_gcode_name(zf.namelist(), plate_id)
-        if gcode_path is None:
-            return None
-        with zf.open(gcode_path) as raw:
-            breakdown = parse_gcode_filament_breakdown(io.TextIOWrapper(raw, encoding="utf-8", errors="ignore"))
-    return {**breakdown, "plate": _plate_number_of(gcode_path)} if breakdown else None
+        names = zf.namelist()
+        plates: dict[str, str] = {}
+        for name in names:
+            if name.endswith(".gcode") and (number := _plate_number_of(name)) is not None:
+                plates.setdefault(str(number), name)
+        if not plates and (only := default_plate_gcode_name(names)) is not None:
+            plates[UNNUMBERED_PLATE] = only
+        for plate, name in plates.items():
+            with zf.open(name) as raw:
+                lines = io.TextIOWrapper(raw, encoding="utf-8", errors="ignore")
+                breakdowns[plate] = parse_gcode_filament_breakdown(lines) or {}
+    return breakdowns if any(breakdowns.values()) else {}
 
 
 def extract_layer_filament_usage_from_3mf(

@@ -1640,7 +1640,7 @@ class ArchiveService:
 
             refresh_plate_estimates(existing)
             # Where its filament goes (#3781): the new file's, read in the background.
-            existing.filament_breakdown = None
+            existing.plate_breakdowns = None
             await self.db.commit()
             await self.db.refresh(existing)
             archive_filament_breakdown.request_fill()
@@ -1790,7 +1790,7 @@ class ArchiveService:
 
         refresh_plate_estimates(archive)
         # Where its filament goes (#3781): the new file's, read in the background.
-        archive.filament_breakdown = None
+        archive.plate_breakdowns = None
         await self.db.commit()
         await self.db.refresh(archive)
         archive_filament_breakdown.request_fill()

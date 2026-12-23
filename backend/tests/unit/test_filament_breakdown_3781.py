@@ -19,7 +19,8 @@ import pytest
 
 from backend.app.utils.threemf_tools import (
     FILAMENT_PARTS,
-    extract_filament_breakdown,
+    UNNUMBERED_PLATE,
+    extract_filament_breakdowns,
     mm_to_grams,
     parse_gcode_filament_breakdown,
     parse_gcode_layer_filament_usage,
@@ -36,6 +37,13 @@ def _split(gcode: str) -> dict:
     result = parse_gcode_filament_breakdown(gcode.splitlines())
     assert result is not None
     return result
+
+
+def _fixture(name: str) -> dict:
+    """The breakdown of a fixture, a plain G-code file: its only one."""
+    breakdowns = extract_filament_breakdowns(FIXTURES / name)
+    assert list(breakdowns) == [UNNUMBERED_PLATE]
+    return breakdowns[UNNUMBERED_PLATE]
 
 
 def _slicer_total(path: Path) -> float:
@@ -314,7 +322,7 @@ class TestRealSlices:
         ],
     )
     def test_parts(self, fixture, parts):
-        assert extract_filament_breakdown(FIXTURES / fixture)["parts"] == parts
+        assert _fixture(fixture)["parts"] == parts
 
     @pytest.mark.parametrize(
         "fixture", ["p1s_bambu_studio.gcode", "p1s_orcaslicer.gcode", "h2d_two_nozzles.gcode", "h2d_one_nozzle.gcode"]
@@ -323,13 +331,13 @@ class TestRealSlices:
         """The slicers leave the start-of-print purge out of their figure; the
         rest comes within a few percent of it (more on a print this small,
         where the retractions are a larger share)."""
-        result = extract_filament_breakdown(FIXTURES / fixture)
+        result = _fixture(fixture)
         without_prime_line = sum(result["parts"].values()) - result["parts"]["prime_line"]
 
         assert without_prime_line == pytest.approx(_slicer_total(FIXTURES / fixture), rel=0.1)
 
     def test_each_filament_has_its_own_split(self):
-        result = extract_filament_breakdown(FIXTURES / "h2d_one_nozzle.gcode")
+        result = _fixture("h2d_one_nozzle.gcode")
 
         assert set(result["filaments"]) == {"1", "2"}
         for part in FILAMENT_PARTS:
@@ -337,28 +345,50 @@ class TestRealSlices:
             assert by_slot == pytest.approx(result["parts"][part], abs=0.02)
 
 
+def _three_mf(path: Path, members: dict[str, str]) -> Path:
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("3D/3dmodel.model", "<model/>")
+        for name, gcode in members.items():
+            zf.writestr(name, gcode)
+    return path
+
+
+def _walls(mm: float) -> str:
+    return f"M620 S0A\nM83\n; FEATURE: Outer wall\nG1 E{mm}\n"
+
+
 class TestFromAFile:
-    def test_the_plate_that_printed(self, tmp_path):
-        path = tmp_path / "two.gcode.3mf"
-        with zipfile.ZipFile(path, "w") as zf:
-            zf.writestr("Metadata/plate_2.gcode", "M620 S0A\nM83\n; FEATURE: Outer wall\nG1 E20\n")
-            zf.writestr("Metadata/plate_1.gcode", "M620 S0A\nM83\n; FEATURE: Outer wall\nG1 E10\n")
+    def test_every_plate_has_its_own(self, tmp_path):
+        path = _three_mf(
+            tmp_path / "two.gcode.3mf",
+            {"Metadata/plate_2.gcode": _walls(20), "Metadata/plate_1.gcode": _walls(10)},
+        )
 
-        assert extract_filament_breakdown(path, 2)["parts"]["model"] == _grams(20)
-        assert extract_filament_breakdown(path, 2)["plate"] == 2
-        assert extract_filament_breakdown(path, 1)["plate"] == 1
-        # A plate the file does not hold: never another plate's.
-        assert extract_filament_breakdown(path, 3) is None
+        breakdowns = extract_filament_breakdowns(path)
 
-    def test_a_file_without_gcode_has_none(self, tmp_path):
-        path = tmp_path / "project.3mf"
-        with zipfile.ZipFile(path, "w") as zf:
-            zf.writestr("3D/3dmodel.model", "<model/>")
+        assert {plate: b["parts"]["model"] for plate, b in breakdowns.items()} == {"1": _grams(10), "2": _grams(20)}
 
-        assert extract_filament_breakdown(path) is None
+    def test_a_plate_that_feeds_nothing_still_counts_as_a_plate(self, tmp_path):
+        """Left out, it would leave plate 2 as the file's only plate, which
+        then stands for a print of any."""
+        path = _three_mf(
+            tmp_path / "two.gcode.3mf",
+            {"Metadata/plate_1.gcode": "G28\n", "Metadata/plate_2.gcode": _walls(20)},
+        )
+
+        breakdowns = extract_filament_breakdowns(path)
+
+        assert set(breakdowns) == {"1", "2"}
+        assert breakdowns["1"] == {}
+
+    @pytest.mark.parametrize("members", [{}, {"Metadata/plate_1.gcode": "G28\n"}])
+    def test_a_file_without_a_print_has_none(self, tmp_path, members):
+        assert extract_filament_breakdowns(_three_mf(tmp_path / "project.3mf", members)) == {}
+
+    def test_gcode_without_a_plate_number_is_the_files_only_one(self, tmp_path):
+        path = _three_mf(tmp_path / "other.gcode.3mf", {"Metadata/model.gcode": _walls(10)})
+
+        assert extract_filament_breakdowns(path)[UNNUMBERED_PLATE]["parts"]["model"] == _grams(10)
 
     def test_a_plain_gcode_file(self):
-        result = extract_filament_breakdown(FIXTURES / "p1s_orcaslicer.gcode")
-
-        assert result["plate"] is None
-        assert result["parts"]["purges"] > 0
+        assert _fixture("p1s_orcaslicer.gcode")["parts"]["purges"] > 0

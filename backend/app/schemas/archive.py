@@ -93,12 +93,13 @@ class FilamentParts(BaseModel):
 
 
 class FilamentBreakdown(BaseModel):
-    """Where an archive's filament goes, read from its G-code (#3781)."""
+    """Where the filament of one plate of an archive goes, read from its
+    G-code (#3781)."""
 
     parts: FilamentParts
     # Per filament slot, 1-based as in the slicer.
     filaments: dict[str, FilamentParts] = {}
-    # The plate of the file it was read from; None for a plain G-code file.
+    # The plate it describes; None for a file whose G-code names no plate.
     plate: int | None = None
     total_grams: float
     # Everything but ``model``: what does not end up in the part.
@@ -118,7 +119,7 @@ class FilamentWastePrint(BaseModel):
 class FilamentBreakdownStats(BaseModel):
     """Where the filament of the completed prints in range went (#3781)."""
 
-    # Completed prints counted: those whose file has a breakdown.
+    # Completed prints counted: those whose plate has a breakdown.
     prints: int
     parts: FilamentParts
     total_grams: float
@@ -236,8 +237,10 @@ class ArchiveResponse(BaseModel):
     total_energy_cost: float | None = None
     total_wear_cost: float | None = None
 
-    # Where its filament goes, as sliced (#3781). None until its file has been
-    # read, and for a file without G-code: no breakdown, never zeros.
+    # Where the filament of its latest print's plate (``plate_id``) goes, as
+    # sliced (#3781). None until its file has been read, for a file without
+    # G-code, and for a file of several plates whose printed plate is not
+    # known: no breakdown, never zeros.
     filament_breakdown: FilamentBreakdown | None = None
 
     @model_validator(mode="after")

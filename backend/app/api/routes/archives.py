@@ -52,7 +52,7 @@ from backend.app.schemas.archive import (
 from backend.app.schemas.print_log import PrintLogResponse
 from backend.app.schemas.slicer import SliceRequest
 from backend.app.services.archive import ArchiveService, printed_on_clause
-from backend.app.services.archive_filament_breakdown import breakdown_for_response, breakdown_stats
+from backend.app.services.archive_filament_breakdown import breakdown_stats, plate_breakdown
 from backend.app.services.archive_scope import (
     ScopedView,
     ensure_whole_archive_in_scope,
@@ -668,8 +668,8 @@ def archive_to_response(
         # User tracking (Issue #206)
         "created_by_id": archive.created_by_id,
         "created_by_username": archive.created_by.username if archive.created_by else None,
-        # Where its filament goes, as sliced (#3781)
-        "filament_breakdown": breakdown_for_response(archive.filament_breakdown),
+        # Where its latest print's plate's filament goes, as sliced (#3781)
+        "filament_breakdown": plate_breakdown(archive.plate_breakdowns, archive.plate_id),
     }
 
     # Its videos: every print's own, and the archive's when no print holds it
@@ -1966,19 +1966,20 @@ async def get_archive_stats(
         energy_cost_result = await db.execute(select(func.sum(PrintLogEntry.energy_cost)).where(*base_conditions))
         total_energy_cost = energy_cost_result.scalar() or 0
 
-    # Where the filament went (#3781): completed prints only, since the
-    # breakdown is as sliced and a print stopped part way used less.
+    # Where the filament went (#3781), each print by the plate it printed:
+    # completed prints only, since the breakdown is as sliced and a print
+    # stopped part way used less.
     breakdown_rows = await db.execute(
         select(
             PrintLogEntry.archive_id,
             PrintLogEntry.plate_id,
             PrintArchive.print_name,
-            PrintArchive.filament_breakdown,
+            PrintArchive.plate_breakdowns,
         )
         .join(PrintArchive, PrintArchive.id == PrintLogEntry.archive_id)
         .where(
             PrintLogEntry.status == "completed",
-            PrintArchive.filament_breakdown.is_not(None),
+            PrintArchive.plate_breakdowns.is_not(None),
             *base_conditions,
         )
     )

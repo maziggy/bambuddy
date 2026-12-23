@@ -561,7 +561,7 @@ async def _merge(
             # And its G-code, which the missing file could not give (#1634).
             await refresh_gcode_hash_async(survivor)
             # And where its filament goes (#3781), read in the background.
-            survivor.filament_breakdown = None
+            survivor.plate_breakdowns = None
         for run in runs[archive.id]:
             if run.photos:
                 run.photos = [photos[p] for p in run.photos if p in photos]

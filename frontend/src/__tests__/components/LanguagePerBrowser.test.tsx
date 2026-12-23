@@ -145,7 +145,7 @@ describe('language per browser (#3623)', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: 'Language' }))[0]);
     const select = await screen.findByRole('combobox', { name: 'Language' });
     const labels = Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
-    expect(labels).toHaveLength(17);
+    expect(labels).toHaveLength(18);
     expect(labels).toEqual(expect.arrayContaining(['Čeština', 'Deutsch', '日本語', 'Português (Brasil)']));
   });
 

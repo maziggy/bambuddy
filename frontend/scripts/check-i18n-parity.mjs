@@ -495,6 +495,60 @@ const UK_COGNATES = [
   '(25%, 50%, 75%)',
 ];
 
+// Vietnamese keeps only brand names, acronyms and placeholder-only formats
+// verbatim; every prose string in vi.ts is translated.
+const VI_COGNATES = [
+  'URL *',
+  'MakerWorld: {{designer}}',
+  '{{printer}}: {{error}}',
+  'Bambu Cloud', 'Orca Cloud',
+  'Sport (124%)', 'Ludicrous (166%)',
+  'email',
+  '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}',
+  'EC984C,#6CD4BC,A66EB9,D87694',
+  '({{count}}/8)',
+  '(25%, 50%, 75%)',
+  // Loanwords, brands, acronyms, protocol/field names and placeholders that
+  // Vietnamese UIs use verbatim:
+  'Filament', 'MakerWorld', '{{label}}: {{name}}', '{{external}} · {{names}}',
+  'Camera', 'Tungsten Carbide', 'TPU 2.85 mm', 'Firmware',
+  'Ethernet', '{{filament}} @ {{temp}}°C', 'WiFi: {{signal}} dBm - {{strength}}', 'OK',
+  'GCODE', 'SOURCE', '{{weight}}g', 'MakerWorld: {{designer}}',
+  '{{name}} - Timelapse', 'Pipeline', 'SJF', 'G-code',
+  'Timelapse', 'Filament (g)', 'WLED', 'SpoolBuddy',
+  'LDAP', 'SSO / OIDC', 'NFC', 'Search Base DN',
+  'Spoolman', '3D Filament Profiles', 'API Browser', 'Admin',
+  'Slicer', 'Hex', 'EU (DD/MM/YYYY)', 'ISO (YYYY-MM-DD)',
+  'Bambu Studio', 'OrcaSlicer', 'http://192.168.1.61:1984/api/frame.jpeg?src=printer', 'Home Assistant',
+  'Prometheus Metrics', 'Issuer URL', 'Client ID', 'Client Secret',
+  'Scopes', 'email', 'Filament {{n}}', '{{shown}} / {{total}}',
+  '{{printer}}: {{error}}', 'your.email@example.com', '000000', 'XXXXXXXX',
+  'Email', 'user@example.com', 'Browser source: {{width}} × {{height}} px', 'Bambu Cloud',
+  'Orca Cloud', 'K-Profiles', 'Pressure Advance', 'README',
+  'https://printables.com/model/...', 'URL', 'https://makerworld.com/...', 'CPU',
+  'Python', 'Filament {{index}} ({{type}})', '{{name}} — {{stage}} ({{percent}}%) — {{elapsed}}', 'Cool Plate',
+  'Cool Plate SuperTack', 'Engineering Plate', 'Smooth PEI Plate / High Temp Plate', 'Textured PEI Plate',
+  '(Spoolman)', 'A4 (210 × 297 mm)', 'US Letter (215.9 × 279.4 mm)', 'A4',
+  'Letter', 'EC984C,#6CD4BC,A66EB9,D87694', 'Silk', 'Galaxy',
+  'Gradient', 'AMS', '?', 'K',
+  'https://github.com/username/repo-name', 'https://gitea.example.com/username/repo-name', 'https://forgejo.example.com/username/repo-name', 'https://gitlab.com/username/repo-name',
+  'GitHub', 'GitLab', 'Gitea', 'Forgejo',
+  'Commit', '0.020', '{{name}} ({{code}}, serial {{prefix}}…)', '({{count}}/8)',
+  'Proxy', 'SHA-256', '{{count}} filament', 'ON, true, 1',
+  'JSON Path', 'Live Activities (iOS)', 'Notify!', 'CallMeBot/WhatsApp',
+  'ntfy', 'Pushover', 'Telegram', 'Discord',
+  'Webhook', 'Bark', 'Gotify', '(25%, 50%, 75%)',
+  'API Key', 'Auth Token', 'User Key', 'App Token',
+  'Bot Token', 'Chat ID', 'K Profile (Pressure Advance)', 'Hex: #{{hex}}',
+  'BamBuddy', '-', 'Backend', '~{{weight}}g filament',
+  'K-Profile', 'N/A', 'Host', 'API Token',
+  'Kernel', 'Runtime', 'LAN Developer Mode', 'your@email.com',
+  'Obico', 'OctoEverywhere', 'Gadget API key', 'Manyfold',
+  'http://192.168.1.10:3214', 'Client secret', 'Support', 'Skirt / brim',
+  'Callback URL', 'Cam Wall', 'SKU', 'ROP',
+  'SS', 'CSV',
+];
+
 // Dutch cognates. Dutch shares most technical UI vocabulary with English
 // verbatim -- printer, filament, status, nozzle, timelapse, dashboard --
 // and the slicer feature names (support, ironing, prime tower, gap fill)
@@ -630,6 +684,7 @@ const IDENTICAL_TO_EN_ALLOWED = {
   tr: new Set(TR_COGNATES),
   ru: new Set(RU_COGNATES),
   uk: new Set(UK_COGNATES),
+  vi: new Set(VI_COGNATES),
   nl: new Set(NL_COGNATES),
   pl: new Set(PL_COGNATES),
   cs: new Set(CS_COGNATES),

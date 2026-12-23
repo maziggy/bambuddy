@@ -24,6 +24,7 @@ const LOCALE_LOADERS: Record<string, () => Promise<{ default: ResourceLanguage }
   tr: () => import('./locales/tr'),
   ru: () => import('./locales/ru'),
   uk: () => import('./locales/uk'),
+  vi: () => import('./locales/vi'),
 };
 
 /** A language's file with the plural forms it lacks filled in from `_other`.
@@ -82,7 +83,7 @@ export const localeBackend: BackendModule = {
   },
 };
 
-const SUPPORTED_LNGS = ['en', 'cs', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'sv', 'tr', 'uk', 'zh-CN', 'zh-TW'];
+const SUPPORTED_LNGS = ['en', 'cs', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'sv', 'tr', 'uk', 'vi', 'zh-CN', 'zh-TW'];
 const APPLIANCE_CONSUMED_KEY = 'bambuddy_appliance_locale_consumed';
 
 /** Keep `<html lang>` on the language in use. Left at "en", a page shown in

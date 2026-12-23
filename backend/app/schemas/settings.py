@@ -173,7 +173,7 @@ class AppSettings(BaseModel):
     )
 
     # Language
-    language: str = Field(default="en", description="UI language (en, de, fr, ja, it, pt-BR)")
+    language: str = Field(default="en", description="UI language (en, de, fr, ja, it, pt-BR, vi)")
     notification_language: str = Field(default="en", description="Language for push notifications (en, de)")
 
     # Bed cooled notification threshold

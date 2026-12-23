@@ -2,6 +2,9 @@
 
 All notable changes to Bambuddy will be documented in this file.
 
+## [1.4.1] - Unreleased
+
+
 ## [1.4.0] - 2026-12-11
 
 ### Added

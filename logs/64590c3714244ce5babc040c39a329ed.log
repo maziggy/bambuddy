@@ -1,0 +1,200 @@
+2026-12-23 22:12:18,692 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel refused: result=fail reason= ams_id=254 tray_id=254
+2026-12-23 22:12:18,707 INFO [uvicorn.access] [-] [IP]:53007 - "POST /api/v1/inventory/assignments HTTP/1.1" 200
+2026-12-23 22:12:18,859 INFO [uvicorn.access] [-] [IP]:53007 - "POST /api/v1/printers/2/refresh-status HTTP/1.1" 200
+2026-12-23 22:12:19,637 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Assignment verified: AMS255-T0 now reports GFL99 (kprofile_applied=False)
+2026-12-23 22:12:21,598 INFO [backend.app.main] [-] [Printer 2] Broadcasting AMS change via WebSocket
+2026-12-23 22:12:21,617 INFO [backend.app.main] [-] Auto-unlink: spool 3 AMS255-T0 — fingerprint mismatch but tray matches spool, updating fp
+2026-12-23 22:12:27,702 INFO [backend.app.services.bambu_mqtt] [85ff6f3c] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/3, seq_id=41)
+2026-12-23 22:12:27,716 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=41, 1 profiles, matched=True
+2026-12-23 22:12:27,717 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 1 K-profiles for nozzle=0.4
+2026-12-23 22:12:27,717 INFO [backend.app.services.bambu_mqtt] [85ff6f3c] [[SERIAL]] Got 1 K-profiles for nozzle=0.4 on attempt 1
+2026-12-23 22:12:52,005 INFO [backend.app.api.routes.support] [77d33314] Log level changed to DEBUG
+2026-12-23 22:12:52,006 INFO [backend.app.api.routes.bug_report] [77d33314] Bug report: enabled debug logging
+2026-12-23 22:12:52,006 DEBUG [backend.app.services.bambu_mqtt] [77d33314] [[SERIAL]] Requesting status update (pushall)
+2026-12-23 22:12:52,008 INFO [uvicorn.access] [-] [IP]:53031 - "POST /api/v1/bug-report/start-logging HTTP/1.1" 200
+2026-12-23 22:12:52,045 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-23 22:12:52,046 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] AMS dict fields: {'ams_exist_bits': '0', 'tray_exist_bits': '0', 'tray_is_bbl_bits': '0', 'tray_tar': '255', 'tray_now': '254', 'tray_pre': '254', 'tray_read_done_bits': '0', 'tray_reading_bits': '0', 'version': 1, 'insert_flag': False, 'power_on_flag': False}
+2026-12-23 22:12:52,046 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] tray_now updated: 254
+2026-12-23 22:12:52,047 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Merged AMS data: 0 new units, 0 total
+2026-12-23 22:12:52,048 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_status: 0 (main=0, sub=0)
+2026-12-23 22:12:52,048 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:12:52,049 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-12-23 22:12:52,049 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-12-23 22:12:52,049 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber heating calculated: target=0.0, current=5.0, heating=False, respect_local=False
+2026-12-23 22:12:52,050 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Chamber temp updated to: 5.0, target: 0.0, heating: False
+2026-12-23 22:12:52,051 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 22:12:52,051 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ipcam field: {'ipcam_dev': '1', 'ipcam_record': 'disable', 'timelapse': 'disable', 'resolution': '', 'tutk_server': 'disable', 'mode_bits': 3}
+2026-12-23 22:12:52,051 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:12:52,052 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'off'}]
+2026-12-23 22:12:52,052 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 
+2026-12-23 22:12:56,094 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:12:56,095 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -65dBm
+2026-12-23 22:12:58,112 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:12:58,112 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:13:00,134 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:00,135 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -65dBm
+2026-12-23 22:13:02,148 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:02,148 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:13:13,206 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-23 22:13:13,206 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:13,206 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-12-23 22:13:13,207 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-12-23 22:13:13,207 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 22:13:13,207 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'off'}]
+2026-12-23 22:13:13,207 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 
+2026-12-23 22:13:15,216 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:15,217 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -68dBm
+2026-12-23 22:13:19,234 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:19,235 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:13:21,244 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:21,245 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -66dBm
+2026-12-23 22:13:21,869 DEBUG [backend.app.api.routes.printers] [9674988c] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-23 22:13:21,870 DEBUG [backend.app.api.routes.printers] [9674988c] Using tray_now directly as global ID: 254
+2026-12-23 22:13:22,517 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: extrusion_cali_get
+2026-12-23 22:13:22,518 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_get content: {"command": "extrusion_cali_get", "filament_id": "", "nozzle_diameter": "0.6", "sequence_id": "20014", "filaments": [], "reason": "success", "result": "success"}
+2026-12-23 22:13:22,519 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Adopted unsolicited K-profile table: nozzle=0.6, 0 profiles
+2026-12-23 22:13:23,257 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:23,258 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:13:23,519 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: extrusion_cali_get
+2026-12-23 22:13:23,519 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_get content: {"command": "extrusion_cali_get", "filament_id": "", "nozzle_diameter": "0.8", "sequence_id": "20015", "filaments": [], "reason": "success", "result": "success"}
+2026-12-23 22:13:23,520 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Adopted unsolicited K-profile table: nozzle=0.8, 0 profiles
+2026-12-23 22:13:27,278 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:28,011 DEBUG [backend.app.main] [-] Recorded 3 printer sensor history entries
+2026-12-23 22:13:29,290 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:31,299 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:31,299 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -66dBm
+2026-12-23 22:13:33,314 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:33,315 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -68dBm
+2026-12-23 22:13:37,328 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:37,329 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -66dBm
+2026-12-23 22:13:39,342 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:39,343 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -65dBm
+2026-12-23 22:13:41,353 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:41,354 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:13:45,367 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:45,368 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -68dBm
+2026-12-23 22:13:46,736 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: ams_filament_setting
+2026-12-23 22:13:46,736 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting content: {"ams_id": 255, "command": "ams_filament_setting", "nozzle_temp_max": 0, "nozzle_temp_min": 0, "sequence_id": "20016", "setting_id": "", "slot_id": 0, "tray_color": "FFFFFF00", "tray_id": 254, "tray_info_idx": "", "tray_type": "", "reason": "success", "result": "success"}
+2026-12-23 22:13:46,737 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting response: {'ams_id': 255, 'command': 'ams_filament_setting', 'nozzle_temp_max': 0, 'nozzle_temp_min': 0, 'sequence_id': '20016', 'setting_id': '', 'slot_id': 0, 'tray_color': 'FFFFFF00', 'tray_id': 254, 'tray_info_idx': '', 'tray_type': '', 'reason': 'success', 'result': 'success'}
+2026-12-23 22:13:47,176 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: extrusion_cali_sel
+2026-12-23 22:13:47,177 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel content: {"ams_id": 255, "cali_idx": -1, "command": "extrusion_cali_sel", "filament_id": "GFL99", "nozzle_diameter": "0.4", "sequence_id": "20017", "slot_id": 0, "tray_id": 255, "reason": "success", "result": "success"}
+2026-12-23 22:13:47,177 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel response: {'ams_id': 255, 'cali_idx': -1, 'command': 'extrusion_cali_sel', 'filament_id': 'GFL99', 'nozzle_diameter': '0.4', 'sequence_id': '20017', 'slot_id': 0, 'tray_id': 255, 'reason': 'success', 'result': 'success'}
+2026-12-23 22:13:47,795 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:49,807 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] External spool (vt_tray) changed, triggering sync callback
+2026-12-23 22:13:49,808 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:49,809 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -65dBm
+2026-12-23 22:13:49,809 INFO [backend.app.main] [-] [Printer 2] Broadcasting AMS change via WebSocket
+2026-12-23 22:13:49,829 INFO [backend.app.main] [-] Auto-unlink: spool 3 AMS255-T0 — fingerprint mismatch (cur=FFFFFF00/ fp=3C3C3CFF/PLA spool=3C3C3CFF/PLA)
+2026-12-23 22:13:49,830 INFO [backend.app.main] [-] Auto-unlinked 1 stale spool assignments for printer 2
+2026-12-23 22:13:51,817 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:55,833 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:55,833 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:13:57,842 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:13:57,843 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -65dBm
+2026-12-23 22:13:59,855 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:14:01,739 INFO [backend.app.api.routes.inventory] [bff4a1d5] Spool assign: realigning tray_info_idx 'GFL99' → 'GFL99', setting_id 'PFUSb17fd023d05370' → 'PF13332920921943155' (source=printer)
+2026-12-23 22:14:01,739 INFO [backend.app.services.bambu_mqtt] [bff4a1d5] [[SERIAL]] Publishing ams_filament_setting: AMS 255, tray 0, tray_info_idx=GFL99, setting_id=PF13332920921943155
+2026-12-23 22:14:01,740 DEBUG [backend.app.services.bambu_mqtt] [bff4a1d5] [[SERIAL]] ams_filament_setting command: {"print": {"command": "ams_filament_setting", "ams_id": 255, "tray_id": 254, "slot_id": 0, "tray_info_idx": "GFL99", "tray_type": "PLA", "tray_sub_brands": "Sunlu PLA Matte", "tray_color": "3C3C3CFF", "nozzle_temp_min": 190, "nozzle_temp_max": 240, "sequence_id": "0", "setting_id": "PF13332920921943155"}}
+2026-12-23 22:14:01,741 INFO [backend.app.services.bambu_mqtt] [bff4a1d5] [[SERIAL]] Publishing extrusion_cali_sel: AMS 255, tray 0, cali_idx=831
+2026-12-23 22:14:01,741 DEBUG [backend.app.services.bambu_mqtt] [bff4a1d5] [[SERIAL]] extrusion_cali_sel command: {"print": {"command": "extrusion_cali_sel", "cali_idx": 831, "filament_id": "GFL99", "nozzle_diameter": "0.4", "ams_id": 254, "tray_id": 254, "slot_id": 0, "sequence_id": "0"}}
+2026-12-23 22:14:01,748 INFO [backend.app.api.routes.inventory] [bff4a1d5] Auto-configured AMS slot ams=255 tray=0 for spool 3 on printer 2
+2026-12-23 22:14:01,749 DEBUG [backend.app.services.bambu_mqtt] [bff4a1d5] [[SERIAL]] Requesting status update (pushall)
+2026-12-23 22:14:01,757 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: ams_filament_setting
+2026-12-23 22:14:01,758 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting content: {"command": "ams_filament_setting", "ams_id": 255, "tray_id": 254, "slot_id": 0, "tray_info_idx": "GFL99", "tray_type": "PLA", "tray_sub_brands": "Sunlu PLA Matte", "tray_color": "3C3C3CFF", "nozzle_temp_min": 190, "nozzle_temp_max": 240, "sequence_id": "0", "setting_id": "PF13332920921943155", "reason": "success", "result": "success"}
+2026-12-23 22:14:01,759 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting response: {'command': 'ams_filament_setting', 'ams_id': 255, 'tray_id': 254, 'slot_id': 0, 'tray_info_idx': 'GFL99', 'tray_type': 'PLA', 'tray_sub_brands': 'Sunlu PLA Matte', 'tray_color': '3C3C3CFF', 'nozzle_temp_min': 190, 'nozzle_temp_max': 240, 'sequence_id': '0', 'setting_id': 'PF13332920921943155', 'reason': 'success', 'result': 'success'}
+2026-12-23 22:14:01,767 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: extrusion_cali_sel
+2026-12-23 22:14:01,768 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel content: {"command": "extrusion_cali_sel", "cali_idx": 831, "filament_id": "GFL99", "nozzle_diameter": "0.4", "ams_id": 254, "tray_id": 254, "slot_id": 0, "sequence_id": "0", "reason": "", "result": "fail"}
+2026-12-23 22:14:01,771 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel response: {'command': 'extrusion_cali_sel', 'cali_idx': 831, 'filament_id': 'GFL99', 'nozzle_diameter': '0.4', 'ams_id': 254, 'tray_id': 254, 'slot_id': 0, 'sequence_id': '0', 'reason': '', 'result': 'fail'}
+2026-12-23 22:14:01,772 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel refused: result=fail reason= ams_id=254 tray_id=254
+2026-12-23 22:14:01,783 INFO [uvicorn.access] [-] [IP]:53059 - "POST /api/v1/inventory/assignments HTTP/1.1" 200
+2026-12-23 22:14:01,813 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-23 22:14:01,820 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] External spool (vt_tray) changed, triggering sync callback
+2026-12-23 22:14:01,822 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:14:01,824 INFO [backend.app.main] [-] [Printer 2] Broadcasting AMS change via WebSocket
+2026-12-23 22:14:01,825 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-12-23 22:14:01,827 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-12-23 22:14:01,835 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 22:14:01,839 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'off'}]
+2026-12-23 22:14:01,844 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 
+2026-12-23 22:14:01,927 DEBUG [backend.app.services.bambu_mqtt] [2befa313] [[SERIAL]] Requesting status update (pushall)
+2026-12-23 22:14:01,931 INFO [uvicorn.access] [-] [IP]:53061 - "POST /api/v1/printers/2/refresh-status HTTP/1.1" 200
+2026-12-23 22:14:01,944 DEBUG [backend.app.api.routes.printers] [0ee2b706] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-23 22:14:01,944 DEBUG [backend.app.api.routes.printers] [0ee2b706] Using tray_now directly as global ID: 254
+2026-12-23 22:14:02,822 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-23 22:14:02,823 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:14:02,824 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-12-23 22:14:02,824 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-12-23 22:14:02,825 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 22:14:02,826 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:14:02,826 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'off'}]
+2026-12-23 22:14:02,827 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 
+2026-12-23 22:14:04,833 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] External spool (vt_tray) changed, triggering sync callback
+2026-12-23 22:14:04,834 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Assignment verified: AMS255-T0 now reports GFL99 (kprofile_applied=False)
+2026-12-23 22:14:04,834 INFO [backend.app.main] [-] [Printer 2] Broadcasting AMS change via WebSocket
+2026-12-23 22:14:04,835 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:14:04,892 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Publishing extrusion_cali_sel: AMS 255, tray 0, cali_idx=831
+2026-12-23 22:14:04,893 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel command: {"print": {"command": "extrusion_cali_sel", "cali_idx": 831, "filament_id": "GFL99", "nozzle_diameter": "0.4", "ams_id": 254, "tray_id": 254, "slot_id": 0, "sequence_id": "0"}}
+2026-12-23 22:14:04,893 INFO [backend.app.services.kprofile_drift] [-] [Printer 2] AMS255-T0 lost its K-profile (cali_idx=-1): re-selected stored profile 'Sunlu PLA Matte P1S' (cali_idx=831), attempt 1
+2026-12-23 22:14:04,908 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: extrusion_cali_sel
+2026-12-23 22:14:04,909 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel content: {"command": "extrusion_cali_sel", "cali_idx": 831, "filament_id": "GFL99", "nozzle_diameter": "0.4", "ams_id": 254, "tray_id": 254, "slot_id": 0, "sequence_id": "0", "reason": "", "result": "fail"}
+2026-12-23 22:14:04,909 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel response: {'command': 'extrusion_cali_sel', 'cali_idx': 831, 'filament_id': 'GFL99', 'nozzle_diameter': '0.4', 'ams_id': 254, 'tray_id': 254, 'slot_id': 0, 'sequence_id': '0', 'reason': '', 'result': 'fail'}
+2026-12-23 22:14:04,910 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel refused: result=fail reason= ams_id=254 tray_id=254
+2026-12-23 22:14:04,991 INFO [backend.app.api.routes.cloud] [6e940cbf] get_filament_info called with 1 IDs: ['GFL99']
+2026-12-23 22:14:05,101 INFO [backend.app.api.routes.inventory] [-] Spool assign: realigning tray_info_idx 'GFL99' → 'GFL99', setting_id 'PFUSb17fd023d05370' → 'PF13332920921943155' (source=printer)
+2026-12-23 22:14:05,101 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Publishing ams_filament_setting: AMS 255, tray 0, tray_info_idx=GFL99, setting_id=PF13332920921943155
+2026-12-23 22:14:05,102 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting command: {"print": {"command": "ams_filament_setting", "ams_id": 255, "tray_id": 254, "slot_id": 0, "tray_info_idx": "GFL99", "tray_type": "PLA", "tray_sub_brands": "Sunlu PLA Matte", "tray_color": "3C3C3CFF", "nozzle_temp_min": 190, "nozzle_temp_max": 240, "sequence_id": "0", "setting_id": "PF13332920921943155"}}
+2026-12-23 22:14:05,103 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Publishing extrusion_cali_sel: AMS 255, tray 0, cali_idx=831
+2026-12-23 22:14:05,103 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel command: {"print": {"command": "extrusion_cali_sel", "cali_idx": 831, "filament_id": "GFL99", "nozzle_diameter": "0.4", "ams_id": 254, "tray_id": 254, "slot_id": 0, "sequence_id": "0"}}
+2026-12-23 22:14:05,110 INFO [backend.app.api.routes.inventory] [-] Auto-configured AMS slot ams=255 tray=0 for spool 3 on printer 2
+2026-12-23 22:14:05,110 INFO [backend.app.main] [-] SpoolBuddy pre-config applied on insert: spool 3 → printer 2 AMS255-T0
+2026-12-23 22:14:05,115 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: ams_filament_setting
+2026-12-23 22:14:05,116 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting content: {"command": "ams_filament_setting", "ams_id": 255, "tray_id": 254, "slot_id": 0, "tray_info_idx": "GFL99", "tray_type": "PLA", "tray_sub_brands": "Sunlu PLA Matte", "tray_color": "3C3C3CFF", "nozzle_temp_min": 190, "nozzle_temp_max": 240, "sequence_id": "0", "setting_id": "PF13332920921943155", "reason": "success", "result": "success"}
+2026-12-23 22:14:05,117 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting response: {'command': 'ams_filament_setting', 'ams_id': 255, 'tray_id': 254, 'slot_id': 0, 'tray_info_idx': 'GFL99', 'tray_type': 'PLA', 'tray_sub_brands': 'Sunlu PLA Matte', 'tray_color': '3C3C3CFF', 'nozzle_temp_min': 190, 'nozzle_temp_max': 240, 'sequence_id': '0', 'setting_id': 'PF13332920921943155', 'reason': 'success', 'result': 'success'}
+2026-12-23 22:14:05,125 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: extrusion_cali_sel
+2026-12-23 22:14:05,126 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel content: {"command": "extrusion_cali_sel", "cali_idx": 831, "filament_id": "GFL99", "nozzle_diameter": "0.4", "ams_id": 254, "tray_id": 254, "slot_id": 0, "sequence_id": "0", "reason": "", "result": "fail"}
+2026-12-23 22:14:05,126 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel response: {'command': 'extrusion_cali_sel', 'cali_idx': 831, 'filament_id': 'GFL99', 'nozzle_diameter': '0.4', 'ams_id': 254, 'tray_id': 254, 'slot_id': 0, 'sequence_id': '0', 'reason': '', 'result': 'fail'}
+2026-12-23 22:14:05,126 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel refused: result=fail reason= ams_id=254 tray_id=254
+2026-12-23 22:14:05,487 INFO [uvicorn.access] [-] [IP]:53059 - "POST /api/v1/cloud/filament-info HTTP/1.1" 200
+2026-12-23 22:14:10,867 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:14:10,868 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -66dBm
+2026-12-23 22:14:12,880 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:14:12,881 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -67dBm
+2026-12-23 22:14:13,425 INFO [backend.app.services.bambu_mqtt] [fd8cecfd] [[SERIAL]] Requesting K-profiles for nozzle_diameter=0.4 (attempt 1/3, seq_id=42)
+2026-12-23 22:14:13,426 DEBUG [backend.app.services.bambu_mqtt] [fd8cecfd] [[SERIAL]] K-profile request JSON: {"print": {"command": "extrusion_cali_get", "filament_id": "", "nozzle_diameter": "0.4", "sequence_id": "42"}}
+2026-12-23 22:14:13,445 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: extrusion_cali_get
+2026-12-23 22:14:13,446 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_get content: {"command": "extrusion_cali_get", "filament_id": "", "nozzle_diameter": "0.4", "sequence_id": "42", "filaments": [{"cali_idx": 831, "setting_id": "PF13332920921943155", "filament_id": "GFL99", "name": "Sunlu PLA Matte", "k_value": "0.01600", "n_coef": "1.00000", "is_history_setting": false}], "reason": "success", "result": "success"}
+2026-12-23 22:14:13,446 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] K-profile response: nozzle=0.4, seq_id=42, 1 profiles, matched=True
+2026-12-23 22:14:13,446 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Got 1 K-profiles for nozzle=0.4
+2026-12-23 22:14:13,447 INFO [backend.app.services.bambu_mqtt] [fd8cecfd] [[SERIAL]] Got 1 K-profiles for nozzle=0.4 on attempt 1
+2026-12-23 22:14:18,908 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:14:18,909 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] wifi_signal received: -68dBm
+2026-12-23 22:14:19,436 INFO [backend.app.api.routes.printers] [774633d5] [configure_ams_slot] printer_id=2, ams_id=255, tray_id=0
+2026-12-23 22:14:19,436 INFO [backend.app.api.routes.printers] [774633d5] [configure_ams_slot] tray_info_idx='GFL99', tray_type='PLA', tray_sub_brands='Sunlu PLA Matte P1S'
+2026-12-23 22:14:19,437 INFO [backend.app.api.routes.printers] [774633d5] [configure_ams_slot] setting_id='PFUSb17fd023d05370', kprofile_filament_id='GFL99', kprofile_setting_id='PF13332920921943155'
+2026-12-23 22:14:19,437 INFO [backend.app.services.bambu_mqtt] [774633d5] [[SERIAL]] Publishing ams_filament_setting: AMS 255, tray 0, tray_info_idx=GFL99, setting_id=PFUSb17fd023d05370
+2026-12-23 22:14:19,437 DEBUG [backend.app.services.bambu_mqtt] [774633d5] [[SERIAL]] ams_filament_setting command: {"print": {"command": "ams_filament_setting", "ams_id": 255, "tray_id": 254, "slot_id": 0, "tray_info_idx": "GFL99", "tray_type": "PLA", "tray_sub_brands": "Sunlu PLA Matte P1S", "tray_color": "000000FF", "nozzle_temp_min": 190, "nozzle_temp_max": 230, "sequence_id": "0", "setting_id": "PFUSb17fd023d05370"}}
+2026-12-23 22:14:19,438 INFO [backend.app.services.bambu_mqtt] [774633d5] [[SERIAL]] Publishing extrusion_cali_sel: AMS 255, tray 0, cali_idx=831
+2026-12-23 22:14:19,438 DEBUG [backend.app.services.bambu_mqtt] [774633d5] [[SERIAL]] extrusion_cali_sel command: {"print": {"command": "extrusion_cali_sel", "cali_idx": 831, "filament_id": "GFL99", "nozzle_diameter": "0.4", "ams_id": 254, "tray_id": 254, "slot_id": 0, "sequence_id": "0"}}
+2026-12-23 22:14:19,453 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: ams_filament_setting
+2026-12-23 22:14:19,454 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting content: {"command": "ams_filament_setting", "ams_id": 255, "tray_id": 254, "slot_id": 0, "tray_info_idx": "GFL99", "tray_type": "PLA", "tray_sub_brands": "Sunlu PLA Matte P1S", "tray_color": "000000FF", "nozzle_temp_min": 190, "nozzle_temp_max": 230, "sequence_id": "0", "setting_id": "PFUSb17fd023d05370", "reason": "success", "result": "success"}
+2026-12-23 22:14:19,455 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] ams_filament_setting response: {'command': 'ams_filament_setting', 'ams_id': 255, 'tray_id': 254, 'slot_id': 0, 'tray_info_idx': 'GFL99', 'tray_type': 'PLA', 'tray_sub_brands': 'Sunlu PLA Matte P1S', 'tray_color': '000000FF', 'nozzle_temp_min': 190, 'nozzle_temp_max': 230, 'sequence_id': '0', 'setting_id': 'PFUSb17fd023d05370', 'reason': 'success', 'result': 'success'}
+2026-12-23 22:14:19,459 INFO [backend.app.api.routes.printers] [774633d5] [configure_ams_slot] Persisted local K-profile spool=3 printer=2 ams=255 tray=0 cali_idx=831
+2026-12-23 22:14:19,460 INFO [backend.app.api.routes.printers] [774633d5] [configure_ams_slot] Requesting status update from printer
+2026-12-23 22:14:19,460 DEBUG [backend.app.services.bambu_mqtt] [774633d5] [[SERIAL]] Requesting status update (pushall)
+2026-12-23 22:14:19,461 INFO [backend.app.api.routes.printers] [774633d5] [configure_ams_slot] Status update request result: True
+2026-12-23 22:14:19,463 INFO [uvicorn.access] [-] [IP]:53059 - "POST /api/v1/printers/2/slots/255/0/configure?tray_info_idx=GFL99&tray_type=PLA&tray_sub_brands=Sunlu+PLA+Matte+P1S&tray_color=000000FF&nozzle_temp_min=190&nozzle_temp_max=230&cali_idx=831&nozzle_diameter=0.4&setting_id=PFUSb17fd023d05370&kprofile_filament_id=GFL99&kprofile_setting_id=PF13332920921943155&k_value=0.016 HTTP/1.1" 200
+2026-12-23 22:14:19,466 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: extrusion_cali_sel
+2026-12-23 22:14:19,467 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel content: {"command": "extrusion_cali_sel", "cali_idx": 831, "filament_id": "GFL99", "nozzle_diameter": "0.4", "ams_id": 254, "tray_id": 254, "slot_id": 0, "sequence_id": "0", "reason": "", "result": "fail"}
+2026-12-23 22:14:19,467 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel response: {'command': 'extrusion_cali_sel', 'cali_idx': 831, 'filament_id': 'GFL99', 'nozzle_diameter': '0.4', 'ams_id': 254, 'tray_id': 254, 'slot_id': 0, 'sequence_id': '0', 'reason': '', 'result': 'fail'}
+2026-12-23 22:14:19,468 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] extrusion_cali_sel refused: result=fail reason= ams_id=254 tray_id=254
+2026-12-23 22:14:19,562 INFO [uvicorn.access] [-] [IP]:53059 - "PUT /api/v1/printers/2/slot-presets/255/0?preset_id=PFUSb17fd023d05370&preset_name=Sunlu%20PLA%20Matte%20P1S&preset_source=cloud&tray_info_idx=GFL99 HTTP/1.1" 200
+2026-12-23 22:14:19,640 DEBUG [backend.app.api.routes.printers] [e272ef47] API returning ams_mapping: [], ams_extruder_map: {}
+2026-12-23 22:14:19,641 DEBUG [backend.app.api.routes.printers] [e272ef47] Using tray_now directly as global ID: 254
+2026-12-23 22:14:19,980 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received gcode_state: IDLE, gcode_file: , subtask_name: 
+2026-12-23 22:14:19,982 INFO [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Assignment verified: AMS255-T0 now reports GFL99 (kprofile_applied=False)
+2026-12-23 22:14:19,982 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] Received command response: push_status
+2026-12-23 22:14:19,984 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper raw value: 5.0
+2026-12-23 22:14:19,985 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] chamber_temper direct value: 5.0°C (heater OFF)
+2026-12-23 22:14:19,989 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] HMS data received: []
+2026-12-23 22:14:19,991 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] lights_report: [{'node': 'chamber_light', 'mode': 'off'}]
+2026-12-23 22:14:19,992 DEBUG [backend.app.services.bambu_mqtt] [-] [[SERIAL]] gcode_state: IDLE -> IDLE, file: , subtask: 

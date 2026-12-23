@@ -56,7 +56,12 @@ def _corrupt(path):
 
 
 def _truncated(path):
-    """A sliced 3MF whose zip opens but ends before the size its G-code states."""
+    """A sliced 3MF whose zip directory states a G-code larger than the file.
+
+    Current Python refuses it with ``BadZipFile`` ("Overlapped entries") when
+    the plate is opened, so it does not reach ``EOFError``: a file cut short
+    while it is read covers that.
+    """
     _three_mf(path)
     data = bytearray(path.read_bytes())
     entry = data.rindex(b"PK\x01\x02")  # the plate's record in the zip's directory

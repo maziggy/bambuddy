@@ -2,11 +2,12 @@
  * Tests for SpoolBuddyDashboard:
  * - Shows stats bar (Spools, Materials, Brands)
  * - Shows "Ready to scan" idle state when no tag detected
+ * - Shows whether a tag is searched, and after 4 s asks to turn the spool (#4045)
  * - Shows device status section
  * - Shows "Device Offline" state when device offline
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import { render } from '@testing-library/react';
@@ -157,6 +158,184 @@ describe('SpoolBuddyDashboard', () => {
     await waitFor(() => {
       expect(screen.getByText('Ready to scan')).toBeDefined();
       expect(screen.getByText('Place a spool on the scale to identify it')).toBeDefined();
+    });
+  });
+
+  describe('scan state with a spool on the scale (#4045)', () => {
+    type SbOverrides = Partial<(typeof mockOutletContext)['sbState']>;
+    const TURN_HINT = "Turn the spool slowly. Spools without a tag can't be detected.";
+
+    function Wrapper({ overrides }: { overrides: SbOverrides }) {
+      return <Outlet context={{ ...mockOutletContext, sbState: { ...mockOutletContext.sbState, ...overrides } }} />;
+    }
+
+    /** The dashboard, and a function that changes its sbState as scale and reader reports do. */
+    function renderLive(initial: SbOverrides) {
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      const page = (overrides: SbOverrides) => (
+        <ToastProvider>
+          <QueryClientProvider client={qc}>
+            <MemoryRouter initialEntries={['/spoolbuddy']}>
+              <Routes>
+                <Route element={<Wrapper overrides={overrides} />}>
+                  <Route path="spoolbuddy" element={<SpoolBuddyDashboard />} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </QueryClientProvider>
+        </ToastProvider>
+      );
+      const { rerender } = render(page(initial));
+      return (overrides: SbOverrides) => rerender(page(overrides));
+    }
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    const arc = () => document.querySelector('.spoolbuddy-search-arc');
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('is ready with an empty scale, however long it stays empty', () => {
+      renderLive({ weight: 12, weightStable: true });
+      wait(10000);
+      expect(screen.getByText('Ready to scan')).toBeDefined();
+      expect(arc()).toBeNull();
+    });
+
+    it('searches once a spool lies on the scale, and asks to turn it after 4 s', () => {
+      renderLive({ weight: 480, weightStable: true });
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      expect(screen.getByText('Keep the spool still')).toBeDefined();
+      expect(screen.queryByText('Ready to scan')).toBeNull();
+      expect(arc()).not.toBeNull();
+
+      wait(3999);
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(1);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+      expect(screen.getByText(TURN_HINT)).toBeDefined();
+      expect(arc()).not.toBeNull();
+    });
+
+    it('returns to ready when the scale is empty, and the 4 s start over with the next spool', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      wait(4000);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+
+      setSbState({ weight: 0, weightStable: true });
+      expect(screen.getByText('Ready to scan')).toBeDefined();
+      expect(arc()).toBeNull();
+
+      setSbState({ weight: 900, weightStable: true });
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(3999);
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(1);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+    });
+
+    it('goes by the stable weight only', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: false });
+      expect(screen.getByText('Ready to scan')).toBeDefined();
+
+      setSbState({ weight: 480, weightStable: true });
+      wait(3000);
+      // A hand on the spool: neither the state nor the 4 s change
+      setSbState({ weight: 5, weightStable: false });
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      setSbState({ weight: 700, weightStable: false });
+      wait(1000);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+    });
+
+    it('starts over for another spool put down before the scale reported empty', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      wait(4000);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+
+      // Quick swap: the empty scale is only seen as an unstable reading
+      setSbState({ weight: 3, weightStable: false });
+      setSbState({ weight: 900, weightStable: false });
+      setSbState({ weight: 900, weightStable: true });
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(3999);
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(1);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+    });
+
+    it('does not start over when the weight of the same spool settles', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      wait(3000);
+      setSbState({ weight: 492, weightStable: true });
+      wait(1000);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+    });
+
+    it('is ready again when the scale stops reporting', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      setSbState({ weight: null, weightStable: false });
+      expect(screen.getByText('Ready to scan')).toBeDefined();
+    });
+
+    it('does not claim the tag is missing when its card was closed', () => {
+      const tagged = { weight: 480, weightStable: true, unknownTagUid: 'EE:FF' as unknown as null };
+      renderLive(tagged);
+      fireEvent.click(screen.getByText('Close'));
+      wait(4000);
+      expect(screen.getByText('Ready to scan')).toBeDefined();
+      expect(screen.queryByText('Searching for tag…')).toBeNull();
+      expect(screen.queryByText('Still searching…')).toBeNull();
+      expect(arc()).toBeNull();
+    });
+
+    it.each([
+      ['its card is open', false],
+      ['its card was closed', true],
+    ])('does not ask to turn a spool that is lifted off after its tag was read, when %s', (_name, closeCard) => {
+      const tagged = { weight: 480, weightStable: true, unknownTagUid: 'EE:FF' as unknown as null };
+      const setSbState = renderLive(tagged);
+      if (closeCard) fireEvent.click(screen.getByText('Close'));
+      wait(10000);
+
+      // Lift-off: the reader drops the tag before the scale reports empty
+      setSbState({ weight: 480, weightStable: true });
+      expect(screen.queryByText('Still searching…')).toBeNull();
+      setSbState({ weight: 210, weightStable: false });
+      wait(2000);
+      expect(screen.queryByText('Still searching…')).toBeNull();
+
+      setSbState({ weight: 0, weightStable: true });
+      wait(10000);
+      expect(screen.getByText('Ready to scan')).toBeDefined();
+      expect(screen.queryByText('Still searching…')).toBeNull();
+    });
+
+    it('starts the 4 s over when a read tag goes away and the spool stays', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      wait(4000);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+      setSbState({ weight: 480, weightStable: true, unknownTagUid: 'EE:FF' as unknown as null });
+      fireEvent.click(screen.getByText('Close'));
+      wait(10000);
+
+      setSbState({ weight: 480, weightStable: true });
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(3999);
+      expect(screen.getByText('Searching for tag…')).toBeDefined();
+      wait(1);
+      expect(screen.getByText('Still searching…')).toBeDefined();
+    });
+
+    it('shows the spool card instead once the tag is read', () => {
+      const setSbState = renderLive({ weight: 480, weightStable: true });
+      setSbState({ weight: 480, weightStable: true, unknownTagUid: 'EE:FF' as unknown as null });
+      wait(4000);
+      expect(screen.queryByText('Searching for tag…')).toBeNull();
+      expect(screen.queryByText('Still searching…')).toBeNull();
     });
   });
 

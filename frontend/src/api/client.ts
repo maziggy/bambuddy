@@ -4472,7 +4472,7 @@ export const DEFAULT_SPOOL_LABEL_FIELDS: SpoolLabelField[] = [
 
 // A sheet of identical labels in a grid, in millimetres (#3296). Mirror of
 // backend.app.schemas.label_template.SheetLayoutSpec.
-export type LabelPageSize = 'a4' | 'letter';
+export type LabelPageSize = 'a4' | 'letter' | '4x6';
 export interface LabelSheetLayout {
   page: LabelPageSize;
   label_w_mm: number;

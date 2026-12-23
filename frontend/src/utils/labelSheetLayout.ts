@@ -10,6 +10,7 @@ import type { LabelPageSize, LabelSheetLayout } from '../api/client';
 export const PAGE_SIZES_MM: Record<LabelPageSize, [number, number]> = {
   a4: [210, 297],
   letter: [215.9, 279.4],
+  '4x6': [101.6, 152.4],
 };
 // What the label layout can fill: the full layout from 20 mm tall, and room
 // for a four-digit spool ID beside the swatch and QR from 40 mm wide.
@@ -82,7 +83,9 @@ export function isLayoutDraft(value: unknown): value is LayoutDraft {
   if (!value || typeof value !== 'object') return false;
   const v = value as Record<string, unknown>;
   return (
-    (v.page === 'a4' || v.page === 'letter') && LAYOUT_NUMBER_FIELDS.every((f) => typeof v[f] === 'string')
+    typeof v.page === 'string' &&
+    Object.hasOwn(PAGE_SIZES_MM, v.page) &&
+    LAYOUT_NUMBER_FIELDS.every((f) => typeof v[f] === 'string')
   );
 }
 

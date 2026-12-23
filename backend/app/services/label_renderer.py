@@ -62,7 +62,7 @@ import qrcode
 from PIL import Image
 from reportlab.lib.colors import Color, HexColor, black, white
 from reportlab.lib.pagesizes import A4, letter
-from reportlab.lib.units import mm
+from reportlab.lib.units import inch, mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as rl_canvas
@@ -694,13 +694,18 @@ def _draw_label_roomy(
 # sheets and pages are shared.
 DrawLabel = Callable[[rl_canvas.Canvas, float, float, float, float, Any, bool, frozenset[Any]], None]
 
-PageSize = Literal["a4", "letter"]
+PageSize = Literal["a4", "letter", "4x6"]
 
-_PAGE_SIZES: dict[str, tuple[float, float]] = {"a4": A4, "letter": letter}
+# "4x6" is portrait 4 × 6 inch thermal label stock (#4069).
+_PAGE_SIZES: dict[str, tuple[float, float]] = {"a4": A4, "letter": letter, "4x6": (4 * inch, 6 * inch)}
 # The same pages in millimetres, for the fit check. Written out rather than
 # derived from the points above so the dialog (labelSheetLayout.ts) can use the
 # very same numbers: letter[0] / mm is 215.8999…, not 215.9.
-PAGE_SIZES_MM: dict[str, tuple[float, float]] = {"a4": (210.0, 297.0), "letter": (215.9, 279.4)}
+PAGE_SIZES_MM: dict[str, tuple[float, float]] = {
+    "a4": (210.0, 297.0),
+    "letter": (215.9, 279.4),
+    "4x6": (101.6, 152.4),
+}
 
 # Bounds on a sheet layout (#3296). The minimum label is what the roomy layout
 # can fill: from 20 mm tall a label leaves the tight layout (which drops the QR

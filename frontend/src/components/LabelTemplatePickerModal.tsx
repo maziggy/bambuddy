@@ -850,7 +850,9 @@ export function LabelTemplatePickerModal({
         page:
           layout.page === 'a4'
             ? t('inventory.labels.custom.pageShortA4', 'A4')
-            : t('inventory.labels.custom.pageShortLetter', 'Letter'),
+            : layout.page === '4x6'
+              ? t('inventory.labels.custom.pageShort4x6', '4 × 6 in')
+              : t('inventory.labels.custom.pageShortLetter', 'Letter'),
         width: formatMm(layout.label_w_mm, i18n.language),
         height: formatMm(layout.label_h_mm, i18n.language),
         capacity: layout.cols * layout.rows,

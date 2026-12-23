@@ -59,6 +59,7 @@ from backend.app.services import (
     stock_forecast,
 )
 from backend.app.services.ams_rfid_reread import MAX_SLOTS as _RFID_MAX_SLOTS, reread_slots, unread_slots
+from backend.app.services.ams_slot_presence import spool_present
 from backend.app.services.bambu_ftp import (
     BambuFTPClient,
     FtpFailureKind,
@@ -1053,6 +1054,29 @@ def _unmatched_hold_reason(printer_name: str, wanted: str) -> str:
     """The reason the unmatched-filament hold writes; ``printer_name`` is empty for a job no printer holds."""
     name = printer_name.strip()
     return f"{name}{_UNMATCHED_HOLD_VERB}{wanted}" if name else f"{_UNMATCHED_HOLD_PREFIX}{wanted}"
+
+
+def _ams_slots_reported(raw_data: Mapping | None) -> bool | None:
+    """Has every AMS slot firmware marks occupied reported its filament (#4079)?
+
+    None when no AMS unit is reported (yet, or at all). A slot whose presence
+    bit is set but which carries no type and no colour has not sent its
+    filament; a slot without the bit is not waited for.
+    """
+    units = (raw_data or {}).get("ams") or []
+    if not isinstance(units, list) or not any(isinstance(u, dict) for u in units):
+        return None
+    for unit in units:
+        if not isinstance(unit, dict):
+            continue
+        for tray in unit.get("tray") or []:
+            if spool_present(tray) is not True:
+                continue
+            tray_type = str(tray.get("tray_type") or "").strip()
+            colour = str(tray.get("tray_color") or "").strip().upper()
+            if not tray_type and colour in ("", "00000000"):
+                return False
+    return True
 
 
 def _is_unmatched_hold_reason(reason: str | None, printer_name: str = "") -> bool:
@@ -2075,6 +2099,11 @@ class PrintScheduler:
         self._fast_check_interval = 3  # seconds
         self._power_on_wait_time = 180  # seconds to wait for printer after power on (3 min)
         self._power_on_check_interval = 10  # seconds between connection checks
+        # After a power-on the AMS sends its slots some seconds after the
+        # connect (#4079); the filament match waits for them, this long at most.
+        self._power_on_ams_wait = 60  # seconds
+        # A printer that reports no AMS unit by then has none to wait for.
+        self._power_on_no_ams_wait = 15  # seconds
         # Printers whose class-target power-on failed, mapped to the monotonic
         # time their cool-off expires (#2786).
         #
@@ -11139,6 +11168,33 @@ class PrintScheduler:
         await db.commit()
         return bool(is_active)
 
+    async def _wait_for_ams_report(self, printer_id: int) -> None:
+        """Wait after a power-on until the AMS has reported its loaded slots (#4079).
+
+        The connect comes first; the AMS slots follow some seconds later, and a
+        fixed 5 s let the filament match run while a slot holding the job's
+        spool was still blank. That staged the job as "Needs ..." with the
+        filament loaded. Waits at least 5 s, as before, then until every slot
+        firmware marks occupied names its filament, at most
+        ``_power_on_ams_wait`` seconds. A spool nobody set up stays blank for
+        good, so the wait gives up and the match runs as it did. With no AMS
+        unit reported, after ``_power_on_no_ams_wait`` seconds.
+        """
+        waited = 5
+        await asyncio.sleep(waited)
+        while waited < self._power_on_ams_wait:
+            status = printer_manager.get_status(printer_id)
+            settled = _ams_slots_reported(status.raw_data if status is not None else None)
+            if settled or (settled is None and waited >= self._power_on_no_ams_wait):
+                return
+            await asyncio.sleep(1)
+            waited += 1
+        logger.info(
+            "Printer %s: AMS slots not all reported %ss after connect, matching filament anyway",
+            printer_id,
+            waited,
+        )
+
     async def _power_on_and_wait(self, plug: SmartPlug, printer_id: int, db: AsyncSession) -> bool:
         """Turn on smart plug and wait for printer to connect.
 
@@ -11198,8 +11254,7 @@ class PrintScheduler:
                 connected = await printer_manager.connect_printer(printer)
                 if connected:
                     logger.info("Printer %s connected after %ss", printer_id, elapsed)
-                    # Give it a moment to stabilize and get status
-                    await asyncio.sleep(5)
+                    await self._wait_for_ams_report(printer_id)
                     return True
             except Exception as e:
                 logger.debug("Connection attempt failed: %s", e)

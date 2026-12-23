@@ -332,11 +332,6 @@ export default {
       startNowGone: 'Úloha se již nepředehřívá',
       timedOut: 'Komora dosáhla {{reached}} z {{target}} °C, přesto se spouští',
       timedOutBed: 'Podložka dosáhla {{reached}} z {{target}} °C, přesto se spouští',
-      stopTitle: 'Zrušit úlohu ve frontě a vypnout ohřev',
-      stopNoPermission: 'Tuto úlohu ve frontě nemůžete zrušit',
-      stopConfirmTitle: 'Zrušit úlohu ve frontě?',
-      stopConfirmMessage: 'Zrušit „{{job}}“ na tiskárně {{printer}}? Předehřev se zastaví a ohřev se vypne.',
-      stopConfirmButton: 'Zrušit úlohu',
     },
     status: {
       preheating: 'Předehřev',
@@ -734,7 +729,6 @@ export default {
       noAmsRfid: 'Nemáte oprávnění znovu načítat RFID v AMS',
       noSmartPlugControl: 'Nemáte oprávnění ovládat chytré zásuvky',
       noCamera: 'Nemáte oprávnění zobrazovat kamery',
-      noCameraOwn: "Kameru můžete sledovat jen tehdy, když zde běží tisk, který jste zařadili do fronty",
     },
     // Add/Edit modal
     modal: {
@@ -747,8 +741,6 @@ export default {
       autoArchiveLabel: 'Automaticky archivovat dokončené tisky',
       wearCostLabel: 'Náklady na opotřebení za hodinu tisku ({{currency}})',
       wearCostHelp: 'Kolik tuto tiskárnu stojí hodina tisku na opotřebení a dílech. Od této chvíle se přičítá k nákladům každého tisku; dřívější tisky se nemění. Ponechte prázdné pro vypnutí.',
-      abrasiveWearCostLabel: 'Náklady na abrazivní opotřebení za hodinu tisku ({{currency}})',
-      abrasiveWearCostHelp: 'Pro filamenty vyžadující kalenou trysku, například s uhlíkovými nebo skleněnými vlákny (CF, GF) a svítící ve tmě. Tisk platí tuto sazbu za abrazivní podíl hmotnosti filamentu a běžnou sazbu za zbytek. Ponechte prázdné pro použití běžné sazby.',
       dispatchPriorityLabel: 'Priorita pro úlohy na libovolný model',
       dispatchPriorityHelp: 'Použije se, když je pořadí tiskáren pro úlohy na libovolný model nastaveno podle priority tiskáren. Nejnižší číslo se vybírá první; prázdné jde na konec.',
       requirePlateClearLabel: "Vyžadovat potvrzení uvolnění podložky",
@@ -1904,7 +1896,6 @@ export default {
       byName: 'Řadit podle názvu',
       byPrinter: 'Řadit podle tiskárny',
       bySchedule: 'Řadit podle plánu',
-      byPrintTime: 'Řadit podle doby tisku',
       byDate: 'Řadit podle data',
       ascendingOldest: 'Vzestupně (nejstarší první)',
       descendingNewest: 'Sestupně (nejnovější první)',
@@ -1931,8 +1922,6 @@ export default {
     // Time
     time: {
       etaIfStartedNow: 'Čas dokončení, pokud by úloha začala nyní',
-      upTo: 'až {{duration}}',
-      perModel: 'Doba tisku podle modelu tiskárny',
       whenFree: 'Až bude tiskárna volná',
       overdue: 'Po termínu',
       now: 'Nyní',
@@ -4297,7 +4286,6 @@ export default {
       permissionsSelected: 'Vybráno: {{count}}',
       noResults: 'Hledání neodpovídají žádná oprávnění',
       websocketHint: 'Vyžadováno pro živé aktualizace. Bez něj se rozhraní vrací k pravidelnému dotazování.',
-      cameraViewOwnHint: "Pouze když tiskárna tiskne úlohu, kterou si člen sám zařadil do fronty. Není potřeba s camera:view, které pokrývá každý tisk.",
       adminOnlyHint: 'Platí pouze pro správce, aby se nikdo nemohl sám udělat správcem.',
       printerAccess: 'Přístup k tiskárnám',
       adminsSeeAllPrinters: 'Správci vždy vidí všechny tiskárny.',

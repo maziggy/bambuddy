@@ -22,6 +22,7 @@ const orientationMock = vi.hoisted(() => ({
   onChange: null as null | ((rotations: Readonly<Record<number, { x: number; y: number; z: number }>>) => void),
   onPositionsChange: null as null | ((positions: Readonly<Record<number, { x: number; y: number }>>) => void),
   autoArrange: null as boolean | null,
+  copiesPlacement: null as boolean | null,
   getPreviewRequest: null as null | (() => SliceRequest | null),
   renders: vi.fn(),
 }));
@@ -29,6 +30,7 @@ const orientationMock = vi.hoisted(() => ({
 vi.mock('../../components/SliceObjectOrientation', () => ({
   SliceObjectOrientation: (props: {
     autoArrange: boolean;
+    copiesPlacement?: boolean;
     getPreviewRequest: () => SliceRequest | null;
     onRotationsChange: (rotations: Readonly<Record<number, { x: number; y: number; z: number }>>) => void;
     onPositionsChange: (positions: Readonly<Record<number, { x: number; y: number }>>) => void;
@@ -36,6 +38,7 @@ vi.mock('../../components/SliceObjectOrientation', () => ({
     orientationMock.onChange = props.onRotationsChange;
     orientationMock.onPositionsChange = props.onPositionsChange;
     orientationMock.autoArrange = props.autoArrange;
+    orientationMock.copiesPlacement = props.copiesPlacement ?? false;
     orientationMock.getPreviewRequest = props.getPreviewRequest;
     orientationMock.renders();
     return <div data-testid="slice-orientation-editor-loaded" />;
@@ -1330,6 +1333,7 @@ describe('SliceModal', () => {
     // Locks the move controls. The preview stays on the source's own objects:
     // an edit on a copy would name an instance the source does not have.
     await waitFor(() => expect(orientationMock.autoArrange).toBe(true));
+    expect(orientationMock.copiesPlacement).toBe(true);
     expect(orientationMock.getPreviewRequest!()).toBeNull();
     await user.click(screen.getByRole('checkbox', { name: /Auto-orient objects/ }));
     await waitFor(() => expect(orientationMock.getPreviewRequest!()).toMatchObject({ auto_orient: true }));

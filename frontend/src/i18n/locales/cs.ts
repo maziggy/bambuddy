@@ -5779,6 +5779,7 @@ export default {
       degreesHint: 'Otáčení používá souřadnice tiskárny v pořadí X, Y a poté Z. Posuny polohy jsou v milimetrech vzhledem ke zdrojovému souboru.',
       autoOrientLocked: 'Automatická orientace řídí otáčení během náhledu a slicování. Ruční úpravy otáčení jsou dočasně ignorovány.',
       autoArrangeLocked: 'Automatické rozmístění řídí polohu objektů během náhledu a slicování. Ruční přesuny jsou dočasně ignorovány.',
+      copiesLocked: 'Slicer kopie rozmístí při slicování. Ruční posun se ignoruje, dokud je nastavena více než jedna kopie.',
       previewUpdating: 'Aktualizace náhledu pomocí sliceru…',
       previewFailed: 'Nepodařilo se načíst náhled orientace: {{error}}',
     },

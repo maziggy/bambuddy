@@ -1957,6 +1957,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                         positions={positionEdits}
                         autoOrient={autoOrient}
                         autoArrange={effectiveAutoArrange}
+                        copiesPlacement={copiesActive && !arrangesSource}
                         hasSource={archiveCapabilitiesQuery.data?.has_source}
                         disabled={isEnqueuing || archiveSourceUnavailable}
                         onRotationsChange={changeRotationEdits}

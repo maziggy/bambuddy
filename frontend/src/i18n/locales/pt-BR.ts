@@ -5729,6 +5729,7 @@ export default {
       degreesHint: 'Os ângulos são somados à orientação salva no arquivo e aplicados na ordem X, Y e, por fim, Z.',
       autoOrientLocked: 'A orientação automática controla as rotações na pré-visualização e no fatiamento. As rotações manuais são temporariamente ignoradas.',
       autoArrangeLocked: 'A organização automática controla o posicionamento na pré-visualização e no fatiamento. As movimentações manuais são temporariamente ignoradas.',
+      copiesLocked: 'O fatiador posiciona as cópias ao fatiar. O movimento manual é ignorado enquanto houver mais de uma cópia.',
       previewUpdating: 'O fatiador está atualizando a pré-visualização…',
       previewFailed: 'Não foi possível carregar a pré-visualização da orientação: {{error}}',
     },

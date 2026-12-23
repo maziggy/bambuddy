@@ -5779,6 +5779,7 @@ export default {
       degreesHint: 'Rotations use printer coordinates in X, Y, then Z order. Position offsets are millimetres relative to the source.',
       autoOrientLocked: 'Auto-orient is controlling rotations during preview and slicing. Manual rotations are temporarily ignored.',
       autoArrangeLocked: 'Auto-arrange is controlling placement during preview and slicing. Manual movement is temporarily ignored.',
+      copiesLocked: 'The slicer places the copies when it slices. Manual movement is ignored while there is more than one copy.',
       previewUpdating: 'Updating the preview with the slicer…',
       previewFailed: 'Could not load the orientation preview: {{error}}',
     },

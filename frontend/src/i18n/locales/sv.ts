@@ -5809,6 +5809,7 @@ errors: {
       degreesHint: 'Vinklarna läggs till den orientering som sparats i filen och tillämpas i ordningen X, Y och sedan Z.',
       autoOrientLocked: 'Automatisk orientering styr rotationerna vid förhandsgranskning och slicing. Manuella rotationer ignoreras tillfälligt.',
       autoArrangeLocked: 'Automatisk placering styr objektens placering vid förhandsgranskning och slicing. Manuella förflyttningar ignoreras tillfälligt.',
+      copiesLocked: 'Slicern placerar kopiorna när den slicar. Manuell förflyttning ignoreras så länge det finns mer än en kopia.',
       previewUpdating: 'Uppdaterar förhandsgranskningen med slicern…',
       previewFailed: 'Kunde inte ladda förhandsgranskningen av orienteringen: {{error}}',
     },

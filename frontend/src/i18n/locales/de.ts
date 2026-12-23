@@ -5742,6 +5742,7 @@ export default {
       degreesHint: 'Drehungen verwenden Druckerkoordinaten in der Reihenfolge X, Y und dann Z. Positionsverschiebungen sind in Millimetern relativ zur Quelle angegeben.',
       autoOrientLocked: 'Die automatische Ausrichtung steuert die Drehungen bei der Vorschau und beim Slicen. Manuelle Drehungen werden vorübergehend ignoriert.',
       autoArrangeLocked: 'Die automatische Anordnung steuert die Platzierung bei der Vorschau und beim Slicen. Manuelle Verschiebungen werden vorübergehend ignoriert.',
+      copiesLocked: 'Der Slicer ordnet die Kopien beim Slicen an. Manuelle Verschiebungen werden ignoriert, solange es mehr als eine Kopie gibt.',
       previewUpdating: 'Die Vorschau wird mit dem Slicer aktualisiert…',
       previewFailed: 'Die Ausrichtungsvorschau konnte nicht geladen werden: {{error}}',
     },

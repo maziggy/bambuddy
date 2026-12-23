@@ -5779,6 +5779,7 @@ export default {
       degreesHint: 'Kąty są dodawane do orientacji zapisanej w pliku i stosowane w kolejności X, Y, a następnie Z.',
       autoOrientLocked: 'Automatyczna orientacja kontroluje obroty podczas generowania podglądu i cięcia. Ręczne obroty są tymczasowo ignorowane.',
       autoArrangeLocked: 'Automatyczne rozmieszczenie kontroluje położenie obiektów podczas generowania podglądu i cięcia. Ręczne przesunięcia są tymczasowo ignorowane.',
+      copiesLocked: 'Slicer rozmieszcza kopie podczas cięcia. Ręczne przesunięcia są ignorowane, dopóki jest więcej niż jedna kopia.',
       previewUpdating: 'Slicer aktualizuje podgląd…',
       previewFailed: 'Nie udało się wczytać podglądu orientacji: {{error}}',
     },

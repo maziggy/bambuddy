@@ -5730,6 +5730,7 @@ export default {
       degreesHint: "Les rotations utilisent les coordonnées de l'imprimante dans l'ordre X, Y, puis Z. Les décalages de position sont exprimés en millimètres par rapport à la source.",
       autoOrientLocked: "L'orientation automatique contrôle les rotations pendant l'aperçu et le découpage. Les rotations manuelles sont temporairement ignorées.",
       autoArrangeLocked: "La disposition automatique contrôle le placement pendant l'aperçu et le découpage. Les déplacements manuels sont temporairement ignorés.",
+      copiesLocked: 'Le trancheur place les copies lors du tranchage. Les déplacements manuels sont ignorés tant qu\'il y a plus d\'une copie.',
       previewUpdating: "Mise à jour de l'aperçu avec le trancheur…",
       previewFailed: "Impossible de charger l'aperçu d'orientation : {{error}}",
     },

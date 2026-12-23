@@ -5729,6 +5729,7 @@ export default {
       degreesHint: "Le rotazioni usano le coordinate della stampante nell'ordine X, Y e infine Z. Gli offset di posizione sono espressi in millimetri rispetto all'origine.",
       autoOrientLocked: "L'orientamento automatico controlla le rotazioni durante l'anteprima e lo slicing. Le rotazioni manuali vengono temporaneamente ignorate.",
       autoArrangeLocked: "La disposizione automatica controlla il posizionamento durante l'anteprima e lo slicing. Gli spostamenti manuali vengono temporaneamente ignorati.",
+      copiesLocked: 'Lo slicer dispone le copie durante lo slicing. Lo spostamento manuale viene ignorato finché c\'è più di una copia.',
       previewUpdating: "Aggiornamento dell'anteprima con lo slicer…",
       previewFailed: "Impossibile caricare l'anteprima dell'orientamento: {{error}}",
     },

@@ -5777,6 +5777,7 @@ export default {
       degreesHint: 'De hoeken worden toegevoegd aan de oriëntatie die in het bestand is opgeslagen en toegepast in de volgorde X, Y en daarna Z.',
       autoOrientLocked: 'Automatisch oriënteren bepaalt de rotaties bij het genereren van het voorbeeld en tijdens het slicen. Handmatige rotaties worden tijdelijk genegeerd.',
       autoArrangeLocked: 'Automatisch rangschikken bepaalt de plaatsing bij het genereren van het voorbeeld en tijdens het slicen. Handmatige verplaatsingen worden tijdelijk genegeerd.',
+      copiesLocked: 'De slicer plaatst de kopieën tijdens het slicen. Handmatig verplaatsen wordt genegeerd zolang er meer dan één kopie is.',
       previewUpdating: 'De slicer werkt het voorbeeld bij…',
       previewFailed: 'Kon het voorbeeld van de oriëntatie niet laden: {{error}}',
     },

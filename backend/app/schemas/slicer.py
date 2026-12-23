@@ -422,7 +422,9 @@ class SliceRequest(BaseModel):
             "(painting, modifiers and per-object settings kept) and slices with "
             "auto-arrange on, whatever ``auto_arrange`` says: the slicer lays the "
             "copies out, and the slice fails when they do not fit on the bed. "
-            "Needs one plate, so not ``plate=0``."
+            "Needs one plate, so not ``plate=0``. ``object_rotations`` name the "
+            "source's own instances and apply to every copy; their moves are "
+            "ignored. An STL, or more than 400 objects, fails the slice job."
         ),
     )
 

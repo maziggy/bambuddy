@@ -5731,6 +5731,7 @@ export default {
       degreesHint: 'Açılar, dosyada kayıtlı yönlendirmeye eklenir ve X, Y, ardından Z sırasıyla uygulanır.',
       autoOrientLocked: 'Otomatik yönlendirme, önizleme ve dilimleme sırasında döndürmeleri kontrol eder. Manuel döndürmeler geçici olarak yok sayılır.',
       autoArrangeLocked: 'Otomatik yerleştirme, önizleme ve dilimleme sırasında nesne konumlarını kontrol eder. Manuel taşıma geçici olarak yok sayılır.',
+      copiesLocked: 'Dilimleyici kopyaları dilimleme sırasında yerleştirir. Birden fazla kopya varken elle taşıma yok sayılır.',
       previewUpdating: 'Önizleme dilimleyiciyle güncelleniyor…',
       previewFailed: 'Yönlendirme önizlemesi yüklenemedi: {{error}}',
     },

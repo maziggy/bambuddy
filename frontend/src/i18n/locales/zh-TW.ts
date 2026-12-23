@@ -5729,6 +5729,7 @@ export default {
       degreesHint: '角度會在檔案儲存的朝向基礎上疊加，並依 X、Y、Z 的順序套用。',
       autoOrientLocked: '預覽及切片期間的旋轉由自動擺正控制。手動旋轉將暫時被忽略。',
       autoArrangeLocked: '預覽及切片期間的擺放由自動排列控制。手動移動將暫時被忽略。',
+      copiesLocked: '切片時由切片軟體排列這些副本。副本多於一個時，手動移動將被忽略。',
       previewUpdating: '正在使用切片器更新預覽…',
       previewFailed: '無法載入朝向預覽：{{error}}',
     },

@@ -5,6 +5,7 @@
  * - Updates tab shows "Check for Updates" button
  * - System tab shows OS stats
  * - Tab switching works
+ * - Scale tab sets the weight from which the dashboard searches for a tag (#4078)
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -31,6 +32,7 @@ vi.mock('../../api/client', () => ({
       nfc_connection: 'I2C',
       display_brightness: 80,
       display_blank_timeout: 300,
+      scan_start_weight: 20,
       has_backlight: true,
       last_calibrated_at: null,
       last_seen: '2026-03-22T12:00:00Z',
@@ -52,6 +54,7 @@ vi.mock('../../api/client', () => ({
       online: true,
     }]),
     updateDisplay: vi.fn().mockResolvedValue({ status: 'ok' }),
+    updateScanStartWeight: vi.fn().mockResolvedValue({ status: 'ok' }),
     tare: vi.fn().mockResolvedValue({ status: 'ok' }),
     setCalibrationFactor: vi.fn().mockResolvedValue({ status: 'ok' }),
     checkDaemonUpdate: vi.fn().mockResolvedValue({
@@ -289,6 +292,7 @@ describe('SpoolBuddySettingsPage', () => {
       nfc_connection: 'I2C',
       display_brightness: 80,
       display_blank_timeout: 300,
+      scan_start_weight: 20,
       has_backlight: true,
       last_calibrated_at: null,
       last_seen: '2026-03-22T12:00:00Z',
@@ -367,6 +371,71 @@ describe('SpoolBuddySettingsPage', () => {
       } finally {
         vi.mocked(spoolbuddyApi.getDevices).mockResolvedValue([device]);
       }
+    });
+  });
+
+  describe('scan start weight (#4078)', () => {
+    /** The Scale tab of a device whose setting the mocked API keeps. */
+    async function openScaleTab(grams: number) {
+      const { spoolbuddyApi } = await import('../../api/client');
+      const [device] = await spoolbuddyApi.getDevices();
+      let saved = grams;
+      vi.mocked(spoolbuddyApi.getDevices).mockImplementation(async () => [{ ...device, scan_start_weight: saved }]);
+      vi.mocked(spoolbuddyApi.updateScanStartWeight).mockImplementation(async (_id, value) => {
+        saved = value;
+        return { status: 'ok', scan_start_weight: value };
+      });
+      renderPage();
+      fireEvent.click(await screen.findByText('Scale'));
+      await screen.findByText(`${grams} g`);
+      return spoolbuddyApi;
+    }
+    const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+
+    it('saves the weight once after several taps', async () => {
+      const api = await openScaleTab(20);
+      expect(screen.getByText('Start scanning from')).toBeDefined();
+      for (let i = 0; i < 4; i++) fireEvent.click(button('More weight'));
+      expect(screen.getByText('40 g')).toBeDefined();
+      expect(screen.queryByText('Saved')).toBeNull();
+
+      expect(await screen.findByText('Saved')).toBeDefined();
+      expect(api.updateScanStartWeight).toHaveBeenCalledTimes(1);
+      expect(api.updateScanStartWeight).toHaveBeenCalledWith('sb-test-001', 40);
+      expect(screen.getByText('40 g')).toBeDefined();
+
+      fireEvent.click(button('Less weight'));
+      expect(screen.getByText('35 g')).toBeDefined();
+      await waitFor(() => expect(api.updateScanStartWeight).toHaveBeenLastCalledWith('sb-test-001', 35));
+    });
+
+    it('stops at the lower end', async () => {
+      const api = await openScaleTab(10);
+      fireEvent.click(button('Less weight'));
+      expect(screen.getByText('5 g')).toBeDefined();
+      expect(button('Less weight').disabled).toBe(true);
+      expect(button('More weight').disabled).toBe(false);
+      await waitFor(() => expect(api.updateScanStartWeight).toHaveBeenCalledWith('sb-test-001', 5));
+    });
+
+    it('stops at the upper end', async () => {
+      const api = await openScaleTab(245);
+      fireEvent.click(button('More weight'));
+      expect(screen.getByText('250 g')).toBeDefined();
+      expect(button('More weight').disabled).toBe(true);
+      await waitFor(() => expect(api.updateScanStartWeight).toHaveBeenCalledWith('sb-test-001', 250));
+    });
+
+    it('goes back to the saved weight when saving fails', async () => {
+      const api = await openScaleTab(20);
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(api.updateScanStartWeight).mockRejectedValueOnce(new Error('offline'));
+      fireEvent.click(button('More weight'));
+
+      expect(await screen.findByText('Could not save the weight')).toBeDefined();
+      expect(screen.getByText('20 g')).toBeDefined();
+      expect(screen.queryByText('Saved')).toBeNull();
+      log.mockRestore();
     });
   });
 });

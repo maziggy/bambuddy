@@ -46,6 +46,7 @@ interface HarnessProps {
   all?: boolean;
   autoOrient?: boolean;
   autoArrange?: boolean;
+  copiesPlacement?: boolean;
   previewBody?: SliceRequest | null;
   filename?: string;
   initialRotations?: ObjectRotationMap;
@@ -59,6 +60,7 @@ function Harness({
   all = false,
   autoOrient = false,
   autoArrange = false,
+  copiesPlacement = false,
   previewBody = null,
   filename = 'copies.3mf',
   initialRotations = {},
@@ -82,6 +84,7 @@ function Harness({
         positions={positions}
         autoOrient={autoOrient}
         autoArrange={autoArrange}
+        copiesPlacement={copiesPlacement}
         hasSource={hasSource}
         onRotationsChange={setRotations}
         onPositionsChange={setPositions}
@@ -249,6 +252,19 @@ describe('SliceObjectOrientation', () => {
     act(() => viewerMock.props!.onEditableObjectsChange(instances));
     expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled();
     expect(screen.getByLabelText('X rotation in degrees')).toBeEnabled();
+  });
+
+  it('says the slicer places the copies when copies lock the moves (#3865)', () => {
+    const view = render(<Harness />);
+    act(() => viewerMock.props!.onEditableObjectsChange(instances));
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+
+    view.rerender(<Harness autoArrange copiesPlacement />);
+    expect(screen.getByText(/The slicer places the copies when it slices/)).toBeInTheDocument();
+    expect(screen.queryByText(/during preview and slicing/)).not.toBeInTheDocument();
+
+    view.rerender(<Harness autoArrange />);
+    expect(screen.getByText(/during preview and slicing/)).toBeInTheDocument();
   });
 
   it('does not substitute G-code or request a preview when the archive has no source', async () => {

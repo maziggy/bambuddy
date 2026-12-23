@@ -3709,6 +3709,8 @@ export default {
         defaultGroupViewersFallback: 'Åskådare (standard)',
         autologin: 'Autologin',
         autologinDesc: 'Omdirigera icke autentiserade besökare direkt till denna leverantör. Endast en leverantör kan ha denna flagga.',
+        autologinRemember: 'Behåll automatiska inloggningar',
+        autologinRememberDesc: 'Kom ihåg en automatisk inloggning efter att fliken eller appen stängts, tills sessionspolicyns livslängd tar slut. Låt vara av på delade datorer.',
         groupClaim: 'Gruppanspråk',
         groupClaimDesc: 'JWT-anspråk som innehåller användarens grupper hos identitetsleverantören. De flesta leverantörer använder \'groups\'; värdet kan vara en JSON-array eller en sträng.',
         groupMapping: 'Gruppmappning',

@@ -3679,6 +3679,8 @@ export default {
         defaultGroupViewersFallback: 'Viewers (default)',
         autologin: 'Autologin',
         autologinDesc: 'Redirect unauthenticated visitors straight to this provider. Only one provider can carry this flag.',
+        autologinRemember: 'Keep autologin sign-ins',
+        autologinRememberDesc: 'Remember an autologin sign-in after the tab or app is closed, until the session policy\'s lifetime ends. Leave off on shared computers.',
         groupClaim: 'Group Claim',
         groupClaimDesc: 'JWT claim that holds the user\'s groups at the identity provider. Most providers use \'groups\'; values can be a JSON array or a string.',
         groupMapping: 'Group Mapping',

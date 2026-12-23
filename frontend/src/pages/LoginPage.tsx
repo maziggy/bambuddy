@@ -258,6 +258,18 @@ export function LoginPage() {
         if (fromState?.pathname) {
           stashPostLoginRedirect(`${fromState.pathname}${fromState.search ?? ''}`);
         }
+        // Carried through the redirect like the button's Remember Me (#4082):
+        // without it the token came back for this tab only, and a closed tab
+        // or PWA went through SSO again. The provider's setting decides.
+        try {
+          if (advancedAuthStatus.autologin_remember) {
+            sessionStorage.setItem(REMEMBER_ME_KEY, '1');
+          } else {
+            sessionStorage.removeItem(REMEMBER_ME_KEY);
+          }
+        } catch (err) {
+          console.warn('setItem/removeItem auth_remember_me failed, autologin will not be remembered', err);
+        }
         window.location.href = (result as { auth_url: string }).auth_url;
       })
       .catch(() => {

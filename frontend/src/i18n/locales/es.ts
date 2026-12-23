@@ -3658,6 +3658,8 @@ export default {
         defaultGroupViewersFallback: 'Visores (predeterminado)',
         autologin: 'Inicio automático',
         autologinDesc: 'Redirigir a los visitantes no autenticados directamente a este proveedor. Solo un proveedor puede llevar esta marca.',
+        autologinRemember: 'Mantener los inicios de sesión automáticos',
+        autologinRememberDesc: 'Recordar un inicio de sesión automático después de cerrar la pestaña o la aplicación, hasta que termine la duración de la política de sesión. Déjelo desactivado en equipos compartidos.',
         groupClaim: 'Claim de grupos',
         groupClaimDesc: 'Claim JWT que contiene los grupos del usuario en el proveedor de identidad. La mayoría usa \'groups\'; el valor puede ser un array JSON o una cadena.',
         groupMapping: 'Mapeo de grupos',

@@ -3679,6 +3679,8 @@ export default {
         defaultGroupViewersFallback: 'Viewers (domyślna)',
         autologin: 'Automatyczne logowanie',
         autologinDesc: 'Przekierowuj nieuwierzytelnionych odwiedzających bezpośrednio do tego dostawcy. Tę opcję może mieć tylko jeden dostawca.',
+        autologinRemember: 'Zachowuj logowania automatyczne',
+        autologinRememberDesc: 'Pamiętaj logowanie automatyczne po zamknięciu karty lub aplikacji, aż do końca okresu ważności zasad sesji. Na współdzielonych komputerach pozostaw wyłączone.',
         groupClaim: 'Claim grup',
         groupClaimDesc: 'Claim JWT zawierający grupy użytkownika u dostawcy tożsamości. Większość dostawców używa \'groups\'; wartości mogą być tablicą JSON lub ciągiem znaków.',
         groupMapping: 'Mapowanie grup',

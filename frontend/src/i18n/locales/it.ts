@@ -3597,6 +3597,8 @@ export default {
         defaultGroupViewersFallback: 'Viewers (predefinito)',
         autologin: 'Accesso automatico',
         autologinDesc: 'Reindirizza i visitatori non autenticati direttamente a questo provider. Solo un provider può avere questo flag.',
+        autologinRemember: 'Mantieni gli accessi automatici',
+        autologinRememberDesc: 'Ricorda un accesso automatico dopo la chiusura della scheda o dell\'app, fino alla scadenza della durata del criterio di sessione. Lascia disattivato sui computer condivisi.',
         groupClaim: 'Claim dei gruppi',
         groupClaimDesc: 'Claim JWT che contiene i gruppi dell\'utente presso il provider di identità. La maggior parte usa \'groups\'; il valore può essere un array JSON o una stringa.',
         groupMapping: 'Mappatura gruppi',

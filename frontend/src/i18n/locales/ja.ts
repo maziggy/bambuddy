@@ -3655,6 +3655,8 @@ export default {
         defaultGroupViewersFallback: 'Viewers（デフォルト）',
         autologin: '自動サインイン',
         autologinDesc: '未認証の訪問者をこのプロバイダーに直接リダイレクトします。このフラグを付けられるプロバイダーは1つだけです。',
+        autologinRemember: '自動ログインのサインインを保持',
+        autologinRememberDesc: 'タブやアプリを閉じた後も、セッションポリシーの有効期間が終わるまで自動ログインのサインインを保持します。共有コンピューターではオフのままにしてください。',
         groupClaim: 'グループClaim',
         groupClaimDesc: 'IdP でのユーザーのグループを含む JWT クレーム。ほとんどのプロバイダーは \'groups\' を使用します。値は JSON 配列または文字列です。',
         groupMapping: 'グループマッピング',

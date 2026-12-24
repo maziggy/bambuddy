@@ -1041,6 +1041,19 @@ export default {
       cooling: '製冷',
       heating: '加熱',
     },
+    airPurifier: {
+      title: '空氣清淨機',
+      pm25: 'PM2.5',
+      fan: '風扇',
+      filterUsed: '濾網已用',
+      modes: {
+        auto: '自動',
+        max: '最大',
+        standard: '標準',
+        silent: '靜音',
+        off: '關閉',
+      },
+    },
     noSdCard: '無SD',
     door: {
       open: '開',
@@ -6737,6 +6750,12 @@ export default {
     overrideForFilament: '{{name}} 的耗材覆蓋',
     sameTypeDifferentColorDetail: '相同類型，不同顏色：需要 {{required}}，插槽為 {{loaded}}',
     requiredTypeNotInPrinter: '印表機中找不到所需的耗材類型。',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "熱端不符",
+    slotOnOtherHotend: "此槽位供給另一個熱端；檔案是為 {{hotend}} 切片的",
+    noSlotOnHotend: "{{hotend}} 的槽位中沒有此耗材",
+    wrongHotendNotice: "此印表機的每個槽位供給各自的熱端。請將耗材裝入檔案切片所用熱端的槽位。",
+    wrongHotendNoticeWaits: "此印表機的每個槽位供給各自的熱端。請將耗材裝入檔案切片所用熱端的槽位。在此之前工作會一直等待。",
     filamentBlockedSlot: '您的群組無法使用 {{filament}}',
     filamentBlockedFile: '此檔案使用了您的群組無法用於列印的耗材：{{filaments}}',
     whenToPrint: '何時列印',
@@ -10213,6 +10232,9 @@ export default {
     plateIsClear: "列印板已清空",
     or: "或",
     noStock: "庫存已用完",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "{{diameter}} mm {{flow}} 熱端",
+    hotendAnyFlow: "{{diameter}} mm 熱端",
     short: {
       plain: "{{filament}}不足",
       in: "{{slots}} 中的{{filament}}不足",

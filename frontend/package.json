@@ -68,7 +68,8 @@
     "js-yaml": "^5.4.1",
     "nanoid": "^3.3.18",
     "react-router": "7.18.7",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "parse5": "^8.1.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

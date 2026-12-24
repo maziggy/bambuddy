@@ -44,7 +44,14 @@ def _not_confirmed(actual: str | None = TAG_IDX, expected: str = SENT) -> dict:
 
 
 async def _read_back_failed(
-    db_session: AsyncSession, printer_id: int, detail: dict, *, idx: str = TAG_IDX, state: str = "IDLE"
+    db_session: AsyncSession,
+    printer_id: int,
+    detail: dict,
+    *,
+    idx: str = TAG_IDX,
+    state: str = "IDLE",
+    ams_main=None,
+    sleep=None,
 ) -> MagicMock:
     from backend.app.main import _retry_unconfirmed_tag_preset
     from backend.tests.integration.test_printers_api import _patch_async_session_to
@@ -54,7 +61,10 @@ async def _read_back_failed(
     client.extrusion_cali_sel.return_value = True
     status = _status([{"id": 0, "tray": [_tray(idx)]}])
     status.state = state
+    if ams_main is not None:
+        status.ams_status_main = ams_main
     with (
+        patch("backend.app.services.tag_preset.asyncio.sleep", new=sleep or AsyncMock()),
         patch("backend.app.main.printer_manager") as pm_main,
         patch("backend.app.api.routes.printers.printer_manager") as pm_route,
         patch("backend.app.services.printer_manager.printer_manager") as pm_inv,
@@ -164,3 +174,77 @@ class TestReadBackCallback:
 
         assert broadcast.await_count == 2
         retry.assert_awaited_once_with(3, 33, 2, detail)
+
+
+class TestWaitForTheLoad:
+    """A P3C refuses the setting while it loads, and its load outlasts the 30 s
+    read-back: the send waits until the AMS is idle again (#4037, #4051)."""
+
+    async def test_the_retry_waits_until_the_load_ends(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        printer = await _reloaded(db_session, printer_factory)
+        status_box = {}
+
+        async def load_ends(_seconds):
+            # The poll sees the load still running once, then the AMS idle.
+            status_box["polls"] = status_box.get("polls", 0) + 1
+            from backend.app.services.printer_manager import printer_manager
+
+            printer_manager.get_status.return_value.ams_status_main = 0
+
+        sleep = AsyncMock(side_effect=load_ends)
+        retry = await _read_back_failed(db_session, printer.id, _not_confirmed(), ams_main=1, sleep=sleep)
+
+        assert status_box["polls"] == 1
+        assert _sent_idx(retry) == [SENT]
+
+    async def test_a_status_that_never_settles_does_not_hold_it_for_ever(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        printer = await _reloaded(db_session, printer_factory)
+
+        with patch.object(tag_preset, "AMS_SETTLE_TIMEOUT", 0.0):
+            retry = await _read_back_failed(db_session, printer.id, _not_confirmed(), ams_main=1)
+
+        assert _sent_idx(retry) == [SENT]
+
+    async def test_a_send_during_the_load_waits_for_it(
+        self, async_client: AsyncClient, db_session: AsyncSession, printer_factory
+    ):
+        printer = await printer_factory(name="P3C")
+        spool = await _spool(db_session)
+        await _kept(db_session, printer.id, spool.id)
+        await _ams_change(printer.id, _tray(loaded=False))
+        spawned = []
+        with (
+            patch.object(tag_preset, "_ams_busy", return_value=True),
+            patch("backend.app.core.tasks.spawn_background_task", side_effect=lambda coro, **_: spawned.append(coro)),
+        ):
+            during = await _ams_change(printer.id, _tray())
+            again = await _ams_change(printer.id, _tray())
+            # A Re-read RFID during the load decides again: it joins the wait.
+            rereads_held = tag_preset._held_for_load((printer.id, 0, 0), None)
+
+        assert _sent_idx(during) == [] and _sent_idx(again) == []
+        assert rereads_held is True
+        assert len(spawned) == 1  # one wait per load, not one per report
+        spawned[0].close()
+
+
+class TestAmsBusy:
+    @pytest.mark.parametrize(
+        ("main", "busy"),
+        [(1, True), (2, True), (0, False), (None, False), (True, False), ("1", False)],
+    )
+    async def test_only_a_non_zero_status_is_busy(self, main, busy):
+        from types import SimpleNamespace
+
+        with patch("backend.app.services.printer_manager.printer_manager") as pm:
+            pm.get_status.return_value = SimpleNamespace(ams_status_main=main)
+            assert tag_preset._ams_busy(1) is busy
+
+    async def test_no_status_is_not_busy(self):
+        with patch("backend.app.services.printer_manager.printer_manager") as pm:
+            pm.get_status.return_value = None
+            assert tag_preset._ams_busy(1) is False

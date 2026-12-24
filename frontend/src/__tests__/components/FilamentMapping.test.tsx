@@ -560,3 +560,125 @@ describe('FilamentMapping — filament rules of the user\'s group (#3522)', () =
     expect(warning).toHaveAttribute('title', blockedSlotText);
   });
 });
+
+// #3883: on an H3C a slot feeds its own rack hotend. A filament loaded only on
+// slots of other hotends, or a manual pick of one, says so rather than
+// "type not found" or a green check.
+describe('FilamentMapping — H3C rack hotends (#3883)', () => {
+  const hotend = (id: number, diameter: string, type: string, addrId: number | null = null) => ({
+    id, nozzle_diameter: diameter, nozzle_type: type, addr_id: addrId, wear: null, stat: null,
+    max_temp: 0, serial_number: `SN${id}`, filament_color: '', filament_id: '', filament_type: '',
+  });
+  const h3c = createStatus({
+    name: 'H3C',
+    ams: [{
+      id: 32,
+      ams_type: 6,
+      tray: [
+        { id: 0, tray_type: 'PETG', tray_color: '61C680FF', tray_info_idx: 'Pb452a8e', tray_sub_brands: '' },
+        { id: 1, tray_type: 'PLA', tray_color: 'FFFFFFFF', tray_info_idx: 'GFA00', tray_sub_brands: '' },
+      ],
+    }],
+    nozzle_rack: [hotend(0, '0.4', 'HS01', 0), hotend(17, '0.4', 'HS01'), hotend(19, '0.6', 'HH01')],
+  } as unknown as Partial<PrinterStatus>);
+  const sliced06 = {
+    slot_id: 1, type: 'PETG', color: '#61C680', used_grams: 10, used_meters: 3,
+    tray_info_idx: 'Pb452a8e', nozzle_diameter: '0.60', volume_type: 'High Flow',
+  };
+
+  beforeEach(() => {
+    server.use(
+      http.get('/api/v1/printers/:id/spool-assignments', () => HttpResponse.json([])),
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json(h3c)),
+    );
+  });
+
+  const renderMapping = (manualMappings: Record<number, number> = {}, filaments = [sliced06]) =>
+    render(
+      <FilamentMapping
+        printerId={1}
+        blockedFilaments={[]}
+        filamentReqs={{ filaments }}
+        manualMappings={manualMappings}
+        onManualMappingChange={() => {}}
+        currencySymbol="$"
+        defaultCostPerKg={0}
+        defaultExpanded
+      />,
+    );
+
+  it('says the filament is on another hotend, not that the type is missing', async () => {
+    renderMapping();
+
+    const warning = await screen.findByTestId('wrong-hotend');
+    expect(warning).toHaveAttribute('title', 'No slot on the 0.6 mm High Flow hotend holds this filament');
+    expect(screen.getByText('(Wrong hotend)')).toBeInTheDocument();
+    expect(screen.queryByText('(Type not found)')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wrong-hotend-notice')).toHaveTextContent('Until then the job waits for it.');
+  });
+
+  it('flags a manual pick on another hotend instead of showing a match', async () => {
+    renderMapping({ 1: 28 });
+
+    const warning = await screen.findByTestId('wrong-hotend');
+    expect(warning).toHaveAttribute(
+      'title',
+      'This slot feeds another hotend; the file was sliced for the 0.6 mm High Flow hotend',
+    );
+    expect(screen.queryByText('(Ready)')).not.toBeInTheDocument();
+    // The job is sent as mapped, so the notice does not say it waits.
+    expect(screen.getByTestId('wrong-hotend-notice')).toHaveTextContent(/each slot feeds its own hotend/);
+    expect(screen.getByTestId('wrong-hotend-notice')).not.toHaveTextContent(/waits/);
+  });
+
+  it('does not say the job waits when a hand pick lifts the start check for the whole job', async () => {
+    // Slot 1 is picked by hand on another hotend, which sends skip_filament_check
+    // for the job; slot 2 is auto and unmatched, and nothing holds it then.
+    renderMapping({ 1: 28 }, [
+      sliced06,
+      { ...sliced06, slot_id: 2, type: 'PLA', color: '#FFFFFF', tray_info_idx: 'GFA00' },
+    ]);
+
+    // Slot 2's PLA is loaded, only on a 0.4 hotend: an auto slot on the wrong hotend.
+    await waitFor(() => expect(screen.getAllByTestId('wrong-hotend')).toHaveLength(2));
+    expect(screen.getAllByTestId('wrong-hotend')[1]).toHaveAttribute(
+      'title',
+      'No slot on the 0.6 mm High Flow hotend holds this filament',
+    );
+    expect(screen.getByTestId('wrong-hotend-notice')).toHaveTextContent(/each slot feeds its own hotend/);
+    expect(screen.getByTestId('wrong-hotend-notice')).not.toHaveTextContent(/waits/);
+  });
+
+  it('does not say the job waits when a wrong-type hand pick lifts the start check', async () => {
+    // Slot 4 of the rack AMS feeds the 0.6 High Flow hotend and holds PLA.
+    const withSlot4 = {
+      ...h3c,
+      ams: [{ ...h3c.ams[0], tray: [...h3c.ams[0].tray, { id: 3, tray_type: 'PLA', tray_color: 'FFFFFFFF', tray_info_idx: 'GFA00', tray_sub_brands: '' }] }],
+    };
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json(withSlot4)));
+    // Slot 1 is PETG picked by hand on that PLA slot: the right hotend, another
+    // type, so skip_filament_check goes for the job. Slot 2's PETG is only on a
+    // 0.4 hotend: an auto slot on the wrong hotend, which nothing holds then.
+    renderMapping({ 1: 31 }, [sliced06, { ...sliced06, slot_id: 2 }]);
+
+    await waitFor(() => expect(screen.getByTestId('wrong-hotend')).toHaveAttribute(
+      'title',
+      'No slot on the 0.6 mm High Flow hotend holds this filament',
+    ));
+    expect(screen.getByTestId('wrong-hotend-notice')).not.toHaveTextContent(/waits/);
+  });
+
+  it('still shows the type problem of a wrong-type pick on another hotend', async () => {
+    // Tray 29 (slot 2) holds PLA and feeds the 0.4 hotend 2.
+    renderMapping({ 1: 29 });
+
+    const warning = await screen.findByTestId('wrong-hotend');
+    expect(warning).toHaveAttribute(
+      'title',
+      'Filament type not loaded. This slot feeds another hotend; the file was sliced for the 0.6 mm High Flow hotend',
+    );
+    expect(screen.getByText('(Type not found)')).toBeInTheDocument();
+    expect(screen.getByText('Required filament type not found in printer.')).toBeInTheDocument();
+    expect(screen.getByTestId('wrong-hotend-notice')).toBeInTheDocument();
+  });
+});

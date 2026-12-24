@@ -58,6 +58,7 @@ import { DEFAULT_PRINT_OPTIONS, DEFAULT_SCHEDULE_OPTIONS } from './types';
 import { NumberInput } from '../NumberInput';
 import { hasGcodeSnippets, useUiSettings } from '../../hooks/useUiSettings';
 import { supportsNozzleOffsetCali } from '../../utils/printerModel';
+import { feedsSlicedHotend, namesSlicedHotend } from '../../utils/rackHotend';
 
 /** Same filament: type ignoring case, colour as RRGGBB ignoring `#`, case and alpha. */
 function isSameFilament(a: { type: string; color: string }, b: { type: string; color: string }): boolean {
@@ -1321,7 +1322,8 @@ export function PrintModal({
   // is exactly what a mapping meant for another printer looks like, so it would
   // replace the user's pick. skip_filament_check is the acknowledgement it
   // leaves alone. Same type rule as the scheduler, and a tray or requirement
-  // with no type is not judged, as there.
+  // with no type is not judged, as there. A slot on another rack hotend than
+  // the file was sliced for (#3883) is kept the same way.
   //
   // Editing seeds the picks from the stored mapping, which may itself be a
   // mapping made for another printer, queued before this check existed. A slot
@@ -1354,7 +1356,11 @@ export function PrintModal({
       if (tray == null || tray < 0) return false;
       if (openedWithTray(printerId, plateId, slotId) === tray) return false;
       const filament = loaded.find((f) => f.globalTrayId === tray);
-      return !!filament?.type && !!req.type && !filamentTypesCompatible(filament.type, req.type);
+      if (!filament) return false;
+      // A slot on another rack hotend than the file was sliced for (#3883) is
+      // a pick only the user makes too, and the scheduler would replace it.
+      if (namesSlicedHotend(req) && !feedsSlicedHotend(req, filament)) return true;
+      return !!filament.type && !!req.type && !filamentTypesCompatible(filament.type, req.type);
     });
   };
 

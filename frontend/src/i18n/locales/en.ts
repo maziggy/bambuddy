@@ -6804,7 +6804,7 @@ export default {
     slotOnOtherHotend: "This slot feeds another hotend; the file was sliced for the {{hotend}}",
     noSlotOnHotend: "No slot on the {{hotend}} holds this filament",
     wrongHotendNotice: "On this printer each slot feeds its own hotend. Load the filament in a slot whose hotend is the one the file was sliced for.",
-    wrongHotendWaits: "Until then the job waits for it.",
+    wrongHotendNoticeWaits: "On this printer each slot feeds its own hotend. Load the filament in a slot whose hotend is the one the file was sliced for. Until then the job waits for it.",
     filamentBlockedSlot: 'Your group can\'t use {{filament}}',
     filamentBlockedFile: 'This file uses a filament your group can\'t print with: {{filaments}}',
     whenToPrint: 'When to print',

@@ -6732,7 +6732,7 @@ export default {
     slotOnOtherHotend: "Bu yuva başka bir hotend'i besliyor; dosya şu hotend için dilimlendi: {{hotend}}",
     noSlotOnHotend: "Şu hotend'in hiçbir yuvasında bu filament yok: {{hotend}}",
     wrongHotendNotice: "Bu yazıcıda her yuva kendi hotend'ini besler. Filamenti, dosyanın dilimlendiği hotend'in yuvasına yükleyin.",
-    wrongHotendWaits: "O zamana kadar iş onu bekler.",
+    wrongHotendNoticeWaits: "Bu yazıcıda her yuva kendi hotend'ini besler. Filamenti, dosyanın dilimlendiği hotend'in yuvasına yükleyin. O zamana kadar iş onu bekler.",
     filamentBlockedSlot: 'Grubunuz {{filament}} kullanamaz',
     filamentBlockedFile: 'Bu dosya, grubunuzun baskı için kullanamayacağı bir filament kullanıyor: {{filaments}}',
     whenToPrint: 'Ne zaman yazdırılsın',

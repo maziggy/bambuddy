@@ -6804,7 +6804,7 @@ export default {
     slotOnOtherHotend: "Tento slot podává do jiného hotendu; soubor byl slicován pro {{hotend}}",
     noSlotOnHotend: "Žádný slot pro {{hotend}} tento filament neobsahuje",
     wrongHotendNotice: "Na této tiskárně podává každý slot do vlastního hotendu. Zaveďte filament do slotu, jehož hotend je ten, pro který byl soubor slicován.",
-    wrongHotendWaits: "Dokud tam není, úloha na něj čeká.",
+    wrongHotendNoticeWaits: "Na této tiskárně podává každý slot do vlastního hotendu. Zaveďte filament do slotu, jehož hotend je ten, pro který byl soubor slicován. Dokud tam není, úloha na něj čeká.",
     filamentBlockedSlot: 'Vaše skupina nemůže používat {{filament}}',
     filamentBlockedFile: 'Tento soubor používá filament, se kterým vaše skupina nemůže tisknout: {{filaments}}',
     whenToPrint: 'Kdy tisknout',

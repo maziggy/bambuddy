@@ -6801,7 +6801,7 @@ export default {
     slotOnOtherHotend: "Deze sleuf voedt een andere hotend; het bestand is gesliced voor de {{hotend}}",
     noSlotOnHotend: "Geen sleuf van de {{hotend}} bevat dit filament",
     wrongHotendNotice: "Op deze printer voedt elke sleuf zijn eigen hotend. Laad het filament in een sleuf waarvan de hotend die is waarvoor het bestand gesliced is.",
-    wrongHotendWaits: "Tot die tijd wacht de taak erop.",
+    wrongHotendNoticeWaits: "Op deze printer voedt elke sleuf zijn eigen hotend. Laad het filament in een sleuf waarvan de hotend die is waarvoor het bestand gesliced is. Tot die tijd wacht de taak erop.",
     filamentBlockedSlot: 'Je groep mag {{filament}} niet gebruiken',
     filamentBlockedFile: 'Dit bestand gebruikt een filament waarmee je groep niet mag printen: {{filaments}}',
     whenToPrint: 'Wanneer afdrukken',

@@ -6756,7 +6756,7 @@ export default {
     slotOnOtherHotend: "このスロットは別のホットエンドに供給します。ファイルは {{hotend}} 用にスライスされています",
     noSlotOnHotend: "{{hotend}} のスロットにこのフィラメントがありません",
     wrongHotendNotice: "このプリンターでは各スロットが専用のホットエンドに供給します。ファイルのスライス先のホットエンドのスロットにフィラメントを装填してください。",
-    wrongHotendWaits: "装填されるまでジョブは待機します。",
+    wrongHotendNoticeWaits: "このプリンターでは各スロットが専用のホットエンドに供給します。ファイルのスライス先のホットエンドのスロットにフィラメントを装填してください。装填されるまでジョブは待機します。",
     filamentBlockedSlot: 'あなたのグループは {{filament}} を使用できません',
     filamentBlockedFile: 'このファイルには、あなたのグループが印刷に使用できないフィラメントが含まれています: {{filaments}}',
     whenToPrint: '印刷タイミング',

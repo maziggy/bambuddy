@@ -6763,7 +6763,7 @@ export default {
     slotOnOtherHotend: "Esta ranura alimenta otro hotend; el archivo se laminó para el {{hotend}}",
     noSlotOnHotend: "Ninguna ranura del {{hotend}} tiene este filamento",
     wrongHotendNotice: "En esta impresora cada ranura alimenta su propio hotend. Carga el filamento en una ranura cuyo hotend sea aquel para el que se laminó el archivo.",
-    wrongHotendWaits: "Hasta entonces, el trabajo lo espera.",
+    wrongHotendNoticeWaits: "En esta impresora cada ranura alimenta su propio hotend. Carga el filamento en una ranura cuyo hotend sea aquel para el que se laminó el archivo. Hasta entonces, el trabajo lo espera.",
     filamentBlockedSlot: 'Tu grupo no puede usar {{filament}}',
     filamentBlockedFile: 'Este archivo usa un filamento con el que tu grupo no puede imprimir: {{filaments}}',
     whenToPrint: 'Cuándo imprimir',

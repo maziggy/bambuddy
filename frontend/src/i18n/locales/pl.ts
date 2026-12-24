@@ -6803,7 +6803,7 @@ export default {
     slotOnOtherHotend: "Ten slot zasila inny hotend; plik został pocięty dla: {{hotend}}",
     noSlotOnHotend: "Żaden slot dla: {{hotend}} nie zawiera tego filamentu",
     wrongHotendNotice: "W tej drukarce każdy slot zasila własny hotend. Załaduj filament do slotu, którego hotend jest tym, dla którego pocięto plik.",
-    wrongHotendWaits: "Do tego czasu zadanie na niego czeka.",
+    wrongHotendNoticeWaits: "W tej drukarce każdy slot zasila własny hotend. Załaduj filament do slotu, którego hotend jest tym, dla którego pocięto plik. Do tego czasu zadanie na niego czeka.",
     filamentBlockedSlot: 'Twoja grupa nie może używać {{filament}}',
     filamentBlockedFile: 'Ten plik używa filamentu, którym Twoja grupa nie może drukować: {{filaments}}',
     whenToPrint: 'Kiedy drukować',

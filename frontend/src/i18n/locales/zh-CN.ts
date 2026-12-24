@@ -6742,7 +6742,7 @@ export default {
     slotOnOtherHotend: "此槽位供给另一个热端；文件是为 {{hotend}} 切片的",
     noSlotOnHotend: "{{hotend}} 的槽位中没有此耗材",
     wrongHotendNotice: "此打印机的每个槽位供给各自的热端。请将耗材装入文件切片所用热端的槽位。",
-    wrongHotendWaits: "在此之前任务会一直等待。",
+    wrongHotendNoticeWaits: "此打印机的每个槽位供给各自的热端。请将耗材装入文件切片所用热端的槽位。在此之前任务会一直等待。",
     filamentBlockedSlot: '您的组无法使用 {{filament}}',
     filamentBlockedFile: '此文件使用了您的组无法用于打印的耗材：{{filaments}}',
     whenToPrint: '何时打印',

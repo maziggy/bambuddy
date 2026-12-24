@@ -6756,7 +6756,7 @@ export default {
     slotOnOtherHotend: "Dieser Slot speist ein anderes Hotend; die Datei wurde für das {{hotend}} gesliced",
     noSlotOnHotend: "Kein Slot am {{hotend}} enthält dieses Filament",
     wrongHotendNotice: "An diesem Drucker speist jeder Slot sein eigenes Hotend. Lade das Filament in einen Slot, dessen Hotend das ist, für das die Datei gesliced wurde.",
-    wrongHotendWaits: "Bis dahin wartet der Auftrag darauf.",
+    wrongHotendNoticeWaits: "An diesem Drucker speist jeder Slot sein eigenes Hotend. Lade das Filament in einen Slot, dessen Hotend das ist, für das die Datei gesliced wurde. Bis dahin wartet der Auftrag darauf.",
     filamentBlockedSlot: 'Ihre Gruppe darf {{filament}} nicht verwenden',
     filamentBlockedFile: 'Diese Datei verwendet ein Filament, mit dem Ihre Gruppe nicht drucken darf: {{filaments}}',
     whenToPrint: 'Wann drucken',

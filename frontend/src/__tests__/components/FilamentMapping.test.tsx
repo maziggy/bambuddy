@@ -593,12 +593,12 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
     );
   });
 
-  const renderMapping = (manualMappings: Record<number, number> = {}) =>
+  const renderMapping = (manualMappings: Record<number, number> = {}, filaments = [sliced06]) =>
     render(
       <FilamentMapping
         printerId={1}
         blockedFilaments={[]}
-        filamentReqs={{ filaments: [sliced06] }}
+        filamentReqs={{ filaments }}
         manualMappings={manualMappings}
         onManualMappingChange={() => {}}
         currencySymbol="$"
@@ -628,6 +628,43 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
     expect(screen.queryByText('(Ready)')).not.toBeInTheDocument();
     // The job is sent as mapped, so the notice does not say it waits.
     expect(screen.getByTestId('wrong-hotend-notice')).toHaveTextContent(/each slot feeds its own hotend/);
+    expect(screen.getByTestId('wrong-hotend-notice')).not.toHaveTextContent(/waits/);
+  });
+
+  it('does not say the job waits when a hand pick lifts the start check for the whole job', async () => {
+    // Slot 1 is picked by hand on another hotend, which sends skip_filament_check
+    // for the job; slot 2 is auto and unmatched, and nothing holds it then.
+    renderMapping({ 1: 28 }, [
+      sliced06,
+      { ...sliced06, slot_id: 2, type: 'PLA', color: '#FFFFFF', tray_info_idx: 'GFA00' },
+    ]);
+
+    // Slot 2's PLA is loaded, only on a 0.4 hotend: an auto slot on the wrong hotend.
+    await waitFor(() => expect(screen.getAllByTestId('wrong-hotend')).toHaveLength(2));
+    expect(screen.getAllByTestId('wrong-hotend')[1]).toHaveAttribute(
+      'title',
+      'No slot on the 0.6 mm High Flow hotend holds this filament',
+    );
+    expect(screen.getByTestId('wrong-hotend-notice')).toHaveTextContent(/each slot feeds its own hotend/);
+    expect(screen.getByTestId('wrong-hotend-notice')).not.toHaveTextContent(/waits/);
+  });
+
+  it('does not say the job waits when a wrong-type hand pick lifts the start check', async () => {
+    // Slot 4 of the rack AMS feeds the 0.6 High Flow hotend and holds PLA.
+    const withSlot4 = {
+      ...h3c,
+      ams: [{ ...h3c.ams[0], tray: [...h3c.ams[0].tray, { id: 3, tray_type: 'PLA', tray_color: 'FFFFFFFF', tray_info_idx: 'GFA00', tray_sub_brands: '' }] }],
+    };
+    server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json(withSlot4)));
+    // Slot 1 is PETG picked by hand on that PLA slot: the right hotend, another
+    // type, so skip_filament_check goes for the job. Slot 2's PETG is only on a
+    // 0.4 hotend: an auto slot on the wrong hotend, which nothing holds then.
+    renderMapping({ 1: 31 }, [sliced06, { ...sliced06, slot_id: 2 }]);
+
+    await waitFor(() => expect(screen.getByTestId('wrong-hotend')).toHaveAttribute(
+      'title',
+      'No slot on the 0.6 mm High Flow hotend holds this filament',
+    ));
     expect(screen.getByTestId('wrong-hotend-notice')).not.toHaveTextContent(/waits/);
   });
 

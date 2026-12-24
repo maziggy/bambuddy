@@ -169,8 +169,11 @@ export function FilamentMapping({
   // hotend" rather than "type not found" when the filament is loaded, only not
   // on the hotend the file was sliced for.
   const hasWrongHotend = filamentComparison.some((f) => f.wrongHotend);
-  // Only an auto slot holds the job; a hand pick is sent as mapped.
-  const waitsForHotend = filamentComparison.some((f) => f.wrongHotend && !f.isManual);
+  // Only an auto slot holds the job; a hand pick is sent as mapped. A hand pick
+  // on another hotend or of another type sends skip_filament_check for the
+  // whole job, and then no slot holds it.
+  const skipsStartCheck = filamentComparison.some((f) => f.isManual && (f.wrongHotend || f.status === 'mismatch'));
+  const waitsForHotend = !skipsStartCheck && filamentComparison.some((f) => f.wrongHotend && !f.isManual);
   // A manual pick of the wrong type on another hotend has both problems, and
   // the type one still shows; only an auto slot that is unmatched because the
   // filament sits on other hotends is a hotend problem alone.
@@ -713,8 +716,7 @@ export function FilamentMapping({
           )}
           {hasWrongHotend && (
             <p className="text-xs text-orange-700 dark:text-orange-400 mt-2" data-testid="wrong-hotend-notice">
-              {t('printModal.wrongHotendNotice')}
-              {waitsForHotend && ` ${t('printModal.wrongHotendWaits')}`}
+              {t(waitsForHotend ? 'printModal.wrongHotendNoticeWaits' : 'printModal.wrongHotendNotice')}
             </p>
           )}
         </div>

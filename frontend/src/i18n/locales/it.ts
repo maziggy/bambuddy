@@ -6742,7 +6742,7 @@ export default {
     slotOnOtherHotend: "Questo slot alimenta un altro hotend; il file è stato slicato per il {{hotend}}",
     noSlotOnHotend: "Nessuno slot del {{hotend}} contiene questo filamento",
     wrongHotendNotice: "Su questa stampante ogni slot alimenta il proprio hotend. Carica il filamento in uno slot il cui hotend è quello per cui è stato slicato il file.",
-    wrongHotendWaits: "Fino ad allora il lavoro lo attende.",
+    wrongHotendNoticeWaits: "Su questa stampante ogni slot alimenta il proprio hotend. Carica il filamento in uno slot il cui hotend è quello per cui è stato slicato il file. Fino ad allora il lavoro lo attende.",
     filamentBlockedSlot: 'Il tuo gruppo non può usare {{filament}}',
     filamentBlockedFile: 'Questo file usa un filamento con cui il tuo gruppo non può stampare: {{filaments}}',
     whenToPrint: 'Quando stampare',

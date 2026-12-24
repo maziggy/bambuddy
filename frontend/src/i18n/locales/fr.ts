@@ -6743,7 +6743,7 @@ export default {
     slotOnOtherHotend: "Cet emplacement alimente un autre hotend ; le fichier a été tranché pour le {{hotend}}",
     noSlotOnHotend: "Aucun emplacement du {{hotend}} ne contient ce filament",
     wrongHotendNotice: "Sur cette imprimante, chaque emplacement alimente son propre hotend. Chargez le filament dans un emplacement dont le hotend est celui pour lequel le fichier a été tranché.",
-    wrongHotendWaits: "D'ici là, la tâche l'attend.",
+    wrongHotendNoticeWaits: "Sur cette imprimante, chaque emplacement alimente son propre hotend. Chargez le filament dans un emplacement dont le hotend est celui pour lequel le fichier a été tranché. D'ici là, la tâche l'attend.",
     filamentBlockedSlot: 'Votre groupe ne peut pas utiliser {{filament}}',
     filamentBlockedFile: 'Ce fichier utilise un filament avec lequel votre groupe ne peut pas imprimer : {{filaments}}',
     whenToPrint: 'Quand imprimer',

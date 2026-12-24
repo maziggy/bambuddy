@@ -25,6 +25,8 @@ from backend.app.services.label_renderer import (
     LabelData,
     RollLayout,
     SheetLayout,
+    _char_ends,
+    _chars_that_fit,
     _draw_label,
     _label_rows,
     _text_width,
@@ -325,12 +327,62 @@ def test_a_value_shrunk_to_its_line_is_not_cut():
             assert value in joined, tenths
 
 
+@pytest.mark.parametrize(
+    "font", [label_renderer.FONT_REGULAR, label_renderer.FONT_BOLD, label_renderer.FONT_ITALIC, label_renderer.FONT_CJK]
+)
+def test_a_text_as_wide_as_its_room_fits(font):
+    """However the two are rounded. A hundredth of a point less does not."""
+    for text in ("2026-09-30", "10045-GF-2026/17", "240–280 °C", "Jade White"):
+        for tenths in range(45, 180):
+            size = tenths / 10
+            for start in range(4):
+                width = (_char_ends(text, font)[-1] - _char_ends(text, font)[start]) * size
+                assert _chars_that_fit(text, font, size, width, start) == len(text)
+                assert _chars_that_fit(text, font, size, width - 0.01, start) == len(text) - 1
+
+
+WORD_THAT_CANNOT_FIT = (
+    "https://www.example.com/filaments/bambu-lab/pla-matte/jade-white/1000g?colour=11103&batch=2026-09-30&shelf=2"
+)
+
+
+@pytest.mark.parametrize("length", [80, 95, len(WORD_THAT_CANNOT_FIT)])
+def test_a_word_that_cannot_fit_leaves_the_rest_of_the_label_alone(length):
+    """A smaller spool ID or shared lines would not show more of it, and smaller
+    text all over is too much for one word."""
+    text, _ = _drawn(89, 36, _short(note=WORD_THAT_CANNOT_FIT[:length]))
+    lines = _lines(text)
+    assert _size_of("#128", text) == 16
+    assert "#E8F0E0" in lines and "PLA · Matte" in lines
+    assert [_size_of(start, text) for start in ("Bambu Lab", "PLA", "#E8F0E0", "Jade White")] == [8, 7, 6.5, 9]
+    [note] = [line for line in lines if line.startswith("https")]
+    assert note.endswith("…")
+
+
+@pytest.mark.parametrize("url", [URL, "http://10.0.0.2/inventory?spool=1"])
+def test_smaller_text_that_shows_everything_comes_before_larger_text_that_is_cut(url):
+    data = _short(
+        name="Matte Charcoal Black Limited Edition",
+        material="PETG-CF",
+        subtype="Carbon Fibre Reinforced",
+        deeplink_url=url,
+    )
+    text, _ = _drawn(40, 25, data, ALL - {"temps", "note", "spool_id"})
+    joined = " ".join(_lines(text))
+    assert "…" not in joined
+    for value in (data.brand, "PETG-CF · Carbon Fibre Reinforced", "#E8F0E0", data.name, "Shelf 2", "MN-15", "1000 g"):
+        assert value in joined
+    assert "2026-09-30" in joined
+    # But not smaller than the smallest size a row may have.
+    assert min(size for *_, size in text) >= 4.5
+
+
 @pytest.mark.parametrize("size_mm", SIZES)
 def test_a_long_label_is_planned_in_a_few_passes(size_mm):
     """Labels are drawn in the one PDF worker, where previews wait for them."""
     with patch.object(label_renderer, "_plan_text", wraps=label_renderer._plan_text) as plan:
         _drawn(*size_mm, _long())
-    assert plan.call_count <= 20
+    assert plan.call_count <= 24
 
 
 def test_a_long_chinese_name_is_printed_in_full():

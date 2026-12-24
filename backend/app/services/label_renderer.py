@@ -58,8 +58,9 @@ from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache, partial
+from itertools import pairwise
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 import qrcode
 from PIL import Image
@@ -714,6 +715,9 @@ _CORNER_MIN_W, _CORNER_MIN_H = 38 * mm, 25 * mm
 # room for it, shrinks a little to show a text in full, and further only to give
 # every row its line.
 _LARGEST_TEXT, _SMALLEST_FULL_TEXT, _SMALLEST_TEXT = 180, 85, 60
+# Where rows also shrink on their own, all text shrinks this far to show everything:
+# below it the smallest rows would be under ``_MIN_VALUE_SIZE``.
+_SMALLEST_UNCUT_TEXT = 70
 # A long material shrinks to this size on its own rather than hold back the others.
 _MIN_MATERIAL_SIZE = 6.0
 # Where something has to be cut, each row first shrinks to this size on its own:
@@ -755,8 +759,17 @@ class _CornerSpace:
 @dataclass(frozen=True)
 class _TextPlan:
     lines: list[tuple[float, str, str, float]]  # (baseline, text, font, size)
-    full: bool  # nothing is cut
+    missing: float  # how much is cut: the missing part of each row, summed up
     placed: bool  # every row has a line
+
+    @property
+    def full(self) -> bool:
+        """Every row is there, and nothing is cut."""
+        return self.placed and not self.missing
+
+
+# The size of the spool ID, the space beside it, and the text there.
+_CornerPlan = tuple[float, _CornerSpace, _TextPlan]
 
 
 @lru_cache(maxsize=1024)
@@ -779,9 +792,9 @@ def _chars_that_fit(text: str, font: str, size: float, width: float, start: int)
 
 def _plan_row(
     text: str, font: str, size: float, gap: float, cursor: float, space: _CornerSpace, most: int
-) -> tuple[list[tuple[float, str, str, float]], bool]:
+) -> tuple[list[tuple[float, str, str, float]], int]:
     """Break ``text`` into at most ``most`` lines below ``cursor``, each as wide
-    as ``space`` is there. Returns them and whether they are all of the text.
+    as ``space`` is there. Returns them and how many characters are missing.
     Where a word is too long for its line, or the lines run out, the text is cut
     with an ellipsis: a word is never broken over two lines."""
     lines: list[tuple[float, str, str, float]] = []
@@ -791,15 +804,15 @@ def _plan_row(
         width = space.width(baseline, size)
         end = _chars_that_fit(text, font, size, width, start)
         if end == len(text):
-            return [*lines, (baseline, text[start:], font, size)], True
+            return [*lines, (baseline, text[start:], font, size)], 0
         at = next((p for p in range(end, start, -1) if _breaks_before(text, p)), None) if left else None
         if at is None:
             end = _chars_that_fit(text, font, size, width - _char_ends("…", font)[-1] * size, start)
-            return [*lines, (baseline, text[start:end].rstrip() + "…", font, size)], False
+            return [*lines, (baseline, text[start:end].rstrip() + "…", font, size)], len(text) - end
         lines.append((baseline, text[start:at].rstrip(), font, size))
         start = at + len(text[at:]) - len(text[at:].lstrip())
         cursor = baseline - gap
-    return lines, False
+    return lines, len(text) - start
 
 
 def _plan_text(rows: list[_Row], space: _CornerSpace, percent: int, *, share: bool, cut: bool) -> _TextPlan:
@@ -808,7 +821,7 @@ def _plan_text(rows: list[_Row], space: _CornerSpace, percent: int, *, share: bo
     caller takes a plan that cuts text, so a row shrinks before it is cut."""
     scale = percent / 100
     lines: list[tuple[float, str, str, float]] = []
-    full = True
+    missing = 0.0
     cursor = space.top
     i = 0
     while i < len(rows):
@@ -826,9 +839,7 @@ def _plan_text(rows: list[_Row], space: _CornerSpace, percent: int, *, share: bo
 
         smallest = size
         if cut:
-            smallest = (
-                _MIN_VALUE_SIZE if field in _EXACT_FIELDS else _MIN_NAME_SIZE if field == "name" else _MIN_ROW_SIZE
-            )
+            smallest = _smallest_cut_size(field)
         elif field == "material":
             smallest = _MIN_MATERIAL_SIZE
         smallest = min(size, smallest)
@@ -838,23 +849,39 @@ def _plan_text(rows: list[_Row], space: _CornerSpace, percent: int, *, share: bo
         below = sum((s + g) * scale for _f, _t, _fo, s, g in rows[i:])
         while True:
             if cursor - size < space.floor - 0.001:
-                return _TextPlan(lines, full=False, placed=False)
+                return _TextPlan(lines, missing, placed=False)
             room = 1
             while (
                 room < most and field not in _EXACT_FIELDS and cursor - (room + 1) * (size + gap) - below >= space.floor
             ):
                 room += 1
-            row_lines, row_full = _plan_row(text, font, size, gap, cursor, space, room)
-            if row_full or size <= smallest:
+            row_lines, row_missing = _plan_row(text, font, size, gap, cursor, space, room)
+            if not row_missing or size <= smallest:
                 break
             size = max(smallest, size - 0.25)
-        full = full and row_full
+        missing += row_missing / len(text)
         lines += row_lines
         cursor = row_lines[-1][0] - gap
-    return _TextPlan(lines, full, placed=True)
+    return _TextPlan(lines, missing, placed=True)
 
 
-def _largest_text(smallest: int, largest: int, plan: Callable[[int], _TextPlan | None]) -> _TextPlan | None:
+def _smallest_cut_size(field: LabelField) -> float:
+    """The size a row shrinks to on its own before it is cut."""
+    return _MIN_VALUE_SIZE if field in _EXACT_FIELDS else _MIN_NAME_SIZE if field == "name" else _MIN_ROW_SIZE
+
+
+def _has_word_wider_than(width: float, text: str, font: str, size: float) -> bool:
+    """Whether ``text`` has a piece no line may break in that is too long for a
+    line of ``width``."""
+    ends = _char_ends(text, font)
+    breaks = [0, *(p for p in range(1, len(text)) if _breaks_before(text, p)), len(text)]
+    return any((ends[b] - ends[a]) * size > width for a, b in pairwise(breaks))
+
+
+_Plan = TypeVar("_Plan")
+
+
+def _largest_text(smallest: int, largest: int, plan: Callable[[int], _Plan | None]) -> _Plan | None:
     """The plan for the largest text, in steps of 5 percent, that ``plan`` has
     one for, if it has one for the ``smallest``. Found by halving, as text that
     fits at one size fits at smaller ones."""
@@ -889,7 +916,8 @@ def _draw_label_corner(
 
     The text is as large as the label has room for. Only where it is tight do
     short neighbouring values share a line, and the spool ID is smaller. What
-    still does not fit is cut, but every row keeps a line."""
+    still does not fit is cut, but every row keeps a line, and the ID and the
+    shared lines give way only where that shows more."""
     left, right, top = inner_x + 1.5 * mm, inner_x + inner_w, inner_y + inner_h
     qr_text_right, qr_top = right, inner_y
     has_qr = "qr" in fields and bool(data.deeplink_url)
@@ -918,7 +946,7 @@ def _draw_label_corner(
             return _CornerSpace(left, right, top, inner_y, right, top, text_right, inner_y + 0.72 * id_size)
         return _CornerSpace(left, right, top, inner_y, text_right, id_y, qr_text_right, qr_top)
 
-    def plan() -> tuple[float, _CornerSpace, _TextPlan]:
+    def plan() -> _CornerPlan:
         # In order: lines of their own, shared lines, a smaller ID, smaller text.
         for smallest, largest in ((100, _LARGEST_TEXT), (_SMALLEST_FULL_TEXT, 95)):
             for id_size in (16.0, 12.5):
@@ -932,15 +960,43 @@ def _draw_label_corner(
                     if text := _largest_text(smallest, largest, in_full):
                         return id_size, space, text
 
-        # Something is too long for the label.
-        id_size, space = 12.5, space_beside(12.5)
+        # Something is too long for that, so each row may also shrink on its own.
+        layouts = [(id_size, space_beside(id_size), share) for id_size in (16.0, 12.5) for share in (False, True)]
+
+        def least_cut(percent: int) -> _CornerPlan | None:
+            # Of equals the first, so the spool ID gets smaller and values share
+            # a line only where that shows more.
+            plans = [
+                (id_size, space, _plan_text(rows, space, percent, share=share, cut=True))
+                for id_size, space, share in layouts
+            ]
+            return min((p for p in plans if p[2].placed), key=lambda p: p[2].missing, default=None)
+
+        def uncut(percent: int) -> _CornerPlan | None:
+            found = least_cut(percent)
+            return found if found and found[2].full else None
+
+        # The largest text that shows everything. A word too long for a line
+        # beside the code, such as a web address, is cut rather than make all the
+        # other text small.
+        too_long = any(
+            _has_word_wider_than(qr_text_right - left, text, font, _smallest_cut_size(field))
+            for field, text, font, _size, _gap in rows
+        )
+        if not too_long and (found := _largest_text(_SMALLEST_UNCUT_TEXT, 100, uncut)):
+            return found
+        if found := least_cut(100):
+            return found
+
+        # Not even every row has a line, so give them all the room there is.
+        id_size, space, share = layouts[-1]
 
         def placed(percent: int) -> _TextPlan | None:
-            text = _plan_text(rows, space, percent, share=True, cut=True)
+            text = _plan_text(rows, space, percent, share=share, cut=True)
             return text if text.placed else None
 
-        text = _largest_text(_SMALLEST_TEXT, 100, placed)
-        return id_size, space, text or _plan_text(rows, space, _SMALLEST_TEXT, share=True, cut=True)
+        text = _largest_text(_SMALLEST_TEXT, 95, placed)
+        return id_size, space, text or _plan_text(rows, space, _SMALLEST_TEXT, share=share, cut=True)
 
     id_size, space, text = plan()
     for baseline, line, font, size in text.lines:

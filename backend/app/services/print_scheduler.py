@@ -6948,10 +6948,10 @@ class PrintScheduler:
         # same time only loses its cache.
         self._filament_req_memo.clear()
         self._filament_scope_memo.clear()
-        return await self._mapping_on_own_printer(db, item) or []
+        return await self._mapping_on_own_printer(db, item.printer_id, item) or []
 
-    async def _mapping_on_own_printer(self, db: AsyncSession, item: PrintQueueItem) -> list | None:
-        """Read-only: the mapping a pinned ``item`` would print with on its printer.
+    async def _mapping_on_own_printer(self, db: AsyncSession, printer_id: int, item: PrintQueueItem) -> list | None:
+        """Read-only: the mapping a pinned ``item`` would print with on its printer ``printer_id``.
 
         A stored mapping that fits the printer's trays is kept, with only its
         gaps matched again: trays picked by hand stay picked, also where the
@@ -6969,10 +6969,10 @@ class PrintScheduler:
             isinstance(mapping, list)
             and mapping
             and not _mapping_is_all_unresolved(mapping)
-            and await self._stored_mapping_conflict(db, item.printer_id, item, mapping) is None
+            and await self._stored_mapping_conflict(db, printer_id, item, mapping) is None
         ):
-            return await self._fill_unresolved_slots(db, item.printer_id, item, mapping) or mapping
-        return await self._compute_ams_mapping_for_printer(db, item.printer_id, item)
+            return await self._fill_unresolved_slots(db, printer_id, item, mapping) or mapping
+        return await self._compute_ams_mapping_for_printer(db, printer_id, item)
 
     async def missing_filament_for_start(self, db: AsyncSession, item: PrintQueueItem) -> list[str] | None:
         """What a staged item would be held for if it were started now (#2799).
@@ -12041,14 +12041,14 @@ class PrintScheduler:
         Asked before the job's mapping is settled, so it uses the mapping the
         job would print with there (``_mapping_on_own_printer``: its stored one
         while that fits), and writes nothing to the item: settling it here
-        could fail or rewrite a job that is not about to start. Records the filaments for the "To do"
-        list. None for "Print Anyway", when the job lacks nothing or it cannot
-        be told.
+        could fail or rewrite a job that is not about to start. Records the
+        filaments for the "To do" list. None for "Print Anyway", when the job
+        lacks nothing or it cannot be told.
         """
         if item.printer_id is None or item.skip_filament_check:
             return None
         try:
-            mapping = await self._mapping_on_own_printer(db, item)
+            mapping = await self._mapping_on_own_printer(db, item.printer_id, item)
             unmatched = await self._unmatched_requirements(db, item, item.printer_id, mapping)
             # Without a mapping the deficit check would read the job's own
             # columns, not the trays it would get here.

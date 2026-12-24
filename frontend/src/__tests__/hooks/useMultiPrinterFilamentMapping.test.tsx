@@ -249,3 +249,50 @@ describe('useMultiPrinterFilamentMapping — external input names (#3874)', () =
     expect(result.current.getFinalMapping(9)).toEqual(unnamed.current.getFinalMapping(9));
   });
 });
+
+// #3883: an H3C slot feeds its own rack hotend; the per-printer mapping keeps
+// to the hotend the file was sliced for, as the print dialog and scheduler do.
+describe('useMultiPrinterFilamentMapping — H3C rack hotends (#3883)', () => {
+  const hotend = (id: number, diameter: string, type: string, addrId: number | null = null) => ({
+    id, nozzle_diameter: diameter, nozzle_type: type, addr_id: addrId,
+  });
+  const h3c = {
+    ams: [{
+      id: 32,
+      ams_type: 6,
+      tray: [
+        { id: 0, tray_type: 'PETG', tray_color: '61C680FF', tray_info_idx: 'Pb452a8e' },
+        { id: 3, tray_type: 'PETG', tray_color: '06402BFF', tray_info_idx: 'Pb452a8e' },
+      ],
+    }],
+    nozzle_rack: [hotend(0, '0.4', 'HS01', 0), hotend(19, '0.6', 'HH01')],
+  } as unknown as PrinterStatus;
+  const reqs = {
+    filaments: [{
+      slot_id: 1, type: 'PETG', color: '#61C680', nozzle_diameter: '0.60', volume_type: 'High Flow',
+    }],
+  } as never;
+
+  afterEach(() => {
+    delete statusByPrinter[12];
+  });
+
+  it('maps to the slot on the sliced hotend, not the colour on another', () => {
+    statusByPrinter[12] = h3c;
+    const { result } = renderHook(() =>
+      useMultiPrinterFilamentMapping([12], [{ id: 12, name: 'H3C' }] as never, reqs, {}, {}, vi.fn(), false),
+    );
+
+    expect(result.current.getFinalMapping(12)).toEqual([31]);
+    expect(result.current.printerResults[0].matchStatus).toBe('partial');
+  });
+
+  it('does not filter while the hotends are not reported', () => {
+    statusByPrinter[12] = { ...h3c, nozzle_rack: [] } as PrinterStatus;
+    const { result } = renderHook(() =>
+      useMultiPrinterFilamentMapping([12], [{ id: 12, name: 'H3C' }] as never, reqs, {}, {}, vi.fn(), false),
+    );
+
+    expect(result.current.getFinalMapping(12)).toEqual([28]);
+  });
+});

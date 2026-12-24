@@ -398,6 +398,8 @@ describe('LabelTemplatePickerModal', () => {
       'ams_holder_75x55',
       'box_40x30',
       'box_62x29',
+      'dymo_11352',
+      'dymo_99012',
       'avery_l7160',
       'avery_5160',
       'roll',
@@ -1037,6 +1039,64 @@ describe('custom sheets and saved templates (#3296)', () => {
 
     typeLayout({ col_gap_mm: '0.02' });
     expect(screen.getByTestId('label-sheet-problem')).toHaveTextContent('215.92 mm wide');
+  });
+
+  // 4 × 6 inch thermal stock (#4069): the reporter's four-up layout.
+  const FOUR_UP = {
+    page: '4x6',
+    label_w_mm: 94,
+    label_h_mm: 34,
+    cols: 1,
+    rows: 4,
+    top_mm: 5.2,
+    left_mm: 3.8,
+    col_gap_mm: 0,
+    row_gap_mm: 2,
+  } as const;
+
+  it('prints a four-up sheet on 4 × 6 inch stock', async () => {
+    vi.mocked(api.printSpoolLabels).mockResolvedValue(PDF_BLOB);
+    openModal();
+    pickTemplate('custom');
+    typeLayout(FOUR_UP);
+    expect(screen.queryByTestId('label-sheet-problem')).not.toBeInTheDocument();
+    clickPrint();
+
+    await waitFor(() =>
+      expect(api.printSpoolLabels).toHaveBeenCalledWith(
+        printRequest({ spool_ids: [1], template: 'custom', layout: FOUR_UP }),
+      ),
+    );
+  });
+
+  it('measures the 4 × 6 inch page as the server does', () => {
+    openModal();
+    pickTemplate('custom');
+    typeLayout({ ...FOUR_UP, rows: '5' });
+
+    expect(screen.getByTestId('label-sheet-problem')).toHaveTextContent('page is 152.4 mm');
+    expect(screen.getByTestId('label-print-button')).toBeDisabled();
+  });
+
+  it('names the 4 × 6 inch page in a saved template', async () => {
+    vi.mocked(api.getLabelTemplates).mockResolvedValue([{ ...SAVED, name: 'Thermal', layout: FOUR_UP }]);
+    openModal();
+
+    await screen.findByRole('option', { name: 'Thermal' });
+    pickTemplate('saved:5');
+    expect(screen.getByTestId('label-template-hint')).toHaveTextContent('4 × 6 in · 94 × 34 mm · 4 labels (1 × 4)');
+  });
+
+  it('restores a remembered 4 × 6 inch custom sheet', () => {
+    const customDraft = Object.fromEntries(
+      Object.entries(FOUR_UP).map(([field, value]) => [field, field === 'page' ? value : String(value)]),
+    );
+    const store = new Map([['bambuddy-label-print-options', JSON.stringify({ template: 'custom', customDraft })]]);
+    vi.mocked(localStorage.getItem).mockImplementation((key) => store.get(key) ?? null);
+    openModal();
+
+    expect(screen.getByTestId('label-sheet-page')).toHaveValue('4x6');
+    expect(screen.getByTestId('label-sheet-label_w_mm')).toHaveValue('94');
   });
 
   it('caps every length as the server does', () => {

@@ -15,12 +15,21 @@ import pytest
 
 from backend.app.models.archive import PrintArchive
 from backend.app.models.print_log import PrintLogEntry
+from backend.app.models.print_queue import PrintQueueItem
 from backend.tests.integration.test_archives_last_per_printer import _admin_token, _auth, _user
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
 T1 = datetime(2026, 10, 1, 9)
 T2 = datetime(2026, 10, 20, 9)
+
+
+async def _queue_job(db_session, archive_id: int) -> int:
+    """A queue job the print came from: queue_item_id is a foreign key."""
+    job = PrintQueueItem(archive_id=archive_id, status="completed")
+    db_session.add(job)
+    await db_session.flush()
+    return job.id
 
 
 async def _rows(async_client, headers=None, **params) -> list[dict]:
@@ -179,3 +188,61 @@ async def test_several_statuses_at_once(async_client, prints):
     rows = await _rows(async_client, status="failed,completed")
 
     assert sorted(r["Print ID"] for r in rows) == sorted(["", str(prints["first"]), str(prints["second"])])
+
+
+async def test_each_print_has_its_colour_starter_and_queue_job(async_client, db_session, prints):
+    """#3342: the print log's own fields, per print."""
+    job_id = await _queue_job(db_session, prints["planter"])
+    first = await db_session.get(PrintLogEntry, prints["first"])
+    first.filament_color = "#FF0000"
+    first.created_by_username = "alice"
+    first.queue_item_id = job_id
+    from backend.app.models.user import User
+
+    uploader = User(username="uploader", password_hash="x", role="user")
+    db_session.add(uploader)
+    await db_session.flush()
+    archive = await db_session.get(PrintArchive, prints["planter"])
+    archive.filament_color = "#00AE42"
+    archive.created_by_id = uploader.id
+    await db_session.commit()
+
+    planter = {r["Print ID"]: r for r in await _rows(async_client) if r["Print Name"] == "Planter"}
+
+    mine, other = planter[str(prints["first"])], planter[str(prints["second"])]
+    assert (mine["Filament Colour"], mine["Started By"], mine["Queue Item ID"]) == ("#FF0000", "alice", str(job_id))
+    # A run logged before it kept its colour shares the archive's. A print nobody
+    # is named for is not the uploader's, and no queue job is empty.
+    assert (other["Filament Colour"], other["Started By"], other["Queue Item ID"]) == ("#00AE42", "", "")
+
+
+async def test_a_print_logged_before_runs_is_started_by_its_uploader(async_client, db_session, prints):
+    from backend.app.models.user import User
+
+    user = User(username="bob", password_hash="x", role="user")
+    db_session.add(user)
+    await db_session.flush()
+    hook = await db_session.get(PrintArchive, prints["legacy"])
+    hook.created_by_id = user.id
+    await db_session.commit()
+
+    [row] = [r for r in await _rows(async_client) if r["Print Name"] == "Hook"]
+
+    assert (row["Started By"], row["Queue Item ID"]) == ("bob", "")
+
+
+async def test_the_print_log_and_the_runs_name_the_queue_job(async_client, db_session, prints):
+    """#3342: an external app ties a print to the queue job it submitted."""
+    job_id = await _queue_job(db_session, prints["planter"])
+    first = await db_session.get(PrintLogEntry, prints["first"])
+    first.queue_item_id = job_id
+    await db_session.commit()
+
+    log = await async_client.get("/api/v1/print-log/")
+    runs = await async_client.get(f"/api/v1/archives/{prints['planter']}/runs")
+
+    assert log.status_code == 200 and runs.status_code == 200
+    for items in (log.json()["items"], runs.json()["items"]):
+        by_id = {e["id"]: e for e in items}
+        assert by_id[prints["first"]]["queue_item_id"] == job_id
+        assert by_id[prints["second"]]["queue_item_id"] is None

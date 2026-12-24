@@ -16,6 +16,8 @@ class PrintLogEntrySchema(BaseModel):
 
     id: int
     archive_id: int | None = None
+    # The queue job that started it (#3342); None for a print started elsewhere.
+    queue_item_id: int | None = None
     print_name: str | None = None
     plate_id: int | None = None
     printer_name: str | None = None

@@ -443,7 +443,7 @@ class PrinterManager:
         self._on_bed_temp_update: Callable[[int, float], None] | None = None
         self._on_drying_complete: Callable[[int, int], None] | None = None
         self._on_drying_cycle_end: Callable[[int, DryingCycleEnd], Awaitable[None]] | None = None
-        self._on_assignment_verified: Callable[[int, int, int, bool, dict], None] | None = None
+        self._on_assignment_verified: Callable[[int, int, int, bool, dict], Awaitable[None]] | None = None
         self._on_tray_change: Callable[[int, int, int], None] | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         # Track who started the current print (Issue #206)
@@ -821,7 +821,7 @@ class PrinterManager:
         """
         self._on_drying_cycle_end = callback
 
-    def set_assignment_verified_callback(self, callback: Callable[[int, int, int, bool, dict], None]):
+    def set_assignment_verified_callback(self, callback: Callable[[int, int, int, bool, dict], Awaitable[None]]):
         """Set callback for spool-assignment read-back verification (#2582).
 
         Receives ``(printer_id, ams_id, tray_id, verified, detail)``. Fires once
@@ -1953,6 +1953,8 @@ def printer_state_to_dict(
         "heatbreak_fan_speed": state.heatbreak_fan_speed,
         "left_aux_fan_speed": state.left_aux_fan_speed,
         "exhaust_fan_present": state.exhaust_fan_present,
+        # E1 Air Purifier, None without one (#4064)
+        "air_purifier": state.air_purifier.to_dict(),
         # Chamber light state
         "chamber_light": state.chamber_light,
         # Active extruder for dual-nozzle printers (0=right, 1=left)

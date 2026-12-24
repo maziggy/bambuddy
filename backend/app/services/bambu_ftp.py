@@ -2679,6 +2679,35 @@ async def remote_file_settled(
     return True
 
 
+async def _timelapse_delete_enabled(remote_path: str = "", printer_name: str = "") -> bool:
+    """Whether archived timelapses are deleted from the printer (#2842); off unless turned on.
+
+    A setting that cannot be read keeps the video: the delete cannot be undone.
+    """
+    try:
+        from backend.app.api.routes.settings import get_setting
+        from backend.app.core.database import async_session
+
+        async with async_session() as db:
+            value = await get_setting(db, "delete_timelapse_from_printer")
+    except Exception as exc:  # noqa: BLE001 — a settings probe must not raise into the attach flow
+        logger.warning(
+            "[TIMELAPSE] Keeping %s on printer %s: could not read the delete setting: %s",
+            remote_path,
+            printer_name,
+            exc,
+        )
+        return False
+    if value is not None and value.lower() == "true":
+        return True
+    logger.info(
+        "[TIMELAPSE] Keeping %s on printer %s: deleting timelapses after archiving is turned off",
+        remote_path,
+        printer_name,
+    )
+    return False
+
+
 async def delete_archived_timelapse(
     ip_address: str,
     access_code: str,
@@ -2707,6 +2736,11 @@ async def delete_archived_timelapse(
     diff still excludes that filename next time because it is attached to an
     archive, and nothing else in the flow cares. Returns True only on an actual
     delete or a 550 (already gone).
+
+    Nothing is deleted while the "Delete timelapses from the printer after
+    archiving" setting is off (#2842): some users move the videos off the card
+    themselves. Keeping them does not upset the matching, which diffs against
+    the videos on the card when the print started.
     """
     if not verified:
         logger.warning(
@@ -2714,6 +2748,8 @@ async def delete_archived_timelapse(
             remote_path,
             printer_name,
         )
+        return False
+    if not await _timelapse_delete_enabled(remote_path, printer_name):
         return False
 
     for attempt in range(1, 4):

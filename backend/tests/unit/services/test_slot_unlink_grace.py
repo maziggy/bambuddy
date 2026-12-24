@@ -131,3 +131,15 @@ async def test_a_failing_recheck_is_logged_not_raised():
         await grace._run_recheck(7, -1)
 
     log.assert_called_once()
+
+
+def test_forget_printer_drops_that_printers_holds_only(clock):
+    grace.removal_confirmed(7, KEY)
+    grace.removal_confirmed(7, ("spoolman", 1, 3, 42))
+    grace.removal_confirmed(8, KEY)
+
+    grace.forget_printer(7)
+
+    assert grace.is_held(7, KEY) is False
+    assert grace.is_held(7, ("spoolman", 1, 3, 42)) is False
+    assert grace.is_held(8, KEY) is True

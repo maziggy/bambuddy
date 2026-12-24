@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 import struct
 import threading
 import zipfile
@@ -31,6 +32,7 @@ from backend.app.models.local_preset import LocalPreset
 from backend.app.models.settings import Settings as SettingsModel
 from backend.app.services import slicer_api as slicer_api_module
 from backend.app.services.slice_dispatch import slice_dispatch
+from backend.tests._fixtures.project_3mf import make_project_3mf
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -118,19 +120,24 @@ def _is_slice_post(request: httpx.Request) -> bool:
 
 
 async def _wait_for_job(client: AsyncClient, job_id: int, timeout: float = 5.0) -> dict:
-    """Poll `/api/v1/slice-jobs/{id}` until the job hits a terminal state.
+    """Wait for the job to hit a terminal state, then read it from `/api/v1/slice-jobs/{id}`.
 
     The dispatcher runs work as an asyncio task on the same event loop, so
-    poll-with-sleep here is enough — a few yields and the task finishes.
+    waiting with sleep here is enough — a few yields and the task finishes.
+    The wait reads the dispatcher, not the endpoint: a request meanwhile
+    shares the test database's one in-memory connection with the job, and
+    its rollback can undo a row the job has added and not yet committed.
     """
+    from backend.app.services.slice_dispatch import slice_dispatch
+
     deadline = asyncio.get_event_loop().time() + timeout
     while asyncio.get_event_loop().time() < deadline:
-        r = await client.get(f"/api/v1/slice-jobs/{job_id}")
-        if r.status_code != 200:
-            raise AssertionError(f"slice-jobs poll failed: {r.status_code} {r.text}")
-        body = r.json()
-        if body["status"] in ("completed", "failed"):
-            return body
+        job = slice_dispatch.get(job_id)
+        if job is None or job.status in ("completed", "failed"):
+            r = await client.get(f"/api/v1/slice-jobs/{job_id}")
+            if r.status_code != 200:
+                raise AssertionError(f"slice-jobs poll failed: {r.status_code} {r.text}")
+            return r.json()
         await asyncio.sleep(0.05)
     raise AssertionError(f"slice job {job_id} did not finish in {timeout}s")
 
@@ -2502,6 +2509,30 @@ class TestCrossClassSliceAllLoop:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_copies_that_cannot_be_arranged_are_not_sliced_as_laid_out(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """Copies (#3865) sit on top of each other until they are arranged, so
+        the retry without arrange would complete with a stacked print."""
+        final, calls = await self._cross_class_slice(
+            async_client,
+            db_session,
+            slice_test_setup,
+            printer_factory,
+            archive_factory,
+            monkeypatch,
+            failure=self._ARRANGE_FAILURE,
+            plate=1,
+            auto_arrange=False,
+            copies=3,
+        )
+        assert final["status"] == "failed", final
+        assert "could not arrange 3 copies" in final["error_detail"]
+        assert "Try fewer copies" in final["error_detail"]
+        assert calls == [(1, True, True)]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_forced_arrange_other_failure_is_not_retried_without_arrange(
         self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
     ):
@@ -2525,6 +2556,346 @@ class TestCrossClassSliceAllLoop:
         assert final["status"] == "failed", final
         assert "boundary of the heated bed" in (final["error_detail"] or "")
         assert all(arrange for _, arrange, _ in calls), calls
+
+
+def _plate_in(request: httpx.Request) -> int | None:
+    """The ``plate`` field of a slice call's multipart body."""
+    body = request.content
+    marker = b'name="plate"\r\n\r\n'
+    idx = body.find(marker)
+    if idx == -1:
+        return None
+    start = idx + len(marker)
+    try:
+        return int(body[start : body.find(b"\r\n", start)].decode("utf-8"))
+    except ValueError:
+        return None
+
+
+class TestOneFilePerPlate:
+    """#2818: "Slice all plates" can save each plate as its own file.
+
+    The sidecar is asked for plate 1, 2, 3 in turn instead of ``--slice 0``,
+    and every answer is stored on its own, named after the source and the plate.
+    """
+
+    SLICED_HEADERS = {"x-print-time-seconds": "600", "x-filament-used-g": "5.0", "x-filament-used-mm": "1600.0"}
+
+    @staticmethod
+    def _source(plate_count: int) -> bytes:
+        return TestCrossClassSliceAllLoop._make_multi_plate_x1c_source(plate_count)
+
+    def _request(self, setup, **extra) -> dict:
+        return {
+            "printer_preset_id": setup["printer_id"],
+            "process_preset_id": setup["process_id"],
+            "filament_preset_id": setup["filament_id"],
+            **extra,
+        }
+
+    async def _library_source(self, db_session, setup, plate_count: int, name: str = "Multi.3mf") -> int:
+        path = setup["tmp_path"] / "library" / "files" / name
+        path.write_bytes(self._source(plate_count))
+        row = LibraryFile(
+            filename=name,
+            file_path=str(path.relative_to(setup["tmp_path"])),
+            file_type="3mf",
+            file_size=path.stat().st_size,
+        )
+        db_session.add(row)
+        await db_session.commit()
+        await db_session.refresh(row)
+        return row.id
+
+    def _sidecar(self, calls: list[int | None], fail_plate: int | None = None) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            plate = _plate_in(request)
+            calls.append(plate)
+            if plate == fail_plate:
+                return httpx.Response(500, content=b"slicer exploded")
+            return httpx.Response(
+                200,
+                content=TestCrossClassSliceAllLoop._make_single_plate_sliced_output(plate or 1),
+                headers=self.SLICED_HEADERS,
+            )
+
+        _install_mock_sidecar(handler)
+
+    async def _slice(self, async_client, file_id: int, body: dict) -> dict:
+        resp = await async_client.post(f"/api/v1/library/files/{file_id}/slice", json=body)
+        assert resp.status_code == 202, resp.text
+        return await _wait_for_job(async_client, resp.json()["job_id"], timeout=15.0)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_each_plate_becomes_its_own_file(self, async_client: AsyncClient, db_session, slice_test_setup):
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=3)
+        calls: list[int | None] = []
+        self._sidecar(calls)
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "completed", final
+        assert calls == [1, 2, 3]
+        ids = final["result"]["library_file_ids"]
+        assert len(ids) == 3
+        assert final["result"]["library_file_id"] == ids[0]
+        names = []
+        for made in ids:
+            row = await db_session.get(LibraryFile, made)
+            names.append(row.filename)
+            assert row.file_type == "gcode.3mf"
+        assert names == ["Multi - plate 1.gcode.3mf", "Multi - plate 2.gcode.3mf", "Multi - plate 3.gcode.3mf"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_each_file_holds_only_its_own_plate(self, async_client: AsyncClient, db_session, slice_test_setup):
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=2)
+        self._sidecar([])
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        for number, made in enumerate(final["result"]["library_file_ids"], start=1):
+            row = await db_session.get(LibraryFile, made)
+            with zipfile.ZipFile(slice_test_setup["tmp_path"] / row.file_path) as zf:
+                gcodes = {n for n in zf.namelist() if n.endswith(".gcode")}
+            assert gcodes == {f"Metadata/plate_{number}.gcode"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_without_the_flag_all_plates_stay_one_file(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=3)
+        calls: list[int | None] = []
+        self._sidecar(calls)
+
+        final = await self._slice(async_client, file_id, self._request(slice_test_setup, plate=0))
+
+        assert final["status"] == "completed", final
+        assert calls == [0]
+        assert final["result"].get("library_file_ids") is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_one_plate_asked_for_is_still_one_file(self, async_client: AsyncClient, db_session, slice_test_setup):
+        """The flag only means something together with "all plates"."""
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=3)
+        calls: list[int | None] = []
+        self._sidecar(calls)
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=2, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "completed", final
+        assert calls == [2]
+        assert final["result"].get("library_file_ids") is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_single_plate_source_is_one_file(self, async_client: AsyncClient, db_session, slice_test_setup):
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=1, name="Single.3mf")
+        calls: list[int | None] = []
+        self._sidecar(calls)
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "completed", final
+        assert calls == [0]
+        assert final["result"].get("library_file_ids") is None
+        assert (await db_session.get(LibraryFile, final["result"]["library_file_id"])).filename == "Single.gcode.3mf"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_failing_plate_is_named_and_the_earlier_ones_are_kept(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        from sqlalchemy import select
+
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=3)
+        calls: list[int | None] = []
+        self._sidecar(calls, fail_plate=2)
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "failed", final
+        assert calls[:2] == [1, 2]
+        assert "Plate 2 of 3 failed" in final["error_detail"]
+        assert "1 earlier plate(s) were saved" in final["error_detail"]
+        made = (await db_session.execute(select(LibraryFile.filename).where(LibraryFile.source_type == "sliced"))).all()
+        assert [row[0] for row in made] == ["Multi - plate 1.gcode.3mf"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_the_progress_names_the_plate(
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
+    ):
+        """Each plate's progress runs 0-100% again: the toast's "(plate N/M)" says which."""
+        from backend.app.services.slice_dispatch import slice_dispatch
+        from backend.app.services.slicer_api import SlicerApiService
+
+        original = SlicerApiService.slice_with_profiles
+
+        async def reporting(self, *args, **kwargs):
+            kwargs["on_progress"]({"stage": "Generating G-code", "percent": 50})
+            return await original(self, *args, **kwargs)
+
+        snapshots: list[dict | None] = []
+        record = slice_dispatch.set_progress
+        monkeypatch.setattr(SlicerApiService, "slice_with_profiles", reporting)
+        monkeypatch.setattr(
+            slice_dispatch, "set_progress", lambda job_id, snap: (snapshots.append(snap), record(job_id, snap))
+        )
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=3)
+        self._sidecar([])
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "completed", final
+        plates = [(s["multi_plate_index"], s["multi_plate_count"]) for s in snapshots if s and "percent" in s]
+        assert plates == [(1, 3), (2, 3), (3, 3)]
+        assert all(s["stage"] == "Generating G-code" for s in snapshots if s and "percent" in s)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_an_empty_plate_is_skipped(self, async_client: AsyncClient, db_session, slice_test_setup):
+        """The slicer refuses a plate with nothing on it; the plates around it still come out."""
+        objects = {1: True, 2: False, 3: True}
+        plate_blocks = "\n".join(
+            f'<plate><metadata key="plater_id" value="{n}"/>'
+            + ('<model_instance><metadata key="object_id" value="1"/></model_instance>' if has else "")
+            + "</plate>"
+            for n, has in objects.items()
+        )
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("3D/3dmodel.model", "<model/>")
+            zf.writestr("Metadata/project_settings.config", json.dumps({"printer_model": "Bambu Lab X1 Carbon"}))
+            zf.writestr(
+                "Metadata/model_settings.config", f"<?xml version='1.0'?>\n<config>\n{plate_blocks}\n</config>\n"
+            )
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=3)
+        row = await db_session.get(LibraryFile, file_id)
+        (slice_test_setup["tmp_path"] / row.file_path).write_bytes(buf.getvalue())
+        calls: list[int | None] = []
+        self._sidecar(calls)
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "completed", final
+        assert calls == [1, 3]
+        names = [(await db_session.get(LibraryFile, made)).filename for made in final["result"]["library_file_ids"]]
+        assert names == ["Multi - plate 1.gcode.3mf", "Multi - plate 3.gcode.3mf"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_an_archive_source_makes_one_archive_per_plate(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        from backend.app.models.archive import PrintArchive
+
+        tmp_path = slice_test_setup["tmp_path"]
+        monkeypatch.setattr(app_settings, "archive_dir", tmp_path / "archive")
+        src_dir = tmp_path / "archives" / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        src_3mf = src_dir / "multi.3mf"
+        src_3mf.write_bytes(self._source(2))
+        printer = await printer_factory()
+        source = await archive_factory(
+            printer.id, filename="multi.3mf", file_path=str(src_3mf.relative_to(tmp_path)), with_run=False
+        )
+        calls: list[int | None] = []
+        self._sidecar(calls)
+
+        resp = await async_client.post(
+            f"/api/v1/archives/{source.id}/slice",
+            json=self._request(slice_test_setup, plate=0, one_file_per_plate=True),
+        )
+        assert resp.status_code == 202, resp.text
+        final = await _wait_for_job(async_client, resp.json()["job_id"], timeout=15.0)
+
+        assert final["status"] == "completed", final
+        assert calls == [1, 2]
+        ids = final["result"]["archive_ids"]
+        assert len(ids) == 2 and final["result"]["archive_id"] == ids[0]
+        for made in ids:
+            assert await db_session.get(PrintArchive, made) is not None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_each_archive_is_named_after_its_plate(
+        self, async_client: AsyncClient, db_session, slice_test_setup, printer_factory, archive_factory, monkeypatch
+    ):
+        """The archive cards show print_name: without the plate every card read the same."""
+        from backend.app.models.archive import PrintArchive
+
+        tmp_path = slice_test_setup["tmp_path"]
+        monkeypatch.setattr(app_settings, "archive_dir", tmp_path / "archive")
+        src_dir = tmp_path / "archives" / "src"
+        src_dir.mkdir(parents=True, exist_ok=True)
+        src_3mf = src_dir / "multi.3mf"
+        src_3mf.write_bytes(self._source(2))
+        printer = await printer_factory()
+        source = await archive_factory(
+            printer.id,
+            filename="multi.3mf",
+            file_path=str(src_3mf.relative_to(tmp_path)),
+            print_name="Statue",
+            with_run=False,
+        )
+        self._sidecar([])
+
+        resp = await async_client.post(
+            f"/api/v1/archives/{source.id}/slice",
+            json=self._request(slice_test_setup, plate=0, one_file_per_plate=True),
+        )
+        final = await _wait_for_job(async_client, resp.json()["job_id"], timeout=15.0)
+
+        assert final["status"] == "completed", final
+        names = [(await db_session.get(PrintArchive, made)).print_name for made in final["result"]["archive_ids"]]
+        assert names == ["Statue - plate 1 (re-sliced)", "Statue - plate 2 (re-sliced)"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_later_plate_falling_back_to_managed_storage_is_reported(
+        self, async_client: AsyncClient, db_session, slice_test_setup, monkeypatch
+    ):
+        """The job's result is the first file's: a share that fails for plate 2 only still warns."""
+        from backend.app.api.routes import library as library_routes
+
+        real = library_routes._resolve_slice_destination
+        seen = []
+
+        def resolve(folder, out_filename):
+            path, is_external, _reason = real(folder, out_filename)
+            seen.append(out_filename)
+            return path, is_external, ("not_writable" if len(seen) == 2 else None)
+
+        monkeypatch.setattr(library_routes, "_resolve_slice_destination", resolve)
+        file_id = await self._library_source(db_session, slice_test_setup, plate_count=2)
+        self._sidecar([])
+
+        final = await self._slice(
+            async_client, file_id, self._request(slice_test_setup, plate=0, one_file_per_plate=True)
+        )
+
+        assert final["status"] == "completed", final
+        assert final["result"]["external_write_fallback"] == "not_writable"
 
 
 class TestSliceArchiveResliceModel:
@@ -3619,6 +3990,258 @@ class TestUnusedSlotSubstitutionOnSinglePlateSource:
 
         assert captured, "sidecar was never called"
         assert captured[0] == ["slot1", "slot2", "slot3", "slot4"], captured[0]
+
+
+class TestSliceCopies:
+    """#3865: a copies count in the Slice dialog. The plate is repeated in the
+    file the slicer gets, and the slicer's own arrange lays the copies out."""
+
+    @staticmethod
+    def _model_sent(body: bytes) -> bytes:
+        """The 3MF inside the multipart body: from its first local file header
+        to the end of its central directory (22 bytes, no comment)."""
+        return body[body.index(b"PK\x03\x04") : body.rindex(b"PK\x05\x06") + 22]
+
+    @staticmethod
+    async def _library_3mf(db_session, slice_test_setup, content: bytes) -> int:
+        tmp_path = slice_test_setup["tmp_path"]
+        src = tmp_path / "library" / "files" / "eyes.3mf"
+        src.write_bytes(content)
+        row = LibraryFile(
+            filename="eyes.3mf",
+            file_path=str(src.relative_to(tmp_path)),
+            file_type="3mf",
+            file_size=src.stat().st_size,
+        )
+        db_session.add(row)
+        await db_session.commit()
+        await db_session.refresh(row)
+        return row.id
+
+    @staticmethod
+    def _presets(slice_test_setup) -> dict:
+        return {
+            "printer_preset_id": slice_test_setup["printer_id"],
+            "process_preset_id": slice_test_setup["process_id"],
+            "filament_preset_id": slice_test_setup["filament_id"],
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_the_slicer_gets_the_repeated_plate_and_arranges_it(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        source = make_project_3mf(
+            [
+                {"id": 2, "name": "Body.stl", "items": [(120, 120)]},
+                {"id": 4, "name": "Eye.stl", "items": [(400, 100), (420, 100)]},
+            ],
+            [[(2, 0)], [(4, 0), (4, 1)]],
+        )
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            captured["body"] = bytes(request.content)
+            return httpx.Response(
+                status_code=200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "10", "x-filament-used-g": "0.1", "x-filament-used-mm": "1.0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            # auto_arrange is off, as the dialog sends it by default: copies
+            # stacked on one spot must be arranged all the same.
+            json={**self._presets(slice_test_setup), "plate": 2, "copies": 3, "auto_arrange": False},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+
+        assert b'name="arrange"' in captured["body"]
+        with zipfile.ZipFile(io.BytesIO(self._model_sent(captured["body"]))) as sent:
+            model = sent.read("3D/3dmodel.model").decode()
+            settings = sent.read("Metadata/model_settings.config").decode()
+        assert model.count('<item objectid="4"') == 6
+        assert model.count('<item objectid="2"') == 1
+        plate_2 = settings[settings.index('key="plater_id" value="2"') :]
+        assert plate_2.count("<model_instance>") == 6
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_copies_of_a_rotated_object_are_rotated_too(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        """A rotation from the Slice dialog (#3978) holds for every copy; a move
+        does not, because the slicer places the copies."""
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        captured: list[bytes] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            captured.append(bytes(request.content))
+            return httpx.Response(
+                status_code=200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "10", "x-filament-used-g": "0.1", "x-filament-used-mm": "1.0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            json={
+                **self._presets(slice_test_setup),
+                "copies": 3,
+                "object_rotations": [{"instance_index": 0, "z": 90, "translate_x_mm": 30}],
+            },
+        )
+        assert response.status_code == 202, response.text
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+
+        with zipfile.ZipFile(io.BytesIO(self._model_sent(captured[0]))) as sent:
+            model = sent.read("3D/3dmodel.model").decode()
+        build = model[model.index("<build") :]
+        transforms = [[float(v) for v in t.split()] for t in re.findall(r'<item [^>]*transform="([^"]+)"', build)]
+        # A quarter turn about the centre of the 10 mm cube at (120, 120), not moved by 30.
+        assert transforms == [pytest.approx([0, 1, 0, -1, 0, 0, 0, 0, 1, 130, 120, 0], abs=1e-6)] * 3
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_without_copies_the_file_goes_as_it_is(self, async_client: AsyncClient, db_session, slice_test_setup):
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            captured["body"] = bytes(request.content)
+            return httpx.Response(
+                status_code=200,
+                content=_make_3mf_with_settings(),
+                headers={"x-print-time-seconds": "10", "x-filament-used-g": "0.1", "x-filament-used-mm": "1.0"},
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice", json=self._presets(slice_test_setup)
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+        assert final["status"] == "completed", final
+
+        assert b'name="arrange"' not in captured["body"]
+        with zipfile.ZipFile(io.BytesIO(self._model_sent(captured["body"]))) as sent:
+            assert sent.read("3D/3dmodel.model").decode().count("<item ") == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_plate_the_file_does_not_have_fails_the_job_with_the_reason(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        calls: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if _is_slice_post(request):
+                calls.append(request)
+            return httpx.Response(404)
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            json={**self._presets(slice_test_setup), "plate": 5, "copies": 2},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+
+        assert final["status"] == "failed"
+        assert "no plate 5" in final["error_detail"]
+        assert not calls, "nothing is sent to the slicer when the plate cannot be repeated"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_copies_the_slicer_cannot_arrange_say_to_try_fewer(
+        self, async_client: AsyncClient, db_session, slice_test_setup
+    ):
+        """What Bambu Studio 02.09.01.70 answers when the copies do not fit on
+        the bed: exit -21 with only this sentence."""
+        source = make_project_3mf([{"id": 2, "name": "Body.stl", "items": [(120, 120)]}], [[(2, 0)]])
+        file_id = await self._library_3mf(db_session, slice_test_setup, source)
+        calls = {"n": 0}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if not _is_slice_post(request):
+                return httpx.Response(404)
+            calls["n"] += 1
+            return httpx.Response(
+                status_code=500,
+                json={
+                    "message": (
+                        "Slicing failed with error from slicer: An error occurred when auto-arranging object(s)."
+                    ),
+                    "details": "Slicer process failed (exit code 235)",
+                },
+            )
+
+        _install_mock_sidecar(handler)
+        response = await async_client.post(
+            f"/api/v1/library/files/{file_id}/slice",
+            json={**self._presets(slice_test_setup), "copies": 40},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+
+        assert final["status"] == "failed", final
+        assert final["error_status"] == 400
+        assert "could not arrange 40 copies" in final["error_detail"]
+        assert "Try fewer copies" in final["error_detail"]
+        assert "auto-arranging object(s)" in final["error_detail"]
+        assert calls["n"] == 1, "no retry with the file's own settings"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_copies_of_an_stl_point_to_combine(self, async_client: AsyncClient, slice_test_setup):
+        _install_mock_sidecar(lambda request: httpx.Response(404))
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/slice",
+            json={**self._presets(slice_test_setup), "copies": 2},
+        )
+        assert response.status_code == 202
+        final = await _wait_for_job(async_client, response.json()["job_id"])
+
+        assert final["status"] == "failed"
+        assert "Combine to 3MF" in final["error_detail"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_copies_of_all_plates_are_refused_up_front(self, async_client: AsyncClient, slice_test_setup):
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/slice",
+            json={**self._presets(slice_test_setup), "plate": 0, "copies": 2},
+        )
+        assert response.status_code == 422
+        assert "copies need one plate" in response.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("copies", [0, 101])
+    async def test_copies_out_of_range_are_refused_up_front(
+        self, async_client: AsyncClient, slice_test_setup, copies: int
+    ):
+        response = await async_client.post(
+            f"/api/v1/library/files/{slice_test_setup['src_file_id']}/slice",
+            json={**self._presets(slice_test_setup), "copies": copies},
+        )
+        assert response.status_code == 422
 
 
 class TestFilamentRequirementsFullSlots:

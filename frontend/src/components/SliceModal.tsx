@@ -413,6 +413,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // just the slots the currently-visible plate happens to use — see
   // ``allProjectFilamentSlots`` below.
   const [sliceAllPlates, setSliceAllPlates] = useState(false);
+  // With slice-all: save each plate as its own file instead of one multi-plate
+  // 3MF (#2818).
+  const [onePerPlate, setOnePerPlate] = useState(false);
   // Build-plate override (#1337). null = inherit from the process preset
   // (the default). Set to a canonical slicer enum value to patch
   // curr_bed_type into the resolved process JSON before slicing — needed
@@ -448,6 +451,16 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     setOrientationExpanded(false);
   }, [source.kind, source.id]);
   const changeRotationEdits = (next: ObjectRotationMap) => setRotationEdits(next);
+
+  // Copies of the plate on one bed (#3865), 3MF only: the backend repeats the
+  // plate's objects and has the slicer arrange them, so arrange is on, and
+  // shown as on, whenever there is more than one copy. Not for a slice of all
+  // plates, which the backend refuses with copies.
+  // Kept as typed, so the field can be emptied on the way to another number.
+  const [copiesText, setCopiesText] = useState('1');
+  const copies = Math.min(100, Math.max(1, Math.floor(Number(copiesText)) || 1));
+  const canCopy = /\.3mf$/i.test(source.filename);
+  const copiesActive = canCopy && copies > 1 && !sliceAllPlates;
 
   // #2622: process settings the designer changed away from the stock preset,
   // carried onto the picked process profile so a cross-printer re-slice keeps
@@ -532,6 +545,13 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     staleTime: 60_000,
   });
   const archiveSourceUnavailable = source.kind === 'archive' && archiveCapabilitiesQuery.data?.has_source === false;
+  // A print file from Studio or the printer keeps only the G-code, and with no
+  // source project there is nothing to slice: the slicer reads it as empty
+  // (#4065). Same rule as the backend's refusal.
+  const archiveHasNoModel =
+    source.kind === 'archive' &&
+    archiveCapabilitiesQuery.data?.has_gcode === true &&
+    archiveCapabilitiesQuery.data?.has_model === false;
   useEffect(() => {
     if (archiveSourceUnavailable) setOrientationExpanded(false);
   }, [archiveSourceUnavailable]);
@@ -898,7 +918,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
     sourcePrinterModel != null &&
     profileModel != null &&
     extruderCount(sourcePrinterModel) !== extruderCount(profileModel);
-  const effectiveAutoArrange = autoArrange || forcedAutoArrange;
+  const arrangesSource = autoArrange || forcedAutoArrange;
+  const effectiveAutoArrange = arrangesSource || copiesActive;
   const designOverrides = useMemo<DesignOverride[]>(
     () => platesQuery.data?.design_overrides ?? [],
     [platesQuery.data],
@@ -1284,7 +1305,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // Body builder shared by the single-plate and slice-all paths. ``plate``
   // is the 1-indexed plate number to slice, or ``null`` for STL / single-
   // plate 3MF sources where the field is omitted entirely.
-  function buildSliceBody(plate: number | null): SliceRequest {
+  function buildSliceBody(plate: number | null, forPreview = false): SliceRequest {
     if (
       !printerPreset ||
       !processPreset ||
@@ -1335,6 +1356,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ),
       ...(mixedEdits.length > 0 ? { mixed_edits: mixedEdits } : {}),
       ...(plate != null ? { plate } : {}),
+      // Not in a preview: it never splits by plate, and the flag would key a
+      // second, identical preview slice each time the box is ticked (#2818).
+      ...(plate === 0 && onePerPlate && !forPreview ? { one_file_per_plate: true } : {}),
       ...(bedType != null ? { bed_type: bedType } : {}),
       // The preset refs above are still sent (the backend validator requires
       // them) but go unused when this flag is set — the slicer falls back on
@@ -1367,6 +1391,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
       ...(autoOrient ? { auto_orient: true } : {}),
       ...(objectRotations.length > 0 ? { object_rotations: objectRotations } : {}),
       ...(autoArrange ? { auto_arrange: true } : {}),
+      // The editor lists the objects of the previewed file, and an edit on a
+      // copy would name an instance the source does not have.
+      ...(canCopy && copies > 1 && plate !== 0 && !forPreview ? { copies } : {}),
       ...(sendNozzleFlows ? { nozzle_volume_type: nozzleFlows } : {}),
       // Sent only when a side was picked; all Auto is the same as none.
       ...(showNozzleSide && nozzleSides.some((side) => side !== 0)
@@ -1396,8 +1423,8 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
   // Automatic previews use the exact same body as a real slice. The semantic
   // signature preserves object identity across renders without hiding any
   // rotation, position, preset, or automatic-option changes from the endpoint.
-  const previewRequest = orientationExpanded && (autoOrient || effectiveAutoArrange) && isReady && !needsPlatePicker
-    ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate)
+  const previewRequest = orientationExpanded && (autoOrient || arrangesSource) && isReady && !needsPlatePicker
+    ? buildSliceBody(sliceAllPlates ? 0 : selectedPlate, true)
     : null;
   const previewSignature = previewRequest ? JSON.stringify(previewRequest) : '';
 
@@ -1855,9 +1882,9 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 <label className="flex items-start gap-2 text-sm text-bambu-gray cursor-pointer select-none">
                   <input
                     type="checkbox"
-                    checked={autoArrange}
+                    checked={autoArrange || copiesActive}
                     onChange={(e) => setAutoArrange(e.target.checked)}
-                    disabled={isEnqueuing}
+                    disabled={isEnqueuing || copiesActive}
                     className="mt-0.5 cursor-pointer"
                   />
                   <span>
@@ -1867,6 +1894,27 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                     </span>
                   </span>
                 </label>
+                {canCopy && (
+                  <label className="flex items-start gap-2 text-sm text-bambu-gray select-none">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      step={1}
+                      value={copiesText}
+                      onChange={(e) => setCopiesText(e.target.value)}
+                      onBlur={() => setCopiesText(String(copies))}
+                      disabled={isEnqueuing || sliceAllPlates}
+                      className="w-16 px-2 py-0.5 rounded bg-bambu-dark border border-bambu-dark-tertiary text-white text-sm disabled:opacity-50"
+                    />
+                    <span>
+                      {t('slice.copies')}
+                      <span className="block text-xs text-bambu-gray/70">
+                        {t('slice.copiesHint')}
+                      </span>
+                    </span>
+                  </label>
+                )}
               </div>
               <div className="rounded-md border border-bambu-dark-tertiary bg-bambu-dark/20">
                 <button
@@ -1909,6 +1957,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                         positions={positionEdits}
                         autoOrient={autoOrient}
                         autoArrange={effectiveAutoArrange}
+                        copiesPlacement={copiesActive && !arrangesSource}
                         hasSource={archiveCapabilitiesQuery.data?.has_source}
                         disabled={isEnqueuing || archiveSourceUnavailable}
                         onRotationsChange={changeRotationEdits}
@@ -2247,6 +2296,12 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
             </>
           )}
 
+          {archiveHasNoModel && (
+            <div className="text-sm text-amber-700 dark:text-amber-300 bg-amber-900/20 border border-amber-900/40 rounded p-2" role="status">
+              {t('slice.archiveNoModel')}
+            </div>
+          )}
+
           {errorMessage && (
             <div className="text-sm text-red-700 dark:text-red-400 bg-red-900/20 border border-red-900/40 rounded p-2" role="alert">
               {errorMessage}
@@ -2265,19 +2320,36 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
             {t('common.cancel')}
           </button>
           {canSliceAll && (
-            <label
-              className="flex items-center gap-2 mr-auto text-sm text-bambu-gray cursor-pointer select-none"
-              title={t('slice.actionAllTitle', { count: totalPlateCount })}
-            >
-              <input
-                type="checkbox"
-                checked={sliceAllPlates}
-                onChange={(e) => setSliceAllPlates(e.target.checked)}
-                disabled={isEnqueuing}
-                className="cursor-pointer"
-              />
-              {t('slice.allPlatesToggle', { count: totalPlateCount })}
-            </label>
+            <div className="mr-auto flex flex-col gap-1">
+              <label
+                className="flex items-center gap-2 text-sm text-bambu-gray cursor-pointer select-none"
+                title={t('slice.actionAllTitle', { count: totalPlateCount })}
+              >
+                <input
+                  type="checkbox"
+                  checked={sliceAllPlates}
+                  onChange={(e) => setSliceAllPlates(e.target.checked)}
+                  disabled={isEnqueuing}
+                  className="cursor-pointer"
+                />
+                {t('slice.allPlatesToggle', { count: totalPlateCount })}
+              </label>
+              {sliceAllPlates && (
+                <label
+                  className="flex items-center gap-2 ml-6 text-sm text-bambu-gray cursor-pointer select-none"
+                  title={t('slice.onePerPlateTitle')}
+                >
+                  <input
+                    type="checkbox"
+                    checked={onePerPlate}
+                    onChange={(e) => setOnePerPlate(e.target.checked)}
+                    disabled={isEnqueuing}
+                    className="cursor-pointer"
+                  />
+                  {t('slice.onePerPlateToggle')}
+                </label>
+              )}
+            </div>
           )}
           <button
             type="button"
@@ -2289,7 +2361,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
               const platePayload = sliceAllPlates ? 0 : selectedPlate;
               enqueueMutation.mutate(platePayload);
             }}
-            disabled={!isReady || isEnqueuing || orcaMixed}
+            disabled={!isReady || isEnqueuing || orcaMixed || archiveHasNoModel}
             className="px-3 py-1.5 text-sm rounded-md bg-bambu-green hover:bg-bambu-green/90 text-bambu-dark font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
           >
             {isEnqueuing ? (
@@ -2298,7 +2370,7 @@ export function SliceModal({ source, onClose, defaultAutoArrange = false }: Slic
                 {t('slice.enqueuing')}
               </>
             ) : sliceAllPlates ? (
-              t('slice.actionAll', { count: totalPlateCount })
+              t(onePerPlate ? 'slice.actionAllSeparate' : 'slice.actionAll', { count: totalPlateCount })
             ) : (
               t('slice.action')
             )}

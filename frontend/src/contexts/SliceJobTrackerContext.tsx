@@ -216,10 +216,16 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
         // queue prints.
         // Queueing an archive also takes the reprint permission (the Archives page's Reprint); a re-sliced archive
         // belongs to whoever sliced it, so either reprint permission covers it.
+        // One file per plate (#2818): say how many files there are, since the toast's name is the source's and
+        // would read as a single result. No "Add to queue" then: the result's own id is only the first plate's.
         const result = state.result;
+        const fileCount =
+          (result && 'library_file_ids' in result ? result.library_file_ids?.length : undefined) ??
+          (result && 'archive_ids' in result ? result.archive_ids?.length : undefined);
+        const severalFiles = !!fileCount && fileCount > 1;
         const can = hasPermissionRef.current;
         const target: PrintTarget | null =
-          !result || !can('queue:create')
+          !result || severalFiles || !can('queue:create')
             ? null
             : state.kind === 'archive'
               ? 'archive_id' in result && result.archive_id && (can('archives:reprint_own') || can('archives:reprint_all'))
@@ -228,7 +234,12 @@ export function SliceJobTrackerProvider({ children }: { children: ReactNode }) {
               : 'library_file_id' in result && result.library_file_id
                 ? { libraryFileId: result.library_file_id, name: result.name }
                 : null;
-        const message = t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) });
+        const message = severalFiles
+          ? t('slice.completedPlatesToast', 'Sliced {{name}} into {{count}} files', {
+              name: prettifyFilename(job.sourceName),
+              count: fileCount,
+            })
+          : t('slice.completedToast', 'Sliced {{name}}', { name: prettifyFilename(job.sourceName) });
         if (target) {
           showToast(message, 'success', {
             action: { label: t('slice.addToQueue', 'Add to queue'), onClick: () => setPrintTarget(target) },

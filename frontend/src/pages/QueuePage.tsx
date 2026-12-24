@@ -72,6 +72,7 @@ import {
   ListChecks,
   Flame,
   Tag,
+  Wallet,
 } from 'lucide-react';
 import { api } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
@@ -712,6 +713,7 @@ function SortableQueueItem({
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   const { hasAnyPermission } = useAuth();
+  const { data: uiSettings } = useUiSettings();
   // Their waiting jobs are started by someone who manages the queue (#1620)
   const awaitingReview = !hasAnyPermission('queue:update_all', 'queue:start_unreviewed');
   const hasPhysicalAmsMapping =
@@ -1031,7 +1033,7 @@ function SortableQueueItem({
               {(item.variants?.length ?? 0) > 1 && !item.printer_id
                 ? `${t('queue.filter.any')} ${item.variants!.map(v => v.target_model).join(' / ')}${item.target_location ? ` @ ${item.target_location}` : ''}`
                 : item.target_model && !item.printer_id
-                ? `${t('queue.filter.any')} ${item.target_model}${item.target_location ? ` @ ${item.target_location}` : ''}${item.required_filament_types?.length ? ` (${item.required_filament_types.join(', ')})` : ''}`
+                ? `${t('queue.filter.any')} ${[item.target_model, ...(item.extra_target_models ?? [])].join(' / ')}${item.target_location ? ` @ ${item.target_location}` : ''}${item.required_filament_types?.length ? ` (${item.required_filament_types.join(', ')})` : ''}`
                 : item.printer_id === null
                   ? t('queue.filter.unassigned')
                   : (item.printer_name || `${t('common.printer')} #${item.printer_id}`)}
@@ -1105,6 +1107,17 @@ function SortableQueueItem({
               <span className="hidden sm:flex items-center gap-1.5" title={t('queue.addedBy', { name: item.created_by_username })}>
                 <User className="w-3.5 h-3.5" />
                 {item.created_by_username}
+              </span>
+            )}
+            {/* Who the job is billed to, beside who added it (#4026) */}
+            {uiSettings?.billing_enabled && item.cost_center_name && (
+              <span
+                data-testid="queue-item-cost-center"
+                className="hidden sm:flex items-center gap-1.5"
+                title={t('queue.costCenter', { name: item.cost_center_name })}
+              >
+                <Wallet className="w-3.5 h-3.5" />
+                <span className="truncate max-w-[160px]">{item.cost_center_name}</span>
               </span>
             )}
             {/* A staged job shows its time too when it has one: it waits for that
@@ -1766,6 +1779,7 @@ interface HistorySectionProps {
   hasPermission: (p: any) => boolean;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   canModify: (resource: any, action: any, createdById?: number | null) => boolean;
+  billingEnabled: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
 }
 
@@ -1786,6 +1800,7 @@ function HistorySection({
   toggleBatchCollapsed,
   hasPermission,
   canModify,
+  billingEnabled,
   t,
 }: HistorySectionProps) {
   if (items.length === 0) {
@@ -1862,6 +1877,7 @@ function HistorySection({
                 timeFormat={timeFormat}
                 hasPermission={hasPermission}
                 canModify={canModify}
+                billingEnabled={billingEnabled}
                 t={t}
               />
             );
@@ -1944,6 +1960,7 @@ function HistorySection({
                       timeFormat={timeFormat}
                       hasPermission={hasPermission}
                       canModify={canModify}
+                      billingEnabled={billingEnabled}
                       t={t}
                     />
                   ))}
@@ -2263,7 +2280,9 @@ export function QueuePage() {
       const toast = bulkUpdateToast(result);
       showToast(t(toast.key, toast.params), toast.type);
     },
-    onError: () => showToast(t('queue.toast.updateFailed'), 'error'),
+    // The server's reason, e.g. a job's creator who can't print on the new
+    // cost center (#4026).
+    onError: (error: Error) => showToast(error.message || t('queue.toast.updateFailed'), 'error'),
   });
 
   const bulkCancelMutation = useMutation({
@@ -2877,6 +2896,18 @@ export function QueuePage() {
           isUnassigned: false,
         };
       }
+      // A job that may also run on more models (#2590) waits on all of them,
+      // filed like a cross-model item rather than under its first model.
+      if (item.target_model && item.extra_target_models?.length) {
+        const models = [item.target_model, ...item.extra_target_models].join(' / ');
+        return {
+          key: `models:${models}`,
+          label: `${t('queue.filter.any')} ${models}`,
+          printerId: null,
+          targetModel: null,
+          isUnassigned: false,
+        };
+      }
       if (item.target_model) {
         return {
           key: `model:${item.target_model}`,
@@ -3288,6 +3319,7 @@ export function QueuePage() {
           toggleBatchCollapsed={toggleBatchCollapsed}
           hasPermission={hasPermission}
           canModify={canModify}
+          billingEnabled={settings?.billing_enabled === true}
           t={t}
         />
       ) : (

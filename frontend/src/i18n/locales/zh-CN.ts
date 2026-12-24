@@ -1636,6 +1636,7 @@ export default {
       generic: '派发失败',
       upload_failed: '上传到打印机失败',
       plate_changer_empty: '换板器已空，任务保留在队列中',
+      wrong_plate: '打印板已更换，任务保留在队列中',
       start_command_failed: '打印机拒绝了开始命令',
     },
     dismiss: '关闭',

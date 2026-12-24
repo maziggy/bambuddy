@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Layers, Loader2, Plus, X } from 'lucide-react';
 import { api } from '../api/client';
-import type { BuildPlateConfig, PlatePatternInfo, PlateTypeInfo } from '../api/client';
+import type { BuildPlateConfig, BuildPlateConfigInput, BuildPlateList, PlatePatternInfo, PlateTypeInfo } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
 import { Card, CardContent, CardHeader } from './Card';
 import { ConfirmModal } from './ConfirmModal';
@@ -14,9 +14,7 @@ interface BuildPlateSettingsProps {
   onToggle: (enabled: boolean) => void;
 }
 
-type Draft = { types: string[]; patterns: { base_type: string; name: string }[] };
-
-function toDraft(config: BuildPlateConfig): Draft {
+function toList(config: BuildPlateConfig): BuildPlateList {
   return {
     types: config.types.filter((type) => type.owned).map((type) => type.key),
     patterns: config.patterns.map((p) => ({ base_type: p.base_type, name: p.name })),
@@ -118,18 +116,24 @@ export function BuildPlateSettings({ enabled, onToggle }: BuildPlateSettingsProp
   const [showResetNote, setShowResetNote] = useState(false);
 
   const saveMutation = useMutation({
-    mutationFn: (draft: Draft) => api.saveBuildPlates(draft),
+    mutationFn: (list: BuildPlateConfigInput) => api.saveBuildPlates(list),
     onSuccess: (saved) => {
       queryClient.setQueryData(BUILD_PLATES_QUERY_KEY, saved);
       // Removing a pattern can change printers and queued jobs.
       queryClient.invalidateQueries({ queryKey: ['printers'] });
       queryClient.invalidateQueries({ queryKey: ['queue'] });
     },
-    onError: (e: Error) => showToast(e.message || t('settings.buildPlates.saveFailed'), 'error'),
+    onError: (e: Error) => {
+      showToast(e.message || t('settings.buildPlates.saveFailed'), 'error');
+      // Refused because the list changed elsewhere (409): show the current one.
+      queryClient.invalidateQueries({ queryKey: BUILD_PLATES_QUERY_KEY });
+    },
   });
 
-  const save = (change: (draft: Draft) => Draft) => {
-    if (config) saveMutation.mutate(change(toDraft(config)));
+  const save = (change: (list: BuildPlateList) => BuildPlateList) => {
+    if (!config) return;
+    const current = toList(config);
+    saveMutation.mutate({ ...change(current), based_on: current });
   };
   const setOwned = (key: string, owned: boolean) =>
     save((d) => ({ ...d, types: owned ? [...d.types, key] : d.types.filter((k) => k !== key) }));

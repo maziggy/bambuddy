@@ -1636,6 +1636,7 @@ export default {
       generic: 'Invio fallito',
       upload_failed: 'Caricamento sulla stampante fallito',
       plate_changer_empty: 'Cambio piatto vuoto, il lavoro resta in coda',
+      wrong_plate: 'Piatto di stampa cambiato, il lavoro resta in coda',
       start_command_failed: 'La stampante ha rifiutato il comando di avvio',
     },
     dismiss: 'Chiudi',

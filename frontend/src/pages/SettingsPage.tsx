@@ -46,6 +46,7 @@ import { SpoolCatalogSettings } from '../components/SpoolCatalogSettings';
 import { ThreeDfpSettings } from '../components/ThreeDfpSettings';
 import { ColorCatalogSettings } from '../components/ColorCatalogSettings';
 import { BuildPlateSettings } from '../components/BuildPlateSettings';
+import { BUILD_PLATES_QUERY_KEY } from '../utils/buildPlates';
 import { ProfileDefaultsSettings } from '../components/ProfileDefaultsSettings';
 import { LabelPrinterSettings } from '../components/LabelPrinterSettings';
 import { ExternalLinksSettings } from '../components/ExternalLinksSettings';
@@ -1296,6 +1297,12 @@ export function SettingsPage() {
       // the baseline never lags behind a save regardless.
       serverBaselineRef.current = data;
       queryClient.setQueryData(['settings'], data);
+      // Switching build plate tracking on clears the plate recorded on every
+      // printer (#1306); a card must not go on showing the old one.
+      if (sent.build_plate_tracking_enabled !== undefined) {
+        queryClient.invalidateQueries({ queryKey: ['printers'] });
+        queryClient.invalidateQueries({ queryKey: BUILD_PLATES_QUERY_KEY });
+      }
       // A saved secret comes back as the placeholder, never as what was typed
       // (#3809): remember what it stands for, so the typed value still in the
       // field doesn't read as a change and get saved again every second. The

@@ -37,7 +37,7 @@ class PlatePatternIn(BaseModel):
         return v
 
 
-class BuildPlateConfigUpdate(BaseModel):
+class BuildPlateList(BaseModel):
     """The plates the user owns: the ticked base types and the patterns under them."""
 
     types: list[str]
@@ -49,6 +49,11 @@ class BuildPlateConfigUpdate(BaseModel):
         for key in v:
             _check_base_type(key)
         return v
+
+
+class BuildPlateConfigUpdate(BuildPlateList):
+    # The list this one was edited from. Omit to replace whatever is stored.
+    based_on: BuildPlateList | None = None
 
 
 class PlateTypeInfo(BaseModel):

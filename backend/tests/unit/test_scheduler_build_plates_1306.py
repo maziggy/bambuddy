@@ -28,7 +28,7 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.models.settings import Settings
-from backend.app.services.print_scheduler import PrintScheduler, _ModelCandidate
+from backend.app.services.print_scheduler import PrintScheduler, _derive_plate_type, _ModelCandidate
 
 TEXTURED, SMOOTH, CARBON = ("textured_pei", None), ("smooth_pei", None), ("smooth_pei", "Carbon Fiber")
 
@@ -262,6 +262,29 @@ class TestModelBasedJobs:
         item = await _item(ctx, item_id)
         assert item.required_plate_type == "smooth_pei"
         assert item.printer_id == 2
+
+
+class TestUnreachableFile:
+    """A file on storage that is away for a moment must not lose its plate for good."""
+
+    @staticmethod
+    def _library(path, **meta):
+        return SimpleNamespace(file_path=str(path), file_metadata=meta)
+
+    def test_a_missing_file_is_asked_again_later(self, tmp_path):
+        assert _derive_plate_type(None, self._library(tmp_path / "gone.3mf"), 1) is None
+
+    def test_metadata_stands_in_for_the_first_plate_only(self, tmp_path):
+        """The library stores the first plate's type; another plate may differ."""
+        lib = self._library(tmp_path / "gone.3mf", bed_type="Textured PEI Plate")
+        assert _derive_plate_type(None, lib, None) == "textured_pei"
+        assert _derive_plate_type(None, lib, 1) == "textured_pei"
+        assert _derive_plate_type(None, lib, 2) is None
+
+    def test_a_file_that_names_no_plate_goes_anywhere(self, tmp_path):
+        path = tmp_path / "plain.3mf"
+        path.write_bytes(b"not a zip")
+        assert _derive_plate_type(None, self._library(path), 1) == "any"
 
 
 class TestPinnedJobs:

@@ -1342,7 +1342,10 @@ export function PrintModal({
     [buildPlates, patternType, editingPattern],
   );
   const choicePattern = plateChoice.startsWith(PATTERN_CHOICE) ? plateChoice.slice(PATTERN_CHOICE.length) : null;
-  const showPlatePicker = plateTracking && !isCrossModel && !isMultiPlateSelection;
+  // Only where one file and one plate are being queued: with several, the choice
+  // (made for the first) would not fit the rest, and alternatives each keep the
+  // plate type of their own slice.
+  const showPlatePicker = plateTracking && !isMultiFile && !hasEditingVariants && !isMultiPlateSelection;
 
   // A pattern picked for one plate of the file may not exist for another's
   // type: once both lists have loaded, fall back to "any plate of the file's
@@ -1352,20 +1355,31 @@ export function PrintModal({
     if (!patternOptions.some((option) => option.pattern === choicePattern)) setPlateChoice('type');
   }, [choicePattern, buildPlates, plates.length, patternOptions]);
 
-  const plateConstraint = (): Pick<PrintQueueItemCreate, 'required_plate_type' | 'required_plate_pattern'> => {
-    if (!plateTracking) return {};
+  // `asNew` is a job created by this dialog, which includes the copies made when
+  // an edited job is given more printers: those start without a stored constraint.
+  const plateConstraint = (
+    { asNew }: { asNew: boolean },
+  ): Pick<PrintQueueItemCreate, 'required_plate_type' | 'required_plate_pattern'> => {
+    // Without the picker on screen nothing was chosen for what is being sent:
+    // an earlier choice must not apply unseen (several plates, or alternatives).
+    if (!showPlatePicker) return {};
+    const any = { required_plate_type: PLATE_TYPE_ANY, required_plate_pattern: null };
     // Editing a job without touching its plate must leave the stored
-    // constraint alone, whatever this dialog could or could not read.
-    if (mode === 'edit-queue-item' && plateChoice === initialPlateChoice) return {};
-    if (plateChoice === 'any') return { required_plate_type: PLATE_TYPE_ANY, required_plate_pattern: null };
-    if (choicePattern && !isMultiPlateSelection) {
+    // constraint alone, whatever this dialog could or could not read. Except
+    // that moving it to another plate of the file makes the server read the
+    // type again, which would undo "any plate".
+    if (!asNew && plateChoice === initialPlateChoice) {
+      return plateChoice === 'any' && selectedPlate !== initialPlateId ? any : {};
+    }
+    if (plateChoice === 'any') return any;
+    if (choicePattern) {
       // On create the server derives the type from the file; on edit name it,
       // since the job may have been set to "any plate" before.
       return mode === 'edit-queue-item' && patternType
         ? { required_plate_type: patternType, required_plate_pattern: choicePattern }
         : { required_plate_pattern: choicePattern };
     }
-    if (mode !== 'edit-queue-item') return {};  // 'type' on create: the server derives it
+    if (asNew) return {};  // 'type': the server derives it
     // Switched back to 'type' on edit. Only name the type when this dialog
     // actually knows it; otherwise clear the pattern and keep the rest.
     return patternType
@@ -2305,7 +2319,7 @@ export function PrintModal({
       estimated_cost: billingEnabled && selectedCostCenterId != null ? plateEstimatedCost : undefined,
       batch_id: autoBatchId ?? undefined,
       cleanup_library_after_dispatch: cleanupAfterDispatch,
-      ...plateConstraint(),
+      ...plateConstraint({ asNew: true }),
       };
     };
 
@@ -2322,7 +2336,7 @@ export function PrintModal({
             // Edit mode - update with target_model (only for single plate)
             const updateData: PrintQueueItemUpdate = {
               printer_id: null,
-              ...plateConstraint(),
+              ...plateConstraint({ asNew: false }),
               target_model: targetModel,
               extra_target_models: extraModels,
               target_location: targetLocation,
@@ -2385,7 +2399,7 @@ export function PrintModal({
               const printerMapping = getMappingForPrinter(printerId, plateId);
               const updateData: PrintQueueItemUpdate = {
                 printer_id: printerId,
-                ...plateConstraint(),
+                ...plateConstraint({ asNew: false }),
                 target_model: null,
                 target_location: null,
                 // null, not undefined: omitting the field left a model job's

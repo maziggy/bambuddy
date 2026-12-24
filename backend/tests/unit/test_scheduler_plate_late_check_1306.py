@@ -81,6 +81,7 @@ async def plate_case(tmp_path):
                 start_print=MagicMock(return_value=True),
                 upload=AsyncMock(return_value=True),
                 delete=AsyncMock(return_value=True),
+                toast=AsyncMock(),
             )
 
     try:
@@ -115,7 +116,7 @@ async def _run_start_print(ctx):
         patch("backend.app.services.notification_service.notification_service.on_queue_job_started", AsyncMock()),
         patch("backend.app.services.notification_service.notification_service.on_queue_job_failed", AsyncMock()),
         patch("backend.app.services.mqtt_relay.mqtt_relay.on_queue_job_started", AsyncMock()),
-        patch("backend.app.services.print_scheduler.ws_manager.send_queue_item_failed", AsyncMock()),
+        patch("backend.app.services.print_scheduler.ws_manager.send_queue_item_failed", ctx.toast),
         patch.object(scheduler, "_preheat_and_soak", AsyncMock()),
         patch.object(scheduler, "_propagate_owner_to_printer_manager", AsyncMock()),
         patch.object(scheduler, "_power_off_if_needed", AsyncMock()),
@@ -163,6 +164,8 @@ async def test_plate_swapped_during_upload_stops_before_the_print_command(plate_
     ctx.upload.assert_called_once()
     ctx.start_print.assert_not_called()
     ctx.delete.assert_awaited()  # the uploaded file is removed from the printer
+    # Closes the "uploading" toast, which would otherwise stay open.
+    assert ctx.toast.await_args.kwargs["reason"] == "wrong_plate"
     item = await _item(ctx)
     assert item.status == "pending"
     assert item.waiting_reason.startswith("Wrong plate: X1C-01")

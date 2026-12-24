@@ -503,6 +503,13 @@ export function useWebSocket() {
         debouncedInvalidate('queue-todo');
         break;
 
+      case 'printer_build_plate_changed':
+        // Another build plate was recorded on a printer (#1306): its card, and
+        // where each plate is in the settings.
+        debouncedInvalidate('printers');
+        debouncedInvalidate('build-plates');
+        break;
+
       case 'printer_locations_changed':
         // A location was created, renamed, restyled or deleted, or printers moved
         // between them (#2962). Every page that shows a printer's location reads

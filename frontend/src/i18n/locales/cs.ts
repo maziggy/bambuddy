@@ -1645,6 +1645,7 @@ export default {
       generic: 'Odeslání selhalo',
       upload_failed: 'Nahrání do tiskárny selhalo',
       plate_changer_empty: 'Měnič podložek je prázdný, úloha zůstává ve frontě',
+      wrong_plate: 'Tisková podložka byla vyměněna, úloha zůstává ve frontě',
       start_command_failed: 'Tiskárna odmítla příkaz ke spuštění',
     },
     dismiss: 'Zavřít',

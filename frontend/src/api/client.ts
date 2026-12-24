@@ -568,9 +568,13 @@ export interface BuildPlateConfig {
   pattern_suggestions: string[];
 }
 
-export interface BuildPlateConfigInput {
+export interface BuildPlateList {
   types: string[];
   patterns: { base_type: string; name: string }[];
+}
+
+export interface BuildPlateConfigInput extends BuildPlateList {
+  based_on?: BuildPlateList;  // the list this one was edited from; 409 when it has changed since
 }
 
 export interface HMSError {

@@ -11,28 +11,32 @@ Permission model:
 * Changing which plates are owned is a settings change
   (:attr:`Permission.SETTINGS_UPDATE`).
 * Recording a plate swap on a printer is a physical, at-the-machine action, so
-  it is gated like the other printer controls (:attr:`Permission.PRINTERS_CONTROL`)
-  rather than needing rights to edit the printer's configuration.
+  it is gated like the other printer controls (:attr:`Permission.PRINTERS_CONTROL`,
+  on the printers the caller may use) rather than needing rights to edit the
+  printer's configuration.
 """
 
 from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import RequirePermissionIfAuthEnabled, RequirePrinterPermissionIfAuthEnabled
 from backend.app.core.database import get_db
 from backend.app.core.permissions import Permission
-from backend.app.models.print_queue import PrintQueueItem
+from backend.app.core.websocket import ws_manager
+from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.schemas.build_plate import (
     BuildPlateConfigResponse,
     BuildPlateConfigUpdate,
     InstalledPlateUpdate,
+    PlatePatternIn,
     PlatePatternInfo,
     PlateTypeInfo,
 )
@@ -49,6 +53,13 @@ from backend.app.utils.bed_types import BED_TYPES, plate_label, same_pattern
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["build-plates"])
+
+
+def _contents(
+    types: Iterable[str], patterns: Iterable[PlatePattern | PlatePatternIn]
+) -> tuple[set[str], set[tuple[str, str]]]:
+    """A plate list as sets, to tell whether two are the same."""
+    return set(types), {_key(p.base_type, p.name) for p in patterns}
 
 
 def _key(base_type: str, pattern: str | None) -> tuple[str, str]:
@@ -74,6 +85,17 @@ async def _config_response(db: AsyncSession, config: PlateConfig) -> BuildPlateC
             .where(PrintQueueItem.required_plate_type.in_(list(BED_TYPES)))
         )
     ).all()
+    # A job with printer alternatives (#671) keeps its plate types on them until
+    # a printer takes one; it waits for each type once, whatever their number.
+    alternatives = (
+        await db.execute(
+            select(PrintQueueVariant.queue_item_id, PrintQueueVariant.required_plate_type)
+            .join(PrintQueueItem, PrintQueueItem.id == PrintQueueVariant.queue_item_id)
+            .where(PrintQueueItem.status == "pending", PrintQueueVariant.required_plate_type.in_(list(BED_TYPES)))
+            .where(func.coalesce(PrintQueueItem.required_plate_type, "").not_in(list(BED_TYPES)))
+            .distinct()
+        )
+    ).all()
 
     type_printers: dict[str, list[int]] = defaultdict(list)
     pattern_printers: dict[tuple[str, str], list[int]] = defaultdict(list)
@@ -84,6 +106,7 @@ async def _config_response(db: AsyncSession, config: PlateConfig) -> BuildPlateC
         if pattern:
             pattern_printers[_key(base_type, pattern)].append(printer_id)
     type_jobs = Counter(base_type for base_type, _ in jobs if base_type)
+    type_jobs.update(base_type for _, base_type in alternatives if base_type)
     pattern_jobs = Counter(_key(base_type, pattern) for base_type, pattern in jobs if base_type and pattern)
 
     return BuildPlateConfigResponse(
@@ -135,6 +158,10 @@ async def save_build_plates(
     pattern is different, because nothing can be set to it any more: printers
     that had it fitted keep their plate type without the pattern, and pending
     jobs that asked for it accept any plate of their type.
+
+    Because the whole list is replaced, ``based_on`` (the list the caller edited)
+    guards against an out-of-date page: 409 when it is no longer what is stored,
+    rather than silently removing a pattern somebody else has added since.
     """
     patterns: list[PlatePattern] = []
     for p in payload.patterns:
@@ -143,6 +170,10 @@ async def save_build_plates(
         patterns.append(PlatePattern(base_type=p.base_type, name=p.name))
 
     old = await load_plate_config(db)
+    if payload.based_on is not None and _contents(payload.based_on.types, payload.based_on.patterns) != _contents(
+        old.owned_types, old.patterns
+    ):
+        raise HTTPException(409, "The build plates were changed on another page. Check the updated list and try again.")
     for gone in old.patterns:
         if any(p.base_type == gone.base_type and same_pattern(p.name, gone.name) for p in patterns):
             continue
@@ -186,7 +217,7 @@ async def set_installed_plate(
     printer_id: int,
     payload: InstalledPlateUpdate,
     db: AsyncSession = Depends(get_db, scope="function"),
-    _=RequirePermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
 ) -> PrinterResponse:
     """Record which plate is now on a printer; ``plate_type: null`` stops tracking it."""
     printer = (await db.execute(select(Printer).where(Printer.id == printer_id))).scalar_one_or_none()
@@ -207,4 +238,13 @@ async def set_installed_plate(
     logger.info(
         "Printer %s plate set to %s", printer_id, plate_label(payload.plate_type, pattern_name) or "not tracked"
     )
+    try:
+        await ws_manager.send_printer_build_plate_changed(printer_id)
+    except Exception as e:
+        logger.warning("Failed to broadcast the build plate of printer %s: %s", printer_id, e)
+
+    # Jobs held for this plate can go now, not after the scheduler's interval.
+    from backend.app.services.print_scheduler import scheduler as print_scheduler
+
+    print_scheduler.wake()
     return PrinterResponse.model_validate(printer)

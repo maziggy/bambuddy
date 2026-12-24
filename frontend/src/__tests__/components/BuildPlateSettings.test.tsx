@@ -36,7 +36,12 @@ function serve(config: BuildPlateConfig) {
   server.use(
     http.get('/api/v1/build-plates', () => HttpResponse.json(config)),
     http.put('/api/v1/build-plates', async ({ request }) => {
-      const body = (await request.json()) as BuildPlateConfigInput;
+      const { based_on, ...body } = (await request.json()) as BuildPlateConfigInput;
+      // Every save names the list it was edited from, so a stale page is refused.
+      expect(based_on).toEqual({
+        types: config.types.filter((p) => p.owned).map((p) => p.key),
+        patterns: config.patterns.map((p) => ({ base_type: p.base_type, name: p.name })),
+      });
       saved(body);
       return HttpResponse.json(config);
     }),
@@ -157,5 +162,19 @@ describe('BuildPlateSettings', () => {
     render(<BuildPlateSettings enabled onToggle={vi.fn()} />);
     await screen.findByText('Smooth PEI Plate');
     expect(screen.queryByText(/will be cleared when you save/)).not.toBeInTheDocument();
+  });
+
+  it('shows the current list after a save is refused as out of date', async () => {
+    let config = makeConfig({ patterns: [] });
+    server.use(
+      http.get('/api/v1/build-plates', () => HttpResponse.json(config)),
+      http.put('/api/v1/build-plates', () => {
+        config = makeConfig();
+        return HttpResponse.json({ detail: 'The build plates were changed on another page.' }, { status: 409 });
+      }),
+    );
+    render(<BuildPlateSettings enabled onToggle={vi.fn()} />);
+    await userEvent.click(await typeCheckbox('Cool Plate'));
+    expect(await screen.findByText('Carbon Fiber')).toBeInTheDocument();
   });
 });

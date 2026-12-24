@@ -1645,6 +1645,7 @@ export default {
       generic: 'Dispatch failed',
       upload_failed: 'Upload to printer failed',
       plate_changer_empty: 'Plate changer empty, the job stays in the queue',
+      wrong_plate: 'Build plate changed, the job stays in the queue',
       start_command_failed: 'Printer rejected start command',
     },
     dismiss: 'Dismiss',

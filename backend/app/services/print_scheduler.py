@@ -931,7 +931,7 @@ def _source_path(archive, library_file) -> Path | None:
     return None
 
 
-def _derive_plate_type(archive, library_file, plate_id: int | None) -> str:
+def _derive_plate_type(archive, library_file, plate_id: int | None) -> str | None:
     """Plate type for a row created by a path that never read the file (#1306).
 
     The queue route stores this at creation, but the virtual printer, library
@@ -939,19 +939,29 @@ def _derive_plate_type(archive, library_file, plate_id: int | None) -> str:
     each of them, the scheduler works it out on first use and stores it. Falls
     back to the ingest-time metadata, then to "any": an unreadable file must
     never make a job impossible to dispatch.
+
+    None when the file is not there to read, such as a share that is offline for
+    a moment, and the metadata cannot answer for this plate (it holds the first
+    plate's type). The next pass asks again: storing "any" would let the job
+    print on every plate once the file is back.
     """
     path = _source_path(archive, library_file)
     raw = None
-    if path is not None and path.exists():
+    missing = path is not None and not path.exists()
+    if path is not None and not missing:
         try:
             raw = extract_plate_metadata_from_3mf(path, plate_id).bed_type
         except Exception as e:
             logger.debug("Could not read bed type from %s: %s", path, e)
+    if missing and plate_id not in (None, 1):
+        return None
     if raw is None:
         if archive is not None:
             raw = archive.bed_type
         elif library_file is not None and library_file.file_metadata:
             raw = library_file.file_metadata.get("bed_type")
+    if missing and not raw:
+        return None
     return normalize_bed_type(raw) or PLATE_TYPE_ANY
 
 
@@ -965,12 +975,12 @@ def _fill_plate_types(item: PrintQueueItem) -> bool:
         for v in item.variants:
             if v.required_plate_type is None and v.library_file is not None:
                 v.required_plate_type = _derive_plate_type(None, v.library_file, v.plate_id)
-                changed = True
+                changed = changed or v.required_plate_type is not None
     # The item's own column too: after a variant is resolved onto it (and the
     # print bounced back to pending) the item points at that file directly.
     if item.required_plate_type is None and (item.archive is not None or item.library_file is not None):
         item.required_plate_type = _derive_plate_type(item.archive, item.library_file, item.plate_id)
-        changed = True
+        changed = changed or item.required_plate_type is not None
     return changed
 
 
@@ -13559,6 +13569,16 @@ class PrintScheduler:
                     item.id,
                     cleanup_err,
                 )
+            try:
+                # Closes the upload toast; the frontend shows dispatchToast.failed.wrong_plate.
+                await ws_manager.send_queue_item_failed(
+                    user_id=toast_uid,
+                    queue_item_id=item.id,
+                    printer_id=printer.id,
+                    reason="wrong_plate",
+                )
+            except Exception:
+                pass  # toast is best-effort
             return
 
         now_utc = datetime.now(timezone.utc)

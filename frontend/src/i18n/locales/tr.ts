@@ -1636,6 +1636,7 @@ export default {
       generic: 'Gönderim başarısız',
       upload_failed: 'Yazıcıya yükleme başarısız',
       plate_changer_empty: 'Plaka değiştirici boş, iş kuyrukta kalıyor',
+      wrong_plate: 'Baskı plakası değişti, iş kuyrukta kalıyor',
       start_command_failed: 'Yazıcı başlatma komutunu reddetti',
     },
     dismiss: 'Kapat',

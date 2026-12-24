@@ -1,14 +1,17 @@
 """Owned build plates, printer plate swaps and queue plate constraints (#1306)."""
 
 import zipfile
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
 from backend.app.models.archive import PrintArchive
-from backend.app.models.print_queue import PrintQueueItem
+from backend.app.models.library import LibraryFile
+from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
+from backend.tests.integration.test_printer_scope_1727 import _admin_token, _auth, _group, _user
 
 ALL_TYPES = ["cool_plate", "textured_cool_plate", "supertack", "engineering", "smooth_pei", "textured_pei"]
 CARBON = {"base_type": "smooth_pei", "name": "Carbon Fiber"}
@@ -173,8 +176,102 @@ class TestOwnedPlates:
         assert (await db_session.get(Printer, printer_id)).installed_plate_type == "textured_pei"
         assert (await db_session.get(PrintQueueItem, job_id)).required_plate_type == "textured_pei"
 
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_stale_page_cannot_undo_someone_elses_change(
+        self, async_client: AsyncClient, db_session, printer_factory
+    ):
+        """The whole list is replaced on save, so saving an old copy of it would
+        remove a pattern added since, and take it off printers and jobs."""
+        stale = {"types": ["smooth_pei"], "patterns": []}
+        await _configure(async_client, **stale)
+        await _configure(async_client, types=["smooth_pei"], patterns=[CARBON])
+        printer = await printer_factory(installed_plate_type="smooth_pei", installed_plate_pattern="Carbon Fiber")
+        printer_id = printer.id
+
+        response = await async_client.put(
+            "/api/v1/build-plates", json={"types": ["smooth_pei", "engineering"], "patterns": [], "based_on": stale}
+        )
+
+        assert response.status_code == 409, response.text
+        db_session.expire_all()
+        assert (await db_session.get(Printer, printer_id)).installed_plate_pattern == "Carbon Fiber"
+        config = (await async_client.get("/api/v1/build-plates")).json()
+        assert [p["name"] for p in config["patterns"]] == ["Carbon Fiber"]
+
+        current = {"types": ["smooth_pei"], "patterns": [CARBON]}
+        response = await async_client.put(
+            "/api/v1/build-plates",
+            json={"types": ["smooth_pei", "engineering"], "patterns": [CARBON], "based_on": current},
+        )
+        assert response.status_code == 200, response.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_jobs_with_printer_alternatives_count_as_waiting(self, async_client: AsyncClient, db_session):
+        """Their plate types are on the alternatives; the job's own is "any"."""
+        await _configure(async_client)
+        library = LibraryFile(filename="a.gcode.3mf", file_path="a.gcode.3mf", file_size=1, file_type="gcode.3mf")
+        db_session.add(library)
+        await db_session.flush()
+        item = PrintQueueItem(status="pending", position=1, required_plate_type="any")
+        item.variants = [
+            PrintQueueVariant(
+                library_file_id=library.id, position=0, target_model="X1C", required_plate_type="smooth_pei"
+            ),
+            PrintQueueVariant(
+                library_file_id=library.id, position=1, target_model="P1S", required_plate_type="smooth_pei"
+            ),
+            PrintQueueVariant(
+                library_file_id=library.id, position=2, target_model="A1", required_plate_type="textured_pei"
+            ),
+        ]
+        db_session.add(item)
+        await db_session.commit()
+
+        config = (await async_client.get("/api/v1/build-plates")).json()
+        waiting = {t["key"]: t["waiting_jobs"] for t in config["types"] if t["waiting_jobs"]}
+        assert waiting == {"smooth_pei": 1, "textured_pei": 1}
+
 
 class TestInstalledPlate:
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_swap_wakes_the_queue_and_updates_open_pages(self, async_client: AsyncClient, printer_factory):
+        printer = await printer_factory()
+        with (
+            patch("backend.app.services.print_scheduler.scheduler.wake", MagicMock()) as wake,
+            patch("backend.app.core.websocket.ws_manager.broadcast", AsyncMock()) as broadcast,
+        ):
+            response = await async_client.put(
+                f"/api/v1/printers/{printer.id}/installed-plate", json={"plate_type": "textured_pei"}
+            )
+        assert response.status_code == 200, response.text
+        wake.assert_called_once()
+        sent = [c.args[0] for c in broadcast.await_args_list]
+        assert {"type": "printer_build_plate_changed", "printer_id": printer.id} in sent
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_a_user_limited_to_other_printers_cannot_change_it(
+        self, async_client: AsyncClient, db_session, printer_factory
+    ):
+        a, b = await printer_factory(name="A"), await printer_factory(name="B", installed_plate_type="smooth_pei")
+        a_id, b_id = a.id, b.id
+        token = await _admin_token(async_client)
+        perms = await _group(async_client, token, "perms", permissions=["printers:read", "printers:control"])
+        team = await _group(async_client, token, "team", printer_ids=[a_id])
+        member = _auth((await _user(async_client, token, "member", [perms, team]))[0])
+
+        body = {"plate_type": "textured_pei"}
+        theirs = await async_client.put(f"/api/v1/printers/{b_id}/installed-plate", headers=member, json=body)
+        ours = await async_client.put(f"/api/v1/printers/{a_id}/installed-plate", headers=member, json=body)
+
+        assert theirs.status_code in (403, 404)
+        assert ours.status_code == 200, ours.text
+        db_session.expire_all()
+        assert (await db_session.get(Printer, b_id)).installed_plate_type == "smooth_pei"
+
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_set_plate(self, async_client: AsyncClient, printer_factory):

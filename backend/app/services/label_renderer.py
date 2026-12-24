@@ -399,12 +399,13 @@ def _whole_dot_qr(payload: str, inner_w: float, inner_h: float, dpi: int) -> tup
     dot = 72 / dpi
     smallest = _roomy_qr_size(inner_w, inner_h)
     largest = min(inner_h, inner_w * 0.45)
-    # The small subtraction keeps a whole number of dots from being rounded up.
+    # The small subtractions keep a whole number of dots from being rounded up,
+    # and a code of exactly the smallest size from being refused.
     dots = math.ceil(max(_QR_MODULE, smallest / modules) / dot - 1e-6)
     while dots * modules * dot > largest:
         dots -= 1
     size = dots * modules * dot
-    if size < smallest:
+    if size < smallest - 1e-6:
         return None
     qr.box_size = dots
     return qr.make_image(fill_color="black", back_color="white").get_image().convert("L"), size
@@ -426,9 +427,10 @@ def _draw_whole_dot_qr(c: rl_canvas.Canvas, x: float, y: float, size: float, ima
 
     Its edges are drawn a fraction of a dot inside the dots they belong to,
     because a renderer takes in every dot an edge touches. That keeps the code
-    dot for dot where the page is a whole number of dots, or nearly. Any other
-    page is stretched to one by up to a dot, which can be more than the inset
-    takes up: then one row or column of the code still comes out a dot wider.
+    dot for dot where the page is a whole number of dots, as every page with one
+    label is (``_label_page_size``). A sheet is as large as its paper, and
+    ``iter_pdf_images`` stretches it to whole dots by up to one: there a row or
+    column of a code can still come out a dot wider.
     """
     dot = size / image.width
     near, far = 0.1 * dot, 0.45 * dot
@@ -928,6 +930,22 @@ def _template_title(template: Template) -> str:
     return "custom sheet" if isinstance(template, SheetLayout) else template
 
 
+def _label_page_size(template: Template, whole_dots: bool, dpi: int) -> tuple[float, float]:
+    """Page size in points for one label of ``template`` on a page of its own.
+
+    With ``whole_dots``, for a black-and-white spool label, that is a whole
+    number of ``dpi`` dots, so that the page isn't stretched when it is
+    rasterised and its QR stays dot for dot (#4056). Rounded up, as the raster
+    always was, so a label is never lower or narrower than the size its layout
+    is chosen by. A sheet's cell keeps its size, which is what the sheet prints."""
+    w, h = (side_mm * mm for side_mm in label_size_mm(template))
+    if not whole_dots or get_sheet_capacity(template) is not None:
+        return w, h
+    dot = 72 / dpi
+    # The small subtraction keeps a whole number of dots from being rounded up.
+    return math.ceil(w / dot - 1e-6) * dot, math.ceil(h / dot - 1e-6) * dot
+
+
 def _render_single_label_pdf(
     template: TemplateName | RollLayout,
     data_list: Sequence[Any],
@@ -936,16 +954,16 @@ def _render_single_label_pdf(
     *,
     draw: DrawLabel | None = None,
     subject: str = "spool",
+    dpi: int = LABEL_DPI,
 ) -> bytes:
-    w_mm, h_mm = label_size_mm(template)
-    page_w, page_h = w_mm * mm, h_mm * mm
+    page_w, page_h = _label_page_size(template, monochrome and draw is None, dpi)
 
     buf = io.BytesIO()
     c = _new_canvas(buf, (page_w, page_h))
     c.setTitle(f"Bambuddy {subject} labels ({_template_title(template)})")
 
     for data in data_list:
-        (draw or _draw_label)(c, 0, 0, page_w, page_h, data, monochrome, fields)
+        (draw or partial(_draw_label, dpi=dpi))(c, 0, 0, page_w, page_h, data, monochrome, fields)
         c.showPage()
 
     c.save()
@@ -992,6 +1010,7 @@ def _render_sheet_pdf(
     *,
     draw: DrawLabel | None = None,
     subject: str = "spool",
+    dpi: int = LABEL_DPI,
 ) -> bytes:
     problem = layout.problem()
     if problem:
@@ -1027,7 +1046,7 @@ def _render_sheet_pdf(
             col = slot_index % cols
             x = left_margin + col * (label_w + col_gap)
             y = page_h - top_margin - (row + 1) * label_h - row * row_gap
-            (draw or _draw_label)(c, x, y, label_w, label_h, data, monochrome, fields)
+            (draw or partial(_draw_label, dpi=dpi))(c, x, y, label_w, label_h, data, monochrome, fields)
         c.showPage()
         data_index += len(chunk)
         page_number += 1
@@ -1067,9 +1086,10 @@ def render_labels(
     (#3655).
 
     ``dpi`` is the resolution a monochrome spool label is printed at, so that
-    its QR is made of whole dots (#4056). The default suits a PDF or PNG.
+    its page and QR are made of whole dots (#4056). The default suits a PDF,
+    which doesn't know its printer.
     """
-    kind = {"draw": draw or partial(_draw_label, dpi=dpi), "subject": subject}
+    kind = {"draw": draw, "subject": subject, "dpi": dpi}
     if isinstance(template, RollLayout):
         problem = template.problem()
         if problem:
@@ -1099,19 +1119,20 @@ def render_label_preview_pdf(
     monochrome: bool = False,
     fields: frozenset[Any] = DEFAULT_LABEL_FIELDS,
     draw: DrawLabel | None = None,
+    dpi: int = LABEL_DPI,
 ) -> bytes:
     """One label of ``template`` on a page of its own size.
 
     For a roll template that is the label as printed; for a sheet it is one
-    cell, which is all the preview needs to show.
+    cell, which is all the preview needs to show. ``dpi`` is the resolution the
+    label will be printed at, as in ``render_labels``, not the preview's own.
     """
     if isinstance(template, RollLayout) and (problem := template.problem()):
         raise ValueError(problem)
-    w_mm, h_mm = label_size_mm(template)
-    page_w, page_h = w_mm * mm, h_mm * mm
+    page_w, page_h = _label_page_size(template, monochrome and draw is None, dpi)
     buf = io.BytesIO()
     c = _new_canvas(buf, (page_w, page_h))
-    (draw or _draw_label)(c, 0, 0, page_w, page_h, data, monochrome, fields)
+    (draw or partial(_draw_label, dpi=dpi))(c, 0, 0, page_w, page_h, data, monochrome, fields)
     c.showPage()
     c.save()
     return buf.getvalue()
@@ -1129,6 +1150,10 @@ def iter_pdf_images(pdf: bytes, dpi: int, *, grayscale: bool = False) -> Iterato
 
     from backend.app.services.pdf_thumbnail import _PDFIUM_LOCK
 
+    # PDFium returns a page size as float32, which can be just above the exact
+    # value, and the bitmap is rounded up: a page of exactly 306 dots came out as
+    # 307, stretched (#4056). A millionth less is far below a dot and takes that up.
+    scale = dpi / 72 * (1 - 1e-6)
     with _PDFIUM_LOCK:
         doc = pdfium.PdfDocument(pdf)
         count = len(doc)
@@ -1137,7 +1162,7 @@ def iter_pdf_images(pdf: bytes, dpi: int, *, grayscale: bool = False) -> Iterato
             with _PDFIUM_LOCK:
                 page = doc[index]
                 try:
-                    bitmap = page.render(scale=dpi / 72, no_smoothimage=True, grayscale=grayscale)  # pyright: ignore[reportArgumentType]
+                    bitmap = page.render(scale=scale, no_smoothimage=True, grayscale=grayscale)  # pyright: ignore[reportArgumentType]
                     image = bitmap.to_pil().convert("L" if grayscale else "RGB")
                 finally:
                     page.close()

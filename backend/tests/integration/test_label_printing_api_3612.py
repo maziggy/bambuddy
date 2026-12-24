@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import inspect
+import io
 import secrets
 import threading
 import time
@@ -13,7 +14,7 @@ from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
-from PIL import Image
+from PIL import Image, ImageChops
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,7 +28,12 @@ from backend.app.services.label_printers.base import (
     PrinterUnreachable,
     WrongMedia,
 )
-from backend.app.services.label_renderer import iter_pdf_images, render_labels
+from backend.app.services.label_renderer import (
+    LABEL_DPI,
+    iter_pdf_images,
+    render_label_preview_pdf,
+    render_labels,
+)
 
 _PW = "Aa1!" + secrets.token_urlsafe(12)  # pragma: allowlist secret
 ROLL = {"template": "roll", "roll": {"tape": "50", "length_mm": 40}}
@@ -211,6 +217,64 @@ class TestPrintEndpoint:
             job = await print_and_wait(async_client, {"spool_ids": [spool.id], **ROLL})
         assert job["state"] == "done", job
         assert render.call_args.kwargs["dpi"] == rasterise.call_args.args[1] == 300
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("settings", "body", "dpi"),
+        [
+            ({}, ROLL, 300),  # what the Print button prints, whatever a PNG is set to
+            ({}, {**ROLL, "dpi": 203}, 300),
+            ({"label_printer_tape": "29"}, ROLL, LABEL_DPI),  # another tape: only a download
+            ({"label_printer_tape": "29"}, {**ROLL, "dpi": 600}, 600),
+            ({"label_printer_tape": "bogus"}, ROLL, LABEL_DPI),  # settings that can't print
+            ({}, {"template": "box_40x30"}, LABEL_DPI),
+            ({}, {"template": "box_40x30", "dpi": 300}, 300),
+            (None, ROLL, LABEL_DPI),  # no label printer
+        ],
+    )
+    async def test_preview_is_made_for_the_resolution_it_is_printed_at(
+        self, async_client: AsyncClient, db_session, spool, settings, body, dpi
+    ):
+        """The size of the QR code, and with it the text, depends on it (#4056)."""
+        if settings is not None:
+            await configure(db_session, **settings)
+        with patch("backend.app.api.routes.labels.render_label_preview_pdf", wraps=render_label_preview_pdf) as render:
+            resp = await async_client.post(
+                "/api/v1/inventory/labels/preview", json={"spool_id": spool.id, "monochrome": True, **body}
+            )
+        assert resp.status_code == 200, resp.text
+        assert render.call_args.kwargs["dpi"] == dpi
+
+    @pytest.mark.asyncio
+    async def test_preview_of_a_direct_print_is_what_the_printer_gets(
+        self, async_client: AsyncClient, db_session, spool
+    ):
+        """On 29 mm tape at 30 mm the preview showed brand text that the print cut (#4056)."""
+        await configure(db_session, label_printer_tape="29")
+        roll = {"template": "roll", "roll": {"tape": "29", "length_mm": 30}}
+        pdfs: list[bytes] = []
+
+        def keep(render):
+            def wrapper(*args, **kwargs):
+                pdfs.append(render(*args, **kwargs))
+                return pdfs[-1]
+
+            return wrapper
+
+        with (
+            patched(FakeDriver()),
+            patch("backend.app.api.routes.labels.render_labels", keep(render_labels)),
+            patch("backend.app.api.routes.labels.render_label_preview_pdf", keep(render_label_preview_pdf)),
+        ):
+            job = await print_and_wait(async_client, {"spool_ids": [spool.id], **roll})
+            assert job["state"] == "done", job
+            resp = await async_client.post(
+                "/api/v1/inventory/labels/preview", json={"spool_id": spool.id, "monochrome": True, **roll}
+            )
+        assert resp.status_code == 200, resp.text
+        printed, previewed = (next(iter_pdf_images(pdf, 300, grayscale=True)) for pdf in pdfs)
+        assert printed.size == previewed.size == Image.open(io.BytesIO(resp.content)).size
+        assert ImageChops.difference(printed, previewed).getbbox() is None
 
     @pytest.mark.asyncio
     async def test_pages_are_taken_lazily_one_at_a_time(self, async_client: AsyncClient, db_session):

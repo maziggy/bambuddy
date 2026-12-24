@@ -50,6 +50,7 @@ from backend.app.services.label_printers.brother_ql_media import tape_spec
 from backend.app.services.label_renderer import (
     ALL_LABEL_FIELDS,
     DEFAULT_LABEL_FIELDS,
+    LABEL_DPI,
     DrawLabel,
     LabelData,
     LabelField,
@@ -211,6 +212,9 @@ class LabelPrintRequest(LabelOptions):
 
 class LabelPreviewRequest(LabelOptions):
     spool_id: SpoolId
+    # The resolution of the PNG export this previews; omitted for a PDF. Not that
+    # of the preview image, and not used where a direct print is previewed.
+    dpi: Literal[203, 300, 600] | None = None
 
 
 def _split_extra_colors(raw: str | None) -> list[str] | None:
@@ -320,6 +324,26 @@ async def render_pdf_in_worker(render: Callable[_P, bytes], *args: _P.args, **kw
     return await asyncio.get_running_loop().run_in_executor(_PDF_WORKER, partial(render, *args, **kwargs))
 
 
+def download_dpi(format: str, dpi: int) -> int:
+    """The resolution a download's labels are made for: a PNG's own, and for a
+    PDF, whose printer isn't known, that of common label printers (#4056)."""
+    return dpi if format == "png" else LABEL_DPI
+
+
+async def preview_dpi(template: Template, dpi: int | None, db: AsyncSession) -> int:
+    """The resolution a preview's label is made for, so that it shows what will be
+    printed (#4056): the label printer's for a roll of the tape it is set up
+    for, else ``dpi``, that of a PNG export, or a PDF's."""
+    if isinstance(template, RollLayout):
+        try:
+            config = await load_label_printer_config(db)
+        except HTTPException:
+            config = None  # settings that can't be printed with; the print says so
+        if config is not None and config.tape == template.tape:
+            return PRINT_DPI
+    return dpi or LABEL_DPI
+
+
 async def _render_response(body: LabelRequest, data_list: list[LabelData], filename_stem: str) -> Response:
     template = body.resolved_template()
     pdf = await render_pdf_in_worker(
@@ -329,6 +353,7 @@ async def _render_response(body: LabelRequest, data_list: list[LabelData], filen
         monochrome=body.monochrome,
         starting_position=body.starting_position,
         fields=body.field_set(),
+        dpi=download_dpi(body.format, body.dpi),
     )
     return await label_file_response(
         pdf, template, filename_stem, body.format, body.dpi, [f"label-{d.spool_id}.png" for d in data_list]
@@ -376,9 +401,15 @@ async def label_file_response(
     )
 
 
-async def _render_preview(body: LabelPreviewRequest, data: LabelData) -> Response:
+async def _render_preview(body: LabelPreviewRequest, data: LabelData, db: AsyncSession) -> Response:
+    template = body.resolved_template()
     pdf = await render_pdf_in_worker(
-        render_label_preview_pdf, body.resolved_template(), data, monochrome=body.monochrome, fields=body.field_set()
+        render_label_preview_pdf,
+        template,
+        data,
+        monochrome=body.monochrome,
+        fields=body.field_set(),
+        dpi=await preview_dpi(template, body.dpi, db),
     )
     return await label_preview_response(pdf)
 
@@ -550,7 +581,7 @@ async def preview_local_inventory_label(
 ) -> Response:
     """One label for a local spool, as a PNG, for the picker's preview."""
     data_list = await _local_label_data([body.spool_id], request, db)
-    return await _render_preview(body, data_list[0])
+    return await _render_preview(body, data_list[0], db)
 
 
 @router.post("/spoolman/labels")
@@ -574,7 +605,7 @@ async def preview_spoolman_label(
 ) -> Response:
     """One label for a Spoolman spool, as a PNG, for the picker's preview."""
     data_list = await _spoolman_label_data([body.spool_id], request, db)
-    return await _render_preview(body, data_list[0])
+    return await _render_preview(body, data_list[0], db)
 
 
 @router.post("/inventory/labels/print", status_code=202)

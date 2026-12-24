@@ -18,7 +18,7 @@ from PIL import Image, ImageChops, ImageOps
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as rl_canvas
 
-from backend.app.api.routes.labels import print_pages
+from backend.app.api.routes.labels import PRINT_DPI, print_pages
 from backend.app.services import label_renderer
 from backend.app.services.label_printers.brother_ql import fit_to_tape, rasterize
 from backend.app.services.label_printers.brother_ql_media import HEAD_PINS, TAPES
@@ -86,7 +86,7 @@ def sent_dots(roll: RollLayout, data, fields=DEFAULT_LABEL_FIELDS, draw=None) ->
     print path of ``enqueue_print`` (black and white, the printer's
     resolution, turned to the tape), decoded back from the driver's raster
     lines and cut to the tape's printable width."""
-    pdf = render_labels(roll, [data], monochrome=True, fields=fields, draw=draw)
+    pdf = render_labels(roll, [data], monochrome=True, fields=fields, draw=draw, dpi=PRINT_DPI)
     [page] = print_pages(pdf, roll)
     lines = rasterize(fit_to_tape(page, roll.tape), roll.tape)
     spec = TAPES[roll.tape]

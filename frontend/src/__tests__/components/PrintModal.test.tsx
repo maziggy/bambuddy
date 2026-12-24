@@ -3482,6 +3482,30 @@ describe('PrintModal — a manual pick on another rack hotend is acknowledged (#
     expect(saved.skip_filament_check).toBe(true);
   });
 
+  it('sends skip_filament_check for it when the job is created too', async () => {
+    const queued: Patched[] = [];
+    server.use(
+      http.post('/api/v1/queue/', async ({ request }) => {
+        queued.push((await request.json()) as Patched);
+        return HttpResponse.json({ id: 1, status: 'pending' });
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <PrintModal mode="create" archiveId={1} archiveName="Job" initialSelectedPrinterIds={[1]} onClose={mockOnClose} />,
+    );
+
+    // The panel opens on its own when a job is created.
+    await user.click(await screen.findByRole('combobox', { name: /printer slot for/i }));
+    const listbox = await screen.findByRole('listbox');
+    await user.click(within(listbox).getAllByRole('option')[1]);
+    await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
+
+    await waitFor(() => expect(queued).toHaveLength(1));
+    expect(queued[0].ams_mapping).toEqual([28]);
+    expect(queued[0].skip_filament_check).toBe(true);
+  });
+
   it('sends nothing extra for a slot on the sliced hotend', async () => {
     const saved = await pickTrayAndSave(2);
 

@@ -614,7 +614,7 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
     expect(warning).toHaveAttribute('title', 'No slot on the 0.6 mm High Flow hotend holds this filament');
     expect(screen.getByText('(Wrong hotend)')).toBeInTheDocument();
     expect(screen.queryByText('(Type not found)')).not.toBeInTheDocument();
-    expect(screen.getByTestId('wrong-hotend-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('wrong-hotend-notice')).toHaveTextContent('Until then the job waits for it.');
   });
 
   it('flags a manual pick on another hotend instead of showing a match', async () => {
@@ -626,6 +626,9 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
       'This slot feeds another hotend; the file was sliced for the 0.6 mm High Flow hotend',
     );
     expect(screen.queryByText('(Ready)')).not.toBeInTheDocument();
+    // The job is sent as mapped, so the notice does not say it waits.
+    expect(screen.getByTestId('wrong-hotend-notice')).toHaveTextContent(/each slot feeds its own hotend/);
+    expect(screen.getByTestId('wrong-hotend-notice')).not.toHaveTextContent(/waits/);
   });
 
   it('still shows the type problem of a wrong-type pick on another hotend', async () => {

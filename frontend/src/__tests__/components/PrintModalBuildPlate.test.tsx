@@ -3,6 +3,7 @@
  * be what the picker shows, in every mode the dialog has.
  */
 
+import type { ComponentProps } from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -129,49 +130,32 @@ describe('PrintModal build plate (#1306)', () => {
     { id: 12, filename: 'b.gcode.3mf', sliced_for_model: 'X1C' },
   ];
 
-  const options = async () => [...((await picker()) as HTMLSelectElement).options].map((o) => o.text);
-  const FILE_OR_ANY = ['Plate from file', 'Any plate (ignore plate)'];
-
-  it.each([
-    ['separate jobs', { separateJobsAllowed: true }, 2],
-    ['printer alternatives', {}, 1],
-  ])('can ignore plates for %s, and offers no pattern', async (_name, props, jobs) => {
-    const user = userEvent.setup();
-    const files = props.separateJobsAllowed ? twoFiles : [twoFiles[0], { ...twoFiles[1], sliced_for_model: 'P1S' }];
+  it('offers no choice for separate jobs, which would not be sent', async () => {
+    const props: Partial<ComponentProps<typeof PrintModal>> = { separateJobsAllowed: true };
     render(
-      <PrintModal mode="create" libraryFileId={11} variantFiles={files} archiveName="parts" onClose={() => {}} {...props} />,
+      <PrintModal mode="create" libraryFileId={11} variantFiles={twoFiles} archiveName="parts" onClose={() => {}} {...props} />,
     );
-    await waitFor(async () => expect(await options()).toEqual(FILE_OR_ANY));
-    await user.selectOptions(await picker(), 'any');
-    if (props.separateJobsAllowed) await user.click(await screen.findByText('Printer A'));
-    const print = screen.getByRole('button', { name: /^Print$/i });
-    await waitFor(() => expect(print).toBeEnabled());
-    await user.click(print);
-
-    await waitFor(() => expect(posted).toHaveLength(jobs));
-    for (const body of posted) expect(body.required_plate_type).toBe('any');
+    await screen.findByText('Printer A');
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByLabelText('Build plate')).not.toBeInTheDocument();
   });
 
-  it('shows and changes whether a job with printer alternatives ignores plates', async () => {
-    const user = userEvent.setup();
-    const variant = (id: number, target_model: string) => ({
-      library_file_id: id, filename: `${id}.gcode.3mf`, target_model, required_plate_type: 'any',
+  it('offers no choice for a job with printer alternatives, which each keep their own', async () => {
+    renderEdit({
+      required_plate_type: 'any',
+      variants: [
+        { library_file_id: 5, filename: 'a.gcode.3mf', target_model: 'X1C' },
+        { library_file_id: 6, filename: 'b.gcode.3mf', target_model: 'P1S' },
+      ],
     });
-    renderEdit({ printer_id: null, target_model: 'X1C', required_plate_type: 'any', variants: [variant(5, 'X1C'), variant(6, 'P1S')] });
-    await waitFor(async () => expect(await picker()).toHaveValue('any'));
-    expect(await options()).toEqual(FILE_OR_ANY);
-
-    await user.selectOptions(await picker(), 'type');
-    const save = screen.getByRole('button', { name: /save/i });
-    await waitFor(() => expect(save).toBeEnabled());
-    await user.click(save);
-    await waitFor(() => expect(patched).toHaveLength(1));
-    expect(patched[0]).toMatchObject({ required_plate_type: 'file', required_plate_pattern: null });
+    await screen.findByRole('button', { name: /save/i });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByLabelText('Build plate')).not.toBeInTheDocument();
   });
 
   it("names a file's High Temp Plate as Smooth PEI, like the settings do", async () => {
     renderEdit({ required_plate_type: 'smooth_pei' });
-    await waitFor(async () => expect((await options())[0]).toBe('Any Smooth PEI Plate'));
+    await waitFor(async () => expect(((await picker()) as HTMLSelectElement).options[0].text).toBe('Any Smooth PEI Plate'));
     expect(screen.queryByText(/High Temp/)).not.toBeInTheDocument();
   });
 });

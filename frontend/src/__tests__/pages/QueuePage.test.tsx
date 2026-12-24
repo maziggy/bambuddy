@@ -2695,74 +2695,12 @@ describe('QueuePage', () => {
       required_plate_pattern: 'Carbon Fiber',
     };
 
-    function mockTracking(on: boolean, over = {}) {
+    function mockTracking(on: boolean) {
       server.use(
-        http.get('/api/v1/queue/', () => HttpResponse.json([{ ...plateItem, ...over }])),
+        http.get('/api/v1/queue/', () => HttpResponse.json([plateItem])),
         http.get('/api/v1/settings/', () => HttpResponse.json({ build_plate_tracking_enabled: on })),
       );
     }
-
-    it('says when a job ignores its plate, but not while tracking is off', async () => {
-      const ignoring = { required_plate_type: 'any', required_plate_pattern: null };
-      mockTracking(true, ignoring);
-      const { unmount } = render(<QueuePage />);
-      expect(await screen.findByText('Smooth PEI Plate (ignored)')).toBeInTheDocument();
-      unmount();
-
-      mockTracking(false, ignoring);
-      render(<QueuePage />);
-      expect(await screen.findByText('Smooth PEI Plate')).toBeInTheDocument();
-      expect(screen.queryByText(/ignored/)).not.toBeInTheDocument();
-    });
-
-    it('says when a job with printer alternatives ignores plates', async () => {
-      const variant = (target_model: string, required_plate_type: string, position: number) => ({
-        library_file_id: position + 1, filename: 'a.gcode.3mf', target_model, position, clears_plate: false, required_plate_type,
-      });
-      const base = { printer_id: null, bed_type: null, required_plate_type: 'any', required_plate_pattern: null };
-      mockTracking(true, { ...base, variants: [variant('X1C', 'any', 0), variant('P1S', 'any', 1)] });
-      const { unmount } = render(<QueuePage />);
-      expect(await screen.findByText('Build plate (ignored)')).toBeInTheDocument();
-      unmount();
-
-      // The job's own "any" only means its plates are on the alternatives.
-      mockTracking(true, { ...base, variants: [variant('X1C', 'smooth_pei', 0), variant('P1S', 'any', 1)] });
-      render(<QueuePage />);
-      await screen.findByText('Test Print 1');
-      expect(screen.queryByText(/ignored/)).not.toBeInTheDocument();
-    });
-
-    it.each([
-      ['Any plate (ignore plate)', { required_plate_type: 'any', required_plate_pattern: null }],
-      ['Plate from file', { required_plate_type: 'file', required_plate_pattern: null }],
-      ['Smooth PEI Plate · Carbon Fiber', { required_plate_type: 'smooth_pei', required_plate_pattern: 'Carbon Fiber' }],
-    ])('sets the plate of selected jobs in bulk: %s', async (choice, sent) => {
-      mockTracking(true);
-      let patchBody: Record<string, unknown> | null = null;
-      server.use(
-        http.get('/api/v1/build-plates', () =>
-          HttpResponse.json({
-            types: [{ key: 'smooth_pei', label: 'Smooth PEI Plate', owned: true, installed_on: [], waiting_jobs: 0 }],
-            patterns: [{ base_type: 'smooth_pei', name: 'Carbon Fiber', label: 'x', installed_on: [], waiting_jobs: 0 }],
-            pattern_suggestions: [],
-          }),
-        ),
-        http.patch('/api/v1/queue/bulk', async ({ request }) => {
-          patchBody = (await request.json()) as Record<string, unknown>;
-          return HttpResponse.json({ updated_count: 1, skipped_count: 0, message: 'Updated 1 items' });
-        }),
-      );
-      render(<QueuePage />);
-      await screen.findByText('Test Print 1');
-      await userEvent.click(screen.getByText('Select All'));
-      await userEvent.click(await screen.findByTitle('Edit Selected'));
-      const select = await screen.findByLabelText('Build plate');
-      await within(select).findByRole('option', { name: choice });
-      await userEvent.selectOptions(select, choice);
-      await userEvent.click(screen.getByText('Apply Changes'));
-
-      await waitFor(() => expect(patchBody).toEqual({ item_ids: [1], ...sent }));
-    });
 
     it('names the pattern the job asked for while tracking is on', async () => {
       mockTracking(true);

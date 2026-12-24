@@ -1702,8 +1702,6 @@ export default {
 
   // Queue page
   queue: {
-    buildPlateIgnored: '{{plate}} (ігнорується)',
-    buildPlateIgnoredHint: 'Друкарська пластина ігнорується: завдання запуститься на будь-якій пластині',
     title: "Черга друку",
     subtitle: "Плануйте завдання друку та керуйте ними",
     waiting: {
@@ -1958,7 +1956,6 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
-      buildPlatePatternHint: 'Змінюються лише завдання, нарізані для цього типу пластини; решта пропускається.',
       title: "Редагувати {{count}} елемент",
       title_plural: "Редагувати елементи ({{count}})",
       description: "Лише змінені параметри будуть застосовані до вибраних елементів.",

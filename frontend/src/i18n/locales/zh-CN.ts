@@ -1693,8 +1693,6 @@ export default {
 
   // Queue page
   queue: {
-    buildPlateIgnored: '{{plate}}（已忽略）',
-    buildPlateIgnoredHint: '忽略打印板：此任务可在任意打印板上开始',
     waiting: {
       filament: '等待耗材：{{what}}',
       notLoaded: '等待装载耗材：{{what}}',
@@ -1943,7 +1941,6 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
-      buildPlatePatternHint: '仅更改为此类打印板切片的任务，其余任务将被跳过。',
       title: '编辑 {{count}} 个项目',
       title_plural: '编辑 {{count}} 个项目',
       description: '仅更改的设置将应用于所选项目。',

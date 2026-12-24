@@ -78,15 +78,7 @@ import { api } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
 import { type TimeFormat, formatETA, formatDuration, formatRelativeTime, parseUTCDate } from '../utils/date';
 import { getBedTypeInfo } from '../utils/bedType';
-import {
-  BUILD_PLATES_QUERY_KEY,
-  PLATE_TYPE_ANY,
-  PLATE_TYPE_FROM_FILE,
-  ignoresBuildPlate,
-  parsePlateValue,
-  plateLabel as buildPlateLabel,
-  plateOptions,
-} from '../utils/buildPlates';
+import { plateLabel as buildPlateLabel } from '../utils/buildPlates';
 import { getColorName } from '../utils/colors';
 import { useFilamentNameByIdx } from '../components/PrintModal/useFilamentLabels';
 import { plannedQueueFilaments, plansAgree, plateLabelOf, variantPlans } from '../utils/queuePlannedFilaments';
@@ -390,7 +382,6 @@ function BulkEditModal({
   canControlPrinter,
   canClearPlate,
   hasGcodeSnippets,
-  plateTracking,
   t,
 }: {
   selectedCount: number;
@@ -402,7 +393,6 @@ function BulkEditModal({
   /** Without it plate clearing can be switched off, not on (#3576). */
   canClearPlate: boolean;
   hasGcodeSnippets: boolean;
-  plateTracking: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   const [printerId, setPrinterId] = useState<number | null | 'unchanged'>('unchanged');
@@ -422,15 +412,6 @@ function BulkEditModal({
   // The jobs' own label (#3847): set one for all of them, or remove it.
   const [labelMode, setLabelMode] = useState<'unchanged' | 'set' | 'clear'>('unchanged');
   const [labelText, setLabelText] = useState('');
-  // Build plate (#1306): 'unchanged', PLATE_TYPE_FROM_FILE, PLATE_TYPE_ANY or a pattern's plateValue().
-  const [buildPlate, setBuildPlate] = useState('unchanged');
-  const { data: buildPlates } = useQuery({
-    queryKey: BUILD_PLATES_QUERY_KEY,
-    queryFn: api.getBuildPlates,
-    enabled: plateTracking,
-  });
-  const patternOptions = plateOptions(buildPlates).filter((option) => option.pattern);
-  const pickedPattern = patternOptions.some((option) => option.value === buildPlate);
 
   // Show the dual-nozzle-only toggle when the user has at least one
   // dual-nozzle printer registered (H2D/H2D Pro/H2C/X2D). Single-nozzle
@@ -455,18 +436,13 @@ function BulkEditModal({
     if (nozzleOffsetCali !== 'unchanged') data.nozzle_offset_cali = nozzleOffsetCali;
     if (labelMode === 'set' && labelText.trim()) data.label = labelText;
     if (labelMode === 'clear') data.label = null;
-    if (buildPlate !== 'unchanged') {
-      const { baseType, pattern } = parsePlateValue(buildPlate);
-      data.required_plate_type = baseType;
-      data.required_plate_pattern = pattern;
-    }
     onSave(data);
   };
 
   const hasChanges = printerId !== 'unchanged' || manualStart !== 'unchanged' || autoOffAfter !== 'unchanged' ||
     requirePreviousSuccess !== 'unchanged' || bedLevelling !== 'unchanged' || flowCali !== 'unchanged' ||
     vibrationCali !== 'unchanged' || layerInspect !== 'unchanged' || timelapse !== 'unchanged' || useAms !== 'unchanged' ||
-    confirmOutcome !== 'unchanged' || clearsPlate !== 'unchanged' || nozzleOffsetCali !== 'unchanged' || gcodeInjection !== 'unchanged' || buildPlate !== 'unchanged' || labelMode === 'clear' || (labelMode === 'set' && !!labelText.trim());
+    confirmOutcome !== 'unchanged' || clearsPlate !== 'unchanged' || nozzleOffsetCali !== 'unchanged' || gcodeInjection !== 'unchanged' || labelMode === 'clear' || (labelMode === 'set' && !!labelText.trim());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
@@ -505,27 +481,6 @@ function BulkEditModal({
               ))}
             </select>
           </div>
-
-          {/* Build plate (#1306) — only while plate tracking is on */}
-          {plateTracking && (
-            <div>
-              <label htmlFor="bulkBuildPlate" className="block text-sm font-medium text-white mb-2">{t('printModal.buildPlate.label')}</label>
-              <select
-                id="bulkBuildPlate"
-                value={buildPlate}
-                onChange={(e) => setBuildPlate(e.target.value)}
-                className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-              >
-                <option value="unchanged">{t('queue.bulkEdit.noChange')}</option>
-                <option value={PLATE_TYPE_FROM_FILE}>{t('printModal.buildPlate.fromFile')}</option>
-                {patternOptions.map((option) => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-                <option value={PLATE_TYPE_ANY}>{t('printModal.buildPlate.any')}</option>
-              </select>
-              {pickedPattern && <p className="text-[11px] text-bambu-gray mt-1">{t('queue.bulkEdit.buildPlatePatternHint')}</p>}
-            </div>
-          )}
 
           {/* Label (#3847) */}
           <div>
@@ -765,7 +720,6 @@ function SortableQueueItem({
   // the badge shows the file's plate type as it always has.
   const plateTracking = uiSettings?.build_plate_tracking_enabled === true;
   const requiredPattern = plateTracking ? item.required_plate_pattern ?? null : null;
-  const plateIgnored = plateTracking && item.status === 'pending' && ignoresBuildPlate(item);
   // Their waiting jobs are started by someone who manages the queue (#1620)
   const awaitingReview = !hasAnyPermission('queue:update_all', 'queue:start_unreviewed');
   const hasPhysicalAmsMapping =
@@ -1147,19 +1101,13 @@ function SortableQueueItem({
               // walking to the printer (#1281). Hidden when the 3MF doesn't
               // carry curr_bed_type or the slicer used an unknown label.
               const bed = getBedTypeInfo(item.bed_type);
-              // Printer alternatives have no one plate to name, only that it is ignored.
-              const ignoredByAll = plateIgnored && (item.variants?.length ?? 0) > 0;
-              if (!bed && !ignoredByAll) return null;
+              if (!bed) return null;
               // A job that asked for a pattern (e.g. a 3D Effect sheet) names
               // it after the plate type (#1306).
-              const plate = bed ? buildPlateLabel(bed.label, requiredPattern) : t('printModal.buildPlate.label');
-              const label = plateIgnored ? t('queue.buildPlateIgnored', { plate }) : plate;
+              const label = buildPlateLabel(bed.label, requiredPattern);
               return (
-                <span
-                  className={`flex items-center gap-1 sm:gap-1.5 ${plateIgnored ? 'opacity-60' : ''}`}
-                  title={plateIgnored ? t('queue.buildPlateIgnoredHint') : label}
-                >
-                  {bed && <img src={bed.icon} alt="" className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain" />}
+                <span className="flex items-center gap-1 sm:gap-1.5" title={label}>
+                  <img src={bed.icon} alt="" className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain" />
                   <span className="truncate max-w-[220px]">{label}</span>
                 </span>
               );
@@ -3763,7 +3711,6 @@ export function QueuePage() {
           canControlPrinter={hasPermission('printers:control')}
           canClearPlate={hasPermission('printers:clear_plate')}
           hasGcodeSnippets={hasGcodeSnippets(settings)}
-          plateTracking={settings?.build_plate_tracking_enabled === true}
           t={t}
         />
       )}

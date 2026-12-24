@@ -1645,8 +1645,6 @@ export default {
   },
 
   queue: {
-    buildPlateIgnored: '{{plate}} (무시됨)',
-    buildPlateIgnoredHint: '빌드 플레이트가 무시됩니다. 이 작업은 어떤 플레이트에서든 시작됩니다',
     title: '인쇄 대기열',
     subtitle: '인쇄 작업을 예약하고 관리하세요',
     editQueueItem: '대기열 항목 편집',
@@ -1855,7 +1853,6 @@ export default {
       duplicate: '복제 (대기열에 사본 하나 더 추가)',
     },
     bulkEdit: {
-      buildPlatePatternHint: '이 플레이트 유형으로 슬라이스된 작업만 변경되고 나머지는 건너뜁니다.',
       title: '{{count}}개 항목 편집',
       title_plural: '{{count}}개 항목 편집',
       description: '변경된 설정만 선택된 항목에 적용됩니다.',

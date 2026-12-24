@@ -173,27 +173,24 @@ class TestModelBasedJobs:
         assert item.waiting_reason is None
 
     @pytest.mark.asyncio
-    async def test_goes_to_the_printer_with_the_right_plate(self, ctx):
+    @pytest.mark.parametrize(
+        ("plates", "needs", "printer"),
+        [
+            pytest.param((TEXTURED, SMOOTH), "smooth_pei", 2, id="right-plate"),
+            pytest.param((TEXTURED, CARBON), "smooth_pei", 2, id="a-pattern-counts-as-its-type"),
+            pytest.param(((None, None), SMOOTH), "smooth_pei", 1, id="untracked-takes-any-job"),
+            pytest.param((TEXTURED, TEXTURED), "any", 1, id="any-plate-goes-anywhere"),
+        ],
+    )
+    async def test_picks_the_printer(self, ctx, plates, needs, printer):
         await _enable_tracking(ctx)
-        await _install(ctx, 1, TEXTURED)
-        await _install(ctx, 2, SMOOTH)
-        item_id = await _add_item(ctx, plate_type="smooth_pei")
+        await _install(ctx, 1, plates[0])
+        await _install(ctx, 2, plates[1])
+        item_id = await _add_item(ctx, plate_type=needs)
 
         await _run(ctx, PrintScheduler())
 
-        assert (await _item(ctx, item_id)).printer_id == 2
-
-    @pytest.mark.asyncio
-    async def test_a_patterned_plate_counts_as_its_base_type(self, ctx):
-        """Carbon Fiber is a Smooth PEI plate, so it takes any Smooth PEI job."""
-        await _enable_tracking(ctx)
-        await _install(ctx, 1, TEXTURED)
-        await _install(ctx, 2, CARBON)
-        item_id = await _add_item(ctx, plate_type="smooth_pei")
-
-        await _run(ctx, PrintScheduler())
-
-        assert (await _item(ctx, item_id)).printer_id == 2
+        assert (await _item(ctx, item_id)).printer_id == printer
 
     @pytest.mark.asyncio
     async def test_a_specific_plate_waits_for_that_plate(self, ctx):
@@ -227,26 +224,6 @@ class TestModelBasedJobs:
         assert item.status == "pending"
         assert item.printer_id is None
         assert "needs Smooth PEI Plate, has Textured PEI Plate" in item.waiting_reason
-
-    @pytest.mark.asyncio
-    async def test_untracked_printers_take_any_job(self, ctx):
-        await _enable_tracking(ctx)
-        item_id = await _add_item(ctx, plate_type="smooth_pei")
-
-        await _run(ctx, PrintScheduler())
-
-        assert (await _item(ctx, item_id)).printer_id == 1
-
-    @pytest.mark.asyncio
-    async def test_any_plate_job_goes_anywhere(self, ctx):
-        await _enable_tracking(ctx)
-        await _install(ctx, 1, TEXTURED)
-        await _install(ctx, 2, TEXTURED)
-        item_id = await _add_item(ctx, plate_type="any")
-
-        await _run(ctx, PrintScheduler())
-
-        assert (await _item(ctx, item_id)).printer_id == 1
 
     @pytest.mark.asyncio
     async def test_plate_type_is_derived_for_rows_that_never_read_the_file(self, ctx):

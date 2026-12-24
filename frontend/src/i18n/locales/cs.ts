@@ -1705,8 +1705,6 @@ export default {
 
   // Queue page
   queue: {
-    buildPlateIgnored: '{{plate}} (ignoruje se)',
-    buildPlateIgnoredHint: 'Tisková podložka se ignoruje: tato úloha začne na libovolné podložce',
     title: 'Tisková fronta',
     subtitle: 'Plánujte a spravujte své tiskové úlohy',
     waiting: {
@@ -1961,7 +1959,6 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
-      buildPlatePatternHint: 'Změní se jen úlohy naslicované pro tento typ podložky; ostatní se přeskočí.',
       title: 'Upravit {{count}} položku',
       title_plural: 'Upravit položky ({{count}})',
       description: 'Na vybrané položky se použijí pouze změněná nastavení.',

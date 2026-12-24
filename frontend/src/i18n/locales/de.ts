@@ -1693,8 +1693,6 @@ export default {
 
   // Queue page
   queue: {
-    buildPlateIgnored: '{{plate}} (ignoriert)',
-    buildPlateIgnoredHint: 'Die Druckplatte wird ignoriert: Dieser Auftrag startet auf jeder Platte',
     waiting: {
       filament: 'Warten auf Filament: {{what}}',
       notLoaded: 'Warten, bis das Filament geladen ist: {{what}}',
@@ -1943,7 +1941,6 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
-      buildPlatePatternHint: 'Nur Aufträge, die für diesen Plattentyp gesliced wurden, werden geändert; die übrigen werden übersprungen.',
       title: '{{count}} Element bearbeiten',
       title_plural: '{{count}} Elemente bearbeiten',
       description: 'Nur geänderte Einstellungen werden auf ausgewählte Elemente angewendet.',

@@ -106,8 +106,7 @@ class PrintQueueItemCreate(BaseModel):
     filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
     label: QueueLabel = None  # The user's own label, such as an order number (#3847)
     # Build plate constraint (#1306). Omit to derive it from the 3MF's
-    # curr_bed_type, or send "file"; "any" (or null) for no constraint, which is
-    # all a job with printer alternatives can be given; otherwise a base-type key
+    # curr_bed_type; "any" (or null) for no constraint; otherwise a base-type key
     # (utils/bed_types.BED_TYPES) or slicer plate name. Only enforced while
     # build plate tracking is enabled.
     required_plate_type: str | None = None
@@ -244,8 +243,6 @@ class QueueVariantSummary(BaseModel):
     filament_overrides: list[dict] | None = None
     # The plate this candidate prints, so the card can name it (#3846).
     plate_id: int | None = None
-    # Build plate type this candidate needs, "any" when plates are ignored (#1306).
-    required_plate_type: str | None = None
     # This candidate's own estimate, of its chosen plate (#3823); the queue shows
     # the longest of them as the job's time until a printer takes one.
     print_time_seconds: int | None = None
@@ -478,11 +475,6 @@ class PrintQueueBulkUpdate(IgnoresNullForRequiredColumns):
     cost_center_id: int | None = None
     estimated_cost: float | None = None
     label: QueueLabel = None
-    # Build plate (#1306): "any" to ignore it, "file" for the plate each file was
-    # sliced for. A base type, with an optional pattern under it, goes only to
-    # the jobs sliced for that type; the rest are skipped.
-    required_plate_type: str | None = None
-    required_plate_pattern: str | None = None
 
 
 class PrintQueueBulkUpdateResponse(BaseModel):

@@ -95,12 +95,7 @@ from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS, drop_printer_resolved
 from backend.app.services.queue_position import lock_queue_positions, max_queue_position, next_queue_position
 from backend.app.services.queue_todo import TodoJob, build_todo
-from backend.app.utils.bed_types import (
-    PLATE_TYPE_ANY,
-    PLATE_TYPE_FROM_FILE,
-    bed_type_label,
-    normalize_bed_type,
-)
+from backend.app.utils.bed_types import PLATE_TYPE_ANY, bed_type_label, normalize_bed_type
 from backend.app.utils.printer_models import (
     gcode_mismatch_message,
     is_gcode_compatible,
@@ -200,32 +195,6 @@ def _requested_plate_type(value: str | None) -> str:
     return normalized
 
 
-def _variant_plate_types(item: PrintQueueItem, requested: str | None) -> dict[int, str | None]:
-    """Plate type per printer alternative of *item* (#671), by variant id.
-
-    Each alternative is its own slice, so a job can only follow every file's
-    plate or ignore plates altogether; one type or pattern cannot fit them all.
-    """
-    if requested is not None and requested.strip().lower() == PLATE_TYPE_FROM_FILE:
-        return {v.id: _plate_type_from_3mf(_library_path(v.library_file), v.plate_id) for v in item.variants}
-    if _requested_plate_type(requested) != PLATE_TYPE_ANY:
-        raise HTTPException(400, "One plate type cannot be set for a job with printer alternatives")
-    return {v.id: PLATE_TYPE_ANY for v in item.variants}
-
-
-def _apply_variant_plate_types(item: PrintQueueItem, types: dict[int, str | None]) -> None:
-    for variant in item.variants:
-        if variant.id in types:
-            variant.required_plate_type = types[variant.id]
-
-
-def _library_path(library_file: LibraryFile | None) -> Path | None:
-    if library_file is None:
-        return None
-    path = Path(library_file.file_path)
-    return path if path.is_absolute() else settings.base_dir / library_file.file_path
-
-
 async def _validate_plate_pattern(db: AsyncSession, pattern: str | None, plate_type: str | None) -> str | None:
     """The stored spelling of a requested plate pattern, or None for no pattern (#1306).
 
@@ -268,7 +237,6 @@ def _variant_summaries(item: PrintQueueItem) -> list[QueueVariantSummary]:
             required_filament_types=_json_list(v.required_filament_types),
             filament_overrides=_json_list(v.filament_overrides),
             plate_id=v.plate_id,
-            required_plate_type=v.required_plate_type,
             print_time_seconds=v.print_time_seconds,
             file_available=v.library_file is not None and v.library_file.deleted_at is None,
         )
@@ -2025,17 +1993,12 @@ async def add_to_queue(
     # Build plate constraint (#1306). Derived from the file unless the caller
     # set it; a cross-model item's plates live on its variants instead, since
     # each candidate is a separate slice.
-    plate_type_given = (
-        "required_plate_type" in data.model_fields_set and data.required_plate_type != PLATE_TYPE_FROM_FILE
-    )
-    if plate_type_given:
+    if "required_plate_type" in data.model_fields_set:
         required_plate_type = _requested_plate_type(data.required_plate_type)
     elif variant_specs:
         required_plate_type = PLATE_TYPE_ANY
     else:
         required_plate_type = _plate_type_from_3mf(file_path, data.plate_id)
-    if variant_specs and required_plate_type != PLATE_TYPE_ANY:
-        raise HTTPException(400, "One plate type cannot be set for a job with printer alternatives")
     if variant_specs and data.required_plate_pattern:
         # Each alternative is its own slice and may be for a different plate
         # type, so one pattern cannot be valid for all of them.
@@ -2301,10 +2264,6 @@ async def add_to_queue(
             # An explicit job-level value applies to every alternative (#3576).
             for values in variant_values:
                 values["clears_plate"] = data.clears_plate
-        if plate_type_given:
-            # Asked to ignore plates: the alternatives hold the constraint (#1306).
-            for values in variant_values:
-                values["required_plate_type"] = PLATE_TYPE_ANY
         # The row starts with the shortest candidate's estimate. Shortest Job
         # First does not read it while no printer has taken a candidate (it
         # works the shortest out from the candidates, see _sjf_print_time in
@@ -2385,23 +2344,11 @@ async def bulk_update_queue_items(
         if not bulk_printer:
             raise HTTPException(400, "Printer not found")
 
-    # Build plate (#1306). A pattern comes with the type it is set up under, and
-    # goes only to the jobs whose file was sliced for that type.
-    sets_plate = "required_plate_type" in update_data or "required_plate_pattern" in update_data
-    bulk_plate_type = update_data.pop("required_plate_type", None)
-    bulk_plate_pattern = update_data.pop("required_plate_pattern", None)
-    if sets_plate:
-        if bulk_plate_type != PLATE_TYPE_FROM_FILE:
-            bulk_plate_type = _requested_plate_type(bulk_plate_type)
-        bulk_plate_pattern = await _validate_plate_pattern(
-            db, bulk_plate_pattern, None if bulk_plate_type == PLATE_TYPE_FROM_FILE else bulk_plate_type
-        )
-
     # Fetch all items, minus any bound to a printer the caller can't see (#1727)
     result = await db.execute(
         select(PrintQueueItem)
         .where(PrintQueueItem.id.in_(data.item_ids))
-        .options(selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file))
+        .options(selectinload(PrintQueueItem.variants))
     )
     items = [item for item in result.scalars().all() if printer_scope.allows(item.printer_id)]
 
@@ -2420,8 +2367,6 @@ async def bulk_update_queue_items(
     skipped_count = 0
     # Left where they are: sliced for a model the new printer can't run (#3843)
     mismatched_count = 0
-    # Left where they are: the plate chosen does not fit their file (#1306)
-    wrong_plate_count = 0
     validates_billing_fields = "cost_center_id" in update_data or "estimated_cost" in update_data
     spoolman_once = SpoolmanOnce()  # one spool list for every item priced below
 
@@ -2470,23 +2415,6 @@ async def bulk_update_queue_items(
         ):
             mismatched_count += 1
             continue
-        variant_plate_types: dict[int, str | None] = {}
-        if sets_plate:
-            if item.variants:
-                if bulk_plate_type not in (PLATE_TYPE_ANY, PLATE_TYPE_FROM_FILE):
-                    wrong_plate_count += 1
-                    continue
-                variant_plate_types = _variant_plate_types(item, bulk_plate_type)
-                item_update_data["required_plate_type"] = PLATE_TYPE_ANY
-            elif bulk_plate_type == PLATE_TYPE_ANY:
-                item_update_data["required_plate_type"] = PLATE_TYPE_ANY
-            else:
-                file_type = _plate_type_from_3mf(await _resolve_source_path(db, item), item.plate_id)
-                if bulk_plate_type not in (PLATE_TYPE_FROM_FILE, file_type):
-                    wrong_plate_count += 1
-                    continue
-                item_update_data["required_plate_type"] = file_type
-            item_update_data["required_plate_pattern"] = bulk_plate_pattern
         if validates_billing_fields:
             # Priced as it is stored below: on another printer without the
             # mapping resolved against the one it leaves, as the single edit
@@ -2536,7 +2464,6 @@ async def bulk_update_queue_items(
             item.target_location = None
             drop_printer_resolved(item)
         _apply_clears_plate_update(item, item_update_data)
-        _apply_variant_plate_types(item, variant_plate_types)
         for field, value in item_update_data.items():
             setattr(item, field, value)
         updated_count += 1
@@ -2544,23 +2471,21 @@ async def bulk_update_queue_items(
     await db.commit()
 
     logger.info(
-        "Bulk updated %s queue items, skipped %s, %s sliced for another model, %s for another build plate",
+        "Bulk updated %s queue items, skipped %s, %s sliced for another model",
         updated_count,
         skipped_count,
         mismatched_count,
-        wrong_plate_count,
     )
     return PrintQueueBulkUpdateResponse(
         updated_count=updated_count,
-        skipped_count=skipped_count + mismatched_count + wrong_plate_count,
+        skipped_count=skipped_count + mismatched_count,
         message=f"Updated {updated_count} items"
         + (f", skipped {skipped_count} non-pending/not-owned" if skipped_count else "")
         + (
             f", skipped {mismatched_count} sliced for a model {bulk_printer.model} can't run"
             if mismatched_count and bulk_printer
             else ""
-        )
-        + (f", skipped {wrong_plate_count} sliced for another build plate" if wrong_plate_count else ""),
+        ),
     )
 
 
@@ -3548,20 +3473,11 @@ async def update_queue_item(
     # Build plate constraint (#1306). An explicit value wins; otherwise a change
     # of plate re-reads the plate type from the file, since plates in one 3MF can
     # be sliced for different beds.
-    variant_plate_types: dict[int, str | None] = {}
-    if item.variants:
-        if update_data.get("required_plate_pattern"):
-            raise HTTPException(400, "A plate pattern cannot be combined with printer alternatives")
-        if "required_plate_type" in update_data:
-            variant_plate_types = _variant_plate_types(item, update_data["required_plate_type"])
-            update_data["required_plate_type"] = PLATE_TYPE_ANY
-    elif "required_plate_type" in update_data and update_data["required_plate_type"] != PLATE_TYPE_FROM_FILE:
+    if "required_plate_type" in update_data:
         update_data["required_plate_type"] = _requested_plate_type(update_data["required_plate_type"])
-    elif "required_plate_type" in update_data or (
-        "plate_id" in update_data and update_data["plate_id"] != item.plate_id
-    ):
+    elif "plate_id" in update_data and update_data["plate_id"] != item.plate_id and not item.variants:
         update_data["required_plate_type"] = _plate_type_from_3mf(
-            await _resolve_source_path(db, item), update_data.get("plate_id", item.plate_id)
+            await _resolve_source_path(db, item), update_data["plate_id"]
         )
     # A pattern belongs to one plate type. When the type changes and the caller
     # did not say which pattern to use, drop it rather than reject an edit that
@@ -3628,7 +3544,6 @@ async def update_queue_item(
         raise HTTPException(409, "Item is being dispatched — cancel it first to make changes")
 
     _apply_clears_plate_update(item, update_data)
-    _apply_variant_plate_types(item, variant_plate_types)
     for field, value in update_data.items():
         setattr(item, field, value)
 

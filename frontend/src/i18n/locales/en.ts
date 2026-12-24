@@ -1705,8 +1705,6 @@ export default {
 
   // Queue page
   queue: {
-    buildPlateIgnored: '{{plate}} (ignored)',
-    buildPlateIgnoredHint: 'The build plate is ignored: this job starts on any plate',
     title: 'Print Queue',
     subtitle: 'Schedule and manage your print jobs',
     waiting: {
@@ -1961,7 +1959,6 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
-      buildPlatePatternHint: 'Only jobs sliced for this plate type are changed; the others are skipped.',
       title: 'Edit {{count}} Item',
       title_plural: 'Edit {{count}} Items',
       description: 'Only changed settings will be applied to selected items.',

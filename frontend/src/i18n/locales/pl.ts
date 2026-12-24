@@ -1705,8 +1705,6 @@ export default {
 
   // Queue page
   queue: {
-    buildPlateIgnored: '{{plate}} (ignorowana)',
-    buildPlateIgnoredHint: 'Płyta robocza jest ignorowana: to zadanie rozpocznie się na dowolnej płycie',
     title: 'Kolejka druku',
     subtitle: 'Planuj zadania druku i zarządzaj nimi',
     waiting: {
@@ -1961,7 +1959,6 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
-      buildPlatePatternHint: 'Zmieniane są tylko zadania pocięte dla tego typu płyty; pozostałe są pomijane.',
       title: 'Edytuj {{count}} element',
       title_plural: 'Edytuj elementy ({{count}})',
       description: 'Do zaznaczonych elementów zostaną zastosowane tylko zmienione ustawienia.',

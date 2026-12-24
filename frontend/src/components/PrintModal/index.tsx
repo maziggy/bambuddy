@@ -24,14 +24,7 @@ import { productLineOf, useFilamentNameByIdx } from './useFilamentLabels';
 import { isGcodeCompatible, isPrinterCurrentlyDispatchable } from '../../utils/printer';
 import { getCurrencySymbol } from '../../utils/currency';
 import { getBedTypeInfo } from '../../utils/bedType';
-import {
-  BUILD_PLATES_QUERY_KEY,
-  PLATE_TYPE_ANY,
-  PLATE_TYPE_FROM_FILE,
-  ignoresBuildPlate,
-  normalizeBedType,
-  plateOptions,
-} from '../../utils/buildPlates';
+import { BUILD_PLATES_QUERY_KEY, PLATE_TYPE_ANY, normalizeBedType, plateOptions } from '../../utils/buildPlates';
 import { toDateTimeLocalValue, parseUTCDate } from '../../utils/date';
 import { isPlaceholderDate, effectivePreferLowest, filamentTypesCompatible } from '../../utils/amsHelpers';
 import { resolveSlicerAmsMapping } from './archiveAmsMapping';
@@ -390,7 +383,7 @@ export function PrintModal({
   const [initialPlateChoice] = useState<string>(() => {
     if (mode === 'edit-queue-item' && queueItem) {
       if (queueItem.required_plate_pattern) return PATTERN_CHOICE + queueItem.required_plate_pattern;
-      if (ignoresBuildPlate(queueItem)) return 'any';
+      if (queueItem.required_plate_type === PLATE_TYPE_ANY) return 'any';
     }
     return 'type';
   });
@@ -1349,11 +1342,10 @@ export function PrintModal({
     [buildPlates, patternType, editingPattern],
   );
   const choicePattern = plateChoice.startsWith(PATTERN_CHOICE) ? plateChoice.slice(PATTERN_CHOICE.length) : null;
-  // A pattern belongs to the plate type of one slice. With several files,
-  // plates or printer alternatives the choice is only between following each
-  // file's plate and ignoring plates.
-  const singleSlice = !isMultiFile && !hasEditingVariants && !isMultiPlateSelection;
-  const shownPlateChoice = singleSlice || plateChoice === 'any' ? plateChoice : 'type';
+  // Only where one file and one plate are being queued: with several, the choice
+  // (made for the first) would not fit the rest, and alternatives each keep the
+  // plate type of their own slice.
+  const showPlatePicker = plateTracking && !isMultiFile && !hasEditingVariants && !isMultiPlateSelection;
 
   // A pattern picked for one plate of the file may not exist for another's
   // type: once both lists have loaded, fall back to "any plate of the file's
@@ -1368,7 +1360,9 @@ export function PrintModal({
   const plateConstraint = (
     { asNew }: { asNew: boolean },
   ): Pick<PrintQueueItemCreate, 'required_plate_type' | 'required_plate_pattern'> => {
-    if (!plateTracking) return {};
+    // Without the picker on screen nothing was chosen for what is being sent:
+    // an earlier choice must not apply unseen (several plates, or alternatives).
+    if (!showPlatePicker) return {};
     const any = { required_plate_type: PLATE_TYPE_ANY, required_plate_pattern: null };
     // Editing a job without touching its plate must leave the stored
     // constraint alone, whatever this dialog could or could not read. Except
@@ -1377,8 +1371,8 @@ export function PrintModal({
     if (!asNew && plateChoice === initialPlateChoice) {
       return plateChoice === 'any' && selectedPlate !== initialPlateId ? any : {};
     }
-    if (shownPlateChoice === 'any') return any;
-    if (singleSlice && choicePattern) {
+    if (plateChoice === 'any') return any;
+    if (choicePattern) {
       // On create the server derives the type from the file; on edit name it,
       // since the job may have been set to "any plate" before.
       return mode === 'edit-queue-item' && patternType
@@ -1386,7 +1380,11 @@ export function PrintModal({
         : { required_plate_pattern: choicePattern };
     }
     if (asNew) return {};  // 'type': the server derives it
-    return { required_plate_type: PLATE_TYPE_FROM_FILE, required_plate_pattern: null };
+    // Switched back to 'type' on edit. Only name the type when this dialog
+    // actually knows it; otherwise clear the pattern and keep the rest.
+    return patternType
+      ? { required_plate_type: patternType, required_plate_pattern: null }
+      : { required_plate_pattern: null };
   };
 
   const filamentWarningMessage = useMemo(() => {
@@ -1984,7 +1982,6 @@ export function PrintModal({
             clears_plate: clearsPlatePayload,
             project_id: projectId ?? undefined,
             cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
-            ...plateConstraint({ asNew: true }),
           });
           if (asap) asapInserted += runs;
           run.itemIds.push(item.id);
@@ -2122,7 +2119,6 @@ export function PrintModal({
               project_id: projectId ?? undefined,
               cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
               cleanup_library_after_dispatch: cleanupAfterDispatch,
-              ...plateConstraint({ asNew: true }),
             };
             if (useStagger) {
               const groupIndex = Math.floor(printerIndex / scheduleOptions.staggerGroupSize);
@@ -2849,23 +2845,23 @@ export function PrintModal({
             })()}
 
             {/* Build plate requirement (#1306) — only while plate tracking is on */}
-            {plateTracking && (
+            {showPlatePicker && (
               <div className="-mt-2">
                 <label className="block text-xs text-bambu-gray mb-1" htmlFor="print-modal-plate-choice">
                   {t('printModal.buildPlate.label')}
                 </label>
                 <select
                   id="print-modal-plate-choice"
-                  value={shownPlateChoice}
+                  value={plateChoice}
                   onChange={(e) => setPlateChoice(e.target.value)}
                   className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
                 >
                   <option value="type">
-                    {singleSlice && patternTypeLabel
+                    {patternTypeLabel
                       ? t('printModal.buildPlate.anyOfType', { type: patternTypeLabel })
                       : t('printModal.buildPlate.fromFile')}
                   </option>
-                  {singleSlice && patternOptions.map((option) => (
+                  {patternOptions.map((option) => (
                     <option key={option.value} value={PATTERN_CHOICE + option.pattern}>
                       {option.label}
                     </option>

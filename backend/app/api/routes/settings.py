@@ -597,22 +597,12 @@ async def update_settings(
     if update_data.get("build_plate_tracking_enabled") is True and not setting_is_true(
         await get_setting(db, "build_plate_tracking_enabled")
     ):
-        from typing import cast
-
         from sqlalchemy import update
-        from sqlalchemy.engine import CursorResult
 
         from backend.app.models.printer import Printer
 
-        cleared = cast(
-            CursorResult,
-            await db.execute(
-                update(Printer)
-                .where(Printer.installed_plate_type.is_not(None))
-                .values(installed_plate_type=None, installed_plate_pattern=None)
-            ),
-        )
-        logger.info("Build plate tracking re-enabled: cleared recorded plate on %d printer(s)", cleared.rowcount or 0)
+        await db.execute(update(Printer).values(installed_plate_type=None, installed_plate_pattern=None))
+        logger.info("Build plate tracking switched on: cleared the plate recorded on every printer")
     # The page saves every field it shows on each change, so compare against
     # what is stored: only a real change of price source is worth a read.
     price_source_changed = False

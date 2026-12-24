@@ -1,4 +1,4 @@
-import type { BuildPlateConfig, PrintQueueItem } from '../api/client';
+import type { BuildPlateConfig } from '../api/client';
 
 // Base-type key -> plate icon (#1306).
 const BASE_TYPE_ICONS: Record<string, string> = {
@@ -11,15 +11,6 @@ const BASE_TYPE_ICONS: Record<string, string> = {
 };
 
 export const PLATE_TYPE_ANY = 'any';
-// Asks the server to read the type from the job's file again.
-export const PLATE_TYPE_FROM_FILE = 'file';
-
-/** Whether a job starts on whatever plate is fitted. With printer alternatives each one says so. */
-export function ignoresBuildPlate(item: Pick<PrintQueueItem, 'required_plate_type' | 'variants'>): boolean {
-  return item.variants?.length
-    ? item.variants.every((v) => v.required_plate_type === PLATE_TYPE_ANY)
-    : item.required_plate_type === PLATE_TYPE_ANY;
-}
 
 // Shared react-query key for the owned build plates.
 export const BUILD_PLATES_QUERY_KEY = ['build-plates'];

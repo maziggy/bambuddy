@@ -3350,9 +3350,7 @@ class PrintScheduler:
             # the setting is off, plate_check_for() returns None and nothing below
             # looks at plates at all, so dispatch is exactly what it was before.
             plate_tracking = await self._get_bool_setting(db, "build_plate_tracking_enabled")
-            installed_plates: dict[int, InstalledPlate] = {}
-            if plate_tracking:
-                installed_plates = await self._load_installed_plates(db)
+            installed_plates = await self._load_installed_plates(db) if plate_tracking else {}
 
             def plate_check_for(item: PrintQueueItem, required_type: str | None) -> Callable[[int], str | None] | None:
                 """Printer id -> why its plate cannot take this job, or None if it can."""
@@ -5302,43 +5300,11 @@ class PrintScheduler:
         }
 
     async def _load_installed_plates(self, db: AsyncSession) -> dict[int, InstalledPlate]:
-        """Plate on each tracked printer (#1306), read once per pass."""
-        rows = await db.execute(
-            select(Printer.id, Printer.installed_plate_type, Printer.installed_plate_pattern).where(
-                Printer.installed_plate_type.is_not(None)
-            )
-        )
-        return {
-            printer_id: InstalledPlate(base_type=base_type, pattern=pattern)
-            for printer_id, base_type, pattern in rows.all()
-            if base_type is not None
-        }
-
-    async def _late_plate_mismatch(self, db: AsyncSession, item: PrintQueueItem) -> str | None:
-        """Why the plate now on *item*'s printer cannot take it, or None (#1306).
-
-        The dispatch-time twin of the selection-time check in check_queue: reads
-        the printer's installed plate fresh from the database, so a swap made
-        after the item was selected is seen. None whenever tracking is off, the
-        printer is untracked, or the item has no plate constraint.
-        """
-        if item.printer_id is None or not await self._get_bool_setting(db, "build_plate_tracking_enabled"):
-            return None
-        row = (
-            await db.execute(
-                select(Printer.installed_plate_type, Printer.installed_plate_pattern).where(
-                    Printer.id == item.printer_id
-                )
-            )
-        ).first()
-        installed_type = row[0] if row is not None else None
-        if installed_type is None:
-            return None
-        return plate_mismatch(
-            InstalledPlate(base_type=installed_type, pattern=row[1] if row is not None else None),
-            item.required_plate_type,
-            item.required_plate_pattern,
-        )
+        """Plate on each tracked printer (#1306); empty while tracking is off."""
+        if not await self._get_bool_setting(db, "build_plate_tracking_enabled"):
+            return {}
+        rows = await db.execute(select(Printer.id, Printer.installed_plate_type, Printer.installed_plate_pattern))
+        return {pid: InstalledPlate(base_type, pattern) for pid, base_type, pattern in rows.all() if base_type}
 
     async def _defer_on_wrong_plate(self, db: AsyncSession, item: PrintQueueItem) -> bool:
         """Hand *item* back to the queue if its printer's plate no longer fits.
@@ -5349,7 +5315,9 @@ class PrintScheduler:
         match it to any printer of the model rather than wait on this one.
         `_dispatch_one` releases the claim and unwinds preheat on return.
         """
-        problem = await self._late_plate_mismatch(db, item)
+        # Read fresh, so a swap made after the item was selected is seen.
+        plate = (await self._load_installed_plates(db)).get(item.printer_id or 0)
+        problem = plate_mismatch(plate, item.required_plate_type, item.required_plate_pattern)
         if problem is None:
             return False
         printer_id = item.printer_id

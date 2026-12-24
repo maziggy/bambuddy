@@ -587,3 +587,36 @@ class TestReset:
         lines.reader().reset()
 
         assert lines.now >= 0.300
+
+
+class TestNtagReadWholeFrame:
+    """An NTAG READ is answered with 16 data and 2 CRC bytes; fetching only 16
+    left the PN5180 answering zeros until a reset, so the next select failed (#4096)."""
+
+    @staticmethod
+    def _reader(mod, rx_len: int):
+        reader = mod.PN5180.__new__(mod.PN5180)
+        reader.write_reg = MagicMock()
+        reader.write_reg_or = MagicMock()
+        reader.write_reg_and = MagicMock()
+        reader.set_transceive_mode = MagicMock()
+        reader.send_data = MagicMock()
+        reader.read_reg = MagicMock(side_effect=lambda reg: rx_len if reg == 0x13 else 0)
+        reader.read_data = MagicMock(side_effect=lambda n: bytes(range(n)))
+        return reader
+
+    def test_the_whole_frame_is_fetched_and_the_crc_dropped(self, pn5180_mod):
+        reader = self._reader(pn5180_mod, 18)
+        assert reader.ntag_read_pages(4, 4) == bytes(range(16))
+        reader.read_data.assert_called_once_with(18)
+
+    def test_several_reads_each_fetch_their_frame(self, pn5180_mod):
+        reader = self._reader(pn5180_mod, 18)
+        assert reader.ntag_read_pages(4, 8) == bytes(range(16)) * 2
+        assert [c.args for c in reader.read_data.call_args_list] == [(18,), (18,)]
+
+    @pytest.mark.parametrize("rx_len", [0, 15, 19, 511])
+    def test_a_length_that_is_no_read_answer_is_refused(self, pn5180_mod, rx_len):
+        reader = self._reader(pn5180_mod, rx_len)
+        assert reader.ntag_read_pages(4, 4) is None
+        reader.read_data.assert_not_called()

@@ -84,6 +84,8 @@ BAMBU_BLOCKS = [1, 2, 4, 5, 6, 9]
 # Tries for the initial card re-select and for each sector (auth plus block
 # reads) before a Bambu tag read is abandoned (#3377)
 BAMBU_READ_ATTEMPTS = 5
+# An NTAG READ answer with RX CRC off: 16 data bytes and 2 CRC bytes (#4096).
+NTAG_READ_FRAME = 18
 
 # ISO 14443-3 anticollision: SEL codes of cascade levels 1-3, the cascade tag
 # that opens a level's four bytes when the UID goes on at the next level, and
@@ -484,16 +486,22 @@ class PN5180:
 
             rx_status = self.read_reg(0x13)
             rx_len = rx_status & 0x1FF
-            if rx_len < 16:
+            # 16 data bytes and, with RX CRC off, the 2 CRC bytes. 511 is the
+            # chip's error value; anything longer is not a READ answer.
+            if rx_len < 16 or rx_len > NTAG_READ_FRAME:
                 logger.warning(
-                    "NTAG read page %d: rx_len=%d (expected >=16), rx_status=0x%08X",
+                    "NTAG read page %d: rx_len=%d (expected 16-%d), rx_status=0x%08X",
                     start_page + pages_read,
                     rx_len,
+                    NTAG_READ_FRAME,
                     rx_status,
                 )
                 return None
 
-            data = self.read_data(16)
+            # The whole frame: fetching fewer bytes than the chip received leaves
+            # the PN5180 answering every later command with zeros until a reset,
+            # so the next select failed (#4096). The CRC bytes are dropped below.
+            data = self.read_data(rx_len)
             pages_to_copy = min(4, num_pages - pages_read)
             result.extend(data[: pages_to_copy * 4])
             pages_read += 4

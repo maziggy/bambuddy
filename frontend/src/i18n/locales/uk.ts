@@ -6804,6 +6804,12 @@ export default {
     overrideForFilament: "Перевизначення філаменту для {{name}}",
     sameTypeDifferentColorDetail: "Того самого типу, іншого кольору: потрібен {{required}}, у слоті {{loaded}}",
     requiredTypeNotInPrinter: "Потрібний тип філаменту не знайдено у принтері.",
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "Не той хотенд",
+    slotOnOtherHotend: "Цей слот подає в інший хотенд; файл нарізано для: {{hotend}}",
+    noSlotOnHotend: "Жоден слот для: {{hotend}} не містить цього філаменту",
+    wrongHotendNotice: "На цьому принтері кожен слот подає у свій хотенд. Завантажте філамент у слот того хотенда, для якого нарізано файл.",
+    wrongHotendNoticeWaits: "На цьому принтері кожен слот подає у свій хотенд. Завантажте філамент у слот того хотенда, для якого нарізано файл. До того часу завдання чекає на нього.",
     filamentBlockedSlot: 'Вашій групі не можна використовувати {{filament}}',
     filamentBlockedFile: 'У цьому файлі використовується філамент, яким вашій групі не можна друкувати: {{filaments}}',
     whenToPrint: "Коли друкувати",
@@ -10284,6 +10290,9 @@ export default {
     plateIsClear: "Стіл вільний",
     or: "або",
     noStock: "на складі не залишилось",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "хотенд {{diameter}} мм {{flow}}",
+    hotendAnyFlow: "хотенд {{diameter}} мм",
     short: {
       plain: "Недостатньо філаменту {{filament}}",
       in: "Недостатньо філаменту {{filament}} у {{slots}}",

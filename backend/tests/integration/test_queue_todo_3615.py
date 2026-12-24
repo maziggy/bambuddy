@@ -101,6 +101,7 @@ class TestTodoEntries:
                 "filaments": [],
                 "detail": None,
                 "plate_capacity": None,
+                "model": None,
             }
         ]
 
@@ -134,6 +135,8 @@ class TestTodoEntries:
                 "color_name": "Red",
                 "no_stock": False,
                 "nozzle": None,
+                "hotend_diameter": "",
+                "hotend_volume_type": "",
                 "short": False,
                 "short_trays": [],
                 "required_grams": None,
@@ -336,6 +339,8 @@ class TestShortSpool:
                 "color_name": "Red",
                 "no_stock": False,
                 "nozzle": None,
+                "hotend_diameter": "",
+                "hotend_volume_type": "",
                 "short": True,
                 "short_trays": [{"ams_id": 0, "tray_id": 1, "remaining_grams": 20.0}],
                 "required_grams": 300.0,
@@ -395,6 +400,7 @@ class TestPlateChangerEmpty:
                 "filaments": [],
                 "detail": None,
                 "plate_capacity": 5,
+                "model": None,
             }
         ]
 

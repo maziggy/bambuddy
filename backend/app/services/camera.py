@@ -646,6 +646,22 @@ def capture_in_flight(ip_address: str) -> bool:
     return task is not None and not task.done()
 
 
+async def wait_for_inflight_capture(ip_address: str, timeout: float) -> bool:
+    """Wait up to ``timeout`` s for a one-shot capture of this IP to finish (#4063).
+
+    For a live stream about to connect: a printer that allows one camera
+    connection gives a stream opened during a capture no frames. The capture
+    is not cancelled; its own callers still want the frame. Returns whether
+    one was running.
+    """
+    task = _inflight_captures.get(ip_address)
+    if task is None or task.done():
+        return False
+    logger.info("Camera stream for %s waits for a one-shot capture to finish", ip_address)
+    await asyncio.wait({task}, timeout=timeout)
+    return True
+
+
 def _discard_inflight_capture(ip_address: str, task: asyncio.Task) -> None:
     """Done-callback: drop the finished task from the in-flight registry.
 

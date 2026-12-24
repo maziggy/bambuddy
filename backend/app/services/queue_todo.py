@@ -19,6 +19,7 @@ KIND_PLATE_CHANGER_EMPTY = "plate_changer_empty"
 KIND_NO_SD_CARD = "no_sd_card"
 KIND_SENSOR_INTERLOCK = "sensor_interlock"
 KIND_POWER_ON_FAILED = "power_on_failed"
+KIND_LAST_PRINT_FAILED = "last_print_failed"
 KIND_LOAD_FILAMENT = "load_filament"
 KIND_START_STAGED = "start_staged"
 KIND_RESTORE_FILE = "restore_file"
@@ -31,6 +32,7 @@ _KIND_ORDER = (
     KIND_NO_SD_CARD,
     KIND_SENSOR_INTERLOCK,
     KIND_POWER_ON_FAILED,
+    KIND_LAST_PRINT_FAILED,
     KIND_RESTORE_FILE,
     KIND_LOAD_FILAMENT,
     KIND_START_STAGED,
@@ -59,6 +61,11 @@ class TodoFilament:
 
     ``no_stock`` marks a filament no spool in the inventory has left (#3590).
 
+    ``hotend_diameter`` and ``hotend_volume_type`` are the size and flow of the
+    rack hotend an H3C / P3C file was sliced for (#3883), "0.6" and "High
+    Flow": the spool has to go in a slot whose hotend has them. Empty when the
+    file names none.
+
     ``short`` marks a filament that is loaded but in too little amount (#3137):
     it is not missing, a spool holds less than the job needs. ``short_trays``
     name the tray of that spool and ``required_grams`` is what the job prints
@@ -71,6 +78,8 @@ class TodoFilament:
     color_name: str = ""
     no_stock: bool = False
     nozzle: int | None = None
+    hotend_diameter: str = ""
+    hotend_volume_type: str = ""
     short: bool = field(default=False, compare=False)
     short_trays: tuple[ShortTray, ...] = field(default=(), compare=False)
     required_grams: float | None = field(default=None, compare=False)
@@ -93,12 +102,24 @@ class FilamentHold:
 def todo_filament_from_requirement(req: Mapping) -> TodoFilament:
     """A TodoFilament from a requirement or override dict (type/color/color_name/nozzle_id)."""
     nozzle = req.get("nozzle_id")
+    hotend_diameter = _hotend_diameter(req.get("nozzle_diameter"))
     return TodoFilament(
         type=str(req.get("type") or "").upper(),
         color=normalize_hex(req.get("color")),
         color_name=str(req.get("color_name") or ""),
         nozzle=nozzle if type(nozzle) is int and nozzle in (0, 1) else None,
+        hotend_diameter=hotend_diameter,
+        hotend_volume_type=str(req.get("volume_type") or "").strip() if hotend_diameter else "",
     )
+
+
+def _hotend_diameter(value: object) -> str:
+    """``"0.60"`` -> ``"0.6"``; empty for a missing, unreadable or non-positive size."""
+    try:
+        diameter = float(str(value or "").strip())
+    except ValueError:
+        return ""
+    return f"{diameter:g}" if diameter > 0 else ""
 
 
 def normalize_hex(value: object) -> str:
@@ -128,10 +149,14 @@ class TodoJob:
     manual_start: bool
     # Whether the caller may start it now (only read for staged jobs).
     can_start: bool = False
-    # The name of its library file when that is in the trash (#3968). Such a
-    # job cannot start until the file is restored, so restoring it is the one
-    # thing it asks for.
-    trashed_file: str | None = None
+    # The names of its library files in the trash (#3968): its file, or every
+    # version's when none is left to print (#4023). Such a job cannot start
+    # until one is restored, so restoring is the one thing it asks for.
+    trashed_files: tuple[str, ...] = ()
+    # A model job held by "Only if the previous print succeeded" (#4021): per
+    # model, the printers whose failed last print holds it. Resuming the model
+    # is what lets it start.
+    gate_failed: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
 
 
 @dataclass
@@ -168,6 +193,8 @@ def _fil_key(filaments: Iterable[TodoFilament], trays: bool = True) -> tuple:
             f.type,
             f.color,
             f.nozzle,
+            f.hotend_diameter,
+            f.hotend_volume_type,
             f.short,
             f.no_stock,
             tuple((t.ams_id, t.tray_id) for t in f.short_trays) if trays else (),
@@ -257,7 +284,7 @@ def build_todo(
     for kind, pid, detail in printer_kinds:
         if pid not in printers:
             continue
-        waiting = [job for job in jobs if pid in job.printer_ids and job.trashed_file is None]
+        waiting = [job for job in jobs if pid in job.printer_ids and not job.trashed_files]
         if not waiting:
             continue
         group = group_for(pid, None, None, index_of[waiting[0].id])
@@ -269,11 +296,25 @@ def build_todo(
 
     for job in jobs:
         index = index_of[job.id]
-        if job.trashed_file is not None:
+        if job.trashed_files:
             if job.pinned_id is None or job.pinned_id in printers:
                 group = group_for(job.pinned_id, job.model_key, job.model_label, index)
-                add(group, KIND_RESTORE_FILE, (job.trashed_file,), job, detail=job.trashed_file)
+                for filename in job.trashed_files:
+                    add(group, KIND_RESTORE_FILE, (filename,), job, detail=filename)
             continue
+        if job.pinned_id is None:
+            for model, failed_ids in job.gate_failed.items():
+                visible = [pid for pid in failed_ids if pid in printers]
+                if not visible:
+                    continue
+                add(
+                    group_for(None, job.model_key, job.model_label, index),
+                    KIND_LAST_PRINT_FAILED,
+                    (model,),
+                    job,
+                    model=model,
+                    printers=[{"id": pid, "name": printers[pid]} for pid in sorted(visible)],
+                )
         holds_of_job = holds.get(job.id, [])
         if job.pinned_id is not None:
             if job.pinned_id not in printers:
@@ -336,6 +377,8 @@ def build_todo(
                         "color_name": f.color_name,
                         "no_stock": f.no_stock,
                         "nozzle": f.nozzle,
+                        "hotend_diameter": f.hotend_diameter,
+                        "hotend_volume_type": f.hotend_volume_type,
                         "short": f.short,
                         "short_trays": [
                             {"ams_id": t.ams_id, "tray_id": t.tray_id, "remaining_grams": t.remaining_grams}

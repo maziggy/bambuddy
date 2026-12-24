@@ -85,7 +85,9 @@ from backend.app.utils.mixed_filaments import (
     mixed_slot_ids,
     plate_mixed_filaments,
 )
+from backend.app.utils.safe_path import safe_join_under
 from backend.app.utils.threemf_tools import (
+    PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL,
     default_plate_gcode_name,
     expand_to_project_slots,
     extract_build_volume_from_3mf,
@@ -93,6 +95,7 @@ from backend.app.utils.threemf_tools import (
     extract_nozzle_mapping_from_3mf,
     extract_project_filaments_from_3mf,
     names_carry_gcode,
+    printed_3mf_without_model,
     read_model_settings,
     select_plate_gcode_name,
     slice_filament_is_used,
@@ -2725,7 +2728,8 @@ async def _one_print_cost(db: AsyncSession, archive: PrintArchive, previous_gram
     usage_cost, tracked_grams = (
         await db.execute(select(*_priced_usage_totals()).where(SpoolUsageHistory.archive_id == archive.id))
     ).one()
-    if usage_cost is not None and usage_cost > 0:
+    # A priced total of 0 is free filament, not a missing price (#4011).
+    if usage_cost is not None:
         printed_grams, runs = (
             await db.execute(
                 select(func.sum(PrintLogEntry.filament_used_grams), func.count(PrintLogEntry.id)).where(
@@ -2800,9 +2804,7 @@ async def recalculate_all_costs(
     )
     usage_costs = usage_costs_result.fetchall()
     cost_map = {
-        row[0]: (row[1], float(row[2] or 0))
-        for row in usage_costs
-        if row[0] is not None and row[1] is not None and row[1] > 0
+        row[0]: (row[1], float(row[2] or 0)) for row in usage_costs if row[0] is not None and row[1] is not None
     }
 
     from backend.app.models.print_log import PrintLogEntry
@@ -5757,7 +5759,11 @@ async def slice_archive(
     user originally sent to slice) → ``file_path`` (the sliced 3MF/gcode that
     actually printed).
     """
-    from backend.app.api.routes.library import guard_nozzle_class_reslice, slice_and_persist_as_archive
+    from backend.app.api.routes.library import (
+        guard_nozzle_class_reslice,
+        slice_and_persist_as_archive,
+        slice_each_plate,
+    )
     from backend.app.core.database import async_session
     from backend.app.services.slice_dispatch import (
         http_exception_to_job_error,
@@ -5812,6 +5818,10 @@ async def slice_archive(
     )
 
     model_bytes = src_path.read_bytes()
+    # Without a source project, the printed file is all there is, and a print
+    # file from Studio or the printer has no model to slice (#4065).
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL)
     archive_id_local = archive.id
     user_id = current_user.id if current_user else None
     # The new archive is its owner's also when a key, which resolves no cloud
@@ -5832,19 +5842,28 @@ async def slice_archive(
                     HTTPException(status_code=404, detail="Archive disappeared during slice")
                 )
             try:
-                response = await slice_and_persist_as_archive(
-                    task_db,
-                    model_bytes=model_bytes,
-                    model_filename=src_filename,
-                    request=request,
-                    source_archive=src_archive,
-                    current_user_id=user_id,
-                    printer_scope=printer_scope,
-                    job_id=job_id,
-                    owner_id=owner_id,
+                responses = await slice_each_plate(
+                    lambda name, part, plate_of: slice_and_persist_as_archive(
+                        task_db,
+                        model_bytes=model_bytes,
+                        model_filename=name,
+                        request=part,
+                        source_archive=src_archive,
+                        current_user_id=user_id,
+                        printer_scope=printer_scope,
+                        job_id=job_id,
+                        owner_id=owner_id,
+                        plate_of=plate_of,
+                    ),
+                    model_bytes,
+                    src_filename,
+                    request,
                 )
             except HTTPException as exc:
                 raise http_exception_to_job_error(exc) from exc
+        response = responses[0]
+        if len(responses) > 1:
+            response = response.model_copy(update={"archive_ids": [r.archive_id for r in responses]})
         return response.model_dump()
 
     job = await slice_dispatch.enqueue(
@@ -5859,6 +5878,97 @@ async def slice_archive(
         "status": job.status,
         "status_url": f"/api/v1/slice-jobs/{job.id}",
     }
+
+
+@router.post("/{archive_id}/geometry-preview")
+async def preview_archive_geometry(
+    archive_id: int,
+    request: SliceRequest,
+    http_request: Request,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    current_user: User | None = RequirePermissionIfAuthEnabled(Permission.LIBRARY_UPLOAD),
+    printer_scope: PrinterScope = RequestPrinterScope,
+    actor: User | ApiKeyActor | None = RequestActor,
+):
+    """Preview exact slicer output without creating an archive or slice job."""
+    from backend.app.api.routes.library import _run_slicer_with_fallback, guard_nozzle_class_reslice
+    from backend.app.services.geometry_preview import (
+        GeometryPreviewQueueFull,
+        geometry_preview_cache,
+        read_geometry_preview_source,
+    )
+
+    archive = await db.get(PrintArchive, archive_id)
+    can_read_all = actor is None or actor.has_permission(Permission.ARCHIVES_READ_ALL.value)
+    archive = await _ensure_archive_visible(archive, actor, can_read_all, printer_scope)
+    from backend.app.api.routes.print_queue import _assert_can_queue_archive
+
+    await _assert_can_queue_archive(archive, actor, printer_scope)
+    src_relative = archive.source_3mf_path or archive.file_path
+    if not src_relative:
+        raise HTTPException(status_code=400, detail="Archive has no source file to slice")
+    src_path = await asyncio.to_thread(safe_join_under, Path(settings.base_dir), src_relative)
+    if not await asyncio.to_thread(src_path.exists):
+        raise HTTPException(status_code=404, detail="Archive source file missing on disk")
+    raw_filename = archive.filename or src_path.name
+    src_lower = raw_filename.lower()
+    if not (src_lower.endswith(".stl") or src_lower.endswith(".3mf")):
+        raise HTTPException(status_code=400, detail="Archive's source file must be STL or 3MF")
+    src_ext = Path(raw_filename).suffix.lower() or ".3mf"
+    src_filename = (
+        f"{archive.print_name.strip()}{src_ext}" if archive.print_name and archive.print_name.strip() else raw_filename
+    )
+
+    model_bytes, model_sha256 = await asyncio.to_thread(read_geometry_preview_source, src_path)
+    if await asyncio.to_thread(printed_3mf_without_model, model_bytes):
+        raise HTTPException(status_code=400, detail=PRINTED_ARCHIVE_WITHOUT_MODEL_DETAIL)
+    user_id = current_user.id if current_user else None
+    target_printer_id: int | None = archive.printer_id
+    await guard_nozzle_class_reslice(db, current_user, request, archive.sliced_for_model)
+    preview_request = request.model_copy(update={"export_3mf": True})
+    scope_key = (
+        f"{'anonymous' if actor is None else f'{type(actor).__name__}:{actor.id}'}"
+        f";printers={','.join(map(str, sorted(printer_scope.printer_ids))) if printer_scope.printer_ids is not None else 'all'}"
+    )
+    key = geometry_preview_cache.key(
+        source_kind="archive",
+        source_id=archive.id,
+        user_id=user_id,
+        scope_key=scope_key,
+        model_bytes=model_bytes,
+        model_sha256=model_sha256,
+        model_filename=src_filename,
+        request=preview_request,
+    )
+
+    async def compute(owned_db: AsyncSession) -> bytes:
+        result, _ = await _run_slicer_with_fallback(
+            owned_db,
+            model_bytes=model_bytes,
+            model_filename=src_filename,
+            request=preview_request,
+            current_user_id=user_id,
+            printer_scope=printer_scope,
+            target_printer_id=target_printer_id,
+        )
+        return result.content
+
+    try:
+        from backend.app.api.routes.library import _await_preview_or_disconnect
+
+        content, cache_hit = await _await_preview_or_disconnect(
+            http_request, geometry_preview_cache.get_or_compute(key, compute)
+        )
+    except GeometryPreviewQueueFull as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "1"}) from exc
+    return Response(
+        content,
+        media_type="application/vnd.ms-package.3dmanufacturing-3dmodel",
+        headers={
+            "Content-Disposition": 'inline; filename="orientation-preview.3mf"',
+            "X-Geometry-Preview-Cache": "hit" if cache_hit else "miss",
+        },
+    )
 
 
 @router.post("/{archive_id}/reprint")
@@ -6103,6 +6213,88 @@ async def upload_source_3mf(
         "source_3mf_path": archive.source_3mf_path,
         "filename": source_filename,
     }
+
+
+@router.post("/{archive_id}/print-file")
+async def attach_print_file(
+    archive_id: int,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db, scope="function"),
+    auth_result: tuple[User | ApiKeyActor | None, bool] = Depends(
+        require_ownership_permission(
+            Permission.ARCHIVES_UPDATE_ALL,
+            Permission.ARCHIVES_UPDATE_OWN,
+        )
+    ),
+    printer_scope: PrinterScope = RequestPrinterScope,
+):
+    """Complete an archive that has no print file with the sliced 3MF it printed (#4024).
+
+    For a print whose file Bambuddy could not find on the printer, e.g. one
+    saved under a name other than its project's. The archive is filled in as if
+    the file had been found: thumbnail, filament, slicer settings.
+    """
+    import uuid
+
+    from backend.app.main import _recover_fallback_archive
+
+    user, can_modify_all = auth_result
+    result = await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))
+    archive = await _ensure_archive_visible(result.scalar_one_or_none(), user, can_modify_all, printer_scope)
+    await _ensure_whole_archive(archive, printer_scope)
+    if archive.file_path:
+        raise HTTPException(409, "This archive already has its print file")
+    printer_id = archive.printer_id
+    if printer_id is None:
+        raise HTTPException(409, "The printer of this archive was removed")
+    if not file.filename or not file.filename.lower().endswith(".3mf"):
+        raise HTTPException(400, "File must be a sliced .3mf file")
+
+    temp_dir = settings.archive_dir / "temp"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    temp_path = temp_dir / f"attach_{archive_id}_{uuid.uuid4().hex}.3mf"
+    try:
+        with temp_path.open("wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                out.write(chunk)
+        plate = _archive_plate(archive)
+        names = await asyncio.to_thread(_zip_names, temp_path)
+        if names is None:
+            raise HTTPException(400, "File is not a readable 3MF")
+        gcodes = {name for name in names if _re.fullmatch(r"Metadata/plate_\d+\.gcode", name)}
+        if not gcodes:
+            raise HTTPException(400, "File is not sliced: it has no G-code")
+        if plate is not None and f"Metadata/plate_{plate}.gcode" not in gcodes:
+            raise HTTPException(400, f"File has no sliced plate {plate}, the plate this print used")
+
+        # Release the session's read before the recovery opens its own.
+        await db.commit()
+        if not await _recover_fallback_archive(archive_id, temp_path, printer_id):
+            raise HTTPException(409, "The print file could not be attached")
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+    db.expire_all()
+    archive = (await db.execute(select(PrintArchive).where(PrintArchive.id == archive_id))).scalar_one()
+    return {"status": "attached", "print_name": archive.print_name, "plate_id": archive.plate_id}
+
+
+def _archive_plate(archive: PrintArchive) -> int | None:
+    """The plate an archive without its file printed, from the printer's report."""
+    print_data = (archive.extra_data or {}).get("_print_data") or {}
+    for name in (print_data.get("filename"), archive.filename):
+        match = _re.search(r"plate_(\d+)\.gcode$", name or "")
+        if match:
+            return int(match.group(1))
+    return None
+
+
+def _zip_names(path: Path) -> list[str] | None:
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return zf.namelist()
+    except (OSError, zipfile.BadZipFile):
+        return None
 
 
 @router.get("/{archive_id}/source")

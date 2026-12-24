@@ -112,6 +112,34 @@ describe('QueueTodoList', () => {
     expect(screen.getAllByTestId('todo-nozzle').map((n) => n.textContent)).toEqual(['(Right nozzle)', '(Left nozzle)']);
   });
 
+  it('names the rack hotend an H3C filament was sliced for (#3883)', () => {
+    const petg = { type: 'PETG', color: '#61C680', color_name: '', no_stock: false };
+    const h3c: QueueTodo = {
+      count: 1,
+      groups: [{
+        printer_id: 1,
+        printer_name: 'H3C',
+        target_model: null,
+        entries: [{
+          kind: 'load_filament',
+          jobs: [{ id: 31, name: 'Bracket', can_start: false }],
+          filaments: [
+            { ...petg, hotend_diameter: '0.6', hotend_volume_type: 'High Flow' },
+            { ...petg, hotend_diameter: '0.4', hotend_volume_type: '' },
+            petg,
+          ],
+          printers: [],
+          detail: null,
+        }],
+      }],
+    };
+    render(<QueueTodoList todo={h3c} />);
+    expect(screen.getAllByTestId('todo-hotend').map((n) => n.textContent)).toEqual([
+      '(0.6 mm High Flow hotend)',
+      '(0.4 mm hotend)',
+    ]);
+  });
+
   it('renders nothing when empty', () => {
     const { container } = render(<QueueTodoList todo={{ count: 0, groups: [] }} />);
     expect(container.querySelector('[data-testid="queue-todo-list"]')).toBeNull();
@@ -266,6 +294,47 @@ describe('QueueTodoList', () => {
     expect(entry).toHaveTextContent('Load filament on A1-01 or A1-02');
     expect(screen.getByRole('link', { name: 'A1-01' })).toHaveAttribute('href', '/#printer-card-5');
     expect(screen.getByRole('link', { name: 'A1-02' })).toHaveAttribute('href', '/#printer-card-6');
+  });
+
+  describe('a model job held by the previous-success gate (#4021)', () => {
+    const gated: QueueTodo = {
+      count: 1,
+      groups: [{
+        printer_id: null, printer_name: 'X1C', target_model: 'X1C',
+        entries: [{
+          kind: 'last_print_failed', jobs: [{ id: 30, name: 'Gated job', can_start: false }],
+          filaments: [], printers: [{ id: 7, name: 'X1C-1' }], detail: null, model: 'X1C',
+        }],
+      }],
+    };
+
+    it('names the failed printers and resumes the model after confirming', async () => {
+      const called = vi.fn();
+      server.use(
+        http.post('/api/v1/queue/model/X1C/resume', () => {
+          called();
+          return HttpResponse.json({ acknowledged: 1, printers: 1 });
+        }),
+      );
+      render(<QueueTodoList todo={gated} />);
+
+      expect(screen.getByTestId('todo-entry-last_print_failed')).toHaveTextContent('Last print failed on X1C-1');
+      expect(screen.getByRole('link', { name: 'X1C-1' })).toHaveAttribute('href', '/#printer-card-7');
+      fireEvent.click(screen.getByRole('button', { name: 'Resume after failure' }));
+      expect(await screen.findByText(/Clear the previous-print gate on every X1C printer/)).toBeInTheDocument();
+      expect(called).not.toHaveBeenCalled();
+      const buttons = await screen.findAllByRole('button', { name: 'Resume after failure' });
+      fireEvent.click(buttons[buttons.length - 1]);
+      await waitFor(() => expect(called).toHaveBeenCalled());
+    });
+
+    it('offers no Resume without queue:update_all', () => {
+      perms.granted = new Set(['queue:read_all']);
+      render(<QueueTodoList todo={gated} />);
+
+      expect(screen.getByText('Gated job')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Resume after failure' })).not.toBeInTheDocument();
+    });
   });
 
   it('labels a swatch with its colour when the name is empty', () => {

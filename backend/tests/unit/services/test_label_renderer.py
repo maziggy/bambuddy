@@ -22,6 +22,8 @@ ALL_TEMPLATES = (
     "ams_holder_75x55",
     "box_40x30",
     "box_62x29",
+    "dymo_11352",
+    "dymo_99012",
     "avery_5160",
     "avery_l7160",
 )

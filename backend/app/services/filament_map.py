@@ -1,8 +1,9 @@
 """Spread a multi-colour slice across both nozzles of a dual-nozzle printer.
 
-Without a filament map the slicer CLI puts every filament on extruder 1, so a
-two-colour job on an H2D or X2D swaps filament at every colour change while
-the other nozzle stays cold. Measured on one plate, giving the second colour
+Without a filament map Bambu Studio's CLI puts every filament on extruder 1
+(OrcaSlicer's spreads them on its own, #4054), so a two-colour job on an H2D
+or X2D swaps filament at every colour change while the other nozzle stays
+cold. Measured on one plate, giving the second colour
 to the second nozzle took the print from 2h29m29s / 76.91 g to 1h54m9s /
 70.02 g.
 
@@ -293,9 +294,14 @@ async def auto_loaded_side(
 
     Never raises: any failure is logged and answered with ``None``.
     """
-    from backend.app.utils.printer_models import is_dual_nozzle_model, is_nozzle_rack_model
+    from backend.app.utils.printer_models import is_dual_nozzle_model
 
-    if target_model is None or not is_dual_nozzle_model(target_model) or is_nozzle_rack_model(target_model):
+    # A rack machine (H2C) is included (#4074): its slicer profile has the
+    # same two extruders, the fixed nozzle and the rack side, and the rack
+    # hotend is picked when the print is sent. One filament takes one rack
+    # hotend, which the print command can name; several cannot, which is why
+    # auto_filament_map still leaves the H2C out.
+    if target_model is None or not is_dual_nozzle_model(target_model):
         return None
     try:
         from backend.app.services.loaded_filaments import loaded_filaments

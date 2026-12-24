@@ -102,3 +102,24 @@ export function flowApplies(
   if (!stored || !fitted) return true;
   return stored === fitted;
 }
+
+/**
+ * A slice's `volume_type` and the flow a hotend reports for it; any other name
+ * is unknown. The H3C rack's TPU 2.85 mm and E3D High Flow hotends are written
+ * as `TPU285` and `E3D High Flow` by the rack slicing (#3987).
+ */
+const FLOW_BY_VOLUME_TYPE: Record<string, NozzleFlow> = {
+  standard: 'HS',
+  'high flow': 'HH',
+  'tpu high flow': 'HU',
+  tpu285: 'HT',
+  'e3d high flow': 'HB',
+};
+
+/**
+ * The flow a slice's `volume_type` names (`"High Flow"` -> `HH`), or null.
+ * Mirrors `volume_type_flow` in the backend's `slot_nozzle.py` (#3883).
+ */
+export function volumeTypeFlow(volumeType: string | null | undefined): NozzleFlow | null {
+  return FLOW_BY_VOLUME_TYPE[(volumeType ?? '').trim().toLowerCase()] ?? null;
+}

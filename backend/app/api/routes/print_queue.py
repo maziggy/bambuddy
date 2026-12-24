@@ -135,8 +135,15 @@ def queued_for_model(model: str):
     (``_candidates_for``), so a printer of any of those models lists it too.
     """
     model = model.lower()
+    # A model the job may also run on (#2590): stored as a JSON list, so the
+    # quoted name is matched; LIKE's own wildcards in it are escaped.
+    quoted = '%"' + model.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + '"%'
     return or_(
         and_(~PrintQueueItem.variants.any(), func.lower(PrintQueueItem.target_model) == model),
+        and_(
+            ~PrintQueueItem.variants.any(),
+            func.lower(PrintQueueItem.extra_target_models).like(quoted, escape="\\"),
+        ),
         PrintQueueItem.variants.any(
             and_(
                 func.lower(PrintQueueVariant.target_model) == model,
@@ -150,7 +157,9 @@ def offered_to_model(item: PrintQueueItem, model: str) -> bool:
     """``queued_for_model`` for a loaded item: the models the scheduler offers it to."""
     model = model.lower()
     if not item.variants:
-        return bool(item.target_model) and item.target_model.lower() == model
+        return bool(item.target_model) and (
+            item.target_model.lower() == model or model in (m.lower() for m in item.extra_models)
+        )
     return any(
         variant.target_model.lower() == model
         and variant.library_file is not None
@@ -552,6 +561,58 @@ def _queue_item_display_name(item: PrintQueueItem) -> str:
     return f"File #{file_id}" if file_id is not None else f"#{item.id}"
 
 
+def _moves_cost_center(item: PrintQueueItem, update_data: dict) -> bool:
+    """Whether an edit bills the job to another cost center (#4026)."""
+    return "cost_center_id" in update_data and update_data["cost_center_id"] != item.cost_center_id
+
+
+async def _ensure_creator_may_bill(
+    db: AsyncSession,
+    item: PrintQueueItem,
+    *,
+    cost_center_id: int | None,
+    estimated_cost: float | None,
+) -> None:
+    """Refuse moving a job to a center its creator may not print on (#4026).
+
+    Dispatch checks the creator's right (``_start_print``), so such a move
+    would save and the job fail later. Refused now, so whoever edits it hears
+    about it when they make the change. The editor's own right is checked
+    before this, so an editor who created the job gets their own 403. A job
+    with no creator is dispatched with no user, so without this check.
+    """
+    creator = await db.get(User, item.created_by_id) if item.created_by_id is not None else None
+    if creator is None:
+        return
+    try:
+        await validate_print_budget(
+            db,
+            cost_center_id=cost_center_id,
+            estimated_cost=estimated_cost,
+            current_user=creator,
+            exclude_queue_item_id=item.id,
+        )
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+        raise HTTPException(
+            status_code=403,
+            detail=f"{creator.username} created this job and can't print on that cost center",
+        ) from exc
+
+
+def _cost_center_name(item: PrintQueueItem) -> str | None:
+    """The job's cost center by name (#4026), or None if it wasn't loaded.
+
+    Shown on the queue row, and in the edit dialog of someone who may not read
+    the center. Guarded like ``_variant_summaries``: a lazy load on an async
+    session raises.
+    """
+    if "cost_center" in inspect(item).unloaded or item.cost_center is None:
+        return None
+    return item.cost_center.name
+
+
 def _effective_clears_plate(item: PrintQueueItem) -> bool:
     """What a pending job's plate clearing reads as (#3576).
 
@@ -694,6 +755,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "id": item.id,
         "printer_id": item.printer_id,
         "target_model": item.target_model,
+        "extra_target_models": item.extra_models,
         "target_location": item.target_location,
         "required_filament_types": required_filament_types_parsed,
         "filament_overrides": filament_overrides_parsed,
@@ -701,6 +763,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
         "archive_id": item.archive_id,
         "library_file_id": item.library_file_id,
         "cost_center_id": item.cost_center_id,
+        "cost_center_name": _cost_center_name(item),
         "estimated_cost": item.estimated_cost,
         "position": item.position,
         "scheduled_time": item.scheduled_time,
@@ -932,6 +995,39 @@ async def _queue_item_sliced_for(db: AsyncSession, item: PrintQueueItem) -> str 
     return None
 
 
+async def _extra_models_json(
+    db: AsyncSession, extra_models: list[str] | None, target_model: str | None, sliced_for: str | None
+) -> str | None:
+    """The more models a job may run on, validated and stored as JSON (#2590).
+
+    Only models whose G-code is interchangeable with both the job's target model
+    and the model its file was sliced for: the operator's pick narrows the
+    family, never widens it. Unlike the target model's own check, unknown slice
+    metadata does not let anything through, since the target model then stands
+    in for it. Each needs an active printer, stored in the printers' spelling.
+    None when nothing is left.
+    """
+    if not extra_models:
+        return None
+    if not target_model:
+        raise HTTPException(400, "More models need a target model: they are for a job that waits for any printer")
+    chosen: list[str] = []
+    for raw in extra_models:
+        model = normalize_model_name(raw)
+        if not model or model.lower() == target_model.lower() or model.lower() in (m.lower() for m in chosen):
+            continue
+        if not is_gcode_compatible(target_model, model) or not is_gcode_compatible(sliced_for, model):
+            raise HTTPException(
+                400,
+                f"A job for {target_model} printers cannot also go to {model} printers: their G-code is not interchangeable",
+            )
+        active = await _active_printer_model(db, model)
+        if active is None:
+            raise HTTPException(400, f"No active printers for model: {model}")
+        chosen.append(active)
+    return json.dumps(chosen) if chosen else None
+
+
 async def _active_printer_model(db: AsyncSession, model: str) -> str | None:
     """The model as an active printer spells it, matched without regard to case
     as the scheduler matches it ("x1c" finds the X1Cs); None when no active
@@ -955,6 +1051,7 @@ _QUEUE_ITEM_LOADS = (
     selectinload(PrintQueueItem.library_file),
     selectinload(PrintQueueItem.created_by),
     selectinload(PrintQueueItem.batch),
+    selectinload(PrintQueueItem.cost_center),
     # Cross-model candidates (#671) and their files, for the card label.
     selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
 )
@@ -1076,7 +1173,7 @@ async def queue_todo(
     from backend.app.services.print_scheduler import (
         _could_take_printer,
         _scheduled_later,
-        _trashed_library_file,
+        _trashed_library_files,
         plate_changer_reads_empty,
         scheduler as _scheduler,
     )
@@ -1152,6 +1249,16 @@ async def queue_todo(
             key = model_key(item.target_model)
             label = item.target_model
         can_start = bool(item.manual_start) and _may_start_item(actor, item, can_update_all, printer_scope)
+        # Held by "Only if the previous print succeeded" (#4021): the models the
+        # scheduler last found it held on, with the printers still failed now,
+        # so a Resume elsewhere drops the entry at once.
+        gate_failed: dict[str, tuple[int, ...]] = {}
+        if item.printer_id is None and item.require_previous_success:
+            for gate_model in _scheduler._gate_models.get(item.id, ()):
+                failed = await _scheduler._failed_printers_for_model(
+                    db, item, gate_model, item.target_location, creator_scopes[item.created_by_id]
+                )
+                gate_failed[gate_model] = tuple(sorted(failed))
         jobs.append(
             TodoJob(
                 item.id,
@@ -1162,7 +1269,8 @@ async def queue_todo(
                 label,
                 bool(item.manual_start),
                 can_start,
-                _trashed_library_file(item),
+                _trashed_library_files(item),
+                gate_failed,
             )
         )
 
@@ -1749,6 +1857,23 @@ async def add_to_queue(
         if mismatch := gcode_mismatch_message(sliced_for, gate_model):
             raise HTTPException(400, mismatch)
 
+    # More models the job may also run on (#2590). Not with alternatives: each
+    # of those names its own model already.
+    extra_target_models_json = None
+    if data.extra_target_models:
+        if data.variants:
+            raise HTTPException(400, "Cannot combine more models with variants — each variant names its model")
+        sliced_for_extra = (
+            archive.sliced_for_model
+            if archive
+            else (library_file.file_metadata or {}).get("sliced_for_model")
+            if library_file
+            else None
+        )
+        extra_target_models_json = await _extra_models_json(
+            db, data.extra_target_models, target_model_norm, sliced_for_extra
+        )
+
     # Extract filament types for model-based assignment (used by scheduler for validation)
     required_filament_types = None
     file_path = None
@@ -2004,11 +2129,22 @@ async def add_to_queue(
         quantity=quantity,
     )
 
+    # An option the request leaves out takes the Settings > Print Queue
+    # default (#4086); one it sends, an explicit off included, is kept.
+    from backend.app.services.print_defaults import default_print_options
+
+    defaults = await default_print_options(db)
+    options = {
+        key: value if (value := getattr(data, key)) is not None else defaults[key]
+        for key in ("bed_levelling", "flow_cali", "vibration_cali", "layer_inspect", "timelapse", "nozzle_offset_cali")
+    }
+
     items = []
     for i in range(quantity):
         item = PrintQueueItem(
             printer_id=data.printer_id,
             target_model=target_model_norm,
+            extra_target_models=extra_target_models_json,
             target_location=data.target_location,
             required_filament_types=required_filament_types,
             filament_overrides=filament_overrides_json,
@@ -2026,13 +2162,13 @@ async def add_to_queue(
             ams_mapping=ams_mapping_json,
             nozzle_rack_choice=nozzle_rack_choice_json,
             plate_id=plate_id,
-            bed_levelling=data.bed_levelling,
-            flow_cali=data.flow_cali,
-            vibration_cali=data.vibration_cali,
-            layer_inspect=data.layer_inspect,
-            timelapse=data.timelapse,
+            bed_levelling=options["bed_levelling"],
+            flow_cali=options["flow_cali"],
+            vibration_cali=options["vibration_cali"],
+            layer_inspect=options["layer_inspect"],
+            timelapse=options["timelapse"],
             use_ams=data.use_ams,
-            nozzle_offset_cali=data.nozzle_offset_cali,
+            nozzle_offset_cali=options["nozzle_offset_cali"],
             confirm_outcome=data.confirm_outcome,
             clears_plate=clears_plate,
             preheat_override=data.preheat_override,
@@ -2076,7 +2212,7 @@ async def add_to_queue(
     # Refresh the first item for the response
     item = items[0]
     await db.refresh(item)
-    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch"])
+    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch", "cost_center"])
 
     source_name = f"archive {data.archive_id}" if data.archive_id else f"library file {data.library_file_id}"
     target_desc = data.printer_id or (f"model {target_model_norm}" if target_model_norm else "unassigned")
@@ -2229,7 +2365,15 @@ async def bulk_update_queue_items(
                 estimated_cost=trusted_estimated_cost,
                 current_user=actor,
                 exclude_queue_item_id=item.id,
+                check_access=_moves_cost_center(item, item_update_data),  # as the single edit (#4026)
             )
+            if _moves_cost_center(item, item_update_data):
+                await _ensure_creator_may_bill(
+                    db,
+                    item,
+                    cost_center_id=item_update_data["cost_center_id"],
+                    estimated_cost=trusted_estimated_cost,
+                )
 
         # Re-check right before changing it, as the single edit does (#2615):
         # the validations above are awaited, and a scheduler worker may have
@@ -2361,9 +2505,28 @@ async def _ensure_batch_in_scope(db: AsyncSession, batch_id: int, printer_scope:
         raise HTTPException(404, "Batch not found")
 
 
-# Jobs a copy can be made of: queued, or printing now. A copy of a finished job
-# is a re-queue from History, with the print dialog.
-_DUPLICABLE_STATUSES = ("pending", "printing")
+# Jobs a copy can be made of: queued, printing now, or in History (a re-queue,
+# #4018), which comes back with the settings it was queued with.
+_HISTORY_STATUSES = ("completed", "failed", "cancelled", "skipped")
+_DUPLICABLE_STATUSES = ("pending", "printing", *_HISTORY_STATUSES)
+
+
+async def _runs_owed(db: AsyncSession, sources: list[PrintQueueItem]) -> dict[tuple[int | None, int | None], int]:
+    """Runs each order plate still owes, for the History jobs among *sources*.
+
+    A re-queued run of an active order takes one of these (#4018): a failed,
+    cancelled or skipped run is not counted as dispatched, so its plate owes
+    it again, and the copy is that run rather than an extra job.
+    """
+    batch_ids = {s.batch_id for s in sources if s.batch_id is not None and s.status in _HISTORY_STATUSES}
+    owed: dict[tuple[int | None, int | None], int] = {}
+    for batch_id in batch_ids:
+        batch = await db.get(PrintBatch, batch_id)
+        if batch is None or batch.status != "active":
+            continue
+        for plate in (await load_progress(db, batch)).plates:
+            owed[(batch_id, plate.plate_id)] = plate.remaining
+    return owed
 
 
 @router.post("/duplicate", response_model=PrintQueueDuplicateResponse)
@@ -2382,14 +2545,14 @@ async def duplicate_queue_items(
     candidates, project, mappings and print options, but a new run. On an
     "any printer of a model" job the printer the scheduler picked, and what
     was worked out for it (tray mapping, "Print Anyway", nozzle choice), stay
-    with the original. Not copied either: the scheduled time, the batch (the
-    copy is an extra job, not one of the order's runs) and a ``manual_start``
-    the scheduler set (``held_by_scheduler``).
+    with the original. Not copied either: the scheduled time and a
+    ``manual_start`` the scheduler set (``held_by_scheduler``). The copy is an
+    extra job, not one of the order's runs, except for a History job (the
+    Re-queue button, #4018) whose active order still owes its plate a run.
 
     Gated like ``POST /queue/``: the caller must be able to see the job and to
     queue its files, and the copy's target has to be in their printer scope.
-    A job that fails any of that, is not queued or printing, or is a
-    printer-card upload whose file goes when the original dispatches (#2819),
+    A job that fails any of that, or is a printer-card upload whose file goes when the original dispatches (#2819),
     gets no copy and counts as skipped.
     """
     from backend.app.services.print_scheduler import held_by_scheduler
@@ -2443,9 +2606,14 @@ async def duplicate_queue_items(
     if sources:
         await lock_queue_positions(db)
         position = await next_queue_position(db)
+        owed = await _runs_owed(db, sources)
         for source in sources:
             clone = await add_queue_item_clone(db, source, position=position, created_by_id=actor.id if actor else None)
-            clone.batch_id = None
+            run = (source.batch_id, source.plate_id)
+            if source.status in _HISTORY_STATUSES and owed.get(run, 0) > 0:
+                owed[run] -= 1
+            else:
+                clone.batch_id = None
             if held_by_scheduler(source):
                 clone.manual_start = False
             # The dispatcher's own jobs wait for review (#1620), as an order's
@@ -3037,6 +3205,7 @@ async def get_queue_item(
             selectinload(PrintQueueItem.library_file),
             selectinload(PrintQueueItem.created_by),
             selectinload(PrintQueueItem.batch),
+            selectinload(PrintQueueItem.cost_center),
             # Cross-model candidates (#671) and their files, for the card label.
             selectinload(PrintQueueItem.variants).selectinload(PrintQueueVariant.library_file),
         )
@@ -3169,6 +3338,25 @@ async def update_queue_item(
         if mismatch := gcode_mismatch_message(await _queue_item_sliced_for(db, item), update_data["target_model"]):
             raise HTTPException(400, mismatch)
 
+    # More models the job may also run on (#2590): validated against the target
+    # it ends up with. A new target or a printer without a new list drops them,
+    # so a model picked for one target never rides along to another.
+    if "extra_target_models" in update_data:
+        extras = update_data["extra_target_models"]
+        if extras and item.variants:
+            raise HTTPException(400, "Cannot combine more models with variants — each variant names its model")
+        update_data["extra_target_models"] = (
+            await _extra_models_json(db, extras, new_target_model, await _queue_item_sliced_for(db, item))
+            if extras and not new_printer_id
+            else None
+        )
+        if extras and new_printer_id:
+            raise HTTPException(400, "More models need a target model: they are for a job that waits for any printer")
+    elif item.extra_target_models and (
+        new_printer_id or (new_target_model or "").lower() != (item.target_model or "").lower()
+    ):
+        update_data["extra_target_models"] = None
+
     # A job that now waits for any printer of a model keeps nothing that was
     # resolved against one printer: the scheduler picks the printer and maps
     # its trays then (#3239). The edit dialog omits both fields on such a move.
@@ -3222,13 +3410,24 @@ async def update_queue_item(
     )
     update_data["estimated_cost"] = trusted_estimated_cost
 
+    # The editor's right to bill the center is checked only when the edit
+    # moves the job to another one (#4026): a job stays on its own center
+    # when someone with queue:update_all edits it, member or not.
     await validate_print_budget(
         db,
         cost_center_id=update_data.get("cost_center_id", item.cost_center_id),
         estimated_cost=trusted_estimated_cost,
         current_user=actor,
         exclude_queue_item_id=item.id,
+        check_access=_moves_cost_center(item, update_data),
     )
+    if _moves_cost_center(item, update_data):
+        await _ensure_creator_may_bill(
+            db,
+            item,
+            cost_center_id=update_data["cost_center_id"],
+            estimated_cost=trusted_estimated_cost,
+        )
 
     # Another plate takes another time: shortest-job-first orders by it (#3375).
     # An item with alternatives keeps theirs, the shortest (create).
@@ -3254,7 +3453,7 @@ async def update_queue_item(
         setattr(item, field, value)
 
     await db.commit()
-    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch"])
+    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch", "cost_center"])
 
     logger.info("Updated queue item %s", item_id)
     return _enrich_response(item)
@@ -3829,11 +4028,17 @@ async def start_queue_item(
     except Exception:
         logger.exception("Queue item %s: mapping check before start failed", item_id)
         start_mapping = None
+    # Its printer reports no trays (switched off, or not heard from since a
+    # restart): nothing the questions below could ask about is known, and a
+    # "Print Anyway" would keep a stored mapping nobody checked (#4022). The
+    # job is released as it is; dispatch checks its mapping once the printer
+    # reports its trays, and holds it again, asking then, if anything is short.
+    unjudged = _scheduler.start_mapping_unjudged(item)
 
     # Live deficit check — re-evaluated against current spool state, so a
     # spool swap between scheduler flagging and the user clicking ▶ clears
     # the block automatically.
-    if not skip_filament_check:
+    if not skip_filament_check and not unjudged:
         deficit_rows = [
             d.to_dict()
             for d in await compute_deficit_for_queue_item(
@@ -3896,7 +4101,7 @@ async def start_queue_item(
     # immediately re-flag this item on the next tick (#1698-followup). The
     # pre-fix behaviour bounced between "user said anyway" and
     # "scheduler re-blocked on same deficit" forever.
-    if skip_filament_check:
+    if skip_filament_check and not unjudged:
         item.skip_filament_check = True
     # Credit the clicker as the item's owner when no prior owner is set —
     # VP-uploaded queue items arrive over FTP unattributed, so without this
@@ -3907,11 +4112,12 @@ async def start_queue_item(
     if user is not None and item.created_by_id is None:
         item.created_by_id = user.id
     await db.commit()
-    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch"])
+    await db.refresh(item, ["archive", "printer", "library_file", "created_by", "batch", "cost_center"])
 
     logger.info(
-        "Manually started queue item %s (cleared manual_start; skip_filament_check=%s)",
+        "Manually started queue item %s (cleared manual_start; skip_filament_check=%s%s)",
         item_id,
-        skip_filament_check,
+        item.skip_filament_check,
+        "; printer reports no trays, checked at dispatch" if unjudged else "",
     )
     return _enrich_response(item)

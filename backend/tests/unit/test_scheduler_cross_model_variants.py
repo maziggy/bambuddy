@@ -81,6 +81,7 @@ def test_no_variants_yields_the_items_own_columns():
     item = SimpleNamespace(
         variants=[],
         target_model="H2D",
+        extra_models=[],
         archive=None,
         archive_id=None,
         library_file_id=7,
@@ -1005,7 +1006,8 @@ async def test_a_job_with_every_version_in_the_trash_sorts_last_and_is_held(queu
 
     assert await _sjf_key(queue_db, variant_job) is None
     assert await _who_gets_the_h2c(queue_db) == plain_job
-    assert "has been deleted" in (await _get_item(queue_db, variant_job)).waiting_reason
+    # Held for the trash, which a restore undoes, not "deleted" (#4023).
+    assert "are in the library trash" in (await _get_item(queue_db, variant_job)).waiting_reason
 
 
 def _keyed_item(*versions, printer_id=None, row=5000):

@@ -819,19 +819,18 @@ export function PrintModal({
       : [],
   });
   const crossModelFilaments = useMemo(() => {
-    const seen = new Set<string>();
-    const merged: NonNullable<typeof availableFilaments> = [];
+    const merged = new Map<string, NonNullable<typeof availableFilaments>[number]>();
     for (const query of candidateFilamentQueries) {
       for (const filament of query.data ?? []) {
-        // Same type+colour loaded on two models is one choice, not two.
+        // Same type+colour loaded on two models is one choice, not two. It takes
+        // the first assigned spool's name, as the list of one model does (#4093).
         const key = `${filament.type}|${filament.color}|${filament.tray_info_idx}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          merged.push(filament);
-        }
+        const known = merged.get(key);
+        if (!known) merged.set(key, filament);
+        else if (!known.color_name && filament.color_name) merged.set(key, { ...known, color_name: filament.color_name });
       }
     }
-    return merged;
+    return [...merged.values()];
   }, [candidateFilamentQueries]);
 
   const effectiveAvailableFilaments = isCrossModel ? crossModelFilaments : availableFilaments;

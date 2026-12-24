@@ -389,3 +389,118 @@ class TestAvailableFilamentsScope:
         assert as_member.status_code == 200, as_member.text
         assert [f["color"] for f in as_member.json()] == ["#FFFFFFFF"]
         assert sorted(f["color"] for f in as_admin.json()) == ["#00AE42FF", "#FFFFFFFF"]
+
+
+class TestAssignedSpoolName:
+    """A loaded tray carries the colour name of the inventory spool assigned to it (#4093)."""
+
+    @staticmethod
+    async def _assign(db, printer, ams_id, tray_id, color_name):
+        from backend.app.models.spool import Spool
+        from backend.app.models.spool_assignment import SpoolAssignment
+
+        spool = Spool(material="PLA", color_name=color_name, rgba="2F2E30FF")
+        db.add(spool)
+        await db.flush()
+        db.add(SpoolAssignment(spool_id=spool.id, printer_id=printer.id, ams_id=ams_id, tray_id=tray_id))
+        await db.commit()
+
+    @staticmethod
+    def _tray(tray_id, color="2F2E30FF"):
+        return {"id": tray_id, "tray_type": "PLA", "tray_color": color, "tray_info_idx": "GFL99"}
+
+    @staticmethod
+    async def _loaded(db, statuses):
+        from backend.app.services.loaded_filaments import loaded_filaments
+
+        with patch("backend.app.services.loaded_filaments.printer_manager") as mock_pm:
+            mock_pm.get_status.side_effect = statuses.get
+            return await loaded_filaments(db, "A1", allows=lambda printer_id: True)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_an_assigned_spool_gives_its_name_and_an_unassigned_tray_none(
+        self, async_client: AsyncClient, db_session, printer_factory
+    ):
+        printer = await printer_factory(name="A1", model="A1")
+        await self._assign(db_session, printer, 0, 2, "Charcoal Black")
+        status = _make_mock_status(ams_data=[{"id": 0, "tray": [self._tray(1, "FFFFFFFF"), self._tray(2)]}])
+
+        with patch("backend.app.services.loaded_filaments.printer_manager") as mock_pm:
+            mock_pm.get_status.return_value = status
+            response = await async_client.get("/api/v1/printers/available-filaments?model=A1")
+
+        assert response.status_code == 200
+        assert {f["color"]: f["color_name"] for f in response.json()} == {
+            "#FFFFFFFF": None,
+            "#2F2E30FF": "Charcoal Black",
+        }
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_external_and_ams_ht_spools_give_their_names(self, db_session, printer_factory):
+        printer = await printer_factory(name="A1", model="A1")
+        await self._assign(db_session, printer, 255, 0, "Charcoal Black")
+        await self._assign(db_session, printer, 128, 0, "Muted White")
+        status = _make_mock_status(
+            ams_data=[{"id": 128, "tray": [self._tray(0, "EEEEEEFF")]}], vt_tray=[self._tray("254")]
+        )
+
+        loaded = await self._loaded(db_session, {printer.id: status})
+
+        assert [f["color_name"] for f in loaded] == ["Muted White", "Charcoal Black"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_merged_printers_take_the_first_assigned_spools_name(self, db_session, printer_factory):
+        printers = [await printer_factory(name=f"A1 {n}", model="A1") for n in range(3)]
+        await self._assign(db_session, printers[1], 0, 0, "Charcoal Black")
+        await self._assign(db_session, printers[2], 0, 0, "Anthracite")
+
+        loaded = await self._loaded(
+            db_session, {p.id: _make_mock_status(ams_data=[{"id": 0, "tray": [self._tray(0)]}]) for p in printers}
+        )
+
+        assert [f["color_name"] for f in loaded] == ["Charcoal Black"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_with_spoolman_no_built_in_name_is_used(self, db_session, printer_factory):
+        """Assignments left over from the built-in inventory do not name a tray Spoolman tracks."""
+        from backend.app.models.settings import Settings
+
+        printer = await printer_factory(name="A1", model="A1")
+        await self._assign(db_session, printer, 0, 0, "Charcoal Black")
+        db_session.add(Settings(key="spoolman_enabled", value="true"))
+        await db_session.commit()
+
+        loaded = await self._loaded(
+            db_session, {printer.id: _make_mock_status(ams_data=[{"id": 0, "tray": [self._tray(0)]}])}
+        )
+
+        assert [f["color_name"] for f in loaded] == [None]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_one_query_reads_the_names_of_every_tray(self, db_session, test_engine, printer_factory):
+        from sqlalchemy import event
+
+        printers = [await printer_factory(name=f"A1 {n}", model="A1") for n in range(2)]
+        statuses = {
+            p.id: _make_mock_status(ams_data=[{"id": 0, "tray": [self._tray(n, f"00000{n}FF") for n in range(4)]}])
+            for p in printers
+        }
+        queries = []
+
+        def count(conn, cursor, statement, *args):
+            if "spool_assignment" in statement:
+                queries.append(statement)
+
+        event.listen(test_engine.sync_engine, "before_cursor_execute", count)
+        try:
+            loaded = await self._loaded(db_session, statuses)
+        finally:
+            event.remove(test_engine.sync_engine, "before_cursor_execute", count)
+
+        assert len(loaded) == 4
+        assert len(queries) == 1

@@ -432,6 +432,18 @@ export interface OverlayStatus {
 
 // Printer types
 
+/** A filament loaded on some printer of a model (`GET /printers/available-filaments`). */
+export interface AvailableFilament {
+  type: string;
+  color: string;
+  tray_info_idx: string;
+  tray_sub_brands: string;
+  extruder_id: number | null;
+  /** Colour name of the inventory spool assigned to the tray; null without one,
+   *  and always with Spoolman (#4093). */
+  color_name?: string | null;
+}
+
 // Built-in inventory entries offered as filament overrides (#3590).
 /** One inventory entry (type + colour + variant). */
 export interface InventoryFilament {
@@ -6149,7 +6161,7 @@ export const api = {
   getAvailableFilaments: (model: string, location?: string) => {
     const params = new URLSearchParams({ model });
     if (location) params.set('location', location);
-    return request<Array<{ type: string; color: string; tray_info_idx: string; tray_sub_brands: string; extruder_id: number | null }>>(`/printers/available-filaments?${params}`);
+    return request<AvailableFilament[]>(`/printers/available-filaments?${params}`);
   },
   // Built-in inventory grouped by type + colour (+ variant) for the override picker (#3590).
   getInventoryFilaments: () => request<InventoryFilamentsResponse>('/printers/inventory-filaments'),

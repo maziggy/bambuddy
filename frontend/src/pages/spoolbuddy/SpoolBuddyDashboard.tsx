@@ -639,7 +639,7 @@ export function SpoolBuddyDashboard() {
                   <span className="text-sm text-zinc-500">{t('spoolbuddy.spool.scaleWeight', 'Scale')}</span>
                 </div>
                 <span className="text-lg font-mono font-semibold text-zinc-100">
-                  {scaleDisplayValue !== null ? `${Math.abs(scaleDisplayValue) <= 20 ? 0 : Math.round(Math.max(0, scaleDisplayValue))}g` : '\u2014'}
+                  {scaleDisplayValue !== null ? `${scaleDisplayValue < scanStartWeight ? 0 : Math.round(scaleDisplayValue)}g` : '\u2014'}
                 </span>
               </div>
 

@@ -392,6 +392,21 @@ describe('SpoolBuddyDashboard', () => {
         setSetting(35);
         expect(screen.getByText('Ready to scan')).toBeDefined();
       });
+
+      it('shows the weight from the set weight on, and 0g below it', () => {
+        const { setSbState, setSetting } = renderWithSetting(10, { weight: 15, weightStable: true });
+        expect(screen.getByText('Searching for tag…')).toBeDefined();
+        expect(screen.getByText('15g')).toBeDefined();
+
+        setSetting(40);
+        expect(screen.getByText('Ready to scan')).toBeDefined();
+        expect(screen.getByText('0g')).toBeDefined();
+
+        setSbState({ weight: 40, weightStable: true });
+        expect(screen.getByText('40g')).toBeDefined();
+        setSbState({ weight: -30, weightStable: true });
+        expect(screen.getByText('0g')).toBeDefined();
+      });
     });
   });
 

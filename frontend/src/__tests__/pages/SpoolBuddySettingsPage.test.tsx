@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, screen, waitFor, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -435,6 +435,27 @@ describe('SpoolBuddySettingsPage', () => {
       expect(await screen.findByText('Could not save the weight')).toBeDefined();
       expect(screen.getByText('20 g')).toBeDefined();
       expect(screen.queryByText('Saved')).toBeNull();
+      log.mockRestore();
+    });
+
+    it('keeps the second tap when the save of the first one fails after it', async () => {
+      const api = await openScaleTab(20);
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let failFirst!: (e: Error) => void;
+      vi.mocked(api.updateScanStartWeight).mockImplementationOnce(
+        () => new Promise((_, reject) => { failFirst = reject; }),
+      );
+      fireEvent.click(button('More weight'));
+      await waitFor(() => expect(api.updateScanStartWeight).toHaveBeenCalledWith('sb-test-001', 25));
+
+      fireEvent.click(button('More weight'));
+      await act(async () => { failFirst(new Error('offline')); });
+      expect(screen.getByText('30 g')).toBeDefined();
+      expect(screen.queryByText('Could not save the weight')).toBeNull();
+
+      expect(await screen.findByText('Saved')).toBeDefined();
+      expect(api.updateScanStartWeight).toHaveBeenLastCalledWith('sb-test-001', 30);
+      expect(screen.getByText('30 g')).toBeDefined();
       log.mockRestore();
     });
   });

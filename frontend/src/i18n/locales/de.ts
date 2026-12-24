@@ -1041,6 +1041,19 @@ export default {
       cooling: 'Kühlen',
       heating: 'Heizen',
     },
+    airPurifier: {
+      title: 'Luftreiniger',
+      pm25: 'PM2.5',
+      fan: 'Lüfter',
+      filterUsed: 'Filter verbraucht',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standard',
+        silent: 'Leise',
+        off: 'Aus',
+      },
+    },
     noSdCard: 'Keine SD',
     door: {
       open: 'Offen',
@@ -6751,6 +6764,12 @@ export default {
     overrideForFilament: 'Filament-Überschreibung für {{name}}',
     sameTypeDifferentColorDetail: 'Gleicher Typ, andere Farbe: benötigt {{required}}, im Slot ist {{loaded}}',
     requiredTypeNotInPrinter: 'Benötigter Filamenttyp im Drucker nicht gefunden.',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "Falsches Hotend",
+    slotOnOtherHotend: "Dieser Slot speist ein anderes Hotend; die Datei wurde für das {{hotend}} gesliced",
+    noSlotOnHotend: "Kein Slot am {{hotend}} enthält dieses Filament",
+    wrongHotendNotice: "An diesem Drucker speist jeder Slot sein eigenes Hotend. Lade das Filament in einen Slot, dessen Hotend das ist, für das die Datei gesliced wurde.",
+    wrongHotendNoticeWaits: "An diesem Drucker speist jeder Slot sein eigenes Hotend. Lade das Filament in einen Slot, dessen Hotend das ist, für das die Datei gesliced wurde. Bis dahin wartet der Auftrag darauf.",
     filamentBlockedSlot: 'Ihre Gruppe darf {{filament}} nicht verwenden',
     filamentBlockedFile: 'Diese Datei verwendet ein Filament, mit dem Ihre Gruppe nicht drucken darf: {{filaments}}',
     whenToPrint: 'Wann drucken',
@@ -10230,6 +10249,9 @@ export default {
     plateIsClear: "Druckplatte ist geräumt",
     or: "oder",
     noStock: "nichts mehr im Bestand",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "{{diameter}}-mm-Hotend {{flow}}",
+    hotendAnyFlow: "{{diameter}}-mm-Hotend",
     short: {
       plain: "Nicht genug {{filament}}",
       in: "Nicht genug {{filament}} in {{slots}}",

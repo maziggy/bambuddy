@@ -789,6 +789,19 @@ export interface PreheatNote {
   chamber_target: number;
 }
 
+export type AirPurifierMode = 'auto' | 'max' | 'standard' | 'silent' | 'off';
+
+// An E1 Air Purifier attached to the printer (#4064).
+export interface AirPurifierStatus {
+  mode: AirPurifierMode | null;
+  pm25: number | null;          // PM2.5 of the filtered exhaust, µg/m³
+  fan_rpm: number | null;
+  // The purifier's own filter counter: used and rated life, as it reports them
+  filter_used: number | null;
+  filter_life: number | null;
+  filter_used_percent: number | null;
+}
+
 export interface PrinterStatus {
   id: number;
   name: string;
@@ -903,6 +916,8 @@ export interface PrinterStatus {
   left_aux_fan_speed: number | null;
   // Chamber exhaust fan present (P2S/X2D External Exhaust Fan kit, airduct part 3).
   exhaust_fan_present: boolean;
+  // E1 Air Purifier attached to the printer; null/absent when there is none (#4064).
+  air_purifier?: AirPurifierStatus | null;
   firmware_version: string | null;   // Firmware version from MQTT
   // Developer LAN mode: true = enabled, false = disabled, null = unknown
   developer_mode: boolean | null;
@@ -3210,6 +3225,10 @@ export interface QueueTodoFilament {
   no_stock: boolean;
   // The nozzle a dual-nozzle file wants it on: 0 right, 1 left; null when it names none.
   nozzle?: number | null;
+  // The rack hotend an H3C / P3C file was sliced for (#3883): its size and flow ("0.6", "High Flow");
+  // empty when it names none.
+  hotend_diameter?: string;
+  hotend_volume_type?: string;
   // Loaded, but its spool holds less than the job needs (#3137): not a filament to load.
   short?: boolean;
   // The tray of that spool; empty when it is not known or the entry lists several printers.
@@ -6234,6 +6253,11 @@ export const api = {
 
   selectExtruder: (printerId: number, extruder: number) =>
     request<{ success: boolean; message: string }>(`/printers/${printerId}/select-extruder?extruder=${extruder}`, {
+      method: 'POST',
+    }),
+
+  setAirPurifierMode: (printerId: number, mode: AirPurifierMode) =>
+    request<{ success: boolean; message: string }>(`/printers/${printerId}/air-purifier?mode=${mode}`, {
       method: 'POST',
     }),
 

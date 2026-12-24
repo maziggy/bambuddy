@@ -29,13 +29,14 @@ const PRIORITY_IN_SUFFIX = /^(.*) · priority in (\d+) h$/s;
 const NO_MATCH_PREFIX = 'No matching material/color. Waiting on ';
 // A P3C job held until its filament is in a hotend (#4051, `_NOT_LOADED_PREFIX`).
 const NOT_LOADED_PREFIX = 'Waiting for filament to be loaded: ';
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // A translatable clause: at the start of a part or after "; " (cross-model
 // reasons are "<model>: <reason>" joined by "; "), with an optional model label.
 // Its text runs to the next "; <label>: " or the end, because the filament list
 // itself is "; "-joined. A short printer in that list, "P2: PLA Red in A1 (20 g
 // left, needs 300 g)" (#4033), looks like a label and is told by its grams.
 const CLAUSE = new RegExp(
-  `(^|; )((?:[^;]*?: )?)(${FILAMENT_PREFIX}|${NOT_LOADED_PREFIX}|${NO_MATCH_PREFIX.replace(/[./]/g, '\\$&')})(.*?)` +
+  `(^|; )((?:[^;]*?: )?)(${[FILAMENT_PREFIX, NOT_LOADED_PREFIX, NO_MATCH_PREFIX].map(escapeRegExp).join('|')})(.*?)` +
     `(?=; [^;:|]+: (?![^;:|]*\\((?:\\d+ g left, )?needs \\d+ g\\))|$)`,
   'gs',
 );

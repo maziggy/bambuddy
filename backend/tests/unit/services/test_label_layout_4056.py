@@ -437,11 +437,13 @@ PROJECT_LABELS = {
     "avery_5160": ("96175e074dd69327", "fb80df6187e618e9"),
     "avery_l7160": ("17c0b92360e805c4", "9cfc6612ba4bd141"),
 }
-TIGHT_LABELS = {False: "64115d72d8bc1aaf", True: "413c5a9996e9389f"}
+# The black-and-white one from after its page became whole dots, before the layout.
+TIGHT_LABELS = {False: "64115d72d8bc1aaf", True: "0f2369875d89c44a"}
 
 
 # The black-and-white labels too small for the new layout, with the code of
-# whole dots: taken from before the layout came, with that code already in.
+# whole dots: taken from before the layout came, with that code and the pages of
+# whole dots already in.
 SMALL_LAYOUTS = {
     "low": SheetLayout("a4", 60, 24, 1, 3, 5, 5),
     "lowest": SheetLayout("a4", 40, 20, 1, 3, 5, 5),
@@ -452,9 +454,9 @@ SMALL_LAYOUTS = {
 SMALL_MONOCHROME_LABELS = {
     "low": ("921f7e6563376423", "921f7e6563376423"),
     "lowest": ("9e0f87cd239489d1", "9e0f87cd239489d1"),
-    "narrow": ("163de4749acc724d", "17024329ce46149f"),
-    "roll": ("6304f602abc68019", "37219b7182bc17e0"),
-    "die-cut": ("b07f47be323f46e8", "b07f47be323f46e8"),
+    "narrow": ("9bd98f4d95c6e0b6", "8c80b5f14c23447c"),
+    "roll": ("68a043d0ca7ee6a6", "61f550083c69b17b"),
+    "die-cut": ("798669594e9c1c7b", "798669594e9c1c7b"),
 }
 
 

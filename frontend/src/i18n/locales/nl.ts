@@ -3333,6 +3333,7 @@ export default {
       addPattern: 'Patroon toevoegen',
       patternPlaceholder: 'bijv. Koolstofvezel',
       patternAdd: 'Toevoegen',
+      renamePattern: '{{name}} hernoemen',
       removePattern: '{{name}} verwijderen',
       saveFailed: 'Plaat kon niet worden opgeslagen',
       untickTitle: 'Plaat in gebruik',

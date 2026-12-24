@@ -3184,6 +3184,7 @@ export default {
       addPattern: 'Добавить узор',
       patternPlaceholder: 'напр. карбон',
       patternAdd: 'Добавить',
+      renamePattern: 'Переименовать {{name}}',
       removePattern: 'Удалить {{name}}',
       saveFailed: 'Не удалось сохранить пластину',
       untickTitle: 'Пластина используется',

@@ -161,6 +161,44 @@ class TestOwnedPlates:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_renaming_a_pattern_keeps_it_on_printers_and_jobs(
+        self, async_client: AsyncClient, db_session, printer_factory
+    ):
+        starry = {"base_type": "smooth_pei", "name": "Starry"}
+        await _configure(async_client, patterns=[CARBON, starry])
+        printer = await printer_factory(installed_plate_type="smooth_pei", installed_plate_pattern="Carbon Fiber")
+        job = PrintQueueItem(
+            status="pending", position=1, required_plate_type="smooth_pei", required_plate_pattern="Carbon Fiber"
+        )
+        db_session.add(job)
+        await db_session.commit()
+        printer_id, job_id = printer.id, job.id
+
+        async def names():
+            db_session.expire_all()
+            return (
+                (await db_session.get(Printer, printer_id)).installed_plate_pattern,
+                (await db_session.get(PrintQueueItem, job_id)).required_plate_pattern,
+            )
+
+        old = "Carbon Fiber"
+        for new in ("CF sheet", "cf SHEET"):  # a change of case is a rename too
+            saved = await _configure(async_client, patterns=[{**CARBON, "name": new, "renamed_from": old}, starry])
+            assert await names() == (new, new)
+            assert (saved["patterns"][0]["name"], saved["patterns"][0]["waiting_jobs"]) == (new, 1)
+            old = new
+
+        # Taking another pattern's name would merge the two, in either order.
+        clash = {**CARBON, "name": "starry", "renamed_from": old}
+        for patterns in ([clash, starry], [starry, clash]):
+            response = await async_client.put(
+                "/api/v1/build-plates", json={"types": ["smooth_pei"], "patterns": patterns}
+            )
+            assert response.status_code == 400
+        assert await names() == (old, old)
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_unticking_a_type_only_hides_it(self, async_client: AsyncClient, db_session, printer_factory):
         await _configure(async_client)
         printer = await printer_factory(installed_plate_type="textured_pei")

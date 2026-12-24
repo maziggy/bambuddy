@@ -3313,6 +3313,7 @@ export default {
       addPattern: 'Muster hinzufügen',
       patternPlaceholder: 'z. B. Carbon',
       patternAdd: 'Hinzufügen',
+      renamePattern: '{{name}} umbenennen',
       removePattern: '{{name}} entfernen',
       saveFailed: 'Platte konnte nicht gespeichert werden',
       untickTitle: 'Platte in Verwendung',

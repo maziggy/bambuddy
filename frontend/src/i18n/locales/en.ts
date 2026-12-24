@@ -3335,6 +3335,7 @@ export default {
       addPattern: 'Add pattern',
       patternPlaceholder: 'e.g. Carbon Fiber',
       patternAdd: 'Add',
+      renamePattern: 'Rename {{name}}',
       removePattern: 'Remove {{name}}',
       saveFailed: 'Could not save the plate',
       untickTitle: 'Plate in use',

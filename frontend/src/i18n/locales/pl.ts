@@ -3335,6 +3335,7 @@ export default {
       addPattern: 'Dodaj wzór',
       patternPlaceholder: 'np. Włókno węglowe',
       patternAdd: 'Dodaj',
+      renamePattern: 'Zmień nazwę {{name}}',
       removePattern: 'Usuń {{name}}',
       saveFailed: 'Nie udało się zapisać płyty',
       untickTitle: 'Płyta w użyciu',

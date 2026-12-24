@@ -3365,6 +3365,7 @@ export default {
       addPattern: 'Lägg till mönster',
       patternPlaceholder: 't.ex. Kolfiber',
       patternAdd: 'Lägg till',
+      renamePattern: 'Byt namn på {{name}}',
       removePattern: 'Ta bort {{name}}',
       saveFailed: 'Kunde inte spara plattan',
       untickTitle: 'Plattan används',

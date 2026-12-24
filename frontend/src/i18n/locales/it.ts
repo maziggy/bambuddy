@@ -3268,6 +3268,7 @@ export default {
       addPattern: 'Aggiungi motivo',
       patternPlaceholder: 'es. Fibra di carbonio',
       patternAdd: 'Aggiungi',
+      renamePattern: 'Rinomina {{name}}',
       removePattern: 'Rimuovi {{name}}',
       saveFailed: 'Impossibile salvare il piatto',
       untickTitle: 'Piatto in uso',

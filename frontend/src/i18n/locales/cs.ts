@@ -3335,6 +3335,7 @@ export default {
       addPattern: 'Přidat vzor',
       patternPlaceholder: 'např. Uhlíkové vlákno',
       patternAdd: 'Přidat',
+      renamePattern: 'Přejmenovat {{name}}',
       removePattern: 'Odebrat {{name}}',
       saveFailed: 'Podložku se nepodařilo uložit',
       untickTitle: 'Podložka se používá',

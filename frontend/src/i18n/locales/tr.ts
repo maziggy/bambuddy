@@ -3316,6 +3316,7 @@ export default {
       addPattern: 'Desen ekle',
       patternPlaceholder: 'ör. Karbon fiber',
       patternAdd: 'Ekle',
+      renamePattern: '{{name}} yeniden adlandır',
       removePattern: '{{name}} kaldır',
       saveFailed: 'Plaka kaydedilemedi',
       untickTitle: 'Plaka kullanımda',

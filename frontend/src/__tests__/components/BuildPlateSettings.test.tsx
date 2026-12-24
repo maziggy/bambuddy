@@ -106,6 +106,23 @@ describe('BuildPlateSettings', () => {
     );
   });
 
+  it('renames a pattern, saying what it was called', async () => {
+    const saved = serve(makeConfig());
+    render(<BuildPlateSettings enabled onToggle={vi.fn()} />);
+    const rename = 'Rename Smooth PEI Plate · Carbon Fiber';
+    await userEvent.click(await screen.findByRole('button', { name: rename }));
+    const input = screen.getByRole('combobox', { name: rename });
+    expect(input).toHaveValue('Carbon Fiber');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'CF sheet{Enter}');
+    await waitFor(() =>
+      expect(saved).toHaveBeenCalledWith({
+        types: ['smooth_pei', 'textured_pei'],
+        patterns: [{ base_type: 'smooth_pei', name: 'CF sheet', renamed_from: 'Carbon Fiber' }],
+      }),
+    );
+  });
+
   it('removes an unused pattern without asking', async () => {
     const saved = serve(makeConfig());
     render(<BuildPlateSettings enabled onToggle={vi.fn()} />);

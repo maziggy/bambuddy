@@ -3180,6 +3180,7 @@ export default {
       addPattern: '패턴 추가',
       patternPlaceholder: '예: 카본 파이버',
       patternAdd: '추가',
+      renamePattern: '{{name}} 이름 변경',
       removePattern: '{{name}} 제거',
       saveFailed: '플레이트를 저장할 수 없습니다',
       untickTitle: '사용 중인 플레이트',

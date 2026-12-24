@@ -574,6 +574,8 @@ export interface BuildPlateList {
 }
 
 export interface BuildPlateConfigInput extends BuildPlateList {
+  // renamed_from: the pattern's old name, so printers and queued jobs follow it.
+  patterns: { base_type: string; name: string; renamed_from?: string }[];
   based_on?: BuildPlateList;  // the list this one was edited from; 409 when it has changed since
 }
 

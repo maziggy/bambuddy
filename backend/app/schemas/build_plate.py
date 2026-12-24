@@ -26,6 +26,8 @@ PatternName = Annotated[
 class PlatePatternIn(BaseModel):
     base_type: BaseType
     name: Annotated[PatternName, Field(min_length=1)]
+    # The name this pattern had, when it is being renamed.
+    renamed_from: PatternName | None = None
 
 
 class BuildPlateList(BaseModel):

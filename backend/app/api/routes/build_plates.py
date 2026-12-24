@@ -162,6 +162,9 @@ async def save_build_plates(
     Because the whole list is replaced, ``based_on`` (the list the caller edited)
     guards against an out-of-date page: 409 when it is no longer what is stored,
     rather than silently removing a pattern somebody else has added since.
+
+    A pattern with ``renamed_from`` keeps its place on printers and pending jobs
+    under the new name.
     """
     patterns: list[PlatePattern] = []
     for p in payload.patterns:
@@ -169,15 +172,21 @@ async def save_build_plates(
             continue  # the same name twice under one type is one pattern
         patterns.append(PlatePattern(base_type=p.base_type, name=p.name))
 
+    for p in payload.patterns:
+        if p.renamed_from and sum(_key(q.base_type, q.name) == _key(p.base_type, p.name) for q in payload.patterns) > 1:
+            raise HTTPException(400, f"There already is a {plate_label(p.base_type, p.name)} plate")
+
     old = await load_plate_config(db)
     if payload.based_on is not None and _contents(payload.based_on.types, payload.based_on.patterns) != _contents(
         old.owned_types, old.patterns
     ):
         raise HTTPException(409, "The build plates were changed on another page. Check the updated list and try again.")
-    for gone in old.patterns:
-        if any(p.base_type == gone.base_type and same_pattern(p.name, gone.name) for p in patterns):
-            continue
-        await _drop_pattern(db, gone)
+    # What each old pattern is called now; None when it is gone.
+    names = {_key(p.base_type, p.name): p.name for p in patterns}
+    renamed = {_key(p.base_type, p.renamed_from): p.name for p in payload.patterns if p.renamed_from}
+    await _update_patterns(
+        db, {key: renamed.get(key, names.get(key)) for key in (_key(p.base_type, p.name) for p in old.patterns)}
+    )
 
     config = PlateConfig(owned_types=list(dict.fromkeys(payload.types)), patterns=patterns)
     await save_plate_config(db, config)
@@ -185,31 +194,17 @@ async def save_build_plates(
     return await _config_response(db, config)
 
 
-async def _drop_pattern(db: AsyncSession, pattern: PlatePattern) -> None:
-    """Forget *pattern* on printers and pending jobs (any spelling of its name)."""
-    printers = (
-        await db.execute(
-            select(Printer).where(
-                Printer.installed_plate_type == pattern.base_type, Printer.installed_plate_pattern.is_not(None)
-            )
-        )
-    ).scalars()
-    for printer in printers:
-        if same_pattern(printer.installed_plate_pattern, pattern.name):
-            printer.installed_plate_pattern = None
-    jobs = (
-        await db.execute(
-            select(PrintQueueItem).where(
-                PrintQueueItem.status == "pending",
-                PrintQueueItem.required_plate_type == pattern.base_type,
-                PrintQueueItem.required_plate_pattern.is_not(None),
-            )
-        )
-    ).scalars()
-    for job in jobs:
-        if same_pattern(job.required_plate_pattern, pattern.name):
-            job.required_plate_pattern = None
-    logger.info("Build plate pattern removed: %s", plate_label(pattern.base_type, pattern.name))
+async def _update_patterns(db: AsyncSession, names: dict[tuple[str, str], str | None]) -> None:
+    """Rename patterns on printers and pending jobs, or forget them (None)."""
+    for printer in (await db.execute(select(Printer).where(Printer.installed_plate_pattern.is_not(None)))).scalars():
+        key = _key(printer.installed_plate_type or "", printer.installed_plate_pattern)
+        printer.installed_plate_pattern = names.get(key, printer.installed_plate_pattern)
+    waiting = select(PrintQueueItem).where(
+        PrintQueueItem.status == "pending", PrintQueueItem.required_plate_pattern.is_not(None)
+    )
+    for job in (await db.execute(waiting)).scalars():
+        key = _key(job.required_plate_type or "", job.required_plate_pattern)
+        job.required_plate_pattern = names.get(key, job.required_plate_pattern)
 
 
 @router.put("/printers/{printer_id}/installed-plate", response_model=PrinterResponse)

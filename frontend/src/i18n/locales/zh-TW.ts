@@ -3313,6 +3313,7 @@ export default {
       addPattern: '新增圖案',
       patternPlaceholder: '例如：碳纖維',
       patternAdd: '新增',
+      renamePattern: '重新命名 {{name}}',
       removePattern: '移除 {{name}}',
       saveFailed: '無法儲存列印板',
       untickTitle: '列印板正在使用',

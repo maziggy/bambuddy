@@ -3268,6 +3268,7 @@ export default {
       addPattern: 'Ajouter un motif',
       patternPlaceholder: 'ex. Fibre de carbone',
       patternAdd: 'Ajouter',
+      renamePattern: 'Renommer {{name}}',
       removePattern: 'Retirer {{name}}',
       saveFailed: 'Impossible d\'enregistrer le plateau',
       untickTitle: 'Plateau utilisé',

@@ -3330,6 +3330,7 @@ export default {
       addPattern: 'Додати візерунок',
       patternPlaceholder: 'напр. карбон',
       patternAdd: 'Додати',
+      renamePattern: 'Перейменувати {{name}}',
       removePattern: 'Видалити {{name}}',
       saveFailed: 'Не вдалося зберегти пластину',
       untickTitle: 'Пластина використовується',

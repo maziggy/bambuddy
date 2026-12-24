@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Layers, Loader2, Plus, X } from 'lucide-react';
+import { Layers, Loader2, Pencil, Plus, X } from 'lucide-react';
 import { api } from '../api/client';
 import type { BuildPlateConfig, BuildPlateConfigInput, BuildPlateList, PlatePatternInfo, PlateTypeInfo } from '../api/client';
 import { useToast } from '../contexts/ToastContext';
@@ -24,21 +24,44 @@ function toList(config: BuildPlateConfig): BuildPlateList {
 const inUse = (plate: { installed_on: number[]; waiting_jobs: number }) =>
   plate.installed_on.length > 0 || plate.waiting_jobs > 0;
 
-/** Text field and button that add a pattern under one plate type. */
-function AddPattern({
+/** Names a new pattern under one plate type, or renames the one called `current`. */
+function PatternName({
+  current,
   suggestions,
-  onAdd,
+  onSave,
   disabled,
 }: {
+  current?: PlatePatternInfo;
   suggestions: string[];
-  onAdd: (name: string) => void;
+  onSave: (name: string) => void;
   disabled: boolean;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
-  const listId = `plate-pattern-suggestions-${suggestions.length}`;
+  const label = current
+    ? t('settings.buildPlates.renamePattern', { name: current.label })
+    : t('settings.buildPlates.addPattern');
+  const listId = useId();
 
+  if (!open && current) {
+    return (
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          setName(current.name);
+          setOpen(true);
+        }}
+        title={label}
+        aria-label={label}
+        className="flex items-center gap-1 hover:text-bambu-green"
+      >
+        {current.name}
+        <Pencil className="w-3 h-3 text-bambu-gray" />
+      </button>
+    );
+  }
   if (!open) {
     return (
       <button
@@ -47,13 +70,13 @@ function AddPattern({
         className="flex items-center gap-1 text-xs text-bambu-green hover:underline"
       >
         <Plus className="w-3.5 h-3.5" />
-        {t('settings.buildPlates.addPattern')}
+        {label}
       </button>
     );
   }
   const submit = () => {
     const value = name.trim();
-    if (value) onAdd(value);
+    if (value && value !== current?.name) onSave(value);
     setName('');
     setOpen(false);
   };
@@ -73,7 +96,7 @@ function AddPattern({
         onChange={(e) => setName(e.target.value)}
         onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
         placeholder={t('settings.buildPlates.patternPlaceholder')}
-        aria-label={t('settings.buildPlates.addPattern')}
+        aria-label={label}
         className="min-w-0 flex-1 px-2 py-1 text-xs bg-bambu-dark border border-bambu-dark-tertiary rounded text-white focus:border-bambu-green focus:outline-none"
       />
       <datalist id={listId}>
@@ -86,7 +109,7 @@ function AddPattern({
         disabled={disabled || !name.trim()}
         className="px-2 py-1 text-xs rounded bg-bambu-green text-white disabled:opacity-50"
       >
-        {t('settings.buildPlates.patternAdd')}
+        {current ? t('common.save') : t('settings.buildPlates.patternAdd')}
       </button>
     </form>
   );
@@ -130,7 +153,7 @@ export function BuildPlateSettings({ enabled, onToggle }: BuildPlateSettingsProp
     },
   });
 
-  const save = (change: (list: BuildPlateList) => BuildPlateList) => {
+  const save = (change: (list: BuildPlateList) => BuildPlateConfigInput) => {
     if (!config) return;
     const current = toList(config);
     saveMutation.mutate({ ...change(current), based_on: current });
@@ -139,6 +162,13 @@ export function BuildPlateSettings({ enabled, onToggle }: BuildPlateSettingsProp
     save((d) => ({ ...d, types: owned ? [...d.types, key] : d.types.filter((k) => k !== key) }));
   const addPattern = (baseType: string, name: string) =>
     save((d) => ({ ...d, patterns: [...d.patterns, { base_type: baseType, name }] }));
+  const renamePattern = (pattern: PlatePatternInfo, name: string) =>
+    save((d) => ({
+      ...d,
+      patterns: d.patterns.map((p) =>
+        p.base_type === pattern.base_type && p.name === pattern.name ? { ...p, name, renamed_from: p.name } : p,
+      ),
+    }));
   const removePattern = (pattern: PlatePatternInfo) =>
     save((d) => ({
       ...d,
@@ -218,7 +248,12 @@ export function BuildPlateSettings({ enabled, onToggle }: BuildPlateSettingsProp
                               key={pattern.name}
                               className="flex items-center gap-1 rounded-full bg-bambu-dark-tertiary pl-2 pr-1 py-0.5 text-xs text-white"
                             >
-                              {pattern.name}
+                              <PatternName
+                                current={pattern}
+                                suggestions={[]}
+                                onSave={(name) => renamePattern(pattern, name)}
+                                disabled={saveMutation.isPending}
+                              />
                               <button
                                 type="button"
                                 disabled={saveMutation.isPending}
@@ -230,10 +265,10 @@ export function BuildPlateSettings({ enabled, onToggle }: BuildPlateSettingsProp
                               </button>
                             </span>
                           ))}
-                          <AddPattern
+                          <PatternName
                             // The suggestions are the Bambu 3D Effect sheets, all sliced as Smooth PEI.
                             suggestions={type.key === 'smooth_pei' ? config.pattern_suggestions : []}
-                            onAdd={(name) => addPattern(type.key, name)}
+                            onSave={(name) => addPattern(type.key, name)}
                             disabled={saveMutation.isPending}
                           />
                         </div>

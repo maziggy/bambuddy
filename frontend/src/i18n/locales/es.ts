@@ -3315,6 +3315,7 @@ export default {
       addPattern: 'Añadir patrón',
       patternPlaceholder: 'p. ej. Fibra de carbono',
       patternAdd: 'Añadir',
+      renamePattern: 'Cambiar el nombre de {{name}}',
       removePattern: 'Quitar {{name}}',
       saveFailed: 'No se pudo guardar la placa',
       untickTitle: 'Placa en uso',

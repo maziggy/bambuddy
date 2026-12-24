@@ -3312,6 +3312,7 @@ export default {
       addPattern: 'パターンを追加',
       patternPlaceholder: '例: カーボンファイバー',
       patternAdd: '追加',
+      renamePattern: '{{name}} の名前を変更',
       removePattern: '{{name}} を削除',
       saveFailed: 'プレートを保存できませんでした',
       untickTitle: '使用中のプレート',

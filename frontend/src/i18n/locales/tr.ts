@@ -1033,6 +1033,19 @@ export default {
       cooling: 'Soğutma',
       heating: 'Isıtma',
     },
+    airPurifier: {
+      title: 'Hava Temizleyici',
+      pm25: 'PM2.5',
+      fan: 'Fan',
+      filterUsed: 'Filtre kullanımı',
+      modes: {
+        auto: 'Otomatik',
+        max: 'Maks.',
+        standard: 'Standart',
+        silent: 'Sessiz',
+        off: 'Kapalı',
+      },
+    },
     noSdCard: 'SD Yok',
     door: {
       open: 'Açık',

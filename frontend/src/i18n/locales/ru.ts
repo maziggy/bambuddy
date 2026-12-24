@@ -995,6 +995,19 @@ export default {
       cooling: "Охлаждение",
       heating: "Нагрев",
     },
+    airPurifier: {
+      title: 'Очиститель воздуха',
+      pm25: 'PM2.5',
+      fan: 'Вентилятор',
+      filterUsed: 'Износ фильтра',
+      modes: {
+        auto: 'Авто',
+        max: 'Макс.',
+        standard: 'Стандартный',
+        silent: 'Тихий',
+        off: 'Выкл.',
+      },
+    },
     noSdCard: "Нет SD-карты",
     door: {
       open: "Открыта",

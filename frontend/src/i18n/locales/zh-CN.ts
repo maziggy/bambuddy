@@ -1033,6 +1033,19 @@ export default {
       cooling: '制冷',
       heating: '加热',
     },
+    airPurifier: {
+      title: '空气净化器',
+      pm25: 'PM2.5',
+      fan: '风扇',
+      filterUsed: '滤网已用',
+      modes: {
+        auto: '自动',
+        max: '最大',
+        standard: '标准',
+        silent: '静音',
+        off: '关闭',
+      },
+    },
     noSdCard: '无SD',
     door: {
       open: '开',

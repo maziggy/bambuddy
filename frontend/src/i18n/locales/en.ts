@@ -1040,6 +1040,19 @@ export default {
       cooling: 'Cooling',
       heating: 'Heating',
     },
+    airPurifier: {
+      title: 'Air Purifier',
+      pm25: 'PM2.5',
+      fan: 'Fan',
+      filterUsed: 'Filter used',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standard',
+        silent: 'Silent',
+        off: 'Off',
+      },
+    },
     noSdCard: 'No SD',
     door: {
       open: 'Open',

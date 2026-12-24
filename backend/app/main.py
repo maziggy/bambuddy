@@ -2349,6 +2349,20 @@ def _progress_milestone_to_notify(printer_id: int, state: PrinterState) -> int |
     return None
 
 
+def _air_purifier_key(purifier) -> tuple | None:
+    """The purifier fields that move the status broadcast's dedup key (#4064).
+
+    PM2.5 counts by the card's color band (over 50, over 100 µg/m³), not the raw
+    value, so a reading that wanders inside a band doesn't push every report.
+    """
+    if purifier is None or not purifier.present:
+        return None
+    status = purifier.to_dict() or {}
+    pm25 = status.get("pm25")
+    band = None if pm25 is None else 2 if pm25 > 100 else 1 if pm25 > 50 else 0
+    return (status.get("mode"), band, status.get("filter_used_percent"))
+
+
 async def on_printer_status_change(printer_id: int, state: PrinterState):
     """Handle printer status changes - broadcast via WebSocket."""
     try:
@@ -2609,6 +2623,10 @@ async def on_printer_status_change(printer_id: int, state: PrinterState):
         # Cooling/heating, switched on the printer's screen too: on an idle
         # printer nothing else moves the key (PSF-4).
         state.airduct_mode,
+        # E1 Air Purifier plugged in or out, its mode (set on the printer's
+        # screen too) and what the card shows; not the fan rpm, which moves
+        # all the time (#4064).
+        _air_purifier_key(getattr(state, "air_purifier", None)),
     )
     status_key = f"{status_key}:{machine_key}"
 

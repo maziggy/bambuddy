@@ -1037,6 +1037,19 @@ export default {
       cooling: "Охолодження",
       heating: "Опалення",
     },
+    airPurifier: {
+      title: 'Очищувач повітря',
+      pm25: 'PM2.5',
+      fan: 'Вентилятор',
+      filterUsed: 'Знос фільтра',
+      modes: {
+        auto: 'Авто',
+        max: 'Макс.',
+        standard: 'Стандартний',
+        silent: 'Тихий',
+        off: 'Вимк.',
+      },
+    },
     noSdCard: "Немає SD-картки",
     door: {
       open: "Відчинено",

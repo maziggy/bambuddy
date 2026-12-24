@@ -1038,6 +1038,19 @@ export default {
       cooling: 'Kylning',
       heating: 'Uppvärmning',
     },
+    airPurifier: {
+      title: 'Luftrenare',
+      pm25: 'PM2.5',
+      fan: 'Fläkt',
+      filterUsed: 'Filter använt',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standard',
+        silent: 'Tyst',
+        off: 'Av',
+      },
+    },
     noSdCard: 'Inget SD-kort',
     door: {
       open: 'Öppen',

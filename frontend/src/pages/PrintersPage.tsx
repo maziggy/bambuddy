@@ -216,6 +216,7 @@ import { AMSHistoryModal } from '../components/AMSHistoryModal';
 import { AmsBackupModal } from '../components/AmsBackupModal';
 import { HeaterHistoryModal } from '../components/HeaterHistoryModal';
 import type { DryingPlan, HeaterSensorKind } from '../api/client';
+import type { AirPurifierMode } from '../api/client';
 import { FilamentHoverCard, EmptySlotHoverCard } from '../components/FilamentHoverCard';
 import { AssignSpoolModal } from '../components/AssignSpoolModal';
 import { DRYING_CONTROL_HEIGHT, DRYING_FOCUS_RING, DRYING_TOUCH_HEIGHT, DryerSlotTiles, DryerSlotsHeader, DryingPlanSummary, DryingStatusView, type DryerTile } from '../components/DryingPopoverParts';
@@ -225,6 +226,7 @@ import { LinkTagModal, type LinkTagTarget } from '../components/LinkTagModal';
 import { ConfigureAmsSlotModal } from '../components/ConfigureAmsSlotModal';
 import { useToast } from '../contexts/ToastContext';
 import { ChamberLight } from '../components/icons/ChamberLight';
+import { AirPurifierIcon } from '../components/icons/AirPurifierIcon';
 import { PlateClearedIcon } from '../components/icons/PlateClearedIcon';
 import { SkipObjectsModal, SkipObjectsIcon } from '../components/SkipObjectsModal';
 import { FileUploadModal } from '../components/FileUploadModal';
@@ -2395,6 +2397,7 @@ function PrinterCard({
   const [showPauseConfirm, setShowPauseConfirm] = useState(false);
   const [showSpeedMenu, setShowSpeedMenu] = useState<number | null>(null);
   const [showAirductMenu, setShowAirductMenu] = useState<number | null>(null);
+  const [showAirPurifierMenu, setShowAirPurifierMenu] = useState<number | null>(null);
   const [showBedJogMenu, setShowBedJogMenu] = useState<number | null>(null);
   const [statusControlMenu, setStatusControlMenu] = useState<string | null>(null);
   const [bedJogStep, setBedJogStep] = useState<number>(10);
@@ -3713,6 +3716,24 @@ function PrinterCard({
         ...old,
         airduct_mode: mode === 'cooling' ? 0 : 1,
       }));
+      return { previousStatus };
+    },
+    onError: (error: Error, _, context) => {
+      if (context?.previousStatus) {
+        queryClient.setQueryData(['printerStatus', printer.id], context.previousStatus);
+      }
+      showToast(error.message || t('printers.toast.failedToSendCommand'), 'error');
+    },
+  });
+
+  const airPurifierMutation = useMutation({
+    mutationFn: (mode: AirPurifierMode) => api.setAirPurifierMode(printer.id, mode),
+    onMutate: async (mode) => {
+      await queryClient.cancelQueries({ queryKey: ['printerStatus', printer.id] });
+      const previousStatus = queryClient.getQueryData(['printerStatus', printer.id]);
+      queryClient.setQueryData(['printerStatus', printer.id], (old: typeof status) =>
+        old?.air_purifier ? { ...old, air_purifier: { ...old.air_purifier, mode } } : old,
+      );
       return { previousStatus };
     },
     onError: (error: Error, _, context) => {
@@ -5912,6 +5933,83 @@ function PrinterCard({
                                       {label}
                                     </button>
                                   ))}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* E1 Air Purifier, when one is attached (#4064). Colored by the
+                          PM2.5 it reads in its filtered exhaust, like Bambu Studio's card: orange over 50,
+                          red over 100 µg/m³. */}
+                      {status.air_purifier && (() => {
+                        const purifier = status.air_purifier;
+                        const pm25 = purifier.pm25;
+                        const isOff = purifier.mode === 'off';
+                        const tone = pm25 != null && pm25 > 100
+                          ? 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-500/20'
+                          : pm25 != null && pm25 > 50
+                            ? 'bg-orange-50 dark:bg-orange-500/10 text-orange-700 dark:text-orange-400 hover:bg-orange-500/20'
+                            : isOff
+                              ? 'bg-bambu-dark text-bambu-gray/50 hover:bg-bambu-dark-tertiary hover:text-white'
+                              : 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20';
+                        const pmColor = pm25 != null && pm25 > 100
+                          ? 'text-red-400'
+                          : pm25 != null && pm25 > 50
+                            ? 'text-orange-400'
+                            : 'text-white';
+                        const modeLabel = purifier.mode ? t(`printers.airPurifier.modes.${purifier.mode}`) : '—';
+                        const canControl = hasPermission('printers:control');
+                        // Bambu Studio's order.
+                        const modes: AirPurifierMode[] = ['auto', 'max', 'standard', 'silent', 'off'];
+                        return (
+                          <div className="relative">
+                            <button
+                              onClick={() => setShowAirPurifierMenu(showAirPurifierMenu === printer.id ? null : printer.id)}
+                              className={`${iconControlClass} ${tone}`}
+                              title={`${t('printers.airPurifier.title')}: ${modeLabel}${pm25 != null ? ` · ${t('printers.airPurifier.pm25')} ${pm25} µg/m³` : ''}`}
+                            >
+                              <AirPurifierIcon className="w-[var(--pc-i4,1rem)] h-[var(--pc-i4,1rem)]" />
+                            </button>
+                            {showAirPurifierMenu === printer.id && (
+                              <>
+                                <div className="fixed inset-0 z-40" onClick={() => setShowAirPurifierMenu(null)} />
+                                <div className="absolute bottom-full left-0 mb-1 z-50 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded-lg shadow-lg py-1 min-w-[170px]">
+                                  <p className="px-3 pt-1 pb-1.5 text-xs font-medium text-white">{t('printers.airPurifier.title')}</p>
+                                  <dl className="px-3 pb-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+                                    <dt className="text-bambu-gray">{t('printers.airPurifier.pm25')}</dt>
+                                    <dd className={`text-right tabular-nums ${pmColor}`}>{pm25 != null ? `${pm25} µg/m³` : '—'}</dd>
+                                    <dt className="text-bambu-gray">{t('printers.airPurifier.fan')}</dt>
+                                    <dd className="text-right tabular-nums text-white">{purifier.fan_rpm != null ? `${purifier.fan_rpm.toLocaleString()} rpm` : '—'}</dd>
+                                    {/* No filter counter (f_to 0): no row. */}
+                                    {purifier.filter_used_percent != null && (
+                                      <>
+                                        <dt className="text-bambu-gray">{t('printers.airPurifier.filterUsed')}</dt>
+                                        <dd className="text-right tabular-nums text-white">{purifier.filter_used_percent}%</dd>
+                                      </>
+                                    )}
+                                  </dl>
+                                  <div className="border-t border-bambu-dark-tertiary pt-1">
+                                    {modes.map((mode) => (
+                                      <button
+                                        key={mode}
+                                        disabled={!status.connected || !canControl}
+                                        title={canControl ? undefined : t('printers.permission.noControl')}
+                                        onClick={() => {
+                                          airPurifierMutation.mutate(mode);
+                                          setShowAirPurifierMenu(null);
+                                        }}
+                                        className={`w-full text-left px-3 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                                          purifier.mode === mode
+                                            ? 'text-bambu-green bg-bambu-green/10'
+                                            : 'text-white hover:bg-bambu-dark-tertiary'
+                                        }`}
+                                      >
+                                        {t(`printers.airPurifier.modes.${mode}`)}
+                                      </button>
+                                    ))}
+                                  </div>
                                 </div>
                               </>
                             )}

@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from backend.app import main as main_module
-from backend.app.services.bambu_mqtt import BambuMQTTClient, NozzleInfo, PrinterState
+from backend.app.services.bambu_mqtt import AirPurifierState, BambuMQTTClient, NozzleInfo, PrinterState
 from backend.app.services.printer_manager import ams_units_to_dicts, printer_state_to_dict, resolve_expected_tray
 
 
@@ -129,6 +129,52 @@ class TestAChangeAloneIsPushed:
         await _push(ws_mgr, _push_state(**change))
 
         assert ws_mgr.send_printer_status.await_count == 2
+
+
+def _purifier(**fields) -> AirPurifierState:
+    return AirPurifierState(
+        **{"present": True, "gear": 15, "pm25": 3, "rpm": 2803, "filter_used": 5, "filter_life": 720, **fields}
+    )
+
+
+class TestTheAirPurifierIsPushed:
+    """The E1's mode is also set on the printer's screen and its PM2.5 tints
+    the card, so on an idle printer they must move the key themselves (#4064)."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [
+            (AirPurifierState(), _purifier()),  # plugged in
+            (_purifier(), AirPurifierState()),  # unplugged
+            (_purifier(), _purifier(gear=1)),  # Auto -> Silent
+            (_purifier(), _purifier(pm25=60)),  # crosses 50: orange
+            (_purifier(pm25=60), _purifier(pm25=101)),  # crosses 100: red
+            (_purifier(pm25=101), _purifier(pm25=3)),  # back to green
+            (_purifier(pm25=None), _purifier()),  # first reading
+            (_purifier(), _purifier(filter_used=72)),
+        ],
+    )
+    async def test_a_change_is_pushed(self, ws_mgr, before, after):
+        await _push(ws_mgr, _push_state(air_purifier=before))
+        await _push(ws_mgr, _push_state(air_purifier=after))
+
+        assert ws_mgr.send_printer_status.await_count == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("before", "after"), [(3, 50), (51, 100), (101, 400)])
+    async def test_pm25_inside_its_band_is_not(self, ws_mgr, before, after):
+        await _push(ws_mgr, _push_state(air_purifier=_purifier(pm25=before)))
+        await _push(ws_mgr, _push_state(air_purifier=_purifier(pm25=after)))
+
+        assert ws_mgr.send_printer_status.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_the_fan_rpm_alone_is_not(self, ws_mgr):
+        await _push(ws_mgr, _push_state(air_purifier=_purifier()))
+        await _push(ws_mgr, _push_state(air_purifier=_purifier(rpm=2790)))
+
+        assert ws_mgr.send_printer_status.await_count == 1
 
 
 def _client() -> BambuMQTTClient:

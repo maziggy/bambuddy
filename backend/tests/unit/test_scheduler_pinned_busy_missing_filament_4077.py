@@ -9,7 +9,7 @@ nothing.
 """
 
 import json
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -21,6 +21,7 @@ from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
     _BROWN_TEXT,
     _DEFICIT_TEXT,
     _add_item,
+    _dispatched,
     _get,
     _mode,
     _run,
@@ -153,6 +154,103 @@ class TestPrintingPrinter:
 
         assert (await _get(ctx, item_id)).waiting_reason == f"Waiting for filament: {_BROWN_TEXT} | Busy: X1C-1"
         assert waiting.await_count == 1
+
+
+class TestStoredMapping:
+    """The job's own mapping counts while it fits the printer, as on an idle printer."""
+
+    @staticmethod
+    def _two_pla_slots_one_pla_tray(scheduler):
+        """A plate with two PLA slots on a printer with one PLA tray; the matcher itself is real."""
+        tray = {"type": "PLA", "color": "#000000", "tray_info_idx": "", "ams_id": 0, "tray_id": 0, "global_tray_id": 0}
+
+        async def required(db, item):
+            return [{"slot_id": slot, "type": "PLA", "color": "#000000", "used_grams": 10} for slot in (1, 2)]
+
+        return [
+            patch.object(scheduler, "_get_filament_requirements", AsyncMock(side_effect=required)),
+            patch.object(scheduler, "_build_loaded_filaments", MagicMock(return_value=[tray])),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_two_slots_mapped_by_hand_to_one_tray_read_plain_busy(self, ctx):
+        """The matcher never gives two slots one tray; the job prints as mapped once the printer is free."""
+        await _mode(ctx)
+        item_id = await _add_item(ctx, printer_id=1, ams_mapping="[0, 0]")
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        async def one_pass(idle):
+            return await _run(
+                ctx,
+                scheduler,
+                waiting=waiting,
+                real_unmatched=True,
+                idle=lambda pid: idle,
+                extra_patches=self._two_pla_slots_one_pla_tray(scheduler),
+            )
+
+        await one_pass(idle=False)
+        assert (await _get(ctx, item_id)).waiting_reason == "Busy: X1C-1"
+        assert scheduler.filament_holds_snapshot().get(item_id) in (None, [])
+        waiting.assert_not_awaited()
+
+        assert _dispatched(await one_pass(idle=True)) == [item_id]
+
+    @pytest.mark.asyncio
+    async def test_the_same_job_without_a_mapping_names_the_second_slot(self, ctx):
+        """Left to the matcher, slot 2 gets no tray, on the busy printer as on the idle one."""
+        await _mode(ctx)
+        item_id = await _add_item(ctx, printer_id=1)
+        scheduler = PrintScheduler()
+
+        await _run(
+            ctx,
+            scheduler,
+            real_unmatched=True,
+            idle=lambda pid: False,
+            extra_patches=self._two_pla_slots_one_pla_tray(scheduler),
+        )
+
+        assert (await _get(ctx, item_id)).waiting_reason.startswith("Waiting for filament: PLA")
+
+    @pytest.mark.asyncio
+    async def test_a_mapping_to_a_tray_no_longer_loaded_does_not_count(self, ctx):
+        """The spool was taken out since: dispatch would match again, so the missing filament is named."""
+        await _mode(ctx)
+        item_id = await _add_item(ctx, printer_id=1, ams_mapping="[0, 3]")
+        scheduler = PrintScheduler()
+
+        await _run(
+            ctx,
+            scheduler,
+            real_unmatched=True,
+            idle=lambda pid: False,
+            extra_patches=self._two_pla_slots_one_pla_tray(scheduler),
+        )
+
+        assert (await _get(ctx, item_id)).waiting_reason.startswith("Waiting for filament: PLA")
+
+    @pytest.mark.asyncio
+    async def test_without_a_mapping_here_the_jobs_own_columns_name_no_short_spool(self, ctx):
+        """The stored mapping does not fit and nothing matches: its short spool is not what the job would use."""
+        await _mode(ctx)
+        item_id = await _add_item(ctx, printer_id=1, ams_mapping="[7]")
+        scheduler = PrintScheduler()
+
+        await _run(
+            ctx,
+            scheduler,
+            deficit_items={item_id},
+            idle=lambda pid: False,
+            extra_patches=[
+                *_mapping(scheduler, None),
+                patch.object(scheduler, "_stored_mapping_conflict", AsyncMock(return_value="tray 7 is not loaded")),
+            ],
+        )
+
+        assert (await _get(ctx, item_id)).waiting_reason == "Busy: X1C-1"
+        assert scheduler.filament_holds_snapshot().get(item_id) in (None, [])
 
 
 class TestPrinterKeptFree:

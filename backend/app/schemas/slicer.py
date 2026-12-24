@@ -252,6 +252,15 @@ class SliceRequest(BaseModel):
             "source. ``>= 1`` slices that one plate."
         ),
     )
+    one_file_per_plate: bool = Field(
+        default=False,
+        description=(
+            "Only with ``plate=0`` on a 3MF that has several plates: slice each plate "
+            'on its own and save it as its own file ("<name> - plate N") instead of '
+            "one multi-plate 3MF (#2818). Ignored for any other plate and for a "
+            "source with a single plate."
+        ),
+    )
     export_3mf: bool = Field(
         default=False,
         description="If true, request a 3MF response with embedded G-code instead of raw G-code.",
@@ -403,6 +412,23 @@ class SliceRequest(BaseModel):
         ),
     )
 
+    copies: int = Field(
+        default=1,
+        ge=1,
+        le=100,
+        description=(
+            "3MF only. How many copies of the plate to print on one bed (#3865). "
+            "Above 1, Bambuddy repeats every object on the plate that many times "
+            "(painting, modifiers and per-object settings kept) and slices with "
+            "auto-arrange on, whatever ``auto_arrange`` says: the slicer lays the "
+            "copies out, and the slice fails when they do not fit on the bed. "
+            "Needs one plate, so not ``plate=0``. ``object_rotations`` name the "
+            "source's own instances and apply to every copy; their moves are "
+            "ignored. An STL, or more than 400 objects with the copies, fails the "
+            "slice job."
+        ),
+    )
+
     @field_validator("bed_type")
     @classmethod
     def check_bed_type(cls, value: str | None) -> str | None:
@@ -469,6 +495,9 @@ class SliceRequest(BaseModel):
             normalised.append("#" + value[1:].upper())
         self.filament_colours = normalised
 
+        if self.copies > 1 and self.plate == 0:
+            raise ValueError("copies need one plate: pick a plate instead of slicing all of them")
+
         # The slicer pairs the map with the loaded filaments index by index,
         # so a map of another length cannot mean what the caller intended.
         if self.filament_map is not None and len(self.filament_map) != len(self.filament_presets):
@@ -501,6 +530,10 @@ class SliceResponse(BaseModel):
     # somewhere the user isn't looking, with no signal, is what made #2810
     # impossible to reproduce from the UI.
     external_write_fallback: str | None = None
+    # Every file the slice made, in plate order, when it made one per plate
+    # (``one_file_per_plate``); the fields above describe the first of them.
+    # ``None`` for a slice that made a single file.
+    library_file_ids: list[int] | None = None
 
 
 class SliceArchiveResponse(BaseModel):
@@ -514,3 +547,5 @@ class SliceArchiveResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # As on SliceResponse: every archive the slice made, one per plate.
+    archive_ids: list[int] | None = None

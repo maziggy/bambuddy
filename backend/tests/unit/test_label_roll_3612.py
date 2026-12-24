@@ -195,7 +195,17 @@ def test_long_name_continues_on_the_next_line_of_a_roll_label(layout):
 
 
 @pytest.mark.parametrize(
-    "template", ["box_40x30", "box_62x29", "ams_holder_74x33", "ams_holder_75x55", "avery_5160", "avery_l7160"]
+    "template",
+    [
+        "box_40x30",
+        "box_62x29",
+        "dymo_11352",
+        "dymo_99012",
+        "ams_holder_74x33",
+        "ams_holder_75x55",
+        "avery_5160",
+        "avery_l7160",
+    ],
 )
 @pytest.mark.parametrize("name", ["Lava Red", LONG_NAME])
 def test_built_in_templates_keep_the_hex_code(template, name):

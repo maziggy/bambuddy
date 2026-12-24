@@ -129,6 +129,7 @@ export function LabelSheetLayoutEditor({
           >
             <option value="a4">{t('inventory.labels.custom.pageA4', 'A4 (210 × 297 mm)')}</option>
             <option value="letter">{t('inventory.labels.custom.pageLetter', 'US Letter (215.9 × 279.4 mm)')}</option>
+            <option value="4x6">{t('inventory.labels.custom.page4x6', '4 × 6 in (101.6 × 152.4 mm)')}</option>
           </select>
         </label>
         {NUMBER_INPUTS.map(({ field, i18nKey, fallback, unit }) => (

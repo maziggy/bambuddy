@@ -2562,6 +2562,18 @@ describe('QueuePage', () => {
       expect(patchBody!.manual_start).toBe(true);
       expect('gcode_injection' in patchBody!).toBe(false);
     });
+
+    it("shows the server's reason when the edit is refused (#4026)", async () => {
+      const reason = "owner created this job and can't print on that cost center";
+      server.use(http.patch('/api/v1/queue/bulk', () => HttpResponse.json({ detail: reason }, { status: 403 })));
+
+      const dialog = await openBulkEdit();
+      const stagedRow = screen.getByText('Staged (manual start)').closest('div')!;
+      await userEvent.click(within(stagedRow).getByText('On'));
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+
+      expect(await screen.findByText(reason)).toBeInTheDocument();
+    });
   });
 
   describe("a job's own label (#3847)", () => {

@@ -1,6 +1,6 @@
 """PDF spool label rendering.
 
-Six fixed templates:
+Eight fixed templates:
 
 - ``ams_holder_74x33`` — 74×33 mm single label, matches the printable label
   STL bundled with the Makerworld AMS Filament Label Holder (model 752566).
@@ -10,8 +10,12 @@ Six fixed templates:
 - ``box_40x30``  — 40×30 mm single label, common DK/Brother roll size and a
   good fit for filament-bag/storage-bin labels (#809 follow-up). Roomy
   layout — swatch, QR, full text column with hex code.
-- ``box_62x29``  — 62×29 mm single label, sized for Brother PT/QL and Dymo
-  generic small labels. One label per page.
+- ``box_62x29``  — 62×29 mm single label, the size of Brother's DK-11209.
+  One label per page.
+- ``dymo_11352`` — 54×25 mm single label, DYMO 11352 return address labels
+  (#4032). One label per page, printed through the DYMO driver.
+- ``dymo_99012`` — 89×36 mm single label, DYMO 99012 and the transparent
+  99013 address labels (#4032).
 - ``avery_5160`` — US Letter sheet, 25.4×66.7 mm × 30 per sheet.
 - ``avery_l7160`` — A4 sheet, 38.1×63.5 mm × 21 per sheet.
 
@@ -58,7 +62,7 @@ import qrcode
 from PIL import Image
 from reportlab.lib.colors import Color, HexColor, black, white
 from reportlab.lib.pagesizes import A4, letter
-from reportlab.lib.units import mm
+from reportlab.lib.units import inch, mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as rl_canvas
@@ -154,6 +158,8 @@ TemplateName = Literal[
     "ams_holder_75x55",
     "box_40x30",
     "box_62x29",
+    "dymo_11352",
+    "dymo_99012",
     "avery_5160",
     "avery_l7160",
 ]
@@ -688,13 +694,18 @@ def _draw_label_roomy(
 # sheets and pages are shared.
 DrawLabel = Callable[[rl_canvas.Canvas, float, float, float, float, Any, bool, frozenset[Any]], None]
 
-PageSize = Literal["a4", "letter"]
+PageSize = Literal["a4", "letter", "4x6"]
 
-_PAGE_SIZES: dict[str, tuple[float, float]] = {"a4": A4, "letter": letter}
+# "4x6" is portrait 4 × 6 inch thermal label stock (#4069).
+_PAGE_SIZES: dict[str, tuple[float, float]] = {"a4": A4, "letter": letter, "4x6": (4 * inch, 6 * inch)}
 # The same pages in millimetres, for the fit check. Written out rather than
 # derived from the points above so the dialog (labelSheetLayout.ts) can use the
 # very same numbers: letter[0] / mm is 215.8999…, not 215.9.
-PAGE_SIZES_MM: dict[str, tuple[float, float]] = {"a4": (210.0, 297.0), "letter": (215.9, 279.4)}
+PAGE_SIZES_MM: dict[str, tuple[float, float]] = {
+    "a4": (210.0, 297.0),
+    "letter": (215.9, 279.4),
+    "4x6": (101.6, 152.4),
+}
 
 # Bounds on a sheet layout (#3296). The minimum label is what the roomy layout
 # can fill: from 20 mm tall a label leaves the tight layout (which drops the QR
@@ -813,6 +824,8 @@ _SINGLE_LABEL_SIZES_MM: dict[str, tuple[float, float]] = {
     "ams_holder_75x55": (75.0, 55.0),
     "box_40x30": (40.0, 30.0),
     "box_62x29": (62.0, 29.0),
+    "dymo_11352": (54.0, 25.0),
+    "dymo_99012": (89.0, 36.0),
 }
 
 _SHEET_TEMPLATES: dict[str, SheetLayout] = {

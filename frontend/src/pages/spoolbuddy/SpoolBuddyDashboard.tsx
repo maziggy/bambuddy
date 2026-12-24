@@ -26,25 +26,27 @@ function tagsEquivalent(a: string | null | undefined, b: string | null | undefin
   return aNorm.endsWith(bNorm) || bNorm.endsWith(aNorm);
 }
 
-// Color palette for the cycling spool animation
-const SPOOL_COLORS = [
-  '#00AE42', '#FF6B35', '#3B82F6', '#EF4444', '#A855F7',
-  '#FBBF24', '#14B8A6', '#EC4899', '#F97316', '#22C55E',
-];
+// Above this many grams of stable weight a spool counts as lying on the scale
+const SPOOL_ON_SCALE_GRAMS = 20;
+// A stable weight that differs this much from the last one is another spool
+const SPOOL_SWAP_GRAMS = 50;
+// How long a spool lies there without a tag before the user is asked to turn it.
+// The reader keeps searching all the time.
+const TURN_HINT_DELAY_MS = 4000;
 
-// --- Idle state with slow color-cycling spool ---
-function IdleSpool() {
+type ScanState = 'ready' | 'searching' | 'turn';
+
+const SCAN_STATE_COLORS: Record<ScanState, string> = {
+  ready: '#34D399',
+  searching: '#60A5FA',
+  turn: '#FDA172',
+};
+
+// --- Idle state: the spool icon shows the scan state ---
+// Green when ready, blue while a tag is searched, orange when turning the spool may help.
+function IdleSpool({ scanState }: { scanState: ScanState }) {
   const { t } = useTranslation();
-  const [colorIndex, setColorIndex] = useState(0);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setColorIndex((prev) => (prev + 1) % SPOOL_COLORS.length);
-    }, 5000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const currentColor = SPOOL_COLORS[colorIndex];
+  const currentColor = SCAN_STATE_COLORS[scanState];
 
   return (
     <div className="flex flex-col items-center text-center">
@@ -67,32 +69,53 @@ function IdleSpool() {
           ))}
         </div>
 
-        {/* Spool icon with lightweight radial glow */}
-        <div className="relative overflow-hidden rounded-full">
-          <div
-            className="absolute inset-0 rounded-full opacity-30 spoolbuddy-spool-glow"
-            style={{
-              background: `radial-gradient(circle, ${currentColor} 0%, transparent 70%)`,
-            }}
+        {/* Spool as a fine ring; while searching an arc runs around it (transform only) */}
+        <svg className="relative" width={112} height={112} viewBox="0 0 100 100" fill="none" strokeWidth={4}>
+          <circle
+            cx="50"
+            cy="50"
+            r="42"
+            fill={currentColor}
+            fillOpacity={0.12}
+            stroke={currentColor}
+            strokeOpacity={scanState === 'ready' ? 1 : 0.25}
           />
-          <div className="relative" style={{ transition: 'opacity 140ms linear' }}>
-            <SpoolIcon color={currentColor} isEmpty={false} size={100} />
-          </div>
-        </div>
+          <circle cx="50" cy="50" r="13" stroke={currentColor} />
+        </svg>
+        {scanState !== 'ready' && (
+          <svg
+            className="absolute spoolbuddy-search-arc"
+            width={112}
+            height={112}
+            viewBox="0 0 100 100"
+            fill="none"
+            strokeWidth={4}
+          >
+            <path d="M50 8A42 42 0 0 1 92 50" stroke={currentColor} strokeLinecap="round" />
+          </svg>
+        )}
       </div>
 
       {/* Text content */}
       <div className="space-y-2">
-        <p className="text-xl font-medium text-zinc-300">
-          {t('spoolbuddy.dashboard.readyToScan', 'Ready to scan')}
+        <p className="text-3xl font-medium text-zinc-100">
+          {scanState === 'searching'
+            ? t('spoolbuddy.dashboard.searchingTag', 'Searching for tag…')
+            : scanState === 'turn'
+              ? t('spoolbuddy.dashboard.stillSearching', 'Still searching…')
+              : t('spoolbuddy.dashboard.readyToScan', 'Ready to scan')}
         </p>
-        <p className="text-sm text-zinc-500">
-          {t('spoolbuddy.dashboard.idleMessage', 'Place a spool on the scale to identify it')}
+        <p className="text-xl text-zinc-300 text-balance">
+          {scanState === 'searching'
+            ? t('spoolbuddy.dashboard.searchingTagHint', 'Keep the spool still')
+            : scanState === 'turn'
+              ? t('spoolbuddy.dashboard.stillSearchingHint', "Turn the spool slowly. Spools without a tag can't be detected.")
+              : t('spoolbuddy.dashboard.idleMessage', 'Place a spool on the scale to identify it')}
         </p>
       </div>
 
       {/* Subtle hint */}
-      <div className="mt-6 flex items-center gap-2 text-sm text-zinc-600">
+      <div className="mt-6 flex items-center gap-2 text-base text-zinc-400">
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
@@ -250,6 +273,40 @@ export function SpoolBuddyDashboard() {
   const currentTagData = sbState.unknownTagUid ? sbState.unknownTagData : null;
   const currentWeight = sbState.weight;
   const weightStable = sbState.weightStable;
+
+  // Which spool lies on the scale: 0 when it is empty, otherwise counted up with each
+  // spool put on it. Only a stable weight changes the answer, so drift, taring or a hand
+  // turning the spool doesn't flicker between the states. The scale may not report it as
+  // empty when spools are swapped quickly, so a spool-sized step counts as another spool.
+  const [spoolOnScale, setSpoolOnScale] = useState(0);
+  const lastStableWeight = useRef<number | null>(null);
+  useEffect(() => {
+    if (currentWeight === null) {
+      lastStableWeight.current = null;
+      setSpoolOnScale(0);
+      return;
+    }
+    if (!weightStable) return;
+    const previous = lastStableWeight.current ?? 0;
+    lastStableWeight.current = currentWeight;
+    if (currentWeight <= SPOOL_ON_SCALE_GRAMS) {
+      setSpoolOnScale(0);
+    } else if (previous <= SPOOL_ON_SCALE_GRAMS || Math.abs(currentWeight - previous) >= SPOOL_SWAP_GRAMS) {
+      setSpoolOnScale((n) => n + 1);
+    }
+  }, [currentWeight, weightStable]);
+
+  // Starts over with each spool, ends when the scale is empty, and waits while a tag is
+  // read: a spool being lifted off loses its tag before the scale reports empty.
+  const [turnHint, setTurnHint] = useState(false);
+  const hasTag = currentTagId !== null;
+  useEffect(() => {
+    setTurnHint(false);
+    if (spoolOnScale === 0 || hasTag) return;
+    const timer = setTimeout(() => setTurnHint(true), TURN_HINT_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [spoolOnScale, hasTag]);
+  const scanState: ScanState = spoolOnScale === 0 || hasTag ? 'ready' : turnHint ? 'turn' : 'searching';
 
   // Stabilized scale display: only update when change exceeds threshold to prevent bouncing
   const stableDisplayWeight = useRef<number | null>(null);
@@ -702,7 +759,7 @@ export function SpoolBuddyDashboard() {
                   onClose={handleCloseSpoolCard}
                 />
               ) : (
-                <IdleSpool />
+                <IdleSpool scanState={scanState} />
               )}
             </div>
           </div>

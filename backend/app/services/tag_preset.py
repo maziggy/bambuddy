@@ -35,7 +35,9 @@ way to apply it (#3514).
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -50,6 +52,9 @@ class _Seen:
     awaiting_answer: bool = False  # a preset was sent; the next id is the printer's answer
     tag_idx: str = ""  # the id the tag set at the load; "" when no load was seen
     sent_idx: str = ""  # the filament id of the preset last sent here
+    retried: bool = False  # the send was refused or never applied and was sent again (#4037)
+    waiting: bool = False  # a send waits for the AMS to finish a load (#4037)
+    settled: bool = False  # that wait is over: the next send goes whatever the AMS reports
 
 
 # (printer_id, ams_id, tray_id) -> what the slot last reported, for one spool.
@@ -119,6 +124,7 @@ def _should_decide(
         # The same spool loaded again after the slot reported empty.
         seen.tray_info_idx = tray_info_idx
         seen.tag_idx = tray_info_idx
+        seen.retried = False
         return True
     if tag_read:
         # Not on the tag's profile (the re-read still running, say): the report
@@ -154,6 +160,109 @@ def _sent(key: tuple[int, int, int], ok: bool, sent_idx: str = "") -> None:
     else:
         # Nothing reached the printer: the next report decides again.
         seen.tray_info_idx = None
+
+
+def claim_retry(printer_id: int, ams_id: int, tray_id: int, expected_idx: str) -> bool:
+    """True once per load when the preset sent over the tag did not take and is to be sent again (#4037).
+
+    Called when the read-back after a send times out. A printer can refuse the
+    send right after it read the tag (a P3C answered result=fail with no reason),
+    and the slot then reports the tag's id, which the wait for the printer's
+    answer takes for a report from before the send: nothing tried again. Sent
+    once more after the read-back window, when the slot has settled. Only for
+    this module's own send while it still waits for the printer's answer (a
+    report with another id ends the wait), and once per load, so a printer that
+    keeps refusing is not sent it again and again. The send itself goes only
+    while the slot reports the tag's profile, as after a Re-read RFID.
+    """
+    seen = _seen.get((printer_id, ams_id, tray_id))
+    if (
+        seen is None
+        or seen.retried
+        or not seen.awaiting_answer
+        or not seen.sent_idx
+        or not _same_id(seen.sent_idx, expected_idx)
+    ):
+        return False
+    seen.retried = True
+    return True
+
+
+# How long a send waits for the AMS to go idle before it goes anyway (#4037).
+AMS_SETTLE_TIMEOUT = 300.0
+AMS_SETTLE_POLL = 2.0
+
+
+def _ams_busy(printer_id: int) -> bool:
+    """The AMS reports activity: loading, unloading, purging or reading a tag.
+
+    A P3C refuses ``ams_filament_setting`` while it loads (#4037), and keeps
+    ``ams_status`` non-zero from the start of a load to the end of the purge
+    (#4051).
+    """
+    from backend.app.services.printer_manager import printer_manager
+
+    main = getattr(printer_manager.get_status(printer_id), "ams_status_main", 0)
+    return isinstance(main, int) and not isinstance(main, bool) and main != 0
+
+
+async def wait_until_ams_settled(printer_id: int) -> None:
+    """Return once the AMS is idle, or after ``AMS_SETTLE_TIMEOUT``, so a stuck status holds nothing for ever."""
+    deadline = time.monotonic() + AMS_SETTLE_TIMEOUT
+    while _ams_busy(printer_id) and time.monotonic() < deadline:
+        await asyncio.sleep(AMS_SETTLE_POLL)
+
+
+async def send_when_ams_settled(printer_id: int, ams_id: int, tray_id: int, user_id: int | None) -> None:
+    """Send the spool's preset once the AMS has finished its load (#4037).
+
+    Sent the way a Re-read RFID sends it, so it goes only while the slot still
+    reports the tag's profile. Never raises.
+    """
+    key = (printer_id, ams_id, tray_id)
+    try:
+        await wait_until_ams_settled(printer_id)
+        seen = _seen.get(key)
+        if seen is not None:
+            seen.waiting = False
+            seen.settled = True
+        from backend.app.api.routes.printers import _apply_tag_preset_after_refresh
+
+        await _apply_tag_preset_after_refresh(printer_id, ams_id, tray_id, user_id)
+    except Exception as exc:
+        logger.warning("Spool preset not sent after the load on AMS%d-T%d: %s", ams_id, tray_id, exc)
+    finally:
+        seen = _seen.get(key)
+        if seen is not None:
+            seen.waiting = False
+            seen.settled = False
+
+
+def _held_for_load(key: tuple[int, int, int], user_id: int | None) -> bool:
+    """True when the send is to wait for the AMS to finish a load; the wait is then started (#4037).
+
+    A slot whose wait is over sends at once, also when the AMS still reports
+    activity after the timeout. A slot already waiting starts no second wait.
+    """
+    seen = _seen.get(key)
+    if seen is None or seen.settled:
+        return False
+    if seen.waiting:
+        return True
+    printer_id, ams_id, tray_id = key
+    if not _ams_busy(printer_id):
+        return False
+    seen.waiting = True
+    logger.info(
+        "Spool preset for printer %d AMS%d-T%d waits until the AMS has finished loading",
+        printer_id,
+        ams_id,
+        tray_id,
+    )
+    from backend.app.core.tasks import spawn_background_task
+
+    spawn_background_task(send_when_ams_settled(printer_id, ams_id, tray_id, user_id), name=f"tag-preset-{key}")
+    return True
 
 
 async def _lookup_user(db: AsyncSession, user_id: int | None, user=None):
@@ -268,6 +377,8 @@ async def apply_internal_spool_preset(
         or not _should_decide(key, f"inventory:{spool.id}", current_idx, new_load, tag_read)
     ):
         return False
+    if _held_for_load(key, assigned_by_user_id):
+        return False
     try:
         from backend.app.api.routes.inventory import apply_spool_to_slot_via_mqtt
         from backend.app.services.printer_manager import printer_manager
@@ -333,6 +444,8 @@ async def apply_spoolman_spool_preset(
         return False
     key = (printer_id, ams_id, tray_id)
     if not _should_decide(key, f"spoolman:{spool_id}", current_tray_info_idx, new_load, tag_read):
+        return False
+    if _held_for_load(key, assigned_by_user_id):
         return False
     try:
         from backend.app.api.routes._spoolman_helpers import _map_spoolman_spool

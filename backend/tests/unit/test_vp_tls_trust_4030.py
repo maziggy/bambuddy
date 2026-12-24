@@ -51,6 +51,7 @@ def _client_context(ca_path: Path) -> ssl.SSLContext:
     # Verifies the chain like a slicer; the test certificate names the host's
     # LAN address, not 127.0.0.1, so the name itself is not checked.
     context = ssl.create_default_context(cafile=str(ca_path))
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.check_hostname = False
     return context
 

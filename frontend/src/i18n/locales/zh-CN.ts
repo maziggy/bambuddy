@@ -1041,6 +1041,19 @@ export default {
       cooling: '制冷',
       heating: '加热',
     },
+    airPurifier: {
+      title: '空气净化器',
+      pm25: 'PM2.5',
+      fan: '风扇',
+      filterUsed: '滤网已用',
+      modes: {
+        auto: '自动',
+        max: '最大',
+        standard: '标准',
+        silent: '静音',
+        off: '关闭',
+      },
+    },
     noSdCard: '无SD',
     door: {
       open: '开',
@@ -6737,6 +6750,12 @@ export default {
     overrideForFilament: '{{name}} 的耗材覆盖',
     sameTypeDifferentColorDetail: '相同类型，不同颜色：需要 {{required}}，槽位为 {{loaded}}',
     requiredTypeNotInPrinter: '打印机中未找到所需的耗材类型。',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "热端不符",
+    slotOnOtherHotend: "此槽位供给另一个热端；文件是为 {{hotend}} 切片的",
+    noSlotOnHotend: "{{hotend}} 的槽位中没有此耗材",
+    wrongHotendNotice: "此打印机的每个槽位供给各自的热端。请将耗材装入文件切片所用热端的槽位。",
+    wrongHotendNoticeWaits: "此打印机的每个槽位供给各自的热端。请将耗材装入文件切片所用热端的槽位。在此之前任务会一直等待。",
     filamentBlockedSlot: '您的组无法使用 {{filament}}',
     filamentBlockedFile: '此文件使用了您的组无法用于打印的耗材：{{filaments}}',
     whenToPrint: '何时打印',
@@ -10218,6 +10237,9 @@ export default {
     plateIsClear: "打印板已清理",
     or: "或",
     noStock: "库存已用完",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "{{diameter}} mm {{flow}} 热端",
+    hotendAnyFlow: "{{diameter}} mm 热端",
     short: {
       plain: "{{filament}}不足",
       in: "{{slots}} 中的{{filament}}不足",

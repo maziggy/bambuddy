@@ -10251,7 +10251,12 @@ export default {
     lastPrintFailedHint: "Prüfe den Drucker und setze dann fort, damit diese Aufträge starten.",
     jobCount_one: "{{count}} Auftrag",
     jobCount_other: "{{count}} Aufträge",
+    plateFitted: "Jetzt eingelegt: {{plate}}",
+    plateSwapped: "Platte gewechselt",
+    plateSwappedOn: "Gewechselt auf {{printer}}",
     kind: {
+      swapPlate: "Druckplatte wechseln zu {{plate}}",
+      swapPlateOn: "Druckplatte wechseln zu {{plate}} auf",
       plateClear: "Bestätigen, dass die Druckplatte geräumt ist",
       loadFilament: "Filament einlegen",
       startStaged: "Bereitgestellten Auftrag starten",

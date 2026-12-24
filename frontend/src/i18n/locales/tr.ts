@@ -10178,7 +10178,12 @@ export default {
     lastPrintFailedHint: "Yazıcıyı kontrol edin, ardından bu işlerin başlaması için devam ettirin.",
     jobCount_one: "{{count}} iş",
     jobCount_other: "{{count}} iş",
+    plateFitted: "Şu anda takılı: {{plate}}",
+    plateSwapped: "Plaka değiştirildi",
+    plateSwappedOn: "Değiştirildi: {{printer}}",
     kind: {
+      swapPlate: "Baskı plakasını {{plate}} ile değiştirin",
+      swapPlateOn: "Baskı plakasını {{plate}} ile değiştirin, yazıcı:",
       plateClear: "Plakanın boş olduğunu onaylayın",
       loadFilament: "Filament yükleyin",
       startStaged: "Bekleyen işi başlat",

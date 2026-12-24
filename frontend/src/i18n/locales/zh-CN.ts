@@ -10234,7 +10234,12 @@ export default {
     lastPrintFailedHint: "检查打印机后恢复，这些任务即可开始。",
     jobCount_one: "{{count}} 个任务",
     jobCount_other: "{{count}} 个任务",
+    plateFitted: "当前安装：{{plate}}",
+    plateSwapped: "已更换打印板",
+    plateSwappedOn: "已在 {{printer}} 上更换",
     kind: {
+      swapPlate: "将打印板更换为 {{plate}}",
+      swapPlateOn: "将打印板更换为 {{plate}}，打印机：",
       plateClear: "确认打印板已清理",
       loadFilament: "装入耗材",
       startStaged: "启动已暂存的任务",

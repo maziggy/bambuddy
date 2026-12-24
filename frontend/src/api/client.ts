@@ -3233,6 +3233,7 @@ export interface DiscoveredTasmotaDevice {
 // "To do" list of everything the queue waits on (#3615).
 export type QueueTodoKind =
   | 'plate_clear'
+  | 'swap_plate'
   | 'plate_changer_empty'
   | 'no_sd_card'
   | 'load_filament'
@@ -3261,12 +3262,15 @@ export interface QueueTodoEntry {
   filaments: QueueTodoFilament[];
   // Model-group load_filament: printers where loading lets the job start.
   // last_print_failed: the printers whose failed last print holds the jobs.
+  // swap_plate: the printers, any one of which takes the plate.
   printers: { id: number; name: string }[];
   detail: string | null;
   // plate_changer_empty: the count a refill resets the plate changer to (#3575).
   plate_capacity?: number | null;
   // last_print_failed: the model whose printers Resume clears (#4021).
   model?: string | null;
+  // swap_plate: the build plate to put on, and the one on the printer now when there is only one printer (#1306).
+  plate?: { base_type: string; pattern: string | null; label: string; fitted: string | null } | null;
 }
 export interface QueueTodoGroup {
   printer_id: number | null;

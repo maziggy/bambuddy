@@ -10305,7 +10305,12 @@ export default {
     lastPrintFailedHint: "Check the printer, then resume to let these jobs start.",
     jobCount_one: "{{count}} job",
     jobCount_other: "{{count}} jobs",
+    plateFitted: "Fitted now: {{plate}}",
+    plateSwapped: "Plate swapped",
+    plateSwappedOn: "Swapped on {{printer}}",
     kind: {
+      swapPlate: "Swap the build plate to {{plate}}",
+      swapPlateOn: "Swap the build plate to {{plate}} on",
       plateClear: "Confirm the plate is clear",
       loadFilament: "Load filament",
       startStaged: "Start the staged job",

@@ -699,9 +699,20 @@ class QueueTodoPrinter(BaseModel):
     name: str
 
 
+class QueueTodoPlate(BaseModel):
+    """The build plate a swap_plate entry asks for (#1306)."""
+
+    base_type: str
+    pattern: str | None = None
+    label: str
+    # What is on the printer now; None when the entry lists several printers.
+    fitted: str | None = None
+
+
 class QueueTodoEntry(BaseModel):
     kind: Literal[
         "plate_clear",
+        "swap_plate",
         "plate_changer_empty",
         "no_sd_card",
         "load_filament",
@@ -715,13 +726,16 @@ class QueueTodoEntry(BaseModel):
     # What a load_filament entry waits for: filaments to load, or spools that are too short.
     filaments: list[QueueTodoFilament] = []
     # Printers where loading ``filaments`` lets a model job start, or whose failed
-    # last print holds it (last_print_failed); empty for other kinds.
+    # last print holds it (last_print_failed), or any one of which takes the
+    # plate (swap_plate); empty for other kinds.
     printers: list[QueueTodoPrinter] = []
     detail: str | None = None
     # plate_changer_empty: the count a refill resets the plate changer to (#3575).
     plate_capacity: int | None = None
     # last_print_failed: the model whose printers Resume clears (#4021).
     model: str | None = None
+    # swap_plate: the build plate to put on (#1306).
+    plate: QueueTodoPlate | None = None
 
 
 class QueueTodoGroup(BaseModel):

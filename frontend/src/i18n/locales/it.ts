@@ -10236,7 +10236,12 @@ export default {
     lastPrintFailedHint: "Controlla la stampante, poi riprendi perché questi lavori partano.",
     jobCount_one: "{{count}} lavoro",
     jobCount_other: "{{count}} lavori",
+    plateFitted: "Installato ora: {{plate}}",
+    plateSwapped: "Piatto cambiato",
+    plateSwappedOn: "Cambiato su {{printer}}",
     kind: {
+      swapPlate: "Cambia il piatto di stampa con {{plate}}",
+      swapPlateOn: "Cambia il piatto di stampa con {{plate}} su",
       plateClear: "Conferma che il piatto è libero",
       loadFilament: "Carica il filamento",
       startStaged: "Avvia il lavoro in attesa",

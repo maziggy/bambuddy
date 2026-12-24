@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { Palette, Play, ShieldAlert, PowerOff, Loader2, SquareStack, PackagePlus, ArchiveRestore, MemoryStick, ListTodo, AlertCircle, PlayCircle } from 'lucide-react';
+import { Palette, Play, ShieldAlert, PowerOff, Loader2, SquareStack, PackagePlus, ArchiveRestore, MemoryStick, ListTodo, AlertCircle, PlayCircle, Layers } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import type { QueueTodo, QueueTodoEntry, QueueTodoFilament, QueueTodoGroup, QueueTodoKind } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
@@ -13,9 +13,11 @@ import { PlateClearedIcon } from './icons/PlateClearedIcon';
 import { QUEUE_TODO_KEY } from '../hooks/useQueueTodo';
 import { useStartQueueItem } from '../hooks/useStartQueueItem';
 import { formatAssignmentSlotLabel } from '../utils/amsHelpers';
+import { BUILD_PLATES_QUERY_KEY } from '../utils/buildPlates';
 
 const KIND_ICON: Record<QueueTodoKind, React.ComponentType<{ className?: string }>> = {
   plate_clear: PlateClearedIcon,
+  swap_plate: Layers,
   plate_changer_empty: SquareStack,
   no_sd_card: MemoryStick,
   load_filament: Palette,
@@ -28,6 +30,7 @@ const KIND_ICON: Record<QueueTodoKind, React.ComponentType<{ className?: string 
 
 const KIND_TEXT_KEY: Record<QueueTodoKind, string> = {
   plate_clear: 'queueTodo.kind.plateClear',
+  swap_plate: 'queueTodo.kind.swapPlate',
   plate_changer_empty: 'queueTodo.kind.plateChangerEmpty',
   no_sd_card: 'queueTodo.kind.noSdCard',
   load_filament: 'queueTodo.kind.loadFilament',
@@ -107,6 +110,19 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
     },
   });
 
+  // Same call and permission as the plate picker on the printer card (#1306).
+  // Nothing to confirm: a printer that is printing is not listed.
+  const swapPlate = useMutation({
+    mutationFn: (printerId: number) =>
+      api.setInstalledPlate(printerId, entry.plate?.base_type ?? null, entry.plate?.pattern ?? null),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['printers'] });
+      queryClient.invalidateQueries({ queryKey: BUILD_PLATES_QUERY_KEY });
+      queryClient.invalidateQueries({ queryKey: QUEUE_TODO_KEY });
+    },
+    onError: (error: Error) => showToast(error.message || t('printers.buildPlate.swapFailed'), 'error'),
+  });
+
   // Same call, permission and confirmation as the queue page's Resume banner (#4021).
   const [showResumeConfirm, setShowResumeConfirm] = useState(false);
   const resumeModel = useMutation({
@@ -132,7 +148,7 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
 
   const jobs = entry.jobs;
   const modelPrinters =
-    (entry.kind === 'load_filament' || entry.kind === 'last_print_failed') && group.printer_id == null
+    (entry.kind === 'load_filament' || entry.kind === 'last_print_failed' || entry.kind === 'swap_plate') && group.printer_id == null
       ? entry.printers
       : [];
   // Every filament of the entry is loaded but too little: a spool to replace, not one to load.
@@ -164,6 +180,29 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
         <PlateClearedIcon className="w-4 h-4" />
         {t('queueTodo.plateIsClear')}
       </button>
+    );
+  } else if (entry.kind === 'swap_plate' && entry.plate) {
+    const canSwap = hasPermission('printers:control');
+    action = (
+      <div className="flex flex-wrap gap-2 min-w-0">
+        {entry.printers.map((printer) => (
+          <button
+            key={printer.id}
+            type="button"
+            onClick={() => swapPlate.mutate(printer.id)}
+            disabled={!canSwap || swapPlate.isPending}
+            title={canSwap ? undefined : t('printers.permission.noControl')}
+            className="flex items-center gap-1.5 min-w-0 max-w-full px-3 py-1.5 min-h-[36px] text-sm rounded-md bg-bambu-green/20 text-bambu-green hover:bg-bambu-green/30 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Layers className="w-4 h-4 flex-shrink-0" />
+            <span className="truncate">
+              {entry.printers.length > 1
+                ? t('queueTodo.plateSwappedOn', { printer: printer.name })
+                : t('queueTodo.plateSwapped')}
+            </span>
+          </button>
+        ))}
+      </div>
     );
   } else if (entry.kind === 'plate_changer_empty' && group.printer_id != null) {
     action = canClearPlate ? (
@@ -264,9 +303,12 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
               {t(
                 entry.kind === 'last_print_failed'
                   ? 'queueTodo.kind.lastPrintFailedOn'
-                  : shortOnly
-                    ? 'queueTodo.kind.replaceSpoolOn'
-                    : 'queueTodo.kind.loadFilamentOn',
+                  : entry.kind === 'swap_plate'
+                    ? 'queueTodo.kind.swapPlateOn'
+                    : shortOnly
+                      ? 'queueTodo.kind.replaceSpoolOn'
+                      : 'queueTodo.kind.loadFilamentOn',
+                { plate: entry.plate?.label },
               )}{' '}
               {modelPrinters.map((p, i) => (
                 <span key={p.id}>
@@ -278,11 +320,14 @@ function EntryRow({ group, entry, onNavigate, onOpenQueue, onStart, startPending
               ))}
             </>
           ) : (
-            t(shortOnly ? 'queueTodo.kind.replaceSpool' : (KIND_TEXT_KEY[entry.kind] ?? 'queueTodo.title'))
+            t(shortOnly ? 'queueTodo.kind.replaceSpool' : (KIND_TEXT_KEY[entry.kind] ?? 'queueTodo.title'), { plate: entry.plate?.label })
           )}
         </div>
         {(entry.kind === 'sensor_interlock' || entry.kind === 'restore_file') && entry.detail && (
           <div className="text-xs text-bambu-gray-light">{entry.detail}</div>
+        )}
+        {entry.plate?.fitted && (
+          <div className="text-xs text-bambu-gray-light">{t('queueTodo.plateFitted', { plate: entry.plate.fitted })}</div>
         )}
         {entry.kind === 'last_print_failed' && (
           <div className="text-xs text-bambu-gray-light">{t('queueTodo.lastPrintFailedHint')}</div>

@@ -10302,7 +10302,12 @@ export default {
     lastPrintFailedHint: "Controleer de printer en hervat dan, zodat deze taken starten.",
     jobCount_one: "{{count}} opdracht",
     jobCount_other: "{{count}} opdrachten",
+    plateFitted: "Nu geplaatst: {{plate}}",
+    plateSwapped: "Plaat gewisseld",
+    plateSwappedOn: "Gewisseld op {{printer}}",
     kind: {
+      swapPlate: "Wissel de printplaat naar {{plate}}",
+      swapPlateOn: "Wissel de printplaat naar {{plate}} op",
       plateClear: "Bevestig dat de bouwplaat leeg is",
       loadFilament: "Filament laden",
       startStaged: "Gereedstaande opdracht starten",

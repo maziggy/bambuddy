@@ -10305,7 +10305,12 @@ export default {
     lastPrintFailedHint: "Zkontrolujte tiskárnu a pak pokračujte, aby se tyto úlohy spustily.",
     jobCount_one: "{{count}} úloha",
     jobCount_other: "Úlohy: {{count}}",
+    plateFitted: "Nyní nasazená: {{plate}}",
+    plateSwapped: "Podložka vyměněna",
+    plateSwappedOn: "Vyměněno na {{printer}}",
     kind: {
+      swapPlate: "Vyměnit tiskovou podložku za {{plate}}",
+      swapPlateOn: "Vyměnit tiskovou podložku za {{plate}} na",
       plateClear: "Potvrďte, že je podložka volná",
       loadFilament: "Zaveďte filament",
       startStaged: "Spusťte připravenou úlohu",

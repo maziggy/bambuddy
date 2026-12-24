@@ -15,6 +15,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 
 KIND_PLATE_CLEAR = "plate_clear"
+KIND_SWAP_PLATE = "swap_plate"
 KIND_PLATE_CHANGER_EMPTY = "plate_changer_empty"
 KIND_NO_SD_CARD = "no_sd_card"
 KIND_SENSOR_INTERLOCK = "sensor_interlock"
@@ -28,6 +29,7 @@ KIND_RESTORE_FILE = "restore_file"
 # any job first, then the filament, then the jobs that only wait for a start.
 _KIND_ORDER = (
     KIND_PLATE_CLEAR,
+    KIND_SWAP_PLATE,
     KIND_PLATE_CHANGER_EMPTY,
     KIND_NO_SD_CARD,
     KIND_SENSOR_INTERLOCK,
@@ -113,6 +115,17 @@ def normalize_hex(value: object) -> str:
     return f"#{raw.upper()}"
 
 
+@dataclass(frozen=True)
+class PlateSwap:
+    """The build plate a job needs on a printer that has another one on it (#1306)."""
+
+    base_type: str
+    pattern: str | None
+    label: str
+    # The plate on the printer now, as text.
+    fitted: str = field(default="", compare=False)
+
+
 @dataclass
 class TodoJob:
     """A pending job as the list needs it."""
@@ -138,6 +151,12 @@ class TodoJob:
     # model, the printers whose failed last print holds it. Resuming the model
     # is what lets it start.
     gate_failed: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    # Build plate tracking (#1306), both empty while it is off, for a job that
+    # takes any plate and for one the scheduler does not look at yet: the
+    # printers whose plate suits the job, and what the others would need. A
+    # printer that is printing is in the first at most: nobody can swap it now.
+    plate_fits: frozenset[int] = frozenset()
+    plate_swaps: Mapping[int, PlateSwap] = field(default_factory=dict)
 
 
 @dataclass
@@ -199,6 +218,53 @@ def _without_trays(filaments: Iterable[TodoFilament]) -> tuple[TodoFilament, ...
     return tuple(replace(f, short_trays=()) if f.short_trays else f for f in filaments)
 
 
+@dataclass
+class _SwapRow:
+    # None for a job whose plate is on already: it only keeps that plate there.
+    swap: PlateSwap | None
+    printer_ids: frozenset[int]
+    jobs: list[TodoJob]
+
+
+def plate_swap_rows(jobs: Iterable[TodoJob], visible: Iterable[int]) -> list[_SwapRow]:
+    """The build plate swaps worth making, for the jobs in queue order (#1306).
+
+    One row is one swap, on any one of its printers. A job that some printer's
+    plate suits needs none: it waits for that printer. Jobs for the same plate
+    share a row, and a printer is never asked for two plates at once: the first
+    job in the queue decides, whether it needs a swap or the plate that is on.
+    """
+    visible = frozenset(visible)
+    rows: list[_SwapRow] = []
+    for job in jobs:
+        if job.trashed_files:
+            continue
+        if job.plate_fits:
+            rows.append(_SwapRow(None, job.plate_fits, [job]))
+            continue
+        by_plate: dict[PlateSwap, set[int]] = {}
+        for pid, swap in job.plate_swaps.items():
+            if pid in visible:
+                by_plate.setdefault(swap, set()).add(pid)
+        if not by_plate:
+            continue
+        shared = next(
+            (r for r in rows if r.swap is not None and r.printer_ids & by_plate.get(r.swap, set())),
+            None,
+        )
+        if shared is not None:
+            shared.jobs.append(job)
+            continue
+        # Alternatives can need different plates; any one of them will do.
+        swap, printer_ids = max(by_plate.items(), key=lambda kv: len(kv[1]))
+        # Each earlier row takes one of its printers, so there must be one left.
+        if sum(1 for r in rows if r.printer_ids & printer_ids) >= len(printer_ids):
+            continue
+        fitted = job.plate_swaps[next(iter(printer_ids))].fitted if len(printer_ids) == 1 else ""
+        rows.append(_SwapRow(replace(swap, fitted=fitted), frozenset(printer_ids), [job]))
+    return [r for r in rows if r.swap is not None]
+
+
 def build_todo(
     jobs: list[TodoJob],
     printers: Mapping[int, str],
@@ -243,6 +309,7 @@ def build_todo(
                 "detail": None,
                 "printers": [],
                 "plate_capacity": None,
+                "plate": None,
                 **extra,
             }
         elif "_filaments" in extra:
@@ -272,6 +339,27 @@ def build_todo(
         group.entries[(kind, ())]["detail"] = detail or None
         if kind == KIND_PLATE_CHANGER_EMPTY:
             group.entries[(kind, ())]["plate_capacity"] = (plate_changer_empty or {}).get(pid)
+
+    for number, row in enumerate(plate_swap_rows(jobs, printers)):
+        assert row.swap is not None
+        ids = sorted(row.printer_ids)
+        first = row.jobs[0]
+        # With one printer to swap on, the entry is that printer's.
+        only = ids[0] if len(ids) == 1 else None
+        for job in row.jobs:
+            add(
+                group_for(only, first.model_key, first.model_label, index_of[first.id]),
+                KIND_SWAP_PLATE,
+                (number,),
+                job,
+                plate={
+                    "base_type": row.swap.base_type,
+                    "pattern": row.swap.pattern,
+                    "label": row.swap.label,
+                    "fitted": row.swap.fitted or None,
+                },
+                printers=[{"id": pid, "name": printers[pid]} for pid in ids],
+            )
 
     for job in jobs:
         index = index_of[job.id]

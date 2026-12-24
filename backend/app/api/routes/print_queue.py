@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import zipfile
+from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -94,12 +95,15 @@ from backend.app.services.printer_manager import printer_manager
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_item_printer import PRINTER_RESOLVED_DEFAULTS, drop_printer_resolved
 from backend.app.services.queue_position import lock_queue_positions, max_queue_position, next_queue_position
-from backend.app.services.queue_todo import TodoJob, build_todo
+from backend.app.services.queue_todo import PlateSwap, TodoJob, build_todo
 from backend.app.utils.bed_types import (
     PLATE_TYPE_ANY,
     PLATE_TYPE_FROM_FILE,
+    InstalledPlate,
     bed_type_label,
     normalize_bed_type,
+    plate_label,
+    plate_mismatch,
 )
 from backend.app.utils.printer_models import (
     gcode_mismatch_message,
@@ -1239,6 +1243,46 @@ def _may_start_item(
     return True
 
 
+def _todo_plates(
+    item: PrintQueueItem,
+    printer_ids: Iterable[int],
+    fitted: Mapping[int, InstalledPlate | None],
+    models: Mapping[int, str | None],
+    printing: Collection[int],
+) -> tuple[frozenset[int], dict[int, PlateSwap]]:
+    """Which of *printer_ids* have a plate for *item*, and what the others need (#1306).
+
+    The scheduler's own test (``plate_mismatch``), so the list and the hold agree.
+    A printer whose plate is not recorded, a job that takes any plate and one
+    whose plate is not known yet ask for nothing.
+    """
+    fits: set[int] = set()
+    swaps: dict[int, PlateSwap] = {}
+    for pid in printer_ids:
+        if item.printer_id is None and item.variants:
+            model = (models.get(pid) or "").lower()
+            types = [
+                v.required_plate_type
+                for v in item.variants
+                if v.target_model.lower() == model and v.library_file is not None and v.library_file.deleted_at is None
+            ]
+        else:
+            types = [item.required_plate_type]
+        if not types or any(not t or t == PLATE_TYPE_ANY for t in types):
+            return frozenset(), {}
+        # A pattern was chosen for the item's own file, as in the scheduler.
+        needs = [(t, item.required_plate_pattern if t == item.required_plate_type else None) for t in types if t]
+        plate = fitted.get(pid)
+        if plate is None or any(plate_mismatch(plate, t, pattern) is None for t, pattern in needs):
+            fits.add(pid)
+        elif pid not in printing:
+            base_type, pattern = needs[0]
+            swaps[pid] = PlateSwap(
+                base_type, pattern, plate_label(base_type, pattern), plate_label(plate.base_type, plate.pattern)
+            )
+    return frozenset(fits), swaps
+
+
 @router.get("/todo", response_model=QueueTodoResponse)
 async def queue_todo(
     db: AsyncSession = Depends(get_db, scope="function"),
@@ -1255,6 +1299,7 @@ async def queue_todo(
     from backend.app.api.routes.settings import get_setting, setting_is_true
     from backend.app.services.print_scheduler import (
         _could_take_printer,
+        _print_running,
         _scheduled_later,
         _trashed_library_files,
         plate_changer_reads_empty,
@@ -1294,6 +1339,8 @@ async def queue_todo(
         Printer.is_active,
         Printer.plate_capacity,
         Printer.plates_remaining,
+        Printer.installed_plate_type,
+        Printer.installed_plate_pattern,
     )
     if (clause := printer_scope.where_strict(Printer.id)) is not None:
         printer_query = printer_query.where(clause)
@@ -1309,6 +1356,26 @@ async def queue_todo(
     # The scheduler sends a model job only to the printers its creator may use
     # (#1727), so its printer entries are limited to those; read once per creator.
     creator_scopes: dict[int | None, PrinterScope] = {}
+
+    # Build plates (#1306), read only while they are tracked.
+    fitted_plates: dict[int, InstalledPlate | None] | None = None
+    printing: set[int] = set()
+    if setting_is_true(await get_setting(db, "build_plate_tracking_enabled")):
+        fitted_plates = {
+            row.id: InstalledPlate(row.installed_plate_type, row.installed_plate_pattern)
+            if row.installed_plate_type
+            else None
+            for row in printer_rows
+        }
+        on_printer = await db.execute(
+            select(PrintQueueItem.printer_id).where(
+                PrintQueueItem.printer_id.is_not(None),
+                or_(PrintQueueItem.status == "printing", PrintQueueItem.dispatching_at.is_not(None)),
+            )
+        )
+        claimed = {pid for pid in on_printer.scalars() if pid is not None}
+        printing = {pid for pid in printer_names if _print_running(pid, claimed)}
+    printer_model_names = {row.id: row.model for row in printer_rows}
 
     jobs: list[TodoJob] = []
     for item in items:
@@ -1342,6 +1409,12 @@ async def queue_todo(
                     db, item, gate_model, item.target_location, creator_scopes[item.created_by_id]
                 )
                 gate_failed[gate_model] = tuple(sorted(failed))
+        # A staged job waits for its start, not for a plate yet.
+        plate_fits, plate_swaps = (
+            _todo_plates(item, ids, fitted_plates, printer_model_names, printing)
+            if fitted_plates is not None and not item.manual_start and item.dispatching_at is None
+            else (frozenset(), {})
+        )
         jobs.append(
             TodoJob(
                 item.id,
@@ -1354,6 +1427,8 @@ async def queue_todo(
                 can_start,
                 _trashed_library_files(item),
                 gate_failed,
+                plate_fits,
+                plate_swaps,
             )
         )
 

@@ -10234,7 +10234,12 @@ export default {
     lastPrintFailedHint: "檢查印表機後恢復，這些工作即可開始。",
     jobCount_one: "{{count}} 個工作",
     jobCount_other: "{{count}} 個工作",
+    plateFitted: "目前安裝：{{plate}}",
+    plateSwapped: "已更換列印板",
+    plateSwappedOn: "已在 {{printer}} 上更換",
     kind: {
+      swapPlate: "將列印板更換為 {{plate}}",
+      swapPlateOn: "將列印板更換為 {{plate}}，印表機：",
       plateClear: "確認列印板已清空",
       loadFilament: "裝入耗材",
       startStaged: "啟動待命的工作",

@@ -10304,7 +10304,12 @@ export default {
     lastPrintFailedHint: "Sprawdź drukarkę, a potem wznów, aby te zadania mogły ruszyć.",
     jobCount_one: "Zadania: {{count}}",
     jobCount_other: "Zadania: {{count}}",
+    plateFitted: "Teraz założona: {{plate}}",
+    plateSwapped: "Płyta zmieniona",
+    plateSwappedOn: "Zmieniono w {{printer}}",
     kind: {
+      swapPlate: "Zmień płytę roboczą na {{plate}}",
+      swapPlateOn: "Zmień płytę roboczą na {{plate}} w",
       plateClear: "Potwierdź, że płyta jest pusta",
       loadFilament: "Załaduj filament",
       startStaged: "Uruchom przygotowane zadanie",

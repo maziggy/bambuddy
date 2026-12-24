@@ -36,6 +36,8 @@ export function useAssignedSlots(spoolmanMode: boolean, enabled: boolean, refetc
     staleTime: 0,
   });
   const slots = useMemo((): AssignedSlot[] => {
+    // A query that is off still answers with what another page has loaded.
+    if (!enabled) return [];
     if (spoolmanMode) {
       return (spoolman.data ?? []).map((row) => ({
         printerId: row.printer_id,
@@ -58,7 +60,7 @@ export function useAssignedSlots(spoolmanMode: boolean, enabled: boolean, refetc
       notSent: row.fingerprint_type == null,
       waitsForInsert: row.fingerprint_type?.trim() === '',
     }));
-  }, [spoolmanMode, local.data, spoolman.data]);
+  }, [enabled, spoolmanMode, local.data, spoolman.data]);
   return { slots, isFetched: spoolmanMode ? spoolman.isFetched : local.isFetched };
 }
 

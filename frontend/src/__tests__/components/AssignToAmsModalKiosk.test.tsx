@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { render } from '../utils';
 
 vi.mock('../../api/client', () => ({
@@ -156,6 +156,19 @@ describe.each([
       render(modal());
       await screen.findByText('Off, unknown');
       expect(buttons()[1]).toBeDisabled();
+    });
+
+    it('leaves the web dialog as it was, also with the slots another page has loaded', async () => {
+      const AfterInventoryPage = () => {
+        const client = useQueryClient();
+        const slot = { printer_id: X1C, ams_id: 0, tray_id: 0 };
+        client.setQueryData(['spool-assignments'], [{ ...slot, spool_id: 9, fingerprint_type: null }]);
+        client.setQueryData(['spoolman-slot-assignments'], [{ ...slot, spoolman_spool_id: 9, pending_config: true }]);
+        return modal({ variant: 'dialog' });
+      };
+      render(<AfterInventoryPage />);
+      await screen.findAllByTestId('ams-slot');
+      expect(screen.queryByText('Pending')).toBeNull();
     });
 
     it('keeps the web form on its dropdown', async () => {

@@ -209,6 +209,17 @@ class ConnectionManager:
         key_ids = set(key_ids)
         await self._close(lambda c: getattr(c.state, "bambuddy_scope_principal", (None, None))[1] in key_ids)
 
+    async def close_app(self, app_id: int, user_id: int | None = None):
+        """Close the sockets a connected app opened with its login token, every
+        user's or only ``user_id``'s, once its access is revoked. The user's own
+        sockets (their dashboard) stay."""
+        await self._close(
+            lambda c: (
+                getattr(c.state, "bambuddy_app_id", None) == app_id
+                and (user_id is None or getattr(c.state, "bambuddy_principal_user_id", None) == user_id)
+            )
+        )
+
     async def _close(self, matches):
         async with self._lock:
             theirs = [c for c in self.active_connections if matches(c)]

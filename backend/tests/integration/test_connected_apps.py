@@ -140,7 +140,13 @@ class TestSignIn:
             params={"client_id": app["client_id"], "redirect_uri": CALLBACK},
         )
         assert info.status_code == 200
-        assert info.json() == {"app_name": "Bambuddy Orders", "username": "shopworker", "already_granted": False}
+        assert info.json() == {
+            "app_name": "Bambuddy Orders",
+            "username": "shopworker",
+            "already_granted": False,
+            "client_type": "confidential",
+            "acts_as_user": False,
+        }
 
         code, verifier = await _code(async_client, operator["token"], app)
         response = await _exchange(async_client, app, code, verifier)

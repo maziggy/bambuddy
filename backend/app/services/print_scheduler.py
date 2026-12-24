@@ -171,6 +171,9 @@ from backend.app.utils.tray_ids import (
 
 logger = logging.getLogger(__name__)
 
+# `ams_status` main value while the AMS loads or unloads filament (#4051).
+AMS_MAIN_FILAMENT_CHANGE = 1
+
 
 def _plate_clear_holds(printer_id: int, require_plate_clear: bool) -> bool:
     """Whether the plate-clear gate holds this printer's queue right now.
@@ -8373,6 +8376,14 @@ class PrintScheduler:
         idle = state.state in ("IDLE", "FINISH", "FAILED")
         if not idle:
             logger.debug("Printer %d: not idle — state=%s", printer_id, state.state)
+            return False
+
+        # A filament load or unload is running (#4051). The print state stays IDLE
+        # or FINISH through it, and on a P3C the hotend already reports the
+        # filament loaded while the routine is still feeding and purging, so a
+        # start sent then is refused by the printer.
+        if getattr(state, "ams_status_main", 0) == AMS_MAIN_FILAMENT_CHANGE:
+            logger.debug("Printer %d: not idle — filament change in progress", printer_id)
             return False
 
         # A print would run from the SD card the firmware is being written to.

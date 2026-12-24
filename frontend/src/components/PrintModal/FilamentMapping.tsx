@@ -17,6 +17,7 @@ import type { FilamentMappingProps, RackGroupInfo } from './types';
 import { useUiSettings } from '../../hooks/useUiSettings';
 import { useFilamentPolicies } from '../../hooks/useFilamentPolicies';
 import { filamentName } from '../../utils/filamentScope';
+import { formatRackHotend } from '../../utils/rackHotend';
 
 /**
  * Filament mapping UI for comparing required filaments with loaded AMS slots.
@@ -164,6 +165,32 @@ export function FilamentMapping({
       filamentPolicies,
       externalSlots,
     );
+  // On an H3C / P3C a slot feeds its own hotend (#3883): a slot is "wrong
+  // hotend" rather than "type not found" when the filament is loaded, only not
+  // on the hotend the file was sliced for.
+  const hasWrongHotend = filamentComparison.some((f) => f.wrongHotend);
+  // Only an auto slot holds the job; a hand pick is sent as mapped. A hand pick
+  // on another hotend or of another type sends skip_filament_check for the
+  // whole job, and then no slot holds it.
+  const skipsStartCheck = filamentComparison.some((f) => f.isManual && (f.wrongHotend || f.status === 'mismatch'));
+  const waitsForHotend = !skipsStartCheck && filamentComparison.some((f) => f.wrongHotend && !f.isManual);
+  // A manual pick of the wrong type on another hotend has both problems, and
+  // the type one still shows; only an auto slot that is unmatched because the
+  // filament sits on other hotends is a hotend problem alone.
+  const typeNotFound = (item: (typeof filamentComparison)[number]) =>
+    item.status === 'mismatch' && (item.isManual || !item.wrongHotend);
+  const hasMissingType = filamentComparison.some(typeNotFound);
+  const wrongHotendText = (item: (typeof filamentComparison)[number]) =>
+    t(item.isManual ? 'printModal.slotOnOtherHotend' : 'printModal.noSlotOnHotend', {
+      hotend: formatRackHotend(t, {
+        diameter: item.nozzle_diameter,
+        volumeType: item.volume_type,
+      }),
+    });
+  const wrongHotendTitle = (item: (typeof filamentComparison)[number]) =>
+    typeNotFound(item)
+      ? `${t('printModal.filamentTypeNotLoaded')}. ${wrongHotendText(item)}`
+      : wrongHotendText(item);
 
   // Filaments this file needs that the user's group may not print with
   // (#3522). The server refuses such a job; this says so before submitting.
@@ -319,7 +346,7 @@ export function FilamentMapping({
   // A blocked filament outranks every mismatch: Print is disabled for it (#3522).
   const statusColor = blockedReqNames.length > 0
     ? '#ef4444' // red
-    : hasTypeMismatch
+    : hasTypeMismatch || hasWrongHotend
     ? '#f97316' // orange
     : hasColorMismatch
     ? '#facc15' // yellow
@@ -365,8 +392,10 @@ export function FilamentMapping({
         <span>{plateLabel ? `${t('printModal.filamentMapping')} — ${plateLabel}` : t('printModal.filamentMapping')}</span>
         {blockedReqNames.length > 0 ? (
           <span className="text-xs text-red-700 dark:text-red-400">({t('printModal.statusBlocked')})</span>
-        ) : hasTypeMismatch ? (
+        ) : hasMissingType ? (
           <span className="text-xs text-orange-700 dark:text-orange-400">({t('printModal.statusTypeNotFound')})</span>
+        ) : hasWrongHotend ? (
+          <span className="text-xs text-orange-700 dark:text-orange-400">({t('printModal.statusWrongHotend')})</span>
         ) : hasColorMismatch ? (
           <span className="text-xs text-yellow-700 dark:text-yellow-400">({t('printModal.statusColorMismatch')})</span>
         ) : (
@@ -605,6 +634,15 @@ export function FilamentMapping({
                   <span role="img" title={blockedSlotReason(item.loaded)} aria-label={blockedSlotReason(item.loaded)}>
                     <AlertTriangle className="w-3 h-3 text-red-600 dark:text-red-400" />
                   </span>
+                ) : item.wrongHotend ? (
+                  <span
+                    data-testid="wrong-hotend"
+                    role="img"
+                    title={wrongHotendTitle(item)}
+                    aria-label={wrongHotendTitle(item)}
+                  >
+                    <AlertTriangle className="w-3 h-3 text-orange-600 dark:text-orange-400" />
+                  </span>
                 ) : item.status === 'match' ? (
                   <Check className="w-3 h-3 text-bambu-green" />
                 ) : item.status === 'type_only' ? (
@@ -671,9 +709,14 @@ export function FilamentMapping({
               {t('printModal.insufficientBudget', 'Insufficient budget for this cost center.')}
             </p>
           )}
-          {hasTypeMismatch && (
+          {hasMissingType && (
             <p className="text-xs text-orange-700 dark:text-orange-400 mt-2">
               {t('printModal.requiredTypeNotInPrinter')}
+            </p>
+          )}
+          {hasWrongHotend && (
+            <p className="text-xs text-orange-700 dark:text-orange-400 mt-2" data-testid="wrong-hotend-notice">
+              {t(waitsForHotend ? 'printModal.wrongHotendNoticeWaits' : 'printModal.wrongHotendNotice')}
             </p>
           )}
         </div>

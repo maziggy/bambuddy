@@ -10250,12 +10250,7 @@ export default {
     lastPrintFailedHint: "プリンターを確認してから再開すると、これらのジョブが開始されます。",
     jobCount_one: "{{count}} 件のジョブ",
     jobCount_other: "{{count}} 件のジョブ",
-    plateFitted: "現在のプレート: {{plate}}",
-    plateSwapped: "プレートを交換しました",
-    plateSwappedOn: "{{printer}}で交換しました",
     kind: {
-      swapPlate: "ビルドプレートを{{plate}}に交換",
-      swapPlateOn: "ビルドプレートを{{plate}}に交換するプリンター:",
       plateClear: "プレートが空であることを確認",
       loadFilament: "フィラメントをセット",
       startStaged: "待機中のジョブを開始",

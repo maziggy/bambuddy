@@ -10237,12 +10237,7 @@ export default {
     lastPrintFailedHint: "Vérifiez l'imprimante, puis reprenez pour que ces tâches démarrent.",
     jobCount_one: "{{count}} tâche",
     jobCount_other: "{{count}} tâches",
-    plateFitted: "Installé actuellement : {{plate}}",
-    plateSwapped: "Plateau remplacé",
-    plateSwappedOn: "Remplacé sur {{printer}}",
     kind: {
-      swapPlate: "Remplacer le plateau par {{plate}}",
-      swapPlateOn: "Remplacer le plateau par {{plate}} sur",
       plateClear: "Confirmer que le plateau est vide",
       loadFilament: "Charger du filament",
       startStaged: "Lancer la tâche en attente",

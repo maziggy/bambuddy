@@ -9874,12 +9874,7 @@ export default {
     lastPrintFailedHint: "프린터를 확인한 뒤 재개하면 이 작업들이 시작됩니다.",
     jobCount_one: "작업 {{count}}개",
     jobCount_other: "작업 {{count}}개",
-    plateFitted: "현재 장착됨: {{plate}}",
-    plateSwapped: "플레이트 교체 완료",
-    plateSwappedOn: "{{printer}}에서 교체 완료",
     kind: {
-      swapPlate: "빌드 플레이트를 {{plate}}(으)로 교체",
-      swapPlateOn: "빌드 플레이트를 {{plate}}(으)로 교체할 프린터:",
       plateClear: "플레이트가 비었는지 확인",
       loadFilament: "필라멘트 넣기",
       startStaged: "대기 중인 작업 시작",

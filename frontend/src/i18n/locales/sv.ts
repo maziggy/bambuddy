@@ -10333,12 +10333,7 @@ errors: {
     lastPrintFailedHint: "Kontrollera skrivaren och återuppta sedan så att jobben startar.",
     jobCount_one: "{{count}} jobb",
     jobCount_other: "{{count}} jobb",
-    plateFitted: "Monterad nu: {{plate}}",
-    plateSwapped: "Plattan är bytt",
-    plateSwappedOn: "Bytt på {{printer}}",
     kind: {
-      swapPlate: "Byt byggplatta till {{plate}}",
-      swapPlateOn: "Byt byggplatta till {{plate}} på",
       plateClear: "Bekräfta att byggplattan är tom",
       loadFilament: "Ladda filament",
       startStaged: "Starta det förberedda jobbet",

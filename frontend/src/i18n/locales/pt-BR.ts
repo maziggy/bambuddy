@@ -10236,12 +10236,7 @@ export default {
     lastPrintFailedHint: "Verifique a impressora e retome para que esses trabalhos comecem.",
     jobCount_one: "{{count}} trabalho",
     jobCount_other: "{{count}} trabalhos",
-    plateFitted: "Instalada agora: {{plate}}",
-    plateSwapped: "Placa trocada",
-    plateSwappedOn: "Trocada em {{printer}}",
     kind: {
-      swapPlate: "Trocar a placa de impressão por {{plate}}",
-      swapPlateOn: "Trocar a placa de impressão por {{plate}} em",
       plateClear: "Confirme que a mesa está livre",
       loadFilament: "Carregar filamento",
       startStaged: "Iniciar o trabalho em espera",

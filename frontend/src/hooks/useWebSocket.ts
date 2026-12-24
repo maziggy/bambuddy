@@ -505,10 +505,9 @@ export function useWebSocket() {
 
       case 'printer_build_plate_changed':
         // Another build plate was recorded on a printer (#1306): its card, and
-        // where each plate is in the settings, and the swaps on the To do list.
+        // where each plate is in the settings.
         debouncedInvalidate('printers');
         debouncedInvalidate('build-plates');
-        debouncedInvalidate('queue-todo');
         break;
 
       case 'printer_locations_changed':

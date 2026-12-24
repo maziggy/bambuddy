@@ -9856,12 +9856,7 @@ export default {
     lastPrintFailedHint: "Проверьте принтер, затем возобновите, чтобы эти задания запустились.",
     jobCount_one: "Задания: {{count}}",
     jobCount_other: "Задания: {{count}}",
-    plateFitted: "Сейчас установлена: {{plate}}",
-    plateSwapped: "Пластина заменена",
-    plateSwappedOn: "Заменена на {{printer}}",
     kind: {
-      swapPlate: "Сменить печатную пластину на {{plate}}",
-      swapPlateOn: "Сменить печатную пластину на {{plate}} на принтере",
       plateClear: "Подтвердите, что стол свободен",
       loadFilament: "Загрузите филамент",
       startStaged: "Запустить подготовленное задание",

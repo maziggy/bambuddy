@@ -2248,7 +2248,7 @@ describe('QueuePage', () => {
       printer_id: null,
       target_model: 'P1S',
       manual_start: false,
-      waiting_reason: 'Waiting for filament: P1S right (needs more filament) · priority in 60 h',
+      waiting_reason: 'Waiting for filament: P1S right: PLA Red in A3 (196 g left, needs 505 g) · priority in 60 h',
     };
 
     it('asks per printer and retries with skip_filament_check', async () => {

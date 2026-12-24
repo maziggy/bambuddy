@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.color_catalog import ColorCatalogEntry
+from backend.app.utils.filament_names import BUILTIN_FILAMENT_NAMES
 
 BAMBU_MANUFACTURER = "BAMBU LAB"
 
@@ -129,6 +130,59 @@ async def resolve_brand_color(
         return None
     entry = rows[0]
     return CatalogColor(entry.color_name, entry.extra_colors, entry.effect_type)
+
+
+async def catalog_color_name(
+    db: AsyncSession, color: str | None, material: str | None, tray_info_idx: str | None = None
+) -> str | None:
+    """The catalogue's name for the colour of a sliced filament, or None when no row has it (#4033).
+
+    The exact lookups of ``getColorName`` on the queue page, over the rows
+    ``/inventory/colors/map`` serves it: the Bambu Lab row wins, then a default
+    one, then the first. The product line of the filament's preset ("PLA Matte",
+    else its bare type) picks among the winning brand's own names, so #000000 is
+    Charcoal in PLA Matte and Black elsewhere (#2875). Rows with colour stops
+    are left out: their hex is only the first stop (#3850). The page's guesses
+    for a hex the catalogue does not have (the nearest Bambu colour, "Blue") are
+    not made here.
+    """
+    raw = (color or "").strip().lstrip("#")
+    if len(raw) == 8 and raw[6:8] == "00":
+        return "Clear"
+    if len(raw) < 6:
+        return None
+    rows = (
+        (
+            await db.execute(
+                select(ColorCatalogEntry)
+                .where(func.upper(ColorCatalogEntry.hex_color) == f"#{raw[:6].upper()}")
+                .where(ColorCatalogEntry.extra_colors.is_(None) | (ColorCatalogEntry.extra_colors == ""))
+                .order_by(ColorCatalogEntry.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    rows = [row for row in rows if row.color_name]
+    if not rows:
+        return None
+
+    def brand(row: ColorCatalogEntry) -> str:
+        return (row.manufacturer or "").strip().upper()
+
+    def priority(row: ColorCatalogEntry) -> int:
+        return (2 if brand(row) == BAMBU_MANUFACTURER else 0) + (1 if row.is_default else 0)
+
+    best = max(rows, key=priority)
+    # "Bambu PLA Matte" -> "PLA Matte": the catalogue's material has no brand.
+    preset = BUILTIN_FILAMENT_NAMES.get((tray_info_idx or "").upper()) or ""
+    line = (preset.partition(" ")[2] or material or "").strip().lower()
+    in_line = [row for row in rows if line and (row.material or "").strip().lower() == line]
+    if in_line:
+        named = max(in_line, key=priority)
+        if brand(named) == brand(best):
+            return named.color_name
+    return best.color_name
 
 
 def _normalise(name: str | None) -> str:

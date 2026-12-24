@@ -17,6 +17,7 @@ from backend.app.models.color_catalog import ColorCatalogEntry
 from backend.app.services.color_catalog_lookup import (
     CatalogColor,
     best_product_line_match,
+    catalog_color_name,
     product_line_rank,
     resolve_bambu_color,
     resolve_brand_color,
@@ -329,3 +330,52 @@ class TestBestProductLineMatch:
     def test_nothing_is_better_than_the_wrong_line(self):
         assert best_product_line_match([{"name": "Black"}], "Charcoal", "PLA Matte", "PLA") is None
         assert best_product_line_match([], "Charcoal", "PLA Matte", "PLA") is None
+
+
+class TestCatalogColorName:
+    """The name a sliced colour gets in a waiting reason (#4033), as the queue page finds it."""
+
+    @pytest.mark.asyncio
+    async def test_the_preset_names_the_product_line(self, db_session):
+        await _seed(db_session, [BAMBU_BLACK, BAMBU_CHARCOAL])
+
+        assert await catalog_color_name(db_session, "#000000", "PLA", "GFA01") == "Charcoal"
+        assert await catalog_color_name(db_session, "#000000FF", "PLA", "gfa00") == "Black"
+        # No preset, or one the table does not know: the first Bambu row.
+        assert await catalog_color_name(db_session, "#000000", "PLA") == "Black"
+        assert await catalog_color_name(db_session, "#000000", "PLA", "PFUS1234") == "Black"
+
+    @pytest.mark.asyncio
+    async def test_bambu_wins_then_a_default_row(self, db_session):
+        row = {"hex_color": "#ff0000", "material": "PLA"}
+        await _seed(
+            db_session,
+            [
+                {"manufacturer": "Own", "color_name": "My Red", **row},
+                {"manufacturer": "Polymaker", "color_name": "Poly Red", "is_default": True, **row},
+            ],
+        )
+        assert await catalog_color_name(db_session, "#FF0000", "PLA") == "Poly Red"
+
+        # Another brand's row for the bare material does not rename it.
+        await _seed(
+            db_session,
+            [{"manufacturer": "Bambu Lab", "color_name": "Red", "hex_color": "#FF0000", "material": "PLA Basic"}],
+        )
+        assert await catalog_color_name(db_session, "#FF0000", "PLA") == "Red"
+
+    @pytest.mark.asyncio
+    async def test_a_gradient_row_does_not_name_a_plain_colour(self, db_session):
+        await _seed(db_session, [{**BAMBU_BLACK, "color_name": "Solar Breeze", "extra_colors": "000000,FF0000"}])
+        assert await catalog_color_name(db_session, "#000000", "PLA") is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("color", [None, "", "#12", "#123456"])
+    async def test_no_colour_or_no_row_is_no_name(self, db_session, color):
+        await _seed(db_session, [BAMBU_BLACK])
+        assert await catalog_color_name(db_session, color, "PLA") is None
+
+    @pytest.mark.asyncio
+    async def test_a_transparent_colour_is_clear(self, db_session):
+        await _seed(db_session, [BAMBU_BLACK])
+        assert await catalog_color_name(db_session, "#00000000", "PLA") == "Clear"

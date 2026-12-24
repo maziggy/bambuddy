@@ -24,7 +24,7 @@ from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
 )
 
 PLA = TodoFilament("PLA", "")
-SHORT = "(needs more filament)"
+SHORT = _DEFICIT_TEXT
 
 
 def _todo(scheduler):
@@ -49,7 +49,7 @@ class TestModelJob:
 
         assert _dispatched(result) == []
         reason = (await _get(ctx, item_id)).waiting_reason
-        assert f"X1C-3 {SHORT}" in reason
+        assert f"X1C-3: {SHORT}" in reason
         assert " | Busy: X1C-3" in reason
         assert FilamentHold(item_id, 3, "X1C", (PLA,)) in scheduler.filament_holds_snapshot()[item_id]
 
@@ -65,7 +65,7 @@ class TestModelJob:
 
         assert _dispatched(result) == [first]
         reason = (await _get(ctx, item_id)).waiting_reason
-        assert f"X1C-3 {SHORT}" in reason
+        assert f"X1C-3: {SHORT}" in reason
         assert " | Busy: X1C-3" in reason
 
     @pytest.mark.asyncio
@@ -76,7 +76,7 @@ class TestModelJob:
         await _run(ctx, PrintScheduler(), short={1}, idle=lambda pid: False)
 
         assert (await _get(ctx, item_id)).waiting_reason == (
-            f"Waiting for filament: X1C-1 {SHORT} | Busy: X1C-1, X1C-2, X1C-3 · priority in 38 h"
+            f"Waiting for filament: X1C-1: {SHORT} | Busy: X1C-1, X1C-2, X1C-3 · priority in 38 h"
         )
 
     @pytest.mark.asyncio

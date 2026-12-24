@@ -161,7 +161,7 @@ function DeviceOfflineState() {
 
 // --- Main Dashboard ---
 export function SpoolBuddyDashboard() {
-  const { sbState, selectedPrinterId } = useOutletContext<SpoolBuddyOutletContext>();
+  const { sbState, selectedPrinterId, setSelectedPrinterId } = useOutletContext<SpoolBuddyOutletContext>();
   const { t } = useTranslation();
   const { showToast } = useToast();
 
@@ -741,7 +741,6 @@ export function SpoolBuddyDashboard() {
                   scaleWeight={liveWeight ?? displayedWeight}
                   onSyncWeight={() => refetchSpools()}
                   onAssignToAms={() => setShowAssignAmsModal(true)}
-                  isAssigned={isSpoolAssigned}
                   onUnassignFromAms={
                     (isSpoolAssigned && displayedSpool?.id != null)
                       ? () => unassignSpoolMutation.mutate(displayedSpool!.id)
@@ -777,6 +776,7 @@ export function SpoolBuddyDashboard() {
           onClose={() => setShowAssignAmsModal(false)}
           spool={effectiveModalSpool}
           printerId={selectedPrinterId}
+          onPrinterChange={setSelectedPrinterId}
           variant="kiosk"
           spoolmanMode={spoolmanMode}
         />

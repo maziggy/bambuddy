@@ -2,16 +2,19 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Loader2, Check, CheckCircle, XCircle, Layers } from 'lucide-react';
-import { api, type InventorySpool, type PrinterStatus, type AMSTray } from '../../api/client';
+import { api, type InventorySpool, type Printer, type PrinterStatus, type AMSTray } from '../../api/client';
 import { ConfirmModal } from '../ConfirmModal';
-import { AmsUnitCard, NozzleBadge } from './AmsUnitCard';
-import type { AmsThresholds } from './AmsUnitCard';
+import { AmsUnitCard, NozzleBadge, PendingBadge } from './AmsUnitCard';
+import type { AmsThresholds, PendingSpool } from './AmsUnitCard';
 import { getFillBarColor, inventoryFillOverAms, isAms3hUnit, isAms3pUnit, isAmsHtUnit, rackExternalLabel, spoolBuddyAmsName } from '../../utils/amsHelpers';
 import { EXTERNAL_AMS_ID, externalSlotIndex, externalTrayId, isRackAms, layoutAmsType, trayLayoutOf } from '../../utils/trayIds';
 import { getSwatchStyle, resolveSpoolColorName } from '../../utils/colors';
 import { spoolSwatchStyle } from './spoolPaint';
+import { useAssignedSlots, usePrinterChoices, type PrinterChoice } from '../../hooks/useSpoolBuddySlots';
 import { useUiSettings } from '../../hooks/useUiSettings';
 import { externalSlotName, useExternalSlots } from '../../utils/externalSlot';
+
+const NO_PRINTERS: Printer[] = [];
 
 function isTrayEmpty(tray: AMSTray): boolean {
   return !tray.tray_type || tray.tray_type === '';
@@ -71,6 +74,8 @@ interface AssignToAmsModalProps {
   printerId: number | null;
   variant?: 'dialog' | 'kiosk';
   spoolmanMode?: boolean;
+  /** Kiosk: an online printer was picked here, so the top bar can follow. */
+  onPrinterChange?: (printerId: number) => void;
 }
 
 export function AssignToAmsModal({
@@ -80,6 +85,7 @@ export function AssignToAmsModal({
   printerId,
   variant = 'dialog',
   spoolmanMode = false,
+  onPrinterChange,
 }: AssignToAmsModalProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -103,6 +109,10 @@ export function AssignToAmsModal({
     location: string;
   } | null>(null);
   const [pendingSlot, setPendingSlot] = useState<{ amsId: number; trayId: number } | null>(null);
+  // Kiosk: the tapped slot whose spool the printer has not received yet.
+  const [unsentSlot, setUnsentSlot] = useState<{ amsId: number; trayId: number } | null>(null);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const printerButtonsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -113,15 +123,17 @@ export function AssignToAmsModal({
       setShowMismatchConfirm(false);
       setMismatchDetails(null);
       setPendingSlot(null);
+      setUnsentSlot(null);
+      clearTimeout(closeTimer.current);
     }
   }, [isOpen, printerId, spool.id]);
 
   // Printer selection and visual presentation are separate concerns: the
   // SpoolBuddy kiosk must stay full-screen even when no printer is online and
-  // the picker is shown.
-  const showPrinterPicker = printerId === null;
-  const requiresSlotConfirmation = showPrinterPicker;
-  const targetPrinterId = printerId ?? selectedPrinterId;
+  // the picker is shown. The kiosk always offers the printers, as buttons.
+  const isKiosk = variant === 'kiosk';
+  const showPrinterPicker = isKiosk || printerId === null;
+  const requiresSlotConfirmation = !isKiosk && showPrinterPicker;
   const { data: selectablePrinters = [], isLoading: printersLoading } = useQuery({
     queryKey: ['printers'],
     queryFn: () => api.getPrinters(),
@@ -131,6 +143,17 @@ export function AssignToAmsModal({
     () => selectablePrinters.filter((candidate) => candidate.is_active !== false),
     [selectablePrinters],
   );
+  const { slots: assignedSlots } = useAssignedSlots(spoolmanMode, isOpen && isKiosk, 5000);
+  const printerChoices = usePrinterChoices(isKiosk ? activePrinters : NO_PRINTERS, assignedSlots, isOpen);
+  const defaultPrinterId = (printerChoices.find((choice) => choice.slotsKnown) ?? printerChoices[0])?.id ?? null;
+  const targetPrinterId = isKiosk ? selectedPrinterId ?? defaultPrinterId : printerId ?? selectedPrinterId;
+  const showPrinterButtons = isKiosk && activePrinters.length > 1 && printerChoices.length > 0;
+
+  // With many printers the buttons scroll: bring the selected one into view.
+  useEffect(() => {
+    if (!isOpen || !showPrinterButtons) return;
+    printerButtonsRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest' });
+  }, [isOpen, showPrinterButtons, targetPrinterId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -294,20 +317,17 @@ export function AssignToAmsModal({
     mutationFn: async ({ amsId, trayId }: { amsId: number; trayId: number }) => {
       if (!targetPrinterId) throw new Error(t('spoolbuddy.ams.noPrinter'));
 
-      if (spoolmanMode) {
-        return await api.assignSpoolmanSlot({
-          spoolman_spool_id: spool.id,
-          printer_id: targetPrinterId,
-          ams_id: amsId,
-          tray_id: trayId,
-        });
-      }
-      return await api.assignSpool({
-        spool_id: spool.id,
+      const slot = {
         printer_id: targetPrinterId,
         ams_id: amsId,
         tray_id: trayId,
-      });
+        // The kiosk's spool is the one in the user's hand: it leaves its old slot.
+        ...(isKiosk && { move: true }),
+      };
+      if (spoolmanMode) {
+        return await api.assignSpoolmanSlot({ spoolman_spool_id: spool.id, ...slot });
+      }
+      return await api.assignSpool({ spool_id: spool.id, ...slot });
     },
     onSuccess: (assignment) => {
       setStatusType('success');
@@ -339,7 +359,8 @@ export function AssignToAmsModal({
       queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments', 'all'] });
       queryClient.invalidateQueries({ queryKey: ['inventory-spools'] });
       queryClient.invalidateQueries({ queryKey: ['spoolman-inventory-spools'] });
-      setTimeout(() => onClose(), pendingConfig ? 2500 : 1500);
+      clearTimeout(closeTimer.current);
+      closeTimer.current = setTimeout(() => onClose(), pendingConfig ? 2500 : 1500);
     },
     onError: (err) => {
       setStatusType('error');
@@ -347,7 +368,30 @@ export function AssignToAmsModal({
     },
   });
 
-  const isWaiting = configureMutation.isPending;
+  // Takes back an assignment the printer has not received. Spoolman's are
+  // removed by spool; a spool assigned here or in the web dialog has one slot.
+  const removeUnsentMutation = useMutation({
+    mutationFn: async ({ amsId, trayId, spoolId }: { amsId: number; trayId: number; spoolId: number }) => {
+      if (!targetPrinterId) throw new Error(t('spoolbuddy.ams.noPrinter'));
+      if (spoolmanMode) await api.unassignSpoolmanSlot(spoolId);
+      else await api.unassignSpool(targetPrinterId, amsId, trayId);
+    },
+    onSuccess: () => {
+      setUnsentSlot(null);
+      setStatusType('success');
+      setStatusMessage(null);
+    },
+    onError: (err) => {
+      setStatusType('error');
+      setStatusMessage(err instanceof Error ? err.message : t('spoolbuddy.modal.removePendingError'));
+    },
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['spool-assignments'] }),
+      queryClient.invalidateQueries({ queryKey: ['spoolman-slot-assignments'] }),
+    ]),
+  });
+
+  const isWaiting = configureMutation.isPending || removeUnsentMutation.isPending;
 
   const getTrayForSlot = useCallback((amsId: number, trayId: number): AMSTray | null => {
     if (amsId === 254 || amsId === 255) {
@@ -357,6 +401,43 @@ export function AssignToAmsModal({
     const unit = amsUnits.find(u => u.id === amsId);
     return unit?.tray?.find(t => t.id === trayId) || null;
   }, [amsUnits, vtTrays]);
+
+  const { data: spoolmanSpools } = useQuery({
+    queryKey: ['spoolman-inventory-spools'],
+    queryFn: () => api.getSpoolmanInventorySpools(false),
+    enabled: isOpen && isKiosk && spoolmanMode,
+    staleTime: 30 * 1000,
+  });
+
+  // Kiosk: the slots of this printer whose assignment it has not received yet.
+  const unsent = useMemo(() => {
+    const map: Record<string, { spoolId: number; spool: InventorySpool | undefined }> = {};
+    for (const slot of assignedSlots) {
+      if (slot.printerId !== targetPrinterId) continue;
+      const tray = getTrayForSlot(slot.amsId, slot.trayId);
+      if (!slot.notSent && !(slot.waitsForInsert && (!tray || isTrayEmpty(tray)))) continue;
+      map[`${slot.amsId}-${slot.trayId}`] = {
+        spoolId: slot.spoolId,
+        spool: slot.spoolId === spool.id
+          ? spool
+          : spoolmanMode
+            ? spoolmanSpools?.find((candidate) => candidate.id === slot.spoolId)
+            : assignments?.find((a) => a.spool_id === slot.spoolId)?.spool ?? undefined,
+      };
+    }
+    return map;
+  }, [assignedSlots, targetPrinterId, getTrayForSlot, spool, spoolmanMode, spoolmanSpools, assignments]);
+
+  const pendingSpools = useMemo(() => Object.fromEntries(
+    Object.entries(unsent).map(([key, { spool: held }]): [string, PendingSpool] => [key, {
+      label: t('spoolbuddy.modal.pending'),
+      material: held?.material ?? '',
+      rgba: held?.rgba ?? null,
+      fill: held && held.label_weight > 0 && held.weight_used != null
+        ? Math.round(Math.max(0, held.label_weight - held.weight_used) / held.label_weight * 100)
+        : null,
+    }]),
+  ), [unsent, t]);
 
   const getSlotLocationLabel = useCallback((amsId: number, trayId: number): string => {
     if (amsId === 254 || amsId === EXTERNAL_AMS_ID) {
@@ -376,6 +457,8 @@ export function AssignToAmsModal({
   }, [t, isDualNozzle, rackExternals, trayLayout, externalSlots]);
 
   const doAssign = useCallback((amsId: number, trayId: number) => {
+    clearTimeout(closeTimer.current);
+    setUnsentSlot(null);
     setStatusType('info');
     setStatusMessage(t('spoolbuddy.modal.assigning', 'Configuring slot...'));
     configureMutation.mutate({ amsId, trayId });
@@ -433,8 +516,16 @@ export function AssignToAmsModal({
       return;
     }
 
+    if (unsent[`${amsId}-${trayId}`]) {
+      clearTimeout(closeTimer.current);
+      setUnsentSlot({ amsId, trayId });
+      setStatusMessage(null);
+      setStatusType(null);
+      return;
+    }
+
     prepareAssignment(amsId, trayId);
-  }, [requiresSlotConfirmation, isWaiting, prepareAssignment]);
+  }, [requiresSlotConfirmation, isWaiting, unsent, prepareAssignment]);
 
   const handleAssignSelectedSlot = useCallback(() => {
     if (!selectedSlot) return;
@@ -500,6 +591,25 @@ export function AssignToAmsModal({
 
   if (!isOpen) return null;
 
+  const selectPrinter = (choice: PrinterChoice) => {
+    if (choice.id === targetPrinterId) return;
+    clearTimeout(closeTimer.current);
+    setSelectedPrinterId(choice.id);
+    setUnsentSlot(null);
+    setStatusMessage(null);
+    setStatusType(null);
+    if (choice.online) onPrinterChange?.(choice.id);
+  };
+  const printerInfo = (choice: PrinterChoice): string | null => {
+    const free = choice.freeSlots === null ? null : t('spoolbuddy.modal.freeSlots', { count: choice.freeSlots });
+    if (choice.online) return free;
+    if (!choice.slotsKnown) return t('spoolbuddy.modal.printerOffUnknown');
+    return [t('spoolbuddy.modal.printerOff'), free].filter(Boolean).join(' · ');
+  };
+  // Gone once the printer has received the assignment meanwhile.
+  const unsentHere = unsentSlot ? unsent[`${unsentSlot.amsId}-${unsentSlot.trayId}`] : undefined;
+  const hasSlots = amsUnits.length > 0 || vtTrays.length > 0;
+
   const colorStyle = spoolSwatchStyle(spool) ?? getSwatchStyle(spool.rgba);
   const selectedSlotLabel = selectedSlot
     ? getSlotLocationLabel(selectedSlot.amsId, selectedSlot.trayId)
@@ -553,7 +663,49 @@ export function AssignToAmsModal({
         </button>
       </div>
 
-      {showPrinterPicker && (
+      {/* Printer buttons (kiosk) */}
+      {showPrinterButtons && (
+        <div
+          ref={printerButtonsRef}
+          role="group"
+          aria-label={t('printModal.selectPrinter')}
+          className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2 max-h-[40vh] overflow-y-auto bg-bambu-dark-secondary px-3 py-2 border-b border-[var(--border-color)] shrink-0"
+          // Scrolling them must not open the quick menu, which a swipe down from the top does.
+          onTouchStart={(event) => event.stopPropagation()}
+        >
+          {printerChoices.map((choice) => {
+            const isSelected = choice.id === targetPrinterId;
+            const info = printerInfo(choice);
+            return (
+              <button
+                key={choice.id}
+                type="button"
+                aria-pressed={isSelected}
+                disabled={isWaiting || (!choice.online && !choice.slotsKnown)}
+                onClick={() => selectPrinter(choice)}
+                className={`min-h-[44px] min-w-0 rounded-lg border px-2 text-base font-medium transition-colors disabled:opacity-50 ${
+                  isSelected
+                    ? choice.online
+                      ? 'border-bambu-green bg-bambu-green text-[#ffffff]'
+                      : 'border-bambu-green bg-bambu-dark text-white ring-1 ring-bambu-green'
+                    : choice.online
+                      ? 'border-[var(--border-color)] bg-bambu-dark text-white'
+                      : 'border-dashed border-[var(--border-color)] text-bambu-gray'
+                }`}
+              >
+                <span className="block truncate leading-tight">{choice.name}</span>
+                {info && (
+                  <span className={`block truncate text-xs font-normal leading-tight ${isSelected && choice.online ? '' : 'text-bambu-gray-light'}`}>
+                    {info}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {requiresSlotConfirmation && (
         <div className="bg-bambu-dark-secondary px-5 py-3 border-b border-[var(--border-color)] shrink-0">
           <label htmlFor="assign-spool-printer" className="flex items-center gap-2 text-sm font-medium text-white mb-2">
             <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-bambu-green text-[11px] font-bold text-[#ffffff]">1</span>
@@ -612,8 +764,10 @@ export function AssignToAmsModal({
 
       <div className="flex-1 min-h-0 flex flex-col">
         {/* AMS slots */}
-        <section className="flex min-h-[18rem] flex-col gap-3 bg-bambu-dark p-4 lg:min-h-0 lg:overflow-y-auto">
-          {showPrinterPicker && (
+        <section className={`flex flex-col bg-bambu-dark ${
+          isKiosk ? 'min-h-0 flex-1 gap-2 overflow-y-auto p-3' : 'min-h-[18rem] gap-3 p-4 lg:min-h-0 lg:overflow-y-auto'
+        }`}>
+          {requiresSlotConfirmation && (
             <div className="flex items-center gap-2 text-sm font-medium text-white shrink-0">
               <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-bambu-green text-[11px] font-bold text-[#ffffff]">2</span>
               {t('printModal.selectSlot')}
@@ -624,7 +778,11 @@ export function AssignToAmsModal({
             <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--border-color)] bg-bambu-dark-secondary p-8">
               <div className="text-center text-bambu-gray">
                 <Layers className="w-12 h-12 mx-auto mb-3 opacity-60" />
-                <p className="text-base text-bambu-gray-light">{t('printModal.selectPrinter')}</p>
+                <p className="text-base text-bambu-gray-light">
+                  {!isKiosk
+                    ? t('printModal.selectPrinter')
+                    : activePrinters.length > 0 || printersLoading ? t('common.loading') : t('common.noPrinters')}
+                </p>
               </div>
             </div>
           ) : statusLoading ? (
@@ -632,11 +790,11 @@ export function AssignToAmsModal({
               <Loader2 className="mr-2 h-5 w-5 animate-spin text-bambu-green" />
               {t('common.loading')}
             </div>
-          ) : !isConnected ? (
+          ) : !isConnected && !(isKiosk && hasSlots) ? (
             <div className="flex flex-1 items-center justify-center rounded-xl border border-red-300 bg-red-50 p-8 dark:border-red-500/30 dark:bg-red-500/5">
               <p className="text-base text-red-700 dark:text-red-300">{t('spoolbuddy.ams.printerDisconnected', 'Printer disconnected')}</p>
             </div>
-          ) : amsUnits.length === 0 && vtTrays.length === 0 ? (
+          ) : !hasSlots ? (
             <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-[var(--border-color)] bg-bambu-dark-secondary p-8">
               <div className="text-center text-bambu-gray">
                 <Layers className="w-12 h-12 mx-auto mb-3 opacity-60" />
@@ -657,6 +815,8 @@ export function AssignToAmsModal({
                       activeSlot={
                         selectedSlot?.amsId === unit.id
                           ? selectedSlot.trayId
+                          : unsentSlot?.amsId === unit.id
+                            ? unsentSlot.trayId
                           : currentAssignment?.ams_id === unit.id
                             ? (currentAssignment.tray_id ?? null)
                             : null
@@ -666,6 +826,7 @@ export function AssignToAmsModal({
                       nozzleSide={getNozzleSide(unit.id)}
                       thresholds={amsThresholds}
                       fillOverrides={fillOverrides}
+                      pendingSpools={pendingSpools}
                     />
                     </div>
                   ))}
@@ -675,10 +836,14 @@ export function AssignToAmsModal({
               {/* Single-slot items (HT + External) */}
               {singleSlots.length > 0 && (
                 <div className="flex flex-wrap gap-2 shrink-0">
-                  {singleSlots.map(({ key, label, amsId, trayId, tray, isEmpty, nozzleSide, effectiveFill }) => {
-                    const color = trayColorToCSS(tray.tray_color);
-                    const isActive = selectedSlot
-                      ? selectedSlot.amsId === amsId && selectedSlot.trayId === trayId
+                  {singleSlots.map(({ key, label, amsId, trayId, tray, isEmpty: trayIsEmpty, nozzleSide, effectiveFill: trayFill }) => {
+                    const pending = pendingSpools[`${amsId}-${trayId}`];
+                    const isEmpty = !pending && trayIsEmpty;
+                    const effectiveFill = pending ? pending.fill : trayFill;
+                    const color = trayColorToCSS(pending ? pending.rgba : tray.tray_color);
+                    const activeSlot = selectedSlot ?? unsentSlot;
+                    const isActive = activeSlot
+                      ? activeSlot.amsId === amsId && activeSlot.trayId === trayId
                       : !!currentAssignment && currentAssignment.ams_id === amsId && currentAssignment.tray_id === trayId;
                     return (
                       <button
@@ -710,9 +875,10 @@ export function AssignToAmsModal({
                           <div className="flex items-center gap-1">
                             <span className="text-xs text-bambu-gray font-medium">{label}</span>
                             {nozzleSide && <NozzleBadge side={nozzleSide} />}
+                            {pending && <PendingBadge label={pending.label} />}
                           </div>
                           <div className="text-sm text-white truncate">
-                            {isEmpty ? t('ams.empty') : tray.tray_type || '?'}
+                            {isEmpty ? t('ams.empty') : (pending ? pending.material : tray.tray_type) || '?'}
                           </div>
                         </div>
                         {!isEmpty && effectiveFill != null && effectiveFill >= 0 && (
@@ -737,7 +903,7 @@ export function AssignToAmsModal({
       </div>
 
       {/* Footer */}
-      <div className="flex items-center gap-3 bg-bambu-dark-secondary px-5 py-3 border-t border-[var(--border-color)] shrink-0">
+      <div className="flex flex-wrap items-center gap-3 bg-bambu-dark-secondary px-5 py-3 border-t border-[var(--border-color)] shrink-0">
         {requiresSlotConfirmation && (
           <div className="min-w-0 flex-1 text-sm">
             <span className="text-bambu-gray">{t('printModal.selectSlot')}: </span>
@@ -753,6 +919,38 @@ export function AssignToAmsModal({
         >
           {statusType === 'success' ? t('common.close') : t('common.cancel')}
         </button>
+        {isKiosk && !unsentHere && !statusLoading && !isConnected && hasSlots && (
+          <p className="min-w-0 flex-1 text-sm text-amber-400">{t('spoolbuddy.modal.printerOffHint')}</p>
+        )}
+        {unsentSlot && unsentHere && (
+          <>
+            <p className="min-w-[9rem] flex-1 text-sm text-white">
+              {t('spoolbuddy.modal.pendingSlot', {
+                slot: getSlotLocationLabel(unsentSlot.amsId, unsentSlot.trayId),
+                spool: [unsentHere.spool?.brand, unsentHere.spool?.material, unsentHere.spool?.subtype]
+                  .filter(Boolean).join(' ') || `#${unsentHere.spoolId}`,
+              })}
+            </p>
+            <button
+              type="button"
+              onClick={() => removeUnsentMutation.mutate({ ...unsentSlot, spoolId: unsentHere.spoolId })}
+              disabled={isWaiting}
+              className="min-h-[44px] rounded-lg border border-white/40 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {t('spoolbuddy.modal.removePending')}
+            </button>
+            {unsentHere.spoolId !== spool.id && (
+              <button
+                type="button"
+                onClick={() => prepareAssignment(unsentSlot.amsId, unsentSlot.trayId)}
+                disabled={isWaiting}
+                className="min-h-[44px] rounded-lg bg-bambu-green px-5 py-2.5 text-sm font-semibold text-[#ffffff] disabled:opacity-50"
+              >
+                {t('spoolbuddy.modal.replacePending')}
+              </button>
+            )}
+          </>
+        )}
         {requiresSlotConfirmation && (
           <button
             type="button"

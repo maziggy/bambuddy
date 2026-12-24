@@ -244,3 +244,32 @@ class TestTwoP3Cs:
             item = await db.get(PrintQueueItem, item_id)
         assert item.printer_id == loaded_id
         assert item.status != "pending"
+
+
+class TestFilamentChangeInProgress:
+    """A load from the touchscreen keeps the print state IDLE/FINISH, and the
+    hotend reports the filament before the purge ends: the AMS status says when
+    the routine is done (#4051)."""
+
+    @staticmethod
+    def _idle(ams_status_main, state="FINISH"):
+        from backend.app.services.print_scheduler import PrintScheduler
+
+        status = SimpleNamespace(state=state, ams_status_main=ams_status_main)
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager.is_connected", return_value=True),
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", return_value=status),
+            patch("backend.app.services.print_scheduler._plate_clear_holds", return_value=False),
+        ):
+            return PrintScheduler()._is_printer_idle(1)
+
+    def test_a_filament_change_holds_the_start(self):
+        assert self._idle(1) is False
+        assert self._idle(1, state="IDLE") is False
+
+    def test_the_printer_is_idle_once_the_change_ends(self):
+        assert self._idle(0) is True
+
+    @pytest.mark.parametrize("main", [2, 3, 4])
+    def test_other_ams_activity_does_not_hold(self, main):
+        assert self._idle(main) is True

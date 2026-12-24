@@ -525,3 +525,38 @@ class TestBrokenReader:
             reader.poll()
         assert reader.ok
         assert reader.state == NFCState.TAG_PRESENT
+
+
+class TestWriteNtagSelect:
+    """A select before a write can get no answer even right after a reset (#4096)."""
+
+    def test_a_select_without_an_answer_is_tried_again(self):
+        reader, nfc = TestWriteNtag()._reader()
+        reader._init_rf = MagicMock()
+        uid = (TestWriteNtag.UID, 0x00)
+        nfc.reactivate_card.side_effect = [None, uid, None, None, uid, uid]
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (True, "Write successful (OpenTag3D v2)")
+        assert reader._init_rf.call_count == 3
+
+    def test_it_gives_up_after_the_last_try(self):
+        reader, nfc = TestWriteNtag()._reader()
+        reader._init_rf = MagicMock()
+        nfc.reactivate_card.return_value = None
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (False, "Failed to reactivate card for write")
+        assert nfc.reactivate_card.call_count == nfc_reader.WRITE_SELECT_ATTEMPTS
+        nfc.ntag_write_pages.assert_not_called()
+
+    def test_another_tag_at_the_second_select_stops_the_write(self):
+        reader, nfc = TestWriteNtag()._reader()
+        nfc.reactivate_card.side_effect = [(TestWriteNtag.UID, 0x00), (bytes.fromhex("04FFFFFFFFFFFF"), 0x00)]
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (False, "Tag UID changed during write")
+        nfc.ntag_write_pages.assert_not_called()

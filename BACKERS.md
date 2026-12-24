@@ -42,6 +42,7 @@ If you sponsor and your name isn't here within 48h, please write an email to mar
 - [@davisgoodmanv](https://github.com/davisgoodman)
 - [@Heidelberger2000](https://github.com/Heidelberger2000)
 - [@JmanB52D](https://github.com/JmanB52D)
+- [@Justmehol](https://github.com/Justmehol)
 
 ## Backers ($5/mo+)
 

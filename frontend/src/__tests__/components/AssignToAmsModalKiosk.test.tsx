@@ -28,6 +28,7 @@ vi.mock('../../api/client', () => ({
 
 import { api } from '../../api/client';
 import { AssignToAmsModal } from '../../components/spoolbuddy/AssignToAmsModal';
+import { __resetColorCatalogForTests, setColorCatalog } from '../../utils/colors';
 import { countFreeSlots, useAssignedSlots } from '../../hooks/useSpoolBuddySlots';
 
 const X1C = 1;
@@ -178,6 +179,57 @@ describe.each([
     });
   });
 
+  describe('slot names', () => {
+    const text = (slot: number) => slots()[slot].textContent;
+
+    it('name the assigned spool; a slot without one looks as before', async () => {
+      rows = [{ printer: X1C, slot: 0, spool: 9, sent: true }, { printer: X1C, slot: 1, spool: 9, sent: true }];
+      render(modal());
+      expect(await screen.findByText('Bambu Lab · Yellow')).toBeInTheDocument();
+      expect(text(0)).toContain('PETG HF');
+      expect(text(1)).toBe('Empty2'); // assigned, but the spool is not in it
+      expect(text(3)).toBe('PLA4');
+    });
+
+    it('leave out what the spool does not have', async () => {
+      const bare = { ...OTHER, subtype: null, brand: null, color_name: null, rgba: null };
+      vi.mocked(api.getSpoolmanInventorySpools).mockResolvedValue([bare] as never);
+      vi.mocked(api.getAssignments).mockResolvedValue([
+        { spool_id: 9, printer_id: X1C, ams_id: 0, tray_id: 0, fingerprint_type: 'PLA', created_at: '', spool: bare },
+      ] as never);
+      rows = [{ printer: X1C, slot: 0, spool: 9, sent: true }];
+      render(modal());
+      await waitFor(() => expect(text(0)).toBe('PETG1'));
+    });
+
+    it('take the color from the catalog when the spool has only a stand-in, also when it loads later', async () => {
+      const plain = { ...OTHER, color_name: 'HF', color_name_is_synthesized: true };
+      vi.mocked(api.getSpoolmanInventorySpools).mockResolvedValue([plain] as never);
+      vi.mocked(api.getAssignments).mockResolvedValue([
+        { spool_id: 9, printer_id: X1C, ams_id: 0, tray_id: 0, fingerprint_type: 'PLA', created_at: '', spool: plain },
+      ] as never);
+      rows = [{ printer: X1C, slot: 0, spool: 9, sent: true }];
+      try {
+        render(modal());
+        await screen.findByText('Bambu Lab · HF');
+        act(() => setColorCatalog({ f7b500: 'Sunflower Yellow' }));
+        expect(screen.getByText('Bambu Lab · Sunflower Yellow')).toBeInTheDocument();
+      } finally {
+        act(() => __resetColorCatalogForTests());
+      }
+    });
+
+    it('are not shown in the web dialog', async () => {
+      rows = [{ printer: X1C, slot: 0, spool: 9, sent: true }];
+      render(modal({ variant: 'dialog' }));
+      await screen.findAllByTestId('ams-slot');
+      await waitFor(() => expect(api.getAssignments).toHaveBeenCalled());
+      expect(screen.queryByText('PETG HF')).toBeNull();
+      expect(text(0)).toContain('PLA');
+      expect(slots()[0].querySelector('.w-16')).not.toBeNull(); // nor made smaller for them
+    });
+  });
+
   it('moves the spool out of its old slot', async () => {
     rows = [{ printer: X1C, slot: 3, spool: 53, sent: true }];
     render(modal());
@@ -219,7 +271,7 @@ describe.each([
       fireEvent.click(slots()[1]);
       expect(await screen.findByText(/when the printer is back online/)).toBeInTheDocument();
       expect(await within(slots()[1]).findByText('Pending')).toBeInTheDocument();
-      expect(within(slots()[1]).getByText('PLA')).toBeInTheDocument(); // the spool it will get
+      expect(within(slots()[1]).getByText('PLA Matte')).toBeInTheDocument(); // the spool it will get
       expect(held()).toEqual(['2/1=53']);
     });
 
@@ -259,7 +311,7 @@ describe.each([
       rows = [{ printer: H2C, slot: 1, spool: 9, sent: false }];
       render(modal());
       await pick(/^H2C/);
-      expect(await within((await screen.findAllByTestId('ams-slot'))[1]).findByText('PETG')).toBeInTheDocument();
+      expect(await within((await screen.findAllByTestId('ams-slot'))[1]).findByText('PETG HF')).toBeInTheDocument();
       fireEvent.click(slots()[1]);
       expect(await screen.findByText('AMS A Slot 2: Bambu Lab PETG HF is pending')).toBeInTheDocument();
       expect(held()).toEqual(['2/1=9']);
@@ -286,7 +338,7 @@ describe.each([
       await pick(/^H2C/);
       const external = await screen.findByTitle('Ext');
       expect(await within(external).findByText('Pending')).toBeInTheDocument();
-      expect(within(external).getByText('PETG')).toBeInTheDocument();
+      expect(within(external).getByText('PETG HF')).toBeInTheDocument();
       fireEvent.click(external);
       await pick(/^Remove pending$/);
       await waitFor(() => expect(held()).toEqual([]));

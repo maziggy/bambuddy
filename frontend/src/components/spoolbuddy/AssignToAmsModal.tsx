@@ -5,12 +5,13 @@ import { X, Loader2, Check, CheckCircle, XCircle, Layers } from 'lucide-react';
 import { api, type InventorySpool, type Printer, type PrinterStatus, type AMSTray } from '../../api/client';
 import { ConfirmModal } from '../ConfirmModal';
 import { AmsUnitCard, NozzleBadge, PendingBadge } from './AmsUnitCard';
-import type { AmsThresholds, PendingSpool } from './AmsUnitCard';
+import type { AmsThresholds, PendingSpool, SlotName } from './AmsUnitCard';
 import { getFillBarColor, inventoryFillOverAms, isAms3hUnit, isAms3pUnit, isAmsHtUnit, rackExternalLabel, spoolBuddyAmsName } from '../../utils/amsHelpers';
 import { EXTERNAL_AMS_ID, externalSlotIndex, externalTrayId, isRackAms, layoutAmsType, trayLayoutOf } from '../../utils/trayIds';
 import { getSwatchStyle, resolveSpoolColorName } from '../../utils/colors';
 import { spoolSwatchStyle } from './spoolPaint';
 import { useAssignedSlots, usePrinterChoices, type PrinterChoice } from '../../hooks/useSpoolBuddySlots';
+import { useColorCatalogVersion } from '../../hooks/useColorCatalogVersion';
 import { useUiSettings } from '../../hooks/useUiSettings';
 import { externalSlotName, useExternalSlots } from '../../utils/externalSlot';
 
@@ -409,13 +410,12 @@ export function AssignToAmsModal({
     staleTime: 30 * 1000,
   });
 
-  // Kiosk: the slots of this printer whose assignment it has not received yet.
-  const unsent = useMemo(() => {
-    const map: Record<string, { spoolId: number; spool: InventorySpool | undefined }> = {};
+  // Kiosk: the spools assigned to this printer's slots.
+  const held = useMemo(() => {
+    const map: Record<string, { spoolId: number; spool: InventorySpool | undefined; unsent: boolean }> = {};
     for (const slot of assignedSlots) {
       if (slot.printerId !== targetPrinterId) continue;
       const tray = getTrayForSlot(slot.amsId, slot.trayId);
-      if (!slot.notSent && !(slot.waitsForInsert && (!tray || isTrayEmpty(tray)))) continue;
       map[`${slot.amsId}-${slot.trayId}`] = {
         spoolId: slot.spoolId,
         spool: slot.spoolId === spool.id
@@ -423,18 +423,43 @@ export function AssignToAmsModal({
           : spoolmanMode
             ? spoolmanSpools?.find((candidate) => candidate.id === slot.spoolId)
             : assignments?.find((a) => a.spool_id === slot.spoolId)?.spool ?? undefined,
+        unsent: slot.notSent || (slot.waitsForInsert && (!tray || isTrayEmpty(tray))),
       };
     }
     return map;
   }, [assignedSlots, targetPrinterId, getTrayForSlot, spool, spoolmanMode, spoolmanSpools, assignments]);
 
+  // Those whose assignment the printer has not received yet.
+  const unsent = useMemo(
+    () => Object.fromEntries(Object.entries(held).filter(([, entry]) => entry.unsent)),
+    [held],
+  );
+
+  // Color names come from the catalog, which can load after this screen (#3090).
+  const colorCatalogVersion = useColorCatalogVersion();
+  const slotNames = useMemo(() => {
+    const map: Record<string, SlotName> = {};
+    for (const [key, { spool: assigned }] of Object.entries(held)) {
+      if (!assigned) continue;
+      map[key] = {
+        name: [assigned.material, assigned.subtype].filter(Boolean).join(' '),
+        detail: [
+          assigned.brand,
+          resolveSpoolColorName(assigned.color_name, assigned.rgba, assigned.color_name_is_synthesized),
+        ].filter(Boolean).join(' · '),
+      };
+    }
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resolveSpoolColorName reads the catalog
+  }, [held, colorCatalogVersion]);
+
   const pendingSpools = useMemo(() => Object.fromEntries(
-    Object.entries(unsent).map(([key, { spool: held }]): [string, PendingSpool] => [key, {
+    Object.entries(unsent).map(([key, { spool: assigned }]): [string, PendingSpool] => [key, {
       label: t('spoolbuddy.modal.pending'),
-      material: held?.material ?? '',
-      rgba: held?.rgba ?? null,
-      fill: held && held.label_weight > 0 && held.weight_used != null
-        ? Math.round(Math.max(0, held.label_weight - held.weight_used) / held.label_weight * 100)
+      material: assigned?.material ?? '',
+      rgba: assigned?.rgba ?? null,
+      fill: assigned && assigned.label_weight > 0 && assigned.weight_used != null
+        ? Math.round(Math.max(0, assigned.label_weight - assigned.weight_used) / assigned.label_weight * 100)
         : null,
     }]),
   ), [unsent, t]);
@@ -827,6 +852,7 @@ export function AssignToAmsModal({
                       thresholds={amsThresholds}
                       fillOverrides={fillOverrides}
                       pendingSpools={pendingSpools}
+                      slotNames={isKiosk ? slotNames : undefined}
                     />
                     </div>
                   ))}
@@ -878,7 +904,9 @@ export function AssignToAmsModal({
                             {pending && <PendingBadge label={pending.label} />}
                           </div>
                           <div className="text-sm text-white truncate">
-                            {isEmpty ? t('ams.empty') : (pending ? pending.material : tray.tray_type) || '?'}
+                            {isEmpty
+                              ? t('ams.empty')
+                              : slotNames[`${amsId}-${trayId}`]?.name || (pending ? pending.material : tray.tray_type) || '?'}
                           </div>
                         </div>
                         {!isEmpty && effectiveFill != null && effectiveFill >= 0 && (

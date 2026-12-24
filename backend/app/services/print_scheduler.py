@@ -4291,6 +4291,7 @@ class PrintScheduler:
                             item,
                             item_scope,
                             require_plate_clear,
+                            plate_check_for=lambda c, it=item: plate_check_for(it, c.required_plate_type),
                         )
                         if reserved is not None:
                             pinned_printers.setdefault(reserved.id, (reserved.name or "", reserved.model or ""))
@@ -5341,8 +5342,9 @@ class PrintScheduler:
         problem = await self._late_plate_mismatch(db, item)
         if problem is None:
             return False
-        printer = await db.get(Printer, item.printer_id)
-        label = (printer.name if printer else None) or f"printer {item.printer_id}"
+        printer_id = item.printer_id
+        printer = await db.get(Printer, printer_id)
+        label = (printer.name if printer else None) or f"printer {printer_id}"
         logger.info(
             "Queue item %s: build plate on printer %s changed after selection (%s) — "
             "deferring dispatch, leaving item pending (#1306)",
@@ -5355,9 +5357,9 @@ class PrintScheduler:
         # once a variant is resolved; pinned items never have one. (Not
         # item.variants: the relationship is not loaded here and a lazy load
         # raises on an async session.)
-        if item.target_model:
-            item.printer_id = None
         await db.commit()
+        if item.target_model and printer_id is not None:
+            await self._release_model_assignment(db, item, printer_id)
         return True
 
     async def _wakeable_printer_ids(self, db: AsyncSession) -> set[int]:
@@ -5753,9 +5755,9 @@ class PrintScheduler:
                 await short_while_taken(printer.id, printer.name)
                 printers_no_card.append(printer.name)
                 continue
-            # Wrong build plate (#1306). First, because the plate is known whether
-            # the printer is busy, offline or idle, and "busy" would hide that the
-            # job cannot run there until someone swaps the plate.
+            # Wrong build plate (#1306). Before the busy and offline tests, because
+            # the plate is known either way, and "busy" would hide that the job
+            # cannot run there until someone swaps the plate.
             plate_problem = plate_check(printer.id) if plate_check else None
             if plate_problem:
                 printers_wrong_plate.append(f"{printer.name} ({plate_problem})")
@@ -5987,13 +5989,15 @@ class PrintScheduler:
                 # by itself, so the job is not actually waiting on anybody to change a
                 # spool (#2876 — offline printers reach this list now that a switched-off
                 # printer's own filament is read). A printer that only waits for its
-                # SD card has the colour too (#4039).
+                # SD card has the colour too (#4039), and one that only needs its
+                # plate swapped is named rather than dropped (#1306).
                 if (
                     not printers_busy
                     and not printers_offline
                     and not printers_refused
                     and not printers_plate_empty
                     and not printers_no_card
+                    and not printers_wrong_plate
                 ):
                     if colour_missing:
                         all_missing = sorted({c for _, cols in colour_missing for c in cols})
@@ -11914,6 +11918,7 @@ class PrintScheduler:
         item: PrintQueueItem,
         printer_scope: PrinterScope,
         require_plate_clear: bool,
+        plate_check_for: Callable[["_ModelCandidate"], Callable[[int], str | None] | None] | None = None,
     ) -> Printer | None:
         """The printer a prioritised "any model" job waiting for filament keeps free (#3587).
 
@@ -11925,6 +11930,7 @@ class PrintScheduler:
         for candidate in candidates:
             if candidate.target_model is None:
                 continue
+            plate_check = plate_check_for(candidate) if plate_check_for else None
             for printer in await self._printers_for_model(
                 db, candidate.target_model, item.target_location, printer_scope
             ):
@@ -11933,6 +11939,10 @@ class PrintScheduler:
                 # A plate changer with no plate left takes no work (#3575), so it
                 # is never the printer kept free.
                 if printer.id in self._plate_changer_empty or printer.id in self._no_sd_card:
+                    continue
+                # Nor is one with the wrong build plate (#1306): the spool alone
+                # would not let the job start there.
+                if plate_check and plate_check(printer.id):
                     continue
                 if not self._is_printer_idle(printer.id, require_plate_clear):
                     continue

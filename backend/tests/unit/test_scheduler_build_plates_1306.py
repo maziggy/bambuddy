@@ -429,6 +429,7 @@ class TestVariantResolution:
             filament_overrides=None,
             required_filament_types=None,
             required_plate_type=None,
+            clears_plate=None,
             print_time_seconds=None,
         )
         item = SimpleNamespace(required_plate_type="textured_pei", print_time_seconds=None)
@@ -447,3 +448,60 @@ class TestVariantResolution:
         variant.required_plate_type = "smooth_pei"
         PrintScheduler()._resolve_variant(item, candidate)
         assert item.required_plate_type == "smooth_pei"
+
+
+class TestFilamentWaits:
+    """Plate tracking alongside the reasons a job waits for filament."""
+
+    @pytest.mark.asyncio
+    async def test_a_wrong_plate_is_named_next_to_a_missing_colour(self, ctx):
+        """One printer lacks the colour, the other only needs its plate swapped: say so."""
+        await _install(ctx, 1, SMOOTH)
+        await _install(ctx, 2, TEXTURED)
+        scheduler = PrintScheduler()
+        with (
+            patch("backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)),
+            patch("backend.app.services.print_scheduler.printer_manager.get_status", MagicMock(return_value=None)),
+            patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+        ):
+            async with ctx.session_maker() as db:
+                match_id, reason = await scheduler._find_idle_printer_for_model(
+                    db,
+                    "X1C",
+                    set(),
+                    filament_overrides=[{"type": "PLA", "color": "#FF0000", "force_color_match": True}],
+                    plate_check=lambda pid: "needs a swap" if pid == 2 else None,
+                )
+
+        assert match_id is None
+        assert "Wrong plate: X1C-02 (needs a swap)" in reason
+
+    @pytest.mark.asyncio
+    async def test_a_printer_with_the_wrong_plate_is_not_kept_free(self, ctx):
+        """Loaded filament first (#3587) reserves a printer the job could start on once loaded."""
+        scheduler = PrintScheduler()
+        printers = [SimpleNamespace(id=pid, name=f"X1C-0{pid}", model="X1C") for pid in (1, 2)]
+
+        async def reserved(wrong):
+            with (
+                patch(
+                    "backend.app.services.print_scheduler.printer_manager.is_connected", MagicMock(return_value=True)
+                ),
+                patch("backend.app.services.print_scheduler._wrong_nozzle_label", MagicMock(return_value=None)),
+                patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+                patch.object(scheduler, "_printers_for_model", AsyncMock(return_value=printers)),
+            ):
+                found = await scheduler._reservable_printer_for_model(
+                    None,
+                    [SimpleNamespace(target_model="X1C", sliced_nozzle=None, extruder_nozzles=None)],
+                    set(),
+                    SimpleNamespace(target_location=None, require_previous_success=False),
+                    None,
+                    False,
+                    plate_check_for=lambda _candidate: lambda pid: "wrong" if pid in wrong else None,
+                )
+            return found.id if found else None
+
+        assert await reserved(set()) == 1
+        assert await reserved({1}) == 2
+        assert await reserved({1, 2}) is None

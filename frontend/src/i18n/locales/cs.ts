@@ -257,6 +257,15 @@ export default {
 
   // Printers page
   printers: {
+    buildPlate: {
+      label: 'Nasazená tisková podložka',
+      swap: 'Změnit nasazenou tiskovou podložku',
+      notTracked: 'Podložka není sledována',
+      swapFailed: 'Podložku se nepodařilo změnit',
+      confirmMidPrintTitle: 'Probíhá tisk',
+      confirmMidPrintMessage: '{{name}} tiskne. Podložku změňte až poté, co byla skutečně vyměněna – jakmile tento tisk skončí, fronta odešle další úlohu pro novou podložku.',
+      confirmMidPrintConfirm: 'Změnit podložku',
+    },
     // Printer Locations page (#2962). Counts are written as "label: N" so
     // they read correctly in every language without plural forms.
     locations: {
@@ -3314,6 +3323,25 @@ export default {
       keepExistingSpoolWeightDesc: 'Cívky již vytvořené s tímto typem filamentu si ponechají původní hmotnost tára. Nové cívky použijí aktualizovanou hodnotu.',
       applyToAllSpools: 'Použít pro všechny cívky',
       applyToAllSpoolsDesc: 'Všechny výpočty hmotnosti pro tento typ filamentu okamžitě použijí novou hmotnost tára.',
+    },
+    buildPlates: {
+      title: 'Tiskové podložky',
+      enable: 'Zapnout sledování tiskových podložek',
+      enableDescription: 'Zaznamenává, která tisková podložka je na každé tiskárně, a úlohy z fronty odesílá jen na tiskárnu, jejíž podložka odpovídá podložce, pro kterou byl soubor naslicován. Ve výchozím nastavení vypnuto – když je vypnuto, podložky se ignorují.',
+      reEnabledNote: 'Podložky zaznamenané před vypnutím sledování se při uložení vymažou – nastavte podložku na kartě každé tiskárny.',
+      ownedTitle: 'Které podložky vlastníte?',
+      ownedDescription: 'Zaškrtněte typy podložek, které používáte; u tiskáren a úloh se nabízejí jen zaškrtnuté podložky. Pod typem přidejte vzor pro podložky, jako jsou pláty 3D Effect, se kterými slicer zachází jako s daným typem.',
+      addPattern: 'Přidat vzor',
+      patternPlaceholder: 'např. Uhlíkové vlákno',
+      patternAdd: 'Přidat',
+      removePattern: 'Odebrat {{name}}',
+      saveFailed: 'Podložku se nepodařilo uložit',
+      untickTitle: 'Podložka se používá',
+      untickMessage: 'Podložka {{name}} je nasazená na tiskárnách (počet: {{printers}}) a potřebují ji úlohy ve frontě (počet: {{jobs}}). Zrušení zaškrtnutí ji jen skryje ze seznamů podložek: tiskárny si ji ponechají a úlohy na ni budou dál čekat.',
+      untickConfirm: 'Přesto zrušit zaškrtnutí',
+      removePatternTitle: 'Odebrat vzor',
+      removePatternMessage: 'Podložka {{name}} je nasazená na tiskárnách (počet: {{printers}}) a vyžádaly si ji úlohy ve frontě (počet: {{jobs}}). Tiskárnám zůstane typ podložky bez vzoru a tyto úlohy přijmou libovolnou podložku daného typu.',
+      removePatternConfirm: 'Odebrat',
     },
     colorCatalog: {
       title: 'Katalog barev',
@@ -6736,6 +6764,13 @@ export default {
   // Print modal
   printModal: {
     removeAfterStart: 'Po zahájení tisku odebrat z knihovny (archiv jej zachová)',
+    buildPlate: {
+      label: 'Tisková podložka',
+      anyOfType: 'Libovolná {{type}}',
+      fromFile: 'Podložka ze souboru',
+      any: 'Libovolná podložka (ignorovat podložku)',
+      hint: 'Úloha čeká, dokud některá tiskárna nebude mít nasazenou odpovídající podložku.',
+    },
     multiFile: {
       groupLabel: 'Čím se vybrané soubory stanou',
       alternatives: 'Alternativy',

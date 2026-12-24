@@ -181,6 +181,21 @@ async def test_model_based_job_gives_its_printer_back(plate_case):
 
 
 @pytest.mark.asyncio
+async def test_a_job_moved_meanwhile_keeps_its_new_printer(plate_case):
+    """Giving the printer back must not undo a move the user made during the upload."""
+    ctx = await plate_case(installed=TEXTURED, target_model="X1C")
+    async with ctx.session_maker() as db:
+        item = await db.get(PrintQueueItem, ctx.queue_item_id)
+        async with ctx.session_maker() as other:
+            (await other.get(PrintQueueItem, ctx.queue_item_id)).printer_id = 99
+            await other.commit()
+
+        assert await PrintScheduler()._defer_on_wrong_plate(db, item)
+
+    assert (await _item(ctx)).printer_id == 99
+
+
+@pytest.mark.asyncio
 async def test_matching_plate_prints(plate_case):
     ctx = await plate_case(installed=SMOOTH)
 

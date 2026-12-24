@@ -61,10 +61,10 @@ import { NumberInput } from '../NumberInput';
 import { hasGcodeSnippets, useUiSettings } from '../../hooks/useUiSettings';
 import { supportsNozzleOffsetCali } from '../../utils/printerModel';
 
-/** Same filament: type ignoring case, colour as RRGGBB ignoring `#`, case and alpha. */
 // Prefix of a plate-choice value naming a build plate pattern (#1306).
 const PATTERN_CHOICE = 'pattern:';
 
+/** Same filament: type ignoring case, colour as RRGGBB ignoring `#`, case and alpha. */
 function isSameFilament(a: { type: string; color: string }, b: { type: string; color: string }): boolean {
   const hex = (c: string) => (c || '').replace('#', '').toLowerCase().slice(0, 6);
   return (a.type || '').toUpperCase() === (b.type || '').toUpperCase() && hex(a.color) === hex(b.color);

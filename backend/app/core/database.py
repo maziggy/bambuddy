@@ -6001,6 +6001,7 @@ async def _run_migrations(conn):
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN required_plate_type VARCHAR(32)")
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN required_plate_pattern VARCHAR(64)")
     await _safe_execute(conn, "ALTER TABLE print_queue_variants ADD COLUMN required_plate_type VARCHAR(32)")
+
     # Data migration: printer locations as the locations API stores them (#2962).
     await _migrate_normalize_printer_locations(conn)
 

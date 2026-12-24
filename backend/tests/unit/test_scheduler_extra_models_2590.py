@@ -31,6 +31,7 @@ def _item(extra=None, sliced_for="X1C"):
         library_file_id=7,
         library_file=SimpleNamespace(file_metadata={"sliced_for_model": sliced_for}),
         required_filament_types=None,
+        required_plate_type=None,
         filament_overrides=None,
         plate_id=None,
     )

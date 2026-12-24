@@ -655,6 +655,7 @@ class TestAnyH2dPick:
             target_model="H2D",
             extra_models=[],
             required_filament_types=None,
+            required_plate_type=None,
             filament_overrides=None,
             plate_id=None,
         )

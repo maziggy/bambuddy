@@ -1953,6 +1953,8 @@ def printer_state_to_dict(
         "heatbreak_fan_speed": state.heatbreak_fan_speed,
         "left_aux_fan_speed": state.left_aux_fan_speed,
         "exhaust_fan_present": state.exhaust_fan_present,
+        # E1 Air Purifier, None without one (#4064)
+        "air_purifier": state.air_purifier.to_dict(),
         # Chamber light state
         "chamber_light": state.chamber_light,
         # Active extruder for dual-nozzle printers (0=right, 1=left)

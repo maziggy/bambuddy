@@ -62,6 +62,16 @@ PENDING_TRAY_TARGET_TTL = 120.0
 # lag a second or two behind the command (#3839).
 AIRDUCT_MODE_SENT_GRACE_SECONDS = 10.0
 
+# E1 Air Purifier modes, as device.aps "gear" and part_control "action" carry
+# them (Bambu Studio's AIR_PURIFIER_GEAR, #4064).
+AIR_PURIFIER_GEARS = {"off": 0, "silent": 1, "standard": 2, "max": 3, "auto": 15}
+AIR_PURIFIER_MODES = {gear: mode for mode, gear in AIR_PURIFIER_GEARS.items()}
+# The purifier is in place when bit 37 of print.aux is set.
+AIR_PURIFIER_AUX_BIT = 37
+# How long a mode Bambuddy just sent beats the printer's reports: a P3C's report
+# catches up about 4 s after the command.
+AIR_PURIFIER_GEAR_SENT_GRACE_SECONDS = 10.0
+
 # AMS module name prefixes used in get_version responses.
 # The numeric suffix after '/' is the AMS unit ID as reported in push_status.
 #   "ams/<id>"     – original AMS (X1C, X1E, P1S, …)
@@ -1289,6 +1299,53 @@ _KPROFILE_COMMAND_ANSWERS = frozenset(
 )
 
 
+def _hold_sent_mode(reported: int, sent: int | None, sent_at: float, grace: float) -> int:
+    """The mode to take from a report, given the last mode Bambuddy sent.
+
+    A printer keeps reporting the old mode for a few seconds after a mode
+    command, so within ``grace`` seconds of sending, the sent mode wins (#3839,
+    #4064).
+    """
+    if sent is not None and reported != sent and time.time() - sent_at < grace:
+        return sent
+    return reported
+
+
+@dataclass
+class AirPurifierState:
+    """An E1 Air Purifier attached to the printer (#4064).
+
+    In place: bit 37 of ``print.aux``. Live state: ``print.device.aps``, read
+    field by field because a report may carry only some of them. ``f_use`` and
+    ``f_to`` are the purifier's own filter counter (used and rated life, which
+    look like hours: 720 is Bambu's "monthly at 24/7"); only their ratio is
+    shown, so the unit does not matter.
+    """
+
+    present: bool = False
+    gear: int | None = None
+    pm25: int | None = None
+    rpm: int | None = None
+    filter_used: int | None = None
+    filter_life: int | None = None
+
+    def to_dict(self) -> dict | None:
+        """The purifier as the status API reports it, or None when there is none."""
+        if not self.present:
+            return None
+        percent = None
+        if self.filter_used is not None and self.filter_life:
+            percent = min(100, round(self.filter_used * 100 / self.filter_life))
+        return {
+            "mode": AIR_PURIFIER_MODES.get(self.gear) if self.gear is not None else None,
+            "pm25": self.pm25,
+            "fan_rpm": self.rpm,
+            "filter_used": self.filter_used,
+            "filter_life": self.filter_life,
+            "filter_used_percent": percent,
+        }
+
+
 @dataclass
 class FilaSwitchState:
     """Filament Track Switch (FTS) accessory state.
@@ -1501,6 +1558,8 @@ class PrinterState:
     # Filament Track Switch (FTS) accessory — when installed, AMS info reports
     # bits 8-11 = 0xE (uninitialized) because routing is dynamic. See #1162.
     fila_switch: "FilaSwitchState" = field(default_factory=lambda: FilaSwitchState())
+    # E1 Air Purifier (#4064); present stays False on a printer without one.
+    air_purifier: "AirPurifierState" = field(default_factory=lambda: AirPurifierState())
     # Per-AMS FTS inlet binding: {ams_id: "A" | "B"}. Which of the switch's two
     # filament inlets an AMS is plumbed into, as set on the printer's "Manual AMS
     # Setup" screen. Only populated when an FTS is installed — without one an AMS
@@ -1789,6 +1848,9 @@ class BambuMQTTClient:
         # Last airduct mode sent and when (see set_airduct_mode, #3839).
         self._airduct_mode_sent: int | None = None
         self._airduct_mode_sent_at = 0.0
+        # Last air purifier gear sent and when (see set_air_purifier_mode, #4064).
+        self._air_purifier_gear_sent: int | None = None
+        self._air_purifier_gear_sent_at = 0.0
         self.on_state_change = on_state_change
         self.on_print_start = on_print_start
         self.on_print_complete = on_print_complete
@@ -3883,6 +3945,60 @@ class BambuMQTTClient:
                 return kind
         return None
 
+    def _parse_air_purifier(self, data: dict) -> None:
+        """Read the E1 Air Purifier out of a print payload (#4064).
+
+        Mirrors Bambu Studio's DevAirPurifier::ParseAps: only ``aux`` bit 37
+        says whether it is in place, ``device.aps`` carries its readings. A
+        frame without ``aux`` leaves it as it was. Fields missing from a frame
+        keep their last value; anything not a non-negative int is ignored.
+        """
+        purifier = self.state.air_purifier
+        was_present = purifier.present
+        aux = data.get("aux")
+        if isinstance(aux, str) and aux:
+            try:
+                purifier.present = bool(int(aux, 16) >> AIR_PURIFIER_AUX_BIT & 1)
+            except ValueError:
+                pass
+        if not purifier.present and aux is not None:
+            # Unplugged: forget the readings, a new unit starts from its own.
+            if was_present:
+                logger.info("[%s] Air purifier removed", self.serial_number)
+            self.state.air_purifier = AirPurifierState()
+            return
+        if purifier.present and not was_present:
+            logger.info("[%s] Air purifier detected", self.serial_number)
+
+        device = data.get("device")
+        aps = device.get("aps") if isinstance(device, dict) else None
+        if not isinstance(aps, dict):
+            return
+
+        def reading(key: str) -> int | None:
+            value = aps.get(key)
+            return value if type(value) is int and value >= 0 else None
+
+        for key, attribute in (
+            ("pm", "pm25"),
+            ("rpm", "rpm"),
+            ("f_use", "filter_used"),
+            ("f_to", "filter_life"),
+        ):
+            value = reading(key)
+            if value is not None:
+                setattr(purifier, attribute, value)
+
+        gear = reading("gear")
+        if gear is not None:
+            # A mode just sent stands over the reports from before it.
+            purifier.gear = _hold_sent_mode(
+                gear,
+                self._air_purifier_gear_sent,
+                self._air_purifier_gear_sent_at,
+                AIR_PURIFIER_GEAR_SENT_GRACE_SECONDS,
+            )
+
     def _parse_fila_switch(self, data: dict) -> None:
         """Read the Filament Track Switch block out of a print payload — #1162.
 
@@ -5690,6 +5806,7 @@ class BambuMQTTClient:
         # payload" step for any other caller; re-parsing the same block is free.
         self._parse_fila_switch(data)
         self._parse_extruder_slots(data)
+        self._parse_air_purifier(data)
 
         if "bed_temper" in data:
             temps["bed"] = float(data["bed_temper"])
@@ -5890,12 +6007,9 @@ class BambuMQTTClient:
                     # printer still reports the old mode for a moment, and a
                     # preheat started then skipped its switch to heating, so
                     # an H3C's heater never ran (#3839).
-                    if (
-                        self._airduct_mode_sent is not None
-                        and new_mode != self._airduct_mode_sent
-                        and time.time() - self._airduct_mode_sent_at < AIRDUCT_MODE_SENT_GRACE_SECONDS
-                    ):
-                        new_mode = self._airduct_mode_sent
+                    new_mode = _hold_sent_mode(
+                        new_mode, self._airduct_mode_sent, self._airduct_mode_sent_at, AIRDUCT_MODE_SENT_GRACE_SECONDS
+                    )
                     if new_mode != self.state.airduct_mode:
                         logger.debug(
                             f"[{self.serial_number}] airduct_mode changed: {self.state.airduct_mode} -> {new_mode}"
@@ -8794,6 +8908,39 @@ class BambuMQTTClient:
         self._airduct_mode_sent = mode_id
         self._airduct_mode_sent_at = time.time()
         logger.info("[%s] Set airduct mode to %s (modeId=%s, seq=%s)", self.serial_number, mode, mode_id, seq_id)
+        return True
+
+    def set_air_purifier_mode(self, mode: str) -> bool:
+        """Set the attached E1 Air Purifier's mode (#4064).
+
+        Args:
+            mode: "auto", "max", "standard", "silent" or "off"
+
+        Returns:
+            True if the command was sent; False for an unknown mode, a printer
+            without a purifier, or no connection.
+        """
+        gear = AIR_PURIFIER_GEARS.get(mode)
+        if gear is None:
+            logger.warning("[%s] Unknown air purifier mode %r", self.serial_number, mode)
+            return False
+        if not self._client or not self.state.connected:
+            logger.warning("[%s] Cannot set air purifier mode: not connected", self.serial_number)
+            return False
+        if not self.state.air_purifier.present:
+            logger.warning("[%s] Cannot set air purifier mode: no purifier attached", self.serial_number)
+            return False
+
+        seq_id = self._next_sequence_id()
+        # Bambu Studio's DevAirPurifier::CtrlSetGear: the gear goes as a string.
+        command = {"print": {"command": "part_control", "module": "aps", "action": str(gear), "sequence_id": seq_id}}
+        self._client.publish(self.topic_publish, json.dumps(command), qos=1)
+        # Taken as the mode from now on, and over the reports of the next few
+        # seconds, which still carry the old one (see _parse_air_purifier).
+        self.state.air_purifier.gear = gear
+        self._air_purifier_gear_sent = gear
+        self._air_purifier_gear_sent_at = time.time()
+        logger.info("[%s] Set air purifier mode to %s (gear=%s, seq=%s)", self.serial_number, mode, gear, seq_id)
         return True
 
     def set_chamber_light(self, on: bool) -> bool:

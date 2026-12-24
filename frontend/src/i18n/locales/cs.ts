@@ -1048,6 +1048,19 @@ export default {
       cooling: 'Chlazení',
       heating: 'Ohřev',
     },
+    airPurifier: {
+      title: 'Čistička vzduchu',
+      pm25: 'PM2.5',
+      fan: 'Ventilátor',
+      filterUsed: 'Opotřebení filtru',
+      modes: {
+        auto: 'Automatický',
+        max: 'Max',
+        standard: 'Standardní',
+        silent: 'Tichý',
+        off: 'Vypnuto',
+      },
+    },
     noSdCard: 'Bez SD',
     door: {
       open: 'Otevřeno',
@@ -6799,6 +6812,12 @@ export default {
     overrideForFilament: 'Náhrada filamentu pro {{name}}',
     sameTypeDifferentColorDetail: 'Stejný typ, jiná barva: požadováno {{required}}, ve slotu je {{loaded}}',
     requiredTypeNotInPrinter: 'Požadovaný typ filamentu v tiskárně nebyl nalezen.',
+    // A slot feeding another rack hotend than the file was sliced for (#3883).
+    statusWrongHotend: "Nesprávný hotend",
+    slotOnOtherHotend: "Tento slot podává do jiného hotendu; soubor byl slicován pro {{hotend}}",
+    noSlotOnHotend: "Žádný slot pro {{hotend}} tento filament neobsahuje",
+    wrongHotendNotice: "Na této tiskárně podává každý slot do vlastního hotendu. Zaveďte filament do slotu, jehož hotend je ten, pro který byl soubor slicován.",
+    wrongHotendNoticeWaits: "Na této tiskárně podává každý slot do vlastního hotendu. Zaveďte filament do slotu, jehož hotend je ten, pro který byl soubor slicován. Dokud tam není, úloha na něj čeká.",
     filamentBlockedSlot: 'Vaše skupina nemůže používat {{filament}}',
     filamentBlockedFile: 'Tento soubor používá filament, se kterým vaše skupina nemůže tisknout: {{filaments}}',
     whenToPrint: 'Kdy tisknout',
@@ -10284,6 +10303,9 @@ export default {
     plateIsClear: "Podložka je volná",
     or: "nebo",
     noStock: "ve skladu už nic nezbývá",
+    // The rack hotend an H3C / P3C file was sliced for (#3883).
+    hotend: "hotend {{diameter}} mm {{flow}}",
+    hotendAnyFlow: "hotend {{diameter}} mm",
     short: {
       plain: "Nedostatek {{filament}}",
       in: "Nedostatek {{filament}} v {{slots}}",

@@ -6,6 +6,9 @@ from enum import Enum, auto
 
 logger = logging.getLogger(__name__)
 
+# Selects before an NTAG write; one can get no answer even right after a reset (#4096).
+WRITE_SELECT_ATTEMPTS = 5
+
 MISS_THRESHOLD = 3  # Consecutive misses before declaring tag removed
 
 # A reader that stays broken (BUSY stuck HIGH, no power, an SPI fault) is still
@@ -134,13 +137,9 @@ class NFCReader:
 
         try:
             # Reactivate card before writing
-            result = self._nfc.reactivate_card()
-            if result is None:
-                return False, "Failed to reactivate card for write"
-
-            uid_bytes, sak = result
-            if uid_bytes.hex().upper() != self._current_uid:
-                return False, "Tag UID changed during write"
+            error = self._select_for_write()
+            if error:
+                return False, error
 
             # Page 3 is the Capability Container; READ returns pages 3-6.
             try:
@@ -158,8 +157,9 @@ class NFCReader:
                 return False, refusal
 
             # A fresh select before writing, as the write path always had.
-            if self._nfc.reactivate_card() is None:
-                return False, "Failed to reactivate card for write"
+            error = self._select_for_write()
+            if error:
+                return False, error
 
             # Write starting at page 4
             if not self._nfc.ntag_write_pages(start_page=4, data=data):
@@ -180,6 +180,27 @@ class NFCReader:
         except Exception as e:
             logger.error("NTAG write error: %s", e)
             return False, f"Write error: {e}"
+
+    def _select_for_write(self) -> str | None:
+        """Select the tag before a write. None when the tag on the reader answered, else why not (#4096).
+
+        A select can get no answer even right after a reset, so it is tried up
+        to ``WRITE_SELECT_ATTEMPTS`` times with a full RF init (which resets the
+        chip) in between. Another tag on the reader stops the write.
+        """
+        for attempt in range(WRITE_SELECT_ATTEMPTS):
+            if attempt:
+                self._init_rf()
+            result = self._nfc.reactivate_card()
+            if result is None:
+                continue
+            if attempt:
+                logger.info("NTAG select before writing succeeded on try %d", attempt + 1)
+            uid_bytes, _sak = result
+            if uid_bytes.hex().upper() != self._current_uid:
+                return "Tag UID changed during write"
+            return None
+        return "Failed to reactivate card for write"
 
     def _verify_written(self, data: bytes) -> tuple[bool | None, str]:
         """Read the written pages back and compare (#3076).

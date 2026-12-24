@@ -1208,8 +1208,6 @@ _JOB_OWN_ASKS = (
     "This file needs a filament ",
     "Every file for this job has been deleted",
 )
-# The same for a hold that names the job's file first: "'x.3mf' is in the library trash ..." (#3968).
-_JOB_OWN_ASK_ENDS = (_trashed_file_hold_reason("")[len("''") :],)
 # Where what was told is kept across a restart (#3967), as the stock alerts are.
 _WAIT_NOTICES_SETTING_KEY = "queue_wait_notified"
 
@@ -1291,7 +1289,14 @@ def _wait_asks(
             elif on is not None:
                 continue
             else:
-                own = clause.startswith(_JOB_OWN_ASKS) or clause.endswith(_JOB_OWN_ASK_ENDS)
+                own = clause.startswith(_JOB_OWN_ASKS)
+                if clause.startswith("'"):
+                    # A hold for the job's file in the library trash (#3968). A
+                    # staged job's wait may stand behind it (#4023): it asks
+                    # for nothing until the file is back.
+                    for marker in (_TRASH_HOLD_ONE, _TRASH_HOLD_MANY):
+                        if (at := clause.find(marker)) != -1:
+                            clause, own = clause[: at + len(marker)], True
                 whose = f" [{job}]" if job and own else ""
                 asks.add((_ASK, f"{label}{clause}{whose}"))
                 continue

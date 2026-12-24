@@ -769,7 +769,7 @@ class TestStillTold:
         assert _told(waiting) == [trashed, trashed]
 
     @pytest.mark.asyncio
-    async def test_two_jobs_whose_every_file_is_deleted_are_each_told(self, ctx):
+    async def test_two_jobs_whose_every_version_is_trashed_are_each_told(self, ctx):
         await _mode(ctx, on=False, hours=None)
         ids = [await _add_item(ctx, position=n, variants=["X1C"]) for n in (1, 2)]
         async with ctx.session_maker() as db:
@@ -782,7 +782,7 @@ class TestStillTold:
         waiting = AsyncMock()
         await _run(ctx, PrintScheduler(), waiting=waiting)
         told = _told(waiting)
-        assert len(told) == 2 and all("Every file for this job has been deleted" in r for r in told), told
+        assert told == ["'job_X1C.gcode.3mf' is in the library trash — restore it to print this job"] * 2
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -835,3 +835,19 @@ class TestStillTold:
         second = await _add_item(ctx, printer_id=1, position=2)
         await _run(ctx, scheduler, waiting=waiting, deficit_items={second}, unmatched_items={first})
         assert len(_told(waiting)) == 2, _told(waiting)
+
+
+@pytest.mark.parametrize(
+    "files",
+    ["'a.3mf' is in the library trash — restore it", "'a.3mf', 'b.3mf' are in the library trash — restore one"],
+    ids=["one file", "every version's file"],
+)
+def test_a_trash_hold_is_the_jobs_own_ask_without_the_wait_behind_it(files):
+    """A staged job keeps its filament wait behind the trash text (#4023); only the file is asked for."""
+    from backend.app.services.print_scheduler import _wait_asks
+
+    hold = f"{files} to print this job"
+    expected = {("ask", f"{hold} [job 1]")}
+
+    assert _wait_asks(hold, job="job 1") == expected
+    assert _wait_asks(f"{hold}; Needs PLA Red", job="job 1") == expected

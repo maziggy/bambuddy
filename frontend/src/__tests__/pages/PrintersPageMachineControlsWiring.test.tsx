@@ -95,6 +95,7 @@ function setup(model: string, statusExtra: Record<string, unknown> = {}, printer
     http.post('/api/v1/printers/:id/temperature/nozzle', record),
     http.post('/api/v1/printers/:id/fan-speed', record),
     http.post('/api/v1/printers/:id/airduct-mode', record),
+    http.post('/api/v1/printers/:id/air-purifier', record),
     http.post('/api/v1/printers/:id/chamber-light', record),
     http.post('/api/v1/printers/:id/xy-jog', record),
     http.post('/api/v1/printers/:id/extruder-jog', record),
@@ -252,6 +253,79 @@ describe('PrintersPage machine controls: light and airduct', () => {
     await screen.findByText('Test X1E');
     await waitFor(() => expect(screen.getByText('Bed')).toBeInTheDocument());
     expect(screen.queryByTitle(/^Airduct Mode: /)).toBeNull();
+  });
+});
+
+// An E1 on Auto, as a P3C reports it (#4064).
+const purifierOnAuto = {
+  mode: 'auto',
+  pm25: 3,
+  fan_rpm: 2803,
+  filter_used: 5,
+  filter_life: 720,
+  filter_used_percent: 1,
+};
+
+describe('PrintersPage machine controls: air purifier (#4064)', () => {
+  beforeEach(() => {
+    permissions.denied = new Set();
+  });
+
+  it('no purifier control without a purifier', async () => {
+    setup('P3C');
+
+    await screen.findByText('Test P3C');
+    await waitFor(() => expect(screen.getByText('Bed')).toBeInTheDocument());
+    expect(screen.queryByTitle(/^Air Purifier: /)).toBeNull();
+  });
+
+  it('shows the readings', async () => {
+    const user = userEvent.setup();
+    setup('P3C', { air_purifier: purifierOnAuto });
+
+    await user.click(await screen.findByTitle('Air Purifier: Auto · PM2.5 3 µg/m³'));
+    const pop = await popover('Air Purifier');
+    expect(within(pop).getByText('3 µg/m³')).toBeInTheDocument();
+    expect(within(pop).getByText(`${(2803).toLocaleString()} rpm`)).toBeInTheDocument();
+    expect(within(pop).getByText('1%')).toBeInTheDocument();
+  });
+
+  it('no filter row when the purifier reports no filter counter', async () => {
+    const user = userEvent.setup();
+    setup('P3C', { air_purifier: { ...purifierOnAuto, filter_life: 0, filter_used_percent: null } });
+
+    await user.click(await screen.findByTitle(/^Air Purifier: /));
+    const pop = await popover('Air Purifier');
+    expect(within(pop).queryByText('Filter used')).toBeNull();
+  });
+
+  it.each([
+    ['Max', 'max'],
+    ['Standard', 'standard'],
+    ['Silent', 'silent'],
+    ['Off', 'off'],
+  ])('menu %s -> POST air-purifier?mode=%s', async (label, mode) => {
+    const user = userEvent.setup();
+    const sent = setup('P3C', { air_purifier: purifierOnAuto });
+
+    await user.click(await screen.findByTitle(/^Air Purifier: /));
+    const pop = await popover('Air Purifier');
+    await user.click(within(pop).getByRole('button', { name: label }));
+    await waitFor(() => expect(sent).toEqual([{ path: 'air-purifier', params: { mode } }]));
+  });
+
+  it('modes are disabled without printers:control', async () => {
+    permissions.denied = new Set(['printers:control']);
+    const user = userEvent.setup();
+    const sent = setup('P3C', { air_purifier: purifierOnAuto });
+
+    await user.click(await screen.findByTitle(/^Air Purifier: /));
+    const pop = await popover('Air Purifier');
+    const max = within(pop).getByRole('button', { name: 'Max' });
+    expect(max).toBeDisabled();
+    await user.click(max);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(sent).toEqual([]);
   });
 });
 

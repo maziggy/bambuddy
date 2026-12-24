@@ -1046,6 +1046,19 @@ export default {
       cooling: 'Koelen',
       heating: 'Verwarmen',
     },
+    airPurifier: {
+      title: 'Luchtreiniger',
+      pm25: 'PM2.5',
+      fan: 'Ventilator',
+      filterUsed: 'Filter gebruikt',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standaard',
+        silent: 'Stil',
+        off: 'Uit',
+      },
+    },
     noSdCard: 'Geen SD',
     door: {
       open: 'Open',

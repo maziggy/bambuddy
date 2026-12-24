@@ -1048,6 +1048,19 @@ export default {
       cooling: 'Chłodzenie',
       heating: 'Grzanie',
     },
+    airPurifier: {
+      title: 'Oczyszczacz powietrza',
+      pm25: 'PM2.5',
+      fan: 'Wentylator',
+      filterUsed: 'Zużycie filtra',
+      modes: {
+        auto: 'Auto',
+        max: 'Maks.',
+        standard: 'Standardowy',
+        silent: 'Cichy',
+        off: 'Wył.',
+      },
+    },
     noSdCard: 'Brak SD',
     door: {
       open: 'Otwarte',

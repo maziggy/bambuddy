@@ -998,6 +998,19 @@ export default {
       cooling: '냉각',
       heating: '가열'
     },
+    airPurifier: {
+      title: '공기청정기',
+      pm25: 'PM2.5',
+      fan: '팬',
+      filterUsed: '필터 사용량',
+      modes: {
+        auto: '자동',
+        max: '최대',
+        standard: '표준',
+        silent: '저소음',
+        off: '끄기',
+      },
+    },
     noSdCard: 'SD 없음',
     door: {
       open: '열림',

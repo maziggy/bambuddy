@@ -1693,6 +1693,8 @@ export default {
 
   // Queue page
   queue: {
+    buildPlateIgnored: '{{plate}} (ignoré)',
+    buildPlateIgnoredHint: "Le plateau est ignoré : cette tâche démarre sur n'importe quel plateau",
     waiting: {
       filament: 'En attente de filament : {{what}}',
       notLoaded: 'En attente du chargement du filament : {{what}}',
@@ -1941,6 +1943,7 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
+      buildPlatePatternHint: 'Seules les tâches découpées pour ce type de plateau sont modifiées ; les autres sont ignorées.',
       title: 'Modifier {{count}} élément',
       title_plural: 'Modifier {{count}} éléments',
       description: 'Seuls les changements seront appliqués.',

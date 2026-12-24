@@ -21,6 +21,11 @@ from dataclasses import dataclass
 # by a path that never read the file, and the scheduler derives it on first use.
 PLATE_TYPE_ANY = "any"
 
+# Accepted by the queue API in place of a plate type, never stored: read the type
+# from the job's file again. The way back from "any" for a caller who does not
+# know the type, or who edits many jobs at once.
+PLATE_TYPE_FROM_FILE = "file"
+
 # Canonical base-type key -> display label. Ordered as the UI lists them.
 BED_TYPES: dict[str, str] = {
     "cool_plate": "Cool Plate",

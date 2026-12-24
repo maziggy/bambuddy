@@ -1703,6 +1703,8 @@ export default {
 
   // Queue page
   queue: {
+    buildPlateIgnored: '{{plate}} (genegeerd)',
+    buildPlateIgnoredHint: 'De printplaat wordt genegeerd: deze taak start op elke plaat',
     title: 'Afdrukwachtrij',
     subtitle: 'Plan en beheer je afdruktaken',
     waiting: {
@@ -1957,6 +1959,7 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
+      buildPlatePatternHint: 'Alleen taken die voor dit plaattype zijn gesliced worden gewijzigd; de rest wordt overgeslagen.',
       title: '{{count}} item bewerken',
       title_plural: '{{count}} items bewerken',
       description: 'Alleen gewijzigde instellingen worden toegepast op de geselecteerde items.',

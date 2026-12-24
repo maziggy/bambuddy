@@ -1693,6 +1693,8 @@ export default {
   },
 
   queue: {
+    buildPlateIgnored: '{{plate}} (yok sayılıyor)',
+    buildPlateIgnoredHint: 'Baskı plakası yok sayılıyor: bu iş herhangi bir plakada başlar',
     title: 'Baskı Kuyruğu',
     subtitle: 'Baskı işlerinizi zamanlayın ve yönetin',
     waiting: {
@@ -1941,6 +1943,7 @@ export default {
     },
     // Toplu düzenleme
     bulkEdit: {
+      buildPlatePatternHint: 'Yalnızca bu plaka türü için dilimlenmiş işler değiştirilir; diğerleri atlanır.',
       title: '{{count}} Öğeyi Düzenle',
       title_plural: '{{count}} Öğeyi Düzenle',
       description: 'Yalnızca değiştirilen ayarlar seçili öğelere uygulanacak.',

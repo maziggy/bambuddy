@@ -1703,6 +1703,8 @@ export default {
 
   // Queue page
   queue: {
+    buildPlateIgnored: '{{plate}} (ignoreras)',
+    buildPlateIgnoredHint: 'Byggplattan ignoreras: jobbet startar på vilken platta som helst',
     title: 'Utskriftskö',
     subtitle: 'Schemalägg och hantera dina utskriftsjobb',
     waiting: {
@@ -1957,6 +1959,7 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
+      buildPlatePatternHint: 'Endast jobb som är slicade för den här plattypen ändras; övriga hoppas över.',
       title: 'Redigera {{count}} post',
       title_plural: 'Redigera {{count}} poster',
       description: 'Endast ändrade inställningar kommer att tillämpas på valda poster.',

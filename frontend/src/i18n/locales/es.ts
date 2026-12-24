@@ -1693,6 +1693,8 @@ export default {
 
   // Queue page
   queue: {
+    buildPlateIgnored: '{{plate}} (ignorada)',
+    buildPlateIgnoredHint: 'Se ignora la placa de impresión: este trabajo se inicia en cualquier placa',
     waiting: {
       filament: 'Esperando filamento: {{what}}',
       notLoaded: 'Esperando a que se cargue el filamento: {{what}}',
@@ -1941,6 +1943,7 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
+      buildPlatePatternHint: 'Solo se cambian los trabajos laminados para este tipo de placa; los demás se omiten.',
       title: 'Editar {{count}} elemento',
       title_plural: 'Editar {{count}} elementos',
       description: 'Solo se aplicarán los ajustes modificados a los elementos seleccionados.',

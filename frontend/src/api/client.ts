@@ -3308,6 +3308,8 @@ export interface PrintQueueItem {
     filament_overrides?: PrintQueueItem['filament_overrides'];
     // The plate this alternative prints (#3846)
     plate_id?: number | null;
+    // Build plate type this alternative needs, 'any' when plates are ignored (#1306)
+    required_plate_type?: string | null;
     // This alternative's own time, of its chosen plate (#3823)
     print_time_seconds?: number | null;
     // Its file is there to print (not deleted, not in the trash); one that is
@@ -3498,7 +3500,7 @@ export interface PrintQueueItemCreate {
   skip_filament_check?: boolean;
   ams_mapping?: number[] | null;  // AMS slot mapping for multi-color prints
   plate_id?: number | null;  // Plate ID for multi-plate 3MF files
-  // Build plate constraint (#1306). Omit to derive from the file; "any" = none.
+  // Build plate constraint (#1306). Omit to derive from the file, "file" to do so again; "any" = none.
   required_plate_type?: string | null;
   required_plate_pattern?: string | null;
   // Print options
@@ -3598,7 +3600,7 @@ export interface PrintQueueItemUpdate {
   auto_off_after?: boolean;
   manual_start?: boolean;
   ams_mapping?: number[];
-  // Build plate constraint (#1306). Omit to derive from the file; "any" = none.
+  // Build plate constraint (#1306). Omit to derive from the file, "file" to do so again; "any" = none.
   required_plate_type?: string | null;
   required_plate_pattern?: string | null;
   plate_id?: number | null;  // Plate ID for multi-plate 3MF files
@@ -3653,6 +3655,10 @@ export interface PrintQueueBulkUpdate {
   label?: string | null;  // The user's own label, such as an order number (#3847)
   cost_center_id?: number | null;
   estimated_cost?: number | null;
+  // Build plate (#1306): 'any' ignores it, 'file' follows each file, or a base
+  // type with a pattern under it, for the jobs sliced for that type.
+  required_plate_type?: string;
+  required_plate_pattern?: string | null;
 }
 
 export interface PrintQueueBulkUpdateResponse {

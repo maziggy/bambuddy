@@ -18,7 +18,9 @@ const BED_TYPE_MAP: Record<string, BedTypeInfo> = {
   'supertack plate': { icon: `${ICON_BASE}/bed_cool_supertack.png`, label: 'Cool Plate SuperTack' },
   'bambu cool plate supertack': { icon: `${ICON_BASE}/bed_cool_supertack.png`, label: 'Cool Plate SuperTack' },
   'engineering plate': { icon: `${ICON_BASE}/bed_engineering.png`, label: 'Engineering Plate' },
-  'high temp plate': { icon: `${ICON_BASE}/bed_high_templ.png`, label: 'High Temp Plate' },
+  // The slicers' internal name for Smooth PEI, not another plate. Named as in
+  // the build plate settings (#1306), so one plate does not go by two names.
+  'high temp plate': { icon: `${ICON_BASE}/bed_pei_cool.png`, label: 'Smooth PEI Plate' },
   'textured pei plate': { icon: `${ICON_BASE}/bed_pei.png`, label: 'Textured PEI Plate' },
   'pei plate': { icon: `${ICON_BASE}/bed_pei.png`, label: 'PEI Plate' },
   'smooth pei plate': { icon: `${ICON_BASE}/bed_pei_cool.png`, label: 'Smooth PEI Plate' },

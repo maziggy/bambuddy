@@ -1692,6 +1692,8 @@ export default {
 
   // Queue page
   queue: {
+    buildPlateIgnored: '{{plate}}（無視）',
+    buildPlateIgnoredHint: 'ビルドプレートは無視されます。このジョブはどのプレートでも開始します',
     waiting: {
       filament: 'フィラメント待ち: {{what}}',
       notLoaded: 'フィラメントのロード待ち: {{what}}',
@@ -1940,6 +1942,7 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
+      buildPlatePatternHint: 'このプレートタイプ用にスライスされたジョブのみ変更され、それ以外はスキップされます。',
       title: '{{count}}件のアイテムを編集',
       title_plural: '{{count}}件のアイテムを編集',
       description: '変更した設定のみが選択されたアイテムに適用されます。',

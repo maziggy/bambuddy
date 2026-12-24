@@ -1693,6 +1693,8 @@ export default {
 
   // Queue page
   queue: {
+    buildPlateIgnored: '{{plate}} (ignorato)',
+    buildPlateIgnoredHint: 'Il piatto di stampa viene ignorato: questo lavoro parte su qualsiasi piatto',
     waiting: {
       filament: 'In attesa di filamento: {{what}}',
       notLoaded: 'In attesa del caricamento del filamento: {{what}}',
@@ -1941,6 +1943,7 @@ export default {
     },
     // Bulk edit
     bulkEdit: {
+      buildPlatePatternHint: 'Vengono modificati solo i lavori elaborati per questo tipo di piatto; gli altri vengono saltati.',
       title: 'Modifica {{count}} elemento',
       title_plural: 'Modifica {{count}} elementi',
       description: 'Solo le impostazioni modificate saranno applicate agli elementi selezionati.',

@@ -6686,7 +6686,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: "Rimuovi dalla libreria una volta avviata la stampa (l'archivio lo conserva)",
+    removeAfterStart: "Rimuovi dal gestore file una volta avviata la stampa (l'archivio ne conserva una copia)",
     multiFile: {
       groupLabel: 'Cosa diventano i file selezionati',
       alternatives: 'Alternative',

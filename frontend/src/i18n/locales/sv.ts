@@ -6776,7 +6776,7 @@ errors: {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Ta bort från biblioteket när utskriften har startat (arkivet behåller den)',
+    removeAfterStart: 'Ta bort från filhanteraren när utskriften har startat (arkivet behåller en kopia)',
     multiFile: {
       groupLabel: 'Vad de valda filerna blir',
       alternatives: 'Alternativ',

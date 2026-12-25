@@ -6748,7 +6748,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Po zahájení tisku odebrat z knihovny (archiv jej zachová)',
+    removeAfterStart: 'Po zahájení tisku odebrat ze správce souborů (archiv si ponechá kopii)',
     multiFile: {
       groupLabel: 'Čím se vybrané soubory stanou',
       alternatives: 'Alternativy',

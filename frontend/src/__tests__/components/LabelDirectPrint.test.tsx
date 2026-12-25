@@ -581,4 +581,39 @@ describe('direct label printing needs inventory:update (#3612)', () => {
     fireEvent.click(await screen.findByTestId('label-direct-print-button'));
     await waitFor(() => expect(api.printLabelsToPrinter).toHaveBeenCalledTimes(1));
   });
+
+  // The server previews a direct print at the label printer's resolution, and a
+  // download at its own (#4056): only a user offered the print gets the former.
+  it('previews a roll as the print with inventory:update', async () => {
+    signIn('operator', ['inventory:read', 'inventory:update']);
+    openModal();
+    await settingsLoaded();
+    pickTemplate('roll');
+    await waitFor(() =>
+      expect(api.previewSpoolLabel).toHaveBeenLastCalledWith(
+        expect.objectContaining({ template: 'roll', print: true }),
+        expect.anything(),
+      ),
+    );
+    // Another tape is only a download.
+    fireEvent.change(screen.getByTestId('label-roll-tape'), { target: { value: '62' } });
+    await waitFor(() =>
+      expect(vi.mocked(api.previewSpoolLabel).mock.lastCall![0]).toMatchObject({ roll: expect.objectContaining({ tape: '62' }) }),
+    );
+    expect(vi.mocked(api.previewSpoolLabel).mock.lastCall![0]).not.toHaveProperty('print');
+  });
+
+  it('previews a roll as the download with inventory:read only', async () => {
+    signIn('viewer', ['inventory:read']);
+    openModal();
+    await settingsLoaded();
+    pickTemplate('roll');
+    await waitFor(() =>
+      expect(api.previewSpoolLabel).toHaveBeenLastCalledWith(
+        expect.objectContaining({ template: 'roll' }),
+        expect.anything(),
+      ),
+    );
+    expect(vi.mocked(api.previewSpoolLabel).mock.lastCall![0]).not.toHaveProperty('print');
+  });
 });

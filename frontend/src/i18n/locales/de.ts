@@ -6700,7 +6700,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Nach dem Druckstart aus der Bibliothek entfernen (das Archiv behält es)',
+    removeAfterStart: 'Nach dem Druckstart aus dem Dateimanager entfernen (das Archiv behält eine Kopie)',
     multiFile: {
       groupLabel: 'Was aus den gewählten Dateien wird',
       alternatives: 'Alternativen',

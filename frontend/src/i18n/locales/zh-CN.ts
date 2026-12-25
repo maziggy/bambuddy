@@ -6686,7 +6686,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: '开始打印后从资料库中移除（归档中会保留副本）',
+    removeAfterStart: '开始打印后从文件管理器移除（归档中会保留副本）',
     multiFile: {
       groupLabel: '所选文件的处理方式',
       alternatives: '备选',
@@ -9128,6 +9128,11 @@ export default {
       calibrationDone: '校准完成！',
       calibrationFailed: '校准失败',
       lastCalibrated: '上次校准',
+      scanStartWeight: '起始扫描重量',
+      scanStartWeightDesc: '更轻的物品会被忽略，例如防尘罩',
+      scanStartWeightFailed: '无法保存重量',
+      scanStartWeightLess: '减少重量',
+      scanStartWeightMore: '增加重量',
       stable: '稳定',
       settling: '稳定中...',
       firmware: '固件',

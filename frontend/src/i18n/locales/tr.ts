@@ -6676,7 +6676,7 @@ export default {
 
   // Baskı modali
   printModal: {
-    removeAfterStart: 'Baskı başladığında kütüphaneden kaldır (arşivde bir kopyası kalır)',
+    removeAfterStart: 'Baskı başladığında Dosya Yöneticisinden kaldır (arşivde bir kopyası kalır)',
     multiFile: {
       groupLabel: 'Seçilen dosyalar neye dönüşür',
       alternatives: 'Alternatifler',
@@ -9083,6 +9083,11 @@ export default {
       calibrationDone: 'Kalibrasyon tamamlandı!',
       calibrationFailed: 'Kalibrasyon başarısız',
       lastCalibrated: 'Son kalibrasyon',
+      scanStartWeight: 'Taramaya başlama ağırlığı',
+      scanStartWeightDesc: 'Daha hafif olanlar yok sayılır, ör. toz kapağı',
+      scanStartWeightFailed: 'Ağırlık kaydedilemedi',
+      scanStartWeightLess: 'Ağırlığı azalt',
+      scanStartWeightMore: 'Ağırlığı artır',
       stable: 'Kararlı',
       settling: 'Sabitleniyor...',
       firmware: 'Firmware',

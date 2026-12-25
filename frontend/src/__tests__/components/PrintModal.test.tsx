@@ -1826,7 +1826,7 @@ describe('PrintModal', () => {
     });
   });
 
-  describe('"Remove from the library once it has started printing" (#3880)', () => {
+  describe('"Remove from File Manager once it has started printing" (#3880)', () => {
     // Opt-in, off by default, for a single sliced library file; ticking it sends the existing
     // cleanup_library_after_dispatch. Hidden where it would do nothing or isn't the user's call.
     const libraryFile = (overrides: Record<string, unknown> = {}) => ({

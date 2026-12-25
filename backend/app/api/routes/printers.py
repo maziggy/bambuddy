@@ -3,6 +3,7 @@ import logging
 import re
 import secrets
 import zipfile
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
@@ -4871,7 +4872,9 @@ async def _after_refresh(printer_id: int, ams_id: int, slot_id: int, user_id: in
     await _apply_tag_preset_after_refresh(printer_id, ams_id, slot_id, user_id)
 
 
-async def _apply_tag_preset_after_refresh(printer_id: int, ams_id: int, slot_id: int, user_id: int | None) -> None:
+async def _apply_tag_preset_after_refresh(
+    printer_id: int, ams_id: int, slot_id: int, user_id: int | None, *, still_wanted: Callable[[], bool] | None = None
+) -> None:
     """The spool's own preset over the tag's profile after a Re-read RFID (#3514).
 
     Decided although the slot's filament id may not have changed: the spool can
@@ -4879,7 +4882,9 @@ async def _apply_tag_preset_after_refresh(printer_id: int, ams_id: int, slot_id:
     A re-read still running when this looks is decided by the AMS report that
     brings the tag's profile back (``tag_preset``). The user who asked for the
     re-read resolves a cloud preset, else whoever assigned the slot. Also run
-    after the queue's read before a job (``print_scheduler``). Never raises.
+    after the queue's read before a job (``print_scheduler``). ``still_wanted``
+    is asked under the lock, before anything is decided: a False skips it.
+    Never raises.
     """
     try:
         from backend.app.api.routes.inventory import _find_tray_in_ams_data
@@ -4910,6 +4915,8 @@ async def _apply_tag_preset_after_refresh(printer_id: int, ams_id: int, slot_id:
         # check: the printer's answer to a send must not be weighed before the
         # send is recorded.
         async with get_ams_assignment_lock(printer_id), async_session() as db:
+            if still_wanted is not None and not still_wanted():
+                return
             spoolman_on = (await get_setting(db, "spoolman_enabled") or "").lower() == "true"
             if spoolman_on:
                 row = (

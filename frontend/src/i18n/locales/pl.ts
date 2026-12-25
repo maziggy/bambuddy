@@ -6747,7 +6747,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Usuń z biblioteki po rozpoczęciu druku (archiwum zachowa kopię)',
+    removeAfterStart: 'Usuń z menedżera plików po rozpoczęciu druku (archiwum zachowa kopię)',
     multiFile: {
       groupLabel: 'Czym stają się wybrane pliki',
       alternatives: 'Alternatywy',
@@ -9196,6 +9196,11 @@ export default {
       calibrationDone: 'Kalibracja zakończona!',
       calibrationFailed: 'Kalibracja nieudana',
       lastCalibrated: 'Ostatnia kalibracja',
+      scanStartWeight: 'Skanuj od',
+      scanStartWeightDesc: 'Wszystko, co lżejsze, jest ignorowane, np. osłona przeciwkurzowa',
+      scanStartWeightFailed: 'Nie udało się zapisać wagi',
+      scanStartWeightLess: 'Mniejsza waga',
+      scanStartWeightMore: 'Większa waga',
       stable: 'Stabilna',
       settling: 'Stabilizowanie...',
       firmware: 'Firmware',

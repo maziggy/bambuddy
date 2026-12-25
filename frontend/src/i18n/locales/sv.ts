@@ -6776,7 +6776,7 @@ errors: {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Ta bort från biblioteket när utskriften har startat (arkivet behåller den)',
+    removeAfterStart: 'Ta bort från filhanteraren när utskriften har startat (arkivet behåller en kopia)',
     multiFile: {
       groupLabel: 'Vad de valda filerna blir',
       alternatives: 'Alternativ',
@@ -9225,6 +9225,11 @@ errors: {
       calibrationDone: 'Kalibrering slutförd!',
       calibrationFailed: 'Kalibrering misslyckades',
       lastCalibrated: 'Senast kalibrerad',
+      scanStartWeight: 'Skanna från',
+      scanStartWeightDesc: 'Allt som är lättare ignoreras, t.ex. ett dammskydd',
+      scanStartWeightFailed: 'Vikten kunde inte sparas',
+      scanStartWeightLess: 'Lägre vikt',
+      scanStartWeightMore: 'Högre vikt',
       stable: 'Stabil',
       settling: 'Stabiliserar...',
       firmware: 'Firmware',

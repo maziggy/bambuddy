@@ -6745,7 +6745,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Uit de bibliotheek verwijderen zodra het printen is begonnen (het archief bewaart het)',
+    removeAfterStart: 'Uit bestandsbeheer verwijderen zodra het printen is begonnen (het archief bewaart een kopie)',
     multiFile: {
       groupLabel: 'Wat er van de geselecteerde bestanden wordt',
       alternatives: 'Alternatieven',
@@ -9194,6 +9194,11 @@ export default {
       calibrationDone: 'Kalibratie voltooid!',
       calibrationFailed: 'Kalibratie mislukt',
       lastCalibrated: 'Laatst gekalibreerd',
+      scanStartWeight: 'Scannen vanaf',
+      scanStartWeightDesc: 'Alles wat lichter is wordt genegeerd, bijv. een stofkap',
+      scanStartWeightFailed: 'Gewicht kon niet worden opgeslagen',
+      scanStartWeightLess: 'Minder gewicht',
+      scanStartWeightMore: 'Meer gewicht',
       stable: 'Stabiel',
       settling: 'Stabiliseren...',
       firmware: 'Firmware',

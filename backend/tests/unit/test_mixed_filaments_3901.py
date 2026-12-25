@@ -11,7 +11,10 @@ import io
 import json
 import zipfile
 
+import pytest
+
 from backend.app.utils.mixed_filaments import (
+    MAX_AMS_MAPPING_LENGTH,
     extract_mixed_filaments_from_3mf,
     pad_mapping_for_mixed_slots,
     project_slot_count,
@@ -175,8 +178,33 @@ class TestPadMapping:
     def test_pad_extends(self):
         assert pad_mapping_for_mixed_slots([38, 39, 41, 43, 37], 31) == [38, 39, 41, 43, 37] + [-1] * 26
 
-    def test_pad_never_shortens(self):
+    def test_pad_keeps_a_mapping_longer_than_the_project(self):
         assert pad_mapping_for_mixed_slots([1] * 31, 9) == [1] * 31
 
     def test_pad_equal_length_unchanged(self):
         assert pad_mapping_for_mixed_slots([1, -1], 2) == [1, -1]
+
+    @pytest.mark.parametrize("slot_count", [32, 33, 35, 96])
+    def test_pad_stops_at_the_printers_limit(self, slot_count):
+        # Studio sends 32 entries for 8 physical slots and 27 mixes (#4089).
+        physical = [36, 28, 30, 32, 34, 31, 29, 33]
+
+        assert pad_mapping_for_mixed_slots(physical, slot_count) == physical + [-1] * 24
+
+    def test_mapping_captured_at_the_limit_is_not_extended(self):
+        captured = [36, 28, 30, 32, 34, 31, 29, 33] + [-1] * 24
+        assert len(captured) == MAX_AMS_MAPPING_LENGTH
+
+        assert pad_mapping_for_mixed_slots(captured, 35) is captured
+
+    def test_long_mapping_with_only_mixes_after_the_limit_is_cut(self):
+        physical = [36, 28, 30, 32, 34, 31, 29, 33]
+
+        assert pad_mapping_for_mixed_slots(physical + [-1] * 27, 35) == physical + [-1] * 24
+
+    @pytest.mark.parametrize("position", [32, 34])
+    def test_long_mapping_with_a_real_slot_after_the_limit_is_unchanged(self, position):
+        mapping = [36, 28, 30, 32, 34, 31, 29] + [-1] * 28
+        mapping[position] = 33
+
+        assert pad_mapping_for_mixed_slots(mapping, 35) is mapping

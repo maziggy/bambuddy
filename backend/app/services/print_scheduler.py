@@ -1292,17 +1292,17 @@ def _pad_ams_mapping_for_mixed_slots(ams_mapping: list | None, slot_count: int |
     Bambu Studio sends -1 for every mixed slot after the physical ones (31
     entries for a P3C print with 5 physical slots and 26 mixes, captured
     2026-12-07); the MQTT builder already turns each -1 into ``{255, 255}`` in
-    ``ams_mapping2``, as Studio does. Only the command being sent is padded, not
-    the queue item. ``slot_count`` is None for a file without mixes, which is
-    passed through as the very same list, and a mapping that is already long
-    enough (a capture from Studio) is never shortened.
+    ``ams_mapping2``, as Studio does. Only the command being sent is changed,
+    not the queue item. ``slot_count`` is None for a file without mixes, which is
+    passed through as the very same list. The mapping stops at 32 entries, unless
+    a real slot comes later (#4089).
     """
     if not isinstance(ams_mapping, list) or slot_count is None:
         return ams_mapping
     padded = pad_mapping_for_mixed_slots(ams_mapping, slot_count)
     if len(padded) != len(ams_mapping):
         logger.info(
-            "Queue item %s: padded AMS mapping from %d to %d entries for mixed filament slots (#3901)",
+            "Queue item %s: AMS mapping resized from %d to %d entries for mixed filament slots (#3901)",
             item_id,
             len(ams_mapping),
             len(padded),
@@ -13714,8 +13714,8 @@ class PrintScheduler:
         except Exception:
             logger.exception("Queue item %s: K-profile check before dispatch failed", item.id)
 
-        # A file with mixed filament slots gets an entry per project slot, -1 for
-        # each mix, as Bambu Studio sends it (#3901). No-op for every other file.
+        # A file with mixed filament slots gets an entry per project slot, up to 32,
+        # -1 for each mix, as Bambu Studio sends it (#3901). No-op for every other file.
         ams_mapping = _pad_ams_mapping_for_mixed_slots(ams_mapping, mixed_slot_count, item.id)
 
         # Start the print with AMS mapping, plate_id and print options.

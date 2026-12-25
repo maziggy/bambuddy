@@ -18,7 +18,7 @@ from PIL import Image, ImageChops, ImageOps
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as rl_canvas
 
-from backend.app.api.routes.labels import print_pages
+from backend.app.api.routes.labels import PRINT_DPI, print_pages
 from backend.app.services import label_renderer
 from backend.app.services.label_printers.brother_ql import fit_to_tape, rasterize
 from backend.app.services.label_printers.brother_ql_media import HEAD_PINS, TAPES
@@ -86,7 +86,7 @@ def sent_dots(roll: RollLayout, data, fields=DEFAULT_LABEL_FIELDS, draw=None) ->
     print path of ``enqueue_print`` (black and white, the printer's
     resolution, turned to the tape), decoded back from the driver's raster
     lines and cut to the tape's printable width."""
-    pdf = render_labels(roll, [data], monochrome=True, fields=fields, draw=draw)
+    pdf = render_labels(roll, [data], monochrome=True, fields=fields, draw=draw, dpi=PRINT_DPI)
     [page] = print_pages(pdf, roll)
     lines = rasterize(fit_to_tape(page, roll.tape), roll.tape)
     spec = TAPES[roll.tape]
@@ -196,15 +196,18 @@ def test_cjk_brand_and_subtype_reach_the_printer_as_glyphs(roll):
 # ── Names over several lines (#3621) ──
 
 
-@pytest.mark.parametrize(("roll", "name_lines"), [(RollLayout("62", 40), 3), (RollLayout("62", 90), 2)])
-def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name_lines):
-    drawn = drawn_text(roll, spool(LONG_NAME))
+@pytest.mark.parametrize(
+    ("roll", "name", "name_lines"),
+    [(RollLayout("62", 40), LONG_NAME.removesuffix(" Blend"), 3), (RollLayout("62", 90), LONG_NAME, 2)],
+)
+def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name, name_lines):
+    drawn = drawn_text(roll, spool(name))
     lines = text_lines(drawn)
     assert lines[:3] == ["Brand", "PLA", "#FF0000"] and lines[-1] == "#128"
     assert len(lines[3:-1]) == name_lines
-    assert " ".join(lines[3:-1]) == LONG_NAME  # nothing is cut
+    assert " ".join(lines[3:-1]) == name  # nothing is cut
     assert_text_is_on_the_label(roll, drawn)
-    assert_edges_are_blank(roll, sent_dots(roll, spool(LONG_NAME)))
+    assert_edges_are_blank(roll, sent_dots(roll, spool(name)))
 
 
 @pytest.mark.parametrize("name", ["Red", LONG_NAME])

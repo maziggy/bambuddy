@@ -1041,6 +1041,19 @@ export default {
       cooling: '製冷',
       heating: '加熱',
     },
+    airPurifier: {
+      title: '空氣清淨機',
+      pm25: 'PM2.5',
+      fan: '風扇',
+      filterUsed: '濾網已用',
+      modes: {
+        auto: '自動',
+        max: '最大',
+        standard: '標準',
+        silent: '靜音',
+        off: '關閉',
+      },
+    },
     noSdCard: '無SD',
     door: {
       open: '開',
@@ -6673,7 +6686,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: '開始列印後從資料庫移除（歸檔中會保留副本）',
+    removeAfterStart: '開始列印後從檔案管理器移除（歸檔中會保留副本）',
     multiFile: {
       groupLabel: '所選檔案的處理方式',
       alternatives: '備選',

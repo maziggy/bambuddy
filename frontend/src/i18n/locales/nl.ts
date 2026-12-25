@@ -1046,6 +1046,19 @@ export default {
       cooling: 'Koelen',
       heating: 'Verwarmen',
     },
+    airPurifier: {
+      title: 'Luchtreiniger',
+      pm25: 'PM2.5',
+      fan: 'Ventilator',
+      filterUsed: 'Filter gebruikt',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standaard',
+        silent: 'Stil',
+        off: 'Uit',
+      },
+    },
     noSdCard: 'Geen SD',
     door: {
       open: 'Open',
@@ -6732,7 +6745,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Uit de bibliotheek verwijderen zodra het printen is begonnen (het archief bewaart het)',
+    removeAfterStart: 'Uit bestandsbeheer verwijderen zodra het printen is begonnen (het archief bewaart een kopie)',
     multiFile: {
       groupLabel: 'Wat er van de geselecteerde bestanden wordt',
       alternatives: 'Alternatieven',

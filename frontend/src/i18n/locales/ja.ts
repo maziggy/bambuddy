@@ -1040,6 +1040,19 @@ export default {
       cooling: '冷却',
       heating: '加熱',
     },
+    airPurifier: {
+      title: '空気清浄機',
+      pm25: 'PM2.5',
+      fan: 'ファン',
+      filterUsed: 'フィルター使用量',
+      modes: {
+        auto: '自動',
+        max: '最大',
+        standard: '標準',
+        silent: '静音',
+        off: 'オフ',
+      },
+    },
     noSdCard: 'SDなし',
     door: {
       open: '開',
@@ -6687,7 +6700,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: '印刷開始後にライブラリから削除（アーカイブには残ります）',
+    removeAfterStart: '印刷開始後にファイル管理から削除（アーカイブにはコピーが残ります）',
     multiFile: {
       groupLabel: '選択したファイルの扱い',
       alternatives: '候補',

@@ -1048,6 +1048,19 @@ export default {
       cooling: 'Cooling',
       heating: 'Heating',
     },
+    airPurifier: {
+      title: 'Air Purifier',
+      pm25: 'PM2.5',
+      fan: 'Fan',
+      filterUsed: 'Filter used',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standard',
+        silent: 'Silent',
+        off: 'Off',
+      },
+    },
     noSdCard: 'No SD',
     door: {
       open: 'Open',
@@ -6735,7 +6748,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Remove from the library once it has started printing (the archive keeps it)',
+    removeAfterStart: 'Remove from File Manager once it has started printing (the archive keeps a copy)',
     multiFile: {
       groupLabel: 'What the selected files become',
       alternatives: 'Alternatives',

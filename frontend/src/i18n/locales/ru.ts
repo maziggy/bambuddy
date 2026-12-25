@@ -1003,6 +1003,19 @@ export default {
       cooling: "Охлаждение",
       heating: "Нагрев",
     },
+    airPurifier: {
+      title: 'Очиститель воздуха',
+      pm25: 'PM2.5',
+      fan: 'Вентилятор',
+      filterUsed: 'Износ фильтра',
+      modes: {
+        auto: 'Авто',
+        max: 'Макс.',
+        standard: 'Стандартный',
+        silent: 'Тихий',
+        off: 'Выкл.',
+      },
+    },
     noSdCard: "Нет SD-карты",
     door: {
       open: "Открыта",
@@ -6446,7 +6459,7 @@ export default {
     remainingUnit: "осталось",
   },
   printModal: {
-    removeAfterStart: 'Удалить из библиотеки после начала печати (в архиве останется копия)',
+    removeAfterStart: 'Удалить из файлового менеджера после начала печати (в архиве останется копия)',
     multiFile: {
       groupLabel: 'Во что превращаются выбранные файлы',
       alternatives: 'Варианты',

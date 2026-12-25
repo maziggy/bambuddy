@@ -4586,6 +4586,10 @@ export interface PreviewSpoolLabelRequest {
   roll?: LabelRollSpec;
   monochrome: boolean;
   fields: SpoolLabelField[];
+  // Of the PNG export this previews; omitted for a PDF.
+  dpi?: 203 | 300 | 600;
+  // A direct print is previewed: the server then uses the label printer's dpi.
+  print?: boolean;
 }
 
 // Mirror of backend.app.services.project_label_renderer.ProjectLabelField, in

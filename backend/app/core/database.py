@@ -6373,6 +6373,11 @@ async def _run_migrations(conn):
     # (JSON), no default: a pipeline without one lets Bambuddy pick, as before.
     await _safe_execute(conn, "ALTER TABLE slicer_pipelines ADD COLUMN filament_map_json TEXT")
 
+    # Migration: the weight from which the SpoolBuddy dashboard searches for a
+    # tag (#4078). NOT NULL with the model's server default, identical DDL on
+    # SQLite and Postgres; existing devices keep the 20 g it was fixed at.
+    await _safe_execute(conn, "ALTER TABLE spoolbuddy_devices ADD COLUMN scan_start_weight INTEGER NOT NULL DEFAULT 20")
+
     await _backfill_archive_run_photos(conn)
     await _migrate_h3c_queue_tray_ids(conn)
 

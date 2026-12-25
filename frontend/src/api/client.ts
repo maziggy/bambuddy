@@ -10558,6 +10558,7 @@ export interface SpoolBuddyDevice {
   nfc_connection: string | null;
   display_brightness: number;
   display_blank_timeout: number;
+  scan_start_weight: number;
   has_backlight: boolean;
   last_calibrated_at: string | null;
   last_seen: string | null;
@@ -10617,6 +10618,12 @@ export const spoolbuddyApi = {
     request<{ status: string }>(`/spoolbuddy/devices/${deviceId}/display`, {
       method: 'PUT',
       body: JSON.stringify({ brightness, blank_timeout: blankTimeout }),
+    }),
+
+  updateScanStartWeight: (deviceId: string, grams: number) =>
+    request<{ status: string; scan_start_weight: number }>(`/spoolbuddy/devices/${deviceId}/scale`, {
+      method: 'PUT',
+      body: JSON.stringify({ scan_start_weight: grams }),
     }),
 
   updateSystemConfig: (deviceId: string, backendUrl: string, apiKey?: string) =>

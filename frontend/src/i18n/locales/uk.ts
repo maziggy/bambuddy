@@ -1045,6 +1045,19 @@ export default {
       cooling: "Охолодження",
       heating: "Опалення",
     },
+    airPurifier: {
+      title: 'Очищувач повітря',
+      pm25: 'PM2.5',
+      fan: 'Вентилятор',
+      filterUsed: 'Знос фільтра',
+      modes: {
+        auto: 'Авто',
+        max: 'Макс.',
+        standard: 'Стандартний',
+        silent: 'Тихий',
+        off: 'Вимк.',
+      },
+    },
     noSdCard: "Немає SD-картки",
     door: {
       open: "Відчинено",
@@ -6727,7 +6740,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Видалити з бібліотеки після початку друку (в архіві залишиться копія)',
+    removeAfterStart: 'Видалити з менеджера файлів після початку друку (в архіві залишиться копія)',
     multiFile: {
       groupLabel: 'Чим стають вибрані файли',
       alternatives: 'Варіанти',

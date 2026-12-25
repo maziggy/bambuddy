@@ -1046,6 +1046,19 @@ export default {
       cooling: 'Kylning',
       heating: 'Uppvärmning',
     },
+    airPurifier: {
+      title: 'Luftrenare',
+      pm25: 'PM2.5',
+      fan: 'Fläkt',
+      filterUsed: 'Filter använt',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standard',
+        silent: 'Tyst',
+        off: 'Av',
+      },
+    },
     noSdCard: 'Inget SD-kort',
     door: {
       open: 'Öppen',
@@ -6763,7 +6776,7 @@ errors: {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Ta bort från biblioteket när utskriften har startat (arkivet behåller den)',
+    removeAfterStart: 'Ta bort från filhanteraren när utskriften har startat (arkivet behåller en kopia)',
     multiFile: {
       groupLabel: 'Vad de valda filerna blir',
       alternatives: 'Alternativ',

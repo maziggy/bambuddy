@@ -301,3 +301,12 @@ def test_a_colour_label_keeps_its_code(template):
 def test_a_label_without_an_address_still_prints():
     pdf = render_labels("box_40x30", [_label("")], monochrome=True)
     assert isinstance(next(iter_pdf_images(pdf, 203)), Image.Image)
+
+
+@pytest.mark.parametrize("template", ["avery_5160", "avery_l7160"])
+@pytest.mark.parametrize("dpi", [203, 300])
+def test_a_sheet_cell_keeps_its_size(template, dpi):
+    """A sheet prints its cells at the paper's size, so the preview's one cell
+    is not rounded to whole dots (#4056)."""
+    w_mm, h_mm = label_size_mm(template)
+    assert _label_page_size(template, True, dpi) == (w_mm * mm, h_mm * mm)

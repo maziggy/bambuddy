@@ -1041,6 +1041,19 @@ export default {
       cooling: '制冷',
       heating: '加热',
     },
+    airPurifier: {
+      title: '空气净化器',
+      pm25: 'PM2.5',
+      fan: '风扇',
+      filterUsed: '滤网已用',
+      modes: {
+        auto: '自动',
+        max: '最大',
+        standard: '标准',
+        silent: '静音',
+        off: '关闭',
+      },
+    },
     noSdCard: '无SD',
     door: {
       open: '开',
@@ -6673,7 +6686,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: '开始打印后从资料库中移除（归档中会保留副本）',
+    removeAfterStart: '开始打印后从文件管理器移除（归档中会保留副本）',
     multiFile: {
       groupLabel: '所选文件的处理方式',
       alternatives: '备选',

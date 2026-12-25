@@ -1041,6 +1041,19 @@ export default {
       cooling: 'Soğutma',
       heating: 'Isıtma',
     },
+    airPurifier: {
+      title: 'Hava Temizleyici',
+      pm25: 'PM2.5',
+      fan: 'Fan',
+      filterUsed: 'Filtre kullanımı',
+      modes: {
+        auto: 'Otomatik',
+        max: 'Maks.',
+        standard: 'Standart',
+        silent: 'Sessiz',
+        off: 'Kapalı',
+      },
+    },
     noSdCard: 'SD Yok',
     door: {
       open: 'Açık',
@@ -6663,7 +6676,7 @@ export default {
 
   // Baskı modali
   printModal: {
-    removeAfterStart: 'Baskı başladığında kütüphaneden kaldır (arşivde bir kopyası kalır)',
+    removeAfterStart: 'Baskı başladığında Dosya Yöneticisinden kaldır (arşivde bir kopyası kalır)',
     multiFile: {
       groupLabel: 'Seçilen dosyalar neye dönüşür',
       alternatives: 'Alternatifler',

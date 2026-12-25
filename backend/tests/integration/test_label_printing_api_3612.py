@@ -222,14 +222,17 @@ class TestPrintEndpoint:
     @pytest.mark.parametrize(
         ("settings", "body", "dpi"),
         [
-            ({}, ROLL, 300),  # what the Print button prints, whatever a PNG is set to
-            ({}, {**ROLL, "dpi": 203}, 300),
-            ({"label_printer_tape": "29"}, ROLL, LABEL_DPI),  # another tape: only a download
-            ({"label_printer_tape": "29"}, {**ROLL, "dpi": 600}, 600),
-            ({"label_printer_tape": "bogus"}, ROLL, LABEL_DPI),  # settings that can't print
+            ({}, {**ROLL, "print": True}, 300),  # what the Print button prints, whatever a PNG is set to
+            ({}, {**ROLL, "dpi": 203, "print": True}, 300),
+            # Not a print preview (a user who may only download): the download's.
+            ({}, ROLL, LABEL_DPI),
+            ({}, {**ROLL, "dpi": 600}, 600),
+            ({"label_printer_tape": "29"}, {**ROLL, "print": True}, LABEL_DPI),  # another tape: only a download
+            ({"label_printer_tape": "29"}, {**ROLL, "dpi": 600, "print": True}, 600),
+            ({"label_printer_tape": "bogus"}, {**ROLL, "print": True}, LABEL_DPI),  # settings that can't print
             ({}, {"template": "box_40x30"}, LABEL_DPI),
             ({}, {"template": "box_40x30", "dpi": 300}, 300),
-            (None, ROLL, LABEL_DPI),  # no label printer
+            (None, {**ROLL, "print": True}, LABEL_DPI),  # no label printer
         ],
     )
     async def test_preview_is_made_for_the_resolution_it_is_printed_at(
@@ -269,7 +272,8 @@ class TestPrintEndpoint:
             job = await print_and_wait(async_client, {"spool_ids": [spool.id], **roll})
             assert job["state"] == "done", job
             resp = await async_client.post(
-                "/api/v1/inventory/labels/preview", json={"spool_id": spool.id, "monochrome": True, **roll}
+                "/api/v1/inventory/labels/preview",
+                json={"spool_id": spool.id, "monochrome": True, "print": True, **roll},
             )
         assert resp.status_code == 200, resp.text
         printed, previewed = (next(iter_pdf_images(pdf, 300, grayscale=True)) for pdf in pdfs)

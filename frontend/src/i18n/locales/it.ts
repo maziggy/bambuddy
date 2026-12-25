@@ -1041,6 +1041,19 @@ export default {
       cooling: 'Raffreddamento',
       heating: 'Riscaldamento',
     },
+    airPurifier: {
+      title: 'Purificatore d\'aria',
+      pm25: 'PM2.5',
+      fan: 'Ventola',
+      filterUsed: 'Filtro usato',
+      modes: {
+        auto: 'Auto',
+        max: 'Max',
+        standard: 'Standard',
+        silent: 'Silenzioso',
+        off: 'Spento',
+      },
+    },
     noSdCard: 'Nessuna SD',
     door: {
       open: 'Aperta',
@@ -6673,7 +6686,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: "Rimuovi dalla libreria una volta avviata la stampa (l'archivio lo conserva)",
+    removeAfterStart: "Rimuovi dal gestore file una volta avviata la stampa (l'archivio ne conserva una copia)",
     multiFile: {
       groupLabel: 'Cosa diventano i file selezionati',
       alternatives: 'Alternative',

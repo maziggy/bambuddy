@@ -6687,7 +6687,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: "Retirer de la bibliothèque une fois l'impression lancée (l'archive le conserve)",
+    removeAfterStart: "Retirer du gestionnaire de fichiers une fois l'impression lancée (l'archive en garde une copie)",
     multiFile: {
       groupLabel: 'Ce que deviennent les fichiers sélectionnés',
       alternatives: 'Alternatives',

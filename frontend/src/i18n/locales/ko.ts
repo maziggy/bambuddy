@@ -6470,7 +6470,7 @@ export default {
     assignedNotConfigured: 'Bambuddy에서 할당됨, 프린터에는 아직 설정되지 않음. 출력이 끝나 슬롯이 비면 프린터에 설정됩니다.'
   },
   printModal: {
-    removeAfterStart: '인쇄가 시작되면 라이브러리에서 제거 (아카이브에는 남습니다)',
+    removeAfterStart: '인쇄가 시작되면 파일 관리자에서 제거 (아카이브에는 사본이 남습니다)',
     multiFile: {
       groupLabel: '선택한 파일의 처리 방식',
       alternatives: '대안',

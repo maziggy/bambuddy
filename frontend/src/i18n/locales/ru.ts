@@ -6459,7 +6459,7 @@ export default {
     remainingUnit: "осталось",
   },
   printModal: {
-    removeAfterStart: 'Удалить из библиотеки после начала печати (в архиве останется копия)',
+    removeAfterStart: 'Удалить из файлового менеджера после начала печати (в архиве останется копия)',
     multiFile: {
       groupLabel: 'Во что превращаются выбранные файлы',
       alternatives: 'Варианты',

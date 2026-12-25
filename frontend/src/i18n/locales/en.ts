@@ -6748,7 +6748,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Remove from the library once it has started printing (the archive keeps it)',
+    removeAfterStart: 'Remove from File Manager once it has started printing (the archive keeps a copy)',
     multiFile: {
       groupLabel: 'What the selected files become',
       alternatives: 'Alternatives',

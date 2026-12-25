@@ -6674,7 +6674,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: '開始列印後從資料庫移除（歸檔中會保留副本）',
+    removeAfterStart: '開始列印後從檔案管理器移除（歸檔中會保留副本）',
     multiFile: {
       groupLabel: '所選檔案的處理方式',
       alternatives: '備選',

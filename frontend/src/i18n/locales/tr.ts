@@ -6664,7 +6664,7 @@ export default {
 
   // Baskı modali
   printModal: {
-    removeAfterStart: 'Baskı başladığında kütüphaneden kaldır (arşivde bir kopyası kalır)',
+    removeAfterStart: 'Baskı başladığında Dosya Yöneticisinden kaldır (arşivde bir kopyası kalır)',
     multiFile: {
       groupLabel: 'Seçilen dosyalar neye dönüşür',
       alternatives: 'Alternatifler',

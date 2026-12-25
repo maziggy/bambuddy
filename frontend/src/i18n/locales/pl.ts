@@ -6735,7 +6735,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Usuń z biblioteki po rozpoczęciu druku (archiwum zachowa kopię)',
+    removeAfterStart: 'Usuń z menedżera plików po rozpoczęciu druku (archiwum zachowa kopię)',
     multiFile: {
       groupLabel: 'Czym stają się wybrane pliki',
       alternatives: 'Alternatywy',

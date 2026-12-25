@@ -6695,7 +6695,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Quitar de la biblioteca cuando empiece a imprimirse (el archivo histórico lo conserva)',
+    removeAfterStart: 'Quitar del gestor de archivos cuando empiece a imprimirse (el archivo histórico conserva una copia)',
     multiFile: {
       groupLabel: 'En qué se convierten los archivos seleccionados',
       alternatives: 'Alternativas',

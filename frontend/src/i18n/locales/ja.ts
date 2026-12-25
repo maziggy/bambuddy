@@ -6688,7 +6688,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: '印刷開始後にライブラリから削除（アーカイブには残ります）',
+    removeAfterStart: '印刷開始後にファイル管理から削除（アーカイブにはコピーが残ります）',
     multiFile: {
       groupLabel: '選択したファイルの扱い',
       alternatives: '候補',

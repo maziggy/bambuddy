@@ -6728,7 +6728,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Видалити з бібліотеки після початку друку (в архіві залишиться копія)',
+    removeAfterStart: 'Видалити з менеджера файлів після початку друку (в архіві залишиться копія)',
     multiFile: {
       groupLabel: 'Чим стають вибрані файли',
       alternatives: 'Варіанти',

@@ -3,6 +3,7 @@
  * - Shows stats bar (Spools, Materials, Brands)
  * - Shows "Ready to scan" idle state when no tag detected
  * - Shows whether a tag is searched, and after 4 s asks to turn the spool (#4045)
+ * - Starts searching at the weight set for the device (#4078)
  * - Shows device status section
  * - Shows "Device Offline" state when device offline
  */
@@ -14,6 +15,7 @@ import { render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, Outlet } from 'react-router-dom';
 import { SpoolBuddyDashboard } from '../../pages/spoolbuddy/SpoolBuddyDashboard';
+import { spoolbuddyApi, type SpoolBuddyDevice } from '../../api/client';
 import { ToastProvider } from '../../contexts/ToastContext';
 import type { UnknownTagData } from '../../hooks/useSpoolBuddyState';
 
@@ -170,8 +172,10 @@ describe('SpoolBuddyDashboard', () => {
     }
 
     /** The dashboard, and a function that changes its sbState as scale and reader reports do. */
-    function renderLive(initial: SbOverrides) {
-      const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    function renderLive(
+      initial: SbOverrides,
+      qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } }),
+    ) {
       const page = (overrides: SbOverrides) => (
         <ToastProvider>
           <QueryClientProvider client={qc}>
@@ -336,6 +340,73 @@ describe('SpoolBuddyDashboard', () => {
       wait(4000);
       expect(screen.queryByText('Searching for tag…')).toBeNull();
       expect(screen.queryByText('Still searching…')).toBeNull();
+    });
+
+    describe('with the scan start weight of the device (#4078)', () => {
+      /** The live dashboard on a device that starts scanning from `grams`, and a function that changes the setting. */
+      function renderWithSetting(grams: number, initial: SbOverrides) {
+        const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const setting = (scan_start_weight: number) => {
+          const devices = [{ device_id: 'dev-1', online: true, scan_start_weight } as SpoolBuddyDevice];
+          vi.mocked(spoolbuddyApi.getDevices).mockResolvedValue(devices);
+          qc.setQueryData(['spoolbuddy-devices'], devices);
+        };
+        setting(grams);
+        const setSbState = renderLive(initial, qc);
+        // Cache updates reach the page through a timer
+        return { setSbState, setSetting: (g: number) => { act(() => setting(g)); wait(0); } };
+      }
+
+      afterEach(() => {
+        vi.mocked(spoolbuddyApi.getDevices).mockResolvedValue([]);
+      });
+
+      it('stays ready with something lighter on the scale, and searches for a spool', () => {
+        const { setSbState } = renderWithSetting(40, { weight: 30, weightStable: true });
+        wait(10000);
+        expect(screen.getByText('Ready to scan')).toBeDefined();
+        expect(arc()).toBeNull();
+
+        setSbState({ weight: 480, weightStable: true });
+        expect(screen.getByText('Searching for tag…')).toBeDefined();
+        wait(4000);
+        expect(screen.getByText('Still searching…')).toBeDefined();
+
+        // The spool is taken off and the light thing put back
+        setSbState({ weight: 30, weightStable: true });
+        expect(screen.getByText('Ready to scan')).toBeDefined();
+      });
+
+      it('starts at exactly the set weight', () => {
+        const { setSbState } = renderWithSetting(40, { weight: 39.9, weightStable: true });
+        expect(screen.getByText('Ready to scan')).toBeDefined();
+        setSbState({ weight: 40, weightStable: true });
+        expect(screen.getByText('Searching for tag…')).toBeDefined();
+      });
+
+      it('follows a changed setting with the same weight on the scale', () => {
+        const { setSetting } = renderWithSetting(40, { weight: 30, weightStable: true });
+        expect(screen.getByText('Ready to scan')).toBeDefined();
+        setSetting(25);
+        expect(screen.getByText('Searching for tag…')).toBeDefined();
+        setSetting(35);
+        expect(screen.getByText('Ready to scan')).toBeDefined();
+      });
+
+      it('shows the weight from the set weight on, and 0g below it', () => {
+        const { setSbState, setSetting } = renderWithSetting(10, { weight: 15, weightStable: true });
+        expect(screen.getByText('Searching for tag…')).toBeDefined();
+        expect(screen.getByText('15g')).toBeDefined();
+
+        setSetting(40);
+        expect(screen.getByText('Ready to scan')).toBeDefined();
+        expect(screen.getByText('0g')).toBeDefined();
+
+        setSbState({ weight: 40, weightStable: true });
+        expect(screen.getByText('40g')).toBeDefined();
+        setSbState({ weight: -30, weightStable: true });
+        expect(screen.getByText('0g')).toBeDefined();
+      });
     });
   });
 

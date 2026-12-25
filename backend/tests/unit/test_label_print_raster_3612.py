@@ -18,7 +18,7 @@ from PIL import Image, ImageChops, ImageOps
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas as rl_canvas
 
-from backend.app.api.routes.labels import print_pages
+from backend.app.api.routes.labels import PRINT_DPI, print_pages
 from backend.app.services import label_renderer
 from backend.app.services.label_printers.brother_ql import fit_to_tape, rasterize
 from backend.app.services.label_printers.brother_ql_media import HEAD_PINS, TAPES
@@ -86,7 +86,7 @@ def sent_dots(roll: RollLayout, data, fields=DEFAULT_LABEL_FIELDS, draw=None) ->
     print path of ``enqueue_print`` (black and white, the printer's
     resolution, turned to the tape), decoded back from the driver's raster
     lines and cut to the tape's printable width."""
-    pdf = render_labels(roll, [data], monochrome=True, fields=fields, draw=draw)
+    pdf = render_labels(roll, [data], monochrome=True, fields=fields, draw=draw, dpi=PRINT_DPI)
     [page] = print_pages(pdf, roll)
     lines = rasterize(fit_to_tape(page, roll.tape), roll.tape)
     spec = TAPES[roll.tape]
@@ -127,6 +127,12 @@ def text_lines(drawn: list[tuple]) -> list[str]:
     for _x, y, text, _font, _size in drawn:
         lines[round(y, 2)] = lines.get(round(y, 2), "") + text
     return [lines[y] for y in sorted(lines, reverse=True)]
+
+
+def lines_without_id(drawn: list[tuple]) -> list[str]:
+    """The lines beside and under the spool ID, which is at the top right of a
+    label from 25 mm (#4056)."""
+    return text_lines([piece for piece in drawn if piece[2] != "#128"])
 
 
 def assert_text_is_on_the_label(roll: RollLayout, drawn: list[tuple]) -> None:
@@ -199,10 +205,10 @@ def test_cjk_brand_and_subtype_reach_the_printer_as_glyphs(roll):
 @pytest.mark.parametrize(("roll", "name_lines"), [(RollLayout("62", 40), 3), (RollLayout("62", 90), 2)])
 def test_long_name_continues_on_the_next_line_of_a_wide_roll(roll, name_lines):
     drawn = drawn_text(roll, spool(LONG_NAME))
-    lines = text_lines(drawn)
-    assert lines[:3] == ["Brand", "PLA", "#FF0000"] and lines[-1] == "#128"
-    assert len(lines[3:-1]) == name_lines
-    assert " ".join(lines[3:-1]) == LONG_NAME  # nothing is cut
+    lines = lines_without_id(drawn)
+    assert lines[:3] == ["Brand", "PLA", "#FF0000"]
+    assert len(lines[3:]) == name_lines
+    assert " ".join(lines[3:]) == LONG_NAME  # nothing is cut
     assert_text_is_on_the_label(roll, drawn)
     assert_edges_are_blank(roll, sent_dots(roll, spool(LONG_NAME)))
 
@@ -229,14 +235,12 @@ def test_spool_label_fits_the_29_mm_die_cut_label(name):
 
 
 def test_long_name_continues_on_29_mm_tape():
-    """The narrowest tape with the full layout: the name takes the lines the
-    label has left and is cut on the last."""
+    """The narrowest tape with the full layout has three lines for the name."""
     roll = RollLayout("29", 60)
     drawn = drawn_text(roll, spool(LONG_NAME))
-    name_lines = text_lines(drawn)[3:-1]
-    assert len(name_lines) == 2
-    assert name_lines[-1].endswith("…")
-    assert LONG_NAME.startswith(" ".join(name_lines).rstrip("…"))
+    name_lines = lines_without_id(drawn)[3:]
+    assert len(name_lines) == 3
+    assert " ".join(name_lines) == LONG_NAME
     assert_text_is_on_the_label(roll, drawn)
     assert_edges_are_blank(roll, sent_dots(roll, spool(LONG_NAME)))
 
@@ -244,7 +248,7 @@ def test_long_name_continues_on_29_mm_tape():
 def test_long_chinese_name_breaks_between_characters_on_a_roll():
     roll = RollLayout("62", 40)
     drawn = drawn_text(roll, spool(LONG_CJK_NAME))
-    name_lines = text_lines(drawn)[3:-1]
+    name_lines = lines_without_id(drawn)[3:]
     assert len(name_lines) > 1
     assert "".join(name_lines) == LONG_CJK_NAME
     assert_text_is_on_the_label(roll, drawn)

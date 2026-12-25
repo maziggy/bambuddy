@@ -238,6 +238,74 @@ async def send_when_ams_settled(printer_id: int, ams_id: int, tray_id: int, user
             seen.settled = False
 
 
+# Slots a spool was loaded into while they fed a running print (#4037).
+_held_for_print: set[tuple[int, int, int]] = set()
+
+
+def hold_for_print(printer_id: int, ams_id: int, tray_id: int) -> None:
+    """A spool was loaded into the slot feeding a running print: its preset goes when the print is over (#4037).
+
+    The printer refuses the setting for the slot in use (#3434). The slot is
+    marked as freshly loaded, so the decision after the print is a load's.
+    """
+    key = (printer_id, ams_id, tray_id)
+    _seen[key] = _Seen("", "")
+    if key not in _held_for_print:
+        _held_for_print.add(key)
+        logger.info(
+            "Spool preset for printer %d AMS%d-T%d waits until the print is over: the slot is in use",
+            printer_id,
+            ams_id,
+            tray_id,
+        )
+
+
+def send_held_after_print(printer_id: int) -> None:
+    """The printer's print is over: send the presets held while it ran, once the AMS is idle (#4037)."""
+    keys = sorted(key for key in _held_for_print if key[0] == printer_id)
+    if not keys:
+        return
+    _held_for_print.difference_update(keys)
+    from backend.app.core.tasks import spawn_background_task
+
+    spawn_background_task(_send_after_print(keys), name=f"tag-preset-after-print-{printer_id}")
+
+
+def _feeds_running_print(printer_id: int, ams_id: int, tray_id: int) -> bool:
+    from backend.app.main import _slot_feeds_print
+    from backend.app.services.printer_manager import printer_manager
+
+    state = (getattr(printer_manager.get_status(printer_id), "state", "") or "").upper()
+    return state in ("RUNNING", "PAUSE") and _slot_feeds_print(printer_id, ams_id, tray_id)
+
+
+def _still_held(key: tuple[int, int, int]) -> bool:
+    """Asked under the printer's assignment lock, so an AMS report cannot decide the slot in between."""
+    seen = _seen.get(key)
+    # An AMS report after the print decided it already.
+    if seen is None or seen.spool_key:
+        return False
+    if _feeds_running_print(*key):
+        # The next print started from the slot: it waits for that one's end.
+        _held_for_print.add(key)
+        return False
+    return True
+
+
+async def _send_after_print(keys: list[tuple[int, int, int]]) -> None:
+    for key in keys:
+        printer_id, ams_id, tray_id = key
+        try:
+            await wait_until_ams_settled(printer_id)
+            from backend.app.api.routes.printers import _apply_tag_preset_after_refresh
+
+            await _apply_tag_preset_after_refresh(
+                printer_id, ams_id, tray_id, None, still_wanted=lambda key=key: _still_held(key)
+            )
+        except Exception as exc:
+            logger.warning("Spool preset not sent after the print on AMS%d-T%d: %s", ams_id, tray_id, exc)
+
+
 def _held_for_load(key: tuple[int, int, int], user_id: int | None) -> bool:
     """True when the send is to wait for the AMS to finish a load; the wait is then started (#4037).
 

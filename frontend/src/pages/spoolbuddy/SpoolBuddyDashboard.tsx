@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
 import { api, ApiError, type InventorySpool, type Printer, type PrinterStatus } from '../../api/client';
 import type { MatchedSpool, UnknownTagData } from '../../hooks/useSpoolBuddyState';
+import { useKioskDevice } from '../../hooks/useKioskDevice';
 import { useToast } from '../../contexts/ToastContext';
 import { SpoolIcon } from '../../components/spoolbuddy/SpoolIcon';
 import { SpoolInfoCard, UnknownTagCard } from '../../components/spoolbuddy/SpoolInfoCard';
@@ -26,8 +27,9 @@ function tagsEquivalent(a: string | null | undefined, b: string | null | undefin
   return aNorm.endsWith(bNorm) || bNorm.endsWith(aNorm);
 }
 
-// Above this many grams of stable weight a spool counts as lying on the scale
-const SPOOL_ON_SCALE_GRAMS = 20;
+// From this many grams of stable weight a spool counts as lying on the scale, until the
+// device's own setting (Settings > Scale) is loaded
+const DEFAULT_SCAN_START_WEIGHT = 20;
 // A stable weight that differs this much from the last one is another spool
 const SPOOL_SWAP_GRAMS = 50;
 // How long a spool lies there without a tag before the user is asked to turn it.
@@ -164,6 +166,8 @@ export function SpoolBuddyDashboard() {
   const { sbState, selectedPrinterId, setSelectedPrinterId } = useOutletContext<SpoolBuddyOutletContext>();
   const { t } = useTranslation();
   const { showToast } = useToast();
+  const { device } = useKioskDevice(30000);
+  const scanStartWeight = device?.scan_start_weight ?? DEFAULT_SCAN_START_WEIGHT;
 
   const { data: spoolmanSettings } = useQuery({
     queryKey: ['spoolman-settings'],
@@ -278,6 +282,7 @@ export function SpoolBuddyDashboard() {
   // spool put on it. Only a stable weight changes the answer, so drift, taring or a hand
   // turning the spool doesn't flicker between the states. The scale may not report it as
   // empty when spools are swapped quickly, so a spool-sized step counts as another spool.
+  // Anything lighter than the device's scan start weight counts as empty (#4078).
   const [spoolOnScale, setSpoolOnScale] = useState(0);
   const lastStableWeight = useRef<number | null>(null);
   useEffect(() => {
@@ -289,12 +294,13 @@ export function SpoolBuddyDashboard() {
     if (!weightStable) return;
     const previous = lastStableWeight.current ?? 0;
     lastStableWeight.current = currentWeight;
-    if (currentWeight <= SPOOL_ON_SCALE_GRAMS) {
+    if (currentWeight < scanStartWeight) {
       setSpoolOnScale(0);
-    } else if (previous <= SPOOL_ON_SCALE_GRAMS || Math.abs(currentWeight - previous) >= SPOOL_SWAP_GRAMS) {
-      setSpoolOnScale((n) => n + 1);
+    } else {
+      const swapped = Math.abs(currentWeight - previous) >= SPOOL_SWAP_GRAMS;
+      setSpoolOnScale((n) => (n === 0 || swapped ? n + 1 : n));
     }
-  }, [currentWeight, weightStable]);
+  }, [currentWeight, weightStable, scanStartWeight]);
 
   // Starts over with each spool, ends when the scale is empty, and waits while a tag is
   // read: a spool being lifted off loses its tag before the scale reports empty.
@@ -633,7 +639,7 @@ export function SpoolBuddyDashboard() {
                   <span className="text-sm text-zinc-500">{t('spoolbuddy.spool.scaleWeight', 'Scale')}</span>
                 </div>
                 <span className="text-lg font-mono font-semibold text-zinc-100">
-                  {scaleDisplayValue !== null ? `${Math.abs(scaleDisplayValue) <= 20 ? 0 : Math.round(Math.max(0, scaleDisplayValue))}g` : '\u2014'}
+                  {scaleDisplayValue !== null ? `${scaleDisplayValue < scanStartWeight ? 0 : Math.round(scaleDisplayValue)}g` : '\u2014'}
                 </span>
               </div>
 

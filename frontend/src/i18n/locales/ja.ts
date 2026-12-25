@@ -6700,7 +6700,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: '印刷開始後にライブラリから削除（アーカイブには残ります）',
+    removeAfterStart: '印刷開始後にファイル管理から削除（アーカイブにはコピーが残ります）',
     multiFile: {
       groupLabel: '選択したファイルの扱い',
       alternatives: '候補',
@@ -9138,6 +9138,11 @@ export default {
       calibrationDone: 'キャリブレーション完了！',
       calibrationFailed: 'キャリブレーションに失敗しました',
       lastCalibrated: '最終キャリブレーション',
+      scanStartWeight: 'スキャン開始重量',
+      scanStartWeightDesc: 'これより軽いもの(ダストカバーなど)は無視されます',
+      scanStartWeightFailed: '重量を保存できませんでした',
+      scanStartWeightLess: '重量を減らす',
+      scanStartWeightMore: '重量を増やす',
       stable: '安定',
       settling: '安定化中...',
       firmware: 'ファームウェア',

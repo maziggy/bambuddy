@@ -269,18 +269,18 @@ def test_a_long_latin_name_breaks_at_spaces():
 
 def test_the_row_below_keeps_its_line():
     """The name takes no line the location needs: it is cut sooner instead."""
-    lines = _lines(_data(name=ZH_NAME, storage_location="Shelf 2"))
+    lines = _lines(_data(name=ZH_NAME * 3, storage_location="Shelf 2"))
 
-    assert "Shelf 2" in lines
+    assert lines[-1] == "Shelf 2"
     assert "#128" in lines
-    assert _name_lines(lines)[-1].endswith("…")
+    assert lines[-2].endswith("…")
 
 
 def test_a_row_takes_at_most_three_lines():
     """Also on a label with room for more."""
-    lines = _name_lines(_lines(_data(name="Charcoal " * 30, storage_location=None), size_mm=(75, 55)))
+    lines = _lines(_data(name="Charcoal " * 30, storage_location=None), size_mm=(75, 55))
 
-    assert len(lines) == 3
+    assert sum(line.startswith("Charcoal") for line in lines) == 3
     assert lines[-1].endswith("…")
 
 

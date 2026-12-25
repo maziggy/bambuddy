@@ -3011,16 +3011,18 @@ async def _retry_unconfirmed_tag_preset(printer_id: int, ams_id: int, tray_id: i
     """Send a spool's own preset over the tag's profile once more when it did not take (#4037).
 
     ``tag_preset.claim_retry`` decides; the send goes the way a Re-read RFID
-    sends it, for inventory and Spoolman spools alike. Not on a slot feeding
-    a running print: the printer refuses slot changes then (#3434).
+    sends it, for inventory and Spoolman spools alike. On a slot feeding a
+    running print it waits until the print is over: the printer refuses slot
+    changes then (#3434).
     """
     from backend.app.services import tag_preset
 
     state = printer_manager.get_status(printer_id)
     printing_now = (getattr(state, "state", "") or "").upper() in ("RUNNING", "PAUSE")
-    if printing_now and _slot_feeds_print(printer_id, ams_id, tray_id):
-        return
     if not tag_preset.claim_retry(printer_id, ams_id, tray_id, str(detail.get("expected_tray_info_idx") or "")):
+        return
+    if printing_now and _slot_feeds_print(printer_id, ams_id, tray_id):
+        tag_preset.hold_for_print(printer_id, ams_id, tray_id)
         return
     logging.getLogger(__name__).info(
         "Spool preset on printer %d AMS%d-T%d did not take; sending it once more when the AMS is idle",
@@ -4095,7 +4097,12 @@ async def on_ams_change(printer_id: int, ams_data: list):
                             await db.commit()
                             # The tag set its own profile; a spool with a preset of
                             # its own gets that one, as on a manual assign (#3514).
-                            if not (printing_now and _slot_feeds_print(printer_id, ams_id, tray_id)):
+                            # Into the slot feeding the print, once it is over (#4037).
+                            if printing_now and _slot_feeds_print(printer_id, ams_id, tray_id):
+                                from backend.app.services.tag_preset import hold_for_print
+
+                                hold_for_print(printer_id, ams_id, tray_id)
+                            else:
                                 from backend.app.services.tag_preset import apply_internal_spool_preset
 
                                 await apply_internal_spool_preset(
@@ -4416,9 +4423,15 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                 )
                                 # A tag read: the spool's own preset over the
                                 # tag's profile, once per load (#3514).
-                                if spool_tag and not (
-                                    printing_now and _slot_feeds_print(printer_id, ams_id, tray.tray_id)
-                                ):
+                                # A spool new to this slot was just loaded.
+                                new_load = spoolman_slot_map.get((ams_id, tray.tray_id)) != result["id"]
+                                feeds_print = printing_now and _slot_feeds_print(printer_id, ams_id, tray.tray_id)
+                                if spool_tag and feeds_print and new_load:
+                                    # Into the slot feeding the print, once it is over (#4037).
+                                    from backend.app.services.tag_preset import hold_for_print
+
+                                    hold_for_print(printer_id, ams_id, tray.tray_id)
+                                elif spool_tag and not feeds_print:
                                     from backend.app.services.tag_preset import apply_spoolman_spool_preset
 
                                     await apply_spoolman_spool_preset(
@@ -4428,8 +4441,7 @@ async def on_ams_change(printer_id: int, ams_data: list):
                                         tray_id=tray.tray_id,
                                         spoolman_spool=result,
                                         current_tray_info_idx=tray.tray_info_idx or "",
-                                        # A spool new to this slot was just loaded.
-                                        new_load=spoolman_slot_map.get((ams_id, tray.tray_id)) != result["id"],
+                                        new_load=new_load,
                                     )
                     except Exception as e:
                         logger.error("Error syncing AMS %s tray %s: %s", ams_id, tray.tray_id, e)
@@ -10499,6 +10511,13 @@ async def on_print_complete(printer_id: int, data: dict):
     finally:
         done_completing(printer_id)
         clear_count_pending(printer_id)
+        # A spool's own preset held back for the slot that fed the print (#4037).
+        try:
+            from backend.app.services.tag_preset import send_held_after_print
+
+            send_held_after_print(printer_id)
+        except Exception:
+            logging.getLogger(__name__).exception("Held spool presets not sent for printer %s", printer_id)
         # Slot weights held back while the print ran go out now, not on an
         # unrelated AMS change (slot_filament_weight).
         if slot_filament_weight.print_over(printer_id):

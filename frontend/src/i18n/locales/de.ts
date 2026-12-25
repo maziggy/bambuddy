@@ -6700,7 +6700,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Nach dem Druckstart aus der Bibliothek entfernen (das Archiv behält es)',
+    removeAfterStart: 'Nach dem Druckstart aus dem Dateimanager entfernen (das Archiv behält eine Kopie)',
     multiFile: {
       groupLabel: 'Was aus den gewählten Dateien wird',
       alternatives: 'Alternativen',
@@ -9152,6 +9152,11 @@ export default {
       calibrationDone: 'Kalibrierung abgeschlossen!',
       calibrationFailed: 'Kalibrierung fehlgeschlagen',
       lastCalibrated: 'Zuletzt kalibriert',
+      scanStartWeight: 'Scannen ab',
+      scanStartWeightDesc: 'Leichteres wird ignoriert, z. B. eine Staubabdeckung',
+      scanStartWeightFailed: 'Gewicht konnte nicht gespeichert werden',
+      scanStartWeightLess: 'Weniger Gewicht',
+      scanStartWeightMore: 'Mehr Gewicht',
       stable: 'Stabil',
       settling: 'Stabilisierung...',
       firmware: 'Firmware',

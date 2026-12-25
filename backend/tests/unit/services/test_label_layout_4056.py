@@ -169,7 +169,8 @@ def _shown(value: str, text: list[tuple]) -> int:
     """How many characters of ``value`` are on the label, from its start."""
 
     def bare(piece: str) -> str:
-        return piece.replace(" ", "").replace("·", "")
+        # A hyphen may be added where a word breaks.
+        return piece.replace(" ", "").replace("·", "").replace("-", "")
 
     value, drawn = bare(value), "".join(bare(piece[2]) for piece in text)
     return next((n for n in range(len(value), 0, -1) if value[:n] in drawn), 0)
@@ -184,8 +185,13 @@ def _shown(value: str, text: list[tuple]) -> int:
         _long(name="Transparent", brand="Polymaker"),
         _long(spool_id=7, note=None),
         _short(name="Matte Charcoal Black Limited Edition Extra Tough", brand="A Rather Long Brand Name Ltd"),
+        # Words longer than a line
+        _short(note="https://makerworld.com/en/models/1234567-some-really-long-model-slug"),
+        _short(storage_location="Workshop/ShelfB/Box12/Drawer3/Left"),
+        _short(name="Hochtemperaturbeständigkeitsfilament Schwarz"),
+        _short(name="Supercalifragilisticexpialidocious-Ultra-Matte-Black"),
     ],
-    ids=["short", "long", "long-details", "long-no-note", "long-names"],
+    ids=["short", "long", "long-details", "long-no-note", "long-names", "url", "path", "compound", "hyphenated"],
 )
 @pytest.mark.parametrize("size_mm", SIZES)
 def test_no_field_shows_less_than_before(size_mm, data, fields):
@@ -305,17 +311,57 @@ def test_the_spool_id_gets_smaller_before_the_text_does():
 # ── What does not fit ──
 
 
-@pytest.mark.parametrize("size_mm", SIZES)
-def test_no_word_is_broken_over_two_lines(size_mm):
-    """A word too long for its line is cut with an ellipsis."""
+def test_a_word_longer_than_a_line_breaks_inside_it_with_a_hyphen():
+    """Where the row has lines left, nothing is lost to the ellipsis."""
+    name = "Hochtemperaturbeständigkeitsfilament Schwarz"
+    text, _ = _drawn(38, 50, _short(name=name), ALL - {"qr"})
+    lines = _lines(text)
+    first = next(i for i, line in enumerate(lines) if line.startswith("Hoch"))
+    last = next(i for i, line in enumerate(lines) if line.endswith("Schwarz"))
+    assert last > first and lines[first].endswith("-")
+    name_lines = lines[first : last + 1]
+    assert "".join(line.removesuffix("-") for line in name_lines) == name.replace(" ", "")
+
+
+@pytest.mark.parametrize(
+    ("value", "breaks"),
+    [
+        ("Workshop/ShelfB/Box12/Drawer3/Left", "/"),
+        ("https://makerworld.com/en/models/1234567-some-really-long-model-slug", "/-."),
+    ],
+)
+def test_a_path_or_web_address_breaks_after_a_slash_hyphen_or_dot(value, breaks):
+    """And not inside a word, as these have places of their own to break."""
+    text, _ = _drawn(40, 29, _short(storage_location=value), DEFAULT_LABEL_FIELDS | {"location"})
+    lines = [line for line in _lines(text) if line and (line in value)]
+    assert len(lines) > 1
+    assert "".join(lines) == value
+    assert all(line[-1] in breaks for line in lines[:-1])
+
+
+def test_a_word_is_cut_only_on_the_last_line_of_its_row():
+    """Without a line left, a word too long for one ends with an ellipsis."""
     word = "Donaudampfschifffahrtsgesellschaftskapitän"
-    text, _ = _drawn(*size_mm, _long(brand="Polymakerpolymakerpolymaker", name=word, note=f"{word} {word}"))
-    words = {word, "Polymakerpolymakerpolymaker"}
-    for line in _lines(text):
-        for piece in line.split():
-            if any(full.startswith(piece.rstrip("…")) and len(piece) > 3 for full in words):
-                assert piece in words or piece.endswith("…"), line
-            assert not any(piece in full and not full.startswith(piece) and len(piece) > 3 for full in words), line
+    text, _ = _drawn(40, 25, _long(name=f"{word} {word} {word}"), DEFAULT_LABEL_FIELDS)
+    name_lines = [line for line in _lines(text) if line[:3] in word or line.startswith(word[:4])]
+    assert name_lines[-1].endswith("…")
+    assert all(not line.endswith("…") for line in name_lines[:-1])
+
+
+def test_a_number_does_not_break_at_its_dot():
+    from backend.app.services.label_renderer import _line_may_break
+
+    assert not _line_may_break("1.75", 2)
+    assert _line_may_break("makerworld.com", 11)
+
+
+@pytest.mark.parametrize(("size_mm", "fields"), [((38, 40), ALL), ((38, 33), DEFAULT_LABEL_FIELDS)])
+def test_the_largest_text_that_shows_everything_is_found_from_the_top(size_mm, fields):
+    """Here 95 % shows everything and 85 and 90 % do not, so halving would stop
+    at 80 %."""
+    data = _long()
+    text, _ = _drawn(*size_mm, data, fields)
+    assert _size_of(data.brand[:5], text) == 8 * 0.95
 
 
 def test_a_value_shrunk_to_its_line_is_not_cut():
@@ -347,16 +393,18 @@ WORD_THAT_CANNOT_FIT = (
 
 
 @pytest.mark.parametrize("length", [80, 95, len(WORD_THAT_CANNOT_FIT)])
-def test_a_word_that_cannot_fit_leaves_the_rest_of_the_label_alone(length):
-    """A smaller spool ID or shared lines would not show more of it, and smaller
-    text all over is too much for one word."""
-    text, _ = _drawn(89, 36, _short(note=WORD_THAT_CANNOT_FIT[:length]))
+def test_a_long_web_address_leaves_the_rest_of_the_label_alone(length):
+    """It breaks after its slashes and hyphens. A smaller spool ID or shared
+    lines would not show more of it, and smaller text is not needed."""
+    note = WORD_THAT_CANNOT_FIT[:length]
+    text, _ = _drawn(89, 36, _short(note=note))
     lines = _lines(text)
     assert _size_of("#128", text) == 16
     assert "#E8F0E0" in lines and "PLA · Matte" in lines
-    assert [_size_of(start, text) for start in ("Bambu Lab", "PLA", "#E8F0E0", "Jade White")] == [8, 7, 6.5, 9]
-    [note] = [line for line in lines if line.startswith("https")]
-    assert note.endswith("…")
+    sizes = [_size_of(start, text) for start in ("Bambu Lab", "PLA", "#E8F0E0", "Jade White")]
+    assert all(size >= full for size, full in zip(sizes, [8, 7, 6.5, 9], strict=True))
+    first = next(i for i, line in enumerate(lines) if line.startswith("https"))
+    assert "".join(lines[first : first + 2]) == note
 
 
 @pytest.mark.parametrize("url", [URL, "http://10.0.0.2/inventory?spool=1"])
@@ -382,7 +430,7 @@ def test_a_long_label_is_planned_in_a_few_passes(size_mm):
     """Labels are drawn in the one PDF worker, where previews wait for them."""
     with patch.object(label_renderer, "_plan_text", wraps=label_renderer._plan_text) as plan:
         _drawn(*size_mm, _long())
-    assert plan.call_count <= 24
+    assert plan.call_count <= 36
 
 
 def test_a_long_chinese_name_is_printed_in_full():

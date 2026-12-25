@@ -790,13 +790,31 @@ def _chars_that_fit(text: str, font: str, size: float, width: float, start: int)
     return bisect_right(ends, ends[start] + (width + 0.001) / size, lo=start + 1) - 1
 
 
+# Inside a web address, a storage path or a joined word, a line may also break
+# after one of these.
+_BREAK_AFTER = frozenset("-/_.")
+
+
+def _line_may_break(text: str, p: int) -> bool:
+    """Whether a line of the corner layout may break before ``text[p]``: where
+    ``_breaks_before`` allows it, and after a hyphen, slash, underscore or dot
+    in a word, but not in a number such as 1.75."""
+    if _breaks_before(text, p):
+        return True
+    if text[p - 1] not in _BREAK_AFTER or text[p] == " ":
+        return False
+    return not (text[p - 1] == "." and text[p].isdigit())
+
+
 def _plan_row(
     text: str, font: str, size: float, gap: float, cursor: float, space: _CornerSpace, most: int
 ) -> tuple[list[tuple[float, str, str, float]], int]:
     """Break ``text`` into at most ``most`` lines below ``cursor``, each as wide
     as ``space`` is there. Returns them and how many characters are missing.
-    Where a word is too long for its line, or the lines run out, the text is cut
-    with an ellipsis: a word is never broken over two lines."""
+    A line breaks at a space or where ``_line_may_break`` allows it. A word too
+    long for a whole line breaks inside it, with a hyphen between two letters,
+    as long as the row has a line left. Only on its last line is the text cut,
+    with an ellipsis."""
     lines: list[tuple[float, str, str, float]] = []
     start = 0
     for left in range(most - 1, -1, -1):
@@ -805,11 +823,19 @@ def _plan_row(
         end = _chars_that_fit(text, font, size, width, start)
         if end == len(text):
             return [*lines, (baseline, text[start:], font, size)], 0
-        at = next((p for p in range(end, start, -1) if _breaks_before(text, p)), None) if left else None
+        at = next((p for p in range(end, start, -1) if _line_may_break(text, p)), None) if left else None
+        piece = text[start:at].rstrip() if at is not None else ""
+        if at is None and left and end > start:
+            # No break in the line: the word is longer than it, so it breaks inside.
+            at, piece = end, text[start:end]
+            if text[end - 1].isalpha() and text[end].isalpha():
+                hyphened = _chars_that_fit(text, font, size, width - _char_ends("-", font)[-1] * size, start)
+                if hyphened > start:
+                    at, piece = hyphened, text[start:hyphened] + ("-" if text[hyphened - 1].isalpha() else "")
         if at is None:
             end = _chars_that_fit(text, font, size, width - _char_ends("…", font)[-1] * size, start)
             return [*lines, (baseline, text[start:end].rstrip() + "…", font, size)], len(text) - end
-        lines.append((baseline, text[start:at].rstrip(), font, size))
+        lines.append((baseline, piece, font, size))
         start = at + len(text[at:]) - len(text[at:].lstrip())
         cursor = baseline - gap
     return lines, len(text) - start
@@ -874,7 +900,7 @@ def _has_word_wider_than(width: float, text: str, font: str, size: float) -> boo
     """Whether ``text`` has a piece no line may break in that is too long for a
     line of ``width``."""
     ends = _char_ends(text, font)
-    breaks = [0, *(p for p in range(1, len(text)) if _breaks_before(text, p)), len(text)]
+    breaks = [0, *(p for p in range(1, len(text)) if _line_may_break(text, p)), len(text)]
     return any((ends[b] - ends[a]) * size > width for a, b in pairwise(breaks))
 
 
@@ -884,7 +910,7 @@ _Plan = TypeVar("_Plan")
 def _largest_text(smallest: int, largest: int, plan: Callable[[int], _Plan | None]) -> _Plan | None:
     """The plan for the largest text, in steps of 5 percent, that ``plan`` has
     one for, if it has one for the ``smallest``. Found by halving, as text that
-    fits at one size fits at smaller ones."""
+    fits at one size nearly always fits at smaller ones."""
     best = plan(smallest)
     if best is None:
         return None
@@ -973,17 +999,24 @@ def _draw_label_corner(
             return min((p for p in plans if p[2].placed), key=lambda p: p[2].missing, default=None)
 
         def uncut(percent: int) -> _CornerPlan | None:
-            found = least_cut(percent)
-            return found if found and found[2].full else None
+            for id_size, space, share in layouts:
+                text = _plan_text(rows, space, percent, share=share, cut=True)
+                if text.full:
+                    return id_size, space, text
+            return None
 
-        # The largest text that shows everything. A word too long for a line
-        # beside the code, such as a web address, is cut rather than make all the
-        # other text small.
+        # The largest text that shows everything, tried from the top: here a size
+        # may show everything where a larger and a smaller one do not. A word too
+        # long for a line beside the code, such as a web address, breaks inside
+        # rather than make all the other text small.
         too_long = any(
             _has_word_wider_than(qr_text_right - left, text, font, _smallest_cut_size(field))
             for field, text, font, _size, _gap in rows
         )
-        if not too_long and (found := _largest_text(_SMALLEST_UNCUT_TEXT, 100, uncut)):
+        if not too_long and (found := uncut(_SMALLEST_UNCUT_TEXT)):
+            for percent in range(100, _SMALLEST_UNCUT_TEXT, -5):
+                if larger := uncut(percent):
+                    return larger
             return found
         if found := least_cut(100):
             return found

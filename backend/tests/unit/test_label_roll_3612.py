@@ -143,7 +143,9 @@ def test_short_label_keeps_the_name_over_the_hex_code():
 def test_label_with_room_shows_hex_code_and_name():
     label = data()
     label.name = "Lava Red"
-    assert _lines(RollLayout("50", 40), label) == ["Brand", "PLA", "#FF0000", "Lava Red", "#1"]
+    lines = _lines(RollLayout("50", 40), label)
+    lines.remove("#1")  # at the top right, beside the first lines (#4056)
+    assert lines == ["Brand", "PLA", "#FF0000", "Lava Red"]
 
 
 def test_short_label_without_a_name_keeps_the_hex_code():
@@ -183,9 +185,9 @@ def test_long_name_continues_on_the_next_line_of_a_roll_label(layout):
     label = data()
     label.name = LONG_NAME
     lines = _lines(layout, label)
+    lines.remove("#1")  # at the top right, beside the first lines (#4056)
     assert lines[:3] == ["Brand", "PLA", "#FF0000"]
-    assert lines[-1] == "#1"
-    name_lines = lines[3:-1]
+    name_lines = lines[3:]
     assert len(name_lines) > 1
     # Nothing is lost but what no longer fits on the last line.
     assert LONG_NAME.startswith(" ".join(name_lines).rstrip("…"))

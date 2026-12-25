@@ -59,6 +59,7 @@ import { DEFAULT_PRINT_OPTIONS, DEFAULT_SCHEDULE_OPTIONS } from './types';
 import { NumberInput } from '../NumberInput';
 import { hasGcodeSnippets, useUiSettings } from '../../hooks/useUiSettings';
 import { supportsNozzleOffsetCali } from '../../utils/printerModel';
+import { feedsSlicedHotend, namesSlicedHotend } from '../../utils/rackHotend';
 
 /** Same filament: type ignoring case, colour as RRGGBB ignoring `#`, case and alpha. */
 function isSameFilament(a: { type: string; color: string }, b: { type: string; color: string }): boolean {
@@ -356,6 +357,14 @@ export function PrintModal({
     return resumedSettings?.targetModel ?? null;
   });
 
+  // More models the job may also run on, from the target's G-code family (#2590)
+  const [extraModels, setExtraModels] = useState<string[]>(() => {
+    if (mode === 'edit-queue-item' && queueItem?.target_model) {
+      return queueItem.extra_target_models ?? [];
+    }
+    return resumedSettings?.extraModels ?? [];
+  });
+
   // Target location for model-based assignment (optional filter)
   const [targetLocation, setTargetLocation] = useState<string | null>(() => {
     if (mode === 'edit-queue-item' && queueItem?.target_location) {
@@ -478,9 +487,13 @@ export function PrintModal({
     queryFn: api.getPrinters,
   });
 
+  // An admin may bill any active center (as the server allows), so editing a
+  // job offers them all (#4026). Adding a print keeps their own list: its
+  // default is the private center, and the full list holds everyone's.
+  const listsAllCostCenters = mode === 'edit-queue-item' && user?.is_admin === true;
   const { data: myCostCenters, isLoading: loadingCostCenters } = useQuery({
-    queryKey: ['finance', 'cost-centers', 'mine'],
-    queryFn: api.getMyCostCenters,
+    queryKey: listsAllCostCenters ? ['finance', 'cost-centers', 'active'] : ['finance', 'cost-centers', 'mine'],
+    queryFn: listsAllCostCenters ? () => api.listCostCenters() : api.getMyCostCenters,
     enabled: !!user && billingEnabled,
   });
 
@@ -492,15 +505,49 @@ export function PrintModal({
     () => printableCostCenters.find((center) => center.id === selectedCostCenterId) ?? null,
     [printableCostCenters, selectedCostCenterId],
   );
+  // Editing keeps the job on its cost center until the user picks another
+  // (#4026), also one the editor may not bill themselves: it stays an
+  // option, by the name the queue item carries.
+  const itemCostCenterId = mode === 'edit-queue-item' ? queueItem?.cost_center_id ?? null : null;
+  const keepsItemCostCenter = itemCostCenterId != null && selectedCostCenterId === itemCostCenterId;
+  const itemCostCenterOption = useMemo(
+    () =>
+      itemCostCenterId != null && !printableCostCenters.some((center) => center.id === itemCostCenterId)
+        ? { id: itemCostCenterId, name: queueItem?.cost_center_name ?? `#${itemCostCenterId}` }
+        : null,
+    [itemCostCenterId, printableCostCenters, queueItem?.cost_center_name],
+  );
+  // A second printer makes a new job next to the edited one, and the server
+  // refuses that on a center the editor may not bill: only the edited job
+  // stays there.
+  const addsJobsOnItemCostCenter =
+    billingEnabled
+    && !loadingCostCenters
+    && keepsItemCostCenter
+    && itemCostCenterOption != null
+    && assignmentMode === 'printer'
+    && selectedPrinters.length > 1;
+  // Sent on an edit only when changed: the server checks the editor's right
+  // to the center only then.
+  const editCostCenterId =
+    billingEnabled && selectedCostCenterId !== (queueItem?.cost_center_id ?? null) ? selectedCostCenterId : undefined;
 
   useEffect(() => {
+    if (keepsItemCostCenter) return;
     if (printableCostCenters.length === 0) return;
     if (selectedCostCenterId != null && printableCostCenters.some((center) => center.id === selectedCostCenterId)) {
       return;
     }
+    if (listsAllCostCenters) {
+      // The admin's full list holds everyone's private centers: only their own
+      // is a default. Without one they choose, so nobody else is billed unasked.
+      const own = printableCostCenters.find((center) => center.is_private && center.owner_user_id === user?.id);
+      setSelectedCostCenterId(own?.id ?? null);
+      return;
+    }
     const preferredPrivate = printableCostCenters.find((center) => center.is_private);
     setSelectedCostCenterId(preferredPrivate?.id ?? printableCostCenters[0].id);
-  }, [printableCostCenters, selectedCostCenterId]);
+  }, [keepsItemCostCenter, listsAllCostCenters, printableCostCenters, selectedCostCenterId, user?.id]);
 
   // Fetch per-printer Map<globalTrayId, gramsRemaining> via the dedicated
   // backend endpoint (#1766). Server-side mirrors `_build_inventory_remain_overrides`
@@ -569,7 +616,7 @@ export function PrintModal({
     refetchOnMount: 'always',
   });
 
-  // "Remove from the library once it has started printing" (#3880): opt-in, off by default, for a single sliced
+  // "Remove from File Manager once it has started printing" (#3880): opt-in, off by default, for a single sliced
   // library file. Uses the queue's cleanup_library_after_dispatch (the archive keeps a copy). Hidden where it would
   // do nothing or isn't the user's call: a user who may not delete this file (same check as the File Manager's
   // Delete), external files (the scheduler never deletes those), multi-file / variant jobs, and the Direct-Print
@@ -1333,7 +1380,8 @@ export function PrintModal({
   // is exactly what a mapping meant for another printer looks like, so it would
   // replace the user's pick. skip_filament_check is the acknowledgement it
   // leaves alone. Same type rule as the scheduler, and a tray or requirement
-  // with no type is not judged, as there.
+  // with no type is not judged, as there. A slot on another rack hotend than
+  // the file was sliced for (#3883) is kept the same way.
   //
   // Editing seeds the picks from the stored mapping, which may itself be a
   // mapping made for another printer, queued before this check existed. A slot
@@ -1366,7 +1414,11 @@ export function PrintModal({
       if (tray == null || tray < 0) return false;
       if (openedWithTray(printerId, plateId, slotId) === tray) return false;
       const filament = loaded.find((f) => f.globalTrayId === tray);
-      return !!filament?.type && !!req.type && !filamentTypesCompatible(filament.type, req.type);
+      if (!filament) return false;
+      // A slot on another rack hotend than the file was sliced for (#3883) is
+      // a pick only the user makes too, and the scheduler would replace it.
+      if (namesSlicedHotend(req) && !feedsSlicedHotend(req, filament)) return true;
+      return !!filament.type && !!req.type && !filamentTypesCompatible(filament.type, req.type);
     });
   };
 
@@ -1388,7 +1440,7 @@ export function PrintModal({
   ) => {
     e?.preventDefault();
 
-    if (billingEnabled && selectedCostCenter == null) {
+    if (billingEnabled && selectedCostCenter == null && !keepsItemCostCenter) {
       showToast(t('printModal.noPrintableCostCenters'), 'error');
       return;
     }
@@ -1963,6 +2015,7 @@ export function PrintModal({
               plate_id: plateId,
               printer_id: assignmentMode === 'printer' ? printerId : null,
               target_model: assignmentMode === 'model' ? targetModel : null,
+              extra_target_models: assignmentMode === 'model' && extraModels.length ? extraModels : undefined,
               target_location: assignmentMode === 'model' ? targetLocation : null,
               require_previous_success: scheduleOptions.requirePreviousSuccess,
               auto_off_after: scheduleOptions.autoOffAfter,
@@ -2037,6 +2090,7 @@ export function PrintModal({
                 assignmentMode,
                 printerIds: selectedPrinters,
                 targetModel,
+                extraModels,
                 targetLocation,
                 quantity,
                 printOptions,
@@ -2140,6 +2194,7 @@ export function PrintModal({
       return {
       printer_id: assignmentMode === 'printer' ? printerId : null,
       target_model: assignmentMode === 'model' ? targetModel : null,
+      extra_target_models: assignmentMode === 'model' && extraModels.length ? extraModels : undefined,
       target_location: assignmentMode === 'model' ? targetLocation : null,
       filament_overrides: assignmentMode === 'model' ? overridesForPlate(plateId) : printerOverridesForPlate(printerId, plateId),
       // Use library_file_id for library files, archive_id for archives
@@ -2192,6 +2247,7 @@ export function PrintModal({
             const updateData: PrintQueueItemUpdate = {
               printer_id: null,
               target_model: targetModel,
+              extra_target_models: extraModels,
               target_location: targetLocation,
               filament_overrides: filamentOverridesArray || null,
               require_previous_success: scheduleOptions.requirePreviousSuccess,
@@ -2205,7 +2261,7 @@ export function PrintModal({
                 ? new Date(scheduleOptions.scheduledTime).toISOString()
                 : null,
               ...printOptions,
-              cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
+              cost_center_id: editCostCenterId,
               estimated_cost: billingEnabled && selectedCostCenterId != null ? estimatedCost : undefined,
             };
             if (hasEditingVariants) delete updateData.clears_plate;
@@ -2277,7 +2333,7 @@ export function PrintModal({
                   ? new Date(scheduleOptions.scheduledTime).toISOString()
                   : null,
                 ...printOptions,
-                cost_center_id: billingEnabled ? selectedCostCenterId : undefined,
+                cost_center_id: editCostCenterId,
                 estimated_cost: billingEnabled && selectedCostCenterId != null
                   ? (plateId != null && isMultiPlateSelection
                     ? estimatedCostsByPlate[plateId] ?? null
@@ -2405,7 +2461,8 @@ export function PrintModal({
     // Billing requires a server-authorized cost center. Wait for the query and
     // keep submission disabled when the user has no printable center, rather
     // than letting the API fail with an unexplained 400.
-    if (billingEnabled && (loadingCostCenters || selectedCostCenter == null)) return false;
+    if (billingEnabled && (loadingCostCenters || (selectedCostCenter == null && !keepsItemCostCenter))) return false;
+    if (addsJobsOnItemCostCenter) return false;
 
     // Need valid printer/model selection
     if (assignmentMode === 'printer' && selectedPrinters.length === 0) return false;
@@ -2457,6 +2514,8 @@ export function PrintModal({
     billingEnabled,
     loadingCostCenters,
     selectedCostCenter,
+    keepsItemCostCenter,
+    addsJobsOnItemCostCenter,
   ]);
 
   // Quantity only applies for single-printer or model-based assignment (not multi-printer)
@@ -2810,6 +2869,8 @@ export function PrintModal({
                 onAssignmentModeChange={setAssignmentMode}
                 targetModel={targetModel}
                 onTargetModelChange={setTargetModel}
+                extraModels={extraModels}
+                onExtraModelsChange={setExtraModels}
                 targetLocation={targetLocation}
                 onTargetLocationChange={setTargetLocation}
                 slicedForModel={selectorModel}
@@ -3048,14 +3109,24 @@ export function PrintModal({
               />
             )}
 
-            {billingEnabled && printableCostCenters.length > 0 && (
+            {billingEnabled && (printableCostCenters.length > 0 || itemCostCenterOption) && (
               <CostCenterSelect
                 costCenters={printableCostCenters}
+                itemCostCenter={itemCostCenterOption}
                 selectedCostCenterId={selectedCostCenterId}
                 onChange={setSelectedCostCenterId}
               />
             )}
-            {billingEnabled && !loadingCostCenters && printableCostCenters.length === 0 && (
+            {addsJobsOnItemCostCenter && (
+              <div
+                role="alert"
+                className="p-3 bg-yellow-100 dark:bg-yellow-500/20 border border-yellow-500/50 rounded-lg text-sm text-yellow-800 dark:text-yellow-300 flex items-start gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                {t('printModal.costCenterNoNewJobs', { name: itemCostCenterOption?.name })}
+              </div>
+            )}
+            {billingEnabled && !loadingCostCenters && printableCostCenters.length === 0 && !itemCostCenterOption && (
               <div
                 role="alert"
                 className="p-3 bg-yellow-100 dark:bg-yellow-500/20 border border-yellow-500/50 rounded-lg text-sm text-yellow-800 dark:text-yellow-300 flex items-start gap-2"
@@ -3106,7 +3177,7 @@ export function PrintModal({
                 <span>
                   {t(
                     'printModal.removeAfterStart',
-                    'Remove from the library once it has started printing (the archive keeps it)',
+                    'Remove from File Manager once it has started printing (the archive keeps a copy)',
                   )}
                 </span>
               </label>

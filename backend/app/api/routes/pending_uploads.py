@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import false, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.auth import ApiKeyActor, RequirePermissionIfAuthEnabled, require_ownership_permission
@@ -93,10 +93,26 @@ async def _augment_with_display_name(
     ]
 
 
+def _visible_to(query, auth: tuple[User | ApiKeyActor | None, bool]):
+    """Limit a pending-upload query to the uploads the caller may see.
+
+    Users who may approve uploads review everyone's, so they see them all;
+    anyone else sees only the uploads sent under their own account.
+    """
+    actor, can_read_all = auth
+    if can_read_all:
+        return query
+    if actor is None or actor.id is None:
+        return query.where(false())
+    if actor.has_all_permissions(Permission.QUEUE_CREATE.value, Permission.LIBRARY_UPLOAD.value):
+        return query
+    return query.where(PendingUpload.uploaded_by_id == actor.id)
+
+
 @router.get("/", response_model=list[PendingUploadResponse])
 async def list_pending_uploads(
     db: AsyncSession = Depends(get_db, scope="function"),
-    _: tuple[User | ApiKeyActor | None, bool] = Depends(
+    auth: tuple[User | ApiKeyActor | None, bool] = Depends(
         require_ownership_permission(
             Permission.QUEUE_READ_ALL,
             Permission.QUEUE_READ_OWN,
@@ -105,7 +121,9 @@ async def list_pending_uploads(
 ):
     """List all pending uploads."""
     result = await db.execute(
-        select(PendingUpload).where(PendingUpload.status == "pending").order_by(PendingUpload.uploaded_at.desc())
+        _visible_to(select(PendingUpload).where(PendingUpload.status == "pending"), auth).order_by(
+            PendingUpload.uploaded_at.desc()
+        )
     )
 
     return await _augment_with_display_name(db, list(result.scalars().all()))
@@ -114,7 +132,7 @@ async def list_pending_uploads(
 @router.get("/count")
 async def get_pending_count(
     db: AsyncSession = Depends(get_db, scope="function"),
-    _: tuple[User | ApiKeyActor | None, bool] = Depends(
+    auth: tuple[User | ApiKeyActor | None, bool] = Depends(
         require_ownership_permission(
             Permission.QUEUE_READ_ALL,
             Permission.QUEUE_READ_OWN,
@@ -122,7 +140,7 @@ async def get_pending_count(
     ),
 ):
     """Get count of pending uploads."""
-    result = await db.execute(select(PendingUpload).where(PendingUpload.status == "pending"))
+    result = await db.execute(_visible_to(select(PendingUpload).where(PendingUpload.status == "pending"), auth))
     count = len(result.scalars().all())
 
     return {"count": count}
@@ -224,9 +242,15 @@ async def archive_all_pending(
 async def discard_all_pending(
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_DELETE_ALL),
+    auth: tuple[User | ApiKeyActor | None, bool] = Depends(
+        require_ownership_permission(
+            Permission.QUEUE_READ_ALL,
+            Permission.QUEUE_READ_OWN,
+        )
+    ),
 ):
-    """Discard all pending uploads."""
-    result = await db.execute(select(PendingUpload).where(PendingUpload.status == "pending"))
+    """Discard all pending uploads the caller can see."""
+    result = await db.execute(_visible_to(select(PendingUpload).where(PendingUpload.status == "pending"), auth))
     pending_uploads = result.scalars().all()
 
     discarded = 0
@@ -246,7 +270,7 @@ async def discard_all_pending(
 async def get_pending_upload(
     upload_id: int,
     db: AsyncSession = Depends(get_db, scope="function"),
-    _: tuple[User | ApiKeyActor | None, bool] = Depends(
+    auth: tuple[User | ApiKeyActor | None, bool] = Depends(
         require_ownership_permission(
             Permission.QUEUE_READ_ALL,
             Permission.QUEUE_READ_OWN,
@@ -254,7 +278,7 @@ async def get_pending_upload(
     ),
 ):
     """Get a specific pending upload."""
-    result = await db.execute(select(PendingUpload).where(PendingUpload.id == upload_id))
+    result = await db.execute(_visible_to(select(PendingUpload).where(PendingUpload.id == upload_id), auth))
     pending = result.scalar_one_or_none()
 
     if not pending:
@@ -309,9 +333,15 @@ async def discard_pending_upload(
     upload_id: int,
     db: AsyncSession = Depends(get_db, scope="function"),
     _: User | None = RequirePermissionIfAuthEnabled(Permission.QUEUE_DELETE_ALL),
+    auth: tuple[User | ApiKeyActor | None, bool] = Depends(
+        require_ownership_permission(
+            Permission.QUEUE_READ_ALL,
+            Permission.QUEUE_READ_OWN,
+        )
+    ),
 ):
     """Discard a pending upload without archiving."""
-    result = await db.execute(select(PendingUpload).where(PendingUpload.id == upload_id))
+    result = await db.execute(_visible_to(select(PendingUpload).where(PendingUpload.id == upload_id), auth))
     pending = result.scalar_one_or_none()
 
     if not pending:

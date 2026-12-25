@@ -52,6 +52,8 @@ COUNTED_STATUSES = ("pending", "printing", "completed", "failed", "cancelled", "
 CLONED_SETTING_COLUMNS = (
     "printer_id",
     "target_model",
+    # The more models it may run on (#2590), as the job it is cloned from.
+    "extra_target_models",
     "target_location",
     "required_filament_types",
     "archive_id",
@@ -337,7 +339,8 @@ async def load_progress(db: AsyncSession, batch: PrintBatch) -> BatchProgress:
         plate = by_plate.get(plate_id)
         if plate is None:
             continue
-        plate.actual_cost = float(cost_sum) if cost_sum else None
+        # Runs that cost nothing sum to 0.00, not to no cost (#4011).
+        plate.actual_cost = float(cost_sum) if cost_sum is not None else None
         plate.filament_used_grams = float(gram_sum) if gram_sum else None
 
     progress.plates = sorted(by_plate.values(), key=lambda p: (p.sort_order, p.plate_id or 0))

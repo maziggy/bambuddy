@@ -1555,7 +1555,7 @@ def _size_on_new_connection(client: BambuFTPClient, remote_path: str) -> int | N
         fresh.disconnect()
 
 
-def describe_upload_failure(failure: FtpFailure | None) -> str:
+def describe_upload_failure(failure: FtpFailure | None, *, no_card: bool = False) -> str:
     """One sentence for the operator, chosen from what actually went wrong.
 
     Every upload failure used to get the same one: "Failed to upload file to
@@ -1570,7 +1570,13 @@ def describe_upload_failure(failure: FtpFailure | None) -> str:
     where nothing here can say more, this says so and points at the log rather
     than picking a plausible cause. A wrong instruction costs more than a
     vague one: it sends someone to work on hardware that is fine.
+
+    *no_card* is the printer saying its card slot is empty (#3993): then a
+    refused path or a refused file is the card, and that is what to say. A
+    P1S without one answered 550, which reads as a path problem otherwise.
     """
+    if no_card and failure is not None and failure.kind in (FtpFailureKind.NOT_FOUND, FtpFailureKind.STORAGE):
+        return "The printer reports no SD card. Check that the card is inserted and detected on the printer."
     if failure is None:
         return (
             "Could not upload the file to the printer. See the server log for the reason — "
@@ -2361,6 +2367,51 @@ async def list_files_result_async(
     return FileListResult(files=[dict(f) for f in result.files], available=result.available, missing=result.missing)
 
 
+async def list_directories_result_async(
+    ip_address: str,
+    access_code: str,
+    paths: list[str],
+    timeout: float = 30.0,
+    socket_timeout: float | None = None,
+    printer_model: str | None = None,
+) -> dict[str, FileListResult]:
+    """List several directories over one connection (#4008).
+
+    Each path gets its own result, as :func:`list_files_result_async` would
+    give it: a listing, ``missing`` for a 550, or unavailable. Walking them one
+    connection each cost a printer four sessions a round, and an X2D's file
+    service hung inside such bursts. A transport failure ends the walk: the
+    paths not yet listed are unavailable, not missing.
+    """
+    loop = asyncio.get_event_loop()
+    connected = threading.Event()
+
+    def _list() -> dict[str, FileListResult]:
+        results = {path: FileListResult(files=[], available=False) for path in paths}
+        client = BambuFTPClient(ip_address, access_code, timeout=socket_timeout, printer_model=printer_model)
+        if not client.connect():
+            return results
+        connected.set()
+        try:
+            for path in paths:
+                try:
+                    results[path] = FileListResult(files=client.list_files(path, raise_on_error=True), available=True)
+                except ftplib.error_perm as e:
+                    results[path] = FileListResult(files=[], available=False, missing=str(e).startswith("550"))
+                except (OSError, ftplib.Error):
+                    break
+        finally:
+            client.disconnect()
+        return results
+
+    try:
+        return await asyncio.wait_for(loop.run_in_executor(_ftp_executor, _list), timeout=timeout)
+    except TimeoutError:
+        logger.warning("FTP listing of %s timed out after %ss", ", ".join(paths), timeout)
+        _record_ftps_stall(ip_address, "listing timed out")
+        return {path: FileListResult(files=[], available=False, timed_out=connected.is_set()) for path in paths}
+
+
 async def find_remote_file_async(
     ip_address: str,
     access_code: str,
@@ -2628,6 +2679,35 @@ async def remote_file_settled(
     return True
 
 
+async def _timelapse_delete_enabled(remote_path: str = "", printer_name: str = "") -> bool:
+    """Whether archived timelapses are deleted from the printer (#2842); off unless turned on.
+
+    A setting that cannot be read keeps the video: the delete cannot be undone.
+    """
+    try:
+        from backend.app.api.routes.settings import get_setting
+        from backend.app.core.database import async_session
+
+        async with async_session() as db:
+            value = await get_setting(db, "delete_timelapse_from_printer")
+    except Exception as exc:  # noqa: BLE001 — a settings probe must not raise into the attach flow
+        logger.warning(
+            "[TIMELAPSE] Keeping %s on printer %s: could not read the delete setting: %s",
+            remote_path,
+            printer_name,
+            exc,
+        )
+        return False
+    if value is not None and value.lower() == "true":
+        return True
+    logger.info(
+        "[TIMELAPSE] Keeping %s on printer %s: deleting timelapses after archiving is turned off",
+        remote_path,
+        printer_name,
+    )
+    return False
+
+
 async def delete_archived_timelapse(
     ip_address: str,
     access_code: str,
@@ -2656,6 +2736,11 @@ async def delete_archived_timelapse(
     diff still excludes that filename next time because it is attached to an
     archive, and nothing else in the flow cares. Returns True only on an actual
     delete or a 550 (already gone).
+
+    Nothing is deleted while the "Delete timelapses from the printer after
+    archiving" setting is off (#2842): some users move the videos off the card
+    themselves. Keeping them does not upset the matching, which diffs against
+    the videos on the card when the print started.
     """
     if not verified:
         logger.warning(
@@ -2663,6 +2748,8 @@ async def delete_archived_timelapse(
             remote_path,
             printer_name,
         )
+        return False
+    if not await _timelapse_delete_enabled(remote_path, printer_name):
         return False
 
     for attempt in range(1, 4):

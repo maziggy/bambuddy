@@ -126,7 +126,19 @@ const TEMPLATE_OPTIONS: TemplateOption[] = [
     value: 'box_62x29',
     i18nKey: 'box',
     fallbackLabel: 'Box label (62 × 29 mm)',
-    fallbackHint: 'Single label per page; sized for Brother PT/QL and Dymo small labels.',
+    fallbackHint: 'Single label per page; the size of Brother DK-11209 labels.',
+  },
+  {
+    value: 'dymo_11352',
+    i18nKey: 'dymo11352',
+    fallbackLabel: 'DYMO 11352 return address label (54 × 25 mm)',
+    fallbackHint: 'Single label per page; DYMO return address labels. Print the PDF through the DYMO driver with the 11352 label selected.',
+  },
+  {
+    value: 'dymo_99012',
+    i18nKey: 'dymo99012',
+    fallbackLabel: 'DYMO 99012 / 99013 large address label (89 × 36 mm)',
+    fallbackHint: 'Single label per page; DYMO large address labels, white or transparent. Print the PDF through the DYMO driver with the 99012 label selected.',
   },
   {
     value: 'avery_l7160',
@@ -630,6 +642,12 @@ export function LabelTemplatePickerModal({
       ? 'roll'
       : (template as SpoolLabelTemplate);
   const layoutKey = activeLayout ? JSON.stringify(activeLayout) : '';
+  // The QR code of a spool label's PNG is made for the chosen resolution (#4056).
+  // The server uses the label printer's where a direct print is previewed.
+  const previewDpi = !project && prefs.format === 'png' ? prefs.dpi : undefined;
+  // A roll the label printer takes is previewed as it prints. Only a user who
+  // may print is offered that; anyone else gets the download's preview.
+  const previewPrint = !project && printLocked;
 
   // A remembered saved template that has since been deleted: back to the
   // default, and out of any edit of it, which would otherwise still send its
@@ -679,6 +697,11 @@ export function LabelTemplatePickerModal({
         ...(rollKey ? { roll: JSON.parse(rollKey) as LabelRollSpec } : {}),
         monochrome,
       };
+      const spoolOptions = {
+        ...options,
+        ...(previewDpi ? { dpi: previewDpi } : {}),
+        ...(previewPrint ? { print: true } : {}),
+      };
       const chosen = fieldsKey ? fieldsKey.split(',') : [];
       try {
         const blob = projectId !== undefined
@@ -688,11 +711,11 @@ export function LabelTemplatePickerModal({
             )
           : spoolmanMode
             ? await api.previewSpoolmanSpoolLabel(
-                { ...options, spool_id: previewTarget, fields: chosen as SpoolLabelField[] },
+                { ...spoolOptions, spool_id: previewTarget, fields: chosen as SpoolLabelField[] },
                 controller.signal,
               )
             : await api.previewSpoolLabel(
-                { ...options, spool_id: previewTarget, fields: chosen as SpoolLabelField[] },
+                { ...spoolOptions, spool_id: previewTarget, fields: chosen as SpoolLabelField[] },
                 controller.signal,
               );
         if (controller.signal.aborted) return;
@@ -720,6 +743,8 @@ export function LabelTemplatePickerModal({
     rollKey,
     fieldsKey,
     monochrome,
+    previewDpi,
+    previewPrint,
     spoolmanMode,
     quantity,
     note,
@@ -838,7 +863,9 @@ export function LabelTemplatePickerModal({
         page:
           layout.page === 'a4'
             ? t('inventory.labels.custom.pageShortA4', 'A4')
-            : t('inventory.labels.custom.pageShortLetter', 'Letter'),
+            : layout.page === '4x6'
+              ? t('inventory.labels.custom.pageShort4x6', '4 × 6 in')
+              : t('inventory.labels.custom.pageShortLetter', 'Letter'),
         width: formatMm(layout.label_w_mm, i18n.language),
         height: formatMm(layout.label_h_mm, i18n.language),
         capacity: layout.cols * layout.rows,

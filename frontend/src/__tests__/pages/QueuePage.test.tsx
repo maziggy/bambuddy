@@ -1894,16 +1894,13 @@ describe('QueuePage', () => {
       expect(requeueButtons.length).toBeGreaterThan(0);
     });
 
-    it('re-queues the plate the job printed (#3395)', async () => {
-      const plate = (index: number) => ({
-        index, name: '', has_thumbnail: false, thumbnail_url: null, objects: [`Part ${index}`],
-        filaments: [], print_time_seconds: 600, filament_used_grams: 5,
-      });
+    it('re-queues the job as a copy with its own settings, without a dialog (#4018)', async () => {
+      const requests: number[][] = [];
       server.use(
-        ...serveQueue(mockQueueItems.map((i) => (i.id === 3 ? { ...i, plate_id: 2 } : i))),
-        http.get('/api/v1/archives/:id/plates', () =>
-          HttpResponse.json({ is_multi_plate: true, plates: [plate(1), plate(2), plate(3)] }),
-        ),
+        http.post('/api/v1/queue/duplicate', async ({ request }) => {
+          requests.push(((await request.json()) as { item_ids: number[] }).item_ids);
+          return HttpResponse.json({ created_ids: [100], skipped_count: 0 });
+        }),
       );
       const user = userEvent.setup();
       render(<QueuePage />);
@@ -1912,9 +1909,25 @@ describe('QueuePage', () => {
       await screen.findByText('Completed Print');
       await user.click(screen.getAllByTitle('Re-queue')[0]);
 
-      await waitFor(() => {
-        expect(screen.getByTestId('selected-plates-summary')).toHaveTextContent(/^Plate 2$/);
-      });
+      await waitFor(() => expect(requests).toEqual([[3]]));
+      expect(await screen.findByText('Re-queued with its original settings')).toBeInTheDocument();
+      expect(screen.queryByTestId('selected-plates-summary')).not.toBeInTheDocument();
+    });
+
+    it('says when a job cannot be re-queued (#4018)', async () => {
+      server.use(
+        http.post('/api/v1/queue/duplicate', () => HttpResponse.json({ created_ids: [], skipped_count: 1 })),
+      );
+      const user = userEvent.setup();
+      render(<QueuePage />);
+
+      await user.click(await screen.findByRole('button', { name: /^History/ }));
+      await screen.findByText('Completed Print');
+      await user.click(screen.getAllByTitle('Re-queue')[0]);
+
+      expect(
+        await screen.findByText("This job can't be re-queued: its file is gone or you may not queue it"),
+      ).toBeInTheDocument();
     });
   });
 
@@ -2548,6 +2561,18 @@ describe('QueuePage', () => {
       await waitFor(() => expect(patchBody).not.toBeNull());
       expect(patchBody!.manual_start).toBe(true);
       expect('gcode_injection' in patchBody!).toBe(false);
+    });
+
+    it("shows the server's reason when the edit is refused (#4026)", async () => {
+      const reason = "owner created this job and can't print on that cost center";
+      server.use(http.patch('/api/v1/queue/bulk', () => HttpResponse.json({ detail: reason }, { status: 403 })));
+
+      const dialog = await openBulkEdit();
+      const stagedRow = screen.getByText('Staged (manual start)').closest('div')!;
+      await userEvent.click(within(stagedRow).getByText('On'));
+      await userEvent.click(within(dialog).getByText('Apply Changes'));
+
+      expect(await screen.findByText(reason)).toBeInTheDocument();
     });
   });
 

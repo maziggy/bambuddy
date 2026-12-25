@@ -110,7 +110,14 @@ function useElapsedSeconds(active: boolean): number {
 
 /** ``embedded`` renders it as the MakerWorld tab of the Model Sources page,
  *  which brings its own page title. */
-export function MakerworldPage({ embedded = false }: { embedded?: boolean } = {}) {
+export function MakerworldPage({
+  embedded = false,
+  sharedUrl = null,
+}: {
+  embedded?: boolean;
+  /** A link handed over in the address (#3517): filled in and resolved, no more. */
+  sharedUrl?: { url: string; seq: number } | null;
+} = {}) {
   const { t } = useTranslation();
   const { hasPermission } = useAuth();
   const { showToast } = useToast();
@@ -311,6 +318,17 @@ export function MakerworldPage({ embedded = false }: { embedded?: boolean } = {}
     if (!trimmed) return;
     resolveMutation.mutate(trimmed);
   };
+
+  // A link handed over (#3517) is resolved as if pasted. Only resolved:
+  // importing, slicing and printing stay the user's to start. Keyed on seq,
+  // so the same link shared twice resolves twice, and a render doesn't.
+  const sharedSeq = sharedUrl?.seq;
+  useEffect(() => {
+    if (!sharedUrl) return;
+    setUrlInput(sharedUrl.url);
+    resolveMutation.mutate(sharedUrl.url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per share
+  }, [sharedSeq]);
 
   // Keyboard navigation for the lightbox (Escape closes, arrows navigate).
   useEffect(() => {

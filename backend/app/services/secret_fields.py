@@ -158,6 +158,19 @@ def mask_preset(content: Any) -> Any:
     return {key: _mask_url_logins(value) for key, value in mask_fields(content, PRESET_SECRET_KEYS).items()}
 
 
+def unmask_preset(content: Any, stored: Any) -> Any:
+    """``content`` sent back after :func:`mask_preset`, with each value that
+    still reads as the masked form of the stored one replaced by the stored
+    value. A preset read, edited and saved again keeps its credentials."""
+    if not isinstance(content, dict) or not isinstance(stored, dict):
+        return content
+    masked = mask_preset(stored)
+    return {
+        key: (stored[key] if key in stored and masked.get(key) != stored[key] and value == masked.get(key) else value)
+        for key, value in content.items()
+    }
+
+
 # Smart plug secrets and the fields that decide where each is sent.
 SMART_PLUG_SECRETS: dict[str, tuple[str, ...]] = {
     "password": ("plug_type", "ip_address"),

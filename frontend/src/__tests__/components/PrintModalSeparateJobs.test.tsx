@@ -814,3 +814,27 @@ describe('PrintModal with several selected files (#3462)', () => {
     });
   });
 });
+
+describe('separate jobs for any printer of a model and more models (#2590)', () => {
+  beforeEach(() => {
+    posted = [];
+    respond = () => HttpResponse.json({ id: 1, status: 'pending' });
+    mockBackend();
+  });
+
+  it('sends the ticked model with each job', async () => {
+    const user = userEvent.setup();
+    renderModal([PART_A, PART_B], { separateJobsAllowed: true });
+
+    await user.click(await screen.findByRole('button', { name: /Any X1C/ }));
+    await user.click(await screen.findByRole('checkbox', { name: 'P1S' }));
+    await waitFor(() => expect(printButton()).toBeEnabled());
+    await user.click(printButton());
+
+    await waitFor(() => expect(posted).toHaveLength(2));
+    for (const body of posted) {
+      expect(body.target_model).toBe('X1C');
+      expect(body.extra_target_models).toEqual(['P1S']);
+    }
+  });
+});

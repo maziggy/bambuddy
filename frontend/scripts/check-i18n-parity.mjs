@@ -129,7 +129,7 @@ function isAlwaysAllowedIdentical(value) {
   if (/^https?:\/\//.test(value)) return true;          // URL
   if (/^ON,\s+true,\s+1$/.test(value)) return true;     // literal example "ON, true, 1"
   // Brand / technical names that ship verbatim everywhere.
-  if (/^(Bambuddy|BamBuddy|3D Filament Profiles|Obico|OctoEverywhere|SpoolBuddy|Bambu Lab|Bambu Studio|Bambu Studio 2\.6\+|Bambu Studio sidecar URL|OrcaSlicer|OrcaSlicer sidecar URL|MakerWorld|Manyfold|Spoolman|\(Spoolman\)|Spoolman URL|Tailscale|Python|Ethernet|GitHub|GitLab|Gitea|Forgejo|Discord|MQTT|FTP|HTTPS?|JSON|YAML|RTSP|TLS|SSL|CSRF|OIDC|SSO|SSO \/ OIDC|LDAP|TOTP|2FA|MFA|API|AMS|CRC|SHA256|SHA-256|kWh|MB|GB|KB|RGBA?|HSL|RGB|UTC|ISO|UI|HTTP|HTTP Method|H2D|H2D Pro|X1C|X1E|P1S|P1P|A1|A1 Mini|H2C|N3F|N3S|PETG|PLA|ABS|PA|TPU|PEI|PA-CF|PVA|HIPS|ASA|PC|PETG-HF|G\.code|G-code|gcode|cm³|°C|°F|GCODE|SOURCE|ntfy|Notify!|Pushover|Bark|Gotify|Telegram|Webhook|Webhook URL|Home Assistant|Home Assistant URL|CallMeBot\/WhatsApp|Bambuddy URL|Cool Plate|Cool Plate SuperTack|Engineering Plate|High Temp Plate|Smooth PEI Plate|Smooth PEI Plate \/ High Temp Plate|Textured PEI Plate|Ext-L|Ext-R|ISO \(YYYY-MM-DD\))$/.test(value)) return true;
+  if (/^(Bambuddy|BamBuddy|3D Filament Profiles|Obico|OctoEverywhere|SpoolBuddy|Bambu Lab|Bambu Studio|Bambu Studio 2\.6\+|Bambu Studio sidecar URL|OrcaSlicer|OrcaSlicer sidecar URL|MakerWorld|Manyfold|Spoolman|\(Spoolman\)|Spoolman URL|Tailscale|Python|Ethernet|GitHub|GitLab|Gitea|Forgejo|Discord|MQTT|FTP|HTTPS?|JSON|YAML|RTSP|TLS|SSL|CSRF|OIDC|SSO|SSO \/ OIDC|LDAP|TOTP|2FA|MFA|API|AMS|CRC|SHA256|SHA-256|kWh|PM2\.5|MB|GB|KB|RGBA?|HSL|RGB|UTC|ISO|UI|HTTP|HTTP Method|H2D|H2D Pro|X1C|X1E|P1S|P1P|A1|A1 Mini|H2C|N3F|N3S|PETG|PLA|ABS|PA|TPU|PEI|PA-CF|PVA|HIPS|ASA|PC|PETG-HF|G\.code|G-code|gcode|cm³|°C|°F|GCODE|SOURCE|ntfy|Notify!|Pushover|Bark|Gotify|Telegram|Webhook|Webhook URL|Home Assistant|Home Assistant URL|CallMeBot\/WhatsApp|Bambuddy URL|Cool Plate|Cool Plate SuperTack|Engineering Plate|High Temp Plate|Smooth PEI Plate|Smooth PEI Plate \/ High Temp Plate|Textured PEI Plate|Ext-L|Ext-R|ISO \(YYYY-MM-DD\))$/.test(value)) return true;
   return false;
 }
 
@@ -145,6 +145,7 @@ function isAlwaysAllowedIdentical(value) {
 // German loanwords / cognates from English are extensive. Most short technical
 // UI labels are identical in DE. List below curates the legitimate ones.
 const DE_COGNATES = [
+  'Max',  // #4064 air purifier: same word in this language
   'Slot {{slot}}',  // #3892 drying popover: "Slot" is the DE term
   'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the DE term too
   'Tag: {{tag}}', 'Original:', 'URL *', 'Name (A-Z)', 'Name (Z-A)',  // #3638: same in this language
@@ -193,6 +194,7 @@ const DE_COGNATES = [
 
 // French cognates — many UI labels overlap with English exactly.
 const FR_COGNATES = [
+  'Max',  // #4064 air purifier: same word in this language
   '{{count}} archive', '{{count}} archives', '(inactive)', 'URL *', '{{count}} tag', '{{count}} tags', 'Photo {{number}}', 'Timelapse', 'Images ({{count}})',  // #3638: same in this language
   'Application', 'Backend',  // #3631: same word in this language
   'A4 (210 × 297 mm)',  // #3296 page size name in the custom label sheet form — ISO name and metric size, written the same
@@ -250,6 +252,7 @@ const FR_COGNATES = [
 
 // Italian cognates.
 const IT_COGNATES = [
+  'Max',  // #4064 air purifier: same word in this language
   'Slot {{slot}}', '{{spool}} (slot {{slot}})',  // #3892 drying popover: "slot" is the IT term in this app
   'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the IT term too
   'WiFi: {{signal}} dBm - {{strength}}', 'Tag: {{tag}}', '{{speed}}x (output: {{duration}})', 'Output:', 'URL *', '{{count}} tag',  // #3638: same in this language
@@ -448,6 +451,7 @@ const SV_COGNATES = [
 // Turkish cognates — technical UI labels that Turkish speakers use verbatim
 // from English (loanwords + acronyms + format strings). Curated, not a shortcut.
 const TR_COGNATES = [
+  'Fan',  // #4064 air purifier: same word in this language
   'Plan: {{plan}}',  // 3D Filament Profiles account plan (#2981) — same word
   'URL *', '~{{weight}}g filament',  // #3638: same in this language
   'A4 (210 × 297 mm)',  // #3296 page size name in the custom label sheet form — ISO name and metric size, written the same
@@ -501,6 +505,7 @@ const UK_COGNATES = [
 // are used untranslated by Dutch slicer users. Each entry below was
 // checked individually against the Dutch translation in #2891.
 const NL_COGNATES = [
+  'Max',  // #4064 air purifier: same word in this language
   'Later', '{{count}}d',  // #3892 drying popover: "later" is Dutch; d for dag
   'Slot {{n}}',  // #3901 mixed-filament recipe, a component missing from the plate — "Slot" is the NL term too
   '{{day}} {{hour}}: {{count}} print', '{{day}} {{hour}}: {{count}} prints', 'AMS {{amsId}} T{{trayId}} · Printer #{{printerId}}', 'Tag: {{tag}}', 'Printer {{id}}', 'URL *', '{{count}} tag', '{{count}} tags', 'Cache', '~{{weight}}g filament', '{{date}}: {{count}} print', '{{date}}: {{count}} prints',  // #3638: same in this language
@@ -585,6 +590,37 @@ const PL_COGNATES = [
   'Link',  // external slot link field (#3874): the word used in this language too
 ];
 
+// Czech cognates — brand names, acronyms, format strings and the technical
+// words Czech UIs use verbatim (as the Czech Bambu Studio and PrusaSlicer
+// do). Checked against cs.ts entry by entry (#3988).
+const CS_COGNATES = [
+  // Words Czech uses as they are:
+  'Filament', 'Filament (g)', 'Filament {{n}}', 'Filament {{index}} ({{type}})', '{{count}} filament',
+  'Finance', 'Model', 'Firmware', 'Offline', 'Online', '{{name}} (offline)', 'Ethernet', 'Slicer',
+  'Interval', 'Interval ({{type}})', 'Interval (min)', 'Pipeline', 'Disk', 'Cloud', 'Data', 'Test',
+  'Port', 'Proxy', 'Metadata', 'Commit', 'Extruder', 'Backend', 'Tag', 'Tag: {{tag}}', 'Trend',
+  'Hex', 'Hex: #{{hex}}', 'Min', 'Max', 'Ext', 'Ext-L', 'Slot', 'Slot {{slot}}', 'Slot {{n}}',
+  '{{spool}} (slot {{slot}})', '{{ams}} · Slot {{slot}}',
+  // Acronyms, formats and placeholders:
+  'GCODE', 'G-code', 'SJF', 'LDAP', 'SSO / OIDC', 'NFC', 'WLED', 'CPU', 'URL', 'URL *', 'README',
+  'SHA-256', 'SKU', 'CSV', 'EU (DD/MM/YYYY)', 'ISO (YYYY-MM-DD)', 'A4 (210 × 297 mm)', 'Letter',
+  '({{count}}/8)', '0.020', '000000', 'XXXXXXXX', 'email', 'ON, true, 1', 'EC984C,#6CD4BC,A66EB9,D87694',
+  'Jade White, Fire Red...', '{{label}}: {{name}}', '{{external}} · {{names}}', '{{shown}} / {{total}}',
+  '{{printer}}: {{error}}', 'MakerWorld: {{designer}}',
+  'your.email@example.com', 'user@example.com', 'your@email.com', 'http://192.168.1.10:3214',
+  'http://192.168.1.61:1984/api/frame.jpeg?src=printer', 'https://printables.com/model/...',
+  'https://makerworld.com/...', 'https://github.com/username/repo-name',
+  'https://gitea.example.com/username/repo-name', 'https://forgejo.example.com/username/repo-name',
+  'https://gitlab.com/username/repo-name',
+  // Brands, products and Bambu's own plate names:
+  'MakerWorld', 'SpoolBuddy', 'Spoolman', '(Spoolman)', '3D Filament Profiles', 'Bambu Studio', 'OrcaSlicer',
+  'Bambu Cloud', 'Orca Cloud', 'BamBuddy', 'Home Assistant', 'Python', 'GitHub', 'GitLab', 'Gitea', 'Forgejo',
+  'Obico', 'OctoEverywhere', 'Manyfold', 'Notify!', 'CallMeBot/WhatsApp', 'ntfy', 'Pushover', 'Telegram',
+  'Discord', 'Webhook', 'Bark', 'Gotify', 'AMS',
+  'Cool Plate', 'Cool Plate SuperTack', 'Engineering Plate', 'Smooth PEI Plate / High Temp Plate',
+  'Textured PEI Plate',
+];
+
 const IDENTICAL_TO_EN_ALLOWED = {
   de: new Set(DE_COGNATES),
   fr: new Set(FR_COGNATES),
@@ -601,6 +637,7 @@ const IDENTICAL_TO_EN_ALLOWED = {
   uk: new Set(UK_COGNATES),
   nl: new Set(NL_COGNATES),
   pl: new Set(PL_COGNATES),
+  cs: new Set(CS_COGNATES),
 };
 
 // Pure comparison logic, exported so tests can verify each failure mode

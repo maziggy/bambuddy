@@ -265,23 +265,34 @@ def _video(name):
     return {"name": name, "is_directory": False, "size": 10, "path": f"/x/{name}"}
 
 
+def _directories(answer, asked):
+    """A ``list_directories_result_async`` that records each call's paths
+    and answers *answer(path)* for each."""
+
+    async def _list(ip, code, paths, timeout=60.0, socket_timeout=None, printer_model=None):
+        asked.append(list(paths))
+        return {path: answer(ip, path) for path in paths}
+
+    return _list
+
+
 class TestTheBaselineIsOneWalk:
     async def test_a_hung_listing_ends_the_round_after_one_connection(self, monkeypatch):
         from backend.app import main
 
-        asked: list[str] = []
+        asked: list[list[str]] = []
 
-        async def _list_result(ip, code, path, timeout=30.0, socket_timeout=None, printer_model=None):
-            asked.append(path)
-            bambu_ftp._record_ftps_stall(ip, f"listing {path} timed out")
+        def _answer(ip, path):
+            bambu_ftp._record_ftps_stall(ip, "listing timed out")
             return FileListResult(files=[], available=False, timed_out=True)
 
         other_walk = AsyncMock(return_value=[])
-        monkeypatch.setattr(bambu_ftp, "list_files_result_async", _list_result)
+        monkeypatch.setattr(bambu_ftp, "list_directories_result_async", _directories(_answer, asked))
+        monkeypatch.setattr(bambu_ftp, "list_files_result_async", other_walk)
         monkeypatch.setattr(bambu_ftp, "list_files_async", other_walk)
 
         assert await main._read_timelapse_baseline(_printer()) == (set(), False)
-        assert asked == ["/timelapse"]
+        assert asked == [list(main._TIMELAPSE_DIRECTORIES)]
         other_walk.assert_not_called()
 
     async def test_nothing_is_asked_while_the_printer_cools_off(self, monkeypatch):
@@ -289,72 +300,74 @@ class TestTheBaselineIsOneWalk:
 
         bambu_ftp._record_ftps_stall(IP, "test")
         listing = AsyncMock()
-        monkeypatch.setattr(bambu_ftp, "list_files_result_async", listing)
+        monkeypatch.setattr(bambu_ftp, "list_directories_result_async", listing)
 
         assert await main._read_timelapse_baseline(_printer()) == (set(), False)
         listing.assert_not_called()
 
     async def test_a_card_without_videos_is_walked_once(self, monkeypatch):
-        """It used to be walked twice: once by the video listing, and again by
-        the walk that tells "empty" from "unreadable"."""
+        """One connection for all the directories (#4008). It used to be one
+        each, and before that the card was walked twice (#3474)."""
         from backend.app import main
 
-        asked: list[str] = []
+        asked: list[list[str]] = []
 
-        async def _list_result(ip, code, path, timeout=30.0, socket_timeout=None, printer_model=None):
-            asked.append(path)
+        def _answer(ip, path):
             if path == "/timelapse":
                 return FileListResult(files=[], available=True)
             return FileListResult(files=[], available=False, missing=True)
 
-        monkeypatch.setattr(bambu_ftp, "list_files_result_async", _list_result)
+        monkeypatch.setattr(bambu_ftp, "list_directories_result_async", _directories(_answer, asked))
+        monkeypatch.setattr(bambu_ftp, "list_files_result_async", AsyncMock(side_effect=AssertionError("per path")))
         monkeypatch.setattr(bambu_ftp, "list_files_async", AsyncMock(side_effect=AssertionError("second walk")))
 
         assert await main._read_timelapse_baseline(_printer()) == (set(), True)
-        assert asked == list(main._TIMELAPSE_DIRECTORIES)
+        assert asked == [list(main._TIMELAPSE_DIRECTORIES)]
 
     async def test_videos_behind_a_failed_directory_still_answer(self, monkeypatch):
         """A directory that fails without a cool-off does not end the walk: a
         later one holding the videos says what is on the card."""
         from backend.app import main
 
-        async def _list_result(ip, code, path, timeout=30.0, socket_timeout=None, printer_model=None):
+        def _answer(ip, path):
             if path == "/timelapse":
                 return FileListResult(files=[], available=False)
             if path == "/record":
                 return FileListResult(files=[_video("video_1.avi")], available=True)
             return FileListResult(files=[], available=False, missing=True)
 
-        monkeypatch.setattr(bambu_ftp, "list_files_result_async", _list_result)
+        monkeypatch.setattr(bambu_ftp, "list_directories_result_async", _directories(_answer, []))
 
         assert await main._read_timelapse_baseline(_printer()) == ({"video_1.avi"}, True)
 
     async def test_a_failed_directory_with_nothing_after_it_is_unread(self, monkeypatch):
         from backend.app import main
 
-        async def _list_result(ip, code, path, timeout=30.0, socket_timeout=None, printer_model=None):
+        def _answer(ip, path):
             if path == "/timelapse":
                 return FileListResult(files=[], available=False)
             return FileListResult(files=[], available=False, missing=True)
 
-        monkeypatch.setattr(bambu_ftp, "list_files_result_async", _list_result)
+        monkeypatch.setattr(bambu_ftp, "list_directories_result_async", _directories(_answer, []))
 
         assert await main._read_timelapse_baseline(_printer()) == (set(), False)
 
-    async def test_the_completion_scan_stops_at_the_cool_off(self, monkeypatch):
+    async def test_the_completion_scan_is_one_connection_a_round(self, monkeypatch):
         from backend.app import main
 
-        asked: list[str] = []
+        asked: list[list[str]] = []
 
-        async def _list(ip, code, path, printer_model=None):
-            asked.append(path)
-            bambu_ftp._record_ftps_stall(ip, f"listing {path} timed out")
-            return []
+        def _answer(ip, path):
+            bambu_ftp._record_ftps_stall(ip, "listing timed out")
+            return FileListResult(files=[], available=False, timed_out=True)
 
-        monkeypatch.setattr(bambu_ftp, "list_files_async", _list)
+        monkeypatch.setattr(bambu_ftp, "list_directories_result_async", _directories(_answer, asked))
 
         assert await main._list_timelapse_videos(_printer()) == ([], None)
-        assert asked == ["/timelapse"]
+        assert asked == [list(main._TIMELAPSE_DIRECTORIES)]
+        # The round tripped the cool-off: the next one asks nothing.
+        assert await main._list_timelapse_videos(_printer()) == ([], None)
+        assert len(asked) == 1
 
 
 # ---------------------------------------------------------------------------

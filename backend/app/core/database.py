@@ -5621,6 +5621,12 @@ async def _run_migrations(conn):
     else:
         await _safe_execute(conn, "ALTER TABLE oidc_providers ADD COLUMN is_autologin BOOLEAN DEFAULT false")
 
+    # Migration: keep autologin sign-ins past the tab, per provider (#4082).
+    if is_sqlite():
+        await _safe_execute(conn, "ALTER TABLE oidc_providers ADD COLUMN autologin_remember BOOLEAN DEFAULT 0")
+    else:
+        await _safe_execute(conn, "ALTER TABLE oidc_providers ADD COLUMN autologin_remember BOOLEAN DEFAULT false")
+
     # Migration: Add is_env_managed column to oidc_providers (#2593). Marks the
     # provider upserted from BAMBUDDY_OIDC_* env vars on startup. Postgres
     # rejects ``DEFAULT 0`` for BOOLEAN columns.
@@ -6158,6 +6164,10 @@ async def _run_migrations(conn):
     # on SQLite and Postgres.
     await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN color_substitutions TEXT")
 
+    # Migration: more models an "Any <model>" job may run on, picked per job
+    # from the same G-code family (#2590). Nullable TEXT (JSON), no default.
+    await _safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN extra_target_models TEXT")
+
     # Migration: spools assigned to a tray while a print runs, so a hand swap
     # splits the print between them across a restart (#3325). Nullable JSON, no
     # default -- identical DDL on SQLite and Postgres.
@@ -6180,6 +6190,16 @@ async def _run_migrations(conn):
             text(
                 "UPDATE notification_providers SET on_print_pause_upcoming = :off WHERE on_print_pause_upcoming IS NULL"
             ),
+            {"off": False},
+        )
+
+    # Migration: a print paused on purpose (#2986), by a pause in the file or
+    # the user, told as its own event instead of a printer error. Off by
+    # default like the heads-up before it; the backfill as above.
+    await _safe_execute(conn, "ALTER TABLE notification_providers ADD COLUMN on_print_paused BOOLEAN DEFAULT FALSE")
+    async with conn.begin_nested():
+        await conn.execute(
+            text("UPDATE notification_providers SET on_print_paused = :off WHERE on_print_paused IS NULL"),
             {"off": False},
         )
 
@@ -6360,6 +6380,11 @@ async def _run_migrations(conn):
     # Migration: a pipeline's nozzle side per filament (#3814). Nullable TEXT
     # (JSON), no default: a pipeline without one lets Bambuddy pick, as before.
     await _safe_execute(conn, "ALTER TABLE slicer_pipelines ADD COLUMN filament_map_json TEXT")
+
+    # Migration: the weight from which the SpoolBuddy dashboard searches for a
+    # tag (#4078). NOT NULL with the model's server default, identical DDL on
+    # SQLite and Postgres; existing devices keep the 20 g it was fixed at.
+    await _safe_execute(conn, "ALTER TABLE spoolbuddy_devices ADD COLUMN scan_start_weight INTEGER NOT NULL DEFAULT 20")
 
     await _backfill_archive_run_photos(conn)
     await _migrate_h3c_queue_tray_ids(conn)
@@ -6587,12 +6612,14 @@ _PG_COLUMNS_SET_FROM_MODEL = (
     ("notification_providers", "on_plate_clear_required"),
     ("notification_providers", "on_print_confirm_request"),
     ("notification_providers", "on_print_pause_upcoming"),
+    ("notification_providers", "on_print_paused"),
     ("notification_providers", "on_stock_break_alert"),
     ("notification_providers", "on_stock_reorder_alert"),
     ("notification_providers", "telegram_verdict_mode"),
     ("oidc_providers", "require_email_verified"),
     ("oidc_providers", "email_claim"),
     ("oidc_providers", "is_autologin"),
+    ("oidc_providers", "autologin_remember"),
     ("oidc_providers", "is_env_managed"),
     ("print_archives", "bambuddy_forced_timelapse"),
     ("print_archives", "timelapse_baseline_unread"),

@@ -230,13 +230,19 @@ async def test_jobs_that_cannot_be_copied_are_skipped(async_client, db_session, 
     archive = await archive_factory(printer.id)
     upload = await _library_file(db_session, "card.gcode.3mf")
     queued = await _item(db_session, printer_id=printer.id, archive_id=archive.id)
-    finished = await _item(db_session, printer_id=printer.id, archive_id=archive.id, status="completed")
     # A printer-card upload: its file is deleted when the original dispatches (#2819).
     card_upload = await _item(
         db_session, printer_id=printer.id, library_file_id=upload.id, cleanup_library_after_dispatch=True
     )
+    finished_upload = await _item(
+        db_session,
+        printer_id=printer.id,
+        library_file_id=upload.id,
+        cleanup_library_after_dispatch=True,
+        status="failed",
+    )
 
-    body = await _duplicate(async_client, [finished.id, queued.id, card_upload.id, 999999, queued.id])
+    body = await _duplicate(async_client, [finished_upload.id, queued.id, card_upload.id, 999999, queued.id])
 
     assert len(body["created_ids"]) == 1
     assert body["skipped_count"] == 3

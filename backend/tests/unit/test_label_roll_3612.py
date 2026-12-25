@@ -55,20 +55,19 @@ def test_short_label_reads_across_the_tape():
     assert layout.across_tape
     assert w == pytest.approx(554 / 300 * 25.4)
     assert h == 20
-    image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True), 300))
-    assert abs(image.width - 554) <= 1
-    assert abs(image.height - round(20 / 25.4 * 300)) <= 1
+    image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True, dpi=300), 300))
+    assert image.size == (554, 237)  # 236.2 dots long, rounded up
 
 
 @pytest.mark.parametrize("tape", list(TAPES))
 def test_every_tape_renders_at_exact_dots(tape):
     layout = RollLayout(tape, 80)  # type: ignore[arg-type]
-    images = list(iter_pdf_images(render_labels(layout, [data(1), data(2)], monochrome=True), 300))
+    images = list(iter_pdf_images(render_labels(layout, [data(1), data(2)], monochrome=True, dpi=300), 300))
     assert len(images) == 2
-    # Landscape: along the tape unless the label reads across it (rendering may be a pixel off).
+    # Landscape: along the tape unless the label reads across it.
     along, across = images[0].size[::-1] if layout.across_tape else images[0].size
-    assert abs(across - TAPES[tape].printable_dots) <= 1
-    assert abs(along - round(layout.length_mm / 25.4 * 300)) <= 1
+    assert across == TAPES[tape].printable_dots
+    assert along == (TAPES[tape].printable_length_dots or 945)  # 80 mm are 944.9 dots
 
 
 @pytest.mark.parametrize("requested_length", [20, 40, 90, 200])
@@ -77,17 +76,15 @@ def test_die_cut_layout_uses_fixed_printable_length(requested_length):
     assert layout.length_mm == pytest.approx(991 / 300 * 25.4)
     assert label_size_mm(layout) == pytest.approx((991 / 300 * 25.4, 306 / 300 * 25.4))
     assert not layout.across_tape
-    image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True), 300))
-    assert abs(image.width - 991) <= 1
-    assert abs(image.height - 306) <= 1
+    image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True, dpi=300), 300))
+    assert image.size == (991, 306)
 
 
 def test_die_cut_62x29_reads_across_the_tape():
     layout = RollLayout("62x29", 29)
     assert layout.across_tape
-    image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True), 300))
-    assert abs(image.width - 696) <= 1
-    assert abs(image.height - 271) <= 1
+    image = next(iter_pdf_images(render_labels(layout, [data()], monochrome=True, dpi=300), 300))
+    assert image.size == (696, 271)
 
 
 def test_no_sheet_capacity():
@@ -146,7 +143,9 @@ def test_short_label_keeps_the_name_over_the_hex_code():
 def test_label_with_room_shows_hex_code_and_name():
     label = data()
     label.name = "Lava Red"
-    assert _lines(RollLayout("50", 40), label) == ["Brand", "PLA", "#FF0000", "Lava Red", "#1"]
+    lines = _lines(RollLayout("50", 40), label)
+    lines.remove("#1")  # at the top right, beside the first lines (#4056)
+    assert lines == ["Brand", "PLA", "#FF0000", "Lava Red"]
 
 
 def test_short_label_without_a_name_keeps_the_hex_code():
@@ -186,16 +185,26 @@ def test_long_name_continues_on_the_next_line_of_a_roll_label(layout):
     label = data()
     label.name = LONG_NAME
     lines = _lines(layout, label)
+    lines.remove("#1")  # at the top right, beside the first lines (#4056)
     assert lines[:3] == ["Brand", "PLA", "#FF0000"]
-    assert lines[-1] == "#1"
-    name_lines = lines[3:-1]
+    name_lines = lines[3:]
     assert len(name_lines) > 1
     # Nothing is lost but what no longer fits on the last line.
     assert LONG_NAME.startswith(" ".join(name_lines).rstrip("…"))
 
 
 @pytest.mark.parametrize(
-    "template", ["box_40x30", "box_62x29", "ams_holder_74x33", "ams_holder_75x55", "avery_5160", "avery_l7160"]
+    "template",
+    [
+        "box_40x30",
+        "box_62x29",
+        "dymo_11352",
+        "dymo_99012",
+        "ams_holder_74x33",
+        "ams_holder_75x55",
+        "avery_5160",
+        "avery_l7160",
+    ],
 )
 @pytest.mark.parametrize("name", ["Lava Red", LONG_NAME])
 def test_built_in_templates_keep_the_hex_code(template, name):

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { feedsSlicedHotend, namesSlicedHotend } from '../utils/rackHotend';
 import type { ExternalSlotSettings, FilamentPolicy, PrinterStatus, Printer } from '../api/client';
 import { externalSlotsQueryKey } from '../utils/externalSlot';
 import {
@@ -132,6 +133,12 @@ export function autoPickTrays(
     if (req.nozzle_id != null && !ftsActive && loadedFilaments.some((f) => f.extruderId != null)) {
       candidates = candidates.filter((f) => f.extruderId === req.nozzle_id);
     }
+    // The rack hotend the file was sliced for (#3883): a hard filter, as in
+    // `buildFilamentComparison` and the scheduler.
+    if (namesSlicedHotend(req)) {
+      candidates = candidates.filter((f) => feedsSlicedHotend(req, f));
+    }
+
     if (preferLowest) {
       candidates = [...candidates].sort((a, b) =>
         compareSortKeys(

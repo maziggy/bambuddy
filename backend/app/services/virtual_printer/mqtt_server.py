@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from backend.app.services.virtual_printer._debug import append_event, dump_wire
+from backend.app.services.virtual_printer.tls_trust import tls_handler
 
 if TYPE_CHECKING:
     from backend.app.services.virtual_printer.mqtt_bridge import MQTTBridge
@@ -237,11 +238,12 @@ class SimpleMQTTServer:
                 except Exception as e:
                     logger.error("MQTT connection handler error: %s", e)
 
+            # The handshake runs in tls_handler, not in start_server, so a
+            # slicer refusing the certificate is seen and logged (#4030).
             self._server = await asyncio.start_server(
-                connection_handler,
+                tls_handler(ssl_context, connection_handler, self.bind_address, f"{self._log_prefix}MQTT"),
                 self.bind_address,
                 self.port,
-                ssl=ssl_context,
             )
             self.ready.set()
 

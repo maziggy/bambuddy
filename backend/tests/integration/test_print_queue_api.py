@@ -1056,6 +1056,16 @@ class TestPrintQueueAPI:
 class TestQueueStartEndpoint:
     """Tests for the /queue/{item_id}/start endpoint."""
 
+    @pytest.fixture(autouse=True)
+    def _printer_reports_trays(self):
+        """The questions are asked while the printer reports its trays (#4022)."""
+        from unittest.mock import MagicMock, patch
+
+        with patch(
+            "backend.app.services.print_scheduler.scheduler.start_mapping_unjudged", MagicMock(return_value=False)
+        ):
+            yield
+
     @pytest.fixture
     async def printer_factory(self, db_session):
         """Factory to create test printers."""

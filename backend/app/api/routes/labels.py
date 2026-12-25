@@ -50,6 +50,7 @@ from backend.app.services.label_printers.brother_ql_media import tape_spec
 from backend.app.services.label_renderer import (
     ALL_LABEL_FIELDS,
     DEFAULT_LABEL_FIELDS,
+    LABEL_DPI,
     DrawLabel,
     LabelData,
     LabelField,
@@ -74,7 +75,7 @@ router = APIRouter(tags=["labels"])
 # largest realistic batch (an Avery sheet at 30/page × ~10 pages).
 MAX_LABELS_PER_REQUEST = 500
 
-# PNG export of sheets: pages × dpi. A sheet page is a whole A4 or Letter
+# PNG export of sheets: pages × dpi. A sheet page is a whole A4, Letter or 4 × 6
 # page, rasterised under the process-wide PDFium lock that PDF thumbnails also
 # wait on, so a custom one-label-per-page sheet of 500 spools at 600 dpi would
 # hold it for minutes. 15 000 is 25 pages at 600 dpi, 50 at 300 and 73 at 203;
@@ -211,6 +212,12 @@ class LabelPrintRequest(LabelOptions):
 
 class LabelPreviewRequest(LabelOptions):
     spool_id: SpoolId
+    # The resolution of the PNG export this previews; omitted for a PDF. Not that
+    # of the preview image, and not used where a direct print is previewed.
+    dpi: Literal[203, 300, 600] | None = None
+    # The dialog previews a direct print: it offers one for this roll, which it
+    # does only to a user allowed to print. Otherwise the preview is of a download.
+    print: bool = False
 
 
 def _split_extra_colors(raw: str | None) -> list[str] | None:
@@ -320,6 +327,26 @@ async def render_pdf_in_worker(render: Callable[_P, bytes], *args: _P.args, **kw
     return await asyncio.get_running_loop().run_in_executor(_PDF_WORKER, partial(render, *args, **kwargs))
 
 
+def download_dpi(format: str, dpi: int) -> int:
+    """The resolution a download's labels are made for: a PNG's own, and for a
+    PDF, whose printer isn't known, that of common label printers (#4056)."""
+    return dpi if format == "png" else LABEL_DPI
+
+
+async def preview_dpi(template: Template, dpi: int | None, db: AsyncSession, *, for_print: bool = False) -> int:
+    """The resolution a preview's label is made for, so that it shows what will be
+    printed (#4056): the label printer's for a direct print of a roll of the tape
+    it is set up for, else ``dpi``, that of a PNG export, or a PDF's."""
+    if for_print and isinstance(template, RollLayout):
+        try:
+            config = await load_label_printer_config(db)
+        except HTTPException:
+            config = None  # settings that can't be printed with; the print says so
+        if config is not None and config.tape == template.tape:
+            return PRINT_DPI
+    return dpi or LABEL_DPI
+
+
 async def _render_response(body: LabelRequest, data_list: list[LabelData], filename_stem: str) -> Response:
     template = body.resolved_template()
     pdf = await render_pdf_in_worker(
@@ -329,6 +356,7 @@ async def _render_response(body: LabelRequest, data_list: list[LabelData], filen
         monochrome=body.monochrome,
         starting_position=body.starting_position,
         fields=body.field_set(),
+        dpi=download_dpi(body.format, body.dpi),
     )
     return await label_file_response(
         pdf, template, filename_stem, body.format, body.dpi, [f"label-{d.spool_id}.png" for d in data_list]
@@ -376,9 +404,15 @@ async def label_file_response(
     )
 
 
-async def _render_preview(body: LabelPreviewRequest, data: LabelData) -> Response:
+async def _render_preview(body: LabelPreviewRequest, data: LabelData, db: AsyncSession) -> Response:
+    template = body.resolved_template()
     pdf = await render_pdf_in_worker(
-        render_label_preview_pdf, body.resolved_template(), data, monochrome=body.monochrome, fields=body.field_set()
+        render_label_preview_pdf,
+        template,
+        data,
+        monochrome=body.monochrome,
+        fields=body.field_set(),
+        dpi=await preview_dpi(template, body.dpi, db, for_print=body.print),
     )
     return await label_preview_response(pdf)
 
@@ -466,7 +500,14 @@ def enqueue_print(
         # built in the one PDF worker, like every label PDF (shared fonts).
         # Monochrome always: the printer has no grey, so the swatch would print as a block.
         pdf = await render_pdf_in_worker(
-            render_labels, roll, data_list, monochrome=True, fields=fields, draw=draw, subject=subject
+            render_labels,
+            roll,
+            data_list,
+            monochrome=True,
+            fields=fields,
+            draw=draw,
+            subject=subject,
+            dpi=PRINT_DPI,
         )
         prepared = await asyncio.to_thread(rasterise, pdf)
 
@@ -543,7 +584,7 @@ async def preview_local_inventory_label(
 ) -> Response:
     """One label for a local spool, as a PNG, for the picker's preview."""
     data_list = await _local_label_data([body.spool_id], request, db)
-    return await _render_preview(body, data_list[0])
+    return await _render_preview(body, data_list[0], db)
 
 
 @router.post("/spoolman/labels")
@@ -567,7 +608,7 @@ async def preview_spoolman_label(
 ) -> Response:
     """One label for a Spoolman spool, as a PNG, for the picker's preview."""
     data_list = await _spoolman_label_data([body.spool_id], request, db)
-    return await _render_preview(body, data_list[0])
+    return await _render_preview(body, data_list[0], db)
 
 
 @router.post("/inventory/labels/print", status_code=202)

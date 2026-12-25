@@ -5,9 +5,10 @@ import { useTranslation } from 'react-i18next';
 import type { SpoolBuddyOutletContext } from '../../components/spoolbuddy/SpoolBuddyLayout';
 import { spoolbuddyApi, type SpoolBuddyDevice } from '../../api/client';
 import { DiagnosticModal } from '../../components/spoolbuddy/DiagnosticModal';
-import { FileText, Wand2, Zap } from 'lucide-react';
+import { FileText, Minus, Plus, Wand2, Zap } from 'lucide-react';
 import { parseUTCDate } from '../../utils/date';
 import { useKioskDevice } from '../../hooks/useKioskDevice';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../../utils/noAutofill';
 
 
 function formatUptime(seconds: number): string {
@@ -174,6 +175,7 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
             {t('spoolbuddy.settings.systemConfig', 'Backend & Auth')}
           </h3>
           <input
+            {...NO_AUTOFILL}
             value={backendUrl}
             onChange={(e) => setBackendUrl(e.target.value)}
             placeholder="http://192.168.1.100:5000"
@@ -181,6 +183,7 @@ function DeviceTab({ device }: { device: SpoolBuddyDevice }) {
           />
           <div className="flex gap-2">
             <input
+              {...NO_AUTOFILL_SECRET}
               type="password"
               value={apiToken}
               onChange={(e) => setApiToken(e.target.value)}
@@ -416,6 +419,89 @@ function StepIndicator({ step, labels }: { step: 'tare' | 'weight'; labels: { ta
   );
 }
 
+const SCAN_START_WEIGHT = { min: 5, max: 250, step: 5 };
+
+/** The weight from which the dashboard searches for a tag, so that something lighter can stay on the scale (#4078). */
+function ScanStartWeight({ device }: { device: SpoolBuddyDevice }) {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  // What was tapped in, until the device data has it
+  const [draft, setDraft] = useState<number | null>(null);
+  const [result, setResult] = useState<'saved' | 'failed' | null>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const resultTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const latestRef = useRef(0);
+  const grams = draft ?? device.scan_start_weight;
+
+  const showResult = (value: 'saved' | 'failed', ms: number) => {
+    setResult(value);
+    clearTimeout(resultTimerRef.current);
+    resultTimerRef.current = setTimeout(() => setResult(null), ms);
+  };
+
+  const change = (delta: number) => {
+    const value = Math.min(SCAN_START_WEIGHT.max, Math.max(SCAN_START_WEIGHT.min, grams + delta));
+    const attempt = ++latestRef.current;
+    setDraft(value);
+    clearTimeout(debounceRef.current);
+    // Not cleared on unmount: leaving the page right after a tap still saves it.
+    debounceRef.current = setTimeout(async () => {
+      let saved = true;
+      try {
+        await spoolbuddyApi.updateScanStartWeight(device.device_id, value);
+        await queryClient.invalidateQueries({ queryKey: ['spoolbuddy-devices'] });
+      } catch (e) {
+        console.error('Failed to update scan start weight:', e);
+        saved = false;
+      }
+      // Tapped again meanwhile: that save settles it.
+      if (latestRef.current !== attempt) return;
+      setDraft(null);
+      if (saved) showResult('saved', 1500);
+      else showResult('failed', 5000);
+    }, 300);
+  };
+
+  const buttonClass =
+    'w-12 h-11 shrink-0 rounded-lg bg-zinc-700 text-zinc-200 hover:bg-zinc-600 disabled:opacity-40 transition-colors flex items-center justify-center';
+
+  return (
+    <div className="bg-zinc-800 rounded-lg px-3 py-2 mb-3 flex items-center justify-between gap-3">
+      <div className="min-w-0">
+        <h3 className="text-sm font-semibold text-zinc-300">
+          {t('spoolbuddy.settings.scanStartWeight', 'Start scanning from')}
+        </h3>
+        <p className={`text-xs ${result === 'saved' ? 'text-green-400' : result === 'failed' ? 'text-red-400' : 'text-zinc-500'}`}>
+          {result === 'saved'
+            ? t('spoolbuddy.settings.saved', 'Saved')
+            : result === 'failed'
+              ? t('spoolbuddy.settings.scanStartWeightFailed', 'Could not save the weight')
+              : t('spoolbuddy.settings.scanStartWeightDesc', 'Anything lighter is ignored, e.g. a dust cover')}
+        </p>
+      </div>
+      <div className="flex items-center shrink-0">
+        <button
+          onClick={() => change(-SCAN_START_WEIGHT.step)}
+          disabled={grams <= SCAN_START_WEIGHT.min}
+          aria-label={t('spoolbuddy.settings.scanStartWeightLess', 'Less weight')}
+          className={buttonClass}
+        >
+          <Minus className="w-4 h-4" />
+        </button>
+        <span className="w-20 text-center text-lg font-mono text-zinc-200">{grams} g</span>
+        <button
+          onClick={() => change(SCAN_START_WEIGHT.step)}
+          disabled={grams >= SCAN_START_WEIGHT.max}
+          aria-label={t('spoolbuddy.settings.scanStartWeightMore', 'More weight')}
+          className={buttonClass}
+        >
+          <Plus className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ScaleTab({ device, weight, weightStable, rawAdc }: {
   device: SpoolBuddyDevice;
   weight: number | null;
@@ -576,6 +662,8 @@ function ScaleTab({ device, weight, weightStable, rawAdc }: {
             </div>
           )}
         </div>
+
+        <ScanStartWeight device={device} />
 
         {/* Status message */}
         {status && (

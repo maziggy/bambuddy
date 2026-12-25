@@ -198,6 +198,16 @@ class TestPublish:
         assert ("chamber_temperature" in components) is chamber
         assert ("door" in components) is door
 
+    @pytest.mark.parametrize("key", ["layer", "total_layers"])
+    async def test_layers_are_numbers_in_home_assistant(self, relay, key):
+        # Without a unit or a state class Home Assistant reads a sensor as text,
+        # and every layer becomes a new state in its history (#4107).
+        await _send(relay, _state(layer_num=12, total_layers=240))
+
+        component = _configs(relay)[PRINTER_TOPIC]["components"][key]
+        assert component["platform"] == "sensor"
+        assert component["state_class"] == "measurement"
+
     async def test_a_second_nozzle_gets_its_own_temperature(self, relay):
         await _send(relay, _state(temperatures={"nozzle": 220.0, "nozzle_2": 210.0}), model="H2D")
 

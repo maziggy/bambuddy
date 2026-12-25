@@ -215,6 +215,9 @@ class LabelPreviewRequest(LabelOptions):
     # The resolution of the PNG export this previews; omitted for a PDF. Not that
     # of the preview image, and not used where a direct print is previewed.
     dpi: Literal[203, 300, 600] | None = None
+    # The dialog previews a direct print: it offers one for this roll, which it
+    # does only to a user allowed to print. Otherwise the preview is of a download.
+    print: bool = False
 
 
 def _split_extra_colors(raw: str | None) -> list[str] | None:
@@ -330,11 +333,11 @@ def download_dpi(format: str, dpi: int) -> int:
     return dpi if format == "png" else LABEL_DPI
 
 
-async def preview_dpi(template: Template, dpi: int | None, db: AsyncSession) -> int:
+async def preview_dpi(template: Template, dpi: int | None, db: AsyncSession, *, for_print: bool = False) -> int:
     """The resolution a preview's label is made for, so that it shows what will be
-    printed (#4056): the label printer's for a roll of the tape it is set up
-    for, else ``dpi``, that of a PNG export, or a PDF's."""
-    if isinstance(template, RollLayout):
+    printed (#4056): the label printer's for a direct print of a roll of the tape
+    it is set up for, else ``dpi``, that of a PNG export, or a PDF's."""
+    if for_print and isinstance(template, RollLayout):
         try:
             config = await load_label_printer_config(db)
         except HTTPException:
@@ -409,7 +412,7 @@ async def _render_preview(body: LabelPreviewRequest, data: LabelData, db: AsyncS
         data,
         monochrome=body.monochrome,
         fields=body.field_set(),
-        dpi=await preview_dpi(template, body.dpi, db),
+        dpi=await preview_dpi(template, body.dpi, db, for_print=body.print),
     )
     return await label_preview_response(pdf)
 

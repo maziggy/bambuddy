@@ -208,6 +208,68 @@ describe.each([
     expect(held()).toEqual(['2/1=53']);
   });
 
+  describe('when the top bar changes its printer', () => {
+    const settle = () => act(async () => {});
+
+    it('keeps the printer that was picked', async () => {
+      const view = render(modal());
+      await pick(/^H2C/);
+      await offHint();
+      view.rerender(modal({ printerId: 3 }));
+      await settle();
+      expect(screen.getByRole('button', { name: /^H2C/ })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('keeps the message and still closes after an assignment', async () => {
+      const onClose = vi.fn();
+      const view = render(modal({ onClose }));
+      await pick(/^H2C/);
+      await offHint();
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        fireEvent.click(slots()[1]);
+        await screen.findByText(/when the printer is back online/);
+        view.rerender(modal({ onClose, printerId: 3 }));
+        await settle();
+        expect(screen.getByText(/when the printer is back online/)).toBeInTheDocument();
+        await act(() => vi.advanceTimersByTimeAsync(3000));
+        expect(onClose).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(held()).toEqual(['2/1=53']);
+    });
+
+    it.each([
+      { when: 'the screen is opened again', between: { isOpen: false }, after: {} },
+      { when: 'another spool is shown', between: {}, after: { spool: OTHER } },
+    ])('takes the top bar\'s printer once $when', async ({ between, after }) => {
+      online = [X1C, H2C];
+      const view = render(modal());
+      await screen.findAllByTestId('ams-slot');
+      view.rerender(modal({ printerId: H2C, ...between }));
+      view.rerender(modal({ printerId: H2C, ...after }));
+      await waitFor(() => expect(screen.getByRole('button', { name: /^H2C/ })).toHaveAttribute('aria-pressed', 'true'));
+    });
+
+    it('stays on the printer it assigned on when none was selected and that one goes off', async () => {
+      online = [X1C, H2C];
+      vi.useFakeTimers({ shouldAdvanceTime: true }); // before the status queries start theirs
+      try {
+        render(modal({ printerId: null }));
+        await waitFor(() => expect(buttons().map((button) => button.textContent)).toEqual(['H2C2 free', 'X1C2 free']));
+        fireEvent.click((await screen.findAllByTestId('ams-slot'))[0]);
+        await screen.findByText('Assigned!');
+        online = [X1C];
+        await act(() => vi.advanceTimersByTimeAsync(11000));
+        await waitFor(() => expect(buttons()[0]).toHaveTextContent(/^X1C/));
+        expect(screen.getByRole('button', { name: /^H2C/ })).toHaveAttribute('aria-pressed', 'true');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('a printer that is off', () => {
     it('takes an assignment on its last known slots and marks it pending', async () => {
       const onPrinterChange = vi.fn();
@@ -253,6 +315,21 @@ describe.each([
       await waitFor(() => expect(screen.queryByText('Pending')).toBeNull());
       expect(held()).toEqual([]);
       expect(screen.queryByRole('button', { name: 'Remove pending' })).toBeNull();
+    });
+
+    it('sends the assignment again for the spool that is pending there', async () => {
+      rows = [{ printer: H2C, slot: 0, spool: 53, sent: false }];
+      render(modal());
+      await pick(/^H2C/);
+      await screen.findByText('Pending');
+      online = [X1C, H2C]; // it is back, but has dropped the assignment
+      fireEvent.click(slots()[0]);
+      await pick(/^Assign again$/);
+      await screen.findByText('Assigned!');
+      const slot = { printer_id: H2C, ams_id: 0, tray_id: 0, move: true };
+      if (spoolmanMode) expect(api.assignSpoolmanSlot).toHaveBeenCalledWith({ spoolman_spool_id: 53, ...slot });
+      else expect(api.assignSpool).toHaveBeenCalledWith({ spool_id: 53, ...slot });
+      expect(held()).toEqual(['2/0=53']);
     });
 
     it('asks before replacing another pending spool', async () => {

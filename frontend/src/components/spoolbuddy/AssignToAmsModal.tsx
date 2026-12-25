@@ -114,9 +114,21 @@ export function AssignToAmsModal({
   const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const printerButtonsRef = useRef<HTMLDivElement>(null);
 
+  // Printer selection and visual presentation are separate concerns: the
+  // SpoolBuddy kiosk must stay full-screen even when no printer is online and
+  // the picker is shown. The kiosk always offers the printers, as buttons.
+  const isKiosk = variant === 'kiosk';
+
+  const latestPrinterId = useRef(printerId);
+  useEffect(() => {
+    latestPrinterId.current = printerId;
+  }, [printerId]);
+  // The kiosk takes the top bar's printer only when it opens or the spool
+  // changes: the top bar also moves on its own, when its printer goes offline.
+  const followedPrinterId = isKiosk ? null : printerId;
   useEffect(() => {
     if (isOpen) {
-      setSelectedPrinterId(printerId);
+      setSelectedPrinterId(latestPrinterId.current);
       setSelectedSlot(null);
       setStatusMessage(null);
       setStatusType(null);
@@ -126,12 +138,8 @@ export function AssignToAmsModal({
       setUnsentSlot(null);
       clearTimeout(closeTimer.current);
     }
-  }, [isOpen, printerId, spool.id]);
+  }, [isOpen, followedPrinterId, spool.id]);
 
-  // Printer selection and visual presentation are separate concerns: the
-  // SpoolBuddy kiosk must stay full-screen even when no printer is online and
-  // the picker is shown. The kiosk always offers the printers, as buttons.
-  const isKiosk = variant === 'kiosk';
   const showPrinterPicker = isKiosk || printerId === null;
   const requiresSlotConfirmation = !isKiosk && showPrinterPicker;
   const { data: selectablePrinters = [], isLoading: printersLoading } = useQuery({
@@ -368,8 +376,8 @@ export function AssignToAmsModal({
     },
   });
 
-  // Takes back an assignment the printer has not received. Spoolman's are
-  // removed by spool; a spool assigned here or in the web dialog has one slot.
+  // Takes back an assignment the printer has not received. The built-in
+  // inventory unassigns the slot, Spoolman the spool, wherever it is assigned.
   const removeUnsentMutation = useMutation({
     mutationFn: async ({ amsId, trayId, spoolId }: { amsId: number; trayId: number; spoolId: number }) => {
       if (!targetPrinterId) throw new Error(t('spoolbuddy.ams.noPrinter'));
@@ -458,11 +466,13 @@ export function AssignToAmsModal({
 
   const doAssign = useCallback((amsId: number, trayId: number) => {
     clearTimeout(closeTimer.current);
+    // Without a pick the kiosk shows the first online printer: stay on it now.
+    if (isKiosk) setSelectedPrinterId(targetPrinterId);
     setUnsentSlot(null);
     setStatusType('info');
     setStatusMessage(t('spoolbuddy.modal.assigning', 'Configuring slot...'));
     configureMutation.mutate({ amsId, trayId });
-  }, [configureMutation, t]);
+  }, [configureMutation, isKiosk, targetPrinterId, t]);
 
   const prepareAssignment = useCallback((amsId: number, trayId: number) => {
     if (isWaiting) return;
@@ -939,16 +949,16 @@ export function AssignToAmsModal({
             >
               {t('spoolbuddy.modal.removePending')}
             </button>
-            {unsentHere.spoolId !== spool.id && (
-              <button
-                type="button"
-                onClick={() => prepareAssignment(unsentSlot.amsId, unsentSlot.trayId)}
-                disabled={isWaiting}
-                className="min-h-[44px] rounded-lg bg-bambu-green px-5 py-2.5 text-sm font-semibold text-[#ffffff] disabled:opacity-50"
-              >
-                {t('spoolbuddy.modal.replacePending')}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => prepareAssignment(unsentSlot.amsId, unsentSlot.trayId)}
+              disabled={isWaiting}
+              className="min-h-[44px] rounded-lg bg-bambu-green px-5 py-2.5 text-sm font-semibold text-[#ffffff] disabled:opacity-50"
+            >
+              {unsentHere.spoolId === spool.id
+                ? t('spoolbuddy.modal.assignAgain')
+                : t('spoolbuddy.modal.replacePending')}
+            </button>
           </>
         )}
         {requiresSlotConfirmation && (

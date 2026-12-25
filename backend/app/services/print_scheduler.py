@@ -3168,15 +3168,17 @@ class PrintScheduler:
                 return _filament_wait_suffix(item, datetime.now(timezone.utc), max_wait_hours)
 
             async def hold_naming_short_spool(item: PrintQueueItem, reason: str) -> bool:
-                """Hold a pinned job whose printer is taken, naming its short spool first (#3964).
+                """Hold a pinned job whose printer is taken, naming the filament it lacks first (#3964).
 
-                Its printer printing, waiting for its plate, out of plates or
-                held by a sensor would otherwise be the whole reason: the To do
-                list would lose the spool, and the job, once the printer is
-                free, would only wait again. With Loaded filament first on only,
-                where the short spool is what the job waits for. False, and
-                nothing written, when no spool is short. The filament wait was
-                announced once already when it began on an idle printer.
+                A filament not loaded, then a short spool (#4020, #4077). Its
+                printer printing, kept free for a prioritised job, waiting for
+                its plate, out of plates or held by a sensor would otherwise be
+                the whole reason: the To do list would lose the filament, and
+                the job, once the printer is free, would only wait again. With
+                Loaded filament first on only, where the filament is what the
+                job waits for. False, and nothing written, when it lacks
+                nothing. The filament wait is announced once, whether it began
+                on an idle printer or here.
                 """
                 if not filament_first:
                     return False
@@ -6946,23 +6948,31 @@ class PrintScheduler:
         # same time only loses its cache.
         self._filament_req_memo.clear()
         self._filament_scope_memo.clear()
+        return await self._mapping_on_own_printer(db, item.printer_id, item) or []
 
+    async def _mapping_on_own_printer(self, db: AsyncSession, printer_id: int, item: PrintQueueItem) -> list | None:
+        """Read-only: the mapping a pinned ``item`` would print with on its printer ``printer_id``.
+
+        A stored mapping that fits the printer's trays is kept, with only its
+        gaps matched again: trays picked by hand stay picked, also where the
+        matcher would choose otherwise (two slots on one tray). One that does
+        not fit, or is missing, is replaced by a fresh match; None when that
+        resolves nothing.
+        """
         mapping: list | None = None
         if item.ams_mapping:
             try:
                 mapping = json.loads(item.ams_mapping)
             except (json.JSONDecodeError, TypeError):
                 mapping = None
-        if not isinstance(mapping, list) or _mapping_is_all_unresolved(mapping):
-            mapping = None
-        if mapping is not None:
-            if await self._stored_mapping_conflict(db, item.printer_id, item, mapping) is None:
-                mapping = await self._fill_unresolved_slots(db, item.printer_id, item, mapping) or mapping
-            else:
-                mapping = None
-        if mapping is None:
-            mapping = await self._compute_ams_mapping_for_printer(db, item.printer_id, item) or []
-        return mapping
+        if (
+            isinstance(mapping, list)
+            and mapping
+            and not _mapping_is_all_unresolved(mapping)
+            and await self._stored_mapping_conflict(db, printer_id, item, mapping) is None
+        ):
+            return await self._fill_unresolved_slots(db, printer_id, item, mapping) or mapping
+        return await self._compute_ams_mapping_for_printer(db, printer_id, item)
 
     async def missing_filament_for_start(self, db: AsyncSession, item: PrintQueueItem) -> list[str] | None:
         """What a staged item would be held for if it were started now (#2799).
@@ -12019,38 +12029,41 @@ class PrintScheduler:
         return ", ".join(shortfall) if shortfall else None
 
     async def _short_on_taken_printer(self, db: AsyncSession, item: PrintQueueItem) -> str | None:
-        """The short spools of a pinned job on its printer while that printer is taken, for the row (#3964).
+        """What a pinned job lacks on its printer while that printer is taken, for the row (#3964).
+
+        The requirements without a tray, then the short spools, as on an idle
+        printer (``_filament_wait_wanted``, #3966): named alone, the short spool
+        made the row offer "Print Anyway" and left the filament to load out of
+        the "To do" list (#4020). A missing filament is named without a short
+        spool too, and when the mapping resolves nothing: "Busy" alone lost
+        the job's filament wait and its "To do" entry (#4077).
 
         Asked before the job's mapping is settled, so it uses the mapping the
-        job would get there, as the model matcher does (``_filament_short_on``),
-        and writes nothing to the item: settling it here could fail or rewrite
-        a job that is not about to start. Records the spools for the "To do"
-        list. None for "Print Anyway", when nothing is short or it cannot be told.
-
-        With a short spool, the requirements without a tray come first, as on
-        an idle printer (``_filament_wait_wanted``, #3966): named alone, the
-        short spool made the row offer "Print Anyway" and left the filament to
-        load out of the "To do" list (#4020).
+        job would print with there (``_mapping_on_own_printer``: its stored one
+        while that fits), and writes nothing to the item: settling it here
+        could fail or rewrite a job that is not about to start. Records the
+        filaments for the "To do" list. None for "Print Anyway", when the job
+        lacks nothing or it cannot be told.
         """
         if item.printer_id is None or item.skip_filament_check:
             return None
         try:
-            mapping = await self._compute_ams_mapping_for_printer(db, item.printer_id, item)
-            if not mapping:
-                return None
-            deficit = await compute_deficit_for_queue_item(db, item, ams_mapping=mapping)
-            if not deficit:
-                return None
+            mapping = await self._mapping_on_own_printer(db, item.printer_id, item)
             unmatched = await self._unmatched_requirements(db, item, item.printer_id, mapping)
+            # Without a mapping the deficit check would read the job's own
+            # columns, not the trays it would get here.
+            deficit = await compute_deficit_for_queue_item(db, item, ams_mapping=mapping) if mapping else []
+            if not unmatched and not deficit:
+                return None
             self._record_hold(
                 item.id,
                 item.printer_id,
                 item.target_model,
                 [todo_filament_from_requirement(r) for r in unmatched]
-                + await self._deficit_todo_filaments(db, item, deficit),
+                + (await self._deficit_todo_filaments(db, item, deficit) if deficit else []),
             )
         except Exception as e:
-            logger.debug("Queue item %s: short spools on taken printer %s not read: %s", item.id, item.printer_id, e)
+            logger.debug("Queue item %s: filament on taken printer %s not read: %s", item.id, item.printer_id, e)
             return None
         return ", ".join(text for text in (_describe_unmatched(unmatched), _describe_deficit(deficit)) if text)
 

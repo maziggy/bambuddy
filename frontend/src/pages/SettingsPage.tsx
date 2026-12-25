@@ -45,6 +45,8 @@ import { SpoolmanSettings } from '../components/SpoolmanSettings';
 import { SpoolCatalogSettings } from '../components/SpoolCatalogSettings';
 import { ThreeDfpSettings } from '../components/ThreeDfpSettings';
 import { ColorCatalogSettings } from '../components/ColorCatalogSettings';
+import { BuildPlateSettings } from '../components/BuildPlateSettings';
+import { BUILD_PLATES_QUERY_KEY } from '../utils/buildPlates';
 import { ProfileDefaultsSettings } from '../components/ProfileDefaultsSettings';
 import { LabelPrinterSettings } from '../components/LabelPrinterSettings';
 import { ExternalLinksSettings } from '../components/ExternalLinksSettings';
@@ -111,6 +113,7 @@ registerSettingsSearch({ labelKey: 'settings.slicerCard', labelFallback: 'Slicer
 registerSettingsSearch({ labelKey: 'settings.rereadSpoolsTitle', labelFallback: 'Read New AMS Spools Before a Job', tab: 'queue', keywords: 'rfid tag read re-read reread ams spool loaded during print unidentified unknown slot queue', anchor: 'card-reread-spools' }); // (#3131)
 registerSettingsSearch({ labelKey: 'settings.loadedFilamentFirstTitle', labelFallback: 'Loaded Filament First', tab: 'queue', keywords: 'loaded filament first skip wait priority spool reserve starvation queue', anchor: 'card-loaded-filament' });
 registerSettingsSearch({ labelKey: 'settings.queueDrying', tab: 'queue', keywords: 'drying presets temperature time humidity ams', anchor: 'card-drying' });
+registerSettingsSearch({ labelKey: 'settings.buildPlates.title', labelFallback: 'Build Plates', tab: 'queue', keywords: 'build plate bed textured smooth pei cool engineering supertack 3d effect carbon fiber starry diamond galaxy swap', anchor: 'card-build-plates' });
 
 // The Workflow tab's sub-tabs, in display order, and the card anchors each
 // holds: the settings search and old #card-… links open the right one.
@@ -121,7 +124,7 @@ const QUEUE_SUB_TABS: { id: QueueSubTab; icon: LucideIcon; labelKey: string; fal
     icon: ListOrdered,
     labelKey: 'settings.tabs.queueDispatch',
     fallback: 'Queue & Dispatch',
-    anchors: ['card-plate', 'card-staggered', 'card-dispatch-order', 'card-concurrent-uploads', 'card-drying'],
+    anchors: ['card-plate', 'card-build-plates', 'card-staggered', 'card-dispatch-order', 'card-concurrent-uploads', 'card-drying'],
   },
   {
     id: 'printing',
@@ -1294,6 +1297,12 @@ export function SettingsPage() {
       // the baseline never lags behind a save regardless.
       serverBaselineRef.current = data;
       queryClient.setQueryData(['settings'], data);
+      // Switching build plate tracking on clears the plate recorded on every
+      // printer (#1306); a card must not go on showing the old one.
+      if (sent.build_plate_tracking_enabled !== undefined) {
+        queryClient.invalidateQueries({ queryKey: ['printers'] });
+        queryClient.invalidateQueries({ queryKey: BUILD_PLATES_QUERY_KEY });
+      }
       // A saved secret comes back as the placeholder, never as what was typed
       // (#3809): remember what it stands for, so the typed value still in the
       // field doesn't read as a change and get saved again every second. The
@@ -1413,6 +1422,7 @@ export function SettingsPage() {
       baseline.prefer_lowest_filament !== localSettings.prefer_lowest_filament ||
       (baseline.queue_drying_enabled ?? false) !== (localSettings.queue_drying_enabled ?? false) ||
       (baseline.queue_drying_block ?? false) !== (localSettings.queue_drying_block ?? false) ||
+      (baseline.build_plate_tracking_enabled ?? false) !== (localSettings.build_plate_tracking_enabled ?? false) ||
       (baseline.ambient_drying_enabled ?? false) !== (localSettings.ambient_drying_enabled ?? false) ||
       (baseline.ambient_drying_sustained_minutes ?? 0) !== (localSettings.ambient_drying_sustained_minutes ?? 0) ||
       (baseline.print_drying_enabled ?? false) !== (localSettings.print_drying_enabled ?? false) ||
@@ -1566,6 +1576,7 @@ export function SettingsPage() {
         prefer_lowest_filament: localSettings.prefer_lowest_filament,
         queue_drying_enabled: localSettings.queue_drying_enabled,
         queue_drying_block: localSettings.queue_drying_block,
+        build_plate_tracking_enabled: localSettings.build_plate_tracking_enabled,
         ambient_drying_enabled: localSettings.ambient_drying_enabled,
         ambient_drying_sustained_minutes: localSettings.ambient_drying_sustained_minutes,
         print_drying_enabled: localSettings.print_drying_enabled,
@@ -5836,6 +5847,13 @@ export function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+
+          {/* Build plate tracking (#1306) */}
+          <BuildPlateSettings
+            enabled={localSettings.build_plate_tracking_enabled ?? false}
+            onToggle={(value) => updateSetting('build_plate_tracking_enabled', value)}
+          />
+
           </div>
           {/* Right Column */}
           <div className="lg:w-1/2 space-y-3">

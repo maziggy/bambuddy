@@ -24,6 +24,7 @@ import { productLineOf, useFilamentNameByIdx } from './useFilamentLabels';
 import { isGcodeCompatible, isPrinterCurrentlyDispatchable } from '../../utils/printer';
 import { getCurrencySymbol } from '../../utils/currency';
 import { getBedTypeInfo } from '../../utils/bedType';
+import { BUILD_PLATES_QUERY_KEY, PLATE_TYPE_ANY, normalizeBedType, plateOptions } from '../../utils/buildPlates';
 import { toDateTimeLocalValue, parseUTCDate } from '../../utils/date';
 import { isPlaceholderDate, effectivePreferLowest, filamentTypesCompatible } from '../../utils/amsHelpers';
 import { resolveSlicerAmsMapping } from './archiveAmsMapping';
@@ -60,6 +61,9 @@ import { NumberInput } from '../NumberInput';
 import { hasGcodeSnippets, useUiSettings } from '../../hooks/useUiSettings';
 import { supportsNozzleOffsetCali } from '../../utils/printerModel';
 import { feedsSlicedHotend, namesSlicedHotend } from '../../utils/rackHotend';
+
+// Prefix of a plate-choice value naming a build plate pattern (#1306).
+const PATTERN_CHOICE = 'pattern:';
 
 /** Same filament: type ignoring case, colour as RRGGBB ignoring `#`, case and alpha. */
 function isSameFilament(a: { type: string; color: string }, b: { type: string; color: string }): boolean {
@@ -373,6 +377,19 @@ export function PrintModal({
     return resumedSettings?.targetLocation ?? null;
   });
 
+  // Build plate requirement (#1306). Only offered while build plate tracking is
+  // on. 'type' = any plate of the file's type (the default, derived server-side),
+  // 'any' = no plate constraint, or PATTERN_CHOICE + the name of a pattern set up
+  // under the file's type.
+  const [initialPlateChoice] = useState<string>(() => {
+    if (mode === 'edit-queue-item' && queueItem) {
+      if (queueItem.required_plate_pattern) return PATTERN_CHOICE + queueItem.required_plate_pattern;
+      if (queueItem.required_plate_type === PLATE_TYPE_ANY) return 'any';
+    }
+    return 'type';
+  });
+  const [plateChoice, setPlateChoice] = useState<string>(initialPlateChoice);
+
   const [selectedCostCenterId, setSelectedCostCenterId] = useState<number | null>(() =>
     mode === 'edit-queue-item' ? queueItem?.cost_center_id ?? null : resumedSettings?.costCenterId ?? null
   );
@@ -444,6 +461,12 @@ export function PrintModal({
 
   // Queries
   const { data: settings } = useUiSettings();
+  const plateTracking = settings?.build_plate_tracking_enabled === true;
+  const { data: buildPlates } = useQuery({
+    queryKey: BUILD_PLATES_QUERY_KEY,
+    queryFn: api.getBuildPlates,
+    enabled: plateTracking,
+  });
 
   // Sync print option defaults from settings once available
   const printDefaultsApplied = useRef(false);
@@ -1292,6 +1315,78 @@ export function PrintModal({
           })
           .join(', ')
       : '';
+
+  // Build plate requirement (#1306): the plate type the selected plate was
+  // sliced for, the patterns set up under it, and what to send.
+  const plateTarget = selectedPlate != null ? plates.find(p => p.index === selectedPlate) : plates[0];
+  const fileBaseType = normalizeBedType(plateTarget?.bed_type);
+  const editingPattern = mode === 'edit-queue-item' ? queueItem?.required_plate_pattern ?? null : null;
+  // When the dialog cannot read the file's plates, an edited job's stored type stands in.
+  const storedPlateType =
+    mode === 'edit-queue-item' && queueItem?.required_plate_type && queueItem.required_plate_type !== PLATE_TYPE_ANY
+      ? queueItem.required_plate_type
+      : null;
+  const patternType = fileBaseType ?? storedPlateType;
+  const patternTypeLabel = fileBaseType
+    ? getBedTypeInfo(plateTarget?.bed_type)?.label ?? plateTarget?.bed_type
+    : buildPlates?.types.find((type) => type.key === patternType)?.label;
+  // Patterns only narrow a known type. The job's current pattern stays listed
+  // in edit mode, so the select never shows a value it has no option for.
+  const patternOptions = useMemo(
+    () =>
+      patternType
+        ? plateOptions(buildPlates, {
+            onlyType: patternType,
+            keep: editingPattern ? { baseType: patternType, pattern: editingPattern } : null,
+          }).filter((option) => option.pattern)
+        : [],
+    [buildPlates, patternType, editingPattern],
+  );
+  const choicePattern = plateChoice.startsWith(PATTERN_CHOICE) ? plateChoice.slice(PATTERN_CHOICE.length) : null;
+  // Only where one file and one plate are being queued: with several, the choice
+  // (made for the first) would not fit the rest, and alternatives each keep the
+  // plate type of their own slice.
+  const showPlatePicker = plateTracking && !isMultiFile && !hasEditingVariants && !isMultiPlateSelection;
+
+  // A pattern picked for one plate of the file may not exist for another's
+  // type: once both lists have loaded, fall back to "any plate of the file's
+  // type" rather than submit a pattern the server will reject.
+  useEffect(() => {
+    if (!choicePattern || !buildPlates || !plates.length) return;
+    if (!patternOptions.some((option) => option.pattern === choicePattern)) setPlateChoice('type');
+  }, [choicePattern, buildPlates, plates.length, patternOptions]);
+
+  // `asNew` is a job created by this dialog, which includes the copies made when
+  // an edited job is given more printers: those start without a stored constraint.
+  const plateConstraint = (
+    { asNew }: { asNew: boolean },
+  ): Pick<PrintQueueItemCreate, 'required_plate_type' | 'required_plate_pattern'> => {
+    // Without the picker on screen nothing was chosen for what is being sent:
+    // an earlier choice must not apply unseen (several plates, or alternatives).
+    if (!showPlatePicker) return {};
+    const any = { required_plate_type: PLATE_TYPE_ANY, required_plate_pattern: null };
+    // Editing a job without touching its plate must leave the stored
+    // constraint alone, whatever this dialog could or could not read. Except
+    // that moving it to another plate of the file makes the server read the
+    // type again, which would undo "any plate".
+    if (!asNew && plateChoice === initialPlateChoice) {
+      return plateChoice === 'any' && selectedPlate !== initialPlateId ? any : {};
+    }
+    if (plateChoice === 'any') return any;
+    if (choicePattern) {
+      // On create the server derives the type from the file; on edit name it,
+      // since the job may have been set to "any plate" before.
+      return mode === 'edit-queue-item' && patternType
+        ? { required_plate_type: patternType, required_plate_pattern: choicePattern }
+        : { required_plate_pattern: choicePattern };
+    }
+    if (asNew) return {};  // 'type': the server derives it
+    // Switched back to 'type' on edit. Only name the type when this dialog
+    // actually knows it; otherwise clear the pattern and keep the rest.
+    return patternType
+      ? { required_plate_type: patternType, required_plate_pattern: null }
+      : { required_plate_pattern: null };
+  };
 
   const filamentWarningMessage = useMemo(() => {
     if (!filamentWarningItems || filamentWarningItems.length === 0) return '';
@@ -2230,6 +2325,7 @@ export function PrintModal({
       estimated_cost: billingEnabled && selectedCostCenterId != null ? plateEstimatedCost : undefined,
       batch_id: autoBatchId ?? undefined,
       cleanup_library_after_dispatch: cleanupAfterDispatch,
+      ...plateConstraint({ asNew: true }),
       };
     };
 
@@ -2246,6 +2342,7 @@ export function PrintModal({
             // Edit mode - update with target_model (only for single plate)
             const updateData: PrintQueueItemUpdate = {
               printer_id: null,
+              ...plateConstraint({ asNew: false }),
               target_model: targetModel,
               extra_target_models: extraModels,
               target_location: targetLocation,
@@ -2308,6 +2405,7 @@ export function PrintModal({
               const printerMapping = getMappingForPrinter(printerId, plateId);
               const updateData: PrintQueueItemUpdate = {
                 printer_id: printerId,
+                ...plateConstraint({ asNew: false }),
                 target_model: null,
                 target_location: null,
                 // null, not undefined: omitting the field left a model job's
@@ -2751,6 +2849,34 @@ export function PrintModal({
                 </p>
               );
             })()}
+
+            {/* Build plate requirement (#1306) — only while plate tracking is on */}
+            {showPlatePicker && (
+              <div className="-mt-2">
+                <label className="block text-xs text-bambu-gray mb-1" htmlFor="print-modal-plate-choice">
+                  {t('printModal.buildPlate.label')}
+                </label>
+                <select
+                  id="print-modal-plate-choice"
+                  value={plateChoice}
+                  onChange={(e) => setPlateChoice(e.target.value)}
+                  className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-sm focus:border-bambu-green focus:outline-none"
+                >
+                  <option value="type">
+                    {patternTypeLabel
+                      ? t('printModal.buildPlate.anyOfType', { type: patternTypeLabel })
+                      : t('printModal.buildPlate.fromFile')}
+                  </option>
+                  {patternOptions.map((option) => (
+                    <option key={option.value} value={PATTERN_CHOICE + option.pattern}>
+                      {option.label}
+                    </option>
+                  ))}
+                  <option value="any">{t('printModal.buildPlate.any')}</option>
+                </select>
+                <p className="text-xs text-bambu-gray mt-1">{t('printModal.buildPlate.hint')}</p>
+              </div>
+            )}
 
             {/* Plate selection - first so users know filament requirements before
                 selecting printers. Cross-model has no use for it: the plate is

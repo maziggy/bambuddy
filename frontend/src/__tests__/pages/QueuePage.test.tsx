@@ -2687,6 +2687,35 @@ describe('QueuePage', () => {
     });
   });
 
+  describe('build plate badge (#1306)', () => {
+    const plateItem = {
+      ...mockQueueItems[0],
+      bed_type: 'High Temp Plate',
+      required_plate_type: 'smooth_pei',
+      required_plate_pattern: 'Carbon Fiber',
+    };
+
+    function mockTracking(on: boolean) {
+      server.use(
+        http.get('/api/v1/queue/', () => HttpResponse.json([plateItem])),
+        http.get('/api/v1/settings/', () => HttpResponse.json({ build_plate_tracking_enabled: on })),
+      );
+    }
+
+    it('names the pattern the job asked for while tracking is on', async () => {
+      mockTracking(true);
+      render(<QueuePage />);
+      expect(await screen.findByText('Smooth PEI Plate · Carbon Fiber')).toBeInTheDocument();
+    });
+
+    it('shows only the file plate type while tracking is off', async () => {
+      mockTracking(false);
+      render(<QueuePage />);
+      await screen.findByText('Test Print 1');
+      await waitFor(() => expect(screen.getByTitle('Smooth PEI Plate')).toBeInTheDocument());
+      expect(screen.queryByText('Smooth PEI Plate · Carbon Fiber')).not.toBeInTheDocument();
+    });
+  });
   describe('bulk edit ask-for-outcome (#1898)', () => {
     const openBulkEdit = async () => {
       render(<QueuePage />);
@@ -3089,3 +3118,4 @@ describe('QueuePage duplicate', () => {
     expect(await screen.findByTitle('None of the selected jobs can be duplicated')).toBeDisabled();
   });
 });
+

@@ -305,6 +305,10 @@ class ConnectionManager:
             }
         )
 
+    async def send_printer_build_plate_changed(self, printer_id: int):
+        """Tell clients another build plate was recorded on a printer (#1306)."""
+        await self.broadcast({"type": "printer_build_plate_changed", "printer_id": printer_id})
+
     async def send_print_start(self, printer_id: int, data: dict):
         """Notify clients that a print has started."""
         await self.broadcast(

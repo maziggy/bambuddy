@@ -163,6 +163,7 @@ class TestWhatItExposes:
             "check_updates",
             "queue_shortest_first",
             "filament_override_inventory",
+            "build_plate_tracking_enabled",
             "use_slicer_api",
             "open_in_slicer",
             "preferred_slicer",

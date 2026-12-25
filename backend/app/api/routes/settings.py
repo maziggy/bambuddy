@@ -217,6 +217,7 @@ _BOOL_SETTING_KEYS = frozenset(
         "notification_submitter_email_enabled",
         "queue_drying_enabled",
         "queue_drying_block",
+        "build_plate_tracking_enabled",
         "ambient_drying_enabled",
         "print_drying_enabled",
         "require_plate_clear",
@@ -587,6 +588,21 @@ async def update_settings(
                 detail="The MQTT topic prefix must differ from the Home Assistant discovery prefix.",
             )
 
+    # Build plate tracking switched back on (#1306). Plates are swapped by hand
+    # while nobody is recording them, so whatever each printer had recorded
+    # when tracking went off may be wrong now. Start every printer from "not
+    # tracked" (accepts any job) rather than hold or route jobs against a stale
+    # plate; queued jobs keep their own plate requirements, which apply again as
+    # each printer's current plate is recorded.
+    if update_data.get("build_plate_tracking_enabled") is True and not setting_is_true(
+        await get_setting(db, "build_plate_tracking_enabled")
+    ):
+        from sqlalchemy import update
+
+        from backend.app.models.printer import Printer
+
+        await db.execute(update(Printer).values(installed_plate_type=None, installed_plate_pattern=None))
+        logger.info("Build plate tracking switched on: cleared the plate recorded on every printer")
     # The page saves every field it shows on each change, so compare against
     # what is stored: only a real change of price source is worth a read.
     price_source_changed = False
@@ -841,6 +857,9 @@ _UI_FLAG_FIELDS: tuple[str, ...] = (
     # centre picker and the print was then refused for lacking one).
     "queue_shortest_first",
     "filament_override_inventory",
+    # Build plate tracking (#1306): the print dialog, queue and printer cards
+    # show and enforce plates only while it is on.
+    "build_plate_tracking_enabled",
     "use_slicer_api",
     "open_in_slicer",
     "preferred_slicer",

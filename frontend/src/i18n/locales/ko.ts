@@ -251,6 +251,15 @@ export default {
     withdrawSuccess: '출금되었습니다',
   },
   printers: {
+    buildPlate: {
+      label: '장착된 빌드 플레이트',
+      swap: '장착된 빌드 플레이트 변경',
+      notTracked: '플레이트 추적 안 함',
+      swapFailed: '플레이트를 변경할 수 없습니다',
+      confirmMidPrintTitle: '인쇄 중입니다',
+      confirmMidPrintMessage: '{{name}}이(가) 인쇄 중입니다. 실제로 플레이트를 교체한 뒤에만 변경하세요. 이 인쇄가 끝나는 즉시 대기열이 새 플레이트용 다음 작업을 보냅니다.',
+      confirmMidPrintConfirm: '플레이트 변경',
+    },
     locations: {
       title: '프린터 위치',
       backToPrinters: '프린터로 돌아가기',
@@ -1594,6 +1603,7 @@ export default {
       generic: '디스패치 실패',
       upload_failed: '프린터로 업로드 실패',
       plate_changer_empty: '플레이트 체인저가 비어 있습니다. 작업은 대기열에 남습니다',
+      wrong_plate: '빌드 플레이트가 변경되었습니다. 작업은 대기열에 남습니다',
       start_command_failed: '프린터가 시작 명령을 거부했습니다',
     },
     dismiss: '닫기',
@@ -3172,6 +3182,26 @@ export default {
       keepExistingSpoolWeightDesc: '이 필라멘트 유형으로 이미 생성된 스풀은 이전 공 무게를 유지합니다. 새 스풀은 업데이트된 값을 사용합니다.',
       applyToAllSpools: '모든 스풀에 적용',
       applyToAllSpoolsDesc: '이 필라멘트 유형의 모든 무게 계산이 즉시 새 공 무게를 사용합니다.'
+    },
+    buildPlates: {
+      title: '빌드 플레이트',
+      enable: '빌드 플레이트 추적 사용',
+      enableDescription: '각 프린터에 장착된 플레이트를 기록하고, 파일을 슬라이스한 플레이트와 일치하는 프린터에만 대기열 작업을 보냅니다. 기본값은 꺼짐이며, 꺼져 있으면 플레이트를 무시합니다.',
+      reEnabledNote: '추적을 끄기 전에 기록된 플레이트는 저장할 때 지워집니다. 각 프린터 카드에서 플레이트를 설정하세요.',
+      ownedTitle: '보유한 플레이트',
+      ownedDescription: '사용하는 플레이트 종류를 선택하세요. 선택한 플레이트만 프린터와 작업에 제공됩니다. 슬라이서가 해당 종류로 취급하는 3D Effect 시트 같은 플레이트는 종류 아래에 패턴으로 추가하세요.',
+      addPattern: '패턴 추가',
+      patternPlaceholder: '예: 카본 파이버',
+      patternAdd: '추가',
+      renamePattern: '{{name}} 이름 변경',
+      removePattern: '{{name}} 제거',
+      saveFailed: '플레이트를 저장할 수 없습니다',
+      untickTitle: '사용 중인 플레이트',
+      untickMessage: '{{name}}이(가) 프린터 {{printers}}대에 장착되어 있고 대기열의 작업 {{jobs}}개가 이 플레이트를 필요로 합니다. 선택을 해제하면 플레이트 목록에서 숨겨질 뿐이며, 해당 프린터는 그대로 유지하고 작업은 계속 기다립니다.',
+      untickConfirm: '그래도 선택 해제',
+      removePatternTitle: '패턴 제거',
+      removePatternMessage: '{{name}}이(가) 프린터 {{printers}}대에 장착되어 있고 대기열의 작업 {{jobs}}개가 요청했습니다. 프린터는 패턴 없이 플레이트 종류를 유지하고, 해당 작업은 그 종류의 어떤 플레이트든 받아들입니다.',
+      removePatternConfirm: '제거',
     },
     colorCatalog: {
       title: '색상 카탈로그',
@@ -6471,6 +6501,13 @@ export default {
   },
   printModal: {
     removeAfterStart: '인쇄가 시작되면 라이브러리에서 제거 (아카이브에는 남습니다)',
+    buildPlate: {
+      label: '빌드 플레이트',
+      anyOfType: '모든 {{type}}',
+      fromFile: '파일의 플레이트',
+      any: '모든 플레이트 (무시)',
+      hint: '일치하는 플레이트가 장착된 프린터가 있을 때까지 작업이 대기합니다.',
+    },
     multiFile: {
       groupLabel: '선택한 파일의 처리 방식',
       alternatives: '대안',

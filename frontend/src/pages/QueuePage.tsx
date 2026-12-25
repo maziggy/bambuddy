@@ -78,6 +78,7 @@ import { api } from '../api/client';
 import { PipelineRunsView } from './PipelineRunsPage';
 import { type TimeFormat, formatETA, formatDuration, formatRelativeTime, parseUTCDate } from '../utils/date';
 import { getBedTypeInfo } from '../utils/bedType';
+import { plateLabel as buildPlateLabel } from '../utils/buildPlates';
 import { getColorName } from '../utils/colors';
 import { useFilamentNameByIdx } from '../components/PrintModal/useFilamentLabels';
 import { plannedQueueFilaments, plansAgree, plateLabelOf, variantPlans } from '../utils/queuePlannedFilaments';
@@ -714,6 +715,11 @@ function SortableQueueItem({
 }) {
   const { hasAnyPermission } = useAuth();
   const { data: uiSettings } = useUiSettings();
+  // Build plate pattern the job asked for (#1306), named on the plate badge,
+  // only while plate tracking is on. With it off the plate is not enforced, so
+  // the badge shows the file's plate type as it always has.
+  const plateTracking = uiSettings?.build_plate_tracking_enabled === true;
+  const requiredPattern = plateTracking ? item.required_plate_pattern ?? null : null;
   // Their waiting jobs are started by someone who manages the queue (#1620)
   const awaitingReview = !hasAnyPermission('queue:update_all', 'queue:start_unreviewed');
   const hasPhysicalAmsMapping =
@@ -1096,10 +1102,13 @@ function SortableQueueItem({
               // carry curr_bed_type or the slicer used an unknown label.
               const bed = getBedTypeInfo(item.bed_type);
               if (!bed) return null;
+              // A job that asked for a pattern (e.g. a 3D Effect sheet) names
+              // it after the plate type (#1306).
+              const label = buildPlateLabel(bed.label, requiredPattern);
               return (
-                <span className="flex items-center gap-1 sm:gap-1.5" title={bed.label}>
+                <span className="flex items-center gap-1 sm:gap-1.5" title={label}>
                   <img src={bed.icon} alt="" className="w-3.5 h-3.5 sm:w-4 sm:h-4 object-contain" />
-                  <span className="truncate max-w-[120px]">{bed.label}</span>
+                  <span className="truncate max-w-[220px]">{label}</span>
                 </span>
               );
             })()}

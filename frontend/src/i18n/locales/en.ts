@@ -257,6 +257,15 @@ export default {
 
   // Printers page
   printers: {
+    buildPlate: {
+      label: 'Installed build plate',
+      swap: 'Change the installed build plate',
+      notTracked: 'Plate not tracked',
+      swapFailed: 'Could not change the plate',
+      confirmMidPrintTitle: 'A print is running',
+      confirmMidPrintMessage: '{{name}} is printing. Only change the plate after it has actually been swapped — the queue will send the next job for the new plate as soon as this print ends.',
+      confirmMidPrintConfirm: 'Change plate',
+    },
     // Printer Locations page (#2962). Counts are written as "label: N" so
     // they read correctly in every language without plural forms.
     locations: {
@@ -1649,6 +1658,7 @@ export default {
       generic: 'Dispatch failed',
       upload_failed: 'Upload to printer failed',
       plate_changer_empty: 'Plate changer empty, the job stays in the queue',
+      wrong_plate: 'Build plate changed, the job stays in the queue',
       start_command_failed: 'Printer rejected start command',
     },
     dismiss: 'Dismiss',
@@ -3327,6 +3337,26 @@ export default {
       keepExistingSpoolWeightDesc: 'Spools already created with this filament type retain the old tare weight. New spools use the updated value.',
       applyToAllSpools: 'Apply to all spools',
       applyToAllSpoolsDesc: 'All weight calculations for this filament type immediately use the new tare weight.',
+    },
+    buildPlates: {
+      title: 'Build Plates',
+      enable: 'Enable build plate tracking',
+      enableDescription: 'Record which build plate is on each printer and only send queued jobs to a printer whose plate matches the plate the file was sliced for. Off by default — when off, plates are ignored.',
+      reEnabledNote: 'Plates recorded before tracking was turned off will be cleared when you save — set the plate on each printer card.',
+      ownedTitle: 'Which plates do you own?',
+      ownedDescription: 'Tick the plate types you use; only ticked plates are offered for printers and jobs. Add a pattern under a type for plates such as the 3D Effect sheets, which the slicer treats as that type.',
+      addPattern: 'Add pattern',
+      patternPlaceholder: 'e.g. Carbon Fiber',
+      patternAdd: 'Add',
+      renamePattern: 'Rename {{name}}',
+      removePattern: 'Remove {{name}}',
+      saveFailed: 'Could not save the plate',
+      untickTitle: 'Plate in use',
+      untickMessage: '{{name}} is fitted on {{printers}} printer(s) and {{jobs}} queued job(s) need it. Unticking only hides it from the plate lists: those printers keep it and those jobs keep waiting for it.',
+      untickConfirm: 'Untick anyway',
+      removePatternTitle: 'Remove pattern',
+      removePatternMessage: '{{name}} is fitted on {{printers}} printer(s) and {{jobs}} queued job(s) asked for it. Printers keep the plate type without the pattern, and those jobs will accept any plate of that type.',
+      removePatternConfirm: 'Remove',
     },
     colorCatalog: {
       title: 'Color Catalog',
@@ -6749,6 +6779,13 @@ export default {
   // Print modal
   printModal: {
     removeAfterStart: 'Remove from the library once it has started printing (the archive keeps it)',
+    buildPlate: {
+      label: 'Build plate',
+      anyOfType: 'Any {{type}}',
+      fromFile: 'Plate from file',
+      any: 'Any plate (ignore plate)',
+      hint: 'The job waits until a printer has a matching plate installed.',
+    },
     multiFile: {
       groupLabel: 'What the selected files become',
       alternatives: 'Alternatives',

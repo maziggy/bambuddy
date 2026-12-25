@@ -245,6 +245,8 @@ class PrinterResponse(PrinterBase):
     plate_capacity: int | None = None  # #3575
     plates_remaining: int | None = None  # #3575
     plate_changer_show_count: bool = True  # #3575
+    installed_plate_type: str | None = None  # #1306; null = not tracked
+    installed_plate_pattern: str | None = None  # #1306
     created_at: datetime
     updated_at: datetime
 

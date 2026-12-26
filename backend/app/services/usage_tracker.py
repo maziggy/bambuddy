@@ -20,6 +20,7 @@ from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spool_usage_history import SpoolUsageHistory
 from backend.app.services import spool_swaps
+from backend.app.services.print_usage_lifecycle import read_remain_delta
 from backend.app.utils.printer_models import has_ams3h, usage_progress
 from backend.app.utils.threemf_tools import fed_filament_slot_ids
 from backend.app.utils.tray_ids import (
@@ -946,7 +947,7 @@ async def on_print_complete(
         results.extend(threemf_results)
 
     # --- Path 2 (FALLBACK): AMS remain% delta (only for trays not handled by 3MF) ---
-    if session and session.tray_remain_start and not (ams_mapping and all(tray == -1 for tray in ams_mapping)):
+    if read_remain_delta(session, status, data, ams_mapping):
         state = printer_manager.get_status(printer_id)
         if state and state.raw_data:
             ams_raw = state.raw_data.get("ams", [])

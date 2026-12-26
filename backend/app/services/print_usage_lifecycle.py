@@ -1,4 +1,8 @@
-"""Keep AMS weight estimates off while completed prints are being charged."""
+"""Keep AMS weight estimates off while completed prints are being charged.
+
+Also decides whether the AMS remain% delta may be booked at all at the end of a
+print — the second reading of consumption, next to the 3MF's own estimate.
+"""
 
 from asyncio import Lock
 from functools import wraps
@@ -40,3 +44,35 @@ def hold_completion_charges(callback):
 
 def is_completing(printer_id: int) -> bool:
     return bool(_completing.get(printer_id))
+
+
+def stopped_before_the_first_layer(status: str, data: dict) -> bool:
+    """True when a print ended without ever laying down a layer (#627).
+
+    A stop during preparation — pre-heat, bed levelling, filament load — never
+    feeds a tray, but it leaves the AMS reading at whatever the tray held when the
+    print started. The remain% fallback reads that reading at completion and books
+    the drop as filament, so a print that failed during a heating cycle charges a
+    whole spool. Nothing was extruded, so nothing is charged.
+    """
+    if status not in ("failed", "cancelled"):
+        return False
+    try:
+        layers = int(data.get("last_layer_num") or 0)
+        progress = float(data.get("last_progress") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return layers == 0 and progress <= 0.0
+
+
+def read_remain_delta(session, status: str, data: dict, ams_mapping: list[int] | None) -> bool:
+    """Whether the completion may book an AMS remain% delta for this session.
+
+    False when there is no session or nothing was recorded at the start, when every
+    slot was explicitly unfed, or when the print never reached its first layer.
+    """
+    if session is None or not session.tray_remain_start:
+        return False
+    if ams_mapping and all(tray == -1 for tray in ams_mapping):
+        return False
+    return not stopped_before_the_first_layer(status, data)

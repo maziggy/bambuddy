@@ -10145,6 +10145,8 @@ def _subtask_is_the_file(subtask_name: str, filename: str) -> bool:
 # (a name with multibyte characters came back at 98), so match the marker
 # rather than a length.
 _SUBTASK_TRUNCATION_MARKER = "..."
+# Anything the printer may echo back as an underscore (#4109).
+_SUBTASK_SYMBOL = re.compile(r"[^\w.]")
 
 
 def _normalise_subtask_name(name: str) -> str:
@@ -10163,8 +10165,14 @@ def _normalise_subtask_name(name: str) -> str:
     A space at either end is substituted too: ``Part .gcode.3mf`` is
     dispatched as ``Part `` and echoed as ``Part_``. Underscores at the ends
     are dropped after the substitution so both sides agree (#3241).
+
+    Spaces are not the only thing it substitutes: ``Cone!`` comes back as
+    ``Cone_`` and ``C@!e#`` as ``C__e_``, while ``$``, ``-`` and ``(`` come
+    back unchanged (#4109). Which symbols a firmware swaps is not documented,
+    so every symbol counts as an underscore here. Letters, digits and dots
+    stay as they are; the dots keep the ``...`` truncation marker intact.
     """
-    return name.strip().replace(" ", "_").strip("_").casefold()
+    return _SUBTASK_SYMBOL.sub("_", name.strip()).strip("_").casefold()
 
 
 def _3mf_files_for_print(paths: list[str], search_term: str) -> list[str]:

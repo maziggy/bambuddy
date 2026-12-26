@@ -1326,6 +1326,32 @@ class TestStatusReportCachedAsBase:
         assert payload["print"]["storage"] == real_storage
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("sd_state", [0x200, 0x300], ids=["abnormal", "readonly"])
+    async def test_storage_indicators_clear_abnormal_and_readonly_bits(self, sd_state):
+        """Bits 8-9 are a 2-bit SD state (0=absent, 1=normal, 2=abnormal,
+        3=read-only). Merely OR-ing 0x100 leaves bit 9 set, so an abnormal
+        printer (2) reaches the slicer as read-only (3) and its Send pre-flight
+        refuses with "Storage is in abnormal state or is in read-only mode."
+        """
+        server = _make_server()
+        bridge = MagicMock()
+        # Real P1S flags with the SD-state bits forced to the failing values.
+        bridge.get_latest_print_state.return_value = {
+            "command": "push_status",
+            "msg": 0,
+            "home_flag": (0x634218 & ~0x300) | sd_state,
+            "sdcard": True,
+        }
+        server.set_bridge(bridge)
+        published = self._capture_published(server)
+
+        await server._send_status_report(MagicMock())
+        _serial, payload = published[0]
+        home_flag = payload["print"]["home_flag"]
+        assert (home_flag >> 8) & 0x3 == 0x1  # HAS_SDCARD_NORMAL
+        assert home_flag & ~0x300 == 0x634218 & ~0x300  # every other bit kept
+
+    @pytest.mark.asyncio
     async def test_overrides_protocol_fields_even_when_cache_present(self):
         """Cached value's gcode_state must NOT win over our local upload-state-machine value."""
         server = _make_server()

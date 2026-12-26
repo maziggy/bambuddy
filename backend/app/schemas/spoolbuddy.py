@@ -40,6 +40,7 @@ class DeviceResponse(BaseModel):
     backend_url: str | None = None
     display_brightness: int = 100
     display_blank_timeout: int = 0
+    scan_start_weight: int = 20
     has_backlight: bool = False
     last_calibrated_at: datetime | None = None
     last_seen: datetime | None = None
@@ -220,6 +221,10 @@ class WriteTagResultRequest(BaseModel):
 class DisplaySettingsRequest(BaseModel):
     brightness: int = Field(ge=0, le=100)
     blank_timeout: int = Field(ge=0)
+
+
+class ScaleSettingsRequest(BaseModel):
+    scan_start_weight: int = Field(ge=5, le=250, multiple_of=5)
 
 
 class SystemConfigRequest(BaseModel):

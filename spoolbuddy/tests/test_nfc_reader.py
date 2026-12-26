@@ -232,11 +232,87 @@ class TestWriteNtagReadBack:
 
     def test_no_answer_to_the_reselect_leaves_it_unverified(self):
         reader, nfc = TestWriteNtag()._reader()
-        nfc.reactivate_card.side_effect = [(TestWriteNtag.UID, 0x00), (TestWriteNtag.UID, 0x00), None]
+        reader._init_rf = MagicMock()
+        uid = (TestWriteNtag.UID, 0x00)
+        nfc.reactivate_card.side_effect = [uid, uid] + [None] * nfc_reader.WRITE_SELECT_ATTEMPTS
 
         ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
 
         assert (ok, msg) == (True, "Write successful (OpenTag3D v2, not verified)")
+        # The read-back's select is tried like the ones before the write (#4096).
+        assert nfc.reactivate_card.call_count == 2 + nfc_reader.WRITE_SELECT_ATTEMPTS
+
+
+class TestWriteNtagReadBackRetry:
+    """A read-back can get a short answer from an RF glitch, and the READ has no
+    receive CRC: it is read again after a reset and a fresh select (#4096)."""
+
+    def _reader(self, answers):
+        """The read-back answers with ``answers`` in turn: "ok", "short", "none", "error" or "other"."""
+        queue = list(answers)
+
+        def read_back(written: bytes):
+            answer = queue.pop(0)
+            if answer == "error":
+                raise RuntimeError("BUSY timeout")
+            if answer == "other":
+                data = bytearray(written)
+                data[20] ^= 0xFF  # page 9
+                return bytes(data)
+            return {"ok": written, "short": written[:1], "none": None}[answer]
+
+        reader, nfc = TestWriteNtag()._reader(read_back=read_back)
+        reader._init_rf = MagicMock()
+        return reader, nfc
+
+    def test_a_short_answer_then_a_good_one_is_verified(self):
+        reader, nfc = self._reader(["short", "ok"])
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (True, "Write successful (OpenTag3D v2)")
+        # A reset and a fresh select before the second read.
+        assert reader._init_rf.call_count == 1
+        assert nfc.reactivate_card.call_count == 4
+
+    def test_other_data_then_a_match_is_verified(self):
+        reader, _ = self._reader(["other", "ok"])
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (True, "Write successful (OpenTag3D v2)")
+
+    def test_other_data_every_time_fails_the_write(self):
+        reader, _ = self._reader(["other"] * nfc_reader.READ_BACK_ATTEMPTS)
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (False, "Verification failed at page 9: the tag holds other data")
+
+    def test_other_data_and_no_complete_answer_is_not_verified(self):
+        reader, _ = self._reader(["other", "short", "other"])
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (True, "Write successful (OpenTag3D v2, not verified)")
+
+    def test_no_complete_answer_every_time_is_not_verified(self):
+        reader, nfc = self._reader(["short", "none", "error"])
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (True, "Write successful (OpenTag3D v2, not verified)")
+        assert reader._init_rf.call_count == nfc_reader.READ_BACK_ATTEMPTS - 1
+
+    def test_another_tag_at_the_read_back_stops_it(self):
+        reader, nfc = self._reader(["ok"])
+        uid = (TestWriteNtag.UID, 0x00)
+        nfc.reactivate_card.side_effect = [uid, uid, (bytes.fromhex("04FFFFFFFFFFFF"), 0x00)]
+
+        ok, msg = reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)
+
+        assert (ok, msg) == (True, "Write successful (OpenTag3D v2, not verified)")
+        assert [c.kwargs.get("start_page") for c in nfc.ntag_read_pages.call_args_list] == [3]
 
     def test_a_failed_write_is_reported_as_such(self):
         reader, nfc = TestWriteNtag()._reader()

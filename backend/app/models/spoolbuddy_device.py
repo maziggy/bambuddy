@@ -25,6 +25,8 @@ class SpoolBuddyDevice(Base):
     backend_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_brightness: Mapped[int] = mapped_column(Integer, default=100)
     display_blank_timeout: Mapped[int] = mapped_column(Integer, default=0)
+    # The kiosk dashboard searches for a tag from this many grams on the scale (#4078)
+    scan_start_weight: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
     has_backlight: Mapped[bool] = mapped_column(Boolean, default=False)
     last_calibrated_at: Mapped[datetime | None] = mapped_column(DateTime)
     last_seen: Mapped[datetime | None] = mapped_column(DateTime)

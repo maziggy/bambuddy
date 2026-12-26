@@ -642,6 +642,12 @@ export function LabelTemplatePickerModal({
       ? 'roll'
       : (template as SpoolLabelTemplate);
   const layoutKey = activeLayout ? JSON.stringify(activeLayout) : '';
+  // The QR code of a spool label's PNG is made for the chosen resolution (#4056).
+  // The server uses the label printer's where a direct print is previewed.
+  const previewDpi = !project && prefs.format === 'png' ? prefs.dpi : undefined;
+  // A roll the label printer takes is previewed as it prints. Only a user who
+  // may print is offered that; anyone else gets the download's preview.
+  const previewPrint = !project && printLocked;
 
   // A remembered saved template that has since been deleted: back to the
   // default, and out of any edit of it, which would otherwise still send its
@@ -691,6 +697,11 @@ export function LabelTemplatePickerModal({
         ...(rollKey ? { roll: JSON.parse(rollKey) as LabelRollSpec } : {}),
         monochrome,
       };
+      const spoolOptions = {
+        ...options,
+        ...(previewDpi ? { dpi: previewDpi } : {}),
+        ...(previewPrint ? { print: true } : {}),
+      };
       const chosen = fieldsKey ? fieldsKey.split(',') : [];
       try {
         const blob = projectId !== undefined
@@ -700,11 +711,11 @@ export function LabelTemplatePickerModal({
             )
           : spoolmanMode
             ? await api.previewSpoolmanSpoolLabel(
-                { ...options, spool_id: previewTarget, fields: chosen as SpoolLabelField[] },
+                { ...spoolOptions, spool_id: previewTarget, fields: chosen as SpoolLabelField[] },
                 controller.signal,
               )
             : await api.previewSpoolLabel(
-                { ...options, spool_id: previewTarget, fields: chosen as SpoolLabelField[] },
+                { ...spoolOptions, spool_id: previewTarget, fields: chosen as SpoolLabelField[] },
                 controller.signal,
               );
         if (controller.signal.aborted) return;
@@ -732,6 +743,8 @@ export function LabelTemplatePickerModal({
     rollKey,
     fieldsKey,
     monochrome,
+    previewDpi,
+    previewPrint,
     spoolmanMode,
     quantity,
     note,

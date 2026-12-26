@@ -15,6 +15,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.spool import Spool
+from backend.app.services.label_renderer import render_labels
 
 
 @pytest.fixture
@@ -424,6 +425,31 @@ class TestLabelFieldsAndFormats:
         assert resp.headers["content-type"] == "image/png"
         assert "bambuddy-labels-box_40x30.png" in resp.headers["content-disposition"]
         assert resp.content.startswith(b"\x89PNG")
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("output", "dpi"),
+        [
+            ({"format": "png"}, 300),
+            ({"format": "png", "dpi": 203}, 203),
+            ({"format": "png", "dpi": 600}, 600),
+            ({"format": "pdf"}, 203),
+            ({"format": "pdf", "dpi": 600}, 203),  # dpi is the PNG's
+        ],
+    )
+    async def test_labels_are_made_for_the_resolution_of_the_png(
+        self, async_client: AsyncClient, spool_factory, output: dict, dpi: int
+    ):
+        """So that the QR code is whole dots in it (#4056)."""
+        spool = await spool_factory()
+        with patch("backend.app.api.routes.labels.render_labels", wraps=render_labels) as render:
+            resp = await async_client.post(
+                "/api/v1/inventory/labels",
+                json={"spool_ids": [spool.id], "template": "box_40x30", "monochrome": True, **output},
+            )
+        assert resp.status_code == 200
+        assert render.call_args.kwargs["dpi"] == dpi
 
     @pytest.mark.asyncio
     @pytest.mark.integration

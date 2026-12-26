@@ -36,7 +36,9 @@ import {
 import { Button } from '../components/Button';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
-import { api, type ArchiveSlim } from '../api/client';
+import { api, type ArchiveSlim, type ArchiveStats } from '../api/client';
+import { FilamentBreakdown } from '../components/FilamentBreakdown';
+import { formatGrams, formatShare } from '../utils/filamentSplit';
 import { PrintCalendar } from '../components/PrintCalendar';
 import { FilamentTrends } from '../components/FilamentTrends';
 import { SupplierStats } from '../components/SupplierStats';
@@ -828,6 +830,40 @@ function FailureAnalysisWidget({ size = 1, dateFrom, dateTo, createdById }: {
   );
 }
 
+function FilamentSplitWidget({ stats }: { stats: ArchiveStats | undefined }) {
+  const { t } = useTranslation();
+  const split = stats?.filament_breakdown;
+
+  if (!split) {
+    return <p className="text-bambu-gray text-center py-4">{t('filamentSplit.none')}</p>;
+  }
+
+  return (
+    <div className="space-y-4">
+      <FilamentBreakdown parts={split.parts} totalGrams={split.total_grams} wasteGrams={split.waste_grams} />
+      <p className="text-xs text-bambu-gray">
+        {t('filamentSplit.statsPrints', { count: split.prints })} · {t('filamentSplit.asSliced')}
+      </p>
+      {split.top_waste.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-bambu-gray">{t('filamentSplit.mostWaste')}</p>
+          <ol className="space-y-1.5 text-sm" data-testid="filament-most-waste">
+            {split.top_waste.map((entry) => (
+              <li key={entry.archive_id} className="flex items-baseline justify-between gap-3">
+                <span className="text-white truncate min-w-0">{entry.print_name ?? `#${entry.archive_id}`}</span>
+                <span className="text-bambu-gray-light tabular-nums shrink-0">
+                  {t('filamentSplit.wasteOf', { waste: formatGrams(entry.waste_grams), total: formatGrams(entry.total_grams) })}{' '}
+                  ({formatShare(entry.waste_grams, entry.total_grams)})
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RecordsWidget({ archives, currency }: { archives: ArchiveSlim[]; currency: string }) {
   const { t } = useTranslation();
 
@@ -1178,6 +1214,12 @@ export function StatsPage() {
       title: t('stats.records'),
       component: <RecordsWidget archives={archives || []} currency={currency} />,
       defaultSize: 1,
+    },
+    {
+      id: 'filament-split',
+      title: t('filamentSplit.title'),
+      component: <FilamentSplitWidget stats={stats} />,
+      defaultSize: 2,
     },
     {
       id: 'printer-stats',

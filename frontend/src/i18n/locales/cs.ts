@@ -7326,6 +7326,23 @@ export default {
     close: 'Zavřít',
   },
 
+  filamentSplit: {
+    title: 'Kam jde filament',
+    model: 'V modelu',
+    support: 'Podpěry',
+    primeTower: 'Čisticí věž',
+    purges: 'Proplach',
+    primeLine: 'Úvodní čára',
+    brimSkirt: 'Límec a obrys',
+    notInPart: 'Mimo model: {{grams}} ({{percent}})',
+    asSliced: 'Podle sliceru, načteno z G-code.',
+    chartLabel: 'Filament podle toho, kam jde: {{summary}}',
+    statsPrints: 'Dokončené tisky s rozpisem: {{count}}',
+    mostWaste: 'Nejvíce filamentu mimo model',
+    wasteOf: '{{waste}} z {{total}}',
+    none: 'Žádný dokončený tisk v tomto období zatím nemá rozpis.',
+  },
+
   confirmOutcome: {
     title: 'Jak váš tisk dopadl?',
     good: 'Dobře',

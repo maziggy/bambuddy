@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { formatWaitingReason, isBusyOnlyWaitingReason, isShortFilamentWaitingReason } from '../../utils/waitingReason';
+import { formatWaitingReason, isBusyOnlyWaitingReason, isPlateConfirmationWaitingReason, isShortFilamentWaitingReason } from '../../utils/waitingReason';
 
 describe('isBusyOnlyWaitingReason', () => {
   it('treats nothing as not-busy rather than busy', () => {
@@ -46,6 +46,31 @@ describe('isBusyOnlyWaitingReason', () => {
     // reader must not assume that -- one clause needing the user makes the
     // whole reason need the user.
     expect(isBusyOnlyWaitingReason('Busy: X1C-01 | Offline: X1C-02')).toBe(false);
+  });
+});
+
+describe('isPlateConfirmationWaitingReason (#4104)', () => {
+  it.each([
+    'Waiting for plate confirmation: X1C-01',
+    'Busy: X1C-01 | Waiting for plate confirmation: X1C-01',
+    'Waiting for plate confirmation: X1C-01 | Busy: X1C-01',
+  ])('allows a conditional forecast for %s but does not classify it as busy-only', reason => {
+    expect(isPlateConfirmationWaitingReason(reason)).toBe(true);
+    expect(isBusyOnlyWaitingReason(reason)).toBe(false);
+  });
+
+  it.each([
+    undefined,
+    null,
+    '',
+    'Busy: X1C-01',
+    'Waiting for filament: X1C-01 (needs PETG)',
+    'Waiting for plate confirmation: X1C-01 | Waiting for filament: X1C-01',
+    'Offline: X1C-01 | Waiting for plate confirmation: X1C-01',
+    'Waiting for plate confirmation: X1C-01 | Waiting on Enclosure Door',
+    'Waiting for plate confirmation: X1C-01 | ',
+  ])('does not allow a plate-conditional forecast for %s', reason => {
+    expect(isPlateConfirmationWaitingReason(reason)).toBe(false);
   });
 });
 

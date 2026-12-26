@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { WifiOff } from 'lucide-react';
 import { api, type Printer } from '../../api/client';
 import { formatTimeOnly } from '../../utils/date';
+import { useAssignedSlots, type AssignedSlot } from '../../hooks/useSpoolBuddySlots';
 import { useUiSettings } from '../../hooks/useUiSettings';
 
 interface SpoolBuddyTopBarProps {
@@ -34,13 +35,35 @@ export function SpoolBuddyTopBar({ selectedPrinterId, onPrinterChange, deviceOnl
     return printers.filter((_: Printer, i: number) => statusQueries[i]?.data?.connected);
   }, [printers, statusQueries]);
 
-  // Auto-select first online printer
+  // At start: the printer a spool was last assigned on. Read from the
+  // assignments, as the kiosk's browser starts with an empty profile.
+  const isStart = selectedPrinterId === null;
+  const { data: spoolmanSettings, isFetched: spoolmanSettingsFetched } = useQuery({
+    queryKey: ['spoolman-settings'],
+    queryFn: api.getSpoolmanSettings,
+    staleTime: 5 * 60 * 1000,
+    enabled: isStart,
+    retry: false,
+  });
+  const { slots, isFetched: slotsFetched } = useAssignedSlots(
+    spoolmanSettings?.spoolman_enabled === 'true' && !!spoolmanSettings.spoolman_url,
+    isStart && spoolmanSettingsFetched,
+  );
+  const readyToStart = slotsFetched && statusQueries.every((query) => query.isFetched);
+
+  // Auto-select that one if it is online, else the first online printer
   useEffect(() => {
-    const currentStillOnline = onlinePrinters.some((p: Printer) => p.id === selectedPrinterId);
-    if ((!selectedPrinterId || !currentStillOnline) && onlinePrinters.length > 0) {
+    const isOnline = (id: number | null) => onlinePrinters.some((p: Printer) => p.id === id);
+    if (isOnline(selectedPrinterId) || onlinePrinters.length === 0) return;
+    if (!isStart) {
       onPrinterChange(onlinePrinters[0].id);
+    } else if (readyToStart) {
+      const latest = slots
+        .filter((slot) => isOnline(slot.printerId))
+        .reduce<AssignedSlot | null>((a, b) => (a && a.assignedAt >= b.assignedAt ? a : b), null);
+      onPrinterChange(latest?.printerId ?? onlinePrinters[0].id);
     }
-  }, [onlinePrinters, selectedPrinterId, onPrinterChange]);
+  }, [onlinePrinters, selectedPrinterId, onPrinterChange, isStart, readyToStart, slots]);
 
   const { data: settings } = useUiSettings();
 

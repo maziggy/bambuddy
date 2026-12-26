@@ -480,7 +480,8 @@ async def assign_spoolman_spool(
             )
 
         # Spool confirmed in Spoolman — upsert into local slot-assignment table
-        # assigned_at is intentionally not refreshed on re-assign (original timestamp preserved)
+        # assigned_at is the time of the last assign, as created_at is for the
+        # built-in inventory: SpoolBuddy starts on the printer used last (#4098)
         try:
             if move:
                 # Every other slot of the spool, not only those read above: a
@@ -496,7 +497,8 @@ async def assign_spoolman_spool(
                     " VALUES (:printer_id, :ams_id, :tray_id, :spool_id, :pending, :user_id)"
                     " ON CONFLICT(printer_id, ams_id, tray_id)"
                     " DO UPDATE SET spoolman_spool_id = excluded.spoolman_spool_id,"
-                    " pending_config = excluded.pending_config, assigned_by_user_id = excluded.assigned_by_user_id"
+                    " pending_config = excluded.pending_config, assigned_by_user_id = excluded.assigned_by_user_id,"
+                    " assigned_at = CURRENT_TIMESTAMP"
                 ),
                 {
                     "printer_id": printer_id,

@@ -8524,6 +8524,8 @@ export const api = {
       spoolman_spool_id: number;
       ams_label: string | null;
       printer_model?: string | null;
+      pending_config: boolean;  // Not sent yet, the printer was offline (#3771)
+      assigned_at: string;
     }>>(
       printerId !== undefined
         ? `/spoolman/inventory/slot-assignments/all?printer_id=${printerId}`

@@ -231,6 +231,55 @@ describe.each([
     }
   });
 
+  it('assigns nothing when the filament question is cancelled, and stays open', async () => {
+    const onClose = vi.fn();
+    render(modal({ onClose, spool: OTHER }));
+    fireEvent.click((await screen.findAllByTestId('ams-slot'))[0]); // PETG on a PLA slot
+    const question = (await screen.findByRole('button', { name: /assign anyway/i })).parentElement!;
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('button', { name: /assign anyway/i })).toBeNull();
+    expect(held()).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(slots()[1]); // the next tap works as usual
+    await waitFor(() => expect(held()).toEqual(['1/1=9']));
+  });
+
+  it('shows why an assignment failed, stays open and can try again', async () => {
+    const onClose = vi.fn();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const call = vi.mocked(spoolmanMode ? api.assignSpoolmanSlot : api.assignSpool);
+      call.mockRejectedValueOnce(new Error('nope'));
+      render(modal({ onClose }));
+      fireEvent.click((await screen.findAllByTestId('ams-slot'))[1]);
+      expect(await screen.findByText('nope')).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(slots()[1]);
+      await screen.findByText('Assigned!');
+      expect(screen.queryByText('nope')).toBeNull();
+      expect(held()).toEqual(['1/1=53']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('assigns to an AMS-HT and shows the nozzle of each unit on a dual-nozzle printer', async () => {
+    vi.mocked(api.getPrinter).mockResolvedValue({ id: X1C, nozzle_count: 2 } as never);
+    vi.mocked(api.getPrinterStatus).mockResolvedValue({
+      ...status(true),
+      ams: [...status(true).ams, { id: 128, is_ams_ht: true, tray: [tray(0)] }],
+      ams_extruder_map: { 0: 1, 128: 0 },
+    } as never);
+    render(modal());
+    const ht = await screen.findByTitle('AMS HT A');
+    expect(await within(ht).findByText('R')).toBeInTheDocument();
+    expect(screen.getAllByText('L').length).toBeGreaterThan(0);
+    fireEvent.click(ht);
+    await screen.findByText('Assigned!');
+    expect(rows).toMatchObject([{ printer: X1C, ams: 128, slot: 0, spool: 53 }]);
+  });
+
   describe('when the top bar changes its printer', () => {
     const settle = () => act(async () => {});
 
@@ -452,6 +501,24 @@ describe.each([
 });
 
 describe('AssignToAmsModal kiosk, slot waiting for its spool', () => {
+  it('says that the slot is configured once the spool is inserted, and closes a little later', async () => {
+    const onClose = vi.fn();
+    vi.mocked(api.getPrinters).mockResolvedValue([{ id: X1C, name: 'X1C' }] as never);
+    vi.mocked(api.getPrinterStatus).mockResolvedValue(status(true) as never);
+    vi.mocked(api.getAssignments).mockResolvedValue([]);
+    vi.mocked(api.assignSpool).mockResolvedValue({ pending_config: true, printer_offline: false } as never);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<AssignToAmsModal isOpen onClose={onClose} spool={SPOOL as never} printerId={X1C} variant="kiosk" />);
+      fireEvent.click((await screen.findAllByTestId('ams-slot'))[1]);
+      expect(await screen.findByText(/when you insert the spool/)).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('marks a spool assigned to an empty slot of a printer that is on until it is inserted', async () => {
     let inserted = false;
     vi.mocked(api.getPrinters).mockResolvedValue([{ id: X1C, name: 'X1C' }] as never);

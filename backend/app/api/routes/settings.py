@@ -40,6 +40,7 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.schemas.settings import ADMIN_ONLY_SETTING_KEYS, AppSettings, AppSettingsUpdate
+from backend.app.services import portable_sqlite_schema
 from backend.app.services.brother_ql import configured_printer
 from backend.app.services.secret_fields import (
     SECRET_PLACEHOLDER,
@@ -76,30 +77,10 @@ _NULLABLE_TYPED_SETTING_KEYS = frozenset(
 _NON_NULL_TYPED_SETTING_KEYS = _TYPED_SETTING_ADAPTERS.keys() - _NULLABLE_TYPED_SETTING_KEYS
 
 
-def _sqlalchemy_type_to_sqlite_type(type_repr: str) -> str:
-    """Map a SQLAlchemy column type's ``str()`` to a SQLite-native column type.
-
-    Used by ``create_backup_zip`` to reconstruct a portable SQLite database
-    file from PostgreSQL data. Falling through to TEXT for binary columns
-    corrupts non-UTF8 bytes — the BLOB branch is the #1333 regression guard
-    for OIDC icon BLOBs.
-
-    Extracted as a pure helper so it can be unit-tested without spinning up
-    the full FastAPI app + backup pipeline.
-    """
-    type_str = type_repr.upper()
-    if "INT" in type_str:
-        return "INTEGER"
-    if "FLOAT" in type_str or "REAL" in type_str or "NUMERIC" in type_str:
-        return "REAL"
-    if "BOOL" in type_str:
-        return "BOOLEAN"
-    if "BLOB" in type_str or "BYTEA" in type_str or "BINARY" in type_str:
-        # OIDC icon BLOB column (#1333) — without this branch the column
-        # was created as TEXT and non-UTF8 bytes were corrupted during the
-        # PG→SQLite-ZIP backup round trip.
-        return "BLOB"
-    return "TEXT"
+# The portable export builds its statements in a service, so the type mapping and
+# the DDL builders are unit-testable without the FastAPI app (#628). The name is
+# kept here because existing tests import it from this module.
+_sqlalchemy_type_to_sqlite_type = portable_sqlite_schema.sqlite_type_for
 
 
 async def get_setting(db: AsyncSession, key: str) -> str | None:
@@ -786,19 +767,11 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
             async with aiosqlite.connect(backup_db_path) as dst:
                 metadata = Base.metadata
 
-                # Create tables in SQLite backup (simplified — just column names and types)
-                for table in metadata.tables.values():
-                    cols = []
-                    pk_cols = [col.name for col in table.columns if col.primary_key]
-                    for col in table.columns:
-                        col_type = _sqlalchemy_type_to_sqlite_type(str(col.type))
-                        # Only inline PRIMARY KEY for single-column PKs
-                        pk = " PRIMARY KEY" if col.primary_key and len(pk_cols) == 1 else ""
-                        cols.append(f"{col.name} {col_type}{pk}")
-                    # Add composite primary key constraint if needed
-                    if len(pk_cols) > 1:
-                        cols.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
-                    await dst.execute(f"CREATE TABLE IF NOT EXISTS {table.name} ({', '.join(cols)})")  # noqa: S608
+                # Create the tables the way the application declares them, so a
+                # restore keeps NOT NULL, defaults, uniques, foreign keys and
+                # indexes instead of only names and types (#628).
+                for statement in portable_sqlite_schema.schema_statements(metadata):
+                    await dst.execute(statement)
 
                 def serialize_value(value, scale):
                     if isinstance(value, (list, dict)):

@@ -94,6 +94,20 @@ def forget_slot(printer_id: int, ams_id: int, tray_id: int) -> None:
         del _held[full_key]
 
 
+def forget_printer(printer_id: int) -> None:
+    """Drop every hold on a printer that has just gone offline.
+
+    What it reported before a power cycle or a dropped connection says nothing
+    about its slots afterwards, so the first sighting after the reconnect
+    starts a full grace period (#4040).
+    """
+    for full_key in [k for k in _held if k[0] == printer_id]:
+        del _held[full_key]
+    task = _recheck_tasks.pop(printer_id, None)
+    if task is not None and not task.done():
+        task.cancel()
+
+
 def settle(printer_id: int, scope: str, held_keys: set[tuple]) -> None:
     """Forget holds in ``scope`` that this pass did not hold again.
 

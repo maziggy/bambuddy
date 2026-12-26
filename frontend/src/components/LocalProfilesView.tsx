@@ -20,9 +20,7 @@ import { Card, CardContent } from './Card';
 import { Button } from './Button';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
-
-// Known material types for name-parsing fallback
-const MATERIAL_TYPES = ['PLA', 'PETG', 'PCTG', 'ABS', 'ASA', 'TPU', 'PC', 'PA', 'PVA', 'HIPS', 'PP', 'PET', 'NYLON'];
+import { findPrinterFilamentType } from '../utils/printerFilamentTypes';
 
 const FILAMENT_TYPE_COLORS: Record<string, string> = {
   PLA: 'E8E8E8', PETG: '4A90D9', ABS: 'E67E22', ASA: 'D35400',
@@ -30,27 +28,21 @@ const FILAMENT_TYPE_COLORS: Record<string, string> = {
   PVA: 'F1C40F', HIPS: '95A5A6', PP: 'ECF0F1', PET: '3498DB',
 };
 
-// Extract material type from preset name as fallback
+// Extract material type from preset name as fallback: the first slot type
+// it names, longest first, so "PETG-CF" stays PETG-CF (#4006).
 function parseMaterialFromName(name: string): string | null {
-  const upper = name.toUpperCase();
-  for (const mat of MATERIAL_TYPES) {
-    if (new RegExp(`\\b${mat}\\b`).test(upper)) return mat;
-  }
-  return null;
+  return findPrinterFilamentType(name.replace(/@.+$/, ''))?.type ?? null;
 }
 
 // Extract vendor from preset name (text before the material type)
 function parseVendorFromName(name: string): string | null {
   // Strip printer/nozzle suffix first (e.g. "@BBL X1C")
   const clean = name.replace(/@.+$/, '').trim();
-  const upper = clean.toUpperCase();
-  for (const mat of MATERIAL_TYPES) {
-    const idx = upper.indexOf(mat);
-    if (idx > 0) {
-      const vendor = clean.slice(0, idx).trim();
-      // Skip if vendor looks like a generic prefix (e.g., "Generic", "Bambu")
-      if (vendor && vendor.length > 1) return vendor;
-    }
+  const found = findPrinterFilamentType(clean);
+  if (found && found.index > 0) {
+    const vendor = clean.slice(0, found.index).trim();
+    // Skip if vendor looks like a generic prefix (e.g., "Generic", "Bambu")
+    if (vendor && vendor.length > 1) return vendor;
   }
   return null;
 }
@@ -95,7 +87,8 @@ function PresetCard({
     }
   }
   if (!colourHex && material) {
-    colourHex = FILAMENT_TYPE_COLORS[material.toUpperCase()] || null;
+    // A compound type takes its base material's colour ("PETG-CF" as PETG).
+    colourHex = FILAMENT_TYPE_COLORS[material.toUpperCase()] || FILAMENT_TYPE_COLORS[material.toUpperCase().split('-')[0]] || null;
   }
 
   return (

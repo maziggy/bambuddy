@@ -411,6 +411,47 @@ describe('ConfigureAmsSlotModal', () => {
     expect(payload.setting_id).toBe('PFUScd84f663d2c2ef');
   });
 
+  it('sends a local PETG-CF preset as PETG-CF, not PETG (#4006)', async () => {
+    (api.getLocalPresets as ReturnType<typeof vi.fn>).mockResolvedValue({
+      filament: [{
+        id: 7, name: 'Eryone PETG-CF Matte @Bambu Lab H2S 0.6 nozzle', preset_type: 'filament', source: 'orcaslicer',
+        filament_type: 'PETG-CF', filament_vendor: 'Eryone', nozzle_temp_min: null, nozzle_temp_max: null,
+        pressure_advance: null, default_filament_colour: null, filament_cost: null, filament_density: null,
+        compatible_printers: null, inherits: null, version: null, created_at: '', updated_at: '',
+      }],
+    });
+    render(<ConfigureAmsSlotModal {...defaultProps} slotInfo={{ ...defaultProps.slotInfo, savedPresetId: 'local_7' }} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Eryone PETG-CF Matte @Bambu Lab H2S 0.6 nozzle')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Configure Slot/i }));
+    await waitFor(() => {
+      expect(api.configureAmsSlot).toHaveBeenCalled();
+    });
+
+    const payload = (api.configureAmsSlot as ReturnType<typeof vi.fn>).mock.calls[0][3];
+    expect(payload.tray_type).toBe('PETG-CF');
+    expect(payload.tray_info_idx).toBe('GFG98');
+  });
+
+  it('sends a Bambu PLA-CF cloud preset as PLA-CF (#4006)', async () => {
+    (api.getCloudSettings as ReturnType<typeof vi.fn>).mockResolvedValue({
+      filament: [{ setting_id: 'GFSA50_02', name: 'Bambu PLA-CF @BBL X1C', filament_id: 'GFA50' }],
+    });
+    render(<ConfigureAmsSlotModal {...defaultProps} slotInfo={{ ...defaultProps.slotInfo, savedPresetId: 'GFSA50_02' }} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Bambu PLA-CF @BBL X1C')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Configure Slot/i }));
+    await waitFor(() => {
+      expect(api.configureAmsSlot).toHaveBeenCalled();
+    });
+
+    expect((api.configureAmsSlot as ReturnType<typeof vi.fn>).mock.calls[0][3].tray_type).toBe('PLA-CF');
+  });
+
   it('sends short GF filament_id for Bambu GFS* presets (cloud detail not consulted)', async () => {
     // Bambu-provided presets (GFS*) convert the setting_id → filament_id locally.
     // The cloud detail endpoint must NOT be consulted for them; the rewrite that

@@ -279,3 +279,131 @@ async def auto_nozzle_volume_type(
     except Exception as exc:
         logger.warning("Nozzle flow not read from the printers, slicing as Standard: %s", exc)
     return None
+
+
+# A rack hotend's type the way Bambu Studio reads it from the printer: the
+# second letter of the reported code, ``HT01`` being the H3C's TPU 2.85mm
+# hotend (DevCalib.cpp ``convert_to_nozzle_type``). Spelt as the CLI's
+# ``extruder_nozzle_volume_type`` values.
+_RACK_HOTEND_TYPES = {
+    "S": STANDARD,
+    "H": HIGH_FLOW,
+    "E": HIGH_FLOW,
+    "U": "TPU High Flow",
+    "T": "TPU285",
+    "B": "E3D High Flow",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class HotendRack:
+    """The hotends of a printer with a hotend rack (H3C, P3C), in rack order (#3987).
+
+    One extruder whose hotends each take their own filament: the slicer puts a
+    filament on a hotend of the type it needs (TPU 2.85mm only on the TPU285
+    one) when it is told the rack. Without it the slice is for one Standard
+    hotend, and an H3C refuses a TPU 2.85mm file (HMS 0500-80D0).
+    """
+
+    volume_types: tuple[str, ...]
+    diameters: tuple[str, ...]
+
+
+def _rack_size(printer_json: str) -> int | None:
+    """The hotends the printer profile's one extruder holds (``extruder_max_nozzle_count``)."""
+    try:
+        counts = json.loads(printer_json).get("extruder_max_nozzle_count")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if not isinstance(counts, list) or len(counts) != 1:
+        return None
+    try:
+        size = int(str(counts[0]))
+    except ValueError:
+        return None
+    return size if size > 1 else None
+
+
+def hotend_rack(status: object, size: int | None = None) -> HotendRack | None:
+    """The rack's hotends from the printer's ``nozzle_rack``, or None.
+
+    ``size`` is how many the printer profile says the rack holds; without it,
+    every position up to the highest the printer reports. A hotend in its
+    holder reports id 16 + its position; the one on the toolhead reports id 0
+    and its home position as ``addr_id``. None when a position is not listed,
+    or a hotend's type or diameter can't be read: a rack described wrongly
+    would put a filament on the wrong hotend, so the slice then goes on as
+    before.
+    """
+    from backend.app.services.slot_nozzle import MOUNTED_NOZZLE_ID, RACK_NOZZLE_ID_BASE
+
+    by_position: dict[int, dict] = {}
+    for entry in getattr(status, "nozzle_rack", None) or []:
+        if not isinstance(entry, dict):
+            continue
+        nozzle_id = entry.get("id")
+        addr_id = entry.get("addr_id")
+        if nozzle_id == MOUNTED_NOZZLE_ID and isinstance(addr_id, int):
+            by_position[addr_id] = entry
+        elif isinstance(nozzle_id, int) and nozzle_id >= RACK_NOZZLE_ID_BASE:
+            by_position.setdefault(nozzle_id - RACK_NOZZLE_ID_BASE, entry)
+    if size is None:
+        size = max(by_position, default=-1) + 1
+    if size < 2:
+        return None
+    types: list[str] = []
+    diameters: list[str] = []
+    for position in range(size):
+        entry = by_position.get(position)
+        if entry is None:
+            return None
+        code = str(entry.get("type") or "").strip().upper()
+        volume_type = _RACK_HOTEND_TYPES.get(code[1:2])
+        diameter = str(entry.get("diameter") or "").strip()
+        if volume_type is None or not re.fullmatch(r"\d+(\.\d+)?", diameter) or float(diameter) <= 0:
+            return None
+        types.append(volume_type)
+        diameters.append(diameter)
+    return HotendRack(tuple(types), tuple(diameters))
+
+
+async def auto_hotend_rack(
+    db: AsyncSession,
+    *,
+    target_model: str | None,
+    printer_json: str,
+    allows: Callable[[int], bool],
+) -> HotendRack | None:
+    """The hotend rack of the first connected printer of the model, by name, the caller may use.
+
+    Only for a model with a hotend rack (H3C, P3C). Its size comes from the
+    printer profile when that says (a Standard or cloud preset is a stub or a
+    delta that usually doesn't), else from the printer. Never raises: anything
+    that stops this leaves the slice as it was.
+    """
+    from backend.app.utils.printer_models import model_rack_ams, normalize_printer_model, normalize_printer_model_id
+
+    if target_model is None or model_rack_ams(target_model) is None:
+        return None
+    size = _rack_size(printer_json)
+    try:
+        model = normalize_printer_model(target_model) or normalize_printer_model_id(target_model) or target_model
+        query = (
+            select(Printer)
+            .where(func.lower(Printer.model) == model.lower())
+            .where(Printer.is_active == True)  # noqa: E712
+            .order_by(Printer.name)
+        )
+        for printer in (await db.execute(query)).scalars().all():
+            if not allows(printer.id):
+                continue
+            status = printer_manager.get_status(printer.id)
+            if status is None or not status.connected:
+                continue
+            rack = hotend_rack(status, size)
+            if rack is not None:
+                logger.info("Hotend rack %s from printer %s", ",".join(rack.volume_types), printer.id)
+                return rack
+    except Exception as exc:
+        logger.warning("Hotend rack not read from the printers, slicing for one hotend: %s", exc)
+    return None

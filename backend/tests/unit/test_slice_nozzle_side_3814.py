@@ -50,6 +50,17 @@ H2D_04_STUB = json.dumps({"name": "Bambu Lab H2D 0.4 nozzle", "inherits": "Bambu
 LEFT_02_RIGHT_04 = [FittedNozzle(0, "0.4", "Standard"), FittedNozzle(1, "0.2", "High Flow")]
 LEFT_04_RIGHT_02 = [FittedNozzle(0, "0.2", "Standard"), FittedNozzle(1, "0.4", "High Flow")]
 BOTH_04 = [FittedNozzle(0, "0.4", "Standard"), FittedNozzle(1, "0.4", "High Flow")]
+# #4054: an X2D with 0.6 mm on the left and 0.4 mm on the right, sliced for 0.6.
+X2D_06 = json.dumps(
+    {
+        "name": "Bambu Lab X2D 0.6 nozzle",
+        "printer_model": "Bambu Lab X2D",
+        "nozzle_diameter": ["0.6", "0.6"],
+        "physical_extruder_map": ["1", "0"],
+    }
+)
+LEFT_06_RIGHT_04 = [FittedNozzle(0, "0.4", "Standard"), FittedNozzle(1, "0.6", "Standard")]
+BOTH_06 = [FittedNozzle(0, "0.6", "Standard"), FittedNozzle(1, "0.6", "Standard")]
 
 
 class TestProfileExtruders:
@@ -109,6 +120,15 @@ class TestFitFilamentMap:
 
     def test_an_unused_slot_stays(self):
         assert fit_filament_map(H2D_04, None, 2, LEFT_02_RIGHT_04, used_slots={2}) == [1, 2]
+
+    def test_the_left_fitting_is_sent_although_nothing_moves(self):
+        # #4054: 0.6 left, 0.4 right, a 0.6 profile. Without a map OrcaSlicer
+        # spread the filaments over both nozzles, so the left is named.
+        assert fit_filament_map(X2D_06, None, 3, LEFT_06_RIGHT_04) == [1, 1, 1]
+
+    def test_a_map_that_already_fits_is_returned_as_it_is(self):
+        planned = [1, 1, 1]
+        assert fit_filament_map(X2D_06, planned, 3, LEFT_06_RIGHT_04) is planned
 
     def test_neither_side_fits_moves_nothing(self):
         nozzles = [FittedNozzle(0, "0.6", None), FittedNozzle(1, "0.2", None)]
@@ -279,6 +299,31 @@ class TestSliceRoute:
             self._request(), fitted=[("H2D-A", LEFT_02_RIGHT_04), ("H2D-B", LEFT_02_RIGHT_04)]
         )
         assert service.slice_with_profiles.await_args.kwargs["filament_map"] == [2]
+
+    async def test_the_report_auto_left_slices_every_filament_on_the_left(self):
+        # #4054: no map left OrcaSlicer to put filament 3 on the 0.4 right nozzle.
+        service, _, _ = await self._run(self._request(3), fitted=LEFT_06_RIGHT_04, printer_json=X2D_06)
+        assert service.slice_with_profiles.await_args.kwargs["filament_map"] == [1, 1, 1]
+
+    async def test_a_size_decided_map_is_not_retried_without_it(self):
+        with pytest.raises(HTTPException):
+            await self._run(
+                self._request(3),
+                fitted=LEFT_06_RIGHT_04,
+                printer_json=X2D_06,
+                slice_effect=SlicerApiServerError("unprintable area"),
+            )
+        calls = self.wiring.service.slice_with_profiles.await_args_list
+        assert [call.kwargs.get("filament_map") for call in calls] == [[1, 1, 1]]
+
+    async def test_a_printer_with_both_sizes_fitting_has_no_say(self):
+        # One X2D decides the left; another, 0.6 on both sides, suits any map.
+        service, _, _ = await self._run(
+            self._request(3),
+            fitted=[("X2D-A", LEFT_06_RIGHT_04), ("X2D-B", BOTH_06)],
+            printer_json=X2D_06,
+        )
+        assert service.slice_with_profiles.await_args.kwargs["filament_map"] == [1, 1, 1]
 
     async def test_a_manual_plate_map_onto_the_wrong_nozzle_is_fitted(self):
         from backend.tests.unit.test_slice_filament_map import _project_3mf
@@ -608,6 +653,7 @@ class TestAnyH2dPick:
             library_file=SimpleNamespace(file_path=str(path), file_metadata={"nozzle_diameter": 0.4}),
             library_file_id=2,
             target_model="H2D",
+            extra_models=[],
             required_filament_types=None,
             filament_overrides=None,
             plate_id=None,

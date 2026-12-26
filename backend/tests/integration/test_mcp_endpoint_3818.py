@@ -223,6 +223,11 @@ class TestCalls:
         assert result["isError"] is True
         assert result["content"][0]["text"].startswith("Invalid arguments: printer_id:")
 
+    async def test_a_summary_tool_ignores_null_arguments(self, async_client, db_session, auth_on, printers):
+        # Some clients send null for an argument they leave out.
+        result = await _call(async_client, "printer_overview", {"printer_id": None}, await _key(db_session))
+        assert result["isError"] is False, result
+
     async def test_cost_centers_are_listed_for_a_queue_key(self, async_client, db_session, auth_on):
         assert "get_my_cost_centers" not in await _tools(async_client, await _key(db_session))
         key = await _key(db_session, queue=True)
@@ -279,7 +284,7 @@ class TestCalls:
         assert result["isError"] is True
         assert result["content"][0]["text"].startswith("Invalid arguments: limit:")
 
-    @pytest.mark.parametrize("printer_id", ["1", 0, 1.5, None, [1]])
+    @pytest.mark.parametrize("printer_id", ["1", 0, 1.5, [1]])
     async def test_printer_overview_checks_its_printer_id(self, async_client, db_session, auth_on, printer_id):
         result = await _call(async_client, "printer_overview", {"printer_id": printer_id}, await _key(db_session))
         assert result["isError"] is True
@@ -333,6 +338,113 @@ class TestCalls:
         assert time.monotonic() - started < 5
         assert result["isError"] is True
         assert "did not finish within 0.3 seconds" in result["content"][0]["text"]
+
+
+def _jpeg(width: int, height: int) -> bytes:
+    import io
+
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), (40, 40, 40)).save(out, format="JPEG")
+    return out.getvalue()
+
+
+def _live_frame(printer_id: int, frame: bytes):
+    """A live view holding ``frame``: the snapshot route hands it out without touching a camera."""
+    from unittest.mock import MagicMock, patch
+
+    return (
+        patch("backend.app.api.routes.camera._active_streams", {f"{printer_id}-fanout": MagicMock()}),
+        patch("backend.app.api.routes.camera._last_frames", {printer_id: frame}),
+    )
+
+
+class TestCameraSnapshot:
+    """camera_snapshot returns a frame as an MCP image, through the snapshot route and its checks."""
+
+    async def test_listed_read_only_for_a_status_key(self, async_client, db_session, auth_on):
+        tools = await _tools(async_client, await _key(db_session))
+        assert tools["camera_snapshot"]["annotations"]["readOnlyHint"] is True
+        assert tools["camera_snapshot"]["annotations"]["destructiveHint"] is False
+        assert "sent to the model provider" in tools["camera_snapshot"]["description"]
+
+    async def test_not_listed_without_camera_view(self, async_client, db_session, auth_on):
+        assert "camera_snapshot" not in await _tools(async_client, await _key(db_session, read=False, queue=True))
+
+    async def test_returns_the_frame_scaled_down(self, async_client, db_session, auth_on, printers):
+        import base64
+        import io
+
+        from PIL import Image
+
+        printer = printers[0]
+        streams, frames = _live_frame(printer.id, _jpeg(1680, 1080))
+        with streams, frames:
+            result = await _call(async_client, "camera_snapshot", {"printer_id": printer.id}, await _key(db_session))
+        assert result["isError"] is False, result
+        image, text = result["content"]
+        assert image["type"] == "image" and image["mimeType"] == "image/jpeg"
+        with Image.open(io.BytesIO(base64.b64decode(image["data"]))) as frame:
+            assert frame.size == (1024, 658)
+        assert f"printer {printer.id}, 1024x658" in text["text"]
+
+    async def test_max_size_sets_the_longer_side(self, async_client, db_session, auth_on, printers):
+        printer = printers[0]
+        streams, frames = _live_frame(printer.id, _jpeg(1680, 1080))
+        with streams, frames:
+            result = await _call(
+                async_client, "camera_snapshot", {"printer_id": printer.id, "max_size": 512}, await _key(db_session)
+            )
+        assert "512x329" in result["content"][1]["text"]
+
+    async def test_a_null_max_size_means_the_default(self, async_client, db_session, auth_on, printers):
+        printer = printers[0]
+        streams, frames = _live_frame(printer.id, _jpeg(1680, 1080))
+        with streams, frames:
+            result = await _call(
+                async_client, "camera_snapshot", {"printer_id": printer.id, "max_size": None}, await _key(db_session)
+            )
+        assert result["isError"] is False, result
+        assert "1024x658" in result["content"][1]["text"]
+
+    async def test_printer_ids_limit_the_cameras(self, async_client, db_session, auth_on, printers):
+        first, second = printers
+        key = await _key(db_session, printer_ids=[first.id])
+        streams, frames = _live_frame(second.id, _jpeg(64, 64))
+        with streams, frames:
+            result = await _call(async_client, "camera_snapshot", {"printer_id": second.id}, key)
+        assert result["isError"] is True
+        assert "HTTP 404" in result["content"][0]["text"]
+
+    async def test_a_live_view_still_starting_asks_to_try_again(self, async_client, db_session, auth_on, printers):
+        from unittest.mock import MagicMock, patch
+
+        printer = printers[0]
+        # A live view holds the camera but has no frame yet: the route answers 503 with Retry-After.
+        with (
+            patch("backend.app.api.routes.camera._active_streams", {f"{printer.id}-fanout": MagicMock()}),
+            patch("backend.app.api.routes.camera._last_frames", {}),
+        ):
+            result = await _call(async_client, "camera_snapshot", {"printer_id": printer.id}, await _key(db_session))
+        assert result["isError"] is True
+        assert result["content"][0]["text"] == (
+            "The camera is not ready yet: its live view is still starting. Try again in 2 seconds."
+        )
+
+    async def test_a_frame_that_is_not_an_image_is_an_error(self, async_client, db_session, auth_on, printers):
+        printer = printers[0]
+        streams, frames = _live_frame(printer.id, b"\xff\xd8 not really a jpeg \xff\xd9")
+        with streams, frames:
+            result = await _call(async_client, "camera_snapshot", {"printer_id": printer.id}, await _key(db_session))
+        assert result["isError"] is True
+        assert result["content"][0]["text"] == "The camera returned a frame that could not be decoded"
+
+    @pytest.mark.parametrize("arguments", [{}, {"printer_id": 0}, {"printer_id": 1, "max_size": 4000}])
+    async def test_checks_its_arguments(self, async_client, db_session, auth_on, arguments):
+        result = await _call(async_client, "camera_snapshot", arguments, await _key(db_session))
+        assert result["isError"] is True
+        assert result["content"][0]["text"].startswith("Invalid arguments:")
 
 
 class TestSetting:

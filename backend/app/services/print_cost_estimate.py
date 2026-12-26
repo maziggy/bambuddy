@@ -231,7 +231,7 @@ def price_one_print(
     average price per gram and the rest at the default rate (#1344). Without
     priced usage, everything is priced at ``fallback_cost_per_kg``.
     """
-    if usage_cost and usage_cost > 0 and tracked_grams > 0:
+    if usage_cost is not None and tracked_grams > 0:
         if not grams:
             # No figure for one print: an average run's usage is the best one.
             cost = usage_cost / max(1, runs)
@@ -278,7 +278,8 @@ async def estimate_queue_source_cost(
             )
             if at_spools is not None and at_spools[1]:
                 return at_spools[0]
-        if cost is not None and cost > 0:
+        # A cost of 0 is a free print's, not a missing one (#4011).
+        if cost is not None and cost >= 0:
             return float(cost)
         # Older archives and imports can have trustworthy filament usage but
         # no stored cost. Model-based and multi-printer jobs have no single

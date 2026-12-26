@@ -29,6 +29,11 @@ _API = app_settings.api_prefix
 _STATUS_CONCURRENCY = 8
 
 
+def without_nulls(arguments: dict[str, Any]) -> dict[str, Any]:
+    """``arguments`` without the ones a client sent as null for "left out", as the route tools do."""
+    return {name: value for name, value in arguments.items() if value is not None}
+
+
 @dataclass(frozen=True)
 class SummaryTool:
     name: str
@@ -48,6 +53,7 @@ class SummaryTool:
         return permissions is None or bool(self.permissions & permissions)
 
     async def run(self, caller: RestCaller, arguments: dict[str, Any]) -> types.CallToolResult:
+        arguments = without_nulls(arguments)
         check_arguments(self.input_schema, arguments)
         result = await self.handler(caller, arguments)
         text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))

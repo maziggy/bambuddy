@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -226,6 +226,7 @@ export function LoginForm({ onSuccess, t }: { onSuccess: () => void; t: TFunctio
                 <label className="block text-sm text-bambu-gray mb-1">{t('profiles.login.password')}</label>
                 <input
                   type="password"
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white placeholder-bambu-gray-dark focus:border-bambu-green focus:outline-none"
@@ -1425,34 +1426,67 @@ function CreatePresetModal({
     }
   }, [settingsObj, activeTab]);
 
-  // Get presets filtered by selected type - only built-in presets allowed as base
-  // (Bambu Cloud only allows custom presets to inherit from built-in presets)
-  const availableBasePresets = useMemo(() => {
-    const typeMap: Record<string, SlicerSetting[]> = {
-      filament: allPresets.filament,
-      print: allPresets.process,
-      printer: allPresets.printer,
-    };
-    return (typeMap[presetType] || [])
-      .filter(p => !isUserPreset(p.setting_id)) // Only built-in presets
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [allPresets, presetType]);
+  // Bambu's own presets, from Bambu Studio's profiles: Bambu Cloud's list no
+  // longer returns them, which left nothing to inherit from (#3982).
+  const { data: bundledBasePresets } = useQuery({
+    queryKey: ['cloudBasePresets'],
+    queryFn: api.getCloudBasePresets,
+    staleTime: Infinity,
+  });
 
-  // Set inherits field when base preset changes (don't pre-fill all values - they show as placeholders)
-  // In edit mode, don't reset settingsObj - keep the saved values
+  // Get presets filtered by selected type - only built-in presets allowed as base
+  // (Bambu Cloud only allows custom presets to inherit from built-in presets).
+  // The cloud's own built-in presets when it lists any, else Bambu Studio's.
+  const availableBasePresets = useMemo(() => {
+    const ofType = (presets: SlicerSettingsResponse | undefined): SlicerSetting[] => {
+      if (!presets) return [];
+      if (presetType === 'print') return presets.process;
+      return presetType === 'printer' ? presets.printer : presets.filament;
+    };
+    const fromCloud = ofType(allPresets).filter(p => !isUserPreset(p.setting_id));
+    const base = fromCloud.length > 0 ? fromCloud : ofType(bundledBasePresets);
+    return [...base].sort((a, b) => a.name.localeCompare(b.name));
+  }, [allPresets, bundledBasePresets, presetType]);
+
+  // A base picked here sets inherits (don't pre-fill all values - they show
+  // as placeholders). The other values stay: picking a base after importing
+  // a file threw the import away (#4001). Only a base the user picks counts,
+  // not the one the dialog opened with, nor a refetch of the list.
+  const appliedBaseId = useRef(initialData?.base_id || '');
   useEffect(() => {
     if (!baseId) return;
 
     const preset = availableBasePresets.find(p => p.setting_id === baseId);
     if (preset) {
       setBaseName(preset.name);
-      // Don't reset settings in edit mode - keep saved values
-      if (!isEditMode) {
-        setSettingsObj({ inherits: preset.name });
-        setJsonText(JSON.stringify({ inherits: preset.name }, null, 2));
+      if (!isEditMode && appliedBaseId.current !== baseId) {
+        appliedBaseId.current = baseId;
+        const next = { ...settingsObj, inherits: preset.name };
+        setSettingsObj(next);
+        setJsonText(JSON.stringify(next, null, 2));
       }
     }
-  }, [baseId, availableBasePresets, isEditMode]);
+  }, [baseId, availableBasePresets, isEditMode, settingsObj]);
+
+  // A preset file's empty inherits (a full export carries "") does not undo
+  // the base picked here (#4001); a file naming its own parent keeps it.
+  const withBase = (settings: Record<string, unknown>): Record<string, unknown> =>
+    baseName && !settings.inherits ? { ...settings, inherits: baseName } : settings;
+
+  // An uploaded or dropped preset file, over the settings so far.
+  const importPresetFile = (content: string): boolean => {
+    try {
+      const parsed = JSON.parse(content);
+      // Handle both full preset format and settings-only format
+      const settings = (parsed.setting || parsed) as Record<string, unknown>;
+      const next = withBase({ ...settingsObj, ...settings });
+      setSettingsObj(next);
+      setJsonText(JSON.stringify(next, null, 2));
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   // Build dynamic fields list: merge API definitions with discovered fields from user presets
   const dynamicFields = useMemo(() => {
@@ -1572,7 +1606,8 @@ function CreatePresetModal({
     setJsonText(text);
     try {
       const parsed = JSON.parse(text);
-      setSettingsObj(parsed);
+      const isObject = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
+      setSettingsObj(isObject ? withBase(parsed) : parsed);
       setJsonError(null);
     } catch (e) {
       setJsonError((e as Error).message);
@@ -1587,15 +1622,9 @@ function CreatePresetModal({
     if (file && file.name.endsWith('.json')) {
       const reader = new FileReader();
       reader.onload = (event) => {
-        try {
-          const content = event.target?.result as string;
-          const parsed = JSON.parse(content);
-          // Handle both full preset format and settings-only format
-          const settings = parsed.setting || parsed;
-          setSettingsObj(prev => ({ ...prev, ...settings }));
-          setJsonText(JSON.stringify({ ...settingsObj, ...settings }, null, 2));
+        if (importPresetFile(event.target?.result as string)) {
           showToast(t('profiles.presets.fileImported'));
-        } catch {
+        } else {
           showToast(t('profiles.presets.invalidJsonFile'), 'error');
         }
       };
@@ -1937,12 +1966,9 @@ function CreatePresetModal({
                 if (file) {
                   const reader = new FileReader();
                   reader.onload = (event) => {
-                    try {
-                      const parsed = JSON.parse(event.target?.result as string);
-                      const settings = parsed.setting || parsed;
-                      setSettingsObj(prev => ({ ...prev, ...settings }));
+                    if (importPresetFile(event.target?.result as string)) {
                       showToast(t('profiles.presets.fileImported'));
-                    } catch {
+                    } else {
                       showToast(t('profiles.presets.invalidJson'), 'error');
                     }
                   };

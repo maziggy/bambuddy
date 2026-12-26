@@ -454,6 +454,7 @@ export function TwoFactorSettings() {
               <div className="relative">
                 <input
                   type={showEmailDisablePassword ? 'text' : 'password'}
+                  autoComplete="current-password"
                   value={emailDisablePassword}
                   onChange={(e) => setEmailDisablePassword(e.target.value)}
                   placeholder={t('settings.twoFa.passwordPlaceholder')}

@@ -930,6 +930,304 @@ describe('PrintersPage - drying popover from the drying plan (#3892)', () => {
     for (const row of within(tiles).getAllByRole('group')) expect(row.title).not.toMatch(/Click to assign/);
   });
 
+  it('shows the pointer only over real controls, not over the whole page behind the popover (#3975)', async () => {
+    // The popover renders inside the printer card, so it inherits the card's
+    // cursor. The card only gets a click handler (and so the pointer) in
+    // compact view or selection mode; the backdrop and panel set their own
+    // cursor-default as a safeguard for those.
+    const user = userEvent.setup();
+    render(<PrintersPage />);
+    await openPopover(user);
+
+    expect(await screen.findByTestId('drying-popover-backdrop')).toHaveClass('cursor-default');
+    expect(screen.getByRole('dialog')).toHaveClass('cursor-default');
+    // The controls keep theirs: the slider sets it itself, buttons through the base rule.
+    expect(screen.getByRole('slider', { name: 'Temperature' })).toHaveClass('cursor-pointer');
+  });
+
+  describe('card pointer cursor (#3975)', () => {
+    const cardEl = async () => {
+      await waitFor(() => expect(document.getElementById('printer-card-1')).not.toBeNull());
+      return document.getElementById('printer-card-1') as HTMLElement;
+    };
+
+    it('has no pointer at a normal card size', async () => {
+      render(<PrintersPage />);
+      expect(await cardEl()).not.toHaveClass('cursor-pointer');
+    });
+
+    it('has the pointer in compact view', async () => {
+      vi.mocked(localStorage.getItem).mockImplementation((key: string) => (key === 'printerCardSize' ? '1' : null));
+      try {
+        render(<PrintersPage />);
+        expect(await cardEl()).toHaveClass('cursor-pointer');
+      } finally {
+        vi.mocked(localStorage.getItem).mockReset();
+      }
+    });
+
+    it('has the pointer in selection mode', async () => {
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      const card = await cardEl();
+      await user.click(screen.getAllByTitle('Select')[0]);
+      await waitFor(() => expect(card).toHaveClass('cursor-pointer'));
+    });
+  });
+
+  describe('Unassign on an assigned dryer row (#3975)', () => {
+    const assignmentFor = (trayId: number, amsId = 0, extra: Record<string, unknown> = {}) => ({
+      id: 30 + trayId, spool_id: 70 + trayId, printer_id: 1, printer_name: 'X1C', ams_id: amsId, tray_id: trayId,
+      fingerprint_color: null, fingerprint_type: null, configured: true, created_at: '2026-01-01T00:00:00Z',
+      spool: {
+        id: 70 + trayId, material: 'PETG', subtype: 'Basic', brand: 'Bambu Lab', color_name: 'Black', rgba: '000000FF',
+        label_weight: 1000, weight_used: 0, last_dried_at: null,
+      },
+      ...extra,
+    });
+    let unassigned: string[];
+    beforeEach(() => {
+      unassigned = [];
+      server.use(
+        http.delete('/api/v1/inventory/assignments/:printerId/:amsId/:trayId', ({ params }) => {
+          unassigned.push(`${params.printerId}/${params.amsId}/${params.trayId}`);
+          return HttpResponse.json({ status: 'ok' });
+        }),
+        http.delete('/api/v1/spoolman/inventory/slot-assignments/:spoolId', ({ params }) => {
+          unassigned.push(`spoolman/${params.spoolId}`);
+          return HttpResponse.json({});
+        }),
+      );
+    });
+
+    it('unassigns a wrong spool from its row and keeps the popover open', async () => {
+      server.use(http.get('/api/v1/inventory/assignments', () => HttpResponse.json([assignmentFor(0)])));
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      const row = await screen.findByTestId('drying-slot-0');
+      const button = await within(row).findByRole('button', { name: /^Unassign PETG/ });
+      await user.click(button);
+
+      await waitFor(() => expect(unassigned).toEqual(['1/0/0']));
+      // Neither the backdrop nor the card took the click.
+      expect(screen.getByTestId('drying-popover-backdrop')).toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+      expect(screen.getByTestId('drying-start-confirm')).toBeInTheDocument();
+      // A row with no spool assigned has no Unassign.
+      expect(within(screen.getByTestId('drying-slot-1')).queryByRole('button', { name: /Unassign/ })).toBeNull();
+    });
+
+    it('fetches the drying plan again after Unassign', async () => {
+      let planFetches = 0;
+      server.use(
+        http.get('/api/v1/inventory/assignments', () => HttpResponse.json([assignmentFor(0)])),
+        http.get('/api/v1/printers/:id/ams/:amsId/drying-plan', () => {
+          planFetches += 1;
+          return HttpResponse.json(NOT_LOADED_PLAN);
+        }),
+      );
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      const button = await within(await screen.findByTestId('drying-slot-0')).findByRole('button', { name: /^Unassign PETG/ });
+      await waitFor(() => expect(planFetches).toBeGreaterThan(0));
+      const before = planFetches;
+      await user.click(button);
+      await waitFor(() => expect(unassigned).toEqual(['1/0/0']));
+      await waitFor(() => expect(planFetches).toBeGreaterThan(before));
+    });
+
+    describe('the only spool in the dryer, not loaded', () => {
+      const emptyPlan: DryingPlan = {
+        ...MIXED_PLAN, temp: null, hours: null, filament: null, inlet_safe_temp: null, limiting_slots: [], longest_slots: [],
+        trays: [0, 1, 2, 3].map((slot) => planTray(slot)),
+      };
+      const countedPlan: DryingPlan = {
+        ...emptyPlan, temp: 60, hours: 12, filament: 'PETG', inlet_safe_temp: 60, limiting_slots: [3], longest_slots: [3],
+        trays: [...emptyPlan.trays.slice(0, 3), { ...NOT_LOADED_PLAN.trays[3], material: 'PETG', filament: 'PETG', temp: 60, hours: 12 }],
+      };
+      beforeEach(() => {
+        const gone = () => unassigned.length > 0;
+        server.use(
+          http.get('/api/v1/printers/:id/status', () =>
+            HttpResponse.json(statusWith([{ ...ams2Pro, tray: [0, 1, 2, 3].map((id) => emptyTray(id)) }]))),
+          http.get('/api/v1/inventory/assignments', () => HttpResponse.json(gone() ? [] : [NOT_LOADED_ASSIGNMENT])),
+          http.get('/api/v1/printers/:id/ams/:amsId/drying-plan', () => HttpResponse.json(gone() ? emptyPlan : countedPlan)),
+        );
+      });
+
+      it('takes its settings out of the controls again', async () => {
+        const user = userEvent.setup();
+        render(<PrintersPage />);
+        await openPopover(user);
+        await waitFor(() => expect(tempInput().value).toBe('60'));
+        expect(hoursInput().value).toBe('12');
+
+        await user.click(await within(screen.getByTestId('drying-slot-3')).findByRole('button', { name: /^Unassign/ }));
+
+        // What the popover opens with when no spool says otherwise: the PLA preset.
+        await waitFor(() => expect(tempInput().value).toBe('45'));
+        expect(screen.getByTestId('drying-plan-none')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByTestId('drying-start-confirm')).toBeEnabled());
+        await user.click(screen.getByTestId('drying-start-confirm'));
+        await waitFor(() => expect(startCalls).toHaveLength(1));
+        expect(startCalls[0].get('temp')).toBe('45');
+        expect(startCalls[0].get('filament')).toBe('PLA');
+      });
+
+      it('leaves a value the user typed', async () => {
+        const user = userEvent.setup();
+        render(<PrintersPage />);
+        await openPopover(user);
+        await waitFor(() => expect(tempInput().value).toBe('60'));
+        fireEvent.change(hoursInput(), { target: { value: '7' } });
+
+        await user.click(await within(screen.getByTestId('drying-slot-3')).findByRole('button', { name: /^Unassign/ }));
+
+        await waitFor(() => expect(tempInput().value).toBe('45'));
+        expect(hoursInput().value).toBe('7');
+      });
+    });
+
+    it('waits with Unassign and Start until the spool is off the slot', async () => {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      server.use(
+        http.get('/api/v1/inventory/assignments', () => HttpResponse.json(unassigned.length ? [] : [assignmentFor(0)])),
+        http.delete('/api/v1/inventory/assignments/:printerId/:amsId/:trayId', async ({ params }) => {
+          await held;
+          unassigned.push(`${params.printerId}/${params.amsId}/${params.trayId}`);
+          return HttpResponse.json({ status: 'ok' });
+        }),
+      );
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      const row = await screen.findByTestId('drying-slot-0');
+      const button = await within(row).findByRole('button', { name: /^Unassign PETG/ });
+      await waitFor(() => expect(screen.getByTestId('drying-start-confirm')).toBeEnabled());
+      await user.click(button);
+
+      await waitFor(() => expect(button).toBeDisabled());
+      expect(screen.getByTestId('drying-start-confirm')).toBeDisabled();
+      await user.click(button);
+      release();
+
+      await waitFor(() => expect(within(screen.getByTestId('drying-slot-0')).queryByRole('button', { name: /Unassign/ })).toBeNull());
+      await waitFor(() => expect(screen.getByTestId('drying-start-confirm')).toBeEnabled());
+      expect(unassigned).toEqual(['1/0/0']);
+    });
+
+    it('keeps keyboard focus in the popover', async () => {
+      server.use(
+        http.get('/api/v1/inventory/assignments', () => HttpResponse.json(unassigned.length ? [] : [assignmentFor(0)])),
+      );
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      (await within(await screen.findByTestId('drying-slot-0')).findByRole('button', { name: /^Unassign PETG/ })).focus();
+      await user.keyboard('{Enter}');
+
+      await waitFor(() => expect(within(screen.getByTestId('drying-slot-0')).queryByRole('button', { name: /Unassign/ })).toBeNull());
+      expect(screen.getByRole('dialog')).toHaveFocus();
+    });
+
+    it('offers it on a slot the printer reports empty with an assigned spool', async () => {
+      server.use(
+        http.get('/api/v1/inventory/assignments', () => HttpResponse.json([NOT_LOADED_ASSIGNMENT])),
+        http.get('/api/v1/printers/:id/ams/:amsId/drying-plan', () => HttpResponse.json(NOT_LOADED_PLAN)),
+      );
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      const row = await screen.findByTestId('drying-slot-3');
+      await user.click(await within(row).findByRole('button', { name: /^Unassign PLA Matte Red/ }));
+      await waitFor(() => expect(unassigned).toEqual(['1/0/3']));
+      expect(screen.getByTestId('drying-popover-backdrop')).toBeInTheDocument();
+    });
+
+    it("offers none on an RFID Bambu spool, whose tag decides the spool", async () => {
+      useAms3h({
+        ...ams3h,
+        tray: ams3h.tray.map((t) => (t.id === 7 ? { ...t, tray_uuid: 'A1B2C3D4E5F60718293A4B5C6D7E8F90' } : t)),
+      });
+      server.use(http.get('/api/v1/inventory/assignments', () => HttpResponse.json([assignmentFor(7, 32), assignmentFor(5, 32)])));
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      // The other dryer slot, no RFID, has one: the assignments are loaded by then.
+      await within(await screen.findByTestId('drying-slot-5')).findByRole('button', { name: /^Unassign/ });
+      expect(within(screen.getByTestId('drying-slot-7')).queryByRole('button', { name: /Unassign/ })).toBeNull();
+    });
+
+    it('offers none without inventory:update', async () => {
+      auth.denied.add('inventory:update');
+      server.use(http.get('/api/v1/inventory/assignments', () => HttpResponse.json([assignmentFor(0)])));
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      const row = await screen.findByTestId('drying-slot-0');
+      await waitFor(() => expect(row.title).toMatch(/^PETG Basic Black/));
+      expect(within(row).queryByRole('button', { name: /Unassign/ })).toBeNull();
+    });
+
+    it("unassigns a bypass row's external input, as assigning does", async () => {
+      const unit = { ...ams3h, tray: ams3h.tray.map((t) => (t.id === 5 ? { ...emptyTray(5), exists: false } : t)) };
+      const tpu = { ...tray(250, 'TPU', 'TPU 95A HF', 'GFU00', '000000FF'), id: 250 };
+      server.use(
+        http.get('/api/v1/printers/:id/status', () => HttpResponse.json(statusWith([unit], { vt_tray: [tpu] }))),
+        http.get('/api/v1/inventory/assignments', () =>
+          HttpResponse.json([assignmentFor(5, 255, { spool: { ...assignmentFor(5).spool, material: 'TPU', subtype: '85A', color_name: 'Teal' } })]),
+        ),
+      );
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      const row = await screen.findByTestId('drying-slot-5');
+      await user.click(await within(row).findByRole('button', { name: /^Unassign TPU/ }));
+      await waitFor(() => expect(unassigned).toEqual(['1/255/5']));
+    });
+
+    it('Spoolman mode: unassigns the Spoolman spool', async () => {
+      let planFetches = 0;
+      server.use(
+        http.get('/api/v1/spoolman/status', () => HttpResponse.json({ enabled: true, connected: true, url: 'http://spoolman' })),
+        http.get('/api/v1/spoolman/inventory/slot-assignments/all', () =>
+          HttpResponse.json([{ printer_id: 1, printer_name: 'X1C', ams_id: 0, tray_id: 3, spoolman_spool_id: 55, ams_label: null }]),
+        ),
+        http.get('/api/v1/spoolman/inventory/spools', () =>
+          HttpResponse.json([{ ...NOT_LOADED_ASSIGNMENT.spool, id: 55, data_origin: 'spoolman' }]),
+        ),
+        http.get('/api/v1/printers/:id/ams/:amsId/drying-plan', () => {
+          planFetches += 1;
+          return HttpResponse.json(NOT_LOADED_PLAN);
+        }),
+      );
+      const user = userEvent.setup();
+      render(<PrintersPage />);
+      await openPopover(user);
+
+      const row = await screen.findByTestId('drying-slot-3');
+      const button = await within(row).findByRole('button', { name: /^Unassign PLA Matte Red/ });
+      await waitFor(() => expect(screen.getByTestId('drying-start-confirm')).toBeEnabled());
+      const before = planFetches;
+      await user.click(button);
+      await waitFor(() => expect(unassigned).toEqual(['spoolman/55']));
+      // The plan counted that spool, so it is fetched again.
+      await waitFor(() => expect(planFetches).toBeGreaterThan(before));
+      expect(screen.getByTestId('drying-popover-backdrop')).toBeInTheDocument();
+    });
+  });
+
   it('keeps the header on what Start will run as the settings change', async () => {
     const user = userEvent.setup();
     render(<PrintersPage />);

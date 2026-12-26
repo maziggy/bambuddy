@@ -228,6 +228,10 @@ export interface PrinterSelectorProps {
   onTargetLocationChange?: (location: string | null) => void;
   /** Suggested model from sliced file (for pre-selection) */
   slicedForModel?: string | null;
+  /** More models a model-targeted job may also run on, same G-code family (#2590) */
+  extraModels?: string[];
+  /** Handler for the more-models change */
+  onExtraModelsChange?: (models: string[]) => void;
 }
 
 /**
@@ -275,6 +279,11 @@ export interface FilamentReqsData {
      *  position picker; the rest are on the fixed carriage and have no choice
      *  to make. */
     group?: RackGroupInfo;
+    /** The rack hotend an H3C / P3C file was sliced for (#3883): its size
+     *  ("0.60") and the slicer's flow name ("High Flow"). Absent on every
+     *  other model. */
+    nozzle_diameter?: string;
+    volume_type?: string;
   }>;
   /** Mixed filaments the plate prints from the ones above (#3901); never mapped. */
   mixed_filaments?: MixedFilament[];

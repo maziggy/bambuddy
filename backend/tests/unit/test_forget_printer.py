@@ -80,6 +80,8 @@ def _entries(printer_id: int) -> dict[str, tuple]:
         "_timelapse_baselines": (printer_id, {"video.mp4"}),
         "_timelapse_baselines_unread": (printer_id, None),
         "_timelapse_baseline_sizes": (printer_id, {"video.avi": 1024}),
+        "_missing_timelapse_dirs": (printer_id, {"/record"}),
+        "_timelapse_listing_locks": (printer_id, object()),
         "_bed_cool_waiters": (printer_id, {"threshold": 35.0, "filename": "cube", "registered_at": 1.0}),
         "_user_stopped_printers": (printer_id, None),
         "_kill_switch_stopped": (printer_id, None),

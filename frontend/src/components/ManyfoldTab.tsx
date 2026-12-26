@@ -34,6 +34,7 @@ import { useToast } from '../contexts/ToastContext';
 import { isSliceableLibraryFile } from '../utils/libraryFiles';
 import { openInSlicer, resolveDesktopSlicer, type SlicerType } from '../utils/slicer';
 import { useUiSettings } from '../hooks/useUiSettings';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 const MANYFOLD_ERROR_CODES = new Set([
   'manyfold_not_configured',
@@ -209,6 +210,7 @@ function ManyfoldConnectionCard({ onDone }: { onDone?: () => void }) {
               {t('manyfold.clientId')}
             </label>
             <input
+              {...NO_AUTOFILL}
               id="manyfold-client-id"
               type="text"
               value={clientId}
@@ -217,7 +219,6 @@ function ManyfoldConnectionCard({ onDone }: { onDone?: () => void }) {
                 setTestResult(null);
               }}
               className={fieldClass}
-              autoComplete="off"
             />
           </div>
           <div>
@@ -225,6 +226,7 @@ function ManyfoldConnectionCard({ onDone }: { onDone?: () => void }) {
               {t('manyfold.clientSecret')}
             </label>
             <input
+              {...NO_AUTOFILL_SECRET}
               id="manyfold-client-secret"
               type="password"
               value={secret}
@@ -234,7 +236,6 @@ function ManyfoldConnectionCard({ onDone }: { onDone?: () => void }) {
               }}
               placeholder={hasStoredSecret ? t('manyfold.clientSecretStored') : ''}
               className={fieldClass}
-              autoComplete="new-password"
             />
           </div>
           {testResult && (

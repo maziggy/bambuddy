@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import type { SmartPlug, SmartPlugCreate, SmartPlugUpdate, DiscoveredTasmotaDevice } from '../api/client';
 import { Button } from './Button';
 import { SECRET_PLACEHOLDER, selectPlaceholderOnFocus } from '../utils/secrets';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 interface AddSmartPlugModalProps {
   plug?: SmartPlug | null;
@@ -1516,6 +1517,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
                 <div>
                   <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.username')}</label>
                   <input
+                    {...NO_AUTOFILL}
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
@@ -1526,6 +1528,7 @@ export function AddSmartPlugModal({ plug, onClose }: AddSmartPlugModalProps) {
                 <div>
                   <label className="block text-sm text-bambu-gray mb-1">{t('smartPlugs.password')}</label>
                   <input
+                    {...NO_AUTOFILL_SECRET}
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

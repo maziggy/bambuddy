@@ -138,9 +138,10 @@ class TestSliceRoute:
 
     async def test_the_sizes_come_first(self):
         # 0.4 on the left, 0.2 on the right: the right has the spool, but the
-        # wrong nozzle, so the filament stays on the left.
+        # wrong nozzle, so the filament stays on the left, sent as such
+        # since the slicer left to itself may pick the right (#4054).
         sent, _ = await self._map(self._request(), spools=WHITE_ON_RIGHT, fitted=LEFT_04_RIGHT_02)
-        assert sent.get("filament_map") is None
+        assert sent["filament_map"] == [1]
 
     async def test_the_report_a_designers_left_map_moves_to_the_loaded_side(self):
         sent, _ = await self._map(

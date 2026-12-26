@@ -44,6 +44,7 @@ function buildProvider(overrides: Partial<NotificationProvider> = {}): Notificat
     on_bed_cooled: false,
     on_first_layer_complete: false,
     on_print_pause_upcoming: false,
+    on_print_paused: false,
     on_queue_job_added: false,
     on_queue_job_assigned: false,
     on_queue_job_started: false,

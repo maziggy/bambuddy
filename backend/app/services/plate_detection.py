@@ -651,19 +651,24 @@ async def capture_camera_image(
     if image_data is None:
         # First, check if there's an active stream with a buffered frame
         # This avoids blocking when camera viewer is open
+        streaming = False
         try:
-            from backend.app.api.routes.camera import get_buffered_frame
+            from backend.app.api.routes.camera import wait_for_live_frame
 
-            buffered = get_buffered_frame(printer_id)
+            # While the live view starts, its first frame: a capture of our
+            # own would open a second camera connection and blank it (#4063).
+            streaming, buffered = await wait_for_live_frame(printer_id)
             if buffered:
                 image_data = buffered
                 camera_source = "built-in (buffered)"
                 logger.debug("Using buffered frame from active stream for printer %s", printer_id)
+            elif streaming:
+                logger.info("Live view of printer %s has no frame yet; not opening a second connection", printer_id)
         except Exception as e:
             logger.debug("Could not get buffered frame: %s", e)
 
-        # If no buffered frame, try to capture a new one
-        if image_data is None:
+        # If no live view, capture a new frame
+        if image_data is None and not streaming:
             import tempfile
 
             from backend.app.services.camera import capture_camera_frame

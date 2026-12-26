@@ -730,10 +730,16 @@ class MQTTBridge:
             merged_ams_dict = new_state.get("ams")
             if isinstance(merged_ams_dict, dict):
                 units = merged_ams_dict.get("ams")
+                # The target client decides when an all-zero report with
+                # power_on_flag false is a real "no spool left" rather than a
+                # shutdown (#4048); the cache carries those bits on, so the
+                # first push after it decides is cleared too.
+                hold = getattr(self._target_client, "exist_bits_hold", None)
                 apply_tray_exist_bits(
                     units if isinstance(units, list) else [],
                     merged_ams_dict.get("tray_exist_bits"),
-                    power_on_flag=merged_ams_dict.get("power_on_flag", True),
+                    power_on_flag=merged_ams_dict.get("power_on_flag", True)
+                    or getattr(hold, "confirmed", False) is True,
                     log_label=self.vp_name,
                 )
             self._latest_print_state = new_state

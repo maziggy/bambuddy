@@ -271,8 +271,23 @@ def build_printer_config(
                 " if value_json.state == 'RUNNING' and value_json.remaining_time else none }}",
                 device_class="timestamp",
             ),
-            _sensor(device_id, "layer", "Layer", "{{ value_json.layer_num }}", icon="mdi:layers"),
-            _sensor(device_id, "total_layers", "Total layers", "{{ value_json.total_layers }}", icon="mdi:layers"),
+            # Layers have no unit, so the state class is what makes them numbers.
+            _sensor(
+                device_id,
+                "layer",
+                "Layer",
+                "{{ value_json.layer_num }}",
+                state_class="measurement",
+                icon="mdi:layers",
+            ),
+            _sensor(
+                device_id,
+                "total_layers",
+                "Total layers",
+                "{{ value_json.total_layers }}",
+                state_class="measurement",
+                icon="mdi:layers",
+            ),
             _sensor(
                 device_id,
                 "job",

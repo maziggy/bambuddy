@@ -26,6 +26,7 @@ from backend.app.main import (
     register_expected_print,
 )
 from backend.app.services.bambu_ftp import FileListResult
+from backend.tests.timelapse_listing import directories_from_results
 
 
 @pytest.fixture(autouse=True)
@@ -290,6 +291,7 @@ async def test_expected_archive_path_captures_timelapse_baseline():
             "backend.app.services.bambu_ftp.list_files_result_async",
             new=AsyncMock(return_value=FileListResult(existing_videos, True)),
         ),
+        patch("backend.app.services.bambu_ftp.list_directories_result_async", new=directories_from_results()),
     ):
         mock_session_maker.return_value = mock_session
         mock_notif.on_print_start = AsyncMock()

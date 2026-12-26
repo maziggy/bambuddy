@@ -8,6 +8,7 @@ import { formatDateTime, type TimeFormat } from '../utils/date';
 import { Button } from './Button';
 import { ConfirmModal } from './ConfirmModal';
 import { MaintenanceLogCleanupModal } from './MaintenanceLogCleanupModal';
+import { maintenanceTypeLabel } from '../utils/maintenanceTypeNames';
 import { useToast } from '../contexts/ToastContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useUiSettings } from '../hooks/useUiSettings';
@@ -202,7 +203,7 @@ export function MaintenanceLogModal({ printerId, printerName, onClose }: Mainten
           <ConfirmModal
             title={t('maintenance.deleteEntryTitle')}
             message={t('maintenance.deleteEntryMessage', {
-              task: pendingDelete.maintenance_type_name,
+              task: maintenanceTypeLabel(pendingDelete.maintenance_type_name, t),
               date: formatDateTime(pendingDelete.performed_at, timeFormat),
             })}
             confirmText={t('common.delete')}
@@ -230,7 +231,7 @@ function LogEntryRow({ entry, timeFormat, onDelete }: LogEntryRowProps) {
   return (
     <li className="rounded-lg border border-bambu-dark-tertiary bg-bambu-dark/30 px-3 py-2">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <span className="font-medium text-white">{entry.maintenance_type_name}</span>
+        <span className="font-medium text-white">{maintenanceTypeLabel(entry.maintenance_type_name, t)}</span>
         <span className="flex items-center gap-2">
           <time dateTime={entry.performed_at} className="text-xs text-bambu-gray">
             {formatDateTime(entry.performed_at, timeFormat)}

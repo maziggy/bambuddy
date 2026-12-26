@@ -130,6 +130,7 @@ def read_env_oidc_config() -> dict | None:
         "group_mapping": _env_group_mapping(),
         "icon_url": (os.environ.get("BAMBUDDY_OIDC_ICON_URL") or "").strip() or None,
         "is_autologin": env_bool("BAMBUDDY_OIDC_AUTOLOGIN", False),
+        "autologin_remember": env_bool("BAMBUDDY_OIDC_AUTOLOGIN_REMEMBER", False),  # #4082
         # A name, not an id: ids are assigned per install, so the same compose
         # file would point at a different group on every deployment. Resolved
         # against the database in apply_env_oidc_provider -- the reader has no
@@ -157,6 +158,7 @@ _APPLIED_FIELDS = (
     "group_mapping",
     "icon_url",
     "is_autologin",
+    "autologin_remember",
     # Written on every boot, so a group that is no longer declared is cleared:
     # the environment is the whole truth for this row, and the API lock means
     # a lingering value could not be removed in the UI either.

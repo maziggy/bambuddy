@@ -668,3 +668,21 @@ async def test_with_billing_off_a_dispatch_prices_nothing(db_session, printer_fa
     budget_check.assert_awaited_once()
     estimate.assert_not_awaited()
     assert item.estimated_cost is None
+
+
+async def test_a_reprint_its_free_spools_measured_is_logged_at_nothing(test_engine, db_session, farm):
+    """Not priced at its start, its spools measured 0.00 at its end: a
+    price, not none. It logged the archive's first-run 5.00 (#4011)."""
+    await _run(test_engine, db_session, farm, plate=1, status="completed", run_id="run-1")
+
+    usage = [{"spool_id": 1, "weight_used": 20.0, "cost": 0.0, "slot_id": None, "color": None}]
+    with patch("backend.app.services.usage_tracker.on_print_complete", AsyncMock(return_value=usage)):
+        await _reprint(test_engine, db_session, farm, planned_cost=None)
+
+    db_session.expire_all()
+    runs = (
+        await db_session.scalars(
+            select(PrintLogEntry).where(PrintLogEntry.archive_id == farm.archive).order_by(PrintLogEntry.id)
+        )
+    ).all()
+    assert [run.cost for run in runs] == [5.0, 0.0]

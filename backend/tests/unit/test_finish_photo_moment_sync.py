@@ -85,10 +85,11 @@ def patched_env(fake_printer, monkeypatch):
         "backend.app.api.routes.settings.get_setting",
         _get_setting,
     )
-    monkeypatch.setattr(
-        "backend.app.api.routes.camera.get_buffered_frame",
-        lambda _pid: None,
-    )
+
+    async def _no_live_view(_pid):
+        return False, None
+
+    monkeypatch.setattr("backend.app.api.routes.camera.wait_for_live_frame", _no_live_view)
 
     # #2547: default the plate restore to "print height unknown", so tests that
     # aren't about the restore never reach the G-code path. Tests that ARE about
@@ -141,6 +142,37 @@ async def test_event_set_after_successful_capture(patched_env, monkeypatch):
     event = main_module._stage22_finish_in_flight[patched_env.id]
     assert event.is_set()
     assert main_module._stage22_finish_frames[patched_env.id] == b"\xff\xd8frame"
+
+
+async def test_a_starting_live_view_is_not_given_a_second_connection(patched_env, monkeypatch):
+    """#4063: a live view with no frame yet loses its picture to a capture of our own."""
+    captured = AsyncMock(return_value=b"\xff\xd8frame")
+    monkeypatch.setattr("backend.app.services.camera.capture_camera_frame_bytes", captured)
+
+    async def _starting(_pid):
+        return True, None
+
+    monkeypatch.setattr("backend.app.api.routes.camera.wait_for_live_frame", _starting)
+
+    await on_finish_photo_moment(patched_env.id, {"trigger": "finish_state"})
+
+    captured.assert_not_awaited()
+    assert main_module._stage22_finish_in_flight[patched_env.id].is_set()
+
+
+async def test_the_live_views_frame_is_used(patched_env, monkeypatch):
+    captured = AsyncMock(return_value=b"\xff\xd8own")
+    monkeypatch.setattr("backend.app.services.camera.capture_camera_frame_bytes", captured)
+
+    async def _live(_pid):
+        return True, b"\xff\xd8live"
+
+    monkeypatch.setattr("backend.app.api.routes.camera.wait_for_live_frame", _live)
+
+    await on_finish_photo_moment(patched_env.id, {"trigger": "finish_state"})
+
+    captured.assert_not_awaited()
+    assert main_module._stage22_finish_frames[patched_env.id] == b"\xff\xd8live"
 
 
 async def test_event_set_when_capture_returns_no_frame(patched_env, monkeypatch):
@@ -1330,3 +1362,58 @@ def test_every_live_capture_in_main_holds_the_light():
         if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_capture_snapshot_frame"
     ]
     assert len(wrapper_callers) == 1, f"_capture_snapshot_frame is called from main.py:{wrapper_callers}"
+
+
+def test_no_finish_photo_path_opens_a_second_connection_to_a_starting_live_view():
+    """#4063: `_background_finish_photo` is a closure nothing can drive (see the
+    rotation guard above), so the source is checked. `get_buffered_frame` reads
+    a frame without asking whether a live view is registered, and a capture
+    made when it returns None opens a second camera connection to a view
+    that is still starting. Every path goes through `wait_for_live_frame`.
+    """
+    import ast
+    from pathlib import Path
+
+    main_py = Path(__file__).resolve().parents[2] / "app" / "main.py"
+    tree = ast.parse(main_py.read_text())
+    names = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Name, ast.alias))
+        and (getattr(node, "id", None) or getattr(node, "name", None)) == "get_buffered_frame"
+    ]
+    assert not names, f"main.py:{[getattr(n, 'lineno', '?') for n in names]} uses get_buffered_frame"
+
+    consumer = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "_background_finish_photo"
+    )
+    assert any(
+        isinstance(node, ast.Call) and getattr(node.func, "id", None) == "wait_for_live_frame"
+        for node in ast.walk(consumer)
+    )
+
+    # Its own capture runs only where the live view's answer was "not streaming".
+    parents = {child: node for node in ast.walk(consumer) for child in ast.iter_child_nodes(node)}
+    grabs = [
+        node
+        for node in ast.walk(consumer)
+        if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "capture_finish_photo"
+    ]
+    assert grabs, "guard found no capture_finish_photo call in the consumer"
+
+    def _behind_streaming_check(node) -> bool:
+        child = node
+        while child in parents:
+            parent = parents[child]
+            if (
+                isinstance(parent, ast.If)
+                and child in parent.orelse
+                and any(isinstance(n, ast.Name) and n.id == "streaming" for n in ast.walk(parent.test))
+            ):
+                return True
+            child = parent
+        return False
+
+    assert all(_behind_streaming_check(g) for g in grabs)

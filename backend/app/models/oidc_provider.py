@@ -142,6 +142,10 @@ class OIDCProvider(Base):
     # authorize-URL fetch fails or times out, and ``/login?fallback=local``
     # plus ``BAMBUDDY_LOCAL_LOGIN=true`` provide a documented recovery path.
     is_autologin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # An autologin sign-in is kept like a ticked Remember Me (#4082): the token
+    # outlives the tab, until the session policy's lifetime ends. Off keeps it
+    # for the tab only, as before, which suits a shared computer.
+    autologin_remember: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     # Marks the single provider defined by BAMBUDDY_OIDC_* env vars. Upserted on
     # startup; UI/API writes to it are rejected. Never delete-recreated (user_oidc_links
     # FK is ON DELETE CASCADE).

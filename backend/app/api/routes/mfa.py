@@ -1425,6 +1425,7 @@ async def create_oidc_provider(
         icon_etag=icon_etag,
         default_group_id=body.default_group_id,
         is_autologin=body.is_autologin,
+        autologin_remember=body.autologin_remember,
     )
     # SEC-1 + SEC-6: runtime guard mirrors the OIDCProviderCreate model_validator in schemas/auth.py.
     # Catches any future path that bypasses Pydantic validation (direct ORM, scripts).

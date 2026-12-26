@@ -925,6 +925,31 @@ class TestBatchOrderCost:
         # Two completed at 3.00 each, two still owed.
         assert result["estimated_remaining_cost"] == pytest.approx(6.0)
 
+    async def test_runs_that_cost_nothing_cost_zero_not_unknown(
+        self, async_client, printer_factory, archive_factory, db_session
+    ):
+        """Printed on free spools (#4011)."""
+        from backend.app.models.print_log import PrintLogEntry
+
+        printer = await printer_factory()
+        archive = await archive_factory()
+        order = await _create_order(async_client, archive.id, [{"plate_id": 1, "quantity_target": 1}])
+        item = await _queue_item(async_client, printer.id, archive.id, order["id"], plate_id=1)
+        await _set_status(db_session, item["id"], "completed")
+        db_session.add(
+            PrintLogEntry(
+                archive_id=archive.id,
+                queue_item_id=item["id"],
+                status="completed",
+                cost=0.0,
+                filament_used_grams=40.0,
+            )
+        )
+        await db_session.commit()
+
+        result = (await async_client.get(f"/api/v1/queue/batches/{order['id']}")).json()
+        assert result["actual_cost"] == 0.0
+
     async def test_cost_is_unknown_not_zero_before_the_first_run(self, async_client, printer_factory, archive_factory):
         printer = await printer_factory()
         archive = await archive_factory()

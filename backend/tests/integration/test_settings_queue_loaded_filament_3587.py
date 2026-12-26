@@ -88,3 +88,12 @@ async def test_a_stored_value_is_read_like_the_scheduler_reads_it(
     row.value = stored
     await db_session.commit()
     assert (await async_client.get(URL)).json()["queue_max_wait_hours"] == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+async def test_wake_awaiting_plate_defaults_off_and_round_trips(async_client: AsyncClient):
+    """Whether a printer waiting for its plate is switched on for its queue (#3345)."""
+    assert (await async_client.get(URL)).json()["queue_wake_awaiting_plate_clear"] is False
+    assert (await async_client.put(URL, json={"queue_wake_awaiting_plate_clear": True})).status_code == 200
+    assert (await async_client.get(URL)).json()["queue_wake_awaiting_plate_clear"] is True

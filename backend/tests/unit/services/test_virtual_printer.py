@@ -5081,6 +5081,70 @@ class TestMqttIpRewrite:
         assert b"285190336" in result
         assert b"2248124608" not in result
 
+    # A read can end anywhere in a packet; the output must not lose or invent
+    # a byte at any of them (#4012).
+    OLD_IP, NEW_IP = b"192.168.1.10", b"10.0.0.5"
+
+    def _feed(self, chunks: list[bytes]) -> tuple[bytes, bytes]:
+        from backend.app.services.virtual_printer.tcp_proxy import TLSProxy
+
+        buf, out = bytearray(), b""
+        for chunk in chunks:
+            emitted, buf = TLSProxy._rewrite_mqtt_ip(chunk, self.OLD_IP, self.NEW_IP, buf)
+            out += emitted
+        return out, bytes(buf)
+
+    @pytest.mark.parametrize("with_ip", [False, True], ids=["no-ip", "ip"])
+    def test_a_split_at_any_byte_keeps_the_stream_whole(self, with_ip):
+        """The second packet's body is over 127 bytes, so its length takes two
+        bytes and a read can end inside it too."""
+        first = b'{"ip":"%s"}' if with_ip else b'{"n":"%s"}'
+        kept = self.OLD_IP if with_ip else b"1"
+        swapped = self.NEW_IP if with_ip else b"1"
+        packets = [
+            self._build_mqtt_publish("device/SERIAL/report", first % kept),
+            self._build_mqtt_pingreq(),
+            self._build_mqtt_publish("device/SERIAL/report", b'{"n":2}' * 30),
+        ]
+        stream = b"".join(packets)
+        expected = b"".join([self._build_mqtt_publish("device/SERIAL/report", first % swapped)] + packets[1:])
+
+        broken = [cut for cut in range(1, len(stream)) if self._feed([stream[:cut], stream[cut:]]) != (expected, b"")]
+
+        assert broken == []
+
+    @pytest.mark.parametrize("with_ip", [False, True], ids=["no-ip", "ip"])
+    def test_a_read_ending_on_a_header_byte_keeps_it(self, with_ip):
+        """The reported case: one byte of the next packet has arrived."""
+        first = self._build_mqtt_publish("t", b'{"ip":"192.168.1.10"}' if with_ip else b'{"n":1}')
+        second = self._build_mqtt_publish("t", b'{"n":2}')
+
+        out, rest = self._feed([first + second[:1]])
+
+        assert rest == second[:1]
+        assert out.endswith(b'{"ip":"10.0.0.5"}' if with_ip else b'{"n":1}')
+
+    def test_a_lone_first_byte_is_not_emitted(self):
+        out, rest = self._feed([b"\x30"])
+
+        assert (out, rest) == (b"", b"\x30")
+
+    def test_a_length_cut_after_a_continuation_byte_waits(self):
+        """0x80 alone reads as length 0: it was emitted as an empty packet."""
+        packet = self._build_mqtt_publish("t", b"x" * (128 - 3))
+        assert packet[1] == 0x80
+
+        out, rest = self._feed([packet[:2]])
+
+        assert (out, rest) == (b"", packet[:2])
+
+    def test_a_malformed_length_is_passed_through(self):
+        """Five length bytes are not MQTT; the rest goes through as it is
+        rather than holding the stream up."""
+        junk = b"\x30\xff\xff\xff\xff\x01payload"
+
+        assert self._feed([junk]) == (junk, b"")
+
 
 class TestIpToLeIntBytes:
     """Tests for TLSProxy._ip_to_le_int_bytes() integer IP conversion."""

@@ -310,6 +310,28 @@ class TestSliceWithProfiles:
         assert b'name="arrange"' not in captured["body"]
 
     @pytest.mark.asyncio
+    async def test_manual_stl_move_can_explicitly_disable_slicer_arrange(self):
+        """An empty field asks the sidecar for --arrange 0, without truthy false."""
+        captured: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            captured["body"] = request.content
+            return httpx.Response(
+                200,
+                content=b"3MF",
+                headers={"x-print-time-seconds": "0", "x-filament-used-g": "0", "x-filament-used-mm": "0"},
+            )
+
+        service = SlicerApiService("http://sidecar:3000", client=_mock_client(handler))
+        await service.slice_without_profiles(
+            model_bytes=b"x",
+            model_filename="Cube.stl",
+            disable_arrange=True,
+        )
+        assert b'name="arrange"\r\n\r\n\r\n--' in captured["body"]
+        assert b'"false"' not in captured["body"]
+
+    @pytest.mark.asyncio
     async def test_orient_true_emits_form_field(self):
         """#2548: user-requested auto-orient reaches the sidecar as its own
         form field, which it turns into ``--orient 1``."""

@@ -15,7 +15,13 @@ import {
   compareSortKeys,
   rackExternalLabel,
 } from '../utils/amsHelpers';
-import { externalSlotIndex, trayLayoutOf } from '../utils/trayIds';
+import { EXTERNAL_AMS_ID, externalSlotIndex, trayLayoutOf } from '../utils/trayIds';
+import {
+  feedsSlicedHotend,
+  namesSlicedHotend,
+  rackHotendNozzle,
+  type RackHotendNozzle,
+} from '../utils/rackHotend';
 import { markBlocked } from '../utils/filamentScope';
 import type { ExternalSlotSettings, FilamentPolicy, PrinterStatus, SlotSpoolIdentity } from '../api/client';
 import { externalSlotName } from '../utils/externalSlot';
@@ -103,6 +109,7 @@ export function buildLoadedFilaments(
           effectType: identity?.effect_type ?? undefined,
           spoolSubtype: identity?.subtype ?? undefined,
           extruderId: amsExtruderMap?.[String(amsUnit.id)],
+          rackHotend: rackExternals ? rackHotendNozzle(printerStatus, amsUnit.id, tray.id) : undefined,
           remain: tray.remain ?? -1,
         });
       }
@@ -136,6 +143,7 @@ export function buildLoadedFilaments(
         effectType: identity?.effect_type ?? undefined,
         spoolSubtype: identity?.subtype ?? undefined,
         extruderId: hasDualNozzle ? (255 - trayId) : undefined,
+        rackHotend: rackExternals ? rackHotendNozzle(printerStatus, EXTERNAL_AMS_ID, externalSlotIndex(trayId)) : undefined,
         remain: extTray.remain ?? -1,
       });
     }
@@ -207,6 +215,8 @@ export interface LoadedFilament {
   spoolName?: string;
   /** Extruder ID for dual-nozzle printers (0=right, 1=left) */
   extruderId?: number;
+  /** The rack hotend this slot feeds on an H3C / P3C (#3883); undefined elsewhere and while not reported */
+  rackHotend?: RackHotendNozzle;
   /** Remaining filament percentage (0-100), -1 = unknown */
   remain: number;
   /** The bound spool's remaining colour stops and effect overlay, when the
@@ -235,6 +245,11 @@ export interface FilamentRequirement {
   tray_info_idx?: string;
   /** Target nozzle for dual-nozzle printers (0=right, 1=left) */
   nozzle_id?: number;
+  /** The rack hotend an H3C / P3C file was sliced for (#3883): its size
+   *  ("0.60") and the slicer's flow name ("High Flow"). Absent on every other
+   *  model. */
+  nozzle_diameter?: string;
+  volume_type?: string;
   /** Filament group this slot prints in, on a nozzle-rack machine (#1784).
    *  The group is the slicer's logical nozzle, so it is what a rack position
    *  gets chosen for. Absent on every other model. */
@@ -259,6 +274,10 @@ export interface FilamentComparison extends FilamentRequirement {
   colorMatch: boolean;
   status: FilamentStatus;
   isManual: boolean;
+  /** On an H3C / P3C (#3883): the picked slot feeds another hotend than the
+   *  one the file was sliced for (a manual pick), or the filament is loaded
+   *  only on slots of other hotends (no auto match). */
+  wrongHotend?: boolean;
 }
 
 export interface FilamentRequirementsResponse {
@@ -356,20 +375,48 @@ export function buildFilamentComparison(
     } else {
       status = 'mismatch';
     }
-    return { ...req, loaded: manualLoaded, hasFilament: true, typeMatch, colorMatch, status, isManual: true };
+    return {
+      ...req,
+      loaded: manualLoaded,
+      hasFilament: true,
+      typeMatch,
+      colorMatch,
+      status,
+      isManual: true,
+      wrongHotend: namesSlicedHotend(req) && !feedsSlicedHotend(req, manualLoaded),
+    };
   });
 
-  // The trays a slot may take, in the order ties are broken by.
-  const availableFor = (req: FilamentRequirement): LoadedFilament[] => {
+  // The trays a slot could take but for the rack hotend they feed.
+  const unusedOnNozzle = (req: FilamentRequirement): LoadedFilament[] => {
     // Not already used. A tray the user's groups block is never auto-picked
     // (#3522); a manual pick of one is kept above as theirs, and the scheduler
     // re-picks it at dispatch.
-    let available = loadedFilaments.filter((f) => !usedTrayIds.has(f.globalTrayId) && !f.blocked);
+    const available = loadedFilaments.filter((f) => !usedTrayIds.has(f.globalTrayId) && !f.blocked);
     // Nozzle-aware filtering: restrict to trays on the correct nozzle.
     // This is a hard filter — cross-nozzle assignment causes print failures.
     // Skip when an FTS is installed: it can route any slot to either extruder.
     if (req.nozzle_id != null && !ftsActive) {
-      available = available.filter((f) => f.extruderId === req.nozzle_id);
+      return available.filter((f) => f.extruderId === req.nozzle_id);
+    }
+    return available;
+  };
+
+  // On an H3C / P3C (#3883): the filament is loaded, only not in a slot whose
+  // hotend has the size and flow the file was sliced for.
+  const onOtherHotends = (req: FilamentRequirement): boolean =>
+    namesSlicedHotend(req)
+    && unusedOnNozzle(req).some((f) => !feedsSlicedHotend(req, f) && filamentTypesCompatible(f.type, req.type));
+
+  // The trays a slot may take, in the order ties are broken by.
+  const availableFor = (req: FilamentRequirement): LoadedFilament[] => {
+    let available = unusedOnNozzle(req);
+    // Rack hotend filtering (#3883): on an H3C every slot is extruder 0, but
+    // each feeds its own hotend of the rack. Only a slot whose hotend has the
+    // size and flow the file was sliced for is picked, with no fallback, as in
+    // the scheduler's `_match_filaments_to_slots`.
+    if (namesSlicedHotend(req)) {
+      available = available.filter((f) => feedsSlicedHotend(req, f));
     }
     // Sort lowest-first when the preference is on. Inventory-tracked spools
     // sort before MQTT-only ones; see preferLowestSortKey for the rationale.
@@ -455,7 +502,16 @@ export function buildFilamentComparison(
     } else {
       status = 'type_only';
     }
-    return { ...req, loaded, hasFilament, typeMatch, colorMatch, status, isManual: false };
+    return {
+      ...req,
+      loaded,
+      hasFilament,
+      typeMatch,
+      colorMatch,
+      status,
+      isManual: false,
+      wrongHotend: !hasFilament && onOtherHotends(req),
+    };
   };
 
   filamentReqs.filaments.forEach((req, i) => {

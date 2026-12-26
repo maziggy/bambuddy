@@ -122,9 +122,14 @@ jobs:
           # PyJWT fix exists or will exist. Bambuddy is safe: backend/app/core/auth.py:184 uses
           # secrets.token_urlsafe(64) (~86 chars of entropy) for auto-generated secrets and
           # rejects file-loaded secrets shorter than 32 chars at :177. Keep ignored permanently.
+          #
+          # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): Pillow ImageMath integer divide/modulo crash.
+          # No fix available yet, and Bambuddy never uses ImageMath. Remove --ignore-vuln once
+          # Pillow releases a patched version (requirements.txt has pillow>=13.0.0).
           pip-audit --desc on \
             --ignore-vuln CVE-2026-4539 \
-            --ignore-vuln CVE-2025-45768
+            --ignore-vuln CVE-2025-45768 \
+            --ignore-vuln CVE-2026-137940
 
   backend-tests:
     name: Backend Tests (shard ${{ matrix.shard }}/4)
@@ -314,7 +319,6 @@ jobs:
     name: Frontend Security
     runs-on: ubuntu-latest
     if: github.event_name == 'push' || github.event.pull_request.user.login != github.repository_owner
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v6
 
@@ -597,3 +601,32 @@ jobs:
       - name: Cleanup
         if: always()
         run: docker compose -f docker-compose.test.yml down -v --remove-orphans
+
+  # The one check the branch ruleset requires. It passes when every gating
+  # job passed or was skipped (PRs by the owner skip them all: the full suite
+  # runs locally during review) and fails otherwise. Backend Security is left
+  # out on purpose: pip-audit also fails on advisories that have no fix yet.
+  ci-result:
+    name: CI Result
+    runs-on: ubuntu-latest
+    if: always()
+    needs:
+      - backend-lint
+      - backend-typecheck
+      - backend-tests
+      - spoolbuddy-tests
+      - backend-postgres-upgrade
+      - frontend-lint
+      - frontend-security
+      - frontend-typecheck
+      - frontend-tests
+      - frontend-build
+      - docker-backend-tests
+      - docker-test
+    steps:
+      - name: Check every gating job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' > /dev/null

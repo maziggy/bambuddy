@@ -23,6 +23,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.app.services.bambu_mqtt import AirPurifierState
 from backend.app.services.printer_manager import PrinterManager
 
 
@@ -110,6 +111,7 @@ def _fake_state(**overrides):
         # Filament Track Switch. None means "no accessory", which is what
         # printer_state_to_dict gates both of these on.
         "fila_switch": None,
+        "air_purifier": AirPurifierState(),
         "ams_switch_inlet": {},
         "extruder_slots": {},
     }

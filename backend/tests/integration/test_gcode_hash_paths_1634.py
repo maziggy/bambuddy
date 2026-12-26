@@ -10,6 +10,9 @@ them read it off the event loop: unzipping a large 3MF takes seconds.
 from __future__ import annotations
 
 import json
+import logging
+import os
+import struct
 import zipfile
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -36,6 +39,35 @@ def _three_mf(path, plates: dict[int, bytes] | None = None, *, model: str = "<mo
         zf.writestr(zipfile.ZipInfo("3D/3dmodel.model", date_time=when), model)
         for number, gcode in (plates if plates is not None else {1: GCODE}).items():
             zf.writestr(zipfile.ZipInfo(f"Metadata/plate_{number}.gcode", date_time=when), gcode)
+    return path
+
+
+def _corrupt(path):
+    """A sliced 3MF whose zip opens but whose G-code does not decompress."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("Metadata/plate_1.gcode", GCODE * 50)
+        info = zf.getinfo("Metadata/plate_1.gcode")
+    data = bytearray(path.read_bytes())
+    start = info.header_offset + 30 + len(info.filename)
+    data[start : start + info.compress_size] = b"\xff" * info.compress_size
+    path.write_bytes(data)
+    return path
+
+
+def _truncated(path):
+    """A sliced 3MF whose zip directory states a G-code larger than the file.
+
+    Current Python refuses it with ``BadZipFile`` ("Overlapped entries") when
+    the plate is opened, so it does not reach ``EOFError``: a file cut short
+    while it is read covers that.
+    """
+    _three_mf(path)
+    data = bytearray(path.read_bytes())
+    entry = data.rindex(b"PK\x01\x02")  # the plate's record in the zip's directory
+    size = len(GCODE) + len(data)
+    struct.pack_into("<II", data, entry + 20, size, size)  # compressed, uncompressed
+    path.write_bytes(data)
     return path
 
 
@@ -103,11 +135,26 @@ class TestFingerprint:
             lambda p: _three_mf(p, {}),  # a project, not sliced
             lambda p: p.write_bytes(b"PK\x03\x04 not really a zip"),
             lambda p: p.write_bytes(b"solid cube\nendsolid\n"),
+            _corrupt,
+            _truncated,
         ],
     )
     def test_a_file_without_readable_gcode_has_none(self, tmp_path, write):
         path = tmp_path / "f.3mf"
         write(path)
+
+        assert gcode_fingerprint(path) is None
+
+    def test_a_file_cut_short_while_it_is_read_has_none(self, tmp_path, monkeypatch):
+        path = _three_mf(tmp_path / "f.3mf", {1: GCODE * 50_000})
+        real_open = zipfile.ZipFile.open
+
+        def cut_after_open(self, *args, **kwargs):
+            handle = real_open(self, *args, **kwargs)
+            os.truncate(path, 100_000)
+            return handle
+
+        monkeypatch.setattr(zipfile.ZipFile, "open", cut_after_open)
 
         assert gcode_fingerprint(path) is None
 
@@ -224,6 +271,49 @@ class TestFill:
         fingerprint = gcode_fingerprint(files / DIR / "a.gcode.3mf")
         assert (older.gcode_hash, gone.gcode_hash, read.gcode_hash) == (fingerprint, NO_GCODE, NO_GCODE)
         assert archive_gcode_hash.read_gcode_hash in off_the_loop
+
+    async def _fill_three(self, files, db_session, test_engine, write_middle):
+        """Fill three archives in one batch, the middle one's file from
+        ``write_middle``. Returns the middle one after checking the others."""
+        rows = []
+        for number, write in enumerate((_three_mf, write_middle, _three_mf)):
+            name = f"{number}.gcode.3mf"
+            write(files / DIR / name)
+            rows.append(PrintArchive(filename=name, file_path=f"{DIR}/{name}", file_size=1))
+            db_session.add(rows[-1])
+            await db_session.flush()  # ids in this order: the fill reads by id
+        await db_session.commit()
+
+        sessions = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+        assert await fill_gcode_hashes(sessions) == 3
+
+        for row in rows:
+            await db_session.refresh(row)
+        fingerprint = gcode_fingerprint(files / DIR / "0.gcode.3mf")
+        assert fingerprint
+        assert [row.gcode_hash for row in rows] == [fingerprint, NO_GCODE, fingerprint]
+        return rows[1]
+
+    @pytest.mark.parametrize("write", [_corrupt, _truncated])
+    async def test_a_damaged_archive_does_not_stop_the_ones_after_it(self, files, db_session, test_engine, write):
+        await self._fill_three(files, db_session, test_engine, write)
+
+    async def test_any_other_error_is_logged_and_does_not_stop_the_fill(
+        self, files, db_session, test_engine, monkeypatch, caplog
+    ):
+        def fails_on_the_middle_one(path):
+            if path.name == "1.gcode.3mf":
+                raise KeyError("a new kind of error")
+            return gcode_fingerprint(path)
+
+        monkeypatch.setattr(archive_gcode_hash, "gcode_fingerprint", fails_on_the_middle_one)
+
+        with caplog.at_level(logging.WARNING, logger=archive_gcode_hash.__name__):
+            middle = await self._fill_three(files, db_session, test_engine, _three_mf)
+
+        assert [r.getMessage() for r in caplog.records if r.name == archive_gcode_hash.__name__] == [
+            f"Reading the G-code fingerprint of archive {middle.id} failed"
+        ]
 
     async def test_an_archive_read_meanwhile_keeps_what_was_read(self, files, db_session, test_engine, monkeypatch):
         racing = PrintArchive(filename="a.gcode.3mf", file_path="", file_size=0)

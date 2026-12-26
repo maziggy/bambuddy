@@ -28,6 +28,7 @@ from backend.app.services.orca_profiles import (
     refresh_base_cache,
     resolve_preset,
 )
+from backend.app.services.secret_fields import mask_preset, unmask_preset
 
 logger = logging.getLogger(__name__)
 
@@ -59,10 +60,13 @@ async def list_local_presets(
 @router.get("/{preset_id}", response_model=LocalPresetDetail)
 async def get_local_preset(
     preset_id: int,
-    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_READ),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.SETTINGS_UPDATE),
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
-    """Get full detail for a local preset including the setting JSON."""
+    """Get full detail for a local preset including the setting JSON.
+
+    The preset's printer connection credentials are shown as the placeholder.
+    """
     result = await db.execute(select(LocalPreset).where(LocalPreset.id == preset_id))
     preset = result.scalar_one_or_none()
     if not preset:
@@ -70,7 +74,7 @@ async def get_local_preset(
 
     data = LocalPresetResponse.model_validate(preset).model_dump()
     try:
-        data["setting"] = json.loads(preset.setting)
+        data["setting"] = mask_preset(json.loads(preset.setting))
     except Exception:
         data["setting"] = {}
 
@@ -138,8 +142,14 @@ async def update_local_preset(
         preset.name = data.name
 
     if data.setting is not None:
+        # Credentials read back as the placeholder keep their stored values
+        try:
+            stored = json.loads(preset.setting)
+        except (TypeError, ValueError):
+            stored = {}
+        setting = unmask_preset(data.setting, stored)
         # Re-resolve and extract core fields
-        resolved = await resolve_preset(data.setting, preset.preset_type, db)
+        resolved = await resolve_preset(setting, preset.preset_type, db)
         core = extract_core_fields(resolved)
         preset.setting = json.dumps(resolved)
         preset.filament_type = core.get("filament_type")

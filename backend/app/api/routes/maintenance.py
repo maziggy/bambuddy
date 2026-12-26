@@ -445,6 +445,17 @@ async def update_maintenance_type(
         raise HTTPException(status_code=404, detail="Maintenance type not found")
 
     update_data = data.model_dump(exclude_unset=True)
+    # A default type is known by its name: ensure_default_types replaces a renamed
+    # one, and with it every printer's tracking of it. Its name and description are
+    # translated in the UI instead (#4052).
+    if maint_type.is_system:
+        changed = [k for k in ("name", "description") if k in update_data and update_data[k] != getattr(maint_type, k)]
+        if changed:
+            raise HTTPException(
+                status_code=400,
+                detail="The name and description of a default maintenance type can't be changed",
+            )
+
     for key, value in update_data.items():
         setattr(maint_type, key, value)
 

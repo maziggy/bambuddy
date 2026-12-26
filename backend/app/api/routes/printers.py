@@ -3,6 +3,7 @@ import logging
 import re
 import secrets
 import zipfile
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from backend.app.models.slot_preset import SlotPresetMapping
 from backend.app.models.user import User
 from backend.app.schemas.printer import (
     EXTERNAL_TRAY_IDS,
+    AirPurifierStatus,
     AmsLabelBody,
     AMSTray,
     AMSUnit,
@@ -80,6 +82,7 @@ from backend.app.services.bambu_ftp import (
     get_storage_info_async,
     list_files_result_async,
 )
+from backend.app.services.bambu_mqtt import AIR_PURIFIER_GEARS
 from backend.app.services.drying_plan import blank_slot_trays, load_material_table, plan_drying
 from backend.app.services.hms_actions import HMSAction
 from backend.app.services.inventory_stock import inventory_stock
@@ -1010,6 +1013,7 @@ async def _printer_status(db: AsyncSession, printer: Printer) -> PrinterStatus:
         heatbreak_fan_speed=state.heatbreak_fan_speed,
         left_aux_fan_speed=state.left_aux_fan_speed,
         exhaust_fan_present=state.exhaust_fan_present,
+        air_purifier=AirPurifierStatus(**purifier) if (purifier := state.air_purifier.to_dict()) else None,
         firmware_version=state.firmware_version,
         developer_mode=state.developer_mode if state else None,
         ams_filament_backup=state.ams_filament_backup if state else None,
@@ -4347,6 +4351,34 @@ async def set_airduct_mode(
     return {"success": True, "message": f"Airduct mode set to {mode}"}
 
 
+@router.post("/{printer_id}/air-purifier")
+async def set_air_purifier_mode(
+    printer_id: int,
+    mode: str = Query(..., description="Air purifier mode: 'auto', 'max', 'standard', 'silent' or 'off'"),
+    _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CONTROL),
+    db: AsyncSession = Depends(get_db, scope="function"),
+):
+    """Set the mode of the E1 Air Purifier attached to the printer (#4064)."""
+    if mode not in AIR_PURIFIER_GEARS:
+        raise HTTPException(400, "Mode must be 'auto', 'max', 'standard', 'silent' or 'off'")
+
+    result = await db.execute(select(Printer).where(Printer.id == printer_id))
+    printer = result.scalar_one_or_none()
+    if not printer:
+        raise HTTPException(404, "Printer not found")
+
+    client = printer_manager.get_client(printer_id)
+    if not client:
+        raise HTTPException(400, "Printer not connected")
+    if not client.state.air_purifier.present:
+        raise HTTPException(400, "This printer does not report an air purifier")
+
+    if not client.set_air_purifier_mode(mode):
+        raise HTTPException(500, "Failed to set air purifier mode")
+
+    return {"success": True, "message": f"Air purifier set to {mode}"}
+
+
 @router.post("/{printer_id}/chamber-light")
 async def set_chamber_light(
     printer_id: int,
@@ -4840,7 +4872,9 @@ async def _after_refresh(printer_id: int, ams_id: int, slot_id: int, user_id: in
     await _apply_tag_preset_after_refresh(printer_id, ams_id, slot_id, user_id)
 
 
-async def _apply_tag_preset_after_refresh(printer_id: int, ams_id: int, slot_id: int, user_id: int | None) -> None:
+async def _apply_tag_preset_after_refresh(
+    printer_id: int, ams_id: int, slot_id: int, user_id: int | None, *, still_wanted: Callable[[], bool] | None = None
+) -> None:
     """The spool's own preset over the tag's profile after a Re-read RFID (#3514).
 
     Decided although the slot's filament id may not have changed: the spool can
@@ -4848,7 +4882,9 @@ async def _apply_tag_preset_after_refresh(printer_id: int, ams_id: int, slot_id:
     A re-read still running when this looks is decided by the AMS report that
     brings the tag's profile back (``tag_preset``). The user who asked for the
     re-read resolves a cloud preset, else whoever assigned the slot. Also run
-    after the queue's read before a job (``print_scheduler``). Never raises.
+    after the queue's read before a job (``print_scheduler``). ``still_wanted``
+    is asked under the lock, before anything is decided: a False skips it.
+    Never raises.
     """
     try:
         from backend.app.api.routes.inventory import _find_tray_in_ams_data
@@ -4879,6 +4915,8 @@ async def _apply_tag_preset_after_refresh(printer_id: int, ams_id: int, slot_id:
         # check: the printer's answer to a send must not be weighed before the
         # send is recorded.
         async with get_ams_assignment_lock(printer_id), async_session() as db:
+            if still_wanted is not None and not still_wanted():
+                return
             spoolman_on = (await get_setting(db, "spoolman_enabled") or "").lower() == "true"
             if spoolman_on:
                 row = (

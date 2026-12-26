@@ -625,6 +625,19 @@ class PrintOptionsResponse(BaseModel):
     filament_tangle_detect: bool = False
 
 
+class AirPurifierStatus(BaseModel):
+    """An E1 Air Purifier attached to the printer (#4064)."""
+
+    # "auto" | "max" | "standard" | "silent" | "off"; None for a mode not known yet
+    mode: str | None = None
+    pm25: int | None = None  # PM2.5 of the filtered exhaust, µg/m³
+    fan_rpm: int | None = None
+    # The purifier's own filter counter: used and rated life, as it reports them
+    filter_used: int | None = None
+    filter_life: int | None = None
+    filter_used_percent: int | None = None
+
+
 class NextPause(BaseModel):
     """The next pause the slicer put into the running print (#2984)."""
 
@@ -780,6 +793,8 @@ class PrinterStatus(BaseModel):
     left_aux_fan_speed: int | None = None
     # Chamber exhaust fan present (P2S/X2D External Exhaust Fan kit; airduct part id 3).
     exhaust_fan_present: bool = False
+    # E1 Air Purifier; None when none is attached (#4064)
+    air_purifier: AirPurifierStatus | None = None
     # Firmware version (from info.module[name="ota"].sw_ver)
     firmware_version: str | None = None
     # Developer LAN mode: True = enabled, False = disabled (MQTT encryption), None = unknown

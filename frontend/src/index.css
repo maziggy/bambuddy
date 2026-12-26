@@ -536,9 +536,17 @@ body {
   animation: spoolbuddy-optimized-ping 3.5s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
-.spoolbuddy-spool-glow {
-  transform: scale(2.0);
-  will-change: auto;
+/* Arc running around the spool icon while a tag is searched: transform only,
+   on its own layer, so the Pi doesn't repaint */
+@keyframes spoolbuddy-search-arc {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spoolbuddy-search-arc {
+  will-change: transform;
+  animation: spoolbuddy-search-arc 1s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -548,8 +556,8 @@ body {
     transform: scale(1.2);
   }
 
-  .spoolbuddy-spool-glow {
-    transition: none;
+  .spoolbuddy-search-arc {
+    animation: none;
   }
 }
 

@@ -63,6 +63,13 @@ async def _start(async_client, item_id: int, skip: bool = False):
     return await async_client.post(f"/api/v1/queue/{item_id}/start{query}")
 
 
+@pytest.fixture(autouse=True)
+def _printer_reports_trays():
+    """The questions are asked while the printer reports its trays (#4022)."""
+    with patch.object(scheduler, "start_mapping_unjudged", MagicMock(return_value=False)):
+        yield
+
+
 @pytest.fixture
 async def pinned_setup(printer_factory, archive_factory):
     printer = await printer_factory(name="X1C-1", model="X1C")

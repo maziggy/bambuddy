@@ -11,6 +11,7 @@ import {
   User,
   AlertCircle,
   Weight,
+  Wallet,
 } from 'lucide-react';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
 import { ThumbnailHoverPreview } from './ThumbnailHoverPreview';
@@ -41,18 +42,23 @@ function normalizeFilamentColor(raw: string | null | undefined): string | null {
 export function CompactHistoryRow({
   item,
   onRequeue,
+  requeueBusy = false,
   onRemove,
   timeFormat = 'system',
   hasPermission,
   canModify,
+  billingEnabled = false,
   t,
 }: {
   item: PrintQueueItem;
   onRequeue: () => void;
+  requeueBusy?: boolean;
   onRemove: () => void;
   timeFormat?: TimeFormat;
   hasPermission: (permission: Permission) => boolean;
   canModify: (resource: 'queue' | 'archives' | 'library', action: 'update' | 'delete' | 'reprint', createdById: number | null | undefined) => boolean;
+  // Shows the cost center the job was billed to (#4026)
+  billingEnabled?: boolean;
   t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   const config = STATUS_CONFIG[item.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.cancelled;
@@ -97,16 +103,20 @@ export function CompactHistoryRow({
         </span>
 
         <div className="flex items-center gap-0.5 shrink-0">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onRequeue}
-            disabled={!hasPermission('queue:create')}
-            title={!hasPermission('queue:create') ? t('queue.permissions.noRequeue') : t('queue.actions.requeue')}
-            className="text-bambu-green hover:text-bambu-green/80 hover:bg-bambu-green/10 p-1.5"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </Button>
+          {/* A printer-card upload's temporary file went when the job dispatched (#2819). */}
+          {!(item.cleanup_library_after_dispatch && !item.archive_id) && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={onRequeue}
+              disabled={requeueBusy || !hasPermission('queue:create')}
+              title={!hasPermission('queue:create') ? t('queue.permissions.noRequeue') : t('queue.actions.requeue')}
+              aria-label={t('queue.actions.requeue')}
+              className="text-bambu-green hover:text-bambu-green/80 hover:bg-bambu-green/10 p-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </Button>
+          )}
           <Button
             variant="ghost"
             size="sm"
@@ -160,6 +170,16 @@ export function CompactHistoryRow({
           >
             <User className="w-3 h-3" />
             <span className="truncate max-w-[120px]">{item.created_by_username}</span>
+          </span>
+        )}
+        {billingEnabled && item.cost_center_name && (
+          <span
+            data-testid="history-item-cost-center"
+            className="flex items-center gap-1 shrink-0"
+            title={t('queue.costCenter', { name: item.cost_center_name })}
+          >
+            <Wallet className="w-3 h-3" />
+            <span className="truncate max-w-[120px]">{item.cost_center_name}</span>
           </span>
         )}
       </div>

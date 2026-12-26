@@ -6,7 +6,7 @@
 // its own.
 
 import { useTranslation } from 'react-i18next';
-import { History, Hourglass, Pencil } from 'lucide-react';
+import { History, Hourglass, Pencil, Unlink } from 'lucide-react';
 import type { DryingPlan } from '../api/client';
 import { FilamentSlotCircle } from './FilamentSlotCircle';
 import { formatDateOnly, formatDurationFromHours, parseUTCDate } from '../utils/date';
@@ -39,6 +39,10 @@ export interface DryerTile {
   planTemp?: number | null;
   /** Opens the assign dialog for the slot (for a bypass row, its external input); absent when it cannot be assigned from here. */
   onAssign?: () => void;
+  /** Takes the assigned spool off the slot (for a bypass row, its external input), where the card offers Unassign; absent otherwise. Never set together with onAssign. */
+  onUnassign?: () => void;
+  /** An unassign is running: the button waits, as a second one would fail. */
+  unassigning?: boolean;
 }
 
 type TFn = (key: string, opts?: Record<string, unknown>) => string;
@@ -176,6 +180,21 @@ export function DryerSlotTiles({
                 />
               )}
             </span>
+            {tile.onUnassign && (
+              // Hidden until row hover or focus where a pointer can hover; on
+              // touch it stays. The click stays here: the popover remains open.
+              <button
+                type="button"
+                title={t('printers.drying.unassignSpool', { spool: tile.label })}
+                aria-label={t('printers.drying.unassignSpool', { spool: tile.label })}
+                data-testid={`drying-slot-unassign-${tile.slot}`}
+                disabled={tile.unassigning}
+                onClick={(e) => { e.stopPropagation(); tile.onUnassign?.(); }}
+                className={`shrink-0 -my-1 -mr-0.5 flex items-center justify-center self-stretch min-w-7 rounded-md text-bambu-gray-light enabled:hover:text-white enabled:hover:bg-bambu-dark-tertiary disabled:text-bambu-gray can-hover:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity ${DRYING_TOUCH_HEIGHT} ${DRYING_FOCUS_RING}`}
+              >
+                <Unlink className="w-[var(--pc-i25,10px)] h-[var(--pc-i25,10px)]" aria-hidden />
+              </button>
+            )}
             {recent && (
               <span className="shrink-0 flex items-center gap-1 text-bambu-gray-light tabular-nums" data-testid={`drying-slot-dried-${tile.slot}`}>
                 <History className="w-[var(--pc-i25,10px)] h-[var(--pc-i25,10px)]" aria-hidden />
@@ -213,7 +232,7 @@ export function DryerSlotTiles({
             {body}
           </button>
         ) : (
-          <div key={tile.slot} role="group" title={title} aria-label={title} data-testid={`drying-slot-${tile.slot}`} className={className}>
+          <div key={tile.slot} role="group" title={title} aria-label={title} data-testid={`drying-slot-${tile.slot}`} className={`${className} group`}>
             {body}
           </div>
         );

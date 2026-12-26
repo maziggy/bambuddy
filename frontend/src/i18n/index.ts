@@ -8,6 +8,7 @@ import { recoverFromMissingChunk } from '../utils/lazyPage';
 import en from './locales/en';
 
 const LOCALE_LOADERS: Record<string, () => Promise<{ default: ResourceLanguage }>> = {
+  cs: () => import('./locales/cs'),
   de: () => import('./locales/de'),
   es: () => import('./locales/es'),
   fr: () => import('./locales/fr'),
@@ -25,6 +26,38 @@ const LOCALE_LOADERS: Record<string, () => Promise<{ default: ResourceLanguage }
   uk: () => import('./locales/uk'),
 };
 
+/** A language's file with the plural forms it lacks filled in from `_other`.
+ *
+ *  The locale files carry English's two forms, `_one` and `_other`, and the
+ *  values are phrased to read right for any count. Czech, Polish, Russian and
+ *  Ukrainian also have `few` and `many`, and i18next asks for those: without
+ *  them it fell back to English, so "3 reprints" showed in Polish. */
+export function withPluralForms(resources: ResourceLanguage, language: string): ResourceLanguage {
+  let categories: string[];
+  try {
+    categories = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
+  } catch {
+    return resources;
+  }
+  const missing = categories.filter((category) => category !== 'one' && category !== 'other');
+  if (missing.length === 0) return resources;
+  const fill = (node: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) {
+      out[key] = value && typeof value === 'object' ? fill(value as Record<string, unknown>) : value;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (typeof value !== 'string' || !key.endsWith('_other')) continue;
+      const base = key.slice(0, -'_other'.length);
+      for (const category of missing) {
+        if (!(`${base}_${category}` in out)) out[`${base}_${category}`] = value;
+      }
+    }
+    return out;
+  };
+  return fill(resources as Record<string, unknown>) as ResourceLanguage;
+}
+
 /** Hands i18next a language's file when it needs that language. i18next
  *  loads it before switching, so the interface never shows a half-loaded
  *  language. */
@@ -38,7 +71,7 @@ export const localeBackend: BackendModule = {
       return;
     }
     load().then(
-      (module) => callback(null, module.default),
+      (module) => callback(null, withPluralForms(module.default, language)),
       (error) => {
         // A tab from before an update asks for a file the update deleted.
         void recoverFromMissingChunk().then((reloading) => {
@@ -49,7 +82,7 @@ export const localeBackend: BackendModule = {
   },
 };
 
-const SUPPORTED_LNGS = ['en', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'sv', 'tr', 'uk', 'zh-CN', 'zh-TW'];
+const SUPPORTED_LNGS = ['en', 'cs', 'de', 'es', 'fr', 'ja', 'it', 'ko', 'nl', 'pl', 'pt-BR', 'ru', 'sv', 'tr', 'uk', 'zh-CN', 'zh-TW'];
 const APPLIANCE_CONSUMED_KEY = 'bambuddy_appliance_locale_consumed';
 
 /** Keep `<html lang>` on the language in use. Left at "en", a page shown in

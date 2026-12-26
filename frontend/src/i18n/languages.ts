@@ -2,6 +2,7 @@
 // and the per-browser language menu (#3623).
 export const availableLanguages = [
   { code: 'en', name: 'English', nativeName: 'English' },
+  { code: 'cs', name: 'Czech', nativeName: 'Čeština' },
   { code: 'de', name: 'German', nativeName: 'Deutsch' },
   { code: 'es', name: 'Spanish', nativeName: 'Español' },
   { code: 'fr', name: 'French', nativeName: 'Français' },

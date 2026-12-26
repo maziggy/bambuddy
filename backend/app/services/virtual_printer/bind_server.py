@@ -23,6 +23,8 @@ import ssl
 import struct
 from pathlib import Path
 
+from backend.app.services.virtual_printer.tls_trust import tls_handler
+
 logger = logging.getLogger(__name__)
 
 BIND_PORT_PLAIN = 3000
@@ -112,11 +114,14 @@ class BindServer:
             for port in BIND_PORTS:
                 use_tls = port == BIND_PORT_TLS and tls_ctx is not None
                 try:
+                    # TLS: the handshake runs in tls_handler, so a slicer
+                    # refusing the certificate is seen and logged (#4030).
                     server = await asyncio.start_server(
-                        self._handle_client,
+                        tls_handler(tls_ctx, self._handle_client, self.bind_address, f"[{self.name}] Bind server")
+                        if use_tls and tls_ctx is not None
+                        else self._handle_client,
                         self.bind_address,
                         port,
-                        ssl=tls_ctx if use_tls else None,
                     )
                     self._servers.append(server)
                     logger.info(

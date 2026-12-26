@@ -116,6 +116,22 @@ def _run_of(row: SpoolUsageHistory, runs: list[PrintLogEntry]) -> PrintLogEntry 
     return match
 
 
+def spool_usage_cost(grams: float, spool_cost_per_kg: float | None, default_cost_per_kg: float) -> float | None:
+    """What ``grams`` off a built-in spool cost, or None if it has no price.
+
+    A spool's own price of 0 is free filament, and a cost that rounds to
+    0.00 is still a cost: both are 0.0, not None, or the archive prices those
+    grams at the default rate instead (#4011). A spool without a price is
+    charged at the default rate; with that at 0 too, nothing prices it."""
+    if spool_cost_per_kg is not None and spool_cost_per_kg >= 0:
+        cost_per_kg = spool_cost_per_kg
+    elif default_cost_per_kg > 0:
+        cost_per_kg = default_cost_per_kg
+    else:
+        return None
+    return round((grams / 1000.0) * cost_per_kg, 2)
+
+
 def _in_run(cost: float | None, grams: float, spoolman: bool, default_cost_per_kg: float) -> float:
     """What a row's cost put into its run's cost. A Spoolman charge without a
     price was covered at the default rate (``spoolman_run_cost``, or the
@@ -186,19 +202,25 @@ async def reprice_usage(
         ):
             follows_archive.add(latest.id)
 
+    # A run's built-in rows, before and after: (old cost, new cost) each.
+    run_rows: dict[int, list[tuple[float | None, float | None]]] = defaultdict(list)
+    not_built_in: set[int] = set()
     for row in rows:
         grams = row.weight_used or 0.0
         run = owner[row.id]
         if run is not None and run.id not in follows_archive:
             result.priced_runs.add(run.id)
+            if row.spool_id is None or row.spool_id not in spool_rates:
+                not_built_in.add(run.id)
+            else:
+                run_rows[run.id].append(
+                    (row.cost, spool_usage_cost(grams, spool_rates[row.spool_id], default_cost_per_kg))
+                )
         if row.spool_id is not None:
             if row.spool_id not in spool_rates:
                 continue  # the spool was deleted
-            cost_per_kg = spool_rates[row.spool_id]
-            if cost_per_kg is None:
-                cost_per_kg = default_cost_per_kg
             # As the usage tracker prices it at completion.
-            new_cost = round(grams / 1000.0 * cost_per_kg, 2) if cost_per_kg > 0 else None
+            new_cost = spool_usage_cost(grams, spool_rates[row.spool_id], default_cost_per_kg)
         elif row.spoolman_spool_id is not None:
             if spoolman_rates is None:
                 result.spoolman_unreachable += 1
@@ -221,6 +243,21 @@ async def reprice_usage(
         result.repriced += 1
         if run is not None and run.id not in follows_archive and delta:
             run.cost = round(max(0.0, (run.cost or 0.0) + delta), 2)
+    # A run whose spools all cost nothing logged no sum of them: completion
+    # read a total of 0 as no price and took the archive's figure, or none
+    # (#4011). It moves by no difference, so it gets its rows' sum, as
+    # completion now logs it. A run priced at start keeps that price.
+    runs_by_id = {run.id: run for runs in runs_by_archive.values() for run in runs}
+    for run_id, costs in run_rows.items():
+        run = runs_by_id[run_id]
+        if (
+            run_id in not_built_in
+            or run.planned_cost is not None
+            or any(old not in (None, 0.0) for old, _new in costs)
+            or any(new is None for _old, new in costs)
+        ):
+            continue
+        run.cost = round(sum(new or 0.0 for _old, new in costs), 2)
     if spoolman_rates is None and result.spoolman_unreachable:
         logger.warning(
             "[COST] Spoolman not reachable: %d usage record(s) kept their price", result.spoolman_unreachable

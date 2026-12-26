@@ -9,6 +9,7 @@ import { Button } from './Button';
 import { Toggle } from './Toggle';
 import { ConfirmModal } from './ConfirmModal';
 import { useToast } from '../contexts/ToastContext';
+import { NO_AUTOFILL, NO_AUTOFILL_SECRET } from '../utils/noAutofill';
 
 const EMPTY_FORM: OIDCProviderCreate = {
   name: '',
@@ -26,6 +27,7 @@ const EMPTY_FORM: OIDCProviderCreate = {
   icon_url: undefined,
   default_group_id: null,
   is_autologin: false,
+  autologin_remember: false,
 };
 
 // ─── Provider form (create / edit) ───────────────────────────────────────────
@@ -131,7 +133,7 @@ function ProviderForm({
         </div>
         <div>
           <label className={labelCls}>{t('settings.oidc.form.clientId')} <span className="text-red-700 dark:text-red-400">*</span></label>
-          <input className={inputCls} value={form.client_id} onChange={(e) => set('client_id', e.target.value)} placeholder="your-client-id" />
+          <input {...NO_AUTOFILL} className={inputCls} value={form.client_id} onChange={(e) => set('client_id', e.target.value)} placeholder="your-client-id" />
         </div>
         <div>
           <label className={labelCls}>
@@ -140,6 +142,7 @@ function ProviderForm({
             {isEdit && <span className="text-bambu-gray text-xs ml-1">({t('settings.oidc.form.secretHint')})</span>}
           </label>
           <input
+            {...NO_AUTOFILL_SECRET}
             className={inputCls}
             type="password"
             value={secretChanged ? form.client_secret : ''}
@@ -202,6 +205,18 @@ function ProviderForm({
             <p className="text-bambu-gray text-xs">{t('settings.oidc.form.autologinDesc')}</p>
           </div>
         </label>
+        {form.is_autologin && (
+          <label className="flex items-center gap-3 cursor-pointer w-full pl-6">
+            <Toggle
+              checked={form.autologin_remember ?? false}
+              onChange={(v) => set('autologin_remember', v)}
+            />
+            <div>
+              <p className="text-white text-sm">{t('settings.oidc.form.autologinRemember')}</p>
+              <p className="text-bambu-gray text-xs">{t('settings.oidc.form.autologinRememberDesc')}</p>
+            </div>
+          </label>
+        )}
       </div>
 
       <div>
@@ -598,6 +613,7 @@ export function OIDCProviderSettings() {
                     icon_url: provider.icon_url ?? undefined,
                     default_group_id: provider.default_group_id ?? null,
                     is_autologin: provider.is_autologin,
+                    autologin_remember: provider.autologin_remember,
                   }}
                   onSave={(data) => updateMutation.mutate({ id: provider.id, data })}
                   onCancel={() => setEditingId(null)}

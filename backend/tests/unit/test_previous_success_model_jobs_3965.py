@@ -126,7 +126,10 @@ class TestMatcher:
         assert all(call.args[0] != 1 for call in cached.call_args_list)
 
     async def test_a_failed_printer_that_prints_again_is_busy(self, queue_db):
-        result = await self._find(queue_db, PrintScheduler(), idle=lambda pid: False, failed_ids={1})
+        # A print runs on all three: the one on X1C-1 becomes its last (#4021).
+        result = await self._find(
+            queue_db, PrintScheduler(), idle=lambda pid: False, failed_ids={1}, printing_ids={1, 2, 3}
+        )
         assert result == (None, "Busy: X1C-1, X1C-2, X1C-3")
 
     async def test_a_forced_colour_wait_keeps_the_failed_printer(self, queue_db):

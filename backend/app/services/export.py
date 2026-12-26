@@ -53,6 +53,7 @@ _PER_PRINT_FIELDS = frozenset(
         "printer_name",
         "plate_id",
         "filament_type",
+        "filament_color",
         "filament_used_grams",
         "cost",
         "energy_kwh",
@@ -63,6 +64,9 @@ _PER_PRINT_FIELDS = frozenset(
         "duration_seconds",
         "started_at",
         "completed_at",
+        # Who started it and the queue job it came from (#3342).
+        "created_by_username",
+        "queue_item_id",
     }
 )
 
@@ -92,6 +96,7 @@ class ExportService:
         "plate_id",
         "project_name",
         "filament_type",
+        "filament_color",
         "filament_used_grams",
         "print_time_seconds",
         "layer_height",
@@ -109,6 +114,8 @@ class ExportService:
         "started_at",
         "completed_at",
         "created_at",
+        "created_by_username",
+        "queue_item_id",
     ]
 
     # Field labels for headers
@@ -127,6 +134,7 @@ class ExportService:
         "printer_id": "Printer ID",
         "project_name": "Project",
         "filament_type": "Filament Type",
+        "filament_color": "Filament Colour",
         "filament_used_grams": "Filament (g)",
         "print_time_seconds": "Print Time (s)",
         "layer_height": "Layer Height (mm)",
@@ -144,6 +152,8 @@ class ExportService:
         "started_at": "Started At",
         "completed_at": "Completed At",
         "created_at": "Created At",
+        "created_by_username": "Started By",
+        "queue_item_id": "Queue Item ID",
     }
 
     @classmethod
@@ -190,7 +200,11 @@ class ExportService:
         # than useless for reconciling anything (#2731).
         query = (
             select(PrintArchive)
-            .options(selectinload(PrintArchive.project), selectinload(PrintArchive.printer))
+            .options(
+                selectinload(PrintArchive.project),
+                selectinload(PrintArchive.printer),
+                selectinload(PrintArchive.created_by),
+            )
             .where(PrintArchive.deleted_at.is_(None))
             .order_by(PrintArchive.created_at.desc())
         )
@@ -386,10 +400,13 @@ class ExportService:
             elif field in _PER_PRINT_FIELDS and run is not None:
                 value = getattr(run, field, None)
                 # Runs logged before they kept these share their archive's.
-                if field in ("filament_type", "quantity") and value is None:
+                if field in ("filament_type", "filament_color", "quantity") and value is None:
                     value = getattr(archive, field)
             elif field == "printer_name":
                 value = archive.printer.name if archive.printer is not None else None
+            elif field == "created_by_username":
+                # Printed before runs were logged: whoever uploaded it.
+                value = archive.created_by.username if archive.created_by is not None else None
             elif field == "duration_seconds":
                 started, completed = archive.started_at, archive.completed_at
                 value = (

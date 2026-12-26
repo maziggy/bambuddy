@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, func
@@ -21,6 +22,10 @@ class PrintQueueItem(Base):
     # Target location filter for model-based assignment (only used with target_model)
     # When set, only printers in this location are considered
     target_location: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # More models the job may run on besides target_model (#2590): a JSON list of
+    # models from the same G-code family, e.g. '["P1S", "P1P"]' next to X1C.
+    # Picked per job; validated by the queue routes and again at dispatch.
+    extra_target_models: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Required filament types for model-based assignment (JSON array, e.g., '["PLA", "PETG"]')
     # Used by scheduler to validate printer has compatible filaments loaded
     required_filament_types: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -204,6 +209,17 @@ class PrintQueueItem(Base):
 
     # User tracking (who added this to the queue)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    @property
+    def extra_models(self) -> list[str]:
+        """``extra_target_models`` as a list; empty when unset or unreadable (#2590)."""
+        if not self.extra_target_models:
+            return []
+        try:
+            value = json.loads(self.extra_target_models)
+        except (TypeError, ValueError):
+            return []
+        return [m for m in value if isinstance(m, str) and m] if isinstance(value, list) else []
 
     # Relationships
     printer: Mapped["Printer"] = relationship()

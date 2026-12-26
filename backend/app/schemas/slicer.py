@@ -108,6 +108,27 @@ class MixedEdit(BaseModel):
         return self
 
 
+class ObjectRotation(BaseModel):
+    """Additional rotation for one build-plate object instance.
+
+    ``instance_index`` is the zero-based position of the instance in the
+    3MF's ``3D/3dmodel.model`` ``<build>`` list. That distinguishes copies
+    which share an ``objectid`` and its mesh. STL has exactly one instance,
+    at index 0. Printer XYZ angles are in degrees and follow the same X, Y,
+    then Z order as the Slice dialog's numeric controls and rotation handles.
+    """
+
+    instance_index: int = Field(ge=0)
+    x: float = Field(default=0, allow_inf_nan=False)
+    y: float = Field(default=0, allow_inf_nan=False)
+    z: float = Field(default=0, allow_inf_nan=False)
+    # Optional additive translations in millimetres, relative to the source
+    # instance's current centre. Z is deliberately not movable: print objects
+    # keep their existing relationship to the bed and its minimum-Z repair.
+    translate_x_mm: float = Field(default=0, allow_inf_nan=False)
+    translate_y_mm: float = Field(default=0, allow_inf_nan=False)
+
+
 class SliceRequest(BaseModel):
     """Body for `POST /library/files/{file_id}/slice`.
 
@@ -231,6 +252,15 @@ class SliceRequest(BaseModel):
             "source. ``>= 1`` slices that one plate."
         ),
     )
+    one_file_per_plate: bool = Field(
+        default=False,
+        description=(
+            "Only with ``plate=0`` on a 3MF that has several plates: slice each plate "
+            'on its own and save it as its own file ("<name> - plate N") instead of '
+            "one multi-plate 3MF (#2818). Ignored for any other plate and for a "
+            "source with a single plate."
+        ),
+    )
     export_3mf: bool = Field(
         default=False,
         description="If true, request a 3MF response with embedded G-code instead of raw G-code.",
@@ -345,6 +375,21 @@ class SliceRequest(BaseModel):
             "preset unchanged (#1337)."
         ),
     )
+    object_rotations: list[ObjectRotation] = Field(
+        default_factory=list,
+        max_length=1000,
+        description=(
+            "Additional printer XYZ rotations, in degrees, and X/Y translations, "
+            "in millimetres, for individual build-plate object instances. "
+            "Applied to a copy of the model before either slicer runs, including "
+            "embedded-settings and fallback paths. ``instance_index`` identifies "
+            "a 3MF build item, not its shared mesh object id. With auto_orient, "
+            "the slicer's automatic orientation takes precedence over the Euler "
+            "angles; user translations still apply. With auto_arrange, automatic "
+            "placement takes precedence over translations. Empty values leave the "
+            "source geometry untouched."
+        ),
+    )
     auto_orient: bool = Field(
         default=False,
         description=(
@@ -364,6 +409,23 @@ class SliceRequest(BaseModel):
             "regardless for cross-nozzle-class re-slices, where the source's "
             "coordinates land in the target's dead zone (#1493). Applies on the "
             "embedded-settings path too (#2548)."
+        ),
+    )
+
+    copies: int = Field(
+        default=1,
+        ge=1,
+        le=100,
+        description=(
+            "3MF only. How many copies of the plate to print on one bed (#3865). "
+            "Above 1, Bambuddy repeats every object on the plate that many times "
+            "(painting, modifiers and per-object settings kept) and slices with "
+            "auto-arrange on, whatever ``auto_arrange`` says: the slicer lays the "
+            "copies out, and the slice fails when they do not fit on the bed. "
+            "Needs one plate, so not ``plate=0``. ``object_rotations`` name the "
+            "source's own instances and apply to every copy; their moves are "
+            "ignored. An STL, or more than 400 objects with the copies, fails the "
+            "slice job."
         ),
     )
 
@@ -433,6 +495,9 @@ class SliceRequest(BaseModel):
             normalised.append("#" + value[1:].upper())
         self.filament_colours = normalised
 
+        if self.copies > 1 and self.plate == 0:
+            raise ValueError("copies need one plate: pick a plate instead of slicing all of them")
+
         # The slicer pairs the map with the loaded filaments index by index,
         # so a map of another length cannot mean what the caller intended.
         if self.filament_map is not None and len(self.filament_map) != len(self.filament_presets):
@@ -440,6 +505,10 @@ class SliceRequest(BaseModel):
                 f"filament_map has {len(self.filament_map)} entries but there are "
                 f"{len(self.filament_presets)} filament presets"
             )
+
+        instance_indexes = [rotation.instance_index for rotation in self.object_rotations]
+        if len(set(instance_indexes)) != len(instance_indexes):
+            raise ValueError("object_rotations must contain at most one entry per object instance")
         return self
 
 
@@ -461,6 +530,10 @@ class SliceResponse(BaseModel):
     # somewhere the user isn't looking, with no signal, is what made #2810
     # impossible to reproduce from the UI.
     external_write_fallback: str | None = None
+    # Every file the slice made, in plate order, when it made one per plate
+    # (``one_file_per_plate``); the fields above describe the first of them.
+    # ``None`` for a slice that made a single file.
+    library_file_ids: list[int] | None = None
 
 
 class SliceArchiveResponse(BaseModel):
@@ -474,3 +547,5 @@ class SliceArchiveResponse(BaseModel):
     filament_used_g: float
     filament_used_mm: float
     used_embedded_settings: bool = False
+    # As on SliceResponse: every archive the slice made, one per plate.
+    archive_ids: list[int] | None = None

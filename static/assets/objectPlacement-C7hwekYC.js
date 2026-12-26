@@ -1,0 +1,1 @@
+var e=Object.freeze({x:0,y:0,z:0}),t=Object.freeze({x:0,y:0});function n(e){return!!(e&&(e.x!==0||e.y!==0))}function r(e){return!!(e&&(e.x!==0||e.y!==0||e.z!==0))}export{r as i,e as n,n as r,t};

@@ -29,6 +29,7 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.printer import Printer
 from backend.app.services import bambu_ftp
 from backend.app.services.bambu_ftp import FileListResult
+from backend.tests.timelapse_listing import directories_from_results
 
 pytestmark = pytest.mark.asyncio
 
@@ -111,6 +112,7 @@ def _ftp(main_module, maker, monkeypatch, tmp_path, listing, *, state="RUNNING",
     status = SimpleNamespace(connected=True, state=state, sdcard=True, sdcard_reported=True, timelapse=True)
     monkeypatch.setattr(bambu_ftp, "list_files_async", _list)
     monkeypatch.setattr(bambu_ftp, "list_files_result_async", _list_result)
+    monkeypatch.setattr(bambu_ftp, "list_directories_result_async", directories_from_results())
     monkeypatch.setattr(bambu_ftp, "download_file_bytes_async", AsyncMock(return_value=b"x" * 1024))
     monkeypatch.setattr(bambu_ftp, "remote_file_settled", AsyncMock(return_value=True))
     monkeypatch.setattr(bambu_ftp, "delete_archived_timelapse", AsyncMock(return_value=True))

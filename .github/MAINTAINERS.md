@@ -36,15 +36,10 @@ Enable these rules:
 
 **Require status checks to pass**
 - [x] Require branches to be up to date before merging
-- Add these status checks (they appear after CI runs once):
-  - `Backend Lint`
-  - `Backend Type Check`
-  - `Backend Tests`
-  - `Frontend Lint`
-  - `Frontend Type Check`
-  - `Frontend Tests`
-  - `Frontend Build`
-  - `Docker Build`
+- Add this one status check (it appears after CI runs once):
+  - `CI Result`
+- `CI Result` passes only when every gating job in `ci.yml` passed or was
+  skipped, so new jobs are added to its `needs:` list, not to the rule.
 
 **Block force pushes** - Prevents history rewriting
 
@@ -60,18 +55,27 @@ The CI workflow (`.github/workflows/ci.yml`) runs on:
 - All pull requests to `main`
 - All pushes to `main`
 
+Pull requests into `dev` don't trigger it: the full suite runs locally
+during review. PRs by the repository owner skip every job.
+
 ### Jobs
 
-| Job | Purpose | Required for PR |
-|-----|---------|-----------------|
+| Job | Purpose | Counts for `CI Result` |
+|-----|---------|------------------------|
 | `backend-lint` | Ruff linting + format check | Yes |
 | `backend-typecheck` | basedpyright against the baseline (pinned env, `requirements-typecheck.lock`) | Yes |
-| `backend-tests` | Unit tests | Yes |
-| `frontend-lint` | ESLint | Yes |
+| `backend-security` | pip-audit | No (warning: it also fails on advisories with no fix) |
+| `backend-tests` | Backend tests, 4 shards | Yes |
+| `spoolbuddy-tests` | SpoolBuddy daemon tests | Yes |
+| `backend-postgres-upgrade` | Upgrade from older releases on PostgreSQL | Yes |
+| `frontend-lint` | ESLint + knip | Yes |
+| `frontend-security` | npm audit, fails on fixable high/critical | Yes |
 | `frontend-typecheck` | TypeScript compilation | Yes |
 | `frontend-tests` | Vitest unit tests | Yes |
 | `frontend-build` | Vite production build | Yes |
-| `docker-build` | Docker image builds | Yes |
+| `docker-backend-tests` | Backend tests in the Docker image, 4 shards | Yes |
+| `docker-test` | Docker image build and integration tests | Yes |
+| `ci-result` | Fails unless every job above marked Yes passed or was skipped | Required |
 
 ### Fixing CI Failures
 

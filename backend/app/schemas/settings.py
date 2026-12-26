@@ -106,6 +106,13 @@ class AppSettings(BaseModel):
             "when the print height is unknown or another job is queued for the printer."
         ),
     )
+    delete_timelapse_from_printer: bool = Field(
+        default=False,
+        description=(
+            "Delete a timelapse from the printer once its download to the archive is complete and "
+            "size-checked. Off (the default) keeps the videos on the printer's storage."
+        ),
+    )
     default_filament_cost: float = Field(default=25.0, description="Default filament cost per kg")
     currency: str = Field(default="USD", description="Currency for cost tracking")
     energy_cost_per_kwh: float = Field(default=0.15, description="Electricity cost per kWh for energy tracking")
@@ -585,6 +592,13 @@ class AppSettings(BaseModel):
         default=False,
         description="Require per-printer plate-clear confirmation before starting queued prints on finished printers",
     )
+    queue_wake_awaiting_plate_clear: bool = Field(
+        default=False,
+        description=(
+            "Switch on a printer waiting for plate-clear confirmation for a job queued on it; "
+            "off keeps it off until the plate is confirmed (#3345)"
+        ),
+    )
     queue_shortest_first: bool = Field(
         default=False,
         description="Shortest Job First — scheduler prioritizes shorter print jobs over longer ones",
@@ -903,6 +917,7 @@ class AppSettingsUpdate(BaseModel):
     save_thumbnails: bool | None = None
     capture_finish_photo: bool | None = None
     finish_photo_restore_plate: bool | None = None
+    delete_timelapse_from_printer: bool | None = None
     default_filament_cost: float | None = None
     currency: str | None = None
     energy_cost_per_kwh: float | None = None
@@ -1016,6 +1031,7 @@ class AppSettingsUpdate(BaseModel):
     finance_budget_reset_day: int | None = Field(default=None, ge=1, le=31)
     finance_budget_reset_timezone: str | None = None
     require_plate_clear: bool | None = None
+    queue_wake_awaiting_plate_clear: bool | None = None
     queue_shortest_first: bool | None = None
     queue_loaded_filament_first: bool | None = None
     queue_reread_unidentified_spools: bool | None = None

@@ -81,6 +81,26 @@ def spool_override_identity(spool: Spool) -> SpoolIdentity:
     return SpoolIdentity(type=tray_type, color=color, tray_info_idx=idx)
 
 
+def forced_variant(tray_info_idx: str | None) -> str:
+    """The variant a forced colour match holds a slot to: the preset id, or "" for none.
+
+    A generic preset (Generic PLA GFL99 ...) names no variant: a file sliced
+    with it asks for no brand, and Bambuddy gives it to every spool that has no
+    preset of its own (#3273). Counting it as one turned away a SUNLU spool for
+    a file sliced with Generic PLA (#4036).
+    """
+    idx = (tray_info_idx or "").strip()
+    if idx in _GENERIC_IDS or (idx.startswith("GF") and idx.endswith("99")):
+        return ""
+    return idx
+
+
+def forced_variants_match(a_idx: str | None, b_idx: str | None) -> bool:
+    """True unless both sides name a variant and the variants differ (#2650, #4036)."""
+    a, b = forced_variant(a_idx), forced_variant(b_idx)
+    return not (a and b and a != b)
+
+
 def identity_matches(
     a_type: str | None,
     a_color: str | None,
@@ -94,4 +114,4 @@ def identity_matches(
         return False
     if not forced_colors_match(a_color, b_color):
         return False
-    return not (a_idx and b_idx and a_idx != b_idx)
+    return forced_variants_match(a_idx, b_idx)

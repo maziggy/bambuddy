@@ -68,6 +68,34 @@ class TestASpaceAtEitherEnd:
         assert not _subtask_names_match("Benchy", "...")
 
 
+class TestSymbolsComeBackAsUnderscores:
+    """#4109: the printer swaps "!", "@" and "#" for "_" as it does spaces.
+    The names and echoes are verbatim from the reporter's A1 mini."""
+
+    @pytest.mark.parametrize(
+        "filename,echo",
+        [
+            ("Cone!.gcode.3mf", "Cone_"),
+            ("C@!e#.gcode.3mf", "C__e_"),
+            ("C@!e#$.gcode.3mf", "C__e_$"),
+            ("Dummy_13_-_version_1.0!.gcode.3mf", "Dummy_13_-_version_1.0_"),
+        ],
+    )
+    def test_the_echo_matches_the_file_it_was_sent_as(self, filename, echo):
+        assert _subtask_names_match(_subtask_name_from_filename(filename), echo)
+
+    def test_a_symbol_the_printer_keeps_still_matches(self):
+        """The same printer echoed "Cone!" unchanged on another run."""
+        assert _subtask_names_match("Cone!", "Cone!")
+
+    def test_letters_and_digits_still_have_to_agree(self):
+        assert not _subtask_names_match("Cone!", "Cube_")
+        assert not _subtask_names_match("Dummy_13_-_version_1.0!", "Dummy_13_-_version_1.1_")
+
+    def test_a_truncated_echo_keeps_its_marker(self):
+        assert _subtask_names_match("Dummy 13 - Version 1.0!", "Dummy_13_-_Ver...")
+
+
 class TestTruncation:
     """The printer cuts long names and marks the cut with '...'.
 

@@ -147,8 +147,26 @@ describe('ArchivesPage', () => {
       );
       render(<ArchivesPage />);
 
-      const time = (await screen.findByText('-10%')).parentElement!;
+      const time = (await screen.findByText('+11%')).parentElement!;
       expect(time.getAttribute('title')).toContain('Estimated: 30m');
+    });
+
+    it.each([
+      { name: 'a slow print', actual: 8190, estimate: 4260, accuracy: 52, badge: '+92%', colour: 'text-orange-700' },
+      { name: 'a fast print', actual: 5400, estimate: 7200, accuracy: 133.3, badge: '-25%', colour: 'text-blue-700' },
+      { name: 'a print within 5%', actual: 3690, estimate: 3600, accuracy: 97.6, badge: '+3%', colour: 'text-bambu-green' },
+      { name: 'a print just over 5%', actual: 3790, estimate: 3600, accuracy: 95, badge: '+5%', colour: 'text-orange-700' },
+    ])('shows how far $name was from its estimate (#4100)', async ({ actual, estimate, accuracy, badge, colour }) => {
+      server.use(
+        http.get('/api/v1/archives/', () =>
+          HttpResponse.json([
+            { ...mockArchives[1], actual_time_seconds: actual, time_estimate_seconds: estimate, time_accuracy: accuracy },
+          ])
+        )
+      );
+      render(<ArchivesPage />);
+
+      expect(await screen.findByText(badge)).toHaveClass(colour);
     });
 
     it('shows printer name', async () => {

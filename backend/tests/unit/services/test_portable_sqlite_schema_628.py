@@ -59,8 +59,14 @@ def _table_info(connection: sqlite3.Connection, table: str) -> dict[str, sqlite3
 
 
 def _foreign_keys(connection: sqlite3.Connection, table: str) -> set[tuple[str, str, str, str]]:
+    # SQLite spells a missing ON DELETE as NO ACTION; the ORM leaves it empty.
     return {
-        (row["table"], row["from"], row["to"], (row["on_delete"] or "").upper())
+        (
+            row["table"],
+            row["from"],
+            row["to"],
+            "" if (row["on_delete"] or "").upper() == "NO ACTION" else (row["on_delete"] or "").upper(),
+        )
         for row in connection.execute(f'PRAGMA foreign_key_list("{table}")')
     }
 
@@ -172,15 +178,42 @@ def test_indexes_survive(exported):
         assert declared <= _named_indexes(exported, table.name), table.name
 
 
-def test_parents_are_created_before_their_children():
+def test_parents_are_created_before_their_children_where_the_schema_allows_it():
+    """Best effort, and it has to be: the schema has a cycle.
+
+    ``print_archives.source_library_file_id`` points at ``library_files`` and
+    ``library_files.archive_id`` back at ``print_archives`` (same for the queue).
+    No order can put both first, and SQLite does not need one — it resolves a
+    foreign key by name when a row is written. What the export must not do is lose
+    a table or a rule because of it.
+    """
     ordered = [table.name for table in ordered_tables(Base.metadata)]
+    assert sorted(ordered) == sorted(Base.metadata.tables)
     position = {name: index for index, name in enumerate(ordered)}
-    for table in Base.metadata.tables.values():
-        for foreign_key in table.foreign_keys:
-            parent = foreign_key.column.table.name
-            if parent == table.name:
+    parents = {
+        table.name: {fk.column.table.name for fk in table.foreign_keys} - {table.name}
+        for table in Base.metadata.tables.values()
+    }
+
+    def reaches(start: str, target: str) -> bool:
+        seen: set[str] = set()
+        stack = [start]
+        while stack:
+            current = stack.pop()
+            if current == target:
+                return True
+            if current in seen:
                 continue
-            assert position[parent] < position[table.name], (parent, table.name)
+            seen.add(current)
+            stack.extend(parents.get(current, ()))
+        return False
+
+    for child, own_parents in parents.items():
+        for parent in own_parents:
+            if reaches(parent, child):
+                # The two are in one cycle; whichever comes second violates this.
+                continue
+            assert position[parent] < position[child], (parent, child)
 
 
 def test_a_non_constant_default_is_dropped_instead_of_breaking_the_table():

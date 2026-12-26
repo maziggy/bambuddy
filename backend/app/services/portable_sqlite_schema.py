@@ -177,18 +177,27 @@ def _parents(table: Table) -> set[str]:
 def ordered_tables(metadata: MetaData) -> list[Table]:
     """Tables with their parents first, so the generated schema reads top-down.
 
-    SQLite resolves a forward reference lazily, so a cycle (there is none today)
-    falls back to metadata order instead of failing the export.
+    Best effort, because the schema contains a cycle:
+    ``print_archives.source_library_file_id`` points at ``library_files`` and
+    ``library_files.archive_id`` back at ``print_archives`` (``print_batches`` and
+    ``print_queue`` likewise). No order satisfies both directions, and SQLite does
+    not need one — it resolves a foreign key by name when a row is written, not
+    when the table is created. So the walk emits a table as soon as every parent
+    is out; when a cycle blocks the rest, it breaks the fewest edges it can (the
+    table with the most parents already emitted, name as tie-break) and carries on.
+    Only the edges inside a cycle are ever violated.
     """
     known = {table.name: table for table in metadata.tables.values()}
+    parents = {name: _parents(table) & set(known) for name, table in known.items()}
     pending = list(known.values())
     ordered: list[Table] = []
     emitted: set[str] = set()
     while pending:
-        ready = [table for table in pending if _parents(table) <= emitted]
+        ready = [table for table in pending if parents[table.name] <= emitted]
         if not ready:
-            ordered.extend(pending)
-            break
+            ready = [
+                max(pending, key=lambda table: (len(parents[table.name] & emitted), [-ord(c) for c in table.name]))
+            ]
         for table in ready:
             ordered.append(table)
             emitted.add(table.name)

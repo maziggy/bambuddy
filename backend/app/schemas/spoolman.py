@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field, model_validator
@@ -62,3 +63,6 @@ class SpoolmanSlotAssignmentEnriched(BaseModel):
     ams_label: str | None
     # e.g. "H3C": labels its AMS 3H slots "3H-n" and its external inputs "Ext-n"
     printer_model: str | None = None
+    # Nothing reached the printer yet, it was offline at assign time (#3771)
+    pending_config: bool = False
+    assigned_at: datetime

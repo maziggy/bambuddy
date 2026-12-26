@@ -245,6 +245,10 @@ describe('AssignToAmsModal', () => {
   });
 
   it('keeps the kiosk layout full-screen while selecting a printer', async () => {
+    vi.mocked(api.getPrinters).mockResolvedValue([
+      { id: 7, name: 'Farm Printer 7', is_active: true },
+      { id: 8, name: 'Farm Printer 8', is_active: true },
+    ] as never);
     render(
       <AssignToAmsModal
         isOpen={true}

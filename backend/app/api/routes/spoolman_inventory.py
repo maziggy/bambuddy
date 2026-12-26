@@ -1752,6 +1752,8 @@ async def get_all_spoolman_slot_assignments(
                 spoolman_spool_id=s.spoolman_spool_id,
                 ams_label=_ams_label_for(s.printer_id, s.ams_id),
                 printer_model=s.printer.model if s.printer else None,
+                pending_config=s.pending_config,
+                assigned_at=s.assigned_at,
             )
         )
     return enriched

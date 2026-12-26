@@ -78,7 +78,14 @@ export function FloatingLayer({
           }),
         ],
       }).then(({ x, y }) => {
-        Object.assign(layer.style, { left: `${x}px`, top: `${y}px` });
+        // The 120px height floor can exceed the space beside the anchor. Overlap
+        // the anchor then instead of leaving the first entries off-screen.
+        const { height, bottom } = anchor.getBoundingClientRect();
+        const anchorVisible = height > 0 && bottom > 0 && bottom - height < window.innerHeight;
+        const top = anchorVisible
+          ? Math.max(8, Math.min(y, window.innerHeight - layer.offsetHeight - 8))
+          : y;
+        Object.assign(layer.style, { left: `${x}px`, top: `${top}px` });
       });
     });
   }, [anchorRef, matchAnchorWidth, open, placement, portalContainer]);

@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ApiError, api, getAuthSessionId, subscribeAuthSession, getAuthToken, getTokenExpiry, getBrowserSessionExpiry, setAuthToken, setBrowserSession } from '../api/client';
+import { ApiError, api, getAuthSessionId, subscribeAuthSession, getAuthToken, getTokenExpiry, getBrowserSessionExpiry, getBrowserSessionRenewAt, setAuthToken, setBrowserSession } from '../api/client';
 import type { LoginResponse, Permission, TokenPersistence, UserResponse } from '../api/client';
 
 // Renew the token this long before it actually expires, so a request made
@@ -53,15 +53,23 @@ function consumeKioskCredential(): string | null {
   return token?.startsWith('bb_') ? token : null;
 }
 
-function applyBrowserStatus(expiry: number | null | undefined) {
+function applyBrowserStatus(expiry: number | null | undefined, renewAt?: number | null) {
   if (typeof expiry === 'number' || getBrowserSessionExpiry() !== null) {
-    setBrowserSession(expiry ?? null);
+    setBrowserSession(expiry ?? null, false, renewAt ?? null);
   }
 }
 
 function sessionExpiry(): number | null {
   const token = getAuthToken();
   return getBrowserSessionExpiry() ?? (token ? getTokenExpiry(token) : null);
+}
+
+/** Renew while the app is in use rather than only right before expiry, so an
+ *  active user stays signed in. A failed attempt waits before the next one. */
+function renewalDue(expiry: number, retryAfter: number): number {
+  const latest = expiry * 1000 - REFRESH_BUFFER_MS;
+  const renewAt = getBrowserSessionRenewAt();
+  return renewAt === null ? latest : Math.min(latest, Math.max(renewAt * 1000, retryAfter));
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -81,6 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const mountedRef = useRef(true);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renewalRef = useRef<Promise<LoginResponse> | null>(null);
+  const renewalRetryAfterRef = useRef(0);
 
   useEffect(() => {
     if (!window.BroadcastChannel) return;
@@ -111,14 +120,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const exp = sessionExpiry();
     if (exp === null) return;
 
-    const msUntilRefresh = exp * 1000 - Date.now() - REFRESH_BUFFER_MS;
+    const msUntilRefresh = renewalDue(exp, renewalRetryAfterRef.current) - Date.now();
     const delay = Math.max(5000, Math.min(msUntilRefresh, MAX_TIMEOUT_MS));
 
     refreshTimerRef.current = setTimeout(async () => {
       if (!mountedRef.current) return;
       const currentExp = sessionExpiry();
       if (currentExp === null) return;
-      if (currentExp * 1000 - Date.now() > REFRESH_BUFFER_MS) {
+      if (renewalDue(currentExp, renewalRetryAfterRef.current) > Date.now()) {
         // Delay was clamped to MAX_TIMEOUT_MS and the token isn't actually due yet.
         scheduleTokenRefresh();
         return;
@@ -133,7 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const sameCheck = check === authStatusCheckRef.current;
         if (typeof resp.session_expires_at === 'number') {
           if (resp.session_expires_at <= currentExp) return;
-          setBrowserSession(resp.session_expires_at);
+          setBrowserSession(resp.session_expires_at, false, resp.session_renew_at ?? null);
         } else if (getAuthToken() && resp.access_token) {
           setAuthToken(resp.access_token);
         } else return;
@@ -143,6 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ? { ...previous, session: renewedSession } : null);
         scheduleTokenRefresh();
       } catch {
+        renewalRetryAfterRef.current = Date.now() + REFRESH_BUFFER_MS;
         if (getBrowserSessionExpiry() !== null) window.dispatchEvent(new Event('auth:recheck'));
       } finally {
         if (renewalRef.current === renewal) renewalRef.current = null;
@@ -188,7 +198,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setVerifiedAuthMode(status.auth_enabled);
       if (status.auth_enabled) {
-        applyBrowserStatus(status.session_expires_at);
+        applyBrowserStatus(status.session_expires_at, status.session_renew_at);
         const requestSession = getAuthSessionId();
         if (getBrowserSessionExpiry() !== null || getAuthToken()) {
           let currentUser: UserResponse | null = null;
@@ -293,7 +303,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthEnabled(status.auth_enabled);
         setVerifiedAuthMode(status.auth_enabled);
         setRequiresSetup(status.requires_setup);
-        applyBrowserStatus(status.auth_enabled ? status.session_expires_at : null);
+        applyBrowserStatus(status.auth_enabled ? status.session_expires_at : null, status.session_renew_at);
         requestSession = getAuthSessionId();
         if (!status.auth_enabled || (getBrowserSessionExpiry() === null && !getAuthToken())) {
           setUser(null);
@@ -369,10 +379,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loading, authRetrying, requiresSetup, authEnabled]);
 
   const completeLogin = (response: LoginResponse) => {
-    const { user: userObj, session_expires_at: expiry } = response;
+    const { user: userObj, session_expires_at: expiry, session_renew_at: renewAt } = response;
     if (!userObj || typeof expiry !== 'number') throw new Error('Invalid browser session response');
     authStatusCheckRef.current += 1;
-    setBrowserSession(expiry, true);
+    setBrowserSession(expiry, true, renewAt ?? null);
     browserSessionChannel.current?.postMessage('changed');
     setUser(userObj);
     setAuthRetrying(false);

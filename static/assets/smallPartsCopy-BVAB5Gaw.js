@@ -1,1 +1,0 @@
-import{n as e}from"./jsx-runtime-Cep7Dz2p.js";import{a as t,i as n}from"./i18n-BZVu3Z3o.js";function r(e,t={}){return n.t(`orders.runtimeDomain.smallParts.${e}`,t)}function i(){return n.resolvedLanguage||n.language||`en`}function a(n){let{t:r}=e(void 0,n?{lng:t(n)}:void 0);return(e,t={})=>r(`orders.runtimeDomain.smallParts.${e}`,t)}export{r as n,a as r,i as t};

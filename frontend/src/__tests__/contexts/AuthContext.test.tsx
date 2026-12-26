@@ -414,6 +414,44 @@ describe('AuthContext', () => {
       await waitFor(() => expect(result.current.user?.username).toBe('alice'));
       expect(getBrowserSessionExpiry()).toBe(expiry);
     });
+
+    it('renews an open session long before it expires and backs off after a failure', async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const day = 24 * 3600;
+      const refresh = vi.spyOn(api, 'refreshToken')
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue({ session_expires_at: now + day, session_renew_at: now + day / 12 });
+      const timers = vi.spyOn(globalThis, 'setTimeout');
+      const scheduled = (min: number, max: number) => timers.mock.calls
+        .find(([, delay]) => delay !== undefined && delay >= min && delay <= max)?.[0] as (() => void) | undefined;
+      server.use(
+        http.get('/api/v1/auth/status', () => HttpResponse.json({
+          auth_enabled: true, requires_setup: false, session_expires_at: now + day / 2, session_renew_at: now - 60,
+        })),
+        http.get('/api/v1/auth/me', () => HttpResponse.json({
+          id: 1, username: 'alice', is_active: true, permissions: [], groups: [],
+        })),
+      );
+      try {
+        const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
+        await waitFor(() => expect(result.current.user?.username).toBe('alice'));
+        await waitFor(() => expect(scheduled(5000, 5000)).toBeDefined());
+        act(() => { scheduled(5000, 5000)!(); });
+        expect(refresh).toHaveBeenCalledTimes(1);
+
+        // The failed attempt is retried after five minutes, not every five seconds.
+        await waitFor(() => expect(scheduled(280_000, 300_000)).toBeDefined());
+        const retry = scheduled(280_000, 300_000)!;
+        const clock = vi.spyOn(Date, 'now').mockReturnValue((now + 301) * 1000);
+        await act(async () => { retry(); });
+        clock.mockRestore();
+        expect(refresh).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(getBrowserSessionExpiry()).toBe(now + day));
+      } finally {
+        timers.mockRestore();
+        refresh.mockRestore();
+      }
+    });
   });
 
   it('recovers the kiosk cookie session when the auth status endpoint returns', async () => {

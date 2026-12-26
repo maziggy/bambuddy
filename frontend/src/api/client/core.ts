@@ -53,8 +53,12 @@ export function setAuthToken(token: string | null) {
 export const getAuthToken = () => authToken;
 let browserSessionExpiry: number | null = null;
 export const getBrowserSessionExpiry = () => browserSessionExpiry;
+/** When the server wants an open app to renew; null keeps renewal just before expiry. */
+let browserSessionRenewAt: number | null = null;
+export const getBrowserSessionRenewAt = () => browserSessionRenewAt;
 
-export function setBrowserSession(expiry: number | null, newLogin = false) {
+export function setBrowserSession(expiry: number | null, newLogin = false, renewAt: number | null = null) {
+  browserSessionRenewAt = expiry === null ? null : renewAt;
   updateAuthSession(null, expiry, newLogin);
 }
 

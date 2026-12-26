@@ -329,6 +329,10 @@ export default {
     installApp: 'Uygulamayı yükle',
     installAppSuccess: 'PrintOps yüklendi',
     installAppIosHint: 'PrintOps’u iPhone veya iPad’inize yüklemek için: Safari’deki Paylaş düğmesine dokunun ve “Ana Ekrana Ekle”yi seçin.',
+    more: 'Daha fazla',
+    swUpdateReady: 'Yeni bir uygulama sürümü hazır.',
+    swUpdateReload: 'Yeniden yükle',
+    offlineBanner: 'Bağlantı yok — PrintOps çevrimdışı ve önbelleğe alınmış verileri gösteriyor.',
   },
 
   printops: {
@@ -6119,6 +6123,7 @@ export default {
       verifyingButton: 'Doğrulanıyor...',
       backToLogin: '← Girişe dön',
       orContinueWith: 'veya şununla devam edin',
+      oidcStandaloneHint: 'Oturum açma sayfası Safari’de açılırsa orada oturum açmayı tamamlayın, ardından PrintOps’a geri dönün.',
       signInWith: '{{provider}} ile giriş yap',
       enterCode: 'Lütfen doğrulama kodunu girin',
       sendCodeFailed: 'Doğrulama kodu gönderilemedi',

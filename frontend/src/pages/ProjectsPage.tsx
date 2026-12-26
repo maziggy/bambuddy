@@ -175,7 +175,7 @@ export function ProjectModal({ project, draft, onClose, onSave, isLoading, curre
     // 1rem each side, hence the 2rem subtraction below.
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
       <div role="dialog" aria-modal="true" aria-labelledby={headingId}
-        className={`bg-bambu-dark-secondary rounded-lg w-full max-w-md border border-bambu-dark-tertiary flex flex-col max-h-[calc(100vh-2rem)] ${draft ? '[&_.text-bambu-gray]:text-table-secondary' : ''}`}
+        className={`bg-bambu-dark-secondary rounded-lg w-full max-w-md border border-bambu-dark-tertiary flex flex-col max-h-[calc(100dvh-2rem)] ${draft ? '[&_.text-bambu-gray]:text-table-secondary' : ''}`}
         onKeyDown={event => { if (event.key === 'Escape' && !isLoading) onClose(); }}>
         <div className="p-4 border-b border-bambu-dark-tertiary flex-shrink-0">
           <h2 id={headingId} className="text-lg font-semibold text-white">

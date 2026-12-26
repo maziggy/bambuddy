@@ -1078,11 +1078,11 @@ export function PrintModal(props: PrintModalProps) {
 
   return (
     <div
-      className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
+      className="fixed inset-x-0 top-0 bottom-0 bg-black/70 flex items-center justify-center z-50 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]"
       onClick={isSubmitting ? undefined : onClose}
     >
       <Card
-        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+        className="w-full max-w-2xl max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <CardContent className="p-0">

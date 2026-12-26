@@ -412,13 +412,33 @@ body {
   touch-action: manipulation;
 }
 
-/* Safe area insets for notched devices */
+/* Safe area insets for notched devices.
+
+   Exposed as --safe-* variables so every fixed surface (header, drawer,
+   tab bar, dialogs) uses one shared source of truth — and tests can
+   override the insets, because env() is 0 outside a real device. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
 .safe-area-bottom {
-  padding-bottom: env(safe-area-inset-bottom, 0);
+  padding-bottom: var(--safe-bottom);
 }
 
 .safe-area-top {
-  padding-top: env(safe-area-inset-top, 0);
+  padding-top: var(--safe-top);
+}
+
+/* Height of the mobile bottom tab bar including the home-indicator inset.
+   The Layout sets this on the document root while the tab bar is actually
+   rendered (phones in the main app) and resets it otherwise, so routes
+   without the bar keep their previous geometry. Consumed by the main content
+   padding, the toast placement and the bug-report FAB. */
+:root {
+  --bottom-chrome: 0px;
 }
 
 /* Hide scrollbar but keep functionality */
@@ -681,7 +701,8 @@ main:has(> [data-warehouse-paged-layout]) {
 }
 
 main[data-compact-layout]:has(> [data-warehouse-paged-layout]) {
-  block-size: calc(100dvh - 3.5rem);
+  /* The compact header is 3.5rem plus the status-bar/Dynamic Island inset. */
+  block-size: calc(100dvh - 3.5rem - var(--safe-top));
 }
 
 [data-warehouse-paged-layout] {

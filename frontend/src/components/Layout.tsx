@@ -8,6 +8,10 @@ import { useTheme } from '../contexts/ThemeContext';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
 import { CameraOverlayButton, CameraOverlayProvider } from './CameraOverlayLauncher';
 import { InstallAppButton } from './InstallAppButton';
+import { IosInstallHint } from './IosInstallHint';
+import { MobileTabBar } from './MobileTabBar';
+import { OfflineBanner, SwUpdateBanner } from './StatusBanners';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { SwitchbarPopover } from './SwitchbarPopover';
 import { useQuery, useQueries } from '@tanstack/react-query';
 import { api, supportApi, pendingUploadsApi, type Permission } from '../api/client';
@@ -23,6 +27,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { Card, CardHeader, CardContent } from './Card';
 import { parseUTCDate } from '../utils/date';
+import { selectMobileTabItems } from '../utils/mobileTabBar';
 import { plateCheckFailureText } from '../utils/plateCheck';
 import { Button } from './Button';
 import { BugReportBubble } from './BugReportBubble';
@@ -539,6 +544,25 @@ export function Layout() {
     return result;
   })();
 
+  // Bottom tab bar (phones only): the core operator destinations — status,
+  // printers, queue — selected and ordered through the same permission- and
+  // order-aware sidebar list. Reordering or hiding in the sidebar settings
+  // changes the bar; a user without a permission does not see the tab.
+  const mobileTabItems = selectMobileTabItems(orderedSidebarIds, navItemsMap);
+
+  // The G-code viewer is a fullscreen tool with its own bottom toolbar;
+  // neither the bar nor the extra main padding applies there.
+  const showMobileTabBar = isSidebarCompact && !location.pathname.startsWith('/gcode-viewer') && mobileTabItems.length > 0;
+
+  // Raise bottom-anchored chrome (main padding, toasts, bug-report FAB) only
+  // while the tab bar is actually rendered — a CSS media query would leak
+  // the offset to routes without the bar (camera page, G-code viewer, kiosk).
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--bottom-chrome', showMobileTabBar ? 'calc(3.5rem + var(--safe-bottom))' : '0px');
+    return () => root.style.setProperty('--bottom-chrome', '0px');
+  }, [showMobileTabBar]);
+
   // Show update banner if update available and not dismissed for this version.
   // Suppressed when running as a Home Assistant addon — HA Supervisor surfaces
   // its own update notification in the HA UI, so the in-app banner is duplicate
@@ -595,6 +619,11 @@ export function Layout() {
       setMobileDrawerOpen(false);
     }
   }, [location.pathname, isSidebarCompact]);
+
+  // Lock body scroll while the compact drawer is open so the page behind
+  // neither scrolls nor rubber-bands (iOS scroll chaining). The shared
+  // counter keeps a modal opened on top of the drawer from unlocking early.
+  useBodyScrollLock(isSidebarCompact && mobileDrawerOpen);
 
   // Listen for plate detection warnings (objects on plate, print paused)
   // Only show to users with printers:control permission
@@ -712,16 +741,18 @@ export function Layout() {
     <div className="flex min-h-screen">
       {/* Compact Header */}
       {isSidebarCompact && (
-        <header className="fixed top-0 left-0 right-0 z-40 h-14 bg-bambu-dark-secondary border-b border-bambu-dark-tertiary flex items-center px-4">
-          <button
-            onClick={() => setMobileDrawerOpen(true)}
-            className="p-2 -ml-2 rounded-lg hover:bg-bambu-dark-tertiary transition-colors"
-            aria-label={t('layout.openMenu')}
-          >
-            <Menu className="w-6 h-6 text-white" />
-          </button>
-          <PrintOpsWordmark className="ml-3 h-9 w-auto max-w-full object-contain" />
-          <CameraOverlayButton className="ml-auto" />
+        <header className="fixed top-0 left-0 right-0 z-40 bg-bambu-dark-secondary border-b border-bambu-dark-tertiary pt-[var(--safe-top)] pl-[max(1rem,var(--safe-left))] pr-[max(1rem,var(--safe-right))]">
+          <div className="h-14 flex items-center px-0">
+            <button
+              onClick={() => setMobileDrawerOpen(true)}
+              className="p-2 rounded-lg hover:bg-bambu-dark-tertiary transition-colors min-h-11 min-w-11 flex items-center justify-center"
+              aria-label={t('layout.openMenu')}
+            >
+              <Menu className="w-6 h-6 text-white" />
+            </button>
+            <PrintOpsWordmark className="ml-3 h-9 w-auto max-w-full object-contain" />
+            <CameraOverlayButton className="ml-auto" />
+          </div>
         </header>
       )}
 
@@ -737,8 +768,8 @@ export function Layout() {
       <aside
         className={`bg-bambu-dark-secondary border-r border-bambu-dark-tertiary flex flex-col transition-all duration-300 ${
           isSidebarCompact
-            ? `fixed inset-y-0 left-0 z-50 w-72 transform ${mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'}`
-            : `fixed inset-y-0 left-0 z-30 ${sidebarExpanded ? 'w-64' : 'w-16'}`
+            ? `fixed inset-y-0 left-0 z-50 w-72 transform ${mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'} pt-[var(--safe-top)] pb-[var(--safe-bottom)] pl-[var(--safe-left)]`
+            : `fixed inset-y-0 left-0 z-30 pt-[var(--safe-top)] pb-[var(--safe-bottom)] pl-[var(--safe-left)] ${sidebarExpanded ? 'w-64' : 'w-16'}`
         }`}
       >
         {/* Sidebar header */}
@@ -1159,9 +1190,11 @@ export function Layout() {
 
       {/* Sticky warehouse scrollbars follow the page viewport. */}
       <main data-compact-layout={isSidebarCompact ? '' : undefined} className={`min-w-0 flex-1 bg-bambu-dark overflow-auto transition-all duration-300 has-[.warehouse-table-scrollbar]:overflow-clip ${
-        isSidebarCompact ? 'mt-14' : sidebarExpanded ? 'ml-64' : 'ml-16'
-      }`}>
+        isSidebarCompact ? 'mt-[calc(3.5rem+var(--safe-top))]' : sidebarExpanded ? 'ml-64' : 'ml-16'
+      }${showMobileTabBar ? ' pb-[var(--bottom-chrome,0px)]' : ''}`}>
         <EncryptionWarningBanner />
+        <OfflineBanner />
+        <SwUpdateBanner />
         {/* Debug logging indicator */}
         {debugLoggingState?.enabled && (
           <div className="bg-amber-100 dark:bg-amber-500/20 border-b border-amber-300 dark:border-amber-500/30 px-4 py-2 flex items-center justify-between">
@@ -1232,6 +1265,16 @@ export function Layout() {
         <Outlet />
       </main>
 
+      <IosInstallHint />
+
+      {showMobileTabBar && (
+        <MobileTabBar
+          items={mobileTabItems}
+          moreLabel={t('nav.more', { defaultValue: 'More' })}
+          onMore={() => setMobileDrawerOpen(true)}
+        />
+      )}
+
       {outcome !== null && <ConfirmOutcomeDialog archiveId={outcome.archiveId} runId={outcome.runId} onClose={() => setOutcome(null)} />}
 
       <UnknownSpoolModal
@@ -1261,7 +1304,7 @@ export function Layout() {
 
       {/* Plate Detection Alert Modal */}
       {plateDetectionAlert && (
-        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-[100] p-4">
+        <div className="fixed inset-x-0 top-0 bottom-0 bg-black/70 flex items-center justify-center z-[100] pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]">
           <div className="bg-bambu-dark-secondary border-2 border-yellow-500 rounded-xl shadow-lg max-w-md w-full animate-in fade-in zoom-in duration-200">
             <div className="p-6 text-center">
               <svg className="w-10 h-10 mx-auto mb-4 text-yellow-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1290,7 +1333,7 @@ export function Layout() {
       {/* Change Password Modal */}
       {showChangePasswordModal && (
         <div
-          className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4"
+          className="fixed inset-x-0 top-0 bottom-0 bg-black/70 flex items-center justify-center z-50 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]"
           onClick={() => {
             setShowChangePasswordModal(false);
             setChangePasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });

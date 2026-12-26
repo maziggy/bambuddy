@@ -41,6 +41,7 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     access_token: str | None = None
     session_expires_at: int | None = None
+    session_renew_at: int | None = None
     token_type: str = "bearer"
     user: "UserResponse | None" = None
     # Set when 2FA is required; the frontend must call /auth/2fa/verify
@@ -290,6 +291,7 @@ class TwoFAVerifyRequest(BaseModel):
 class TwoFAVerifyResponse(BaseModel):
     access_token: str | None = None
     session_expires_at: int | None = None
+    session_renew_at: int | None = None
     token_type: str = "bearer"
     user: "UserResponse"
 

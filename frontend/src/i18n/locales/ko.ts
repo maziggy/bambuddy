@@ -328,6 +328,10 @@ export default {
     installApp: '앱 설치',
     installAppSuccess: 'PrintOps가 설치되었습니다',
     installAppIosHint: 'iPhone 또는 iPad에 PrintOps를 설치하려면: Safari의 공유 버튼을 누른 후 \'홈 화면에 추가\'를 선택하세요.',
+    more: '더 보기',
+    swUpdateReady: '새 앱 버전이 준비되었습니다.',
+    swUpdateReload: '새로 고침',
+    offlineBanner: '연결 없음 — PrintOps가 오프라인 상태이며 캐시된 데이터를 표시합니다.',
   },
   printops: {
     nav: {
@@ -5957,6 +5961,7 @@ export default {
       verifyingButton: '확인 중...',
       backToLogin: '← 로그인으로 돌아가기',
       orContinueWith: '또는 계속',
+      oidcStandaloneHint: '로그인 페이지가 Safari에서 열리면 그곳에서 로그인을 완료한 후 PrintOps로 돌아오세요.',
       signInWith: '{{provider}}로 로그인',
       enterCode: '인증 코드를 입력하세요',
       sendCodeFailed: '인증 코드 전송 실패',

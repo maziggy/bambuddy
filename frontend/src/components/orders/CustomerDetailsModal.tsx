@@ -31,7 +31,7 @@ export function CustomerDetailsModal({ customer, profiles, selectedProfileId, ca
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" role="presentation">
-      <section ref={dialogRef} onKeyDown={onKeyDown} role="dialog" aria-modal="true" aria-labelledby="customer-details-title" className="flex max-h-[calc(100vh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary shadow-xl">
+      <section ref={dialogRef} onKeyDown={onKeyDown} role="dialog" aria-modal="true" aria-labelledby="customer-details-title" className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary shadow-xl">
         <header className="flex items-start justify-between gap-4 border-b border-bambu-dark-tertiary px-5 py-4">
           <div>
             <h2 id="customer-details-title" className="text-lg font-semibold text-white">{t('orders.customerDetails.title')}</h2>

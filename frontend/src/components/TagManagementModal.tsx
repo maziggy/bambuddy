@@ -127,8 +127,8 @@ export function TagManagementModal({ onClose }: TagManagementModalProps) {
   const totalUsage = tags?.reduce((sum, t) => sum + t.count, 0) || 0;
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <Card className="w-full max-w-lg max-h-[80vh] flex flex-col">
+    <div className="fixed inset-x-0 top-0 bottom-0 bg-black/50 flex items-center justify-center z-50 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]">
+      <Card className="w-full max-w-lg max-h-[calc(100dvh-2rem-var(--safe-top)-var(--safe-bottom))] flex flex-col">
         <CardContent className="p-0 flex flex-col min-h-0">
           {/* Header */}
           <div className="flex items-center justify-between p-4 border-b border-bambu-dark-tertiary flex-shrink-0">

@@ -47,8 +47,8 @@ from backend.app.core.auth_issuers import bind_login_step, load_login_step_user
 from backend.app.core.auth_sessions import drop_anonymous_live_tokens, drop_pending_user_tokens
 from backend.app.core.browser_sessions import (
     browser_access,
-    browser_expiry,
     browser_login_mode,
+    browser_session_times,
     drop_browser_sessions,
     end_browser_session,
     has_browser_cookie,
@@ -406,7 +406,7 @@ async def get_auth_status(request: Request, response: Response, db: AsyncSession
     return {
         "auth_enabled": auth_enabled,
         "requires_setup": requires_setup,
-        "session_expires_at": browser_expiry(request),
+        **browser_session_times(request),
     }
 
 

@@ -11,6 +11,7 @@ from backend.app.core.auth import generate_api_key
 from backend.app.core.auth_issuers import bind_login_step
 from backend.app.models.api_key import APIKey
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, BrowserSession, TokenType
+from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.tests.integration.test_mfa_api import _auth_header, _setup_and_login
 
@@ -70,6 +71,22 @@ async def test_cookie_login_renewal_and_logout(async_client, db_session, bearer,
     async_client.cookies.set(cookie_name, cookie)
     assert (await async_client.get(_ME)).status_code == 401
     assert (await async_client.get(_ME, headers=_auth_header(bearer))).status_code == 200
+
+
+@pytest.mark.parametrize("hours", [1, 24, 720])
+async def test_open_app_is_asked_to_renew_early_until_the_absolute_cap(async_client, db_session, bearer, hours):
+    db_session.add(Settings(key="session_max_hours", value=str(hours)))
+    await db_session.commit()
+    before = datetime.now(timezone.utc).timestamp()
+    login = (await _login(async_client, "persistent")).json()
+    renewed = (await async_client.post(_REFRESH, headers=_origin(async_client))).json()
+    status = (await async_client.get(_STATUS)).json()
+    assert status["session_renew_at"] == renewed["session_renew_at"]
+    for body in (login, renewed):
+        if hours == 720:  # The cap already ends this session; renewing cannot extend it.
+            assert body["session_renew_at"] is None
+        else:
+            assert body["session_renew_at"] - before == pytest.approx(hours * 3600 / 12, abs=30)
 
 
 @pytest.mark.parametrize("test_engine", ["file"], indirect=True)

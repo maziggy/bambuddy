@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from '../contexts/ToastContext';
 import { X, Mail, Shield, Smartphone, Key } from 'lucide-react';
 import { api, type LoginResponse, type OIDCProvider, type TokenPersistence } from '../api/client';
+import { isIosHomeScreenApp } from '../utils/cameraWindow';
 import { Card, CardHeader, CardContent } from '../components/Card';
 import { Button } from '../components/Button';
 import { Checkbox, TextField } from '../components/ui';
@@ -797,6 +798,14 @@ export function LoginPage() {
                 />
               ))}
             </div>
+            {isIosHomeScreenApp() && (
+              <p className="text-xs text-bambu-gray">
+                {t('login.twoFA.oidcStandaloneHint', {
+                  defaultValue:
+                    'If the sign-in page opens in Safari, finish signing in there, then return to PrintOps.',
+                })}
+              </p>
+            )}
           </div>
         )}
       </div>

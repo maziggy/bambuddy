@@ -7,6 +7,7 @@ export {
   subscribeAuthSession,
   getTokenExpiry,
   getBrowserSessionExpiry,
+  getBrowserSessionRenewAt,
   request,
   setAuthToken,
   setBrowserSession,

@@ -335,7 +335,7 @@ export function CustomerEditorModal({ customer, profiles, selectedProfileId, isS
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-3" role="presentation">
-      <form ref={dialogRef} onKeyDown={onKeyDown} noValidate onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="customer-editor-title" tabIndex={-1} className="flex max-h-[calc(100vh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary shadow-xl">
+      <form ref={dialogRef} onKeyDown={onKeyDown} noValidate onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="customer-editor-title" tabIndex={-1} className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary shadow-xl">
         <header className="flex items-center justify-between border-b border-bambu-dark-tertiary px-5 py-4">
           <h2 id="customer-editor-title" className="text-lg font-semibold text-white">{editing ? t('orders.customerEditor.editTitle') : t('orders.customerEditor.createTitle')}</h2>
           <button type="button" disabled={pending} onClick={onClose} title={t('common.close')} aria-label={t('common.close')} className="rounded p-2 text-table-secondary hover:bg-bambu-dark hover:text-white disabled:opacity-50"><X className="h-5 w-5" /></button>

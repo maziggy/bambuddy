@@ -331,6 +331,10 @@ export default {
     installApp: "App installeren",
     installAppSuccess: "PrintOps is geïnstalleerd",
     installAppIosHint: "Om PrintOps op je iPhone of iPad te installeren: tik in Safari op de deelknop en kies “Voeg toe aan beginscherm”.",
+    more: 'Meer',
+    swUpdateReady: 'Er staat een nieuwe app-versie klaar.',
+    swUpdateReload: 'Herladen',
+    offlineBanner: 'Geen verbinding — PrintOps is offline en toont gecachte gegevens.',
   },
 
   printops: {
@@ -6184,6 +6188,7 @@ export default {
       verifyingButton: "Verifiëren...",
       backToLogin: "← Terug naar login",
       orContinueWith: "of doorgaan met",
+      oidcStandaloneHint: 'Als de aanmeldpagina in Safari opent, rond de aanmelding daar af en keer daarna terug naar PrintOps.',
       signInWith: "Inloggen met {{provider}}",
       enterCode: "Voer de verificatiecode in",
       sendCodeFailed: "Verificatiecode verzenden mislukt",

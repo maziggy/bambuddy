@@ -265,7 +265,7 @@ export function AddPrinterModal({
     >
       <Card ref={dialogRef} onKeyDown={onKeyDown} tabIndex={-1}
         role="dialog" aria-modal="true" aria-labelledby="add-printer-title"
-        className="w-full max-w-md my-auto max-h-[calc(100vh-2rem)] overflow-y-auto" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+        className="w-full max-w-md my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto" onClick={(e: React.MouseEvent) => e.stopPropagation()}>
         <CardContent>
           <h2 id="add-printer-title" className="text-xl font-semibold mb-4">{t('printers.addPrinter')}</h2>
           {providerOptions.length > 1 && <div className="mb-4">

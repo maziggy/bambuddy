@@ -417,7 +417,7 @@ describe('ProjectsPage', () => {
       // Card has max-h set so it never extends past the viewport — without
       // this, vertical-center alignment pushes the bottom of the modal
       // (including the action footer) off-screen.
-      const card = document.querySelector('.max-h-\\[calc\\(100vh-2rem\\)\\]');
+      const card = document.querySelector('.max-h-\\[calc\\(100dvh-2rem\\)\\]');
       expect(card).not.toBeNull();
     });
   });

@@ -53,5 +53,22 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    // iOS-shaped WebKit project for PWA checks (safe areas, tab bar, dialogs).
+    // Opt-in via IOS_E2E=1 so CI jobs and local default runs that only
+    // install Chromium keep their current behavior; the inherited
+    // playwright.production.config.ts is unaffected unless the env is set.
+    ...(process.env.IOS_E2E === '1'
+      ? [{
+          name: 'ios-webkit',
+          testMatch: ['ios-pwa.spec.ts', 'ios-screenshots.spec.ts'],
+          use: {
+            browserName: 'webkit',
+            viewport: { width: 390, height: 844 },
+            isMobile: true,
+            hasTouch: true,
+            deviceScaleFactor: 3,
+          },
+        }]
+      : []),
   ],
 });

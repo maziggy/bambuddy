@@ -22,12 +22,15 @@ _COOKIE_NAME = "printops_session"
 _SECURE_COOKIE_NAME = "__Host-printops_session"
 _SESSION_HEADER = "X-PrintOps-Session"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+# An open app renews its session after this share of the lifetime (2 h of 24 h).
+_RENEW_FRACTION = 1 / 12
 
 
 class LoginCredential(TypedDict, total=False):
     access_token: str | None
     token_type: str
     session_expires_at: int
+    session_renew_at: int | None
 
 
 @dataclass(frozen=True)
@@ -99,11 +102,6 @@ def has_browser_cookie(request: Request) -> bool:
     return getattr(request.state, "has_browser_cookie", False)
 
 
-def browser_expiry(request: Request) -> int | None:
-    access = browser_access(request)
-    return int(access.expires_at.timestamp()) if access is not None else None
-
-
 def _seal(credential: str) -> str:
     if is_encryption_active() and (encrypted := encrypt_secret(credential)):
         return encrypted
@@ -125,6 +123,31 @@ def _absolute_expiry(claims: dict) -> datetime:
 
 def _expiry(claims: dict) -> datetime:
     return min(datetime.fromtimestamp(claims["exp"], tz=timezone.utc), _absolute_expiry(claims))
+
+
+def _renew_at(claims: dict) -> int | None:
+    """When an open app should renew, or None once renewal cannot extend the session."""
+    expiry = _expiry(claims)
+    # JWT expiry has whole seconds, the session origin does not.
+    if int(expiry.timestamp()) >= int(_absolute_expiry(claims).timestamp()):
+        return None
+    issued = float(claims["iat"])
+    return int(issued + (expiry.timestamp() - issued) * _RENEW_FRACTION)
+
+
+def browser_session_times(request: Request) -> dict[str, int | None]:
+    """Expiry and renewal time of the request's cookie session for /auth/status."""
+    access = browser_access(request)
+    if access is None:
+        return {"session_expires_at": None, "session_renew_at": None}
+    renew_at = None
+    credential = _open(access.encrypted_credential)
+    if credential and not credential.startswith("bb_"):
+        try:
+            renew_at = _renew_at(_claims(credential))
+        except jwt.PyJWTError:
+            pass  # A signing-key change has already invalidated this session.
+    return {"session_expires_at": int(access.expires_at.timestamp()), "session_renew_at": renew_at}
 
 
 def _set_cookie(request: Request, response: Response, value: str, max_age: int | None) -> None:
@@ -206,7 +229,11 @@ async def start_browser_session(
     )
     await _commit_session_change(db, previous)
     _set_cookie(request, response, value, max_age)
-    return {"token_type": "cookie", "session_expires_at": int(expiry.timestamp())}
+    return {
+        "token_type": "cookie",
+        "session_expires_at": int(expiry.timestamp()),
+        "session_renew_at": _renew_at(claims) if claims is not None else None,
+    }
 
 
 async def login_credential(db: AsyncSession, request: Request, response: Response, jwt_token: str) -> LoginCredential:
@@ -225,13 +252,14 @@ async def renew_browser_session(
     *,
     expires_at: datetime | None = None,
 ) -> LoginCredential:
-    expiry = expires_at or _expiry(_claims(credential))
+    claims = _claims(credential) if expires_at is None else None
+    expiry = _expiry(claims) if claims is not None else expires_at
     # Kiosks renew the server-issued cookie without reflecting the request cookie.
     renewal_value = _open(access.renewal_cookie) if expires_at is not None else None
     if expires_at is not None and renewal_value is None:
         raise HTTPException(401, "Session expired. Please sign in again.")
     now = datetime.now(timezone.utc)
-    if expiry <= now:
+    if expiry is None or expiry <= now:
         raise HTTPException(401, "Session expired. Please sign in again.")
 
     updated = await db.scalar(
@@ -258,7 +286,11 @@ async def renew_browser_session(
     updated = updated.replace(tzinfo=timezone.utc)  # AuthDateTime reads naive UTC.
     if renewal_value is not None:
         _set_cookie(request, response, renewal_value, max(1, int((updated - now).total_seconds())))
-    return {"token_type": "cookie", "session_expires_at": int(updated.timestamp())}
+    return {
+        "token_type": "cookie",
+        "session_expires_at": int(updated.timestamp()),
+        "session_renew_at": _renew_at(claims) if claims is not None else None,
+    }
 
 
 async def drop_browser_sessions(db: AsyncSession) -> None:

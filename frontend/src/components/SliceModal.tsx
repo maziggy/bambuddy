@@ -663,7 +663,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // because the presets query is gated on it; the loader covers both.
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-x-0 top-0 bottom-0 z-50 flex items-center justify-center bg-black/60 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]"
       onClick={() => {
         if (!isEnqueuing) onClose();
       }}

@@ -329,6 +329,10 @@ export default {
     installApp: 'Install app',
     installAppSuccess: 'PrintOps was installed',
     installAppIosHint: 'To install PrintOps on your iPhone or iPad: tap the Share button in Safari, then choose “Add to Home Screen”.',
+    more: 'More',
+    swUpdateReady: 'A new app version is ready.',
+    swUpdateReload: 'Reload',
+    offlineBanner: 'No connection — PrintOps is offline and showing cached data.',
   },
 
   printops: {
@@ -6182,6 +6186,7 @@ export default {
       verifyingButton: 'Verifying...',
       backToLogin: '← Back to login',
       orContinueWith: 'or continue with',
+      oidcStandaloneHint: 'If the sign-in page opens in Safari, finish signing in there, then return to PrintOps.',
       signInWith: 'Sign in with {{provider}}',
       enterCode: 'Please enter the verification code',
       sendCodeFailed: 'Failed to send verification code',

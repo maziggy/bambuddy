@@ -329,6 +329,10 @@ export default {
     installApp: '安装应用',
     installAppSuccess: 'PrintOps 已安装',
     installAppIosHint: '要在 iPhone 或 iPad 上安装 PrintOps：请点击 Safari 中的分享按钮，然后选择“添加到主屏幕”。',
+    more: '更多',
+    swUpdateReady: '新版本应用已就绪。',
+    swUpdateReload: '重新加载',
+    offlineBanner: '无网络连接 — PrintOps 处于离线状态，正在显示缓存数据。',
   },
 
   printops: {
@@ -6104,6 +6108,7 @@ export default {
       verifyingButton: '验证中...',
       backToLogin: '← 返回登录页面',
       orContinueWith: '或通过以下方式登录',
+      oidcStandaloneHint: '如果登录页面在 Safari 中打开，请在那里完成登录，然后返回 PrintOps。',
       signInWith: '使用 {{provider}} 登录',
       enterCode: '请输入验证码',
       sendCodeFailed: '验证码发送失败',

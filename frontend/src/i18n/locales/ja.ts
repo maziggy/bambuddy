@@ -329,6 +329,10 @@ export default {
     installApp: 'アプリをインストール',
     installAppSuccess: 'PrintOpsをインストールしました',
     installAppIosHint: 'iPhoneまたはiPadにPrintOpsをインストールするには：Safariの共有ボタンをタップし、「ホーム画面に追加」を選択してください。',
+    more: 'その他',
+    swUpdateReady: '新しいバージョンのアプリが利用可能です。',
+    swUpdateReload: '再読み込み',
+    offlineBanner: '接続がありません。PrintOps はオフラインでキャッシュされたデータを表示しています。',
   },
 
   printops: {
@@ -6102,6 +6106,7 @@ export default {
       verifyingButton: '確認中...',
       backToLogin: '← ログイン画面に戻る',
       orContinueWith: 'または以下でログイン',
+      oidcStandaloneHint: 'サインインページが Safari で開いた場合は、そこでサインインを完了してから PrintOps に戻ってください。',
       signInWith: '{{provider}}でログイン',
       enterCode: '確認コードを入力してください',
       sendCodeFailed: '確認コードの送信に失敗しました',

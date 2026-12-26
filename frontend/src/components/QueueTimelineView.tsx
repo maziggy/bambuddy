@@ -484,7 +484,7 @@ export function QueueTimelineView({
                     <div className="min-w-0">
                       <span className="block text-sm text-white truncate">{lane.label}</span>
                       {waitingForPlate && (
-                        <span className="block text-[10px] leading-tight text-bambu-gray">
+                        <span className="block text-[10px] leading-tight text-yellow-700 dark:text-yellow-400">
                           {t('queue.timeline.waitingForPlateConfirmation')}
                         </span>
                       )}

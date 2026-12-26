@@ -1480,6 +1480,77 @@ class TestDisplayEndpoints:
 
 
 # ============================================================================
+# Scale settings endpoints (#4078)
+# ============================================================================
+
+
+class TestScaleSettingsEndpoints:
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_scan_start_weight_defaults_to_20(self, async_client: AsyncClient, device_factory):
+        await device_factory(device_id="sb-scale-def")
+
+        resp = await async_client.get(f"{API}/devices/sb-scale-def/scale")
+        assert resp.status_code == 200
+        assert resp.json() == {"scan_start_weight": 20}
+
+        devices = (await async_client.get(f"{API}/devices")).json()
+        assert [d["scan_start_weight"] for d in devices if d["device_id"] == "sb-scale-def"] == [20]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("grams", [5, 40, 250])
+    async def test_scan_start_weight_saved_and_read_back(self, async_client: AsyncClient, device_factory, grams):
+        await device_factory(device_id="sb-scale")
+        await device_factory(device_id="sb-scale-other")
+
+        resp = await async_client.put(f"{API}/devices/sb-scale/scale", json={"scan_start_weight": grams})
+        assert resp.status_code == 200
+        assert resp.json()["scan_start_weight"] == grams
+
+        assert (await async_client.get(f"{API}/devices/sb-scale/scale")).json() == {"scan_start_weight": grams}
+        devices = {d["device_id"]: d for d in (await async_client.get(f"{API}/devices")).json()}
+        assert devices["sb-scale"]["scan_start_weight"] == grams
+        # Saved per device
+        assert devices["sb-scale-other"]["scan_start_weight"] == 20
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_scan_start_weight_survives_registering_again(self, async_client: AsyncClient, device_factory):
+        await device_factory(device_id="sb-scale-reg", scan_start_weight=40)
+
+        with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
+            mock_ws.broadcast = AsyncMock()
+            resp = await async_client.post(
+                f"{API}/devices/register",
+                json={"device_id": "sb-scale-reg", "hostname": "spoolbuddy", "ip_address": "10.0.0.9"},
+            )
+
+        assert resp.status_code == 200
+        assert resp.json()["scan_start_weight"] == 40
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("grams", [-5, 0, 4, 42, 251, 255, None])
+    async def test_scan_start_weight_out_of_range_or_off_step_422(
+        self, async_client: AsyncClient, device_factory, grams
+    ):
+        await device_factory(device_id="sb-scale-val")
+
+        resp = await async_client.put(f"{API}/devices/sb-scale-val/scale", json={"scan_start_weight": grams})
+
+        assert resp.status_code == 422
+        assert (await async_client.get(f"{API}/devices/sb-scale-val/scale")).json() == {"scan_start_weight": 20}
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_scale_settings_unknown_device_404(self, async_client: AsyncClient):
+        assert (await async_client.get(f"{API}/devices/ghost/scale")).status_code == 404
+        resp = await async_client.put(f"{API}/devices/ghost/scale", json={"scan_start_weight": 40})
+        assert resp.status_code == 404
+
+
+# ============================================================================
 # Update endpoints
 # ============================================================================
 

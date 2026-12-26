@@ -119,6 +119,31 @@ class TestTheSweep:
 
         assert await self._status_of(db_session, item.id) == "completed"
 
+    async def test_the_next_job_does_not_inherit_the_closed_jobs_clock(
+        self, scheduler, db_session, printer_factory, monkeypatch
+    ):
+        """#4109: the sweep closed a stranded job and the next one was sent
+        while the printer still showed that FINISH. The next sweep closed the
+        new job 0.3 s after it was sent, on the old job's 309 s."""
+        printer = await printer_factory()
+        printer_id = printer.id
+        stranded = await self._item(db_session, printer)
+        stranded_id = stranded.id
+        monkeypatch.setattr(
+            "backend.app.services.print_scheduler.printer_manager.get_status", lambda _pid: _state("FINISH")
+        )
+
+        await scheduler._close_stranded_printing_items()
+        scheduler._terminal_since[printer_id] -= _STRANDED_PRINTING_GRACE_SECONDS + 1
+        await scheduler._close_stranded_printing_items()
+        assert await self._status_of(db_session, stranded_id) == "completed"
+
+        following = await self._item(db_session, await db_session.get(type(printer), printer_id))
+        following_id = following.id
+        await scheduler._close_stranded_printing_items()
+
+        assert await self._status_of(db_session, following_id) == "printing"
+
     async def test_the_clock_restarts_when_the_printer_goes_busy_again(
         self, scheduler, db_session, printer_factory, monkeypatch
     ):

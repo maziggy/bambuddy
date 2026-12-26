@@ -696,6 +696,29 @@ describe('the label preview (#2981)', () => {
     expect(screen.getByText('Preview of #2')).toBeInTheDocument();
   });
 
+  it('previews a PNG at its resolution, and a PDF without one', async () => {
+    render(
+      <LabelTemplatePickerModal
+        isOpen={true}
+        onClose={vi.fn()}
+        availableSpools={SPOOLS}
+        initialSelectedIds={[2]}
+        spoolmanMode={false}
+      />,
+    );
+    await waitFor(() => expect(api.previewSpoolLabel).toHaveBeenCalled());
+    expect(vi.mocked(api.previewSpoolLabel).mock.lastCall![0]).not.toHaveProperty('dpi');
+
+    fireEvent.click(screen.getByTestId('label-format-png'));
+    fireEvent.change(screen.getByTestId('label-dpi-select'), { target: { value: '600' } });
+    await waitFor(() =>
+      expect(api.previewSpoolLabel).toHaveBeenLastCalledWith(
+        expect.objectContaining({ dpi: 600 }),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
   it('asks for a spool when none is selected', () => {
     render(
       <LabelTemplatePickerModal

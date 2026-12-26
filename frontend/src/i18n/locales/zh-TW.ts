@@ -6686,7 +6686,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: '開始列印後從資料庫移除（歸檔中會保留副本）',
+    removeAfterStart: '開始列印後從檔案管理器移除（歸檔中會保留副本）',
     multiFile: {
       groupLabel: '所選檔案的處理方式',
       alternatives: '備選',
@@ -9128,6 +9128,11 @@ export default {
       calibrationDone: '校準完成！',
       calibrationFailed: '校準失敗',
       lastCalibrated: '上次校準',
+      scanStartWeight: '起始掃描重量',
+      scanStartWeightDesc: '更輕的物品會被忽略，例如防塵罩',
+      scanStartWeightFailed: '無法儲存重量',
+      scanStartWeightLess: '減少重量',
+      scanStartWeightMore: '增加重量',
       stable: '穩定',
       settling: '穩定中...',
       firmware: '韌體',

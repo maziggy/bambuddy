@@ -35,6 +35,7 @@ from backend.app.schemas.spoolbuddy import (
     PendingLoadRequest,
     PendingLoadResponse,
     ScaleReadingRequest,
+    ScaleSettingsRequest,
     SetCalibrationFactorRequest,
     SetTareRequest,
     SystemCommandRequest,
@@ -176,6 +177,7 @@ def _device_to_response(device: SpoolBuddyDevice) -> DeviceResponse:
         backend_url=device.backend_url,
         display_brightness=device.display_brightness,
         display_blank_timeout=device.display_blank_timeout,
+        scan_start_weight=device.scan_start_weight,
         has_backlight=device.has_backlight,
         last_calibrated_at=device.last_calibrated_at,
         last_seen=device.last_seen,
@@ -1681,6 +1683,46 @@ async def update_display_settings(
         req.blank_timeout,
     )
     return {"status": "ok", "brightness": req.brightness, "blank_timeout": req.blank_timeout}
+
+
+# --- Scale settings ---
+
+
+@router.get("/devices/{device_id}/scale")
+async def get_scale_settings(
+    device_id: str,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+):
+    """Read the weight from which the kiosk dashboard searches for a tag."""
+    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
+    device = result.scalar_one_or_none()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not registered")
+    return {"scan_start_weight": device.scan_start_weight}
+
+
+@router.put("/devices/{device_id}/scale")
+async def update_scale_settings(
+    device_id: str,
+    req: ScaleSettingsRequest,
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+):
+    """Update the weight from which the kiosk dashboard searches for a tag.
+
+    Only the dashboard uses it: tag reading and weighing do not depend on it (#4078).
+    """
+    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
+    device = result.scalar_one_or_none()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not registered")
+
+    device.scan_start_weight = req.scan_start_weight
+    await db.commit()
+
+    logger.info("SpoolBuddy %s scale updated: scan_start_weight=%dg", device_id, req.scan_start_weight)
+    return {"status": "ok", "scan_start_weight": req.scan_start_weight}
 
 
 @router.post("/devices/{device_id}/system/config")

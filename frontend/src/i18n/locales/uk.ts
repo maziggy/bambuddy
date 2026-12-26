@@ -6740,7 +6740,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Видалити з бібліотеки після початку друку (в архіві залишиться копія)',
+    removeAfterStart: 'Видалити з менеджера файлів після початку друку (в архіві залишиться копія)',
     multiFile: {
       groupLabel: 'Чим стають вибрані файли',
       alternatives: 'Варіанти',
@@ -9184,6 +9184,11 @@ export default {
       calibrationDone: "Калібрування завершено!",
       calibrationFailed: "Помилка калібрування",
       lastCalibrated: "Останнє калібрування",
+      scanStartWeight: "Сканувати від",
+      scanStartWeightDesc: "Усе легше ігнорується, наприклад пилозахисний чохол",
+      scanStartWeightFailed: "Не вдалося зберегти вагу",
+      scanStartWeightLess: "Менша вага",
+      scanStartWeightMore: "Більша вага",
       stable: "Стабільно",
       settling: "Стабілізація…",
       firmware: "Прошивка",

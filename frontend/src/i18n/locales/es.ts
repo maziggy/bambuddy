@@ -6707,7 +6707,7 @@ export default {
 
   // Print modal
   printModal: {
-    removeAfterStart: 'Quitar de la biblioteca cuando empiece a imprimirse (el archivo histórico lo conserva)',
+    removeAfterStart: 'Quitar del gestor de archivos cuando empiece a imprimirse (el archivo histórico conserva una copia)',
     multiFile: {
       groupLabel: 'En qué se convierten los archivos seleccionados',
       alternatives: 'Alternativas',
@@ -9151,6 +9151,11 @@ export default {
       calibrationDone: '¡Calibración completada!',
       calibrationFailed: 'Error en la calibración',
       lastCalibrated: 'Calibrada por última vez',
+      scanStartWeight: 'Escanear a partir de',
+      scanStartWeightDesc: 'Se ignora todo lo que pese menos, p. ej., una funda antipolvo',
+      scanStartWeightFailed: 'No se pudo guardar el peso',
+      scanStartWeightLess: 'Menos peso',
+      scanStartWeightMore: 'Más peso',
       stable: 'Estable',
       settling: 'Estabilizando...',
       firmware: 'Firmware',

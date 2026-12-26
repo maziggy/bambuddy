@@ -8,6 +8,8 @@ logger = logging.getLogger(__name__)
 
 # Selects before an NTAG write; one can get no answer even right after a reset (#4096).
 WRITE_SELECT_ATTEMPTS = 5
+# Reads of the written pages; one can get a short answer from an RF glitch (#4096).
+READ_BACK_ATTEMPTS = 3
 
 MISS_THRESHOLD = 3  # Consecutive misses before declaring tag removed
 
@@ -206,34 +208,55 @@ class NFCReader:
         """Read the written pages back and compare (#3076).
 
         (True, "") when they match, (False, where) when they differ, (None, "")
-        when the tag could not be read back. The PN5180 used to
-        get no answer to a READ right after a batch write, so the tag is
-        selected afresh first; a read that still fails proves nothing either
-        way, and the write keeps counting as done, as it did before.
+        when the tag could not be read back. The PN5180 used to get no answer
+        to a READ right after a batch write, so the tag is selected afresh
+        first, as before a write. A read can still get a short answer, and the
+        READ runs without a receive CRC, so a glitch can also look like other
+        data: each read is tried up to ``READ_BACK_ATTEMPTS`` times with a
+        reset and a fresh select in between (#4096). Other data fails the write
+        only when every read shows it; no complete read proves nothing either
+        way, and the write keeps counting as done.
         """
         padded = data + bytes(-len(data) % 4)
-        try:
-            if self._nfc.reactivate_card() is None:
-                logger.warning("NTAG read-back skipped: the tag did not answer the reselect")
+        mismatches = 0
+        mismatch = ""
+        for attempt in range(READ_BACK_ATTEMPTS):
+            if attempt:
+                self._init_rf()
+            error = self._select_for_write()
+            if error:
+                logger.warning("NTAG read-back stopped: %s", error)
                 return None, ""
-            read = self._nfc.ntag_read_pages(start_page=4, num_pages=len(padded) // 4)
-        except Exception as e:
-            logger.warning("NTAG read-back failed: %s", e)
-            return None, ""
-        if read is None or len(read) < len(padded):
-            logger.warning("NTAG read-back got no complete answer; the write is not verified")
-            return None, ""
-        for offset in range(0, len(padded), 4):
-            if read[offset : offset + 4] != padded[offset : offset + 4]:
-                page = 4 + offset // 4
-                logger.warning(
-                    "NTAG read-back mismatch at page %d: wrote %s, read %s",
-                    page,
-                    padded[offset : offset + 4].hex(),
-                    read[offset : offset + 4].hex(),
-                )
-                return False, f"Verification failed at page {page}: the tag holds other data"
-        return True, ""
+            try:
+                read = self._nfc.ntag_read_pages(start_page=4, num_pages=len(padded) // 4)
+            except Exception as e:
+                logger.warning("NTAG read-back failed (try %d): %s", attempt + 1, e)
+                continue
+            if read is None or len(read) < len(padded):
+                logger.warning("NTAG read-back got no complete answer (try %d)", attempt + 1)
+                continue
+            page = next(
+                (4 + off // 4 for off in range(0, len(padded), 4) if read[off : off + 4] != padded[off : off + 4]),
+                None,
+            )
+            if page is None:
+                if attempt:
+                    logger.info("NTAG read-back matched on try %d", attempt + 1)
+                return True, ""
+            off = (page - 4) * 4
+            logger.warning(
+                "NTAG read-back mismatch at page %d (try %d): wrote %s, read %s",
+                page,
+                attempt + 1,
+                padded[off : off + 4].hex(),
+                read[off : off + 4].hex(),
+            )
+            mismatches += 1
+            mismatch = f"Verification failed at page {page}: the tag holds other data"
+        if mismatches == READ_BACK_ATTEMPTS:
+            return False, mismatch
+        logger.warning("NTAG read-back got no complete answer; the write is not verified")
+        return None, ""
 
     def poll(self) -> tuple[str, dict | None]:
         """Poll for tag. Returns (event_type, event_data).

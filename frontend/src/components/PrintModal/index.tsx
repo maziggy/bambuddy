@@ -616,7 +616,7 @@ export function PrintModal({
     refetchOnMount: 'always',
   });
 
-  // "Remove from the library once it has started printing" (#3880): opt-in, off by default, for a single sliced
+  // "Remove from File Manager once it has started printing" (#3880): opt-in, off by default, for a single sliced
   // library file. Uses the queue's cleanup_library_after_dispatch (the archive keeps a copy). Hidden where it would
   // do nothing or isn't the user's call: a user who may not delete this file (same check as the File Manager's
   // Delete), external files (the scheduler never deletes those), multi-file / variant jobs, and the Direct-Print
@@ -3177,7 +3177,7 @@ export function PrintModal({
                 <span>
                   {t(
                     'printModal.removeAfterStart',
-                    'Remove from the library once it has started printing (the archive keeps it)',
+                    'Remove from File Manager once it has started printing (the archive keeps a copy)',
                   )}
                 </span>
               </label>

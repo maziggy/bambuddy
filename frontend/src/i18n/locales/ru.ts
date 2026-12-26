@@ -6459,7 +6459,7 @@ export default {
     remainingUnit: "осталось",
   },
   printModal: {
-    removeAfterStart: 'Удалить из библиотеки после начала печати (в архиве останется копия)',
+    removeAfterStart: 'Удалить из файлового менеджера после начала печати (в архиве останется копия)',
     multiFile: {
       groupLabel: 'Во что превращаются выбранные файлы',
       alternatives: 'Варианты',
@@ -8775,6 +8775,11 @@ export default {
       calibrationDone: "Калибровка завершена!",
       calibrationFailed: "Ошибка калибровки",
       lastCalibrated: "Последняя калибровка",
+      scanStartWeight: "Сканировать от",
+      scanStartWeightDesc: "Всё, что легче, игнорируется, например пылезащитный чехол",
+      scanStartWeightFailed: "Не удалось сохранить вес",
+      scanStartWeightLess: "Меньше вес",
+      scanStartWeightMore: "Больше вес",
       stable: "Стабильно",
       settling: "Стабилизация...",
       firmware: "Прошивка",

@@ -293,6 +293,14 @@ function MyComponent() {
 - Run `npm run test:run` before pushing — it chains the parity check, which CI runs too. Plain `npm test` is vitest in watch mode and skips it
 - If you find structural inconsistencies between locales, fix them — different key paths cause silent fallback to English
 
+### Language Conventions
+
+**German (`de.ts`)**
+
+- Address the user formally with "Sie", never "du" — imperatives included: "Wählen Sie einen Drucker", not "Wähle einen Drucker"
+- Use the established terms: *Druckbett* (heated bed), *Druckplatte* (removable build plate), *Platte* (a plate of a project), *Slot* (AMS slot), *geslict* (sliced)
+- Word progress messages in the passive: "Wird geladen...", not "Laden..." or "Lade..."
+
 ## Authentication & Permissions
 
 Bambuddy has an optional authentication system. When auth is enabled, API endpoints are protected by granular permissions.

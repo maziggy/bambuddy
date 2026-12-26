@@ -2399,6 +2399,8 @@ class PrintScheduler:
                 closed = False
                 for item in items:
                     printer_id = item.printer_id
+                    if printer_id is None:  # excluded by the query; narrows the type
+                        continue
                     seen_printers.add(printer_id)
                     state = printer_manager.get_status(printer_id)
                     status = _terminal_queue_status(state)
@@ -2412,6 +2414,10 @@ class PrintScheduler:
                     item.status = status
                     item.completed_at = datetime.now(timezone.utc)
                     closed = True
+                    # The clock belonged to this item. The next job can be sent
+                    # while the printer still shows this FINISH, and must start
+                    # its own grace period rather than inherit this one (#4109).
+                    self._terminal_since.pop(printer_id, None)
                     # The printer is idle: nothing it prints next is this item's.
                     self._forget_unstarted_print(item.id, unless_printing=True)
                     logger.warning(

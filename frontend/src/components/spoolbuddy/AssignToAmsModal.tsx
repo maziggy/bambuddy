@@ -519,19 +519,19 @@ export function AssignToAmsModal({
     // Without a pick the kiosk shows the first printer of the list, which
     // changes when one comes online: what follows is for the one tapped on.
     if (isKiosk) setSelectedPrinterId(targetPrinterId);
+    // An earlier assignment must not close the screen while this one is decided.
+    clearTimeout(closeTimer.current);
+    setUnsentSlot(null);
+    setStatusMessage(null);
+    setStatusType(null);
 
     if (requiresSlotConfirmation) {
       setSelectedSlot({ amsId, trayId });
-      setStatusMessage(null);
-      setStatusType(null);
       return;
     }
 
     if (unsent[`${amsId}-${trayId}`]) {
-      clearTimeout(closeTimer.current);
       setUnsentSlot({ amsId, trayId });
-      setStatusMessage(null);
-      setStatusType(null);
       return;
     }
 

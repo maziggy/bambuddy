@@ -208,6 +208,29 @@ describe.each([
     expect(held()).toEqual(['2/1=53']);
   });
 
+  it('does not close for an earlier tap while the filament question is open', async () => {
+    const onClose = vi.fn();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(modal({ onClose, spool: OTHER }));
+      await screen.findAllByTestId('ams-slot');
+      fireEvent.click(slots()[1]); // empty
+      await screen.findByText('Assigned!');
+      fireEvent.click(slots()[0]); // PETG on a PLA slot
+      const confirm = await screen.findByRole('button', { name: /assign anyway/i });
+      expect(screen.queryByText('Assigned!')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(onClose).not.toHaveBeenCalled();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(held()).toEqual(['1/0=9']));
+      await screen.findByText('Assigned!');
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('when the top bar changes its printer', () => {
     const settle = () => act(async () => {});
 

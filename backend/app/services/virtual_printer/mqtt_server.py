@@ -875,10 +875,23 @@ class SimpleMQTTServer:
                 # what the real printer reports. Restores the 0.2.3.2 synthetic-stub
                 # behaviour for these fields without losing the live AMS / k-profile /
                 # camera mirror cached-as-base provides.
-                # Clear bits 8-9 before setting NORMAL; OR-ing alone turns ABNORMAL (2) into READONLY (3) (#4105).
+                # home_flag bits 8-9 and aux bits 12-13 are each a 2-bit SD-card
+                # state (0=absent, 1=normal, 2=abnormal, 3=read-only). Clear both
+                # bits before setting normal: OR-ing alone turns abnormal (2) into
+                # read-only (3) and blocks the Send pre-flight (#4105). aux is only
+                # overlaid when the real printer sends it.
                 print_block["home_flag"] = (
                     print_block.get("home_flag", 0) & ~0x300
                 ) | 0x100  # bits 8-9 = HAS_SDCARD_NORMAL
+                aux = print_block.get("aux")
+                if isinstance(aux, str) and aux:
+                    try:
+                        aux_value = int(aux, 16)
+                    except ValueError:
+                        pass  # malformed aux: leave it as the printer sent it
+                    else:
+                        # bits 12-13 = normal; keep every other bit and the string width.
+                        print_block["aux"] = format((aux_value & ~0x3000) | 0x1000, f"0{len(aux)}X")
                 print_block["sdcard"] = True
                 print_block.setdefault("storage", {"free": 1_000_000_000, "total": 32_000_000_000})
                 # Live-progress fields the slicer's Send pre-flight reads

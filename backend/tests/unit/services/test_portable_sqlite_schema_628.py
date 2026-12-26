@@ -35,6 +35,8 @@ pytestmark = pytest.mark.unit
 def exported() -> sqlite3.Connection:
     """The schema the export would create, built once for the whole module."""
     connection = sqlite3.connect(":memory:")
+    # PRAGMA rows are read by column name below.
+    connection.row_factory = sqlite3.Row
     failures: list[str] = []
     for statement in schema_statements(Base.metadata):
         try:

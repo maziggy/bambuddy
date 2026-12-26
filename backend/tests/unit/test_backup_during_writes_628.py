@@ -38,23 +38,50 @@ CREATE TABLE usage (
 
 
 class _LiveWriter:
-    """A live WAL-mode writer, the way the application holds one open."""
+    """A live WAL-mode writer, the way the application holds one open.
+
+    The writing thread gets its own connection. A SQLite handle is not safe for
+    concurrent use: a count from the test thread on the writer's handle makes the
+    writer's ``with connection:`` commit a transaction the other thread already
+    closed ("cannot commit - no transaction is active"). Readers here open their
+    own read-only connection instead, which WAL allows while a writer runs.
+    """
 
     def __init__(self, path: Path) -> None:
+        self._path = path
+        setup = sqlite3.connect(str(path))
+        try:
+            setup.execute("PRAGMA journal_mode = WAL")
+            setup.executescript(_SCHEMA)
+            setup.commit()
+        finally:
+            setup.close()
+        # check_same_thread=False because the writing thread owns this handle;
+        # nothing else may touch it (see the class docstring).
         self._connection = sqlite3.connect(str(path), check_same_thread=False)
-        self._connection.execute("PRAGMA journal_mode = WAL")
         self._connection.execute("PRAGMA foreign_keys = ON")
-        self._connection.executescript(_SCHEMA)
-        self._connection.commit()
         self._stop = threading.Event()
+        self._failure: BaseException | None = None
         self._thread: threading.Thread | None = None
 
     def _write_until_stopped(self) -> None:
-        while not self._stop.is_set():
-            with self._connection:
-                cursor = self._connection.execute("INSERT INTO spool (grams, note) VALUES (?, ?)", (1.5, "x" * 200))
-                self._connection.execute("INSERT INTO usage (spool_id, grams) VALUES (?, ?)", (cursor.lastrowid, 0.75))
-            time.sleep(0.001)
+        try:
+            while not self._stop.is_set():
+                with self._connection:
+                    cursor = self._connection.execute("INSERT INTO spool (grams, note) VALUES (?, ?)", (1.5, "x" * 200))
+                    self._connection.execute(
+                        "INSERT INTO usage (spool_id, grams) VALUES (?, ?)", (cursor.lastrowid, 0.75)
+                    )
+                time.sleep(0.001)
+        except BaseException as error:  # noqa: BLE001 - re-raised by stop()
+            # A writer that died must not look like "the machine was just slow";
+            # stop() hands the error to the test instead.
+            self._failure = error
+
+    @property
+    def failure(self) -> BaseException | None:
+        """What the writing thread died of, if it did."""
+        return self._failure
 
     def start(self) -> _LiveWriter:
         self._thread = threading.Thread(target=self._write_until_stopped, daemon=True)
@@ -65,6 +92,9 @@ class _LiveWriter:
         self._stop.set()
         if self._thread is not None:
             self._thread.join()
+            self._thread = None
+        if self._failure is not None:
+            raise self._failure
 
     def insert(self, grams: float) -> None:
         with self._connection:
@@ -72,12 +102,28 @@ class _LiveWriter:
             self._connection.execute("INSERT INTO usage (spool_id, grams) VALUES (?, ?)", (cursor.lastrowid, grams / 2))
 
     def count(self, table: str) -> int:
-        with self._connection:
-            return int(self._connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+        with closing(sqlite3.connect(f"{self._path.resolve().as_uri()}?mode=ro", uri=True)) as reader:
+            return int(reader.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
 
     def close(self) -> None:
-        self.stop()
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join()
+            self._thread = None
         self._connection.close()
+
+
+def _wait_for_rows(writer: _LiveWriter, table: str, rows: int, seconds: float = 15.0) -> int:
+    """Wait until the writer produced ``rows`` rows, then return what it got."""
+    deadline = time.monotonic() + seconds
+    counted = writer.count(table)
+    while counted < rows and time.monotonic() < deadline:
+        if writer.failure is not None:
+            # Fail with the writer's own error instead of "too few rows".
+            raise writer.failure
+        time.sleep(0.005)
+        counted = writer.count(table)
+    return counted
 
 
 def test_backup_taken_while_the_database_is_written_stays_intact(tmp_path):
@@ -86,12 +132,8 @@ def test_backup_taken_while_the_database_is_written_stays_intact(tmp_path):
     snapshot = tmp_path / "snapshot.db"
     writer = _LiveWriter(live).start()
     try:
-        # Let the writer get going, then wait until it has produced enough pages
-        # that the copy cannot finish in a single call.
-        deadline = time.monotonic() + 5
-        while writer.count("spool") < 200 and time.monotonic() < deadline:
-            time.sleep(0.005)
-        assert writer.count("spool") >= 200, "the writer did not produce enough rows to exercise a real copy"
+        counted = _wait_for_rows(writer, "spool", 200)
+        assert counted >= 200, f"the writer only produced {counted} rows, too few to exercise a real copy"
 
         # Committed rows are in the WAL, not in the main file: exactly the state a
         # file copy would silently drop.
@@ -103,6 +145,8 @@ def test_backup_taken_while_the_database_is_written_stays_intact(tmp_path):
         after = writer.count("spool")
     finally:
         writer.close()
+    # Raises the writer's own error, if it hit one while the backup ran.
+    writer.stop()
 
     with closing(sqlite3.connect(str(snapshot))) as check:
         integrity = check.execute("PRAGMA integrity_check").fetchone()[0]

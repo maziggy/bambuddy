@@ -21,7 +21,7 @@ class TestMakerWorldProviderDescriptor:
     def test_identity_fields(self):
         assert makerworld_provider.source_type == "makerworld"
         assert makerworld_provider.display_name == "MakerWorld"
-        assert makerworld_provider.host_patterns == ("makerworld.com",)
+        assert makerworld_provider.host_patterns == ("makerworld.com", "makerworld.com.cn")
         assert makerworld_provider.default_folder_name == "MakerWorld"
 
     def test_permissions(self):
@@ -37,10 +37,13 @@ class TestMakerWorldProviderDescriptor:
         assert makerworld_provider.supports_url("https://makerworld.com/en/models/1400373")
         assert makerworld_provider.supports_url("https://www.makerworld.com/models/1400373")
         assert makerworld_provider.supports_url("makerworld.com/models/1")
+        assert makerworld_provider.supports_url("https://makerworld.com.cn/zh/models/3176769?profileId=3745407")
+        assert makerworld_provider.supports_url("https://www.makerworld.com.cn/zh/models/3176769")
 
     def test_rejects_foreign_hosts_and_garbage(self):
         assert not makerworld_provider.supports_url("https://thingiverse.com/thing/123")
         assert not makerworld_provider.supports_url("https://makerworld.com.evil.example/x")
+        assert not makerworld_provider.supports_url("https://makerworld.com.cn.evil.example/x")
         assert not makerworld_provider.supports_url("")
         assert not makerworld_provider.supports_url(None)  # type: ignore[arg-type]
         assert not makerworld_provider.supports_url(123)  # type: ignore[arg-type]

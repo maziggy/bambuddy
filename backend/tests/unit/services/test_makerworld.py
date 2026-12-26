@@ -34,6 +34,33 @@ class TestParseUrl:
         assert ref.external_id == "1400373"
         assert ref.sub_id == "1452154"
 
+    def test_extracts_profile_id_from_query(self):
+        # MakerWorld CN share links use ?profileId= instead of #profileId-
+        ref = parse_url(
+            "https://makerworld.com.cn/zh/models/3176769-yan-dong-sheng-deng-jie"
+            "?profileId=3745407"
+        )
+        assert ref.external_id == "3176769"
+        assert ref.sub_id == "3745407"
+
+    def test_accepts_cn_domain_and_canonicalises_to_com(self):
+        from backend.app.services.model_providers.makerworld.url import canonical_url
+
+        ref = parse_url("https://makerworld.com.cn/zh/models/3176769-slug?profileId=3745407")
+        assert ref.external_id == "3176769"
+        assert ref.sub_id == "3745407"
+        assert canonical_url(ref) == "https://makerworld.com/models/3176769#profileId-3745407"
+
+    def test_cn_domain_with_fragment_profile(self):
+        ref = parse_url("https://makerworld.com.cn/zh/models/42-slug#profileId-99")
+        assert ref.external_id == "42"
+        assert ref.sub_id == "99"
+
+    def test_cn_domain_without_profile(self):
+        ref = parse_url("https://makerworld.com.cn/zh/models/42-slug")
+        assert ref.external_id == "42"
+        assert ref.sub_id is None
+
     def test_accepts_scheme_omitted(self):
         ref = parse_url("makerworld.com/models/999")
         assert ref.external_id == "999"

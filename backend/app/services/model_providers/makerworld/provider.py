@@ -45,7 +45,7 @@ class MakerWorldProvider(ModelProvider):
 
     source_type = "makerworld"
     display_name = "MakerWorld"
-    host_patterns = ("makerworld.com",)
+    host_patterns = ("makerworld.com", "makerworld.com.cn")
     auth = ProviderAuthConfig(
         auth_type=ProviderAuthType.BAMBU_CLOUD_BEARER,
         display_label="Bambu Cloud sign-in",

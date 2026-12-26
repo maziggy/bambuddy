@@ -13,10 +13,13 @@ from urllib.parse import urlparse
 from backend.app.services.model_providers.base import ProviderResourceRef
 from backend.app.services.model_providers.makerworld.errors import MakerWorldUrlError
 
-MAKERWORLD_HOST = "makerworld.com"  # Used only for URL parsing (input validation)
+MAKERWORLD_HOSTS = ("makerworld.com", "makerworld.com.cn")  # Used only for URL parsing (input validation)
 
 _MODEL_ID_RE = re.compile(r"/models/(\d+)")
 _PROFILE_ID_RE = re.compile(r"#profileId[-=](\d+)")
+# MakerWorld CN share links carry the profile as a query parameter, e.g.
+# ``https://makerworld.com.cn/zh/models/3176769-...?profileId=3745407``.
+_PROFILE_ID_QUERY_RE = re.compile(r"(?:^|&)profileId=(\d+)(?:&|$)")
 
 
 def parse_url(url: str) -> ProviderResourceRef:
@@ -27,6 +30,7 @@ def parse_url(url: str) -> ProviderResourceRef:
       - ``https://makerworld.com/en/models/1400373-slug-with-dashes``
       - ``https://makerworld.com/en/models/1400373#profileId-1452154``
       - ``makerworld.com/models/1400373`` (scheme optional)
+      - ``https://makerworld.com.cn/zh/models/1400373-slug?profileId=1452154``
 
     Rejects non-makerworld hosts.
     """
@@ -41,8 +45,8 @@ def parse_url(url: str) -> ProviderResourceRef:
         raise MakerWorldUrlError(f"Could not parse URL: {exc}") from exc
 
     host = (parsed.hostname or "").lower()
-    if host != MAKERWORLD_HOST and not host.endswith("." + MAKERWORLD_HOST):
-        raise MakerWorldUrlError(f"Not a MakerWorld URL (host={host!r}); expected makerworld.com")
+    if not any(host == allowed or host.endswith("." + allowed) for allowed in MAKERWORLD_HOSTS):
+        raise MakerWorldUrlError(f"Not a MakerWorld URL (host={host!r}); expected makerworld.com or makerworld.com.cn")
 
     model_match = _MODEL_ID_RE.search(parsed.path)
     if not model_match:
@@ -54,6 +58,10 @@ def parse_url(url: str) -> ProviderResourceRef:
         profile_match = _PROFILE_ID_RE.search("#" + parsed.fragment)
         if profile_match:
             profile_id = int(profile_match.group(1))
+    if profile_id is None and parsed.query:
+        query_match = _PROFILE_ID_QUERY_RE.search(parsed.query)
+        if query_match:
+            profile_id = int(query_match.group(1))
 
     return ProviderResourceRef(
         source_type="makerworld",

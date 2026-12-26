@@ -113,6 +113,18 @@ async def test_another_job_of_the_same_file_starts_fresh(rig):
 
 
 @pytest.mark.asyncio
+async def test_another_job_keeps_the_long_term_baseline(rig):
+    """Its score starts over, but the camera's long-term baseline carries on,
+    as before the camera views (#3459, #3870)."""
+    await _pause_by_obico(rig)
+
+    rig.p = 0.0
+    await rig.poll(_status(subtask_id="222"), _settings())
+
+    assert rig.svc._states[1].baseline is rig.svc._baselines[(1, "chamber")]
+
+
+@pytest.mark.asyncio
 async def test_a_reprint_without_a_job_id_starts_fresh_after_prepare(rig):
     # A print from the SD card or the touchscreen may report no job id.
     await _pause_by_obico(rig)

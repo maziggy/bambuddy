@@ -287,6 +287,19 @@ def reset_slot_unlink_grace():
 
 
 @pytest.fixture(autouse=True)
+def reset_camera_switches():
+    """Forget recorded live-view switches between tests (#3870).
+
+    Kept per printer id, which every test database hands out the same: a
+    switch left by one test would make the next one's buffered frames stale."""
+    from backend.app.services import camera_switch
+
+    camera_switch.reset()
+    yield
+    camera_switch.reset()
+
+
+@pytest.fixture(autouse=True)
 def reset_slot_filament_weight():
     """Forget which slots had their Spoolman weight: kept per printer id, which
     every test database hands out the same."""

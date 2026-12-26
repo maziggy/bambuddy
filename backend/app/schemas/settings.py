@@ -260,7 +260,12 @@ class AppSettings(BaseModel):
     # Auto-print G-code injection (#422)
     gcode_snippets: str = Field(
         default="",
-        description="JSON: per-model G-code injection snippets {model: {start_gcode, end_gcode}}",
+        description=(
+            "JSON: per-model G-code injection snippets "
+            "{model: {start_gcode, end_gcode, start_gcode_anchor}}. "
+            "start_gcode_anchor is 'machine_start_end' (default, after printer startup) "
+            "or 'file_start' (before all executable code, for plate-swap hardware)."
+        ),
     )
 
     # Scheduled local backup (#884)

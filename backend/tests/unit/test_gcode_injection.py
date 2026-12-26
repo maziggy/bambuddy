@@ -8,6 +8,7 @@ from pathlib import Path
 from backend.app.utils.threemf_tools import (
     _inject_start_at_marker,
     _parse_3mf_gcode_header,
+    _prepend_start_to_file,
     _substitute_placeholders,
     inject_gcode_into_3mf,
 )
@@ -542,3 +543,140 @@ class TestStartMarkerHelper:
         content = "G28\nG1 X0\n"
         result = _inject_start_at_marker(content, "INJECTED")
         assert result == "INJECTED\nG28\nG1 X0\n"
+
+
+class TestStartAnchorConfig:
+    """Configurable start anchor: 'file_start' must run before ALL executable code
+    so plate-swap / auto-clear maneuvers eject the plate before bed heat, homing,
+    bed levelling and nozzle prime — otherwise the printer can be damaged."""
+
+    def test_file_start_prepends_before_everything(self):
+        """start_anchor='file_start' puts the snippet at byte 0, before header/config/startup."""
+        source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)
+        try:
+            result = inject_gcode_into_3mf(source, 1, "; SWAP-EJECT", None, start_anchor="file_start")
+            assert result is not None
+
+            with zipfile.ZipFile(result, "r") as zf:
+                gcode = zf.read("Metadata/plate_1.gcode").decode("utf-8")
+
+            assert gcode.startswith("; SWAP-EJECT\n")
+            assert gcode.index("; SWAP-EJECT") < gcode.index("; HEADER_BLOCK_START")
+            assert gcode.index("; SWAP-EJECT") < gcode.index("M104 S220 ; preheat")
+            assert gcode.index("; SWAP-EJECT") < gcode.index("; MACHINE_START_GCODE_END")
+            # The marker is still present with the printer's own startup intact.
+            assert "; MACHINE_START_GCODE_END" in gcode
+        finally:
+            source.unlink(missing_ok=True)
+            if result:
+                result.unlink(missing_ok=True)
+
+    def test_default_anchor_stays_after_startup(self):
+        """Omitting start_anchor keeps the #422 machine-start-end behaviour."""
+        source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)
+        try:
+            result = inject_gcode_into_3mf(source, 1, "; SWAP-EJECT", None)
+            assert result is not None
+
+            with zipfile.ZipFile(result, "r") as zf:
+                gcode = zf.read("Metadata/plate_1.gcode").decode("utf-8")
+
+            assert gcode.startswith("; HEADER_BLOCK_START\n")
+            assert gcode.index("M104 S220 ; preheat") < gcode.index("; SWAP-EJECT")
+            assert gcode.index("; SWAP-EJECT") < gcode.index("; MACHINE_START_GCODE_END")
+        finally:
+            source.unlink(missing_ok=True)
+            if result:
+                result.unlink(missing_ok=True)
+
+    def test_explicit_machine_start_end_matches_default(self):
+        source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)
+        try:
+            result = inject_gcode_into_3mf(
+                source, 1, "; SWAP-EJECT", None, start_anchor="machine_start_end"
+            )
+            assert result is not None
+
+            with zipfile.ZipFile(result, "r") as zf:
+                gcode = zf.read("Metadata/plate_1.gcode").decode("utf-8")
+
+            assert gcode.startswith("; HEADER_BLOCK_START\n")
+            assert gcode.index("; SWAP-EJECT") < gcode.index("; MACHINE_START_GCODE_END")
+            assert gcode.index("M109 S220") < gcode.index("; SWAP-EJECT")
+        finally:
+            source.unlink(missing_ok=True)
+            if result:
+                result.unlink(missing_ok=True)
+
+    def test_unknown_anchor_falls_back_to_default(self):
+        """A bad configured value degrades safely to the #422 anchor, never file_start."""
+        source = _make_test_3mf(_BAMBU_GCODE_TEMPLATE)
+        try:
+            result = inject_gcode_into_3mf(source, 1, "; SWAP-EJECT", None, start_anchor="nonsense")
+            assert result is not None
+
+            with zipfile.ZipFile(result, "r") as zf:
+                gcode = zf.read("Metadata/plate_1.gcode").decode("utf-8")
+
+            assert gcode.startswith("; HEADER_BLOCK_START\n")
+            assert gcode.index("; SWAP-EJECT") < gcode.index("; MACHINE_START_GCODE_END")
+        finally:
+            source.unlink(missing_ok=True)
+            if result:
+                result.unlink(missing_ok=True)
+
+    def test_file_start_and_end_snippet_together(self):
+        """Both anchors work together: swap first, end snippet inside executable block."""
+        gcode_src = (
+            "; HEADER_BLOCK_START\n; max_z_height: 16.00\n; HEADER_BLOCK_END\n"
+            "; MACHINE_START_GCODE_END\n"
+            "G1 X10 Y10 Z0.2\n"
+            "; EXECUTABLE_BLOCK_END\n"
+        )
+        source = _make_test_3mf(gcode_src)
+        try:
+            result = inject_gcode_into_3mf(
+                source, 1, "G1 Z{max_layer_z} F600", "; EJECT", start_anchor="file_start"
+            )
+            assert result is not None
+
+            with zipfile.ZipFile(result, "r") as zf:
+                gcode = zf.read("Metadata/plate_1.gcode").decode("utf-8")
+
+            assert gcode.startswith("G1 Z16.00 F600\n")
+            assert gcode.index("G1 Z16.00 F600") < gcode.index("; MACHINE_START_GCODE_END")
+            assert gcode.index("; EJECT") < gcode.index("; EXECUTABLE_BLOCK_END")
+        finally:
+            source.unlink(missing_ok=True)
+            if result:
+                result.unlink(missing_ok=True)
+
+    def test_file_start_recomputes_md5_sidecar(self):
+        """Prepending via file_start still refreshes the .gcode.md5 sidecar."""
+        source = _make_temp_path()
+        with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("Metadata/plate_1.gcode", _BAMBU_GCODE_TEMPLATE)
+            zf.writestr("Metadata/plate_1.gcode.md5", "STALEHASHVALUE")
+        result = None
+        try:
+            result = inject_gcode_into_3mf(source, 1, "; SWAP-EJECT", None, start_anchor="file_start")
+            assert result is not None
+            with zipfile.ZipFile(result, "r") as zf:
+                gcode = zf.read("Metadata/plate_1.gcode")
+                sidecar = zf.read("Metadata/plate_1.gcode.md5")
+            expected = hashlib.md5(gcode, usedforsecurity=False).hexdigest().upper().encode("ascii")
+            assert sidecar == expected
+        finally:
+            source.unlink(missing_ok=True)
+            if result:
+                result.unlink(missing_ok=True)
+
+
+class TestPrependStartHelper:
+    """Direct tests for `_prepend_start_to_file`."""
+
+    def test_prepends_before_content(self):
+        assert _prepend_start_to_file("G28\nG1 X0\n", "SWAP") == "SWAP\nG28\nG1 X0\n"
+
+    def test_strips_trailing_newline_from_snippet(self):
+        assert _prepend_start_to_file("G28\n", "SWAP\n\n") == "SWAP\nG28\n"

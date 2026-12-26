@@ -1443,6 +1443,17 @@ _PLACEHOLDER_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 _START_GCODE_END_MARKER = "; MACHINE_START_GCODE_END"
 _EXECUTABLE_BLOCK_END_MARKER = "; EXECUTABLE_BLOCK_END"
 
+# Where a start snippet is placed inside the plate's G-code (#422 / configurable anchor).
+# "machine_start_end" (default) puts it after the printer's own startup (bed heat,
+# homing, nozzle prime) where a slicer-side custom-start-gcode would go.
+# "file_start" prepends it before ALL executable code — required for plate-swap /
+# auto-clear maneuvers that must eject the plate before bed levelling, homing and
+# heating run, otherwise the printer can level against or heat into a plate that
+# is still on the bed and physically damage itself.
+_START_ANCHOR_MACHINE_START_END = "machine_start_end"
+_START_ANCHOR_FILE_START = "file_start"
+_VALID_START_ANCHORS = (_START_ANCHOR_MACHINE_START_END, _START_ANCHOR_FILE_START)
+
 
 def _parse_3mf_gcode_header(content: str) -> dict[str, str]:
     """Parse the `; HEADER_BLOCK_START..END` block into a normalised dict.
@@ -1827,6 +1838,18 @@ def _substitute_placeholders(snippet: str, header: dict[str, str]) -> str:
     return _PLACEHOLDER_RE.sub(repl, snippet)
 
 
+def _prepend_start_to_file(content: str, snippet: str) -> str:
+    """Prepend snippet to the very beginning of the file, before all executable G-code.
+
+    Used when the user explicitly asks for the plate-swap / auto-clear start
+    snippet to run before the printer's own bed heat, homing, bed levelling and
+    nozzle prime. For those maneuvers (e.g. SwapMod, Farmloop, AutoClear) the
+    plate has to be ejected *first* — running the sweep after startup can
+    collide with the bed or nozzle and physically damage the printer.
+    """
+    return snippet.rstrip("\n") + "\n" + content
+
+
 def _inject_start_at_marker(content: str, snippet: str) -> str:
     """Insert snippet immediately before `; MACHINE_START_GCODE_END`.
 
@@ -1875,15 +1898,26 @@ def inject_gcode_into_3mf(
     plate_id: int,
     start_gcode: str | None,
     end_gcode: str | None,
+    start_anchor: str = _START_ANCHOR_MACHINE_START_END,
 ):
     """Create a temp copy of a 3MF with G-code injected at start/end.
 
     Snippets support `{placeholder}` substitution against values parsed from
-    the 3MF G-code header block (e.g. `{max_layer_z}` → `16.00`). Start
-    snippets are anchored to the `; MACHINE_START_GCODE_END` marker so they
-    run after the printer's own startup (#422). End snippets are inserted just
-    before `; EXECUTABLE_BLOCK_END` so they run inside the executable block —
-    Bambu firmware (P1S) ignores g-code placed after that marker.
+    the 3MF G-code header block (e.g. `{max_layer_z}` → `16.00`). Where the
+    start snippet lands is controlled by ``start_anchor``:
+
+    * ``"machine_start_end"`` (default) — anchored to the
+      `; MACHINE_START_GCODE_END` marker so it runs after the printer's own
+      startup (#422). For files without the marker, prepends to the whole file.
+    * ``"file_start"`` — prepended to the very beginning of the plate G-code,
+      before all executable code. Needed for plate-swap / auto-clear start
+      maneuvers (SwapMod, Farmloop, AutoClear, Printflow 3D) that must eject
+      the plate *before* bed heat, homing, bed levelling and nozzle prime;
+      running those sweeps after startup can physically damage the printer.
+
+    End snippets are inserted just before `; EXECUTABLE_BLOCK_END` so they run
+    inside the executable block — Bambu firmware (P1S) ignores g-code placed
+    after that marker.
 
     The plate's `.gcode.md5` sidecar is recomputed so firmware that validates
     it against the gcode (e.g. P1S) still accepts the modified file.
@@ -1891,8 +1925,10 @@ def inject_gcode_into_3mf(
     Args:
         source_path: Path to the original 3MF file.
         plate_id: Plate number (1-indexed) to inject into.
-        start_gcode: G-code to insert after printer startup, or None.
+        start_gcode: G-code to insert at the configured start anchor, or None.
         end_gcode: G-code to append, or None.
+        start_anchor: ``"machine_start_end"`` (default) or ``"file_start"``.
+            Unknown values fall back to the default with a warning.
 
     Returns:
         Path to temp file with injected G-code, or None if injection failed.
@@ -1921,7 +1957,18 @@ def inject_gcode_into_3mf(
                 # Log the post-substitution snippet so the actually-injected G-code
                 # (placeholders like {max_layer_z} already resolved) is visible at DEBUG.
                 logger.debug("G-code injection [%s]: resolved START snippet:\n%s", target_gcode, resolved)
-                gcode_content = _inject_start_at_marker(gcode_content, resolved)
+                anchor = start_anchor if start_anchor in _VALID_START_ANCHORS else _START_ANCHOR_MACHINE_START_END
+                if anchor != start_anchor:
+                    logger.warning(
+                        "G-code injection: unknown start_anchor %r, falling back to %s",
+                        start_anchor,
+                        anchor,
+                    )
+                if anchor == _START_ANCHOR_FILE_START:
+                    logger.info("G-code injection [%s]: start snippet prepended to file start", target_gcode)
+                    gcode_content = _prepend_start_to_file(gcode_content, resolved)
+                else:
+                    gcode_content = _inject_start_at_marker(gcode_content, resolved)
             if end_gcode:
                 resolved = _substitute_placeholders(end_gcode, header)
                 logger.debug("G-code injection [%s]: resolved END snippet:\n%s", target_gcode, resolved)

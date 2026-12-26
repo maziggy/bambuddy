@@ -6446,7 +6446,9 @@ export function SettingsPage() {
                 {t('settings.gcodeInjectionDescription', 'Configure custom G-code to inject at the start and/or end of prints for auto-print systems like Farmloop, SwapMod, AutoClear, and Printflow 3D. Snippets are configured per printer model and applied when "Inject G-code" is enabled on a queue item.')}
               </p>
               {(() => {
-                const gcodeSnippets: Record<string, { start_gcode: string; end_gcode: string }> = (() => {
+                type StartAnchor = 'machine_start_end' | 'file_start';
+                type GcodeSnippet = { start_gcode: string; end_gcode: string; start_gcode_anchor?: StartAnchor };
+                const gcodeSnippets: Record<string, GcodeSnippet> = (() => {
                   try {
                     return localSettings.gcode_snippets ? JSON.parse(localSettings.gcode_snippets) : {};
                   } catch {
@@ -6455,14 +6457,26 @@ export function SettingsPage() {
                 })();
                 const printerModels = [...new Set((printers || []).filter((p) => p.model).map((p) => p.model as string))].sort();
 
-                const updateSnippet = (model: string, field: 'start_gcode' | 'end_gcode', value: string) => {
+                const updateSnippet = (
+                  model: string,
+                  field: 'start_gcode' | 'end_gcode' | 'start_gcode_anchor',
+                  value: string,
+                ) => {
                   const updated = { ...gcodeSnippets };
                   if (!updated[model]) {
                     updated[model] = { start_gcode: '', end_gcode: '' };
                   }
-                  updated[model][field] = value;
-                  // Remove model entry if both fields are empty
-                  if (!updated[model].start_gcode && !updated[model].end_gcode) {
+                  if (field === 'start_gcode_anchor') {
+                    updated[model].start_gcode_anchor = value as StartAnchor;
+                  } else {
+                    updated[model][field] = value;
+                  }
+                  // Remove model entry when there is nothing to inject and the anchor is default
+                  if (
+                    !updated[model].start_gcode &&
+                    !updated[model].end_gcode &&
+                    (!updated[model].start_gcode_anchor || updated[model].start_gcode_anchor === 'machine_start_end')
+                  ) {
                     delete updated[model];
                   }
                   const newValue = Object.keys(updated).length > 0 ? JSON.stringify(updated) : '';
@@ -6488,7 +6502,12 @@ export function SettingsPage() {
 
                 return printerModels.map((model) => {
                   const snippet = gcodeSnippets[model] || { start_gcode: '', end_gcode: '' };
-                  const hasContent = !!(snippet.start_gcode || snippet.end_gcode);
+                  const startAnchor: StartAnchor = snippet.start_gcode_anchor || 'machine_start_end';
+                  const hasContent = !!(
+                    snippet.start_gcode ||
+                    snippet.end_gcode ||
+                    (snippet.start_gcode_anchor && snippet.start_gcode_anchor !== 'machine_start_end')
+                  );
                   return (
                     <Collapsible
                       key={model}
@@ -6506,6 +6525,30 @@ export function SettingsPage() {
                       }
                     >
                       <div className="space-y-2">
+                        <div>
+                          <label className="block text-xs text-bambu-gray mb-1">
+                            {t('settings.gcodeStartAnchorLabel', 'Start G-code position')}
+                          </label>
+                          <select
+                            value={startAnchor}
+                            onChange={(e) => {
+                              updateSnippet(model, 'start_gcode_anchor', e.target.value);
+                              saveGcodeSnippets();
+                            }}
+                            onBlur={saveGcodeSnippets}
+                            className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white text-xs focus:outline-none focus:border-bambu-green"
+                          >
+                            <option value="machine_start_end">
+                              {t('settings.gcodeStartAnchorAfterStartup', 'After printer startup (default)')}
+                            </option>
+                            <option value="file_start">
+                              {t('settings.gcodeStartAnchorBeforeAll', 'Before all G-code (swap plate first)')}
+                            </option>
+                          </select>
+                          <p className="text-xs text-bambu-gray mt-1">
+                            {t('settings.gcodeStartAnchorHelp', 'For plate-swap / auto-clear systems (SwapMod, Farmloop, AutoClear, Printflow 3D), the plate must be ejected before bed heating, homing and bed levelling run — swapping after startup can physically damage the printer. Choose "Before all G-code" for those start snippets; keep the default for snippets that need a heated, homed printer.')}
+                          </p>
+                        </div>
                         <div>
                           <label className="block text-xs text-bambu-gray mb-1">
                             {t('settings.gcodeStartLabel', 'Start G-code')}

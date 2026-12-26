@@ -12876,16 +12876,21 @@ class PrintScheduler:
                     model_snippets = snippets.get(printer.model, {})
                     start_gc = (model_snippets.get("start_gcode") or "").strip()
                     end_gc = (model_snippets.get("end_gcode") or "").strip()
+                    start_anchor = (model_snippets.get("start_gcode_anchor") or "machine_start_end").strip()
                     if start_gc or end_gc:
                         from backend.app.utils.threemf_tools import inject_gcode_into_3mf
 
                         injected_path = inject_gcode_into_3mf(
-                            file_path, effective_plate_id, start_gc or None, end_gc or None
+                            file_path, effective_plate_id, start_gc or None, end_gc or None,
+                            start_anchor=start_anchor,
                         )
                         if injected_path:
                             file_path = injected_path
                             end_gcode_injected = bool(end_gc)
-                            logger.info("Queue item %s: G-code injected for model %s", item.id, printer.model)
+                            logger.info(
+                                "Queue item %s: G-code injected for model %s (start anchor: %s)",
+                                item.id, printer.model, start_anchor,
+                            )
                         else:
                             logger.warning(
                                 "Queue item %s: G-code injection returned no result, using original", item.id

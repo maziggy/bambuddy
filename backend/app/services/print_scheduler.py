@@ -2300,6 +2300,11 @@ class PrintScheduler:
         # services/archive_work so a merge leaves it alone until the dispatch
         # ends: item_id -> archive_id. Same threading as above.
         self._held_archives: dict[int, int] = {}
+        # The archive a library dispatch created for its print, until the
+        # print command is away. Still here when `_dispatch_one` ends means
+        # nothing was sent, and the archive is removed again (#4110):
+        # item_id -> archive_id. Same threading as above.
+        self._unsent_new_archives: dict[int, int] = {}
         # Expected prints registered by `_start_print` that have not yet had a
         # print command sent. Populated at registration, dropped once
         # `start_print()` succeeds, and rolled back by `_dispatch_one` on every
@@ -4797,6 +4802,8 @@ class PrintScheduler:
                 # command. Failure, cancellation, deferral, and exceptions all
                 # release it here.
                 await asyncio.shield(self._release_unconfirmed_budget_reservation(item_id))
+                # The archive it created for a print that was never sent.
+                await asyncio.shield(self._discard_unsent_new_archive(item_id))
                 # Unwind preheat state (bed/chamber/airduct) if the
                 # dispatch aborted before the print's own gcode took over.
                 # `_start_print` clears the pin on successful `start_print()`;
@@ -11382,6 +11389,52 @@ class PrintScheduler:
         archive_work.hold(archive_id)
         self._held_archives[item_id] = archive_id
 
+    async def _discard_unsent_new_archive(self, item_id: int) -> None:
+        """Remove the archive a dispatch created when it sent no print (#4110).
+
+        A failed or cancelled start left it behind as "Not printed", with no
+        reason and its file on disk. Kept when the job went back to pending
+        (its next dispatch prints into it), when the job consumed its File
+        Manager file, and when anything else uses it: another job, a batch,
+        or a dispatch holding it. Best-effort: a failure
+        here leaves the archive as it was before this fix.
+        """
+        archive_id = self._unsent_new_archives.pop(item_id, None)
+        if archive_id is None:
+            return
+        from backend.app.models.print_batch import PrintBatch
+        from backend.app.services import archive_work
+        from backend.app.services.archive import ArchiveService
+
+        try:
+            # Its own session: the dispatch's may be the one that failed.
+            async with async_session() as db:
+                item = await db.get(PrintQueueItem, item_id)
+                if item is not None and item.status not in ("failed", "cancelled"):
+                    return
+                if archive_work.is_held(archive_id):
+                    return
+                other_job = await db.scalar(
+                    select(PrintQueueItem.id)
+                    .where(PrintQueueItem.archive_id == archive_id, PrintQueueItem.id != item_id)
+                    .limit(1)
+                )
+                batch = await db.scalar(select(PrintBatch.id).where(PrintBatch.archive_id == archive_id).limit(1))
+                if other_job is not None or batch is not None:
+                    return
+                if item is not None and item.archive_id == archive_id:
+                    # A job that consumed its File Manager file prints from
+                    # this archive, the only copy left of the file.
+                    if item.library_file_id is None:
+                        return
+                    # The job row would go with the archive (ON DELETE CASCADE).
+                    item.archive_id = None
+                    await db.commit()
+                if await ArchiveService(db).delete_archive(archive_id):
+                    logger.info("Queue item %s: removed archive %s, its print was never sent", item_id, archive_id)
+        except Exception as e:
+            logger.warning("Queue item %s: could not remove unsent archive %s: %s", item_id, archive_id, e)
+
     def _release_held_archive(self, item_id: int) -> None:
         from backend.app.services import archive_work
 
@@ -12885,6 +12938,10 @@ class PrintScheduler:
                     # FTP upload below, causing "database is locked" cascades
                     # for sensor history + concurrent cancels (#1853).
                     await db.commit()
+                    # A new archive: if this dispatch sends nothing, it is
+                    # removed again (#4110). A reused one has its own runs.
+                    if not reused_archive:
+                        self._unsent_new_archives[item.id] = archive.id
                     logger.info(
                         "Queue item %s: %s archive %s from library file %s",
                         item.id,
@@ -13757,6 +13814,7 @@ class PrintScheduler:
             # survive. Anything still in this dict when _dispatch_one exits gets
             # rolled back.
             self._unconfirmed_expected_print.pop(item.id, None)
+            self._unsent_new_archives.pop(item.id, None)
             self._unconfirmed_budget_reservations.discard(item.id)
             self._unconfirmed_print_user.pop(item.id, None)
             if item.printer_id is not None:

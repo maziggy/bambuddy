@@ -1326,6 +1326,75 @@ class TestStatusReportCachedAsBase:
         assert payload["print"]["storage"] == real_storage
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("sd_state", [0x200, 0x300], ids=["abnormal", "readonly"])
+    async def test_storage_indicators_clear_abnormal_and_readonly_bits(self, sd_state):
+        """Bits 8-9 are a 2-bit SD state (0=absent, 1=normal, 2=abnormal,
+        3=read-only). Merely OR-ing 0x100 leaves bit 9 set, so an abnormal
+        printer (2) reaches the slicer as read-only (3) and its Send pre-flight
+        refuses with "Storage is in abnormal state or is in read-only mode."
+        """
+        server = _make_server()
+        bridge = MagicMock()
+        # Real P1S flags with the SD-state bits forced to the failing values.
+        bridge.get_latest_print_state.return_value = {
+            "command": "push_status",
+            "msg": 0,
+            "home_flag": (0x634218 & ~0x300) | sd_state,
+            "sdcard": True,
+        }
+        server.set_bridge(bridge)
+        published = self._capture_published(server)
+
+        await server._send_status_report(MagicMock())
+        _serial, payload = published[0]
+        home_flag = payload["print"]["home_flag"]
+        assert (home_flag >> 8) & 0x3 == 0x1  # HAS_SDCARD_NORMAL
+        assert home_flag & ~0x300 == 0x634218 & ~0x300  # every other bit kept
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("aux_state", [0x2000, 0x3000], ids=["abnormal", "readonly"])
+    async def test_aux_storage_state_forced_normal(self, aux_state):
+        """Bambu Studio reads the storage state from print.aux bits 12-13.
+
+        The overlay must force that 2-bit field to normal (1) as well, keeping
+        every other aux bit (e.g. the E1 Air Purifier at bit 37) intact.
+        """
+        server = _make_server()
+        bridge = MagicMock()
+        # Captured P3C aux word with the storage-state bits forced to the failing values.
+        real_aux = (0x2002901004 & ~0x3000) | aux_state
+        bridge.get_latest_print_state.return_value = {
+            "command": "push_status",
+            "msg": 0,
+            "aux": format(real_aux, "X"),
+        }
+        server.set_bridge(bridge)
+        published = self._capture_published(server)
+
+        await server._send_status_report(MagicMock())
+        _serial, payload = published[0]
+        aux = int(payload["print"]["aux"], 16)
+        assert (aux >> 12) & 0x3 == 0x1  # normal storage
+        assert aux == (0x2002901004 & ~0x3000) | 0x1000  # every other bit kept
+
+    @pytest.mark.asyncio
+    async def test_aux_not_added_when_printer_does_not_send_it(self):
+        """A report without aux stays without aux — only an existing aux is overlaid."""
+        server = _make_server()
+        bridge = MagicMock()
+        bridge.get_latest_print_state.return_value = {
+            "command": "push_status",
+            "msg": 0,
+            "home_flag": 0x634218,
+        }
+        server.set_bridge(bridge)
+        published = self._capture_published(server)
+
+        await server._send_status_report(MagicMock())
+        _serial, payload = published[0]
+        assert "aux" not in payload["print"]
+
+    @pytest.mark.asyncio
     async def test_overrides_protocol_fields_even_when_cache_present(self):
         """Cached value's gcode_state must NOT win over our local upload-state-machine value."""
         server = _make_server()

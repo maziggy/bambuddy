@@ -270,6 +270,63 @@ describe.each([
     });
   });
 
+  describe('when a printer comes online while every one was off', () => {
+    // The top bar has no printer then, so the screen shows the first one, the H2C.
+    const x1cComesOnline = async () => {
+      online = [X1C];
+      await act(() => vi.advanceTimersByTimeAsync(11000));
+      await waitFor(() => expect(buttons()[0]).toHaveTextContent(/^X1C/));
+    };
+    const open = async () => {
+      render(modal({ printerId: null }));
+      await waitFor(() => expect(buttons()).toHaveLength(2));
+      await waitFor(() => expect(buttons()[0]).toHaveTextContent(/^H2C/));
+      expect(buttons()[0]).toHaveAttribute('aria-pressed', 'true');
+      await screen.findAllByTestId('ams-slot');
+    };
+
+    beforeEach(() => {
+      online = [];
+      vi.useFakeTimers({ shouldAdvanceTime: true }); // before the status queries start theirs
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('assigns on the printer whose slot was tapped, after the filament question', async () => {
+      render(modal({ printerId: null, spool: OTHER }));
+      await waitFor(() => expect(buttons()).toHaveLength(2));
+      fireEvent.click((await screen.findAllByTestId('ams-slot'))[0]); // PETG on a PLA slot
+      const confirm = await screen.findByRole('button', { name: /assign anyway/i });
+      expect(held()).toEqual([]);
+      await x1cComesOnline();
+      fireEvent.click(confirm);
+      await waitFor(() => expect(held()).toEqual(['2/0=9']));
+    });
+
+    it.each([
+      { button: 'Remove pending', call: spoolmanMode ? api.unassignSpoolmanSlot : api.unassignSpool, left: ['1/0=9'] },
+      { button: 'Assign again', call: spoolmanMode ? api.assignSpoolmanSlot : api.assignSpool, left: ['1/0=9', '2/0=53'] },
+    ])('$button acts on the printer whose slot was tapped', async ({ button, call, left }) => {
+      rows = [{ printer: H2C, slot: 0, spool: 53, sent: false }, { printer: X1C, slot: 0, spool: 9, sent: false }];
+      await open();
+      await within(slots()[0]).findByText('Pending');
+      fireEvent.click(slots()[0]);
+      await screen.findByRole('button', { name: button });
+      await x1cComesOnline();
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      await waitFor(() => expect(call).toHaveBeenCalledTimes(1));
+      expect(held()).toEqual(left);
+    });
+
+    it('stays on the shown printer when its button was tapped', async () => {
+      await open();
+      await pick(/^H2C/);
+      await x1cComesOnline();
+      expect(screen.getByRole('button', { name: /^H2C/ })).toHaveAttribute('aria-pressed', 'true');
+    });
+  });
+
   describe('a printer that is off', () => {
     it('takes an assignment on its last known slots and marks it pending', async () => {
       const onPrinterChange = vi.fn();

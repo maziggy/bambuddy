@@ -466,13 +466,11 @@ export function AssignToAmsModal({
 
   const doAssign = useCallback((amsId: number, trayId: number) => {
     clearTimeout(closeTimer.current);
-    // Without a pick the kiosk shows the first online printer: stay on it now.
-    if (isKiosk) setSelectedPrinterId(targetPrinterId);
     setUnsentSlot(null);
     setStatusType('info');
     setStatusMessage(t('spoolbuddy.modal.assigning', 'Configuring slot...'));
     configureMutation.mutate({ amsId, trayId });
-  }, [configureMutation, isKiosk, targetPrinterId, t]);
+  }, [configureMutation, t]);
 
   const prepareAssignment = useCallback((amsId: number, trayId: number) => {
     if (isWaiting) return;
@@ -518,6 +516,9 @@ export function AssignToAmsModal({
 
   const handleSlotClick = useCallback((amsId: number, trayId: number) => {
     if (isWaiting) return;
+    // Without a pick the kiosk shows the first printer of the list, which
+    // changes when one comes online: what follows is for the one tapped on.
+    if (isKiosk) setSelectedPrinterId(targetPrinterId);
 
     if (requiresSlotConfirmation) {
       setSelectedSlot({ amsId, trayId });
@@ -535,7 +536,7 @@ export function AssignToAmsModal({
     }
 
     prepareAssignment(amsId, trayId);
-  }, [requiresSlotConfirmation, isWaiting, unsent, prepareAssignment]);
+  }, [requiresSlotConfirmation, isWaiting, isKiosk, targetPrinterId, unsent, prepareAssignment]);
 
   const handleAssignSelectedSlot = useCallback(() => {
     if (!selectedSlot) return;
@@ -602,9 +603,9 @@ export function AssignToAmsModal({
   if (!isOpen) return null;
 
   const selectPrinter = (choice: PrinterChoice) => {
+    setSelectedPrinterId(choice.id); // also the one already shown: it stays then
     if (choice.id === targetPrinterId) return;
     clearTimeout(closeTimer.current);
-    setSelectedPrinterId(choice.id);
     setUnsentSlot(null);
     setStatusMessage(null);
     setStatusType(null);

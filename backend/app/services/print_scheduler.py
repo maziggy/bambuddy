@@ -14149,8 +14149,12 @@ class PrintScheduler:
                 else:
                     item.error_message = (
                         f"The printer accepted the file but never started printing, after "
-                        f"{item.dispatch_attempts} attempts. Check the printer's screen for a "
-                        f"prompt or error, confirm its SD card is readable, and start the job again."
+                        f"{item.dispatch_attempts} attempts. If the printer is online and idle, "
+                        f"check that LAN Only Mode is enabled in the printer's network settings "
+                        f"(with Developer Mode on, then restart the printer) — Bambu firmware "
+                        f"silently drops local print commands otherwise. Also check the printer's "
+                        f"screen for a prompt or error, confirm its SD card is readable, and "
+                        f"start the job again."
                     )
                 item.completed_at = datetime.now(timezone.utc)
                 await release_budget_reservation(

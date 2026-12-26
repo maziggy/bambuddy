@@ -1259,6 +1259,29 @@ describe('SpoolFormModal locationIdTouched', () => {
     location_id: 1,
   };
 
+  it.each([
+    { archived_at: null, label: 'IKEAREGAL · 1 free' },
+    { archived_at: '2026-01-01T00:00:00Z', label: 'IKEAREGAL · full' },
+  ])('counts the edited spool in its location only while it is not archived ($label)', async ({ archived_at, label }) => {
+    vi.mocked(api.getLocations).mockResolvedValue([
+      { id: 1, name: 'IKEAREGAL', identifier: null, max_spools: 1, spool_count: 1, created_at: '', updated_at: '' },
+    ]);
+    render(
+      <SpoolFormModal
+        isOpen={true}
+        onClose={vi.fn()}
+        spool={{ ...spoolWithStorageLocation, archived_at }}
+        mode="edit"
+        currencySymbol="$"
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByText('Edit Spool')).toBeInTheDocument();
+    });
+    openColorAndCostTab();
+    expect(await screen.findByRole('option', { name: label })).toBeInTheDocument();
+  });
+
   it('excludes storage_location from PATCH when editing without changing it', async () => {
     render(
       <SpoolFormModal

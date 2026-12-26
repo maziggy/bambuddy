@@ -5909,6 +5909,22 @@ export default {
     tagValue: 'Znacznik: {{tag}}',
   },
 
+  storage: {
+    subtitle: '{{placed}} z {{total}} szpul znajduje się w lokalizacji magazynowej',
+    searchPlaceholder: 'Szukaj szpul lub lokalizacji...',
+    filterAlerts: 'Tylko alerty czujników',
+    filterFree: 'Tylko z wolnymi miejscami',
+    unassigned: 'Bez lokalizacji',
+    freeSlot: 'Wolne',
+    emptyBox: 'Jeszcze brak szpul',
+    noLocations: 'Brak lokalizacji magazynowych. Utwórz pierwszą półkę lub suszarkę, aby zacząć.',
+    noMatches: 'Żadna lokalizacja nie pasuje do filtrów',
+    remaining: 'Pozostało {{percent}}%',
+    moved: 'Szpula przeniesiona',
+    moveFailed: 'Nie udało się przenieść szpuli',
+    moveTo: 'Przenieś do…',
+    moveAria: 'Przenieś szpulę {{id}} do innej lokalizacji',
+  },
   locations: {
     title: 'Miejsca przechowywania',
     subtitle: 'Zarządzaj półkami, szufladami i innymi fizycznymi miejscami przechowywania szpul',
@@ -5920,6 +5936,13 @@ export default {
     sensors: 'Czujniki',
     empty: 'Brak miejsc przechowywania. Utwórz pierwszą półkę lub szufladę.',
     manage: 'Lokalizacje',
+    maxSpools: 'Maks. szpul',
+    maxSpoolsPlaceholder: 'Bez limitu',
+    maxSpoolsHint: 'Opcjonalnie. Ile szpul się tu mieści; przegląd magazynu pokazuje wolne miejsca.',
+    maxSpoolsInvalid: 'Maks. szpul musi być liczbą całkowitą od 1 do 1000',
+    slotsFree: 'wolne: {{free}}',
+    slotsFull: 'pełne',
+    overLimit: 'O {{count}} więcej, niż pozwala limit',
     createPlaceholder: 'np. Półka A, Szuflada 1',
     nameRequired: 'Nazwa lokalizacji jest wymagana',
     created: 'Utworzono lokalizację',
@@ -5938,6 +5961,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Magazyn',
+    tabStorage: 'Przechowywanie',
     title: 'Magazyn szpul',
     subtitle: 'Zarządzaj swoimi szpulami',
     addToInventory: 'Dodaj do magazynu',
@@ -6283,6 +6308,7 @@ export default {
     // dropdown header. `storageLocationNone` is new (the "no location set"
     // group, mirrors `categoryNone`).
     storageLocationNone: 'Brak lokalizacji',
+    openLocation: 'Otwórz {{name}} w lokalizacjach',
     lowStockThresholdOverride: 'Próg niskiego stanu (ta szpula)',
     lowStockThresholdOverrideHelp: 'Pozostaw puste, aby użyć progu globalnego ({{global}}%).',
     nozzleTemp: 'Temperatura dyszy',

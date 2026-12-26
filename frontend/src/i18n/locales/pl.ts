@@ -2063,7 +2063,7 @@ export default {
       noData: 'Brak zaplanowanych wydruków na ten dzień',
       nothingCommitted: 'Brak zatwierdzonych harmonogramów w tym oknie. Elementy przygotowane, oczekujące i zadania ASAP na bezczynnych drukarkach nie są pokazywane — ustaw zaplanowany czas lub zwolnij przygotowany element, aby go tu zobaczyć.',
       allDoneBy: 'Wszystkie wydruki szacunkowo gotowe do {{time}}',
-      waitingForPlateConfirmation: 'Oczekiwanie na potwierdzenie opróżnienia płyty',
+      waitingForPlateConfirmation: 'Płyta: brak potwierdzenia',
       staged: 'Przygotowane',
       filterAll: 'Pokaż wszystkie',
       filterPrinting: 'Drukowanie',

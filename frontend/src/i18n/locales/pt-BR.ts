@@ -2045,7 +2045,7 @@ export default {
       noData: 'Nenhuma impressão agendada para este dia',
       nothingCommitted: 'Sem programações confirmadas nesta janela. Itens preparados, itens em espera e trabalhos ASAP em impressoras ociosas não são mostrados — defina um horário agendado ou libere um item preparado para vê-lo aqui.',
       allDoneBy: 'Todas as impressões concluídas até {{time}}',
-      waitingForPlateConfirmation: 'Aguardando confirmação de mesa livre',
+      waitingForPlateConfirmation: 'Mesa livre a confirmar',
       staged: 'Preparado',
       filterAll: 'Mostrar tudo',
       filterPrinting: 'Imprimindo',

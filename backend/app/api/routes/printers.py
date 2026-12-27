@@ -16,6 +16,8 @@ from starlette.background import BackgroundTask
 
 from backend.app.core import database
 from backend.app.core.auth import (
+    ApiKeyActor,
+    RequestActor,
     RequestPrinterScope,
     RequireOverlayTokenIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
@@ -3912,10 +3914,21 @@ async def stop_print(
     return {"success": True, "message": "Print stop command sent"}
 
 
+def _actor_label(actor: User | ApiKeyActor | None) -> str:
+    """Who made a request, as a log line says it (#4130)."""
+    if actor is None:
+        return "(authentication off)"
+    if isinstance(actor, ApiKeyActor):
+        owner = f" (owner {actor.username})" if actor.username else " (no owner)"
+        return f'by API key "{actor.api_key.name}"{owner}'
+    return f"by {actor.username}"
+
+
 @router.post("/{printer_id}/clear-plate")
 async def clear_plate(
     printer_id: int,
     _=RequirePrinterPermissionIfAuthEnabled(Permission.PRINTERS_CLEAR_PLATE),
+    actor: User | ApiKeyActor | None = RequestActor,
     db: AsyncSession = Depends(get_db, scope="function"),
 ):
     """Acknowledge that the build plate has been cleared after a finished/failed print.
@@ -3948,6 +3961,9 @@ async def clear_plate(
         )
 
     printer_manager.set_awaiting_plate_clear(printer_id, False)
+    # Who released the gate, for the support log (#4130). An API key is named
+    # by the name it was given, never by the key or its prefix.
+    logger.info("Plate marked clear on printer %s (ID %d) %s", printer.name, printer_id, _actor_label(actor))
 
     # #1898: releasing the plate without answering the outcome prompt can
     # count as "good" (opt-in setting) — this is the moment the operator
@@ -3963,6 +3979,9 @@ async def clear_plate(
         resolved = await resolve_pending_confirmation_as_good(db, printer_id)
         if resolved is not None:
             await db.commit()
+            logger.info(
+                "Plate clear on printer %s answered the outcome prompt of archive %s as good", printer_id, resolved
+            )
 
     # "Next print will start shortly": now, not after the scheduler's interval (#3968).
     from backend.app.services.print_scheduler import scheduler as print_scheduler

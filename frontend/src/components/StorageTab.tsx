@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -136,10 +136,41 @@ export function StorageTab({
 
   const activeSpools = useMemo(() => spools.filter((s) => !s.archived_at), [spools]);
 
+  // A spool counts as placed only in a location this tab knows. In Spoolman mode
+  // loading the spools can add locations the cached list does not have yet; such
+  // a spool shows in "No location" until the list is refetched.
+  const knownLocationIds = useMemo(() => new Set(locations.map((l) => l.id)), [locations]);
+  const boxIdOf = useCallback(
+    (spool: InventorySpool): number => {
+      const id = spool.location_id ?? UNASSIGNED;
+      return knownLocationIds.has(id) ? id : UNASSIGNED;
+    },
+    [knownLocationIds],
+  );
+
+  const unknownLocationKey = useMemo(() => {
+    const ids = new Set<number>();
+    for (const spool of activeSpools) {
+      if (spool.location_id && !knownLocationIds.has(spool.location_id)) ids.add(spool.location_id);
+    }
+    return Array.from(ids)
+      .sort((a, b) => a - b)
+      .join(',');
+  }, [activeSpools, knownLocationIds]);
+
+  // Refetch the locations once per set of unknown ids; a location that is still
+  // missing afterwards (deleted meanwhile) must not make this loop.
+  const refetchedUnknownRef = useRef('');
+  useEffect(() => {
+    if (!unknownLocationKey || locationsLoading || unknownLocationKey === refetchedUnknownRef.current) return;
+    refetchedUnknownRef.current = unknownLocationKey;
+    invalidateInventoryLocations(queryClient);
+  }, [unknownLocationKey, locationsLoading, queryClient]);
+
   const boxes = useMemo<StorageBox[]>(() => {
     const byLocation = new Map<number, InventorySpool[]>();
     for (const spool of activeSpools) {
-      const key = spool.location_id ?? UNASSIGNED;
+      const key = boxIdOf(spool);
       const list = byLocation.get(key);
       if (list) list.push(spool);
       else byLocation.set(key, [spool]);
@@ -152,7 +183,7 @@ export function StorageTab({
     }));
     result.push({ id: UNASSIGNED, name: '', maxSpools: null, spools: byLocation.get(UNASSIGNED) ?? [] });
     return result;
-  }, [activeSpools, locations]);
+  }, [activeSpools, locations, boxIdOf]);
 
   const query = search.trim();
   const matchingSpoolIds = useMemo(() => {
@@ -199,12 +230,12 @@ export function StorageTab({
     // was moved meanwhile the jump falls back to the card.
     const spoolInBox =
       targetSpoolId !== null &&
-      activeSpools.some((s) => s.id === targetSpoolId && (s.location_id ?? UNASSIGNED) === targetId);
+      activeSpools.some((s) => s.id === targetSpoolId && boxIdOf(s) === targetId);
     const spoolEl = spoolInBox ? document.getElementById(`storage-spool-${targetSpoolId}`) : null;
     (spoolEl ?? boxEl).scrollIntoView({ behavior: 'smooth', block: 'center' });
     setHighlightedId(targetId);
     setHighlightedSpoolId(spoolEl ? targetSpoolId : null);
-  }, [targetId, targetSpoolId, linkKey, isLoading, search, onlyAlerts, onlyFree, activeSpools]);
+  }, [targetId, targetSpoolId, linkKey, isLoading, search, onlyAlerts, onlyFree, activeSpools, boxIdOf]);
 
   useEffect(() => {
     if (highlightedId === null) return;
@@ -251,7 +282,7 @@ export function StorageTab({
     );
   }
 
-  const placed = activeSpools.filter((s) => s.location_id).length;
+  const placed = activeSpools.filter((s) => boxIdOf(s) !== UNASSIGNED).length;
 
   return (
     <div className="space-y-4">

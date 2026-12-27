@@ -151,6 +151,46 @@ describe('InventoryPage — Storage tab', () => {
   });
 });
 
+describe('InventoryPage — Storage tab with locations it does not know yet', () => {
+  // Spoolman mode: loading the spools adds locations that the cached list lacks.
+  const NEW_SPOOL = { ...BASE, id: 5, material: 'ASA', location_id: 13, storage_location: 'Fresh box' };
+  const FRESH = { id: 13, name: 'Fresh box', identifier: null, max_spools: null, spool_count: 1, created_at: '', updated_at: '' };
+
+  it('refetches the locations and then shows the spool on its card', async () => {
+    let locationRequests = 0;
+    server.use(
+      http.get('/api/v1/inventory/spools', () => HttpResponse.json([...SPOOLS, NEW_SPOOL])),
+      http.get('/api/v1/inventory/locations', () => {
+        locationRequests += 1;
+        return HttpResponse.json(locationRequests === 1 ? LOCATIONS : [...LOCATIONS, FRESH]);
+      }),
+    );
+    await openStorageTab();
+    const card = await screen.findByTestId('storage-box-13');
+    expect(within(card).getByText(/ASA/)).toBeInTheDocument();
+    expect(within(screen.getByTestId('storage-box-0')).queryByText(/ASA/)).toBeNull();
+    expect(screen.getByText('3 of 4 spools are in a storage location')).toBeInTheDocument();
+  });
+
+  it('keeps a spool of a location that stays unknown in "No location", unplaced, and asks only once', async () => {
+    let locationRequests = 0;
+    server.use(
+      http.get('/api/v1/inventory/spools', () => HttpResponse.json([...SPOOLS, NEW_SPOOL])),
+      http.get('/api/v1/inventory/locations', () => {
+        locationRequests += 1;
+        return HttpResponse.json(LOCATIONS);
+      }),
+    );
+    await openStorageTab();
+    expect(within(screen.getByTestId('storage-box-0')).getByText(/ASA/)).toBeInTheDocument();
+    expect(screen.getByText('2 of 4 spools are in a storage location')).toBeInTheDocument();
+    await waitFor(() => expect(locationRequests).toBeGreaterThanOrEqual(2));
+    const settled = locationRequests;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(locationRequests).toBe(settled);
+  });
+});
+
 describe('InventoryPage — links to the Storage tab and filters', () => {
   it.each(['#location-999', '#location-0'])('leaves the search and filters alone after a link to the missing card %s', async (hash) => {
     server.use(http.get('/api/v1/inventory/spools', () => HttpResponse.json([SPOOLS[0], SPOOLS[1]])));

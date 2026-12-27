@@ -6725,12 +6725,35 @@ class PrintScheduler:
             mapping = None
         if _names_ams_tray(mapping):
             return "External spool only: the job is mapped to an AMS slot"
-        if not _unresolved_required(required, mapping or []):
+        unresolved = _unresolved_required(required, mapping or [])
+        if not unresolved:
             return None
         if not claimed and not item.skip_filament_check:
             if await self._unmatched_requirements(db, item, printer_id, mapping):
                 return None
+        if item.skip_filament_check and (
+            blocked := await self._blocked_for_print_anyway(db, printer_id, item, unresolved)
+        ):
+            return spool_hold_message(blocked)
         return "External spool only: waiting for the printer to report its external spool"
+
+    async def _blocked_for_print_anyway(
+        self, db: AsyncSession, printer_id: int, item: PrintQueueItem, unresolved: list[dict]
+    ) -> list[dict]:
+        """The external spools "Print anyway" left out for ``unresolved``: the job's creator may not use them (#4128)."""
+        scope = await self._creator_filament_scope(db, item.created_by_id)
+        status = printer_manager.get_status(printer_id)
+        if scope.is_unrestricted or not status:
+            return []
+        nozzles = {req.get("nozzle_id") for req in unresolved}
+        return [
+            spool
+            for spool in self._blocked_external(
+                scope, self._build_loaded_filaments(status, external_only=True), status, None
+            )
+            # On a two-nozzle printer only the spool of a nozzle that is short of one.
+            if None in nozzles or spool.get("extruder_id") is None or spool["extruder_id"] in nozzles
+        ]
 
     async def _ensure_ams_mapping(
         self, db: AsyncSession, printer_id: int, item: PrintQueueItem

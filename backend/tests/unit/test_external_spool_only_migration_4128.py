@@ -8,7 +8,7 @@ out as a fresh install builds them, and a second boot must change nothing.
 from __future__ import annotations
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from backend.app.core.database import load_all_models, run_migrations
@@ -25,6 +25,10 @@ def force_sqlite_dialect(monkeypatch):
     monkeypatch.setattr(db_dialect, "is_sqlite", lambda: True)
     monkeypatch.setattr(db_dialect, "is_postgres", lambda: False)
     monkeypatch.setattr(database_module, "is_sqlite", lambda: True)
+
+
+def _flag(table: str):
+    return load_all_models().tables[table].c.external_spool_only
 
 
 async def _column(conn, table: str) -> tuple | None:
@@ -96,7 +100,7 @@ async def test_existing_rows_read_false(legacy_engine, table):
         await run_migrations(conn)
 
     async with legacy_engine.begin() as conn:
-        value = (await conn.execute(text(f"SELECT external_spool_only FROM {table} WHERE id = 1"))).scalar_one()
+        value = (await conn.execute(select(_flag(table)).where(_flag(table).table.c.id == 1))).scalar_one()
     assert value is not None
     assert bool(value) is False
 
@@ -138,11 +142,11 @@ async def test_migration_is_idempotent(legacy_engine):
         await run_migrations(conn)
     async with legacy_engine.begin() as conn:
         for table in TABLES:
-            await conn.execute(text(f"UPDATE {table} SET external_spool_only = TRUE WHERE id = 1"))
+            await conn.execute(update(_flag(table).table).values(external_spool_only=True))
     async with legacy_engine.begin() as conn:
         await run_migrations(conn)
 
     async with legacy_engine.begin() as conn:
         for table in TABLES:
-            value = (await conn.execute(text(f"SELECT external_spool_only FROM {table} WHERE id = 1"))).scalar_one()
+            value = (await conn.execute(select(_flag(table)).where(_flag(table).table.c.id == 1))).scalar_one()
             assert bool(value) is True, table

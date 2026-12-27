@@ -671,11 +671,22 @@ def _effective_external_spool_only(item: PrintQueueItem) -> bool:
 
 
 def _apply_external_spool_only_update(item: PrintQueueItem, update_data: dict) -> None:
-    """``_apply_clears_plate_update`` for "External spool only" (#4128)."""
-    if not item.variants or "external_spool_only" not in update_data:
+    """``_apply_clears_plate_update`` for "External spool only" (#4128).
+
+    Changing the flag also drops an earlier "Print anyway": that accepted other
+    spools than the job may print from now. One sent along is kept.
+    """
+    if "external_spool_only" not in update_data:
         return
-    sent = update_data.pop("external_spool_only")
-    if sent is None or all(bool(v.external_spool_only) == bool(sent) for v in item.variants):
+    sent = update_data["external_spool_only"]
+    sources = item.variants or [item]
+    changed = sent is not None and any(bool(s.external_spool_only) != bool(sent) for s in sources)
+    if changed and update_data.get("skip_filament_check") is None:
+        update_data["skip_filament_check"] = False
+    if not item.variants:
+        return
+    del update_data["external_spool_only"]
+    if not changed:
         return
     item.external_spool_only = bool(sent)
     for variant in item.variants:

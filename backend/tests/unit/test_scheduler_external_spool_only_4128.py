@@ -14,7 +14,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from backend.app.core.filament_scope import FilamentRule, FilamentScope, GroupFilamentPolicy
 from backend.app.models.print_queue import PrintQueueItem
+from backend.app.services.external_spool import matchable_trays
 from backend.app.services.print_scheduler import FilamentScopeHold, PrintScheduler, _ModelCandidate
 from backend.tests.unit.test_scheduler_model_filament_short_3137 import (
     _add_item,
@@ -23,6 +25,7 @@ from backend.tests.unit.test_scheduler_model_filament_short_3137 import (
 )
 
 WHERE = "on the external spool"
+NO_PLA = FilamentScope((GroupFilamentPolicy("Friends", "block", (FilamentRule("material", "PLA"),)),))
 AMS_PETG = [{"id": "0", "tray": [{"id": "0", "tray_type": "PETG", "tray_color": "FF0000FF", "tray_info_idx": ""}]}]
 EMPTY_AMS = [{"id": "0", "tray": [{"id": "0"}]}]
 PETG_RED = {"slot_id": 1, "type": "PETG", "color": "#FF0000", "tray_info_idx": "", "used_grams": 10.0}
@@ -122,6 +125,21 @@ class TestPinnedJob:
         assert (await case.ensure())[0] is None
 
 
+class TestMatchableTrays:
+    """What the "any printer of a model" checks count."""
+
+    def test_without_the_ams(self):
+        raw = {"ams": AMS_PETG, "vt_tray": [_vt("PLA")], "other": 1}
+        assert matchable_trays(raw, True) == {"ams": [], "vt_tray": [_vt("PLA")], "other": 1}
+        assert matchable_trays(raw, False) is raw
+
+    def test_nothing_on_a_rack_printer(self):
+        rack = _status([], [_vt("PETG", tray_id) for tray_id in (247, 248)])
+        assert matchable_trays(rack.raw_data, True)["vt_tray"] == []
+        with _pin({1: rack}):
+            assert PrintScheduler()._get_missing_filament_types(1, ["PETG"], external_only=True) == ["PETG"]
+
+
 # What the print dialog maps each of these to (externalSpool.test.ts), so the two can't disagree.
 SHARED_CASES = json.loads(
     (
@@ -217,6 +235,24 @@ class TestPrintAnyway:
         status = _status(AMS_PETG, [_vt("PLA", 254), _vt("PLA", 255)], dual=True)
         case = _Case(status, required=({**PETG_RED, "nozzle_id": 0},), skip_filament_check=True)
         assert (await case.ensure())[:2] == ([255], None)
+
+    @pytest.mark.parametrize("claimed", [False, True])
+    async def test_a_spool_the_creator_may_not_use_is_named(self, claimed):
+        case = _Case(_status(AMS_PETG, [_vt("PLA")]), skip_filament_check=True)
+        case.scheduler._creator_filament_scope = AsyncMock(return_value=NO_PLA)
+        _, answer, _ = await case.ensure()
+        reason = answer.reason
+        if claimed:
+            reason = await case._call("_external_spool_violation", 1, case.item, claimed=True)
+        assert "can't print with: PLA" in reason
+        assert "waiting for the printer to report" not in reason
+
+    @pytest.mark.parametrize(("nozzle", "named"), [(0, False), (1, True)])
+    async def test_only_the_spool_of_the_nozzle_that_needs_one_is_named(self, nozzle, named):
+        case = _Case(_status(AMS_PETG, [_vt("PLA", 254)], dual=True), skip_filament_check=True)
+        case.scheduler._creator_filament_scope = AsyncMock(return_value=NO_PLA)
+        blocked = await case._call("_blocked_for_print_anyway", 1, case.item, [{**PETG_RED, "nozzle_id": nozzle}])
+        assert bool(blocked) is named
 
     async def test_more_filaments_than_spools_are_held(self):
         required = (PETG_RED, {**PETG_RED, "slot_id": 2, "type": "PLA"})

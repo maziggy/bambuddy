@@ -6,6 +6,8 @@ spools is refused when it is queued or edited that way.
 """
 
 import zipfile
+from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -15,6 +17,8 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.services.external_spool import external_spool_refusal
 from backend.app.services.print_batch import CLONED_SETTING_COLUMNS, CLONED_VARIANT_COLUMNS
+from backend.tests.integration.test_clears_plate_api_3576 import _dispatch, dispatch_case  # noqa: F401 - fixture
+from backend.tests.integration.test_queue_creation_paths_c4 import _webhook_key
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
 
@@ -107,6 +111,14 @@ class TestWhereTheFlagComesFrom:
         assert response.status_code == 200, response.text
         assert (await stored(response.json()["added"][0]["queue_item_id"])).external_spool_only is True
 
+    @pytest.mark.parametrize("via_library", [False, True])
+    @pytest.mark.parametrize("flag", [False, True])
+    async def test_the_archive_takes_it_from_the_job(self, dispatch_case, flag, via_library):  # noqa: F811
+        """So a reprint of it keeps to the external spool."""
+        job, before = {"external_spool_only": flag}, {"external_spool_only": not flag}
+        stored = await _dispatch(dispatch_case, job, before, via_library=via_library, read="external_spool_only")
+        assert stored is flag
+
     async def test_copies_of_a_batch_keep_it(self):
         assert "external_spool_only" in CLONED_SETTING_COLUMNS
         assert "external_spool_only" in CLONED_VARIANT_COLUMNS
@@ -137,6 +149,30 @@ class TestRefusedWhenQueued:
         assert response.status_code == 200, response.text
         assert [e["file_id"] for e in response.json()["errors"]] == [lib.id]
 
+    async def test_a_file_whose_filaments_cannot_be_read(self, async_client, printer_factory, file_factory):
+        printer = await printer_factory(model="P1S")
+        lib = await file_factory(filaments=0)
+        body = await _post(async_client, 400, printer_id=printer.id, library_file_id=lib.id, external_spool_only=True)
+        assert "does not say which filaments" in body["detail"]
+
+    @pytest.mark.parametrize("filaments", [1, 2])
+    async def test_through_the_webhook(
+        self, async_client, db_session, printer_factory, archive_factory, file_factory, filaments
+    ):
+        printer = await printer_factory(model="P1S")
+        source = await file_factory(filaments=filaments)
+        archive = await archive_factory(printer.id, external_spool_only=True, file_path=source.file_path)
+        response = await async_client.post(
+            "/api/v1/webhook/queue/add",
+            json={"printer_id": printer.id, "archive_id": archive.id},
+            headers=await _webhook_key(db_session),
+        )
+        if filaments == 1:
+            assert response.status_code == 200, response.text
+        else:
+            assert response.status_code == 400
+            assert "2 filaments" in response.json()["detail"]
+
     async def test_a_rack_printer(self, async_client, printer_factory, file_factory):
         printer = await printer_factory(model="H3C")
         lib = await file_factory("H3C", external_spool_only=True)
@@ -152,6 +188,50 @@ class TestEdit:
             response = await async_client.patch(f"/api/v1/queue/{item['id']}", json={"external_spool_only": value})
             assert response.status_code == 200, response.text
             assert (await stored(item["id"])).external_spool_only is value
+
+    @pytest.mark.parametrize("bulk", [False, True])
+    @pytest.mark.parametrize("with_variants", [False, True])
+    async def test_changing_it_drops_an_earlier_print_anyway(
+        self, async_client, db_session, printer_factory, file_factory, stored, bulk, with_variants
+    ):
+        """It accepted other spools than the job may print from now."""
+        printer = await printer_factory(model="P1S")
+        await printer_factory(model="A1")
+        lib = await file_factory()
+        source = {"printer_id": printer.id, "library_file_id": lib.id}
+        if with_variants:
+            other = await file_factory("A1")
+            source = {"variants": [{"library_file_id": lib.id}, {"library_file_id": other.id}]}
+        job = await _post(async_client, skip_filament_check=True, **source)
+
+        async def _edit(**fields):
+            if bulk:
+                response = await async_client.patch("/api/v1/queue/bulk", json={"item_ids": [job["id"]], **fields})
+            else:
+                response = await async_client.patch(f"/api/v1/queue/{job['id']}", json=fields)
+            assert response.status_code == 200, response.text
+            return (await stored(job["id"])).skip_filament_check
+
+        assert await _edit(external_spool_only=False) is True  # as it was: nothing changed
+        assert await _edit(external_spool_only=True) is False
+        if not bulk:
+            # Decided with the flag already in view, so it stands.
+            assert await _edit(external_spool_only=False, skip_filament_check=True) is True
+
+    async def test_another_edit_is_not_refused_for_how_the_job_already_is(
+        self, async_client, db_session, printer_factory, file_factory
+    ):
+        printer = await printer_factory(model="P1S")
+        lib = await file_factory(filaments=2)
+        row = PrintQueueItem(
+            printer_id=printer.id, library_file_id=lib.id, status="pending", position=1, external_spool_only=True
+        )
+        db_session.add(row)
+        await db_session.commit()
+        response = await async_client.patch(f"/api/v1/queue/{row.id}", json={"auto_off_after": True})
+        assert response.status_code == 200, response.text
+        response = await async_client.patch(f"/api/v1/queue/{row.id}", json={"plate_id": 1})
+        assert response.status_code == 400
 
     async def test_null_leaves_it(self, async_client, printer_factory, file_factory, stored):
         printer = await printer_factory(model="P1S")
@@ -209,3 +289,16 @@ class TestRefusalRule:
     async def test_by_printer_and_nozzle(self, model, nozzles, refused):
         required = [{"slot_id": n, "nozzle_id": nozzle} for n, nozzle in enumerate(nozzles, 1)]
         assert (external_spool_refusal(model, required) is not None) is refused
+
+
+async def test_the_filaments_offered_for_a_model_are_those_on_external_spools(async_client, printer_factory):
+    await printer_factory(model="P1S")
+    tray = {"id": 0, "tray_type": "PETG", "tray_color": "FF0000FF"}
+    raw = {"ams": [{"id": 0, "tray": [tray]}], "vt_tray": [{**tray, "id": 254, "tray_type": "TPU"}]}
+    with patch("backend.app.services.loaded_filaments.printer_manager") as manager:
+        manager.get_status.return_value = SimpleNamespace(raw_data=raw, nozzles=[])
+        url = "/api/v1/printers/available-filaments?model=P1S"
+        everything = (await async_client.get(url)).json()
+        external = (await async_client.get(f"{url}&external_only=true")).json()
+    assert sorted(f["type"] for f in everything) == ["PETG", "TPU"]
+    assert [f["type"] for f in external] == ["TPU"]

@@ -226,7 +226,42 @@ describe.each([
       await waitFor(() => expect(api.getAssignments).toHaveBeenCalled());
       expect(screen.queryByText('PETG HF')).toBeNull();
       expect(text(0)).toContain('PLA');
-      expect(slots()[0].querySelector('.w-16')).not.toBeNull(); // nor made smaller for them
+    });
+
+    // The smaller spool makes room for the second line of the name.
+    it.each([
+      { variant: 'kiosk', size: 'w-14 h-14', other: '.w-16, .h-16' },
+      { variant: 'dialog', size: 'w-16 h-16', other: '.w-14, .h-14' },
+    ])('come with spool pictures of $size in the $variant, also in slots without a name', async ({ variant, size, other }) => {
+      rows = [{ printer: X1C, slot: 0, spool: 9, sent: true }];
+      render(modal({ variant }));
+      if (variant === 'kiosk') await screen.findByText('Bambu Lab · Yellow');
+      expect(await screen.findAllByTestId('ams-slot')).toHaveLength(4);
+      for (const slot of slots()) { // named, empty, empty, filled without a spool assigned
+        expect(slot.querySelectorAll(`.${size.replace(' ', '.')}`)).toHaveLength(1);
+        expect(slot.querySelector(other)).toBeNull();
+      }
+    });
+
+    it('name the spool in an AMS HT by material and subtype', async () => {
+      vi.mocked(api.getPrinterStatus).mockImplementation(async (id) => ({
+        ...status(online.includes(id)),
+        ams: [{ id: 128, is_ams_ht: true, tray: [tray(0, 'PETG')] }],
+      }) as never);
+      rows = [{ printer: X1C, ams: 128, slot: 0, spool: 9, sent: true }];
+      render(modal());
+      expect(await screen.findByText('PETG HF')).toBeInTheDocument();
+      expect(screen.queryByText('PETG')).toBeNull();
+    });
+
+    it('follow a slot that gets another spool while the screen is open', async () => {
+      rows = [{ printer: X1C, slot: 0, spool: 9, sent: true }];
+      render(modal());
+      await screen.findByText('Bambu Lab · Yellow');
+      fireEvent.click(slots()[0]);
+      await screen.findByText('Assigned!');
+      expect(await screen.findByText('Geeetech · Grey')).toBeInTheDocument();
+      expect(screen.queryByText('Bambu Lab · Yellow')).toBeNull();
     });
   });
 

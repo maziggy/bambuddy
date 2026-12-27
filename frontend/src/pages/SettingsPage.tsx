@@ -22,6 +22,7 @@ import { PreheatFilamentTargetsEditor } from '../components/PreheatFilamentTarge
 import type { Printer as PrinterInfo, APIKey, AppSettings, AppSettingsUpdate, PrinterHASensor, LocationHASensor, LocationHASensorReading, SmartPlug, SmartPlugStatus, NotificationProvider, NotificationTemplate, UpdateStatus, GitHubBackupStatus, CloudAuthStatus, UserCreate, UserUpdate, UserResponse, StorageUsageResponse, CalibrationMode, ModelDispatchOrder } from '../api/client';
 import { Card, CardContent, CardDensityProvider, CardHeader } from '../components/Card';
 import { SlicerPipelinesPanel } from '../components/SlicerPipelinesPanel';
+import { MarkdownContent } from '../components/MarkdownContent';
 import { CameraTokensSection } from './CameraTokensPage';
 import { ConnectedAppsSection } from '../components/ConnectedAppsSection';
 import { StreamOverlayBuilder } from '../components/StreamOverlayBuilder';
@@ -7467,9 +7468,9 @@ export function SettingsPage() {
               </button>
             </CardHeader>
             <CardContent className="overflow-y-auto flex-1">
-              <pre className="text-sm text-bambu-gray whitespace-pre-wrap font-sans">
-                {updateCheck.release_notes}
-              </pre>
+              <div className="text-sm text-bambu-gray" data-testid="release-notes">
+                <MarkdownContent>{updateCheck.release_notes}</MarkdownContent>
+              </div>
             </CardContent>
             <div className="p-4 border-t border-bambu-dark-tertiary shrink-0 flex gap-2">
               {updateCheck.release_url && (

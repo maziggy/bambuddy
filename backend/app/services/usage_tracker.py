@@ -947,7 +947,7 @@ async def on_print_complete(
         results.extend(threemf_results)
 
     # --- Path 2 (FALLBACK): AMS remain% delta (only for trays not handled by 3MF) ---
-    if read_remain_delta(session, status, data, ams_mapping):
+    if session is not None and read_remain_delta(session, status, data, ams_mapping):
         state = printer_manager.get_status(printer_id)
         if state and state.raw_data:
             ams_raw = state.raw_data.get("ams", [])

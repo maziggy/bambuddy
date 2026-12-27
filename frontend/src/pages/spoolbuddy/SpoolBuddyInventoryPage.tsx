@@ -80,7 +80,7 @@ function SpoolCircle({ color, spool, size = 56 }: { color: string; spool?: Inven
 // (works offline, supports local spools) and the raw Spoolman URL remains accessible
 // directly from the Settings page for users who want it.
 export function SpoolBuddyInventoryPage() {
-  const { sbState, selectedPrinterId } = useOutletContext<SpoolBuddyOutletContext>();
+  const { sbState, selectedPrinterId, setSelectedPrinterId } = useOutletContext<SpoolBuddyOutletContext>();
   const { t } = useTranslation();
   // The spool filter below resolves colour names through the catalog; its
   // memo has to recompute when the catalog finishes loading (#3090).
@@ -300,6 +300,7 @@ export function SpoolBuddyInventoryPage() {
               onClose={() => setShowAssignAmsModal(false)}
               spool={liveSpool}
               printerId={selectedPrinterId}
+              onPrinterChange={setSelectedPrinterId}
               variant="kiosk"
               spoolmanMode={spoolmanMode}
             />

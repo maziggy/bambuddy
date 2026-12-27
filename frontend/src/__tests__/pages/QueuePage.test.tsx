@@ -1845,6 +1845,45 @@ describe('QueuePage', () => {
     });
   });
 
+  describe('Timeline plate confirmation (#4104)', () => {
+    it('loads live status for a plate-waiting printer without a printing queue item', async () => {
+      const queued = {
+        ...mockQueueItems[0],
+        archive_name: 'Plate waiting job',
+        waiting_reason: 'Waiting for plate confirmation: Test Printer',
+      };
+      const requestedStatus = vi.fn();
+      server.use(
+        ...serveQueue([queued]),
+        http.get('/api/v1/printers/:id/status', ({ params }) => {
+          requestedStatus(Number(params.id));
+          return HttpResponse.json({
+            id: Number(params.id),
+            connected: true,
+            state: 'RUNNING',
+            remaining_time: 60,
+          });
+        }),
+      );
+
+      render(<QueuePage />);
+      await screen.findByText('Plate waiting job');
+      fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+
+      await waitFor(() => {
+        expect(requestedStatus).toHaveBeenCalledWith(1);
+        const bar = screen.getByTitle(/^Plate waiting job ·/);
+        const now = Date.now();
+        const tickMs = 2 * 60 * 60 * 1000;
+        const windowStart = Math.floor(now / tickMs) * tickMs;
+        const expected = (now + 60 * 60 * 1000 - windowStart) / (24 * 60 * 60 * 1000) * 100;
+        // The printer's external print adds one hour to the forecast.
+        expect(parseFloat(bar.style.left)).toBeCloseTo(expected, 1);
+      });
+      expect(screen.getByText('Waiting for plate confirmation')).toBeInTheDocument();
+    });
+  });
+
   describe('queue actions', () => {
     it('shows edit button for pending items', async () => {
       render(<QueuePage />);

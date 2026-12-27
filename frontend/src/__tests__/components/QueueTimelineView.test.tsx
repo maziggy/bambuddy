@@ -60,7 +60,7 @@ function renderTimeline(sjfEnabled: boolean) {
     <QueueTimelineView
       queueItems={queueItems}
       printers={printers}
-      printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
+      printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } }}
       sjfEnabled={sjfEnabled}
       onItemClick={() => {}}
       t={(key: string) => key}
@@ -103,7 +103,7 @@ describe('QueueTimelineView job ordering', () => {
           pending(2, 'Long job', 2, 2 * HOUR, { been_jumped: true }),
         ]}
         printers={printers}
-        printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
+        printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } }}
         sjfEnabled
         onItemClick={() => {}}
         t={(key: string) => key}
@@ -125,7 +125,7 @@ describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
       <QueueTimelineView
         queueItems={items}
         printers={printers}
-        printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
+        printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } }}
         sjfEnabled={false}
         onItemClick={() => {}}
         t={(key: string) => key}
@@ -160,7 +160,7 @@ describe('QueueTimelineView and the scheduler waiting reasons (#3074)', () => {
         <QueueTimelineView
           queueItems={[running, pending(1, 'Long job', 1, 2 * HOUR, { waiting_reason: reason })]}
           printers={printers}
-          printerStatuses={{ 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } }}
+          printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } }}
           sjfEnabled={false}
           onItemClick={() => {}}
           t={(key: string) => key}
@@ -191,13 +191,17 @@ describe('QueueTimelineView plate clearance (#4104)', () => {
 
   function renderItems(
     items: PrintQueueItem[],
-    { sjfEnabled = false, printerList = printers, active = false } = {},
+    { sjfEnabled = false, printerList = printers, statuses = { 1: { connected: true, state: 'IDLE' } } }: {
+      sjfEnabled?: boolean;
+      printerList?: Printer[];
+      statuses?: Parameters<typeof QueueTimelineView>[0]['printerStatuses'];
+    } = {},
   ) {
     return render(
       <QueueTimelineView
         queueItems={items}
         printers={printerList}
-        printerStatuses={active ? { 1: { progress: 50, remaining_time: 30, state: 'RUNNING' } } : {}}
+        printerStatuses={statuses}
         sjfEnabled={sjfEnabled}
         onItemClick={() => {}}
         t={(key: string) => key}
@@ -209,12 +213,12 @@ describe('QueueTimelineView plate clearance (#4104)', () => {
     return parseFloat(screen.getByText(name).closest('button')!.style.left);
   }
 
-  it('starts the chain at now and labels the waiting printer', () => {
+  it.each(['IDLE', 'FINISH', 'FAILED'])('starts the chain at now and labels the connected %s printer', state => {
     renderItems([
       pending(1, 'First job', 1, 2 * HOUR, { waiting_reason: waiting }),
       pending(2, 'Second job', 2, HOUR, { waiting_reason: 'Busy: X1C-01' }),
       pending(3, 'Third job', 3, HOUR, { waiting_reason: waiting }),
-    ]);
+    ], { statuses: { 1: { connected: true, state } } });
     expect(barsLeftToRight()).toEqual(['First job', 'Second job', 'Third job']);
     expect(startPct('First job')).toBeCloseTo(nowPct);
     expect(startPct('Second job')).toBeCloseTo(nowPct + 2 / 24 * 100);
@@ -234,17 +238,73 @@ describe('QueueTimelineView plate clearance (#4104)', () => {
     renderItems([
       { ...running, started_at: new Date(NOW.getTime() - 30 * 60 * 1000).toISOString() },
       pending(1, 'Next job', 1, HOUR, { waiting_reason: waiting }),
-    ], { active: true });
+    ], { statuses: { 1: { connected: true, progress: 50, remaining_time: 30, state: 'RUNNING' } } });
     expect(barsLeftToRight()).toEqual(['Running now', 'Next job']);
     expect(startPct('Next job')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
     expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it.each(['RUNNING', 'PAUSE', 'PREPARE', 'SLICING'])('chains behind a %s print started outside the queue', state => {
+    renderItems([
+      pending(1, 'First job', 1, HOUR, { waiting_reason: waiting }),
+      pending(2, 'Second job', 2, HOUR, { waiting_reason: waiting }),
+    ], { statuses: { 1: { connected: true, state, remaining_time: 30 } } });
+    // The external print has no queue row to render, only a live ETA.
+    expect(barsLeftToRight()).toEqual(['First job', 'Second job']);
+    expect(startPct('First job')).toBeCloseTo(nowPct + 0.5 / 24 * 100);
+    expect(startPct('Second job')).toBeCloseTo(nowPct + 1.5 / 24 * 100);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it.each(['IDLE', 'RUNNING'])('does not forecast an offline printer with stale %s telemetry', state => {
+    renderItems([
+      pending(1, 'Scheduled job', 1, HOUR, {
+        scheduled_time: new Date(NOW.getTime() + HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'Plate job', 2, HOUR, { waiting_reason: waiting }),
+    ], { statuses: { 1: { connected: false, state, remaining_time: 30 } } });
+    expect(screen.queryByText('Scheduled job')).not.toBeInTheDocument();
+    expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it('waits for live printer status rather than assuming it is idle', () => {
+    renderItems([pending(1, 'Plate job', 1, HOUR, { waiting_reason: waiting })], { statuses: {} });
+    expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
+  it('does not forecast from now when an external print has no remaining time', () => {
+    renderItems([pending(1, 'Plate job', 1, HOUR, { waiting_reason: waiting })], {
+      statuses: { 1: { connected: true, state: 'RUNNING', remaining_time: 0 } },
+    });
+    expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
+  });
+
+  it('skips a future scheduled job until it is due in a plate-waiting lane', () => {
+    renderItems([
+      pending(1, 'Scheduled first in queue', 1, HOUR, {
+        scheduled_time: new Date(NOW.getTime() + 2 * HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'First plate job', 2, 2 * HOUR, { waiting_reason: waiting }),
+      pending(3, 'Second plate job', 3, HOUR, { waiting_reason: waiting }),
+    ]);
+    // Once the first ready job ends, the scheduled job is due and has priority.
+    expect(barsLeftToRight()).toEqual(['First plate job', 'Scheduled first in queue', 'Second plate job']);
+    expect(startPct('First plate job')).toBeCloseTo(nowPct);
+    expect(startPct('Scheduled first in queue')).toBeCloseTo(nowPct + 2 / 24 * 100);
+    expect(startPct('Second plate job')).toBeCloseTo(nowPct + 3 / 24 * 100);
+    expect(screen.getByText(label)).toBeInTheDocument();
   });
 
   it('forecasts independently for two printers waiting for their plates', () => {
     renderItems([
       pending(1, 'Printer one job', 1, HOUR, { waiting_reason: waiting }),
       pending(2, 'Printer two job', 2, HOUR, { printer_id: 2, waiting_reason: 'Waiting for plate confirmation: X1C-02' }),
-    ], { printerList: [...printers, { ...printers[0], id: 2, name: 'Workshop X1C 2' }] });
+    ], {
+      printerList: [...printers, { ...printers[0], id: 2, name: 'Workshop X1C 2' }],
+      statuses: { 1: { connected: true, state: 'FINISH' }, 2: { connected: true, state: 'IDLE' } },
+    });
     expect(startPct('Printer one job')).toBeCloseTo(nowPct);
     expect(startPct('Printer two job')).toBeCloseTo(nowPct);
     expect(screen.getAllByText(label)).toHaveLength(2);
@@ -334,7 +394,7 @@ describe('QueueTimelineView short jobs and zoom (#3796)', () => {
       <QueueTimelineView
         queueItems={items}
         printers={printers}
-        printerStatuses={{ 1: { progress: 50, remaining_time: remainingMinutes, state: 'RUNNING' } }}
+        printerStatuses={{ 1: { connected: true, progress: 50, remaining_time: remainingMinutes, state: 'RUNNING' } }}
         sjfEnabled={false}
         onItemClick={() => {}}
         t={(key: string, options?: Record<string, unknown>) => {

@@ -66,7 +66,7 @@ interface ScheduleEvent {
 interface QueueTimelineViewProps {
   queueItems: PrintQueueItem[];
   printers: Printer[];
-  printerStatuses: Record<number, { progress?: number; remaining_time?: number; state?: string }>;
+  printerStatuses: Record<number, { connected: boolean; progress?: number; remaining_time?: number; state?: string }>;
   /** `queue_shortest_first`. The bars chain in dispatch order, and dispatch
    *  order depends on it, so without it the timeline drew a queue the
    *  scheduler had no intention of running (#3043). */
@@ -150,7 +150,7 @@ export function QueueTimelineView({
     const pendingByLaneKey = new Map<string, PrintQueueItem[]>();
     // Lanes that have an active print right now.
     const lanesWithActive = new Set<string>();
-    // Idle printer lanes whose forecast assumes the plate is cleared now.
+    // Printer lanes whose forecast assumes the plate is confirmed when available.
     const lanesWaitingForPlate = new Set<string>();
     // Chain-end timestamp per lane (where the next pending item's bar starts).
     const chainEndByLane = new Map<string, number>();
@@ -198,22 +198,49 @@ export function QueueTimelineView({
     for (const [lk, items] of pendingByLaneKey) {
       items.sort((a, b) => compareQueueOrder(a, b, sjfEnabled));
       const hasActive = lanesWithActive.has(lk);
-      // An active print, a scheduled first job, or an idle printer's first
-      // job awaiting plate confirmation can anchor the forecast.
-      const first = items[0];
-      const firstScheduled = first ? parseUTCDate(first.scheduled_time) : null;
-      const firstScheduledOk = firstScheduled && firstScheduled.getTime() <= sixMonthsFromNow;
-      const waitingForPlate = !hasActive && first?.printer_id != null &&
-        isPlateConfirmationWaitingReason(first.waiting_reason);
-      if (!hasActive && !firstScheduledOk && !waitingForPlate) continue;
-      if (waitingForPlate) lanesWaitingForPlate.add(lk);
-
+      // A plate hold is checked before busy/offline by the scheduler. It is
+      // not evidence that the printer is idle. Only pinned jobs with a plate
+      // hold survived the filter above.
+      const plateJob = !hasActive && items.find(item => isPlateConfirmationWaitingReason(item.waiting_reason));
       let chainEnd = chainEndByLane.get(lk) ?? nowMs;
-      for (const item of items) {
-        const scheduled = parseUTCDate(item.scheduled_time);
-        if (scheduled && scheduled.getTime() <= sixMonthsFromNow) {
-          chainEnd = Math.max(chainEnd, scheduled.getTime());
+      if (plateJob) {
+        const status = printerStatuses[plateJob.printer_id!];
+        if (!status?.connected) continue;
+        // Match the scheduler's print and idle states. An out-of-queue print
+        // has no queue row, but its remaining time still anchors the lane.
+        if (['PREPARE', 'SLICING', 'RUNNING', 'PAUSE'].includes(status.state ?? '')) {
+          if (status.remaining_time == null || !Number.isFinite(status.remaining_time) || status.remaining_time <= 0) continue;
+          chainEnd = nowMs + status.remaining_time * MINUTE_MS;
+        } else if (!['IDLE', 'FINISH', 'FAILED'].includes(status.state ?? '')) {
+          continue;
         }
+        lanesWaitingForPlate.add(lk);
+      }
+
+      const jobs = items.map(item => {
+        const scheduled = parseUTCDate(item.scheduled_time);
+        const scheduledMs = scheduled && scheduled.getTime() <= sixMonthsFromNow ? scheduled.getTime() : 0;
+        return { item, scheduledMs };
+      });
+      if (!hasActive && !plateJob && !jobs[0]?.scheduledMs) continue;
+
+      for (let i = 0; i < jobs.length; i++) {
+        if (plateJob) {
+          // The scheduler skips jobs scheduled in the future, even if they
+          // precede a ready job in queue/SJF order. If nothing is ready, wait
+          // for the earliest scheduled job; keep queue order for ties.
+          let next = i;
+          for (let j = i; j < jobs.length; j++) {
+            if (jobs[j].scheduledMs <= chainEnd) {
+              next = j;
+              break;
+            }
+            if (jobs[j].scheduledMs < jobs[next].scheduledMs) next = j;
+          }
+          if (next !== i) jobs.splice(i, 0, ...jobs.splice(next, 1));
+        }
+        const { item, scheduledMs } = jobs[i];
+        chainEnd = Math.max(chainEnd, scheduledMs);
         const duration = (item.print_time_seconds || 3600) * 1000;
         result.push({
           item,

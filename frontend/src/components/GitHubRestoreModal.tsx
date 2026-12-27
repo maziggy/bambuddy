@@ -476,6 +476,22 @@ export function GitHubRestoreModal({ onClose }: GitHubRestoreModalProps) {
               )}
             </div>
 
+            {/* A restore never writes to a cloud account. The backup does
+                carry the collected cloud profiles (github_backup.py writes
+                cloud_profiles/*.json), but applying one means writing into a
+                Bambu or Orca account — a different operation from every other
+                category, which lands in the local database or on a printer the
+                instance already owns. So a restore leaves them behind, and that
+                belongs here, before the click — not in the result panel
+                afterwards, when the data is already in and the gap looks like a
+                failed restore. */}
+            <div className="p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary flex items-start gap-2">
+              <Info className="w-4 h-4 mt-0.5 flex-shrink-0 text-table-secondary" />
+              <p className="text-xs text-table-secondary">
+                {t('backup.restoreFromGit.cloudProfilesNotRestored')}
+              </p>
+            </div>
+
             {/* Overwrite toggle */}
             <div className="p-3 rounded-lg bg-bambu-dark border border-bambu-dark-tertiary">
               <div className="flex items-center justify-between gap-3">

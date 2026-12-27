@@ -131,12 +131,18 @@ class TestAStopBeforeTheFirstLayer:
         yield
         _active_sessions.clear()
 
-    async def test_the_remain_fallback_does_not_charge_a_spool(self):
-        """The tray was never fed, so the 100 % → 0 % drop is not consumption."""
+    @pytest.mark.parametrize("outcome", ["failed", "cancelled", "aborted", "stopped"])
+    async def test_the_remain_fallback_does_not_charge_a_spool(self, outcome):
+        """The tray was never fed, so the 100 % → 0 % drop is not consumption.
+
+        ``aborted`` is what the printer reports when it is stopped at its own
+        screen and only the PrintOps path rewrites it to ``cancelled``; a run
+        stopped that way before its first layer charges nothing either.
+        """
         _active_sessions[1] = _session("Bed level failed")
         db = _FakeDb(archive=_archive(), assignment=_make_assignment(spool_id=12), spool=_make_spool(12))
 
-        results = await _complete(_status(remain_at_stop=0), {"status": "failed", "last_progress": 0.0}, db)
+        results = await _complete(_status(remain_at_stop=0), {"status": outcome, "last_progress": 0.0}, db)
 
         assert results == []
         assert db.added == []

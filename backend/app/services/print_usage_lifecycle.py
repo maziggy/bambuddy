@@ -61,7 +61,11 @@ def stopped_before_the_first_layer(status: str, data: dict) -> bool:
     the drop as filament, so a print that failed during a heating cycle charges a
     whole spool. Nothing was extruded, so nothing is charged.
     """
-    if status not in ("failed", "cancelled"):
+    # "aborted" is what ``bambu_mqtt`` reports when a print is stopped at the
+    # printer rather than in PrintOps, and only the PrintOps path rewrites it to
+    # "cancelled" (``main.on_print_complete``); "stopped" arrives as itself. All
+    # four mean the same thing here: the run ended without a layer.
+    if status not in ("failed", "cancelled", "aborted", "stopped"):
         return False
     try:
         layers = int(data.get("last_layer_num") or 0)

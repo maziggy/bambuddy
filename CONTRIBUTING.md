@@ -138,13 +138,13 @@ docker compose -f docker-compose.test.yml run --rm frontend-test
 
 ## Making Changes
 
-1. **Create a branch** from `dev` for your changes:
+1. **Create a branch** from `main` for your changes:
    ```bash
-   git checkout dev
-   git pull upstream dev
-   git checkout -b feature/your-feature-name
+   git checkout main
+   git pull origin main
+   git checkout -b feature/your-feature-<issue-number>
    # or
-   git checkout -b fix/your-bug-fix
+   git checkout -b fix/your-bug-fix-<issue-number>
    ```
 
 2. **Make your changes** following our code style guidelines
@@ -158,11 +158,17 @@ docker compose -f docker-compose.test.yml run --rm frontend-test
 
 ### Branch Naming
 
-- `feature/` - New features
-- `fix/` - Bug fixes
-- `docs/` - Documentation changes
-- `refactor/` - Code refactoring
-- `test/` - Test additions or fixes
+Every branch name carries the number of the issue it works on, and every branch
+is cut from `main`. The topic is lowercase, descriptive and written without
+umlauts (`ä` → `ae`, `ö` → `oe`, `ü` → `ue`, `ß` → `ss`).
+
+- `feature/<topic>-<issue-number>` - New features
+- `fix/<topic>-<issue-number>` - Bug fixes
+- `docs/`, `refactor/`, `test/` - Documentation, refactoring and tests; agree on
+  the prefix before creating the branch, and keep the issue number in the name
+
+When a branch covers several issues, the leading issue goes in the name. If the
+issue is unclear, ask before creating the branch. The `codex/` prefix is retired.
 
 ## Code Style
 

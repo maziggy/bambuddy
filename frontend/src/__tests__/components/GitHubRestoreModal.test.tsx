@@ -134,6 +134,18 @@ describe('GitHubRestoreModal', () => {
     expect(screen.getByText('12 in backup')).toBeInTheDocument();
   });
 
+  it('says before the click that cloud profiles do not come back', async () => {
+    // The collector writes cloud_profiles/*.json (#2717), and a restore applies
+    // none of it: writing a preset into a Bambu or Orca account is a separate
+    // operation. Saying so only in the result panel would describe the gap after
+    // the data is already in, where it reads like a failed restore.
+    render(<GitHubRestoreModal onClose={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Cloud profiles are backed up but never restored/)).toBeInTheDocument();
+    });
+  });
+
   it('translates preview caveats rather than echoing the server English', async () => {
     render(<GitHubRestoreModal onClose={vi.fn()} />);
 

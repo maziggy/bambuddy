@@ -1378,6 +1378,24 @@ class TestStatusReportCachedAsBase:
         assert aux == (0x2002901004 & ~0x3000) | 0x1000  # every other bit kept
 
     @pytest.mark.asyncio
+    async def test_aux_storage_state_preserves_leading_zero_width(self):
+        """The overlay keeps the aux string's original width when it has leading zeros."""
+        server = _make_server()
+        bridge = MagicMock()
+        bridge.get_latest_print_state.return_value = {
+            "command": "push_status",
+            "msg": 0,
+            "aux": "0000000000002000",
+        }
+        server.set_bridge(bridge)
+        published = self._capture_published(server)
+
+        await server._send_status_report(MagicMock())
+        _serial, payload = published[0]
+        assert payload["print"]["aux"] == "0000000000001000"
+        assert len(payload["print"]["aux"]) == 16
+
+    @pytest.mark.asyncio
     async def test_aux_not_added_when_printer_does_not_send_it(self):
         """A report without aux stays without aux — only an existing aux is overlaid."""
         server = _make_server()

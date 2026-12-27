@@ -93,27 +93,12 @@ describe('SpoolInfoCard', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('disables "Assign to AMS" button when isAssigned=true', () => {
-    render(
-      <SpoolInfoCard spool={mockSpool} scaleWeight={800} onAssignToAms={vi.fn()} isAssigned />
-    );
-    expect(screen.getByText('Assign to AMS')).toBeDisabled();
-  });
-
-  it('enables "Assign to AMS" button when isAssigned=false', () => {
-    render(
-      <SpoolInfoCard spool={mockSpool} scaleWeight={800} onAssignToAms={vi.fn()} isAssigned={false} />
-    );
-    expect(screen.getByText('Assign to AMS')).not.toBeDisabled();
-  });
-
-  it('shows Unassign button when isAssigned=true and onUnassignFromAms is provided', () => {
+  it('shows Unassign button when onUnassignFromAms is provided', () => {
     render(
       <SpoolInfoCard
         spool={mockSpool}
         scaleWeight={800}
         onAssignToAms={vi.fn()}
-        isAssigned
         onUnassignFromAms={vi.fn()}
       />
     );
@@ -122,7 +107,7 @@ describe('SpoolInfoCard', () => {
 
   it('does not show Unassign button when onUnassignFromAms is not provided', () => {
     render(
-      <SpoolInfoCard spool={mockSpool} scaleWeight={800} onAssignToAms={vi.fn()} isAssigned />
+      <SpoolInfoCard spool={mockSpool} scaleWeight={800} onAssignToAms={vi.fn()} />
     );
     expect(screen.queryByText(/unassign/i)).not.toBeInTheDocument();
   });
@@ -134,7 +119,6 @@ describe('SpoolInfoCard', () => {
         spool={mockSpool}
         scaleWeight={800}
         onAssignToAms={vi.fn()}
-        isAssigned
         onUnassignFromAms={onUnassign}
       />
     );

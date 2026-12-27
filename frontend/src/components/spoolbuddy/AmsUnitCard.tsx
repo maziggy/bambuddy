@@ -131,6 +131,28 @@ function NozzleBadge({ side }: { side: 'L' | 'R' }) {
 
 // --- Components ---
 
+/** The spool a slot gets once the printer has received its assignment. */
+export interface PendingSpool {
+  label: string;
+  material: string;
+  rgba: string | null;
+  fill: number | null;
+}
+
+/** Names the spool assigned to a slot: "PLA Basic", below it "Bambu Lab · Jade White". */
+export interface SlotName {
+  name: string;
+  detail: string;
+}
+
+export function PendingBadge({ label, className = '' }: { label: string; className?: string }) {
+  return (
+    <span className={`rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-semibold text-black ${className}`}>
+      {label}
+    </span>
+  );
+}
+
 interface SpoolSlotProps {
   tray: AMSTray;
   slotIndex: number;
@@ -138,22 +160,28 @@ interface SpoolSlotProps {
   fillOverride?: number | null;
   spoolmanFill?: number | null;
   accessibleLabel?: string;
+  /** Shown in place of what the printer last reported. */
+  pending?: PendingSpool;
+  /** In place of the bare material type. */
+  slotName?: SlotName;
+  /** A smaller spool and less padding, which makes room for the second line of the name. */
+  compact?: boolean;
   onClick?: () => void;
 }
 
-function SpoolSlot({ tray, slotIndex, isActive, fillOverride, spoolmanFill, accessibleLabel, onClick }: SpoolSlotProps) {
-  const isEmpty = isTrayEmpty(tray);
+function SpoolSlot({ tray, slotIndex, isActive, fillOverride, spoolmanFill, accessibleLabel, pending, slotName, compact, onClick }: SpoolSlotProps) {
+  const isEmpty = !pending && isTrayEmpty(tray);
   const emptyKind = getEmptySlotKind(tray);
-  const color = trayColorToCSS(tray.tray_color);
+  const color = trayColorToCSS(pending ? pending.rgba : tray.tray_color);
   const amsFill = tray.remain !== null && tray.remain !== undefined && tray.remain >= 0 ? tray.remain : null;
   // An RFID spool the AMS still reads filament on wins over an inventory at 0% (#676, #3738)
   const resolvedOverride = inventoryFillOverAms(fillOverride, tray);
   // Fill level fallback chain: Spoolman → Inventory → AMS remain
-  const effectiveFill = spoolmanFill ?? resolvedOverride ?? amsFill;
+  const effectiveFill = pending ? pending.fill : spoolmanFill ?? resolvedOverride ?? amsFill;
 
   return (
     <div
-      className={`relative flex flex-col items-center p-2.5 rounded-lg border transition-all ${
+      className={`relative flex flex-col items-center ${compact ? 'p-2' : 'p-2.5'} rounded-lg border transition-all ${
         isActive
           ? 'ring-2 ring-bambu-green border-bambu-green bg-bambu-green/10'
           : 'border-transparent'
@@ -173,7 +201,7 @@ function SpoolSlot({ tray, slotIndex, isActive, fillOverride, spoolmanFill, acce
       data-testid={onClick ? 'ams-slot' : undefined}
     >
       {/* Spool visualization */}
-      <div className="relative w-16 h-16 mb-1">
+      <div className={`relative mb-1 ${compact ? 'w-14 h-14' : 'w-16 h-16'}`}>
         {isEmpty ? (
           <div className="w-full h-full rounded-full border-2 border-dashed border-gray-500 flex items-center justify-center">
             <div className="w-3 h-3 rounded-full bg-gray-600" />
@@ -195,10 +223,13 @@ function SpoolSlot({ tray, slotIndex, isActive, fillOverride, spoolmanFill, acce
       {/* Material type */}
       <span
         className="text-sm text-bambu-gray-light truncate max-w-full"
-        title={emptyKind === 'reset' ? 'Spool loaded — slot not configured' : undefined}
+        title={isEmpty && emptyKind === 'reset' ? 'Spool loaded — slot not configured' : undefined}
       >
-        {isEmpty ? (emptyKind === 'reset' ? '?' : 'Empty') : tray.tray_type || 'Unknown'}
+        {isEmpty ? (emptyKind === 'reset' ? '?' : 'Empty') : slotName?.name || (pending ? pending.material : tray.tray_type) || 'Unknown'}
       </span>
+      {!isEmpty && slotName?.detail && (
+        <span className="text-xs text-bambu-gray truncate max-w-full" title={slotName.detail}>{slotName.detail}</span>
+      )}
 
       {/* Fill level bar */}
       {!isEmpty && effectiveFill !== null && effectiveFill >= 0 && (
@@ -212,6 +243,8 @@ function SpoolSlot({ tray, slotIndex, isActive, fillOverride, spoolmanFill, acce
           />
         </div>
       )}
+
+      {pending && <PendingBadge label={pending.label} className="absolute top-1 left-1" />}
 
       {/* Slot number */}
       <span className="absolute top-1 right-1 rounded bg-bambu-dark-tertiary px-1.5 py-0.5 text-[10px] font-semibold text-bambu-gray-light">
@@ -237,9 +270,13 @@ interface AmsUnitCardProps {
   thresholds?: AmsThresholds;
   fillOverrides?: Record<string, number>;
   spoolmanFillOverrides?: Record<string, number>;
+  /** By `${amsId}-${trayId}`. */
+  pendingSpools?: Record<string, PendingSpool>;
+  /** By `${amsId}-${trayId}`; also makes the slots compact. */
+  slotNames?: Record<string, SlotName>;
 }
 
-export function AmsUnitCard({ unit, activeSlot, onConfigureSlot, isDualNozzle, nozzleSide, thresholds, fillOverrides, spoolmanFillOverrides }: AmsUnitCardProps) {
+export function AmsUnitCard({ unit, activeSlot, onConfigureSlot, isDualNozzle, nozzleSide, thresholds, fillOverrides, spoolmanFillOverrides, pendingSpools, slotNames }: AmsUnitCardProps) {
   const { t } = useTranslation();
   const trays = unit.tray || [];
   const isHt = unit.is_ams_ht;
@@ -301,6 +338,9 @@ export function AmsUnitCard({ unit, activeSlot, onConfigureSlot, isDualNozzle, n
               isActive={activeSlot === i}
               fillOverride={fillOverrides?.[`${unit.id}-${i}`] ?? null}
               spoolmanFill={spoolmanFillOverrides?.[`${unit.id}-${i}`] ?? null}
+              pending={pendingSpools?.[`${unit.id}-${i}`]}
+              slotName={slotNames?.[`${unit.id}-${i}`]}
+              compact={!!slotNames}
               accessibleLabel={t('configureAmsSlot.slotLabel', { ams: amsName, slot: i + 1 })}
               onClick={onConfigureSlot ? () => onConfigureSlot(unit.id, i, isTrayEmpty(tray) ? null : tray) : undefined}
             />

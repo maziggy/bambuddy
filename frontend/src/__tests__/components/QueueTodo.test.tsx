@@ -112,6 +112,27 @@ describe('QueueTodoList', () => {
     expect(screen.getAllByTestId('todo-nozzle').map((n) => n.textContent)).toEqual(['(Right nozzle)', '(Left nozzle)']);
   });
 
+  it('says when only the external spool will do (#4128)', () => {
+    const petg = { type: 'PETG', color: '#61C680', color_name: '', no_stock: false };
+    const todo: QueueTodo = {
+      count: 1,
+      groups: [{
+        printer_id: 1,
+        printer_name: 'P1S',
+        target_model: null,
+        entries: [{
+          kind: 'load_filament',
+          jobs: [{ id: 31, name: 'Gasket', can_start: false }],
+          filaments: [{ ...petg, external: true }, petg],
+          printers: [],
+          detail: null,
+        }],
+      }],
+    };
+    render(<QueueTodoList todo={todo} />);
+    expect(screen.getAllByTestId('todo-external').map((n) => n.textContent)).toEqual(['(external spool)']);
+  });
+
   it('names the rack hotend an H3C filament was sliced for (#3883)', () => {
     const petg = { type: 'PETG', color: '#61C680', color_name: '', no_stock: false };
     const h3c: QueueTodo = {

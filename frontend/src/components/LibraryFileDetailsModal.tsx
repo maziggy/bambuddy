@@ -36,6 +36,7 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
   const [notes, setNotes] = useState('');
   const [externalUrl, setExternalUrl] = useState('');
   const [clearsPlate, setClearsPlate] = useState(false);
+  const [externalSpoolOnly, setExternalSpoolOnly] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   // The photo the lightbox opens on, or null while it is closed.
@@ -51,6 +52,7 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
     setNotes(details.notes ?? '');
     setExternalUrl(details.external_url ?? '');
     setClearsPlate(details.clears_plate ?? false);
+    setExternalSpoolOnly(details.external_spool_only ?? false);
     setPhotos(details.photos ?? []);
   }, [details]);
 
@@ -74,7 +76,7 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
   };
 
   const saveMutation = useMutation({
-    mutationFn: () => api.updateLibraryFile(file.id, { notes, external_url: externalUrl.trim(), clears_plate: clearsPlate }),
+    mutationFn: () => api.updateLibraryFile(file.id, { notes, external_url: externalUrl.trim(), clears_plate: clearsPlate, external_spool_only: externalSpoolOnly }),
     onSuccess: () => {
       invalidate();
       showToast(t('fileManager.details.saved'), 'success');
@@ -94,7 +96,8 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
     !!details &&
     (notes !== (details.notes ?? '') ||
       externalUrl.trim() !== (details.external_url ?? '') ||
-      clearsPlate !== (details.clears_plate ?? false));
+      clearsPlate !== (details.clears_plate ?? false) ||
+      externalSpoolOnly !== (details.external_spool_only ?? false));
 
   const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = e.target.files?.[0];
@@ -281,6 +284,21 @@ export function LibraryFileDetailsModal({ file, canEdit, onClose }: LibraryFileD
             <span>
               <span className="block text-sm text-white">{t('fileManager.details.clearsPlate')}</span>
               <span className="block text-xs text-bambu-gray">{t('fileManager.details.clearsPlateHelp')}</span>
+            </span>
+          </label>
+
+          {/* Prints from the external spool only (#4128) */}
+          <label className={`flex items-start gap-2 ${canEdit ? 'cursor-pointer' : ''}`}>
+            <input
+              type="checkbox"
+              checked={externalSpoolOnly}
+              onChange={(e) => setExternalSpoolOnly(e.target.checked)}
+              disabled={!canEdit}
+              className="mt-0.5 w-4 h-4 rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green disabled:opacity-60"
+            />
+            <span>
+              <span className="block text-sm text-white">{t('fileManager.externalSpoolOnly')}</span>
+              <span className="block text-xs text-bambu-gray">{t('fileManager.externalSpoolOnlyHelp')}</span>
             </span>
           </label>
 

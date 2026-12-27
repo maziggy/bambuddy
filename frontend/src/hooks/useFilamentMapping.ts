@@ -49,6 +49,23 @@ function spoolDisplayName(identity: SlotSpoolIdentity | undefined): string | nul
 }
 
 /**
+ * The printer as an "External spool only" job may be matched against it (#4128):
+ * without its AMS, and without a Filament Track Switch, which routes AMS slots
+ * only. A rack printer (H3C, P3C) has nothing to offer such a job yet.
+ *
+ * Every matcher of the dialog gets this instead of the full status, so none of
+ * them can pick an AMS tray. The scheduler's twin is `matchable_trays`.
+ */
+export function externalSpoolStatus<T extends Pick<PrinterStatus, 'ams' | 'vt_tray'>>(
+  status: T | undefined,
+  externalOnly: boolean,
+): T | undefined {
+  if (!status || !externalOnly) return status;
+  const rack = trayLayoutOf(status.ams, status.vt_tray).rack;
+  return { ...status, ams: [], vt_tray: rack ? [] : status.vt_tray, fila_switch: undefined };
+}
+
+/**
  * Build loaded filaments list from printer status (non-hook version).
  * Extracts filaments from all AMS units (regular and HT) and external spool.
  *

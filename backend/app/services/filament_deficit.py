@@ -904,7 +904,9 @@ async def compute_deficit_for_queue_item(
     # behaviour-wise vs. the pre-#1762 code.
     unknown = undetermined if require_known else []
 
-    if not backup_on:
+    # Likewise for a job that prints from the external spool only (#4128): the
+    # spools in the AMS are not there for it, so nothing else backs this one up.
+    if not backup_on or item.external_spool_only is True:
         return unknown + [
             FilamentDeficit(
                 slot_id=row.slot_id,

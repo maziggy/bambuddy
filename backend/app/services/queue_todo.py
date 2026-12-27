@@ -66,6 +66,9 @@ class TodoFilament:
     Flow": the spool has to go in a slot whose hotend has them. Empty when the
     file names none.
 
+    ``external`` marks a filament only an external spool can provide (#4128):
+    one in an AMS does not help the job.
+
     ``short`` marks a filament that is loaded but in too little amount (#3137):
     it is not missing, a spool holds less than the job needs. ``short_trays``
     name the tray of that spool and ``required_grams`` is what the job prints
@@ -80,6 +83,7 @@ class TodoFilament:
     nozzle: int | None = None
     hotend_diameter: str = ""
     hotend_volume_type: str = ""
+    external: bool = False
     short: bool = field(default=False, compare=False)
     short_trays: tuple[ShortTray, ...] = field(default=(), compare=False)
     required_grams: float | None = field(default=None, compare=False)
@@ -110,6 +114,7 @@ def todo_filament_from_requirement(req: Mapping) -> TodoFilament:
         nozzle=nozzle if type(nozzle) is int and nozzle in (0, 1) else None,
         hotend_diameter=hotend_diameter,
         hotend_volume_type=str(req.get("volume_type") or "").strip() if hotend_diameter else "",
+        external=req.get("external_only") is True,
     )
 
 
@@ -195,6 +200,7 @@ def _fil_key(filaments: Iterable[TodoFilament], trays: bool = True) -> tuple:
             f.nozzle,
             f.hotend_diameter,
             f.hotend_volume_type,
+            f.external,
             f.short,
             f.no_stock,
             tuple((t.ams_id, t.tray_id) for t in f.short_trays) if trays else (),
@@ -379,6 +385,7 @@ def build_todo(
                         "nozzle": f.nozzle,
                         "hotend_diameter": f.hotend_diameter,
                         "hotend_volume_type": f.hotend_volume_type,
+                        "external": f.external,
                         "short": f.short,
                         "short_trays": [
                             {"ams_id": t.ams_id, "tray_id": t.tray_id, "remaining_grams": t.remaining_grams}

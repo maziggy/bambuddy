@@ -246,7 +246,7 @@ import { ams3hDryerGridColumns, rackSlotGridColumns, rackSlotGridPlacement, amsU
 import { externalSlotLink, externalSlotName, useExternalSlots } from '../utils/externalSlot';
 import { ExternalSlotSettingsModal } from '../components/ExternalSlotSettingsModal';
 import { EXTERNAL_AMS_ID, RACK_SLOT_COUNT, externalHotend, isRackAms, rackSlotCount, externalSlotIndex, isExternalTray, layoutAmsType, locateTray, trayLayoutOf } from '../utils/trayIds';
-import { MAX_CHAMBER_TEMP_C, PANDA_BREATH_MAX_TARGET_C, getPrinterImage, getWifiStrength, filterCompatibleQueueItems, isPrinterCurrentlyDispatchable, IDLE_PRINTER_STATES } from '../utils/printer';
+import { MAX_CHAMBER_TEMP_C, PANDA_BREATH_MAX_TARGET_C, getPrinterImage, getWifiStrength, filterCompatibleQueueItems, externalSpoolSets, isPrinterCurrentlyDispatchable, IDLE_PRINTER_STATES } from '../utils/printer';
 import { FilamentSlotCircle } from '../components/FilamentSlotCircle';
 import { Collapsible } from '../components/Collapsible';
 import { ConnectionDiagnosticModal, DiagnosticChecklist } from '../components/ConnectionDiagnostic';
@@ -2725,6 +2725,9 @@ function PrinterCard({
     return variants;
   }, [status?.ams, status?.vt_tray]);
 
+  // The same for the external spools alone, for jobs that print from nothing else (#4128)
+  const externalSpools = useMemo(() => externalSpoolSets(status), [status]);
+
   // Fetch cloud filament info for tooltips (name includes color, also has K value)
   const { data: filamentInfo } = useQuery({
     queryKey: ['filamentInfo', trayInfoIds],
@@ -2934,8 +2937,8 @@ function PrinterCard({
   // An empty Set means no filaments are loaded — jobs requiring specific types are incompatible.
   const queueCount = useMemo(() => {
     if (!queueItems?.length) return 0;
-    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model).length;
-  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model]);
+    return filterCompatibleQueueItems(queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model, externalSpools).length;
+  }, [queueItems, loadedFilamentTypes, loadedFilaments, loadedVariants, printer.model, externalSpools]);
 
   // Fetch currently printing queue item to show who started it (Issue #206)
   const { data: printingQueueItems } = useQuery({
@@ -5564,6 +5567,7 @@ function PrinterCard({
                         loadedFilamentTypes={loadedFilamentTypes}
                         loadedFilaments={loadedFilaments}
                         loadedVariants={loadedVariants}
+                        externalSpools={externalSpools}
                         variant="panelExtension"
                       />
                     </div>

@@ -6375,6 +6375,11 @@ async def _run_migrations(conn):
                 )
             )
 
+    # Migration: the file / job / alternative / archive prints from the external
+    # spool only (#4128). False keeps every existing row matching the AMS too.
+    for _table in ("library_files", "print_queue", "print_queue_variants", "print_archives"):
+        await _safe_execute(conn, f"ALTER TABLE {_table} ADD COLUMN external_spool_only BOOLEAN DEFAULT FALSE NOT NULL")
+
     # Migration: each video's size in a timelapse baseline read during the
     # print (#3788). Nullable, no default: every existing baseline was read at
     # print start or not at all.

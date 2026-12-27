@@ -53,6 +53,7 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
   const [createFolderFromZip, setCreateFolderFromZip] = useState(false);
   const [generateStlThumbnails, setGenerateStlThumbnails] = useState(true);
   const [clearsPlate, setClearsPlate] = useState(false);
+  const [externalSpoolOnly, setExternalSpoolOnly] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -92,14 +93,14 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
 
       try {
         if (uf.isZip) {
-          const result = await api.extractZipFile(uf.file, folderId, preserveZipStructure, createFolderFromZip, generateStlThumbnails, clearsPlate);
+          const result = await api.extractZipFile(uf.file, folderId, preserveZipStructure, createFolderFromZip, generateStlThumbnails, clearsPlate, externalSpoolOnly);
           updateFileStatus(uf.file, {
             status: result.errors.length > 0 && result.extracted === 0 ? 'error' : 'success',
             extractedCount: result.extracted,
             error: result.errors.length > 0 ? t('fileManager.zipFilesFailed', '{{count}} files failed', { count: result.errors.length }) : undefined,
           });
         } else {
-          const result = await api.uploadLibraryFile(uf.file, folderId, generateStlThumbnails, clearsPlate);
+          const result = await api.uploadLibraryFile(uf.file, folderId, generateStlThumbnails, clearsPlate, externalSpoolOnly);
           updateFileStatus(uf.file, { status: 'success' });
           const error = onFileUploaded?.(result);
           if (error) {
@@ -307,6 +308,20 @@ export function FileUploadModal({ folderId, onClose, onUploadComplete, onFileUpl
             <span>
               <span className="block text-sm text-white">{t('fileManager.clearsPlateOnUpload')}</span>
               <span className="block text-xs text-bambu-gray">{t('fileManager.clearsPlateOnUploadHelp')}</span>
+            </span>
+          </label>
+
+          {/* Files that print from the external spool only (#4128) */}
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={externalSpoolOnly}
+              onChange={(e) => setExternalSpoolOnly(e.target.checked)}
+              className="mt-0.5 w-4 h-4 rounded border-bambu-dark-tertiary bg-bambu-dark text-bambu-green focus:ring-bambu-green disabled:opacity-60"
+            />
+            <span>
+              <span className="block text-sm text-white">{t('fileManager.externalSpoolOnly')}</span>
+              <span className="block text-xs text-bambu-gray">{t('fileManager.externalSpoolOnlyHelp')}</span>
             </span>
           </label>
 

@@ -283,6 +283,7 @@ class TestShortSpoolInTheList:
                 "nozzle": None,
                 "hotend_diameter": "",
                 "hotend_volume_type": "",
+                "external": False,
                 "short": True,
                 "short_trays": [{"ams_id": 0, "tray_id": 0, "remaining_grams": 40.0}],
                 "required_grams": 120.0,

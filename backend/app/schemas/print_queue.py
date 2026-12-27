@@ -94,6 +94,8 @@ class QueueVariantCreate(BaseModel):
     # Whether this printer's slice clears its own plate (#3576); null takes the
     # candidate file's flag.
     clears_plate: bool | None = None
+    # Print from the external spool only (#4128); None is resolved like clears_plate.
+    external_spool_only: bool | None = None
 
 
 class PrintQueueItemCreate(BaseModel):
@@ -142,6 +144,8 @@ class PrintQueueItemCreate(BaseModel):
     # The file clears its own plate (#3576). None = take it from the library file,
     # else the cross-model alternatives, else the archive, else False.
     clears_plate: bool | None = None
+    # Print from the external spool only (#4128); None is resolved like clears_plate.
+    external_spool_only: bool | None = None
     # Preheat / heat-soak per-item override (#1468). 'inherit' uses the global
     # preheat_enabled setting; 'on' / 'off' force the decision. The chamber
     # target falls through: this override → max(filament-map[loaded tray]) → 0.
@@ -202,6 +206,8 @@ class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     nozzle_offset_cali: TriState | None = None
     confirm_outcome: bool | None = None
     clears_plate: bool | None = None
+    # Print from the external spool only (#4128); None is resolved like clears_plate.
+    external_spool_only: bool | None = None
     preheat_override: Literal["inherit", "on", "off"] | None = None
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=MAX_CHAMBER_TEMP_C)
     # Auto-print G-code injection
@@ -227,6 +233,7 @@ class QueueVariantSummary(BaseModel):
     target_model: str
     position: int
     clears_plate: bool = False
+    external_spool_only: bool = False
     # This candidate's own filament needs, which the scheduler checks for its
     # model; a printer card checks them the same way (#3815).
     required_filament_types: list[str] | None = None
@@ -297,6 +304,7 @@ class PrintQueueItemResponse(BaseModel):
     nozzle_offset_cali: TriState = "auto"
     confirm_outcome: bool = False
     clears_plate: bool = False
+    external_spool_only: bool = False
     preheat_override: Literal["inherit", "on", "off"] = "inherit"
     preheat_chamber_target_override: int | None = None
     # The preheat's max wait ran out before its targets (#3839): kind
@@ -456,6 +464,8 @@ class PrintQueueBulkUpdate(IgnoresNullForRequiredColumns):
     nozzle_offset_cali: TriState | None = None
     confirm_outcome: bool | None = None
     clears_plate: bool | None = None
+    # Print from the external spool only (#4128); None is resolved like clears_plate.
+    external_spool_only: bool | None = None
     preheat_override: Literal["inherit", "on", "off"] | None = None
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=MAX_CHAMBER_TEMP_C)
     # Auto-print G-code injection
@@ -659,6 +669,8 @@ class QueueTodoFilament(BaseModel):
     no_stock: bool = False
     # The nozzle a dual-nozzle file wants it on: 0 right, 1 left, None when it names none.
     nozzle: int | None = None
+    # Only an external spool counts, not an AMS slot (#4128).
+    external: bool = False
     # The rack hotend an H3C / P3C file was sliced for (#3883): its size and flow ("0.6", "High Flow").
     # Empty when the file names none.
     hotend_diameter: str = ""

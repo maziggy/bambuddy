@@ -1396,7 +1396,7 @@ class TestMatcherShortWording:
         async def is_short(pid):
             return pid in short
 
-        def missing_slots(pid, overrides, raw=None):
+        def missing_slots(pid, overrides, raw=None, **_):
             return [("PLA (Red)", overrides[0])] if pid in colour_missing else []
 
         with (

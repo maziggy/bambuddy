@@ -654,6 +654,7 @@ def archive_to_response(
         # response contract stays a strict bool either way.
         "confirm_requested": bool(archive.confirm_requested),
         "clears_plate": bool(archive.clears_plate),
+        "external_spool_only": bool(archive.external_spool_only),
         "quantity": archive.quantity,
         "energy_kwh": archive.energy_kwh,
         "energy_cost": archive.energy_cost,

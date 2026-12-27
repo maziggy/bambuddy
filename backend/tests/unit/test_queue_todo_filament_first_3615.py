@@ -151,7 +151,9 @@ class TestMatcherShortIsMissing:
         with patch.object(
             scheduler,
             "_missing_force_color_pairs",
-            MagicMock(side_effect=lambda pid, overrides, raw=None: [] if pid == 3 else [("PLA (Red)", FORCED_RED[0])]),
+            MagicMock(
+                side_effect=lambda pid, overrides, raw=None, **_: [] if pid == 3 else [("PLA (Red)", FORCED_RED[0])]
+            ),
         ):
             (printer_id, reason), holds = await self._find(ctx, scheduler, {3}, filament_overrides=FORCED_RED)
         assert printer_id is None
@@ -166,7 +168,7 @@ class TestMatcherShortIsMissing:
         with patch.object(
             scheduler,
             "_get_missing_filament_types",
-            MagicMock(side_effect=lambda pid, types, raw=None: [] if pid == 3 else ["PLA"]),
+            MagicMock(side_effect=lambda pid, types, raw=None, **_: [] if pid == 3 else ["PLA"]),
         ):
             (printer_id, reason), holds = await self._find(ctx, scheduler, {3}, required_filament_types=["PLA"])
         assert printer_id is None
@@ -342,7 +344,7 @@ class TestShortPrintersAreRecorded:
         async def short_filaments(pid):
             return [PLA]
 
-        def misses(pid, overrides, raw=None):
+        def misses(pid, overrides, raw=None, **_):
             return [] if pid == 3 else [("PLA (Red)", FORCED_RED[0])]
 
         holds: dict[int, list[TodoFilament]] = {}

@@ -87,6 +87,74 @@ describe('compareLocales (parity-script self-test)', () => {
     ).toBe(true);
   });
 
+  it('accepts the few / many forms Polish, Russian and Ukrainian need beside an en _other key (#3870)', () => {
+    const result = compareLocales({
+      en: toMap({ hint_one: '{{count}} saved', hint_other: '{{count}} saved' }),
+      pl: toMap({
+        hint_one: 'zapisano {{count}}',
+        hint_few: 'zapisano {{count}}',
+        hint_many: 'zapisano {{count}}',
+        hint_other: 'zapisano {{count}}',
+      }),
+    });
+    expect(result.failed).toBe(false);
+  });
+
+  it('flags a few / many form with no en _other beside it', () => {
+    const result = compareLocales({
+      en: toMap({ hint: 'saved' }),
+      ru: toMap({ hint: 'сохранено', hint_few: 'сохранено' }),
+    });
+    expect(hasReport(result.reports, 'ru: extra keys vs en', 'hint_few')).toBe(true);
+  });
+
+  it('flags a few / many form whose placeholders differ from the en _other', () => {
+    const result = compareLocales({
+      en: toMap({ hint_one: '{{count}} saved', hint_other: '{{count}} saved' }),
+      uk: toMap({ hint_one: '{{count}}', hint_many: 'збережено', hint_other: '{{count}}' }),
+    });
+    expect(hasReport(result.reports, 'uk: placeholder mismatch', 'hint_many')).toBe(true);
+  });
+
+  it('requires _few and _many in pl, ru and uk for a new en plural (#3870)', () => {
+    const result = compareLocales({
+      en: toMap({ n_one: '{{count}} ref', n_other: '{{count}} refs' }),
+      pl: toMap({ n_one: '{{count}} wzorzec', n_few: '{{count}} wzorce', n_other: '{{count}} wzorca' }),
+      ru: toMap({ n_one: '{{count}} эталон', n_other: '{{count}} эталона' }),
+    });
+    expect(hasReport(result.reports, 'pl: plural forms missing', 'n: no _many')).toBe(true);
+    expect(hasReport(result.reports, 'ru: plural forms missing', 'n: no _few / _many')).toBe(true);
+  });
+
+  it('holds a few / many form to the untranslated check, against the en _other', () => {
+    const result = compareLocales({
+      en: toMap({ n_one: '{{count}} saved item', n_other: '{{count}} saved items' }),
+      pl: toMap({
+        n_one: 'zapisano {{count}}',
+        n_few: '{{count}} saved items',
+        n_many: 'zapisano {{count}}',
+        n_other: 'zapisano {{count}}',
+      }),
+    });
+    expect(hasReport(result.reports, 'pl: leaves identical to en', 'n_few')).toBe(true);
+  });
+
+  it('asks for a pending key to leave the list once pl, ru and uk have its forms', () => {
+    const forms = (word: string) => ({
+      'archives.card.reprintCount_one': `{{count}} ${word}`,
+      'archives.card.reprintCount_few': `{{count}} ${word}`,
+      'archives.card.reprintCount_many': `{{count}} ${word}`,
+      'archives.card.reprintCount_other': `{{count}} ${word}`,
+    });
+    const result = compareLocales({
+      en: toMap({ 'archives.card.reprintCount_one': '{{count}} reprint', 'archives.card.reprintCount_other': '{{count}} reprints' }),
+      pl: toMap(forms('wydruk')),
+      ru: toMap(forms('перепечатка')),
+      uk: toMap(forms('передрук')),
+    });
+    expect(hasReport(result.reports, 'SLAVIC_PLURALS_PENDING', 'archives.card.reprintCount_other')).toBe(true);
+  });
+
   it('throws when the en locale is absent', () => {
     expect(() =>
       compareLocales({ 'zh-CN': toMap({ a: 'x' }) } as Record<string, LocaleMap>),

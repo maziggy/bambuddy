@@ -1063,20 +1063,10 @@ class NotificationService:
         body: str,
         image_data: bytes | None = None,
         finish_photo_url: str | None = None,
+        *,
+        append_snapshot: bool = False,
     ) -> tuple[bool, str]:
-        """Send notification via email (SMTP).
-
-        Inline finish-photo embed is opt-in via the template: when the rendered
-        ``body`` contains the substituted ``{finish_photo_url}`` value AND the
-        finish-photo bytes are present, the message is built as
-        ``multipart/related`` wrapping a ``multipart/alternative`` (plain + HTML)
-        plus an inline ``MIMEImage`` with ``Content-ID: <bambuddy-finish-photo>``.
-        The HTML part replaces the URL with ``<img src="cid:...">``; the plain-
-        text part keeps the URL as a clickable link. When the template doesn't
-        reference ``{finish_photo_url}`` (or image bytes aren't available), the
-        original single-part text shape is used — no attachment, no surprise
-        inline image (#1792).
-        """
+        """Embed a requested finish photo in place or append a milestone snapshot."""
         smtp_server = config.get("smtp_server", "").strip()
         smtp_port = int(config.get("smtp_port", 587))
         username = config.get("username", "").strip()
@@ -1094,13 +1084,10 @@ class NotificationService:
         if auth_enabled and not all([username, password]):
             return False, "Username and password are required when authentication is enabled"
 
-        # Template-driven: only inline-embed when the user's template explicitly
-        # referenced {finish_photo_url} (so the URL appears in the rendered body)
-        # AND the photo bytes are available. Falls back to text-only otherwise.
-        inline_photo = bool(image_data and finish_photo_url and finish_photo_url in body)
+        placed_url = finish_photo_url if finish_photo_url and finish_photo_url in body else None
 
         try:
-            if inline_photo:
+            if image_data and (placed_url or append_snapshot):
                 # multipart/related → (multipart/alternative → text, html) + inline image
                 msg = MIMEMultipart("related")
                 msg["From"] = from_email
@@ -1109,18 +1096,17 @@ class NotificationService:
 
                 alt = MIMEMultipart("alternative")
                 alt.attach(MIMEText(body, "plain"))
-                # Build HTML body: escape the rendered body, then swap the
-                # escaped URL substring for an inline <img> referencing the
-                # MIMEImage we attach below. Done AFTER escape so the cid: URL
-                # we inject isn't re-escaped.
                 escaped_body = html.escape(body).replace("\n", "<br>\n")
-                escaped_url = html.escape(finish_photo_url)
                 img_tag = (
                     '<img src="cid:bambuddy-finish-photo" '
                     'alt="Printer camera snapshot" '
                     'style="max-width:100%;height:auto;border:1px solid #ddd;border-radius:4px;">'
                 )
-                html_body = f"<html><body><p>{escaped_body.replace(escaped_url, img_tag)}</p></body></html>"
+                if placed_url:
+                    escaped_body = escaped_body.replace(html.escape(placed_url), img_tag)
+                else:
+                    escaped_body += f"<br><br>{img_tag}"
+                html_body = f"<html><body><p>{escaped_body}</p></body></html>"
                 alt.attach(MIMEText(html_body, "html"))
                 msg.attach(alt)
 
@@ -1624,12 +1610,14 @@ class NotificationService:
                 # a photo in the chat.
                 return await self._send_telegram(config, f"*{title}*\n{message}", image_data=image_data)
             elif provider.provider_type == "email":
-                # finish_photo_url is pulled from the rendered template variables
-                # so _send_email can detect whether the template referenced the
-                # URL and inline-embed the photo only in that case.
-                finish_photo_url = (variables or {}).get("finish_photo_url")
+                # Provider and event exclusions have already cleared image_data above.
                 return await self._send_email(
-                    config, title, message, image_data=image_data, finish_photo_url=finish_photo_url
+                    config,
+                    title,
+                    message,
+                    image_data=image_data,
+                    finish_photo_url=(variables or {}).get("finish_photo_url"),
+                    append_snapshot=event_type in {"first_layer_complete", "print_progress", "print_complete"},
                 )
             elif provider.provider_type == "discord":
                 return await self._send_discord(config, title, message, image_data=image_data)

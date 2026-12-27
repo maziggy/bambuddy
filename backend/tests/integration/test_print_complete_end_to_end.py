@@ -485,6 +485,36 @@ async def test_a_later_prints_finish_photo_is_added_to_the_archives(test_engine,
     assert archive.photos == ["plate1.jpg", "plate2.jpg"]
 
 
+@pytest.mark.parametrize(("live", "photos"), [((True, None), 0), ((True, b"\xff\xd8live\xff\xd9"), 1)])
+async def test_the_finish_photo_never_competes_with_a_live_view(test_engine, db_session, queued_print, live, photos):
+    """A running stream with no frame yet (starting, or restarting after a
+    live-view switch) means no photo, not a second camera connection (#3870)."""
+    from backend.app.core.tasks import spawn_background_task
+
+    turn = asyncio.Lock()
+
+    async def in_turn(coro):
+        async with turn:
+            return await coro
+
+    def spawn(coro, name=None, **kwargs):
+        return spawn_background_task(coro if name == "photo-then-notify" else in_turn(coro), name=name, **kwargs)
+
+    fresh = AsyncMock(return_value="fresh.jpg")
+    with (
+        patch("backend.app.main.spawn_background_task", side_effect=spawn),
+        patch("backend.app.main._schedule_timelapse_scan"),
+        patch("backend.app.api.routes.settings.get_setting", AsyncMock(return_value="true")),
+        patch("backend.app.api.routes.camera.wait_for_live_frame", AsyncMock(return_value=live)),
+        patch("backend.app.services.camera.capture_finish_photo", fresh),
+    ):
+        await _complete(test_engine, queued_print["printer"], "completed")
+
+    archive, _item, _logs, _charges = await _rows(db_session, queued_print["archive"], queued_print["item"])
+    fresh.assert_not_awaited()
+    assert len(archive.photos or []) == photos
+
+
 async def test_the_registered_mapping_is_drained_when_the_printer_reported_one(test_engine, db_session, queued_print):
     """PAM/I3: left behind, the archive's next run (sent without a mapping)
     would charge its usage through this run's trays."""

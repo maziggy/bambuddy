@@ -8066,7 +8066,7 @@ export default {
   // Notifications
   notifications: {
     notifyLockScreenWidgets: 'Widgets de l\'écran verrouillé (iOS)',
-    notifyLockScreenWidgetsHelp: 'Seules les imprimantes actives hors mode maintenance reçoivent des widgets. Notify ! autorise un total de 10 widgets par appareil. Ajoutez un widget Notify ! via la personnalisation de l\'écran verrouillé iOS et sélectionnez une imprimante. Il affiche l\'état, la progression et les problèmes sans compte à rebours en direct. iOS actualise environ toutes les 15 minutes ou plus.',
+    notifyLockScreenWidgetsHelp: 'Seules les imprimantes actives hors mode maintenance reçoivent des widgets. Notify! autorise un total de 10 widgets par appareil. Ajoutez un widget Notify! via la personnalisation de l\'écran verrouillé iOS et sélectionnez une imprimante. Il affiche l\'état, la progression et les problèmes sans compte à rebours en direct. iOS actualise environ toutes les 15 minutes ou plus.',
     notifyPhotoUnavailable: 'Les destinataires de navigateur et de groupe ne prennent en charge que les notifications textuelles ; les photos jointes ne sont pas disponibles.',
     notifyShowStage: 'Afficher l\'étape d\'impression',
     notifyTimeSensitive: 'Alertes de problème urgentes',
@@ -8084,7 +8084,7 @@ export default {
     notifyMetrics: 'Mesures',
     notifyMetricsHelp: 'Le minuteur est affiché par défaut. Les mesures facultatives remplacent la ligne du nom de fichier.',
     notifyDeviceId: 'Identifiant de l\'appareil ou du groupe',
-    notifyToken: 'Jeton Notify !',
+    notifyToken: 'Jeton Notify!',
     notifyIconUrl: 'URL de l\'icône (facultatif)',
     notifyGroupType: 'Fil de notifications (facultatif)',
     notifyGroupTypeHelp: 'Laissez vide pour regrouper les notifications par imprimante. Une valeur personnalisée les regroupe dans le même fil.',
@@ -8095,7 +8095,7 @@ export default {
     notifyTestHelp: 'Le test envoie une notification push. Une activité en direct commence au démarrage d\'une impression.',
     // Provider types
     providerTypes: {
-      notify: 'Notify !',
+      notify: 'Notify!',
       callmebot: 'CallMeBot/WhatsApp',
       ntfy: 'ntfy',
       pushover: 'Pushover',
@@ -8109,7 +8109,7 @@ export default {
     },
     // Provider descriptions
     providerDescriptions: {
-      notify: 'Notifications push et activités en direct iOS via Notify !',
+      notify: 'Notifications push et activités en direct iOS via Notify!',
       email: 'Notifications par e-mail SMTP',
       telegram: 'Notifications via un bot Telegram',
       discord: 'Envoyer vers un canal Discord via webhook',
@@ -9533,7 +9533,7 @@ export default {
       },
       privileged_ports: {
         title: 'Liaison aux ports privilégiés',
-        fail: 'Le port {{port}} est inférieur à 1024 et ce service n\'est pas autorisé à s\'y lier — c\'est pourquoi rien n\'écoute ci-dessus. Ajoutez AmbientCapabilities=CAP_NET_BIND_SERVICE dans /etc/systemd/system/bambuddy.service puis redémarrez, ou exécutez "sudo setcap cap_net_bind_service=+ep $(readlink -f $(which python3))". Sous Docker, ajoutez cap_add : [NET_BIND_SERVICE].',
+        fail: 'Le port {{port}} est inférieur à 1024 et ce service n\'est pas autorisé à s\'y lier — c\'est pourquoi rien n\'écoute ci-dessus. Ajoutez AmbientCapabilities=CAP_NET_BIND_SERVICE dans /etc/systemd/system/bambuddy.service puis redémarrez, ou exécutez "sudo setcap cap_net_bind_service=+ep $(readlink -f $(which python3))". Sous Docker, ajoutez cap_add: [NET_BIND_SERVICE].',
       },
       certificate: {
         title: 'Certificat du serveur',

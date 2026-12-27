@@ -4,9 +4,15 @@ Also decides whether the AMS remain% delta may be booked at all at the end of a
 print — the second reading of consumption, next to the 3MF's own estimate.
 """
 
+from __future__ import annotations
+
 from asyncio import Lock
 from functools import wraps
+from typing import TYPE_CHECKING
 from weakref import WeakValueDictionary
+
+if TYPE_CHECKING:
+    from backend.app.services.usage_tracker import PrintSession
 
 _completing: dict[int, int] = {}
 _outcome_locks: WeakValueDictionary[int, Lock] = WeakValueDictionary()
@@ -65,7 +71,7 @@ def stopped_before_the_first_layer(status: str, data: dict) -> bool:
     return layers == 0 and progress <= 0.0
 
 
-def read_remain_delta(session, status: str, data: dict, ams_mapping: list[int] | None) -> bool:
+def read_remain_delta(session: PrintSession | None, status: str, data: dict, ams_mapping: list[int] | None) -> bool:
     """Whether the completion may book an AMS remain% delta for this session.
 
     False when there is no session or nothing was recorded at the start, when every

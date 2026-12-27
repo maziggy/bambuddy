@@ -170,7 +170,7 @@ async def test_the_live_view_holds_the_light_while_it_streams(async_client: Asyn
 
     broadcaster.subscribe = _subscribe
 
-    async def _get_broadcaster(_key, _factory):
+    async def _get_broadcaster(_key, _factory, **_kwargs):
         return broadcaster
 
     with (

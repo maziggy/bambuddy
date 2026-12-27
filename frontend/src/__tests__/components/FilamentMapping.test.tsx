@@ -392,6 +392,97 @@ describe('FilamentMapping — FTS routing', () => {
   });
 });
 
+describe('FilamentMapping — nozzle badge on the slots (#4119)', () => {
+  // AMS 0 feeds the left nozzle, AMS 1 the right one.
+  const twoAms = [
+    { id: 0, tray: [{ id: 0, tray_type: 'PETG', tray_color: '00FF00', tray_info_idx: 'GFG00', tray_sub_brands: 'Left PETG' }] },
+    { id: 1, tray: [{ id: 0, tray_type: 'PLA', tray_color: 'FF0000', tray_info_idx: 'GFA00', tray_sub_brands: 'Right PLA' }] },
+  ];
+  const h2d = {
+    ams: twoAms,
+    ams_extruder_map: { '0': 1, '1': 0 },
+    temperatures: { nozzle: 25, nozzle_2: 25 },
+  } as unknown as Partial<PrinterStatus>;
+
+  function mount(overrides: Partial<PrinterStatus>, filamentReqs: typeof mockFilamentReqs = mockFilamentReqs) {
+    server.use(
+      http.get('/api/v1/printers/:id/spool-assignments', () => HttpResponse.json([])),
+      http.get('/api/v1/printers/:id/status', () => HttpResponse.json(createStatus(overrides))),
+    );
+    render(
+      <FilamentMapping
+        printerId={1}
+        blockedFilaments={[]}
+        filamentReqs={filamentReqs}
+        manualMappings={{}}
+        onManualMappingChange={() => {}}
+        currencySymbol="$"
+        defaultCostPerKg={0}
+        defaultExpanded
+      />,
+    );
+  }
+
+  const row = (listbox: HTMLElement, name: RegExp) => within(listbox).getByRole('option', { name });
+
+  it('shows the nozzle in front of each slot and on the chosen one', async () => {
+    mount(h2d);
+    const listbox = await openSlotPicker();
+
+    expect(within(row(listbox, /Left PETG/)).getByTitle('Left nozzle')).toHaveTextContent('L');
+    expect(within(row(listbox, /Right PLA/)).getByTitle('Right nozzle')).toHaveTextContent('R');
+
+    const trigger = screen.getByRole('combobox');
+    expect(trigger).toHaveTextContent(/Left PETG/);
+    expect(within(trigger).getByTitle('Left nozzle')).toHaveTextContent('L');
+  });
+
+  it('leaves the "Select slot" row without a badge', async () => {
+    mount(h2d);
+    const listbox = await openSlotPicker();
+    expect(within(row(listbox, /Select slot/)).queryByTitle(/nozzle/)).toBeNull();
+  });
+
+  it('keeps to the inlet letter when a Filament Track Switch is installed', async () => {
+    mount({
+      ...h2d,
+      fila_switch: { installed: true, in_slots: [-1, 1], out_extruders: [0, 1], stat: 0, info: 2 },
+      ams_switch_inlet: { '0': 'A', '1': 'B' },
+    });
+    const listbox = await openSlotPicker();
+
+    expect(row(listbox, /Left PETG/)).toHaveTextContent(/\[L\]/);
+    expect(row(listbox, /Right PLA/)).toHaveTextContent(/\[R\]/);
+    expect(within(listbox).queryByTitle(/nozzle/)).toBeNull();
+    expect(within(screen.getByRole('combobox')).queryByTitle(/nozzle/)).toBeNull();
+  });
+
+  it('shows no badge on a single-nozzle printer that reports an extruder for its AMS', async () => {
+    mount(
+      { ams: twoAms, ams_extruder_map: { '0': 0, '1': 0 }, temperatures: { nozzle: 25 } } as unknown as Partial<PrinterStatus>,
+      { filaments: [{ slot_id: 1, type: 'PETG', color: '#00FF00', used_grams: 25, used_meters: 8.5 }] } as typeof mockFilamentReqs,
+    );
+    const listbox = await openSlotPicker();
+    expect(row(listbox, /Left PETG/)).toBeInTheDocument();
+    expect(screen.queryByTitle(/nozzle/)).toBeNull();
+  });
+
+  it('shows no badge on an external spool', async () => {
+    mount({
+      ...h2d,
+      vt_tray: [
+        { id: 254, tray_type: 'TPU', tray_color: '0000FF', tray_info_idx: '', tray_sub_brands: 'Outside TPU' },
+        { id: 255, tray_type: '', tray_color: '', tray_info_idx: '', tray_sub_brands: '' },
+      ],
+    } as unknown as Partial<PrinterStatus>);
+    const listbox = await openSlotPicker();
+
+    expect(row(listbox, /Outside TPU/)).toHaveTextContent(/Ext-L/);
+    expect(within(row(listbox, /Outside TPU/)).queryByTitle(/nozzle/)).toBeNull();
+    expect(within(row(listbox, /Left PETG/)).getByTitle('Left nozzle')).toBeInTheDocument();
+  });
+});
+
 describe('FilamentMapping — FTS same-inlet advisory', () => {
   // Bambu's own guidance: a change between two filaments on the SAME switch
   // inlet has to retract the outgoing one all the way back to its AMS before

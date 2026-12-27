@@ -13,6 +13,7 @@ from backend.app.core.permissions import Permission
 from backend.app.core.printer_scope import PrinterScope
 from backend.app.models.printer import Printer
 from backend.app.models.user import User
+from backend.app.services.failure_detection_camera import CAMERA_NOT_LIVE
 from backend.app.services.notification_service import notification_service
 from backend.app.services.octoeverywhere_detection import octoeverywhere_detection_service
 
@@ -73,7 +74,14 @@ async def get_printer_status(
     can_see_error = actor is None or actor.has_permission(Permission.SETTINGS_READ.value)
     per_printer = octoeverywhere_detection_service.get_per_printer()
     if not can_see_error:
-        per_printer = {pid: {**entry, "error": None, "error_code": None} for pid, entry in per_printer.items()}
+        per_printer = {
+            pid: {
+                **entry,
+                "error": None,
+                "error_code": entry["error_code"] if entry["error_code"] == CAMERA_NOT_LIVE else None,
+            }
+            for pid, entry in per_printer.items()
+        }
     per_printer = {pid: entry for pid, entry in per_printer.items() if printer_scope.allows(int(pid))}
     if enabled_printers is not None:
         enabled_printers = [pid for pid in enabled_printers if printer_scope.allows(int(pid))]

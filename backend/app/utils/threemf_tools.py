@@ -2562,6 +2562,46 @@ def read_model_settings(zf: zipfile.ZipFile) -> XmlElement:
     return ET.fromstring(repair_model_settings_xml(zf.read(MODEL_SETTINGS_PATH)))
 
 
+_PLATE_FILE_RE = re.compile(r"^Metadata/plate_(\d+)\.(gcode|json|png)$")
+
+
+def plate_indices_in_3mf(zf: zipfile.ZipFile, namelist: list[str]) -> list[int]:
+    """The plate numbers a 3MF holds, sorted.
+
+    A sliced file names its plates by ``Metadata/plate_N.gcode``. Without
+    G-code, the plate JSON and PNG files a slicer writes on save name them.
+    A 3MF that has neither still lists its plates in ``model_settings.config``
+    (#4126); a plate there counts only when an object is placed on it, since
+    an empty plate cannot be sliced.
+    """
+    by_kind: dict[str, set[int]] = {"gcode": set(), "json": set(), "png": set()}
+    for name in namelist:
+        match = _PLATE_FILE_RE.match(name)
+        if match:
+            by_kind[match.group(2)].add(int(match.group(1)))
+    if by_kind["gcode"]:
+        return sorted(by_kind["gcode"])
+    if by_kind["json"] or by_kind["png"]:
+        return sorted(by_kind["json"] | by_kind["png"])
+    if MODEL_SETTINGS_PATH not in namelist:
+        return []
+    try:
+        root = read_model_settings(zf)
+    except Exception:
+        return []  # A malformed config names no plates
+    indices: set[int] = set()
+    for plate_elem in root.findall(".//plate"):
+        if plate_elem.find("model_instance") is None:
+            continue
+        for meta in plate_elem.findall("metadata"):
+            if meta.get("key") == "plater_id":
+                try:
+                    indices.add(int(meta.get("value", "")))
+                except ValueError:
+                    pass  # A non-numeric plater_id names no plate
+    return sorted(indices)
+
+
 def repair_3mf_model_settings(zip_bytes: bytes) -> bytes:
     """``zip_bytes`` with its ``model_settings.config`` repaired (:func:`repair_model_settings_xml`).
 

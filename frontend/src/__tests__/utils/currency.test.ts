@@ -48,6 +48,10 @@ describe('getCurrencySymbol', () => {
     expect(getCurrencySymbol('DOP')).toBe('RD$');
   });
 
+  it('returns د.إ for AED', () => {
+    expect(getCurrencySymbol('AED')).toBe('د.إ');
+  });
+
   it('returns the code itself for unknown currencies', () => {
     expect(getCurrencySymbol('XYZ')).toBe('XYZ');
   });
@@ -92,8 +96,13 @@ describe('SUPPORTED_CURRENCIES', () => {
     expect(getCurrencySymbol('sar')).toBe('\u20C1');
   });
 
-  it('has 35 entries', () => {
-    expect(SUPPORTED_CURRENCIES).toHaveLength(35);
+  it('contains AED with the UAE dirham symbol', () => {
+    expect(SUPPORTED_CURRENCIES.find((c) => c.code === 'AED')).toEqual({ code: 'AED', label: 'AED (د.إ)' });
+    expect(getCurrencySymbol('aed')).toBe('د.إ');
+  });
+
+  it('has 36 entries', () => {
+    expect(SUPPORTED_CURRENCIES).toHaveLength(36);
   });
 });
 

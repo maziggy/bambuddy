@@ -67,6 +67,14 @@ def stopped_before_the_first_layer(status: str, data: dict) -> bool:
     # four mean the same thing here: the run ended without a layer.
     if status not in ("failed", "cancelled", "aborted", "stopped"):
         return False
+    # A reconciled run whose outcome could not be read carries no progress fields at
+    # all (``print_reconciliation.reconciliation_payload`` omits them for
+    # ``aborted``). Absent telemetry is not a measured zero: those runs keep the
+    # remain% reading, which is their only accounting when there is no 3MF.
+    if data.get("_reconciled"):
+        return False
+    if "last_layer_num" not in data and "last_progress" not in data:
+        return False
     try:
         layers = int(data.get("last_layer_num") or 0)
         progress = float(data.get("last_progress") or 0.0)

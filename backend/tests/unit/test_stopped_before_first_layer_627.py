@@ -159,3 +159,25 @@ class TestAStopBeforeTheFirstLayer:
         )
 
         assert [row["weight_used"] for row in results] == [120.0]
+
+    async def test_a_reconciled_run_without_telemetry_still_books_its_drop(self):
+        """Absent progress fields are not a measured zero.
+
+        ``print_reconciliation.reconciliation_payload`` reports an unreadable
+        outcome as ``aborted`` and omits both progress fields on purpose. Treating
+        that as "never printed" would drop the only accounting such a run has.
+        """
+        _active_sessions[1] = _session("Reconciled after a disconnect")
+        db = _FakeDb(archive=_archive(), assignment=_make_assignment(spool_id=12), spool=_make_spool(12))
+
+        results = await _complete(_status(remain_at_stop=88), {"status": "aborted", "_reconciled": True}, db)
+
+        assert [row["weight_used"] for row in results] == [120.0]
+
+    async def test_a_run_that_reports_no_progress_fields_at_all_is_left_alone(self):
+        _active_sessions[1] = _session("No telemetry")
+        db = _FakeDb(archive=_archive(), assignment=_make_assignment(spool_id=12), spool=_make_spool(12))
+
+        results = await _complete(_status(remain_at_stop=88), {"status": "aborted"}, db)
+
+        assert [row["weight_used"] for row in results] == [120.0]

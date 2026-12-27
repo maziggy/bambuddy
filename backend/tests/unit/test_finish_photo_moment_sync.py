@@ -1417,3 +1417,32 @@ def test_no_finish_photo_path_opens_a_second_connection_to_a_starting_live_view(
         return False
 
     assert all(_behind_streaming_check(g) for g in grabs)
+
+
+class TestALiveViewIsNeverCompetedWith:
+    """A running stream with no frame to give (starting, or restarting after a
+    live-view switch) is waited for, never dialled beside (#1348, #3870)."""
+
+    async def test_no_live_frame_means_no_capture_of_its_own(self, patched_env, monkeypatch):
+        capture = AsyncMock(return_value=b"\xff\xd8fresh")
+        monkeypatch.setattr("backend.app.services.camera.capture_camera_frame_bytes", capture)
+        monkeypatch.setattr("backend.app.api.routes.camera.wait_for_live_frame", AsyncMock(return_value=(True, None)))
+
+        await on_finish_photo_moment(patched_env.id, {"trigger": "finish_state"})
+
+        capture.assert_not_awaited()
+        assert patched_env.id not in main_module._stage22_finish_frames
+        assert main_module._stage22_finish_in_flight[patched_env.id].is_set()
+
+    async def test_the_live_frame_is_the_photo(self, patched_env, monkeypatch):
+        capture = AsyncMock(return_value=b"\xff\xd8fresh")
+        monkeypatch.setattr("backend.app.services.camera.capture_camera_frame_bytes", capture)
+        monkeypatch.setattr(
+            "backend.app.api.routes.camera.wait_for_live_frame",
+            AsyncMock(return_value=(True, b"\xff\xd8live")),
+        )
+
+        await on_finish_photo_moment(patched_env.id, {"trigger": "finish_state"})
+
+        capture.assert_not_awaited()
+        assert main_module._stage22_finish_frames[patched_env.id] == b"\xff\xd8live"

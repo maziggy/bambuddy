@@ -161,7 +161,6 @@ def tray_changes_by_slot(
         return {}
     mapped = {slot: mapped_tray_for_slot(mapping, slot) for slot in used_slots}
     filaments = _tray_filaments(raw_data, layout)
-    original_log = log
     if not any(layout.is_external(tray) for tray in mapped.values()):
         log = [
             entry
@@ -174,7 +173,6 @@ def tray_changes_by_slot(
             )
         ]
     first_tray, first_layer = log[0]
-    leading_empty_holder = original_log[0] != log[0]
     logged_trays = {tray for tray, _ in log}
 
     if len(used_slots) == 1:
@@ -186,7 +184,11 @@ def tray_changes_by_slot(
             and not (layout.is_external(origin) or layout.is_external(first_tray))
             and not _filament_conflicts(filaments.get(origin, ("", "")), filaments.get(first_tray, ("", "")))
         ):
-            if first_layer > 1 and leading_empty_holder:
+            # The entry says "tray X is active from layer N on". At any layer that
+            # is a split: the mapped tray fed before N, X fed the rest. Returning
+            # nothing here left the whole estimate on the mapped tray and let the
+            # remain% fallback book the backup tray on top (#627, upstream #3840).
+            if first_layer > 1:
                 return {slot: [(origin, 0), *log]}
             if first_layer == 1:
                 return {slot: [(origin, 0), (first_tray, 0), *log[1:]]}

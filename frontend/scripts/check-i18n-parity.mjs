@@ -211,6 +211,7 @@ const DE_COGNATES = [
 
 // French cognates — many UI labels overlap with English exactly.
 const FR_COGNATES = [
+  'Portrait',  // same word in French
   'email',  // OIDC claim name, not a translatable word
   'Net', 'Records',  // same word in French
   'Max',  // #4064 air purifier: same word in this language

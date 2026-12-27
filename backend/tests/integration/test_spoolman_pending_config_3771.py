@@ -7,6 +7,7 @@ the replay sends it once the printer reports the slot loaded, and anything
 that puts another spool in the slot ends it.
 """
 
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -120,6 +121,42 @@ class TestTheAssign:
 
         row = await _row(db_session, test_printer.id)
         assert (row.spoolman_spool_id, row.pending_config) == (10, False)
+
+
+class TestTheSlotList:
+    """The kiosk reads the pending mark and the printer used last from it (#4098)."""
+
+    async def _list(self, async_client: AsyncClient) -> list[dict]:
+        response = await async_client.get("/api/v1/spoolman/inventory/slot-assignments/all")
+        assert response.status_code == 200
+        return response.json()
+
+    async def test_it_says_what_is_pending(self, async_client: AsyncClient, db_session, slot_settings, test_printer):
+        await _pending_row(db_session, test_printer.id)
+        db_session.add(SpoolmanSlotAssignment(printer_id=test_printer.id, ams_id=0, tray_id=1, spoolman_spool_id=11))
+        await db_session.commit()
+
+        assert {row["tray_id"]: row["pending_config"] for row in await self._list(async_client)} == {0: True, 1: False}
+
+    async def test_assigning_to_a_taken_slot_renews_its_time(
+        self, async_client: AsyncClient, db_session, slot_settings, test_printer, mock_spoolman_client
+    ):
+        row = await _pending_row(db_session, test_printer.id, spool_id=11)
+        row.assigned_at = datetime(2020, 1, 1)
+        await db_session.commit()
+        assert (await self._list(async_client))[0]["assigned_at"].startswith("2020-01-01T00:00:00")
+
+        with patch("backend.app.api.routes.spoolman_inventory.printer_manager") as pm:
+            pm.get_client = MagicMock(return_value=None)
+            pm.get_status.return_value = None
+            await async_client.post(
+                "/api/v1/spoolman/inventory/slot-assignments",
+                json={"spoolman_spool_id": 10, "printer_id": test_printer.id, "ams_id": 0, "tray_id": 0},
+            )
+
+        [listed] = await self._list(async_client)
+        assert listed["spoolman_spool_id"] == 10
+        assert not listed["assigned_at"].startswith("2020")
 
 
 class TestOtherWriters:

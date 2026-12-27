@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from backend.app.core.database import async_session
 from backend.app.models.settings import Settings
+from backend.app.services.failure_detection_camera import CAMERA_NOT_LIVE, CameraNotLiveError
 from backend.app.services.obico_smoothing import (
     ESCALATING_FACTOR,
     Baseline,
@@ -29,6 +30,7 @@ from backend.app.services.obico_smoothing import (
     thresholds,
     triggers_action,
 )
+from backend.app.utils.printer_cameras import CHAMBER
 
 logger = logging.getLogger(__name__)
 
@@ -107,9 +109,15 @@ class ObicoDetectionService:
         self._state_keys: dict[int, str] = {}
         # printer_id -> the printer's job id (subtask_id) for that state, once known
         self._print_ids: dict[int, str] = {}
-        # printer_id -> long-term mean of its frames, kept across its prints so
-        # what its camera always sees counts as baseline (#3459). Memory only.
-        self._baselines: dict[int, Baseline] = {}
+        # (printer_id, view) -> long-term mean of its frames, kept across its
+        # prints so what its camera always sees counts as baseline (#3459).
+        # Per view: another camera sees other things (#3870). Memory only.
+        self._baselines: dict[tuple[int, str], Baseline] = {}
+        # printer_id -> the view ("chamber", "birdseye", "external") the
+        # current print's state was scored on, once a frame came in (#3870)
+        self._state_views: dict[int, str] = {}
+        # printer_id -> the view of the frame being captured, from the capture
+        self._capture_views: dict[int, str] = {}
         # printer_id -> last classification ("safe"/"warning"/"failure").
         # Only written after an inference actually came back, so a missing entry
         # means "we have no verdict", which is not the same as "safe" (#2952).
@@ -118,6 +126,8 @@ class ObicoDetectionService:
         # when the last poll succeeded. Per-printer rather than global so a card
         # can say what went wrong for *that* printer.
         self._errors: dict[int, str] = {}
+        # printer_id -> machine-readable code for the error above, if it has one (#3870)
+        self._error_codes: dict[int, str | None] = {}
         # printer_id -> whether an action has already been fired for the current print
         self._action_fired: dict[int, bool] = {}
         # Global detection event log (most-recent-first)
@@ -130,12 +140,16 @@ class ObicoDetectionService:
             self._states,
             self._state_keys,
             self._print_ids,
-            self._baselines,
+            self._state_views,
+            self._capture_views,
             self._last_class,
             self._errors,
+            self._error_codes,
             self._action_fired,
         ):
             state.pop(printer_id, None)
+        for key in [key for key in self._baselines if key[0] == printer_id]:
+            del self._baselines[key]
 
     # ---- lifecycle ----
 
@@ -158,9 +172,11 @@ class ObicoDetectionService:
         self._states.clear()
         self._state_keys.clear()
         self._print_ids.clear()
+        self._state_views.clear()
         self._action_fired.clear()
         self._last_class.clear()
         self._errors.clear()
+        self._error_codes.clear()
         self._last_error = None
         if task is not None:
             try:
@@ -260,9 +276,11 @@ class ObicoDetectionService:
             self._states,
             self._state_keys,
             self._print_ids,
+            self._state_views,
             self._action_fired,
             self._last_class,
             self._errors,
+            self._error_codes,
         ):
             state.pop(printer_id, None)
 
@@ -288,13 +306,18 @@ class ObicoDetectionService:
 
         try:
             return await capture_detection_frame(
-                printer_id, session_factory=async_session, timeout=SNAPSHOT_CAPTURE_TIMEOUT
+                printer_id,
+                session_factory=async_session,
+                timeout=SNAPSHOT_CAPTURE_TIMEOUT,
+                on_view=lambda view: self._capture_views.__setitem__(printer_id, view),
             )
+        except CameraNotLiveError:
+            raise
         except ValueError as e:
             self._last_error = str(e)
             return None
 
-    def _no_verdict(self, printer_id: int, reason: str) -> None:
+    def _no_verdict(self, printer_id: int, reason: str, error_code: str | None = None) -> None:
         """Record that this poll produced no verdict for ``printer_id``.
 
         Kept separate from the classification so the status surface can say
@@ -303,17 +326,56 @@ class ObicoDetectionService:
         """
         if printer_id not in self._states:
             return  # deleted while the check waited (forget_printer)
+        previous = self._errors.get(printer_id)
         self._errors[printer_id] = reason
+        self._error_codes[printer_id] = error_code
+        if error_code == CAMERA_NOT_LIVE:
+            # The printer's own state, not the service's: the service-wide
+            # error stays, unless it was this printer's and is over (#3870).
+            if previous is not None and self._last_error == previous:
+                self._last_error = next(
+                    (
+                        error
+                        for pid, error in self._errors.items()
+                        if pid != printer_id and self._error_codes.get(pid) != CAMERA_NOT_LIVE
+                    ),
+                    None,
+                )
+            if previous != reason:
+                logger.info(reason)
+            return
         self._last_error = reason
         logger.warning(reason)
+
+    def _bind_view(self, printer_id: int, state: PrintState, view: str) -> PrintState:
+        """The print's state, scored against ``view``'s own baseline (#3870).
+
+        The first frame of a print binds the view's baseline. A frame from
+        another view mid-print (detection_camera changed) starts the score
+        over: its smoothing so far is of the other camera's picture. An action
+        already taken for this print stays taken.
+        """
+        bound = self._state_views.get(printer_id)
+        if bound == view:
+            return state
+        baseline = self._baselines.setdefault((printer_id, view), Baseline())
+        if bound is None and state.frame_count == 0:
+            state.baseline = baseline
+        elif bound is not None:
+            logger.info("Obico: printer %s now reads the %s camera; its score starts over", printer_id, view)
+            state = PrintState(baseline=baseline)
+            self._states[printer_id] = state
+        self._state_views[printer_id] = view
+        return state
 
     async def _check_printer(self, printer_id: int, status, settings: dict):
         task_name = getattr(status, "task_name", None) or getattr(status, "subtask_name", "") or ""
         key = f"{task_name}"
         job_id = self._job_id(status)
         if self._is_new_print(printer_id, key, job_id):
-            baseline = self._baselines.setdefault(printer_id, Baseline())
-            self._states[printer_id] = PrintState(baseline=baseline)
+            # Its baseline is bound at the first frame, whose view is known then.
+            self._states[printer_id] = PrintState()
+            self._state_views.pop(printer_id, None)
             self._state_keys[printer_id] = key
             self._print_ids.pop(printer_id, None)
             self._action_fired[printer_id] = False
@@ -324,7 +386,14 @@ class ObicoDetectionService:
         # cached bytes instantly. Obico's ML API is GET-only (/p/?img=URL) with a
         # hardcoded 5s read timeout which would otherwise race our /camera/snapshot
         # keyframe wait.
-        frame = await self._capture_frame(printer_id)
+        self._capture_views.pop(printer_id, None)
+        try:
+            frame = await self._capture_frame(printer_id)
+        except CameraNotLiveError as exc:
+            self._no_verdict(printer_id, str(exc), error_code=exc.code)
+            return
+        # One camera, or a capture that did not say, is the chamber (#3870).
+        view = self._capture_views.pop(printer_id, None) or CHAMBER
         if not frame:
             self._no_verdict(printer_id, f"Failed to capture snapshot for printer {printer_id}")
             return
@@ -378,6 +447,7 @@ class ObicoDetectionService:
         state = self._states.get(printer_id)
         if state is None:
             return  # deleted while the check waited (forget_printer)
+        state = self._bind_view(printer_id, state, view)
         reading = state.update(current_p)
         score = reading.score
         verdict = classify(reading, settings["sensitivity"])
@@ -386,6 +456,7 @@ class ObicoDetectionService:
         # polls (typical case: cold-start RTSP timeout on first frame after startup,
         # followed by healthy polls that otherwise leave the banner stuck in the UI).
         self._errors.pop(printer_id, None)
+        self._error_codes.pop(printer_id, None)
         self._last_error = None
 
         # Log every non-safe sample — safe samples would flood history
@@ -465,6 +536,7 @@ class ObicoDetectionService:
                 # Below the printer's background is no detection at all.
                 "score": round(max(0.0, state.last.score), 4),
                 "error": error,
+                "error_code": self._error_codes.get(pid) if error else None,
             }
         return result
 

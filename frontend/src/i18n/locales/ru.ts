@@ -8715,6 +8715,8 @@ export default {
       assignPendingOnline: 'Назначено. Слот будет настроен, когда принтер снова будет в сети.',
       freeSlots_one: 'Свободно: {{count}}',
       freeSlots_other: 'Свободно: {{count}}',
+      freeSlots_few: 'Свободно: {{count}}',
+      freeSlots_many: 'Свободно: {{count}}',
       printerOff: 'Выключен',
       printerOffUnknown: 'Выключен, нет данных',
       printerOffHint: 'Принтер выключен. Показано последнее известное состояние. Катушка будет назначена при включении принтера.',

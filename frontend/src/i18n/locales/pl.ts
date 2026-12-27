@@ -9132,6 +9132,8 @@ export default {
       assignPendingOnline: 'Przypisano. Gniazdo zostanie skonfigurowane, gdy drukarka znów będzie online.',
       freeSlots_one: 'Wolne: {{count}}',
       freeSlots_other: 'Wolne: {{count}}',
+      freeSlots_few: 'Wolne: {{count}}',
+      freeSlots_many: 'Wolne: {{count}}',
       printerOff: 'Wyłączona',
       printerOffUnknown: 'Wyłączona, brak danych',
       printerOffHint: 'Drukarka jest wyłączona. Wyświetlany jest ostatni znany stan. Szpula zostanie przypisana po włączeniu drukarki.',

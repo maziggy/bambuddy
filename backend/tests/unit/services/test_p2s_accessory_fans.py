@@ -361,7 +361,7 @@ class TestExhaustLabelModelListsAgree:
     "Exhaust" whose control toast says "Chamber fan", or vice versa.
     """
 
-    def _frontend_models(self) -> set[str]:
+    def _frontend_models(self, name: str = "MODELS_WITH_EXHAUST_LABEL") -> set[str]:
         import re
         from pathlib import Path
 
@@ -378,11 +378,11 @@ class TestExhaustLabelModelListsAgree:
             pytest.skip("frontend sources not present in this checkout")
         text = source.read_text(encoding="utf-8")
         match = re.search(
-            r"const MODELS_WITH_EXHAUST_LABEL:[^=]*=\s*new Set\(\[(.*?)\]\)",
+            rf"const {name}:[^=]*=\s*new Set\(\[(.*?)\]\)",
             text,
             re.DOTALL,
         )
-        assert match, "MODELS_WITH_EXHAUST_LABEL not found in PrintersPage.tsx"
+        assert match, f"{name} not found in PrintersPage.tsx"
         return set(re.findall(r"['\"]([^'\"]+)['\"]", match.group(1)))
 
     def test_frontend_list_is_the_display_name_subset_of_the_backend_list(self):
@@ -407,3 +407,10 @@ class TestExhaustLabelModelListsAgree:
             f"models {sorted(missing)} say 'Exhaust fan' in the API response but the card "
             f"would still show 'Chamber Fan' — add them to MODELS_WITH_EXHAUST_LABEL"
         )
+
+    def test_card_and_metrics_agree_on_who_has_a_chamber_fan(self):
+        """The card hides the badge and the metrics leave out the sample by the same lists (#4134)."""
+        from backend.app.api.routes import metrics
+
+        for name in ("MODELS_WITH_CHAMBER_FAN", "MODELS_WITH_EXHAUST_KIT"):
+            assert getattr(metrics, name) == self._frontend_models(name), name

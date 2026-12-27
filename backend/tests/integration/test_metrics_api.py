@@ -6,6 +6,14 @@ Tests the /api/v1/metrics endpoint for Prometheus scraping.
 import pytest
 from httpx import AsyncClient
 
+from backend.app.services.bambu_mqtt import BambuMQTTClient
+from backend.app.services.printer_manager import printer_manager
+
+
+def _airduct(*parts: tuple[int, int]) -> dict:
+    """The `device.airduct` block for (part id, speed) pairs, ids packed as the firmware sends them."""
+    return {"device": {"airduct": {"modeCur": 0, "parts": [{"id": i << 4, "state": s} for i, s in parts]}}}
+
 
 class TestMetricsAPI:
     """Integration tests for /api/v1/metrics endpoint."""
@@ -112,6 +120,73 @@ class TestMetricsAPI:
         # Should still have system metrics
         assert "bambuddy_printers_total" in content
         assert "bambuddy_printers_connected" in content
+
+    # ========================================================================
+    # Fan speeds (#4134)
+    # ========================================================================
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        ("model", "report", "expected"),
+        [
+            pytest.param(
+                "X2D",
+                {
+                    "cooling_fan_speed": "0",
+                    "big_fan1_speed": "6",
+                    "big_fan2_speed": "2",
+                    **_airduct((1, 0), (2, 40), (3, 10), (10, 80)),
+                },
+                {"part": "0.0", "aux": "40.0", "aux2": "80.0", "chamber": "13.0"},
+                id="x2d-all-fans",
+            ),
+            pytest.param(
+                "P2S",
+                {
+                    "cooling_fan_speed": "15",
+                    "big_fan1_speed": "3",
+                    "big_fan2_speed": "0",
+                    **_airduct((1, 100), (2, 20)),
+                },
+                {"part": "100.0", "aux": "20.0"},
+                id="p2s-without-the-add-on-kits",
+            ),
+            pytest.param(
+                "X1C",
+                {"cooling_fan_speed": "15", "big_fan1_speed": "0", "big_fan2_speed": "9"},
+                {"part": "100.0", "aux": "0.0", "chamber": "60.0"},
+                id="x1c-built-in-chamber-fan",
+            ),
+            pytest.param(
+                "A1",
+                {"cooling_fan_speed": "15", "big_fan1_speed": "0", "big_fan2_speed": "0"},
+                {"part": "100.0", "aux": "0.0"},
+                id="a1-has-no-chamber-fan",
+            ),
+            pytest.param("X1C", {"bed_temper": 60.0}, {}, id="no-fans-reported"),
+        ],
+    )
+    async def test_fan_speeds(
+        self, async_client: AsyncClient, printer_factory, monkeypatch, model: str, report: dict, expected: dict
+    ):
+        """One sample per fan the printer has, from the speeds in its MQTT report."""
+        printer = await printer_factory(name="Fans", model=model)
+        client = BambuMQTTClient(
+            ip_address=printer.ip_address, serial_number=printer.serial_number, access_code="12345678", model=model
+        )
+        client._process_message({"print": report})
+        monkeypatch.setitem(printer_manager._clients, printer.id, client)
+        await async_client.put("/api/v1/settings/", json={"prometheus_enabled": True, "prometheus_token": ""})
+
+        response = await async_client.get("/api/v1/metrics")
+
+        assert response.status_code == 200
+        labels = f'printer_id="{printer.id}",printer_name="Fans",serial="{printer.serial_number}"'
+        samples = [line for line in response.text.splitlines() if line.startswith("bambuddy_fan_speed_percent{")]
+        assert sorted(samples) == sorted(
+            f'bambuddy_fan_speed_percent{{{labels},fan="{fan}"}} {speed}' for fan, speed in expected.items()
+        )
 
     # ========================================================================
     # Settings persistence

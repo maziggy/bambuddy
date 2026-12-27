@@ -286,6 +286,87 @@ class TestProcessing:
         }
         assert detector.get_per_printer()[1]["frame_count"] == 1
 
+    async def test_other_camera_live_pauses_with_code(self, detector, http_client, clock):
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        detector._capture_frame.side_effect = CameraNotLiveError("chamber", "birdseye")
+        await detector._check_printer(1, printer_status(), settings())
+
+        entry = detector.get_per_printer()[1]
+        assert entry["class"] == "error"
+        assert entry["error_code"] == "camera_not_live"
+        assert "birdseye" in entry["error"]
+        http_client.post.assert_not_awaited()
+
+    async def test_camera_pause_keeps_cadence_and_clears_when_back(self, detector, http_client, clock):
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        http_client.post.side_effect = [
+            httpx.Response(200, json=context_payload()),
+            httpx.Response(200, json=process_payload()),
+        ]
+        status = printer_status()
+        detector._capture_frame.side_effect = CameraNotLiveError("chamber", "birdseye")
+        await detector._check_printer(1, status, settings())
+        state = detector._states[1]
+        assert detector.get_per_printer()[1]["error_code"] == "camera_not_live"
+        assert state.failures == 0
+        assert state.next_check_at == 100.0 + 20  # the configured poll interval, no backoff
+
+        clock.return_value = 121
+        detector._capture_frame.side_effect = None
+        await detector._check_printer(1, status, settings())
+        entry = detector.get_per_printer()[1]
+        assert entry["class"] != "error"
+        assert entry["error_code"] is None
+
+    async def test_camera_pause_is_not_a_service_error(self, detector, http_client, clock):
+        """A pause is the printer's own state, not the service's (#3870)."""
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        detector._capture_frame.side_effect = CameraNotLiveError("chamber", "birdseye")
+        await detector._check_printer(1, printer_status(), settings())
+
+        status = detector.get_status()
+        assert status["per_printer"][1]["error_code"] == "camera_not_live"
+        assert status["last_error"] is None
+        assert status["last_error_code"] is None
+
+    async def test_camera_pause_keeps_another_printers_real_error(self, detector, http_client, clock):
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        detector._capture_frame.side_effect = None
+        detector._capture_frame.return_value = None  # printer 2: the snapshot fails
+        await detector._check_printer(2, printer_status(), settings())
+        real = detector.get_status()["last_error"]
+        assert real and "snapshot" in real
+
+        detector._capture_frame.side_effect = CameraNotLiveError("chamber", "birdseye")
+        await detector._check_printer(1, printer_status(), settings())
+
+        status = detector.get_status()
+        assert status["last_error"] == real
+        assert status["per_printer"][1]["error_code"] == "camera_not_live"
+
+    async def test_camera_pause_drops_the_printers_own_earlier_error(self, detector, http_client, clock):
+        """The pause replaces this printer's real error: the service-wide copy
+        of that error must not stay behind as if it were still current."""
+        from backend.app.services.failure_detection_camera import CameraNotLiveError
+
+        detector._capture_frame.side_effect = None
+        detector._capture_frame.return_value = None
+        await detector._check_printer(1, printer_status(), settings())
+        assert detector.get_status()["last_error"]
+
+        clock.return_value = 1000.0
+        detector._capture_frame.side_effect = CameraNotLiveError("chamber", "birdseye")
+        await detector._check_printer(1, printer_status(), settings())
+
+        status = detector.get_status()
+        assert status["per_printer"][1]["error_code"] == "camera_not_live"
+        assert status["last_error"] is None
+        assert status["last_error_code"] is None
+
     async def test_wire_format_and_server_controlled_interval(self, detector, http_client, clock):
         http_client.post.side_effect = [
             httpx.Response(200, json=context_payload()),
@@ -3129,3 +3210,42 @@ class TestSettings:
             session.return_value.__aenter__.return_value = db
             loaded = await detector._load_settings()
         assert loaded["poll_interval"] == expected
+
+
+class TestAChangeOfCameraStartsANewContext:
+    """A print's context combines its frames over time; frames of another
+    camera mid-print would mix two views in one (#3870)."""
+
+    @staticmethod
+    def _viewing(detector, views: list[str]):
+        # The real capture method, fed by a capture that names its view.
+        del detector._capture_frame
+        pending = list(views)
+
+        async def capture(_printer_id, *, on_view=None, **_kwargs):
+            on_view(pending.pop(0))
+            return FAKE_JPEG
+
+        return patch("backend.app.services.failure_detection_camera.capture_detection_frame", capture)
+
+    async def _two_polls(self, detector, http_client, clock, views):
+        http_client.post.side_effect = [
+            httpx.Response(200, json=context_payload()),
+            httpx.Response(200, json=process_payload()),
+            httpx.Response(200, json=context_payload(ContextId="context-two")),
+            httpx.Response(200, json=process_payload()),
+        ]
+        status = printer_status()
+        with self._viewing(detector, views):
+            await detector._check_printer(1, status, settings())
+            clock.return_value = 1000
+            await detector._check_printer(1, status, settings())
+        return [call.args[0] for call in http_client.post.await_args_list]
+
+    async def test_another_camera_gets_a_new_context(self, detector, http_client, clock):
+        urls = await self._two_polls(detector, http_client, clock, ["chamber", "birdseye"])
+        assert urls == [CREATE_CONTEXT_URL, PRIMARY_URL, CREATE_CONTEXT_URL, PRIMARY_URL]
+
+    async def test_the_same_camera_keeps_its_context(self, detector, http_client, clock):
+        urls = await self._two_polls(detector, http_client, clock, ["birdseye", "birdseye"])
+        assert urls == [CREATE_CONTEXT_URL, PRIMARY_URL, PRIMARY_URL]

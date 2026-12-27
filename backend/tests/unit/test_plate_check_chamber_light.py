@@ -72,8 +72,8 @@ def _printer():
     return printer
 
 
-async def _run_print_start(events: list[str], *, check_plate_empty, pause_side_effect=None):
-    printer = _printer()
+async def _run_print_start(events: list[str], *, check_plate_empty, pause_side_effect=None, printer=None, live=None):
+    printer = printer or _printer()
 
     async def snapshot(*_args):
         events.append("snapshot")
@@ -133,6 +133,7 @@ async def _run_print_start(events: list[str], *, check_plate_empty, pause_side_e
         mock_ws.send_archive_updated = AsyncMock()
         mock_relay.on_print_start = AsyncMock()
         mock_pm.get_client = MagicMock(return_value=client)
+        mock_pm.get_status = MagicMock(return_value=live)
         mock_pm.get_printer = MagicMock(return_value=MagicMock(name="Test", serial_number="TEST123"))
 
         from backend.app.main import on_print_start
@@ -251,3 +252,61 @@ async def test_a_check_that_could_not_run_says_so(check, reason, caplog):
     ]
     assert any("could not run" in r.message for r in caplog.records if r.levelno == logging.WARNING)
     assert not any("Plate is empty" in r.message for r in caplog.records)
+
+
+def _two_camera_printer():
+    """Chamber and BirdsEye areas both set (#3870)."""
+    printer = _printer()
+    printer.plate_detection_roi_x = 0.1
+    printer.plate_detection_roi_y = 0.2
+    printer.plate_detection_roi_w = 0.6
+    printer.plate_detection_roi_h = 0.5
+    printer.plate_detection_roi_birdseye = {"x": 0.05, "y": 0.1, "w": 0.9, "h": 0.8}
+    return printer
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("live_camera", "camera", "roi"),
+    [(5, "birdseye", (0.05, 0.1, 0.9, 0.8)), (4, "chamber", (0.1, 0.2, 0.6, 0.5))],
+)
+async def test_the_check_reads_the_live_cameras_area(live_camera, camera, roi):
+    """Each camera of a two-camera printer has its own detection area (#3870)."""
+    check = AsyncMock(
+        return_value=SimpleNamespace(needs_calibration=False, is_empty=True, confidence=0.9, difference_percent=0.0)
+    )
+    live = SimpleNamespace(liveview_camera=live_camera, liveview_cameras=[4, 5])
+
+    await _run_print_start([], check_plate_empty=check, printer=_two_camera_printer(), live=live)
+
+    assert check.call_args.kwargs["camera"] == camera
+    assert check.call_args.kwargs["roi"] == roi
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("url", "camera_type", "external", "camera"),
+    [
+        # Turned on but never set up: the check reads the built-in camera, so
+        # the live camera's references and area (#3870).
+        (None, None, False, "birdseye"),
+        ("rtsp://192.0.2.7/live", None, False, "birdseye"),
+        ("rtsp://192.0.2.7/live", "rtsp", True, None),
+    ],
+)
+async def test_the_print_start_check_reads_the_camera_its_capture_uses(url, camera_type, external, camera):
+    """The same external-camera rule as the manual check's: what the capture
+    really reads (#3870)."""
+    check = AsyncMock(
+        return_value=SimpleNamespace(needs_calibration=False, is_empty=True, confidence=0.9, difference_percent=0.0)
+    )
+    printer = _two_camera_printer()
+    printer.external_camera_enabled = True
+    printer.external_camera_url = url
+    printer.external_camera_type = camera_type
+    live = SimpleNamespace(liveview_camera=5, liveview_cameras=[4, 5])
+
+    await _run_print_start([], check_plate_empty=check, printer=printer, live=live)
+
+    assert check.call_args.kwargs["use_external"] is external
+    assert check.call_args.kwargs["camera"] == camera

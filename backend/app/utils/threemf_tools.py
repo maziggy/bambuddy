@@ -93,7 +93,10 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     G-code commands parsed:
         - M73 L<layer>: Layer change marker
         - M620 S<filament>: Filament/tool change (S255 = unload)
-        - M82/M83: Select absolute or relative extrusion (default: relative)
+        - M82/M83: Select absolute or relative extrusion. A file that names
+          neither is read as relative, which is what the slicers emit; the
+          firmware itself powers up absolute, so such a file is ambiguous and
+          the run is logged as a warning instead of being taken silently (#627).
         - G92 E<position>: Reset the extrusion coordinate without extruding
         - G0/G1/G2/G3 E<amount>: Net extrusion moves
     """
@@ -101,6 +104,7 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     current_layer = 0
     active_filament: int | None = None
     relative_extrusion = True
+    extrusion_mode_declared = False
     extrusion_position = 0.0
     cumulative_extrusion: dict[int, float] = {}  # filament_id -> total mm
     line_count = 0
@@ -192,6 +196,7 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
 
         elif cmd in ("M82", "M83"):
             relative_extrusion = cmd == "M83"
+            extrusion_mode_declared = True
 
         elif cmd in ("G0", "G1", "G2", "G3", "G92"):
             for part in parts[1:]:
@@ -218,6 +223,16 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
                 if not math.isfinite(updated):
                     raise ArchiveBudgetError("embedded G-code extrusion total is not finite")
                 cumulative_extrusion[active_filament] = updated
+
+    # A file that extrudes without ever naming a mode is ambiguous: the slicers
+    # always emit M82/M83, and a file that does not may be absolute (the firmware
+    # default) while it is read as relative here. Say so, so a wrong spool weight
+    # stays traceable instead of looking like a slicer number (#627).
+    if cumulative_extrusion and not extrusion_mode_declared:
+        logger.warning(
+            "G-code has extrusion but never declares an extrusion mode (M82/M83); "
+            "reading it as relative. An absolute file is over-counted.",
+        )
 
     # Save final layer state
     if cumulative_extrusion:

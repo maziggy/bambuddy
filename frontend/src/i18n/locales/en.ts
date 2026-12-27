@@ -2062,6 +2062,8 @@ export default {
       unassigned: 'Unassigned',
       noData: 'No scheduled prints for this day',
       nothingCommitted: 'No committed schedules in this window. Staged items, waiting items, and ASAP jobs on idle printers are not shown — set a scheduled time or release a staged item to see it here.',
+      activeOnly: "The Timeline only shows pending and printing jobs.",
+      noMatchingJobs: "No scheduled prints match the current filters.",
       allDoneBy: 'All prints estimated done by {{time}}',
       staged: 'Staged',
       filterAll: 'Show All',

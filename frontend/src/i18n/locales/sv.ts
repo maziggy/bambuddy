@@ -2060,6 +2060,8 @@ export default {
       unassigned: 'Otilldelad',
       noData: 'Inga schemalagda utskrifter för denna dag',
       nothingCommitted: 'Inga fastställda scheman i detta fönster. Förberedda poster, väntande poster och ASAP-jobb på inaktiva skrivare visas inte — ange en schemalagd tid eller släpp en förberedd post för att se den här.',
+      activeOnly: "Tidslinjen visar endast väntande och pågående utskriftsjobb.",
+      noMatchingJobs: "Inga schemalagda utskrifter matchar de aktuella filtren.",
       allDoneBy: 'Alla utskrifter beräknas vara klara till {{time}}',
       staged: 'Förberedd',
       filterAll: 'Visa alla',

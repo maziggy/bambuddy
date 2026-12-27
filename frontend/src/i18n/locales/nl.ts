@@ -2060,6 +2060,8 @@ export default {
       unassigned: 'Niet toegewezen',
       noData: 'Geen geplande afdrukken voor deze dag',
       nothingCommitted: 'Geen vastgelegde planningen in dit venster. Gereedstaande items, wachtende items en ZSM-taken op inactieve printers worden niet getoond — stel een geplande tijd in of geef een gereedstaand item vrij om het hier te zien.',
+      activeOnly: "De tijdlijn toont alleen wachtende en actieve printopdrachten.",
+      noMatchingJobs: "Geen geplande prints komen overeen met de huidige filters.",
       allDoneBy: 'Alle afdrukken naar verwachting klaar om {{time}}',
       staged: 'Gereed voor handmatige start',
       filterAll: 'Alles tonen',

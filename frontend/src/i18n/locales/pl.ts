@@ -2062,6 +2062,8 @@ export default {
       unassigned: 'Nieprzypisane',
       noData: 'Brak zaplanowanych wydruków na ten dzień',
       nothingCommitted: 'Brak zatwierdzonych harmonogramów w tym oknie. Elementy przygotowane, oczekujące i zadania ASAP na bezczynnych drukarkach nie są pokazywane — ustaw zaplanowany czas lub zwolnij przygotowany element, aby go tu zobaczyć.',
+      activeOnly: "Oś czasu pokazuje tylko zadania oczekujące i drukowane.",
+      noMatchingJobs: "Żadne zaplanowane wydruki nie pasują do bieżących filtrów.",
       allDoneBy: 'Wszystkie wydruki szacunkowo gotowe do {{time}}',
       staged: 'Przygotowane',
       filterAll: 'Pokaż wszystkie',

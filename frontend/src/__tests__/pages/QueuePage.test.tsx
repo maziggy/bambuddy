@@ -1845,6 +1845,152 @@ describe('QueuePage', () => {
     });
   });
 
+  describe('Timeline filters (#4120)', () => {
+    const now = new Date('2026-12-26T12:00:00Z');
+    const activeStatusRequests: (string | null)[] = [];
+    const items = [
+      { ...mockQueueItems[1], archive_name: 'Running job', label: 'other', target_location: 'Storage', started_at: new Date(now.getTime() - 60 * 60_000).toISOString() },
+      { ...mockQueueItems[0], archive_name: 'First queued job', label: 'other', target_location: 'Storage', print_time_seconds: 40 * 60 },
+      { ...mockQueueItems[0], id: 4, position: 4, archive_name: 'Second queued job', label: 'Voorraad', print_time_seconds: 30 * 60 },
+    ];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(now);
+      activeStatusRequests.length = 0;
+      vi.mocked(localStorage.getItem).mockImplementation(key => key === 'queue.activeTab' ? 'timeline' : null);
+      server.use(
+        http.get('/api/v1/queue/', ({ request }) => {
+          const status = new URL(request.url).searchParams.get('status');
+          activeStatusRequests.push(status);
+          return HttpResponse.json(items.filter(item => !status || status.split(',').includes(item.status)));
+        }),
+        http.get('/api/v1/printers/', () => HttpResponse.json([{ ...mockPrinters[0], location: 'Workshop' }])),
+        http.get('/api/v1/printers/:id/status', ({ params }) => HttpResponse.json({
+          id: Number(params.id), state: 'RUNNING', progress: 77, remaining_time: 20,
+        })),
+        http.get('/api/v1/queue/history', () => HttpResponse.json({ items: [], total: 0, locations: [] })),
+      );
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    const bar = (name: string) => screen.getByTitle(new RegExp(`^${name} · `));
+    const hasBar = (name: string) => screen.queryByTitle(new RegExp(`^${name} · `));
+    const selectStatus = (value: string) => fireEvent.change(
+      screen.getByRole('option', { name: 'All Status' }).closest('select')!,
+      { target: { value } },
+    );
+    const setLabel = (value: string) => fireEvent.change(
+      screen.getByLabelText('Filter by label'), { target: { value } },
+    );
+    const time = (minutes: number) => new Date(now.getTime() + minutes * 60_000)
+      .toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+
+    async function renderForecast() {
+      render(<QueuePage />);
+      await waitFor(() => {
+        expect(bar('Running job')).toHaveAttribute('title', expect.stringContaining('77%'));
+        expect(bar('First queued job')).toHaveAttribute('title', expect.stringContaining(`${time(20)} → ${time(60)}`));
+        expect(bar('Second queued job')).toHaveAttribute('title', expect.stringContaining(`${time(60)} → ${time(90)}`));
+      });
+      return {
+        running: bar('Running job').title,
+        first: bar('First queued job').title,
+        second: bar('Second queued job').title,
+      };
+    }
+
+    it('keeps pending jobs anchored to the hidden running print when Pending is selected', async () => {
+      const baseline = await renderForecast();
+      selectStatus('pending');
+      expect(hasBar('Running job')).not.toBeInTheDocument();
+      expect(bar('First queued job').title).toBe(baseline.first);
+      expect(bar('Second queued job').title).toBe(baseline.second);
+      expect(activeStatusRequests.every(status => status === 'pending,printing,skipped')).toBe(true);
+      // The active queue tab must still use its usual server-side status filter.
+      await userEvent.click(screen.getByRole('button', { name: /^Queue/ }));
+      await waitFor(() => expect(activeStatusRequests).toContain('pending'));
+    });
+
+    it('matches labels case-insensitively and keeps a hidden earlier queued job in the forecast', async () => {
+      const baseline = await renderForecast();
+      setLabel('  vOOrRaAD  ');
+      expect(hasBar('Running job')).not.toBeInTheDocument();
+      expect(hasBar('First queued job')).not.toBeInTheDocument();
+      expect(bar('Second queued job').title).toBe(baseline.second);
+      expect(screen.getByText('Printing', { selector: 'span' }).parentElement).toHaveTextContent('0Printing');
+      expect(screen.getByText('Queued', { selector: 'span' }).parentElement).toHaveTextContent('1Queued');
+      // Combining filters does not change the estimate either.
+      selectStatus('pending');
+      expect(bar('Second queued job').title).toBe(baseline.second);
+      selectStatus('');
+      setLabel('');
+      expect(bar('Running job').title).toBe(baseline.running);
+      expect(bar('First queued job').title).toBe(baseline.first);
+      expect(bar('Second queued job').title).toBe(baseline.second);
+    });
+
+    it('shows no bars or misleading no-committed-schedules notice for an unmatched label', async () => {
+      await renderForecast();
+      setLabel('nonexistent');
+      for (const name of ['Running job', 'First queued job', 'Second queued job']) {
+        expect(hasBar(name)).not.toBeInTheDocument();
+      }
+      expect(screen.getByText('No scheduled prints match the current filters.')).toBeInTheDocument();
+      expect(screen.queryByText(/No committed schedules/)).not.toBeInTheDocument();
+    });
+
+    it('retains the live remaining time when only queued jobs match a label', async () => {
+      // Start on Timeline with a filter that hides the running job before
+      // its live status has been fetched.
+      let releaseQueue!: () => void;
+      const queueReady = new Promise<void>(resolve => { releaseQueue = resolve; });
+      server.use(http.get('/api/v1/queue/', async () => {
+        await queueReady;
+        return HttpResponse.json(items);
+      }));
+      render(<QueuePage />);
+      try {
+        setLabel('Voorraad');
+      } finally {
+        releaseQueue();
+      }
+      await waitFor(() => {
+        expect(hasBar('Running job')).not.toBeInTheDocument();
+        expect(bar('Second queued job')).toHaveAttribute('title', expect.stringContaining(`${time(60)} → ${time(90)}`));
+      });
+      setLabel('');
+      expect(bar('Running job')).toHaveAttribute('title', expect.stringContaining('77%'));
+    });
+
+    it('filters locations after the forecast, retaining a hidden running job and hidden queued job', async () => {
+      const baseline = await renderForecast();
+      fireEvent.change(screen.getByRole('option', { name: 'All Locations' }).closest('select')!, {
+        target: { value: 'Workshop' },
+      });
+      expect(hasBar('Running job')).not.toBeInTheDocument();
+      expect(hasBar('First queued job')).not.toBeInTheDocument();
+      expect(bar('Second queued job').title).toBe(baseline.second);
+    });
+
+    it('shows only printing jobs for Printing without changing their progress', async () => {
+      const baseline = await renderForecast();
+      selectStatus('printing');
+      expect(bar('Running job').title).toBe(baseline.running);
+      expect(hasBar('First queued job')).not.toBeInTheDocument();
+      expect(hasBar('Second queued job')).not.toBeInTheDocument();
+    });
+
+    it.each(['completed', 'failed', 'skipped', 'cancelled'])('shows an active-only notice for %s', async (status) => {
+      await renderForecast();
+      selectStatus(status);
+      expect(screen.getByText('The Timeline only shows pending and printing jobs.')).toBeInTheDocument();
+      expect(hasBar('Running job')).not.toBeInTheDocument();
+      expect(hasBar('Second queued job')).not.toBeInTheDocument();
+    });
+  });
+
   describe('queue actions', () => {
     it('shows edit button for pending items', async () => {
       render(<QueuePage />);

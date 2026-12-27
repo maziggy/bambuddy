@@ -65,6 +65,8 @@ interface ScheduleEvent {
 
 interface QueueTimelineViewProps {
   queueItems: PrintQueueItem[];
+  /** Display filter only: hidden jobs still take part in the forecast. */
+  matchesFilter?: (item: PrintQueueItem) => boolean;
   printers: Printer[];
   printerStatuses: Record<number, { progress?: number; remaining_time?: number; state?: string }>;
   /** `queue_shortest_first`. The bars chain in dispatch order, and dispatch
@@ -96,6 +98,7 @@ function formatTooltipTime(date: Date): string {
 
 export function QueueTimelineView({
   queueItems,
+  matchesFilter,
   printers,
   printerStatuses,
   sjfEnabled,
@@ -225,6 +228,12 @@ export function QueueTimelineView({
     return result;
   }, [queueItems, printerStatuses, nowMs, sjfEnabled]);
 
+  // Filter only the finished forecast, not the jobs used to build it.
+  const visibleEvents = useMemo(
+    () => matchesFilter ? events.filter(ev => matchesFilter(ev.item)) : events,
+    [events, matchesFilter],
+  );
+
   // Lanes: every printer + every distinct target_model with queue activity
   // + an "unassigned" lane if needed. Printers that have NO events queued
   // still get a lane so users see idle capacity.
@@ -284,7 +293,7 @@ export function QueueTimelineView({
 
   const eventsByLane = useMemo(() => {
     const map = new Map<string, ScheduleEvent[]>();
-    for (const ev of events) {
+    for (const ev of visibleEvents) {
       let key: string;
       if (ev.item.printer_id != null) key = `printer:${ev.item.printer_id}`;
       else if (ev.item.target_model) key = `model:${ev.item.target_model}`;
@@ -293,7 +302,7 @@ export function QueueTimelineView({
       map.get(key)!.push(ev);
     }
     return map;
-  }, [events]);
+  }, [visibleEvents]);
 
   const hourTicks = useMemo(() => {
     const ticks: { ms: number; pct: number; label: string }[] = [];
@@ -337,7 +346,8 @@ export function QueueTimelineView({
   const nowPct = ((nowMs - rangeStartMs) / rangeMs) * 100;
   const nowInView = nowPct >= 0 && nowPct <= 100;
 
-  // Aggregated "all done by" across the entire (un-windowed) event set.
+  // Aggregated "all done by" across the entire forecast, independent of
+  // both the display filters and the selected time window.
   const allDoneBy = useMemo(() => {
     let latest = 0;
     for (const ev of events) latest = Math.max(latest, ev.estimatedEnd.getTime());
@@ -427,6 +437,12 @@ export function QueueTimelineView({
         )}
       </div>
 
+      {/* A valid forecast may have no events matching the filters. */}
+      {events.length > 0 && visibleEvents.length === 0 && (
+        <div className="mb-4 p-3 rounded-lg border border-bambu-dark-tertiary bg-bambu-dark/40 text-xs text-bambu-gray">
+          {t('queue.timeline.noMatchingJobs')}
+        </div>
+      )}
       {/* Empty-state notice when the fleet is idle and no queued item is
           committed (no scheduled_time / no active print to chain off).
           Without this, users see striped lanes with no bars and assume the

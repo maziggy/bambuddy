@@ -2044,6 +2044,8 @@ export default {
       unassigned: 'Nicht zugewiesen',
       noData: 'Keine geplanten Drucke für diesen Tag',
       nothingCommitted: 'Keine festgelegten Pläne in diesem Zeitfenster. Vorgemerkte Einträge, wartende Einträge und ASAP-Aufträge auf inaktiven Druckern werden nicht angezeigt — legen Sie eine geplante Zeit fest oder geben Sie einen vorgemerkten Eintrag frei, damit er hier erscheint.',
+      activeOnly: "Die Zeitleiste zeigt nur ausstehende und laufende Druckaufträge.",
+      noMatchingJobs: "Keine geplanten Druckaufträge entsprechen den aktuellen Filtern.",
       allDoneBy: 'Alle Drucke voraussichtlich fertig um {{time}}',
       staged: 'Bereitgestellt',
       filterAll: 'Alle anzeigen',

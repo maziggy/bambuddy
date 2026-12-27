@@ -2044,6 +2044,8 @@ export default {
       unassigned: 'Non assegnato',
       noData: 'Nessuna stampa programmata per questo giorno',
       nothingCommitted: 'Nessuna pianificazione confermata in questa finestra. Elementi preparati, in attesa e ASAP su stampanti inattive non sono mostrati — imposta un orario pianificato o rilascia un elemento preparato per vederlo qui.',
+      activeOnly: "La cronologia mostra solo i lavori in attesa e in stampa.",
+      noMatchingJobs: "Nessuna stampa pianificata corrisponde ai filtri attuali.",
       allDoneBy: 'Tutte le stampe completate entro le {{time}}',
       staged: 'In attesa',
       filterAll: 'Mostra tutto',

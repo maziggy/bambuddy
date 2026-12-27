@@ -2044,6 +2044,8 @@ export default {
       unassigned: 'Não atribuído',
       noData: 'Nenhuma impressão agendada para este dia',
       nothingCommitted: 'Sem programações confirmadas nesta janela. Itens preparados, itens em espera e trabalhos ASAP em impressoras ociosas não são mostrados — defina um horário agendado ou libere um item preparado para vê-lo aqui.',
+      activeOnly: "A linha do tempo mostra apenas trabalhos pendentes e em impressão.",
+      noMatchingJobs: "Nenhuma impressão programada corresponde aos filtros atuais.",
       allDoneBy: 'Todas as impressões concluídas até {{time}}',
       staged: 'Preparado',
       filterAll: 'Mostrar tudo',

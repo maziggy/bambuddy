@@ -2044,6 +2044,8 @@ export default {
       unassigned: 'Non attribué',
       noData: 'Aucune impression planifiée pour ce jour',
       nothingCommitted: 'Aucun horaire confirmé dans cette fenêtre. Les éléments en attente d’action, les éléments bloqués et les jobs ASAP sur des imprimantes inactives ne sont pas affichés — définissez une heure planifiée ou libérez un élément en attente pour qu’il apparaisse ici.',
+      activeOnly: "La chronologie affiche uniquement les tâches en attente et en cours d’impression.",
+      noMatchingJobs: "Aucune impression planifiée ne correspond aux filtres actuels.",
       allDoneBy: 'Toutes les impressions terminées vers {{time}}',
       staged: 'En attente',
       filterAll: 'Tout afficher',

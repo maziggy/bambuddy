@@ -2044,6 +2044,8 @@ export default {
       unassigned: 'Atanmamış',
       noData: 'Bu gün için zamanlanmış baskı yok',
       nothingCommitted: 'Bu pencerede onaylanmış programlar yok. Hazırlanmış öğeler, beklemedeki öğeler ve boştaki yazıcılardaki ASAP işleri gösterilmez — burada görmek için zamanlanmış bir saat belirleyin veya hazırlanmış bir öğeyi serbest bırakın.',
+      activeOnly: "Zaman çizelgesi yalnızca bekleyen ve yazdırılan işleri gösterir.",
+      noMatchingJobs: "Mevcut filtrelerle eşleşen planlanmış baskı yok.",
       allDoneBy: 'Tüm baskıların {{time}}\'e kadar bitmesi tahmin ediliyor',
       staged: 'Hazırlandı',
       filterAll: 'Tümünü Göster',

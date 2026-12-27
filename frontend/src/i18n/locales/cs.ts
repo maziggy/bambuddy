@@ -2062,6 +2062,8 @@ export default {
       unassigned: 'Nepřiřazeno',
       noData: 'Pro tento den nejsou naplánovány žádné tisky',
       nothingCommitted: 'V tomto okně nejsou žádné pevné plány. Připravené a čekající položky ani úlohy „co nejdříve“ na nečinných tiskárnách se nezobrazují – nastavte naplánovaný čas nebo uvolněte připravenou položku, aby se zde zobrazila.',
+      activeOnly: "Časová osa zobrazuje pouze čekající a právě tištěné úlohy.",
+      noMatchingJobs: "Aktuálním filtrům neodpovídají žádné naplánované tisky.",
       allDoneBy: 'Všechny tisky budou podle odhadu hotové do {{time}}',
       staged: 'Připraveno',
       filterAll: 'Zobrazit vše',

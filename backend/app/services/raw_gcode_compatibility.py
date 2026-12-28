@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
+from backend.app.schemas.print_queue import QueueLabel
 from backend.app.utils.library_files import RawGcodeError
 
 _ProfileText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -75,6 +76,7 @@ class RawGcodeQueueCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     printer_id: int = Field(gt=0)
+    label: QueueLabel | None = None
     library_file_id: int | None = Field(default=None, gt=0)
     archive_id: int | None = Field(default=None, gt=0)
     source_sha256: _Sha256

@@ -402,6 +402,10 @@ export interface PresetRef {
   id: string;
 }
 
+export type MixedRecipeEdit =
+  | { slot_id: number; ratios: number[] }
+  | { slot_id: number; gradient_range: [number, number] };
+
 export interface SliceRequest {
   printer_preset_id?: number;
   process_preset_id?: number;
@@ -420,6 +424,7 @@ export interface SliceRequest {
   // Whole °C for normal layers, aligned with filament_presets. Null inherits.
   nozzle_temperatures?: (number | null)[];
   add_support_interface_filament?: boolean;
+  mixed_recipe_edits?: MixedRecipeEdit[];
   // Whole °C for the first layer and flow multipliers, aligned with filament_presets.
   initial_layer_nozzle_temperatures?: (number | null)[];
   filament_flow_ratios?: (number | null)[];

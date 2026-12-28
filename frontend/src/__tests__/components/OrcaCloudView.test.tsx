@@ -64,6 +64,34 @@ describe('OrcaCloudView', () => {
     );
   });
 
+  it('does not render an approval link when the pairing endpoint returns a javascript: URI (#611)', async () => {
+    server.use(
+      disconnectedStatus(),
+      http.post('/api/v1/orca-cloud/device/start', () =>
+        HttpResponse.json({
+          ...DEVICE_START,
+          verification_uri_complete: 'javascript:alert(document.domain)',
+        }),
+      ),
+      http.post('/api/v1/orca-cloud/device/poll', () =>
+        HttpResponse.json({ status: 'authorization_pending', connected: false, email: null, user_id: null }),
+      ),
+    );
+    render(<OrcaCloudView />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Connect Orca Cloud/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Connect Orca Cloud/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('ABCD-EF12')).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('link', { name: /Open Orca Cloud approval page/i })).not.toBeInTheDocument();
+    // The manual verification hint still shows the plain verification_uri.
+    expect(screen.getByText(/cloud\.orcaslicer\.com\/app\/settings/i)).toBeInTheDocument();
+  });
+
   it('flips to connected once a poll returns complete', async () => {
     let connected = false;
     server.use(

@@ -67,7 +67,7 @@ it('preserves the full consent query and state through the existing login route'
   expect(await screen.findByRole('heading', { name: /PrintOps Login/i })).toBeInTheDocument();
   await waitFor(() => expect(window.location.pathname).toBe('/login'));
   expect(window.history.state.usr.from.pathname + window.history.state.usr.from.search).toBe(destination);
-  server.use(http.post('/api/v1/auth/login', () => HttpResponse.json({ access_token: 'new-fixture-token', token_type: 'bearer', user: { id: 102, username: 'person', role: 'user', is_admin: false, is_active: true, groups: [], permissions, created_at: '2026-01-01T00:00:00Z' } })));
+  server.use(http.post('/api/v1/auth/login', () => HttpResponse.json({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: 'cookie', user: { id: 102, username: 'person', role: 'user', is_admin: false, is_active: true, groups: [], permissions, created_at: '2026-01-01T00:00:00Z' } })));
   fireEvent.change(screen.getByLabelText(/Username/i), { target: { value: 'person' } });
   fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'fixture-password' } });
   fireEvent.click(screen.getByRole('button', { name: /Sign in/i }));

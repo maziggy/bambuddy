@@ -28,6 +28,11 @@ from backend.app.services.orca_profiles import (
     refresh_base_cache,
     resolve_preset,
 )
+from backend.app.utils.archive_budget import MIB, ArchiveBudgetError, read_upload_limited
+
+# Orca preset exports are small JSON/ZIP bundles; 32 MiB is far above any
+# legitimate export while still capping the memory a single import can pin.
+MAX_PRESET_IMPORT_BYTES = 32 * MIB
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +92,10 @@ async def import_presets(
     if not file.filename:
         raise HTTPException(400, "No filename provided")
 
-    content = await file.read()
+    try:
+        content = await read_upload_limited(file, max_bytes=MAX_PRESET_IMPORT_BYTES)
+    except ArchiveBudgetError as exc:
+        raise HTTPException(413, str(exc)) from exc
     if not content:
         raise HTTPException(400, "Empty file")
 

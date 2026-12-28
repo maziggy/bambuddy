@@ -89,7 +89,8 @@ import { CompactHistoryRow } from '../components/CompactHistoryRow';
 import { ThumbnailHoverPreview } from '../components/ThumbnailHoverPreview';
 import { queueItemThumbnailUrl } from '../utils/queueItemThumbnail';
 import { QueueTimelineView } from '../components/QueueTimelineView';
-import { LegacySelect } from '../components/ui';
+import { LegacySelect, TextField } from '../components/ui';
+import { BulkEditModal } from '../components/QueueBulkEditModal';
 import { BatchOrdersView } from '../components/BatchOrdersView';
 import { GroupBatchModal } from '../components/GroupBatchModal';
 
@@ -135,184 +136,6 @@ function StatusBadge({ status, waitingReason, printerState, t }: { status: Print
       <Icon className="w-3.5 h-3.5" />
       {label}
     </span>
-  );
-}
-
-function BulkEditModal({
-  selectedCount,
-  printers,
-  onSave,
-  onClose,
-  isSaving,
-  canControlPrinter,
-  t,
-}: {
-  selectedCount: number;
-  printers: { id: number; name: string; nozzle_count?: number }[];
-  onSave: (data: Partial<PrintQueueBulkUpdate>) => void;
-  onClose: () => void;
-  isSaving: boolean;
-  canControlPrinter: boolean;
-  t: (key: string, options?: Record<string, unknown>) => string;
-}) {
-  const [printerId, setPrinterId] = useState<number | null | 'unchanged'>('unchanged');
-  const [manualStart, setManualStart] = useState<boolean | 'unchanged'>('unchanged');
-  const [autoOffAfter, setAutoOffAfter] = useState<boolean | 'unchanged'>('unchanged');
-  const [requirePreviousSuccess, setRequirePreviousSuccess] = useState<boolean | 'unchanged'>('unchanged');
-  const [bedLevelling, setBedLevelling] = useState<boolean | 'unchanged'>('unchanged');
-  const [flowCali, setFlowCali] = useState<boolean | 'unchanged'>('unchanged');
-  const [vibrationCali, setVibrationCali] = useState<boolean | 'unchanged'>('unchanged');
-  const [layerInspect, setLayerInspect] = useState<boolean | 'unchanged'>('unchanged');
-  const [timelapse, setTimelapse] = useState<boolean | 'unchanged'>('unchanged');
-  const [useAms, setUseAms] = useState<boolean | 'unchanged'>('unchanged');
-  const [nozzleOffsetCali, setNozzleOffsetCali] = useState<boolean | 'unchanged'>('unchanged');
-
-  // Show the dual-nozzle-only toggle when the user has at least one
-  // dual-nozzle printer registered (H2D/H2D Pro/H2C/X2D). Single-nozzle
-  // queues never see it — the MQTT layer ignores the field anyway.
-  const hasDualNozzlePrinter = printers.some(p => p.nozzle_count === 2);
-
-  const handleSave = () => {
-    const data: Partial<PrintQueueBulkUpdate> = {};
-    if (printerId !== 'unchanged') data.printer_id = printerId;
-    if (manualStart !== 'unchanged') data.manual_start = manualStart;
-    if (autoOffAfter !== 'unchanged') data.auto_off_after = autoOffAfter;
-    if (requirePreviousSuccess !== 'unchanged') data.require_previous_success = requirePreviousSuccess;
-    if (bedLevelling !== 'unchanged') data.bed_levelling = bedLevelling;
-    if (flowCali !== 'unchanged') data.flow_cali = flowCali;
-    if (vibrationCali !== 'unchanged') data.vibration_cali = vibrationCali;
-    if (layerInspect !== 'unchanged') data.layer_inspect = layerInspect;
-    if (timelapse !== 'unchanged') data.timelapse = timelapse;
-    if (useAms !== 'unchanged') data.use_ams = useAms;
-    if (nozzleOffsetCali !== 'unchanged') data.nozzle_offset_cali = nozzleOffsetCali;
-    onSave(data);
-  };
-
-  const hasChanges = printerId !== 'unchanged' || manualStart !== 'unchanged' || autoOffAfter !== 'unchanged' ||
-    requirePreviousSuccess !== 'unchanged' || bedLevelling !== 'unchanged' || flowCali !== 'unchanged' ||
-    vibrationCali !== 'unchanged' || layerInspect !== 'unchanged' || timelapse !== 'unchanged' || useAms !== 'unchanged' ||
-    nozzleOffsetCali !== 'unchanged';
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
-      <div className="bg-bambu-dark-secondary rounded-xl border border-bambu-dark-tertiary w-full max-w-lg max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between p-4 border-b border-bambu-dark-tertiary">
-          <h2 className="text-lg font-semibold text-white">
-            {t('queue.bulkEdit.title', { count: selectedCount })}
-          </h2>
-          <button onClick={onClose} className="p-1 hover:bg-bambu-dark rounded">
-            <X className="w-5 h-5 text-bambu-gray" />
-          </button>
-        </div>
-
-        <div className="p-4 space-y-4">
-          <p className="text-sm text-bambu-gray">
-            {t('queue.bulkEdit.description')}
-          </p>
-
-          {/* Printer Assignment */}
-          <div>
-            <label className="block text-sm font-medium text-white mb-2">{t('queue.bulkEdit.printer')}</label>
-            <LegacySelect
-              value={printerId === null ? 'null' : printerId === 'unchanged' ? 'unchanged' : String(printerId)}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val === 'unchanged') setPrinterId('unchanged');
-                else if (val === 'null') setPrinterId(null);
-                else setPrinterId(Number(val));
-              }}
-              className="w-full px-3 py-2 bg-bambu-dark border border-bambu-dark-tertiary rounded-lg text-white focus:border-bambu-green focus:outline-none"
-            >
-              <option value="unchanged">{t('queue.bulkEdit.noChange')}</option>
-              <option value="null">{t('queue.filter.unassigned')}</option>
-              {printers.map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </LegacySelect>
-          </div>
-
-          {/* Queue Options */}
-          <div>
-            <label className="block text-sm font-medium text-white mb-2">{t('queue.bulkEdit.queueOptions')}</label>
-            <div className="space-y-2">
-              <TriStateToggle label={t('queue.bulkEdit.staged')} value={manualStart} onChange={setManualStart} t={t} />
-              <TriStateToggle label={t('queue.bulkEdit.autoPowerOff')} value={autoOffAfter} onChange={setAutoOffAfter} disabled={!canControlPrinter} t={t} />
-              <TriStateToggle label={t('queue.bulkEdit.requirePrevious')} value={requirePreviousSuccess} onChange={setRequirePreviousSuccess} t={t} />
-            </div>
-          </div>
-
-          {/* Print Options */}
-          <div>
-            <label className="block text-sm font-medium text-white mb-2">{t('queue.bulkEdit.printOptions')}</label>
-            <div className="space-y-2">
-              <TriStateToggle label={t('queue.bulkEdit.bedLevelling')} value={bedLevelling} onChange={setBedLevelling} t={t} />
-              <TriStateToggle label={t('queue.bulkEdit.flowCalibration')} value={flowCali} onChange={setFlowCali} t={t} />
-              <TriStateToggle label={t('queue.bulkEdit.vibrationCalibration')} value={vibrationCali} onChange={setVibrationCali} t={t} />
-              <TriStateToggle label={t('queue.bulkEdit.layerInspection')} value={layerInspect} onChange={setLayerInspect} t={t} />
-              <TriStateToggle label={t('queue.bulkEdit.timelapse')} value={timelapse} onChange={setTimelapse} t={t} />
-              <TriStateToggle label={t('queue.bulkEdit.useAms')} value={useAms} onChange={setUseAms} t={t} />
-              {hasDualNozzlePrinter && (
-                <TriStateToggle label={t('queue.bulkEdit.nozzleOffsetCali')} value={nozzleOffsetCali} onChange={setNozzleOffsetCali} t={t} />
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="flex justify-end gap-3 p-4 border-t border-bambu-dark-tertiary">
-          <Button variant="secondary" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button
-            onClick={handleSave}
-            disabled={!hasChanges || isSaving}
-          >
-            {isSaving ? t('common.saving') : t('queue.bulkEdit.applyChanges')}
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Tri-state toggle for bulk edit (unchanged / on / off)
-function TriStateToggle({
-  label,
-  value,
-  onChange,
-  disabled,
-  t,
-}: {
-  label: string;
-  value: boolean | 'unchanged';
-  onChange: (val: boolean | 'unchanged') => void;
-  disabled?: boolean;
-  t: (key: string) => string;
-}) {
-  return (
-    <div className={`flex items-center justify-between py-1 ${disabled ? 'opacity-50' : ''}`}>
-      <span className="text-sm text-bambu-gray">{label}</span>
-      <div className="flex items-center gap-1 bg-bambu-dark rounded-lg p-0.5">
-        <button
-          onClick={() => onChange('unchanged')}
-          disabled={disabled}
-          className={`px-2 py-1 text-xs rounded ${value === 'unchanged' ? 'bg-bambu-dark-tertiary text-white' : 'text-bambu-gray hover:text-white'} disabled:cursor-not-allowed`}
-        >
-          —
-        </button>
-        <button
-          onClick={() => onChange(false)}
-          disabled={disabled}
-          className={`px-2 py-1 text-xs rounded ${value === false ? 'bg-red-100 dark:bg-red-500/20 text-red-700 dark:text-red-400' : 'text-bambu-gray hover:text-white'} disabled:cursor-not-allowed`}
-        >
-          {t('common.off')}
-        </button>
-        <button
-          onClick={() => onChange(true)}
-          disabled={disabled}
-          className={`px-2 py-1 text-xs rounded ${value === true ? 'bg-bambu-green/20 text-bambu-green' : 'text-bambu-gray hover:text-white'} disabled:cursor-not-allowed`}
-        >
-          {t('common.on')}
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -485,7 +308,7 @@ function SortableQueueItem({
         )}
 
         {/* Drag handle or position number - hidden on mobile */}
-        {isPending ? (
+        {isPending && canReorder ? (
           <div
             {...attributes}
             {...listeners}
@@ -544,6 +367,7 @@ function SortableQueueItem({
             )}
           </div>
 
+          {item.label && <p className="mb-1 text-xs text-bambu-gray wrap-anywhere">{t('queue.orderLabel')} · {item.label}</p>}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-bambu-gray">
             <span className={`flex items-center gap-1 sm:gap-1.5 ${item.printer_id === null && !item.target_model ? 'text-orange-700 dark:text-orange-400' : ''} ${item.target_model && !item.printer_id ? 'text-blue-700 dark:text-blue-400' : ''}`}>
               <Printer className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -1351,6 +1175,10 @@ export function QueuePage() {
   const [filterPrinter, setFilterPrinter] = useState<number | null>(null);
   const [filterStatus, setFilterStatus] = useState<string>('');
   const [filterLocation, setFilterLocation] = useState<string>('');
+  const [filterLabel, setFilterLabel] = useState('');
+  const labelFilter = filterLabel.trim();
+  const queuePermission = (permission: Permission) =>
+    (permission !== 'queue:reorder' || !labelFilter) && hasPermission(permission);
   const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
   const [editItem, setEditItem] = useState<PrintQueueItem | null>(null);
   const [requeueItem, setRequeueItem] = useState<PrintQueueItem | null>(null);
@@ -1481,6 +1309,7 @@ export function QueuePage() {
     printerId: filterPrinter || undefined,
     status: filterStatus || undefined,
     location: filterLocation || undefined,
+    label: labelFilter || undefined,
   };
   const history = useQueueHistory(historyFilters, historySortBy, historySortAsc, activeTab === 'history');
 
@@ -1669,8 +1498,8 @@ export function QueuePage() {
     return Array.from(locations).sort();
   }, [printers, queue, history.locations]);
 
-  // Helper to check if a queue item matches the location filter
-  const matchesLocationFilter = useCallback((item: PrintQueueItem): boolean => {
+  const matchesQueueFilters = useCallback((item: PrintQueueItem): boolean => {
+    if (labelFilter && !item.label?.toLowerCase().includes(labelFilter.toLowerCase())) return false;
     if (!filterLocation) return true;
     // For model-based assignments, check target_location
     if (item.target_location) return item.target_location === filterLocation;
@@ -1680,15 +1509,10 @@ export function QueuePage() {
       return printer?.location === filterLocation;
     }
     return false;
-  }, [filterLocation, printers]);
+  }, [filterLocation, labelFilter, printers]);
 
   const pendingItems = useMemo(() => {
-    let items = queue?.filter(i => i.status === 'pending') || [];
-
-    // Apply location filter
-    if (filterLocation) {
-      items = items.filter(matchesLocationFilter);
-    }
+    const items = queue?.filter(i => i.status === 'pending' && matchesQueueFilters(i)) || [];
 
     // Helper to get scheduled time as timestamp (ASAP/placeholder = 0 for earliest)
     const getScheduledTime = (item: PrintQueueItem): number => {
@@ -1719,7 +1543,7 @@ export function QueuePage() {
       }
       return pendingSortAsc ? cmp : -cmp;
     });
-  }, [queue, pendingSortBy, pendingSortAsc, matchesLocationFilter, filterLocation, settings?.queue_shortest_first]);
+  }, [queue, pendingSortBy, pendingSortAsc, matchesQueueFilters, settings?.queue_shortest_first]);
 
   const handleSelectAll = () => {
     const allPendingIds = pendingItems.map(i => i.id);
@@ -1730,13 +1554,10 @@ export function QueuePage() {
     }
   };
 
-  const activeItems = useMemo(() => {
-    let items = queue?.filter(i => i.status === 'printing') || [];
-    if (filterLocation) {
-      items = items.filter(matchesLocationFilter);
-    }
-    return items;
-  }, [queue, filterLocation, matchesLocationFilter]);
+  const activeItems = useMemo(
+    () => queue?.filter(i => i.status === 'printing' && matchesQueueFilters(i)) || [],
+    [queue, matchesQueueFilters],
+  );
 
   // Statuses drive both the timeline and whether an if-started-now ETA is honest.
   const activePrinterIds = useMemo(() => {
@@ -1887,7 +1708,7 @@ export function QueuePage() {
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveDragId(null);
-    if (!over || active.id === over.id) return;
+    if (labelFilter || !over || active.id === over.id) return;
 
     // Resolve dragged source → movingIds (preserving order from pendingItems).
     //   - `batch-<id>`: every child of that batch, in their current order
@@ -1977,7 +1798,7 @@ export function QueuePage() {
   // Reordering only has a defined meaning in the manual "position" sort with
   // SJF off — any other sort re-orders the list itself, so we don't offer it.
   const canReorderManually =
-    hasPermission('queue:reorder') &&
+    queuePermission('queue:reorder') &&
     pendingSortBy === 'position' &&
     !settings?.queue_shortest_first;
 
@@ -2243,6 +2064,11 @@ export function QueuePage() {
           </LegacySelect>
         )}
 
+        <div className="w-full sm:w-auto">
+          <TextField type="search" aria-label={t('queue.filterOrderLabel')} placeholder={t('queue.filterOrderLabel')}
+            value={filterLabel} maxLength={100}
+            onValueChange={(value) => { setFilterLabel(value); setSelectedItems([]); }} />
+        </div>
         <div className="hidden sm:block flex-1" />
 
         {activeTab === 'history' && history.total > 0 && (
@@ -2420,9 +2246,9 @@ export function QueuePage() {
                   <span className="text-xs sm:text-sm font-normal text-bambu-gray">
                     ({t('queue.itemCount', { count: pendingItems.length })})
                   </span>
-                  <span className="hidden sm:inline text-xs text-bambu-gray ml-2" title={t('queue.reorderHint')}>
+                  {queuePermission('queue:reorder') && <span className="hidden sm:inline text-xs text-bambu-gray ml-2" title={t('queue.reorderHint')}>
                     {t('queue.dragToReorder')}
-                  </span>
+                  </span>}
                 </h2>
                 <div className="flex items-center gap-2">
                   <LegacySelect
@@ -2531,7 +2357,7 @@ export function QueuePage() {
                           selectedItems={selectedItems}
                           handleToggleSelect={handleToggleSelect}
                           timeFormat={timeFormat}
-                          hasPermission={hasPermission}
+                          hasPermission={queuePermission}
                           canModify={canModify}
                           t={t}
                           aggregateForRows={aggregateForRows}
@@ -2571,7 +2397,7 @@ export function QueuePage() {
                                   selectedItems={selectedItems}
                                   handleToggleSelect={handleToggleSelect}
                                   timeFormat={timeFormat}
-                                  hasPermission={hasPermission}
+                                  hasPermission={queuePermission}
                                   canModify={canModify}
                                   t={t}
                                   aggregateForRows={aggregateForRows}

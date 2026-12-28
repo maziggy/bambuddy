@@ -129,8 +129,20 @@ describe('StreamOverlayPage', () => {
       supports_chamber_sensor: true,
       temperatures: { nozzle: 180, nozzle_target: 220, nozzle_2: 215, bed: 60, chamber: 35 },
     };
+    let grantCount: number;
     beforeEach(() => {
-      server.use(http.get('/api/v1/printers/:id/overlay-status', () => HttpResponse.json(narrow)));
+      grantCount = 0;
+      server.use(
+        http.get('/api/v1/printers/:id/overlay-status', ({ request }) => {
+          expect(request.headers.get('X-PrintOps-Overlay-Token')).toBe('bblt_fixture');
+          expect(new URL(request.url).search).toBe('');
+          return HttpResponse.json(narrow);
+        }),
+        http.post('/api/v1/printers/:id/overlay-stream-grant', ({ request }) => {
+          expect(request.headers.get('X-PrintOps-Overlay-Token')).toBe('bblt_fixture');
+          return HttpResponse.json({ token: `overlay-fixture-${++grantCount}` });
+        }),
+      );
     });
     it('renders opt-in model and both nozzle readings using only the scoped endpoint', async () => {
       const forbidden: string[] = [];
@@ -151,6 +163,22 @@ describe('StreamOverlayPage', () => {
       expect(screen.queryByText('H2D')).not.toBeInTheDocument();
       expect(screen.queryByText(/°C/)).not.toBeInTheDocument();
     });
+    it('accepts the camera token from the #token= URL fragment (#609)', async () => {
+      // Overlay share links now carry the token in the fragment, which is
+      // never sent to servers. MemoryRouter drives useSearchParams, so put
+      // the fragment on the real window location like a browser load would.
+      window.history.replaceState({}, '', '/overlay/1#token=bblt_fixture');
+      try {
+        renderOverlayPage(1, '?show=model');
+        expect(await screen.findByText('H2D')).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByAltText('Camera stream')).toHaveAttribute(
+          'src', expect.stringContaining('grant=overlay-fixture-1'),
+        ));
+        expect(screen.getByAltText('Camera stream').getAttribute('src')).not.toContain('bblt_fixture');
+      } finally {
+        window.history.replaceState({}, '', '/');
+      }
+    });
     it('omits absent chamber capability and supports independent model/temperature toggles', async () => {
       server.use(http.get('/api/v1/printers/:id/overlay-status', () => HttpResponse.json({ ...narrow, supports_chamber_sensor: false })));
       renderOverlayPage(1, '?token=bblt_fixture&show=temperatures');
@@ -161,15 +189,18 @@ describe('StreamOverlayPage', () => {
     it('recovers errors silently and stops after three unsuccessful reloads', async () => {
       renderOverlayPage(1, '?token=bblt_fixture');
       await screen.findByText('Benchy');
+      await waitFor(() => expect(screen.getByAltText('Camera stream')).toHaveAttribute(
+        'src', expect.stringContaining('grant=overlay-fixture-1'),
+      ));
       vi.useFakeTimers();
-      const firstSrc = screen.getByAltText('Camera stream').getAttribute('src');
-      for (const delay of [3000, 6000, 12000]) {
+      for (const [index, delay] of [3000, 6000, 12000].entries()) {
         fireEvent.error(screen.getByAltText('Camera stream'));
         await act(() => vi.advanceTimersByTimeAsync(delay));
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(screen.getByAltText('Camera stream')).toHaveAttribute(
+          'src', expect.stringContaining(`grant=overlay-fixture-${index + 2}`),
+        );
       }
-      const lastSrc = screen.getByAltText('Camera stream').getAttribute('src');
-      expect(lastSrc).not.toBe(firstSrc);
-      expect(lastSrc).toContain('token=bblt_fixture');
       const lastImage = screen.getByAltText('Camera stream');
       fireEvent.error(lastImage);
       await act(() => vi.advanceTimersByTimeAsync(120000));

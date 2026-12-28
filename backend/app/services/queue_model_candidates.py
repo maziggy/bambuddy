@@ -17,6 +17,7 @@ from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.services.filament_requirements import extract_filament_requirements
 from backend.app.services.queue_external_feed import consumed_mapping_entries
+from backend.app.services.queue_model_compat import source_sliced_for_model
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
 from backend.app.utils.calibration_values import diameter
 from backend.app.utils.printer_models import has_ams3h, is_dual_nozzle_model, normalize_printer_model
@@ -71,15 +72,6 @@ class _ModelCandidate:
     filament_overrides: str | None
     variant: "PrintQueueVariant | None" = None
     nozzle_diameter: float | None = None
-
-
-def _sliced_for_model(archive, library_file) -> str | None:
-    """Model a 3MF declares it was sliced for, from whichever source holds it."""
-    if archive is not None:
-        return archive.sliced_for_model
-    if library_file is not None and library_file.file_metadata:
-        return library_file.file_metadata.get("sliced_for_model")
-    return None
 
 
 def _diameter(value: object) -> float | None:
@@ -238,7 +230,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
         return [
             _ModelCandidate(
                 target_model=item.target_model,
-                sliced_for=_sliced_for_model(item.archive, item.library_file),
+                sliced_for=source_sliced_for_model(item.archive, item.library_file),
                 required_filament_types=item.required_filament_types,
                 filament_overrides=item.filament_overrides,
                 nozzle_diameter=_sliced_nozzle(item.archive, item.library_file),
@@ -256,7 +248,7 @@ def _candidates_for(item: PrintQueueItem) -> list[_ModelCandidate]:
     return [
         _ModelCandidate(
             target_model=v.target_model,
-            sliced_for=_sliced_for_model(None, v.library_file),
+            sliced_for=source_sliced_for_model(None, v.library_file),
             required_filament_types=v.required_filament_types,
             filament_overrides=v.filament_overrides,
             variant=v,

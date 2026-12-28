@@ -22,3 +22,6 @@ backend/app/resources/pdf/verapdf-signing-key.asc text eol=lf
 # The native sidecar lock overlay is SHA256-verified during its Docker build.
 slicer-api/package.json text eol=lf
 slicer-api/package-lock.json text eol=lf
+
+# Preserve the space on blank context lines in the upstream patch.
+packaging/pillow/upstream-fix.patch text eol=lf whitespace=-blank-at-eol

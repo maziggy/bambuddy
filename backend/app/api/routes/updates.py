@@ -21,6 +21,10 @@ from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
+from backend.app.services.native_update_dependencies import (
+    NativeDependencyInstallError,
+    install_locked_native_dependencies,
+)
 from backend.app.services.subprocess_deadline import StepDeadlineExceeded, run_step
 
 logger = logging.getLogger(__name__)
@@ -49,6 +53,7 @@ _github_rate_limit_until: float = 0.0
 # Only project release tags are accepted by the updater. Besides preventing
 # option/ref injection this rejects moving branches and arbitrary commit SHAs.
 _RELEASE_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+(?:\.\d+)?(?:(?:a|alpha|b|beta|rc)\d+)?(?:-daily\.\d{8})?$")
+_GIT_OID_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _UPDATE_SIGNING_PRINCIPAL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+-]{0,127}$")
 
 
@@ -708,48 +713,57 @@ async def _finish_native_update(app_dir: Path) -> None:
     logger.info("Update completed successfully")
 
 
-async def _build_native_frontend(app_dir: Path) -> None:
-    """Optionally build the frontend shipped alongside the signed release."""
+async def _install_native_dependencies(git_path: str, git_config: list[str], app_dir: Path, commit: str) -> bool:
+    """Install the verified commit's Python lock and require its bundled frontend."""
     global _update_status
 
-    # Try to build frontend if npm is available (optional - static files are pre-built)
-    npm_path = _find_executable("npm")
-    frontend_dir = app_dir / "frontend"
+    locks: list[bytes] = []
+    for name in ("requirements.lock.txt", "requirements-native-build.lock.txt"):
+        process, lock, _ = await run_step(
+            git_path,
+            *git_config,
+            "cat-file",
+            "blob",
+            f"{commit}:{name}",
+            cwd=str(app_dir),
+            step="git read release lock",
+            timeout=GIT_STEP_TIMEOUT,
+        )
+        if process.returncode != 0 or not lock.strip():
+            raise ValueError(f"The verified release is missing {name}.")
+        locks.append(lock)
 
-    if npm_path and frontend_dir.exists():
+    process, _, _ = await run_step(
+        git_path,
+        *git_config,
+        "cat-file",
+        "-e",
+        f"{commit}:static/index.html",
+        cwd=str(app_dir),
+        step="git check release frontend",
+        timeout=GIT_STEP_TIMEOUT,
+    )
+    if process.returncode != 0:
+        raise ValueError("The verified release is missing its prebuilt frontend.")
+
+    _update_status = {
+        "status": "installing",
+        "progress": 50,
+        "message": "Installing locked dependencies...",
+        "error": None,
+    }
+    try:
+        await install_locked_native_dependencies(app_dir, locks[0], locks[1], timeout=INSTALL_STEP_TIMEOUT)
+    except NativeDependencyInstallError as exc:
+        logger.error("Locked dependency installation failed: %s", exc)
         _update_status = {
-            "status": "installing",
-            "progress": 70,
-            "message": "Building frontend...",
-            "error": None,
+            "status": "error",
+            "progress": 50,
+            "message": "Failed to install locked Python dependencies",
+            "error": f"{exc} Retry before restarting. The release files have not been switched.",
         }
-
-        try:
-            # npm install
-            await run_step(
-                npm_path,
-                "install",
-                cwd=str(frontend_dir),
-                step="npm install",
-                timeout=INSTALL_STEP_TIMEOUT,
-            )
-
-            # npm run build
-            process, stdout, stderr = await run_step(
-                npm_path,
-                "run",
-                "build",
-                cwd=str(frontend_dir),
-                step="npm run build",
-                timeout=INSTALL_STEP_TIMEOUT,
-            )
-
-            if process.returncode != 0:
-                logger.warning("Frontend build warning: %s", stderr.decode() if stderr else "unknown")
-        except StepDeadlineExceeded as exc:
-            logger.warning("%s; using pre-built static files", exc)
-    else:
-        logger.info("npm not found or frontend dir missing - using pre-built static files")
+        return False
+    return True
 
 
 async def _perform_update(target_ref: str):
@@ -787,7 +801,7 @@ async def _perform_update(target_ref: str):
 
         # Git config to avoid safe.directory issues — must point at the working
         # tree (where .git lives), see app_dir comment above.
-        git_config = ["-c", f"safe.directory={app_dir}"]
+        git_config = ["--no-replace-objects", "-c", f"safe.directory={app_dir}"]
 
         _update_status = {
             "status": "downloading",
@@ -856,20 +870,20 @@ async def _perform_update(target_ref: str):
             }
             return
 
-        # Lightweight tags are mutable commit aliases and cannot carry an
-        # annotated-tag signature. Reject them before signature verification.
+        # Pin the annotated object before verification and use it for all subsequent reads.
         process, stdout, stderr = await run_step(
             git_path,
             *git_config,
-            "cat-file",
-            "-t",
-            tag_ref,
+            "rev-parse",
+            "--verify",
+            f"{tag_ref}^{{tag}}",
             cwd=str(app_dir),
-            step="git cat-file",
+            step="git resolve tag object",
             timeout=GIT_STEP_TIMEOUT,
         )
-        if process.returncode != 0 or stdout.decode().strip() != "tag":
-            error_msg = stderr.decode().strip() if stderr else "release tag is not annotated"
+        tag_object = stdout.decode().strip()
+        if process.returncode != 0 or not _GIT_OID_RE.fullmatch(tag_object):
+            error_msg = stderr.decode(errors="replace").strip() if stderr else "release tag is not annotated"
             logger.error("Release tag type validation failed: %s", error_msg)
             _update_status = {
                 "status": "error",
@@ -891,7 +905,7 @@ async def _perform_update(target_ref: str):
             *verification_config,
             "verify-tag",
             "--raw",
-            tag_ref,
+            tag_object,
             cwd=str(app_dir),
             step="git verify-tag",
             timeout=GIT_STEP_TIMEOUT,
@@ -906,19 +920,18 @@ async def _perform_update(target_ref: str):
             }
             return
 
-        # Resolve the verified tag once and reset to the immutable commit ID,
-        # eliminating any ref race between verification and installation.
         process, stdout, stderr = await run_step(
             git_path,
             *git_config,
             "rev-parse",
-            f"{tag_ref}^{{commit}}",
+            "--verify",
+            f"{tag_object}^{{commit}}",
             cwd=str(app_dir),
             step="git rev-parse",
             timeout=GIT_STEP_TIMEOUT,
         )
         target_commit = stdout.decode().strip()
-        if process.returncode != 0 or not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", target_commit):
+        if process.returncode != 0 or not _GIT_OID_RE.fullmatch(target_commit):
             logger.error("Could not resolve verified release tag: %s", stderr.decode(errors="replace"))
             _update_status = {
                 "status": "error",
@@ -928,9 +941,12 @@ async def _perform_update(target_ref: str):
             }
             return
 
+        if not await _install_native_dependencies(git_path, git_config, app_dir, target_commit):
+            return
+
         _update_status = {
             "status": "downloading",
-            "progress": 40,
+            "progress": 70,
             "message": "Applying updates...",
             "error": None,
         }
@@ -958,41 +974,15 @@ async def _perform_update(target_ref: str):
             }
             return
 
-        _update_status = {
-            "status": "installing",
-            "progress": 50,
-            "message": "Installing dependencies...",
-            "error": None,
-        }
-
-        # Install Python dependencies — must run from the source-code directory
-        # (where requirements.txt lives). app_dir is already resolved at the top
-        # of this function; see the comment there for why every step uses it
-        # instead of base_dir.
-        process, stdout, stderr = await run_step(
-            sys.executable,
-            "-m",
-            "pip",
-            "install",
-            "-r",
-            "requirements.txt",
-            "-q",
-            cwd=str(app_dir),
-            step="pip install",
-            timeout=INSTALL_STEP_TIMEOUT,
-        )
-
-        if process.returncode != 0:
-            logger.warning("pip install warning: %s", stderr.decode() if stderr else "unknown")
-
-        await _build_native_frontend(app_dir)
         await _finish_native_update(app_dir)
 
     except StepDeadlineExceeded as exc:
         logger.error("Update failed: %s", exc)
         if exc.step == "git reset":
             advice = "The release files may be incomplete. Retry the update before restarting."
-        elif exc.step in {"pip install", "PDF validator install"}:
+        elif exc.step == "pip install" or exc.step.startswith("native "):
+            advice = "Retry the dependency installation before restarting. The release files have not been switched."
+        elif exc.step == "PDF validator install":
             advice = "The new release is in place. Retry the installation before restarting."
         else:
             advice = "Retry the update."

@@ -350,6 +350,7 @@ async def init_db():
         from backend.app.core.auth_time import migrate_auth_timestamps
         from backend.app.core.bug_report_migration import clear_bug_report_contacts
         from backend.app.core.connected_identity_migration import migrate_connected_identity
+        from backend.app.core.credential_storage_migration import migrate_credentials_at_rest
         from backend.app.core.filament_color_migration import migrate_silk_plus_colors
         from backend.app.core.identity_sequence_migration import migrate_identity_sequences
         from backend.app.core.notification_template_migrations import migrate_account_templates
@@ -367,6 +368,7 @@ async def init_db():
         await migrate_printer_maintenance(conn)
         await migrate_silk_plus_colors(conn)
         await migrate_postgres_column_types(conn)
+        await migrate_credentials_at_rest(conn)
         await migrate_postgres_column_defaults(conn, Base.metadata)
         await repair_project_choices(conn)
         await migrate_account_templates(conn)
@@ -379,8 +381,7 @@ async def init_db():
         await repair_deleted_accounts(conn)
         await cleanup_orphan_ephemeral_tokens(conn)
 
-    # Re-encrypt legacy OIDC/TOTP secrets in a fresh session after schema DDL
-    # to avoid SQLite WAL writer contention.
+    # Re-encrypt legacy OIDC/TOTP secrets after schema DDL to avoid SQLite WAL contention.
     await _migrate_encrypt_legacy_secrets()
     await _migrate_default_document_layouts()
     from backend.app.core.inventory_migrations import backfill_inventory_data
@@ -391,7 +392,6 @@ async def init_db():
 
     await seed_notification_templates()
 
-    # Seed default groups and migrate existing users
     await seed_default_groups()
 
     await seed_spool_catalog()
@@ -3366,6 +3366,41 @@ async def _migrate_document_payments(conn) -> None:
     await _safe_execute(
         conn,
         "ALTER TABLE printer_ha_sensors ADD COLUMN failure_strategy VARCHAR(16) DEFAULT 'auto'",
+    )
+
+    # Migration: folders get an owner and a share switch (#624). Existing rows
+    # keep ``created_by_id = NULL``, which the access path treats as "visible to
+    # everyone" — no library may disappear because of this upgrade.
+    await _safe_execute(
+        conn,
+        "ALTER TABLE library_folders ADD COLUMN created_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL",
+    )
+    await _safe_execute(conn, "ALTER TABLE library_folders ADD COLUMN shared BOOLEAN DEFAULT FALSE NOT NULL")
+    await _safe_execute(
+        conn, "CREATE INDEX IF NOT EXISTS ix_library_folders_created_by_id ON library_folders (created_by_id)"
+    )
+    # The folder visibility check asks whether a folder holds files of mine, once
+    # per folder that fails the cheaper alternatives; without this composite lookup
+    # that is a scan of the file table per folder (#624).
+    await _safe_execute(
+        conn,
+        "CREATE INDEX IF NOT EXISTS ix_library_files_folder_owner ON library_files (folder_id, created_by_id)",
+    )
+
+    # Migration: a file or job may clear its own build plate (#630). Both
+    # spellings are identical on SQLite and Postgres, and NOT NULL with a
+    # default keeps every existing row on today's behaviour: nothing clears
+    # itself until someone says so.
+    for plate_clear_table in ("print_archives", "library_files", "print_queue", "print_queue_variants"):
+        await _safe_execute(
+            conn,
+            f"ALTER TABLE {plate_clear_table} ADD COLUMN clears_plate BOOLEAN DEFAULT FALSE NOT NULL",
+        )
+    # Only the job remembers who decided: an inherited declaration may follow the
+    # variant that ends up running, a client's own value may not (#630).
+    await _safe_execute(
+        conn,
+        "ALTER TABLE print_queue ADD COLUMN clears_plate_explicit BOOLEAN DEFAULT FALSE NOT NULL",
     )
 
 

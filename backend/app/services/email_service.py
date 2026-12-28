@@ -24,6 +24,8 @@ from backend.app.services.secret_fields import (
     SECRET_PLACEHOLDER,
     SMTP_DESTINATIONS,
     SecretConfigError,
+    decrypt_setting_value,
+    encrypt_setting_value,
     lock_settings_credentials,
     same_value,
     secret_is_set,
@@ -124,7 +126,7 @@ async def get_smtp_settings(db: AsyncSession) -> SMTPSettings | None:
             )
         )
     )
-    settings_dict = {s.key: s.value for s in result.scalars().all()}
+    settings_dict = {s.key: decrypt_setting_value(s.key, s.value) for s in result.scalars().all()}
 
     # Check if minimum required settings are present
     required_keys = ["smtp_host", "smtp_port", "smtp_from_email"]
@@ -223,7 +225,7 @@ async def save_smtp_settings(db: AsyncSession, smtp_settings: SMTPSettings) -> N
         settings_data["smtp_password"] = password
 
     for key, value in settings_data.items():
-        await upsert_setting(db, Settings, key, value)
+        await upsert_setting(db, Settings, key, encrypt_setting_value(key, value))
 
 
 def add_message_headers(message: MIMEMultipart, sender: str) -> None:

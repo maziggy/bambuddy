@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Layers, Clock, Timer, Printer } from 'lucide-react';
 import { api, ApiError, type PrinterStatus } from '../api/client';
-import { parseOverlayConfig, overlayReadings, type OverlaySize } from '../utils/streamOverlay';
+import { parseOverlayConfig, overlayReadings, readOverlayToken, type OverlaySize } from '../utils/streamOverlay';
 import { useCameraFeedRecovery } from '../hooks/useCameraFeedRecovery';
 import { useCameraFeedAccess } from '../hooks/useCameraStreamToken';
 import { useStreamImgRef } from '../hooks/useStreamImgRef';
@@ -82,24 +82,41 @@ export function StreamOverlayPage() {
   const config = useMemo(() => parseOverlayConfig(searchParams), [searchParams]);
   const sizes = getSizeClasses(config.size);
 
-  const token = searchParams.get('token');
+  // The shared camera token arrives in the URL fragment (#token=…), which is
+  // never sent to servers; the ?token= query form remains a legacy fallback.
+  const token = readOverlayToken(searchParams.get('token'));
   const kiosk = token != null && token !== '';
   const access = useCameraFeedAccess(token);
+  const instanceId = useId();
   const recovery = useCameraFeedRecovery(
     access.enabled && config.showCamera && id > 0,
     `${id}:${access.token ?? ''}:${config.fps}`,
   );
   const { imageKey } = recovery;
-  const baseStreamUrl = `/api/v1/printers/${id}/camera/stream?fps=${config.fps}&t=${imageKey}`;
-  const streamUrl = access.token ? `${baseStreamUrl}&token=${encodeURIComponent(access.token)}` : baseStreamUrl;
-  const attachImage = useStreamImgRef(recovery.waiting ? undefined : streamUrl, recovery.imageRef);
 
   const { data: overlay } = useQuery({
     queryKey: ['overlayStatus', id, token],
-    queryFn: () => api.getOverlayStatus(id, token ?? undefined),
+    queryFn: () => api.getOverlayStatus(id, token!),
     enabled: id > 0 && kiosk,
     refetchInterval: 2000,
   });
+
+  // Request one grant for each connection, including recovery attempts. The
+  // share stays in the request header and never enters a new stream URL.
+  const grant = useQuery({
+    queryKey: ['overlay-stream-grant', instanceId, id, token, config.fps, imageKey],
+    queryFn: ({ signal }) => api.getOverlayStreamGrant(id, token!, signal),
+    enabled: id > 0 && kiosk && !!overlay && config.showCamera && !recovery.waiting && !recovery.failed,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const baseStreamUrl = `/api/v1/printers/${id}/camera/stream?fps=${config.fps}&t=${imageKey}`;
+  const streamUrl = kiosk
+    ? grant.data && (grant.data.token ? `${baseStreamUrl}&grant=${encodeURIComponent(grant.data.token)}` : baseStreamUrl)
+    : access.token ? `${baseStreamUrl}&token=${encodeURIComponent(access.token)}` : baseStreamUrl;
+  const attachImage = useStreamImgRef(recovery.waiting ? undefined : streamUrl, recovery.imageRef);
 
   const { data: printerData } = useQuery({
     queryKey: ['printer', id],

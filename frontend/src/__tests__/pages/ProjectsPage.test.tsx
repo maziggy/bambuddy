@@ -184,6 +184,27 @@ describe('ProjectsPage', () => {
       expect(screen.queryByLabelText(/Open project URL/i)).not.toBeInTheDocument();
     });
 
+    it('does not render the link icon when the stored URL uses a javascript: scheme (#611)', async () => {
+      server.use(
+        http.get('/api/v1/projects/', () =>
+          HttpResponse.json([
+            {
+              ...mockProjects[0],
+              url: 'javascript:alert(1)',
+              cover_image_filename: null,
+            },
+          ])
+        )
+      );
+
+      render(<ProjectsPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText('Functional Parts')).toBeInTheDocument();
+      });
+      expect(screen.queryByLabelText(/Open project URL/i)).not.toBeInTheDocument();
+    });
+
     it('clicking the URL link does not bubble to the card onClick', async () => {
       server.use(
         http.get('/api/v1/projects/', () =>
@@ -396,7 +417,7 @@ describe('ProjectsPage', () => {
       // Card has max-h set so it never extends past the viewport — without
       // this, vertical-center alignment pushes the bottom of the modal
       // (including the action footer) off-screen.
-      const card = document.querySelector('.max-h-\\[calc\\(100vh-2rem\\)\\]');
+      const card = document.querySelector('.max-h-\\[calc\\(100dvh-2rem\\)\\]');
       expect(card).not.toBeNull();
     });
   });

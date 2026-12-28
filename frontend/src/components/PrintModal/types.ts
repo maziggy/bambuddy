@@ -29,6 +29,7 @@ export interface PrintModalProps {
   archiveName: string;
   /** Existing queue item (only for edit-queue-item mode) */
   queueItem?: PrintQueueItem;
+  initialOrderLabel?: string | null;
   /** Pre-select specific printers when opening the modal */
   initialSelectedPrinterIds?: number[];
   /** Initially select the archive/queue run's plate; absent plates fall back to the first available. */

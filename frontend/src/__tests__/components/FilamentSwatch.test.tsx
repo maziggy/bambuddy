@@ -11,33 +11,34 @@ import { render } from '../utils';
 import { FilamentSwatch } from '../../components/FilamentSwatch';
 import { buildFilamentBackground } from '../../components/filamentSwatchHelpers';
 
+function expectBackgroundLayer(element: HTMLElement, gradient: string) {
+  // CSSOM may serialize gradient stops as RGB even when provided as hex.
+  const expected = document.createElement('span').style;
+  expected.backgroundImage = gradient;
+  expect(expected.backgroundImage).toBeTruthy();
+  expect(element.style.backgroundImage).toContain(expected.backgroundImage);
+}
+
 describe('FilamentSwatch', () => {
   it('renders a solid swatch when only rgba is set', () => {
     render(<FilamentSwatch rgba="ff0000ff" effectSize='table' />);
     const el = screen.getByTestId('filament-swatch');
     // Solid swatches are emitted as a 1-stop linear-gradient so the
     // checkerboard layer below is still visible through alpha.
-    const bg = el.getAttribute('style') ?? '';
-    expect(bg).toMatch(/linear-gradient/);
-    expect(bg.toLowerCase()).toContain('#ff0000ff');
+    expectBackgroundLayer(el, 'linear-gradient(#ff0000ff, #ff0000ff)');
   });
 
   it('falls back to grey when nothing is set', () => {
     render(<FilamentSwatch effectSize='table' />);
     const el = screen.getByTestId('filament-swatch');
-    expect(el.style.backgroundImage.toLowerCase()).toContain('#808080');
+    expectBackgroundLayer(el, 'linear-gradient(#808080, #808080)');
   });
 
   it('renders a linear gradient when extraColors has multiple stops', () => {
     render(<FilamentSwatch rgba="ff0000ff" extraColors="ec984c,6cd4bc,a66eb9,d87694" effectSize='table' />);
     const el = screen.getByTestId('filament-swatch');
-    const bg = el.style.backgroundImage.toLowerCase();
     // Linear (not conic) for non-Multicolor subtype.
-    expect(bg).toMatch(/linear-gradient/);
-    expect(bg).toContain('#ec984c');
-    expect(bg).toContain('#6cd4bc');
-    expect(bg).toContain('#a66eb9');
-    expect(bg).toContain('#d87694');
+    expectBackgroundLayer(el, 'linear-gradient(135deg, #ec984c, #6cd4bc, #a66eb9, #d87694)');
   });
 
   it('uses conic-gradient for Multicolor subtype', () => {
@@ -103,11 +104,9 @@ describe('FilamentSwatch', () => {
   it('skips invalid hex tokens in extraColors instead of throwing', () => {
     render(<FilamentSwatch extraColors="ff0000,not-hex,00ff00" effectSize='table' />);
     const el = screen.getByTestId('filament-swatch');
-    const bg = el.style.backgroundImage.toLowerCase();
     // The two valid stops survive; the garbage token is dropped.
-    expect(bg).toContain('#ff0000');
-    expect(bg).toContain('#00ff00');
-    expect(bg).not.toContain('not-hex');
+    expectBackgroundLayer(el, 'linear-gradient(135deg, #ff0000, #00ff00)');
+    expect(el.style.backgroundImage).not.toContain('not-hex');
   });
 
   it('uses extra_colors for the title fallback when provided', () => {

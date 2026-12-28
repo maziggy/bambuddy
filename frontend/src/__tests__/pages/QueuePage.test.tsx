@@ -113,12 +113,14 @@ const mockPrinters = [
   },
 ];
 
-function historyHandler(items: typeof mockQueueItems) {
+function historyHandler(items: Array<(typeof mockQueueItems)[number] & { label?: string }>) {
   return http.get('/api/v1/queue/history', ({ request }) => {
     const params = new URL(request.url).searchParams;
     const status = params.get('status');
+    const label = params.get('label')?.toLowerCase();
     const history = items.filter((item) =>
-      ['completed', 'failed', 'skipped', 'cancelled'].includes(item.status) && (!status || item.status === status));
+      ['completed', 'failed', 'skipped', 'cancelled'].includes(item.status) &&
+      (!status || item.status === status) && (!label || item.label?.toLowerCase().includes(label)));
     const offset = Number(params.get('offset') ?? 0);
     const limit = Number(params.get('limit') ?? 50);
     return HttpResponse.json({
@@ -207,6 +209,37 @@ describe('QueuePage', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Duplicate' }));
     expect(await screen.findByText('Queue item duplicated')).toBeInTheDocument();
     expect(copies).toEqual([id]);
+  });
+
+  it('filters cards and history by order number and can bulk-clear it', async () => {
+    let update: Record<string, unknown> | undefined;
+    const items = mockQueueItems.map((item) => ({ ...item, label: item.id === 2 ? 'AUF-632' : 'AUF-631' }));
+    server.use(
+      http.get('/api/v1/queue/', () => HttpResponse.json(items.filter((item) => item.status !== 'completed'))),
+      historyHandler(items),
+      http.patch('/api/v1/queue/bulk', async ({ request }) => {
+        update = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({ updated_count: 1, skipped_count: 0 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<QueuePage />);
+    expect(await screen.findByText('Order number · AUF-631')).toBeInTheDocument();
+    const filter = screen.getByRole('searchbox', { name: 'Filter by order number' });
+    await user.type(filter, 'auf-631');
+    expect(screen.queryByText('Active Print')).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'Select All' }));
+    await user.click(screen.getByRole('button', { name: 'Edit Selected' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Change order number' }));
+    await user.click(screen.getByRole('button', { name: 'Apply Changes' }));
+    await waitFor(() => expect(update).toEqual({ item_ids: [1], label: null }));
+
+    await user.click(screen.getByRole('button', { name: /^History/ }));
+    expect(await screen.findByText('Order number · AUF-631')).toBeInTheDocument();
+    await user.clear(filter);
+    await user.type(filter, 'auf-632');
+    await waitFor(() => expect(screen.queryByText('Completed Print')).not.toBeInTheDocument());
   });
 
   it('continues the current preheat without issuing a second ordinary queue start', async () => {

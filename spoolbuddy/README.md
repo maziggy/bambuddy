@@ -26,6 +26,18 @@ Bei einer unbekannten Spule kann ein SpoolBuddy-Client die NTAG-Nutzdaten ab Sei
 
 For an unknown spool, a SpoolBuddy client can send NTAG user data from page 4 as `ndef_hex` to the existing scan endpoint `/api/v1/spoolbuddy/nfc/tag-scanned`. **Add to Inventory** previews the filament details read from OpenSpool, FilaMan System, and OpenTag3D. Confirm the preview to create the spool in the selected inventory. The existing identifiers find already linked spools. Blank and unknown tags use the standard workflow. The Raspberry Pi daemon reads up to 888 bytes of NTAG user data based on the reported capacity and checks the tag identity during the read. When authentication is enabled, preview recipients need **Inventory Read** permission. Spoolman saves material, brand, color, and weight. The native inventory can also save the temperature range, additional colors, and color effects.
 
+## NFC-Schreibaufträge / NFC write requests
+
+Ein Schreibauftrag wartet höchstens 60 Sekunden auf einen Tag. **Abbrechen** oder ein neuer Auftrag am selben Reader beendet den vorherigen Auftrag, solange der Daemon ihn noch nicht übernommen hat. Sobald der Daemon den Auftrag zum Schreiben übernimmt, hält PrintOps den Reader bis zum Ergebnis oder bis zu 30 weitere Sekunden für diesen Auftrag reserviert. Liegt beim Start ein im Kiosk erkannter Tag auf, ist der Auftrag an diese Tag-Kennung gebunden. PrintOps speichert die Spulenzuordnung nach bestätigtem Rücklesen der übernommenen Tag-Kennung.
+
+Für den geschützten Schreibablauf brauchen PrintOps und der SpoolBuddy-Daemon einen passenden Softwarestand. Beende offene Schreibaufträge und stoppe den alten Daemon vor dem Versionswechsel. Starte den aktualisierten Daemon nach dem Update von PrintOps und SpoolBuddy. Bei einem älteren Daemon meldet das aktuelle Backend, dass vor dem Schreiben ein Update erforderlich ist.
+
+A write request waits up to 60 seconds for a tag. **Cancel** or a new request on the same reader ends the previous request until the daemon claims it. Once the daemon claims it, PrintOps reserves the reader for that request for up to another 30 seconds or until the result arrives. If the kiosk already recognizes a tag when the operator starts the write, the request is tied to that tag's ID. PrintOps saves the spool assignment after a verified read-back for the claimed tag.
+
+Guarded writes require compatible versions of PrintOps and its SpoolBuddy daemon. End pending writes and stop the old daemon before updating. Start the updated daemon after both PrintOps and SpoolBuddy have been updated. The updated backend tells older daemons that they need an update before writing.
+
+The daemon advertises `supports_guarded_writes` on its heartbeat. It checks the current `write_id`, spool and tag with `POST /api/v1/spoolbuddy/devices/{device_id}/check-write` immediately before writing. With authentication enabled, the device uses the same **Inventory Update** permission as for its heartbeat and write result.
+
 ## PN5180 NFC Reader (SPI)
 
 ### Wiring

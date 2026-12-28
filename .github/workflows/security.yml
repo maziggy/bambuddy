@@ -35,6 +35,26 @@ jobs:
   change-profile:
     uses: ./.github/workflows/change-profile.yml
 
+  gitleaks:
+    name: Secret Scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Full history so gitleaks can scan all reachable commits; the
+          # repo-root .gitleaks.toml (with its allowlist for the rotated
+          # historical credentials) is picked up automatically.
+          fetch-depth: 0
+
+      # gitleaks/gitleaks-action v3.0.0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # GITLEAKS_LICENSE is only required for organization accounts;
+          # user-account repos run without a license.
+
   bandit:
     name: Python Security Analysis (Bandit)
     needs: change-profile
@@ -55,10 +75,11 @@ jobs:
         run: pip install bandit[sarif]
 
       - name: Run Bandit
+        # Gating: medium+ findings fail the build (no `|| true`).
         run: |
           # Test fixtures intentionally use temporary paths and other patterns
           # that are irrelevant to the security posture of production code.
-          bandit -r backend/ -x backend/tests/ -f sarif -o bandit-results.sarif --severity-level medium || true
+          bandit -r backend/ -x backend/tests/ -f sarif -o bandit-results.sarif --severity-level medium
 
       - name: Upload Bandit results to GitHub Security
         uses: github/codeql-action/upload-sarif@v4
@@ -82,12 +103,17 @@ jobs:
         run: docker build -t printops:security-scan .
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@v0.36.0
+        # aquasecurity/trivy-action v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           image-ref: 'printops:security-scan'
           format: 'sarif'
           output: 'trivy-results.sarif'
-          severity: 'CRITICAL,HIGH,MEDIUM'
+          # Gating: HIGH/CRITICAL findings fail the build. MEDIUM findings
+          # stay visible via the local full scans (test_security.sh) and
+          # explicit runs, but no longer gate.
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
           # GitHub code scanning should remain an actionable queue. Debian
           # vulnerabilities without an upstream fix remain visible in Trivy's
           # database and explicit full scans, but cannot be resolved here.
@@ -103,13 +129,16 @@ jobs:
           category: trivy
 
       - name: Run Trivy for Dockerfile/IaC
-        uses: aquasecurity/trivy-action@v0.36.0
+        # aquasecurity/trivy-action v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           scan-type: 'config'
           scan-ref: '.'
           format: 'sarif'
           output: 'trivy-config-results.sarif'
-          severity: 'CRITICAL,HIGH,MEDIUM'
+          # Gating: HIGH/CRITICAL misconfigurations fail the build.
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
           trivyignores: '.trivyignore.yaml'
           version: 'v0.74.0'
 
@@ -149,15 +178,15 @@ jobs:
           # secrets.token_urlsafe(64) (~86 chars of entropy) for auto-generated secrets and
           # rejects file-loaded secrets shorter than 32 chars at :177. Keep ignored permanently.
           # CVE-2026-4539 has no patched Pygments release yet.
-          pip-audit --desc on --format json --output pip-audit-results.json \
+          status=0
+          python -m tools.audit_python_dependencies --output pip-audit-results.json \
             --ignore-vuln CVE-2026-4539 \
-            --ignore-vuln CVE-2025-45768 \
-            || echo "vulnerabilities_found=true" >> $GITHUB_OUTPUT
-          python tools/check_security_audit.py pip pip-audit-results.json --validate-only
-          pip-audit --desc on \
-            --ignore-vuln CVE-2026-4539 \
-            --ignore-vuln CVE-2025-45768 \
-            || true
+            --ignore-vuln CVE-2025-45768 || status=$?
+          case "$status" in
+            0) ;;
+            1) echo "vulnerabilities_found=true" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
 
       - name: Upload audit results
         if: always()

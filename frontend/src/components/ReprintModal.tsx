@@ -11,7 +11,9 @@ import { Modal } from './ui';
 
 type ArchiveSource = Pick<Archive, 'id' | 'filename' | 'print_name' | 'plate_id'>;
 
-function RawArchiveReprint({ archive, onClose }: { archive: ArchiveSource; onClose: () => void }) {
+function RawArchiveReprint({ archive, onClose, initialOrderLabel }: {
+  archive: ArchiveSource; onClose: () => void; initialOrderLabel?: string | null;
+}) {
   const { t } = useTranslation();
   const { authEnabled, hasPermission } = useAuth();
   const canStage = authEnabled && hasPermission('printers:read') && hasPermission('queue:create');
@@ -35,7 +37,7 @@ function RawArchiveReprint({ archive, onClose }: { archive: ArchiveSource; onClo
       closeLabel={t('common.close')}>
       {canStage && beta.data?.enabled && typeof contentHash === 'string'
         ? <RawGcodeQueueForm source={{ archive_id: archive.id }} sha256={contentHash}
-            canAttest={hasPermission('printers:update')} onQueued={onClose} />
+            canAttest={hasPermission('printers:update')} onQueued={onClose} initialOrderLabel={initialOrderLabel} />
         : <p role={loading ? 'status' : 'alert'}>{t(loading ? 'common.loading' : 'rawGcodeBeta.refused')}</p>}
     </Modal>
   );
@@ -53,9 +55,10 @@ export function QueueReprintModal({ item, onClose }: { item: PrintQueueItem; onC
   const { t } = useTranslation();
   const name = queueItemDisplayName(item, (n) => t('common.plusNMore', { count: n }));
   if (item.raw_gcode_staged && item.archive_id !== null) {
-    return <RawArchiveReprint archive={{ id: item.archive_id, filename: name, print_name: name, plate_id: null }} onClose={onClose} />;
+    return <RawArchiveReprint archive={{ id: item.archive_id, filename: name, print_name: name, plate_id: null }}
+      onClose={onClose} initialOrderLabel={item.label} />;
   }
   return <PrintModal mode="create" archiveId={item.archive_id ?? undefined} libraryFileId={item.library_file_id ?? undefined}
-    archiveName={name}
+    archiveName={name} initialOrderLabel={item.label}
     preselectPlateId={item.plate_id} onClose={onClose} />;
 }

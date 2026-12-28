@@ -22,6 +22,7 @@ async def test_copy_active_item_preserves_configuration_and_resets_runtime(
     original = PrintQueueItem(
         printer_id=printer.id,
         archive_id=archive.id,
+        label="AUF-631",
         status=original_status,
         position=11,
         scheduled_time=datetime(2026, 12, 12, 10),
@@ -40,6 +41,7 @@ async def test_copy_active_item_preserves_configuration_and_resets_runtime(
     await db_session.rollback()
     copy = await db_session.get(PrintQueueItem, response.json()["id"])
     assert copy is not None and copy.id != item_id
+    assert copy.label == "AUF-631"
     assert (copy.archive_id, copy.printer_id, copy.ams_mapping, copy.timelapse) == (archive_id, printer_id, "[3]", True)
     assert (copy.status, copy.dispatch_attempts, copy.dispatching_at, copy.scheduled_time) == ("pending", 0, None, None)
     assert copy.skip_filament_check is False

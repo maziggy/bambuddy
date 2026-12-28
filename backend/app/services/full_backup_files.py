@@ -5,6 +5,7 @@ import logging
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 import zipfile
 from collections.abc import Coroutine
@@ -137,15 +138,41 @@ def write_backup_zip(
 
 
 def extract_backup_zip(source: BinaryIO, staging: Path) -> None:
+    """Extract a full-backup ZIP into *staging* without following symlinks.
+
+    Security-critical (CWE-59): CPython's ``zipfile`` materializes Unix
+    symlink entries on POSIX, so a naive ``extractall`` after a name-only
+    pre-check is a TOCTOU — a symlink entry (e.g. ``plugins ->
+    /etc/cron.d``) followed by a regular entry written *through* it escapes
+    the staging directory. The guard below therefore:
+
+    1. rejects every entry whose ``external_attr`` mode is neither a
+       regular file nor a directory (symlinks, hardlinks, devices, FIFOs)
+       before anything is written;
+    2. extracts member-by-member, re-validating each entry with
+       ``safe_join_under`` immediately before it lands, so no entry can
+       be written through anything created by an earlier entry.
+    """
     source.seek(0)
     try:
         with zipfile.ZipFile(source) as backup:
-            for name in backup.namelist():
+            for info in backup.infolist():
+                mode = info.external_attr >> 16
+                # ``writestr``-produced entries (and Windows-made ZIPs) carry
+                # permission bits but no file-type bits; for zipfile those are
+                # plain regular files, so only reject when type bits are set
+                # and are neither REG nor DIR.
+                if mode and stat.S_IFMT(mode) and not (stat.S_ISREG(mode) or stat.S_ISDIR(mode)):
+                    raise HTTPException(
+                        400,
+                        f"Invalid backup: non-regular entry in ZIP: {info.filename!r}",
+                    )
+            for info in backup.infolist():
                 try:
-                    safe_join_under(staging, name, http=False)
+                    safe_join_under(staging, info.filename, http=False)
                 except ValueError as error:
-                    raise HTTPException(400, f"Invalid backup: unsafe path in ZIP: {name!r}") from error
-            backup.extractall(staging)
+                    raise HTTPException(400, f"Invalid backup: unsafe path in ZIP: {info.filename!r}") from error
+                backup.extract(info, staging)
     except zipfile.BadZipFile as error:
         raise HTTPException(400, "Invalid backup file: not a valid ZIP") from error
 

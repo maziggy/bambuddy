@@ -12,10 +12,10 @@ import { useCameraPlacementPreference, useCameraViewPreference } from '../../hoo
 const origin = 'http%3A%2F%2Flocalhost%3A3000';
 const account = { id: 7, sub: 'account-a', username: 'viewer', role: 'user', is_active: true,
   is_admin: false, auth_source: 'local', groups: [], permissions: ['camera:view' as const], created_at: '2026-01-01T00:00:00Z' };
-let finishLogin: ReturnType<typeof useAuth>['loginWithToken'];
+let finishLogin: ReturnType<typeof useAuth>['completeLogin'];
 function Probe({ serial = 'serial-a' }: { serial?: string }) {
   const auth = useAuth();
-  useEffect(() => { finishLogin = auth.loginWithToken; }, [auth.loginWithToken]);
+  useEffect(() => { finishLogin = auth.completeLogin; }, [auth.completeLogin]);
   const content = useCameraViewPreference(serial);
   const placement = useCameraPlacementPreference(serial, 'window');
   const overlays = useEmbeddedCameraSelection([{ id: 1, name: 'Fixture', serial_number: serial } as Printer]);
@@ -51,7 +51,7 @@ describe('camera preferences with the real session-bound auth provider', () => {
     );
     render(<AuthProvider><Probe /></AuthProvider>);
     await waitFor(() => expect(calls).toBe(1));
-    act(() => finishLogin('session-b', { ...account, sub: 'account-b' }));
+    act(() => finishLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: { ...account, sub: 'account-b' } }));
     await act(async () => { release(); });
     await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
     expect(screen.getByTestId('content')).toHaveTextContent('stream');
@@ -108,7 +108,7 @@ describe('camera preferences with the real session-bound auth provider', () => {
     first.unmount();
     render(<AuthProvider><Probe /></AuthProvider>);
     await waitFor(() => expect(screen.getByTestId('overlays')).toHaveTextContent('1'));
-    act(() => finishLogin('no-camera-session', { ...account, permissions: [] }));
+    act(() => finishLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: { ...account, permissions: [] } }));
     expect(screen.getByTestId('overlays')).toHaveTextContent('0');
   });
 

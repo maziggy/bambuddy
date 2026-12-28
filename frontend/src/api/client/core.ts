@@ -34,57 +34,42 @@ export interface ApiValidationIssue {
   msg: string;
 }
 
-// Auth token storage
-// By default tokens are stored in sessionStorage (tab-scoped, cleared on close).
-// When the token originates from the ?token= URL param (kiosk bootstrap), it is
-// additionally persisted in localStorage so the kiosk survives page reloads.
-// 'persistent' also writes to localStorage so the token survives tab close
-// (used by Remember Me and the ?token= kiosk bootstrap).
-export let authToken: string | null =
-  sessionStorage.getItem('auth_token') ?? localStorage.getItem('auth_token');
+// Remove credentials saved by earlier browser versions on upgrade.
+for (const name of ['sessionStorage', 'localStorage'] as const) {
+  try {
+    window[name].removeItem('auth_token');
+  } catch {
+    // Storage can be disabled by the browser.
+  }
+}
 
+export let authToken: string | null = null;
 export type TokenPersistence = 'session' | 'persistent';
 
-export function setAuthToken(token: string | null, persistence: TokenPersistence = 'session') {
-  if (authToken !== token) {
-    streamToken = null;
-    mediaToken = null;
-    authSessionId += 1;
-    authToken = token;
-    authSessionListeners.forEach((listener) => listener());
-  }
-  try {
-    if (token) {
-      sessionStorage.setItem('auth_token', token);
-    } else {
-      sessionStorage.removeItem('auth_token');
-    }
-  } catch (err) {
-    // Storage unavailable (quota exceeded, private mode): in-memory token still works for this tab.
-    console.warn('setAuthToken: sessionStorage unavailable, token kept in-memory only', err);
-  }
-  try {
-    if (!token) {
-      localStorage.removeItem('auth_token');
-    } else if (persistence === 'persistent') {
-      localStorage.setItem('auth_token', token);
-    }
-  } catch (err) {
-    console.warn('setAuthToken: localStorage operation failed', err);
-  }
+export function setAuthToken(token: string | null) {
+  updateAuthSession(token, null);
 }
 
-export function getAuthToken(): string | null {
-  return authToken;
+export const getAuthToken = () => authToken;
+let browserSessionExpiry: number | null = null;
+export const getBrowserSessionExpiry = () => browserSessionExpiry;
+/** When the server wants an open app to renew; null keeps renewal just before expiry. */
+let browserSessionRenewAt: number | null = null;
+export const getBrowserSessionRenewAt = () => browserSessionRenewAt;
+
+export function setBrowserSession(expiry: number | null, newLogin = false, renewAt: number | null = null) {
+  browserSessionRenewAt = expiry === null ? null : renewAt;
+  updateAuthSession(null, expiry, newLogin);
 }
 
-/** Which persistence the current token was stored with, so a silent refresh can preserve it. */
-export function getTokenPersistence(): TokenPersistence {
-  try {
-    return localStorage.getItem('auth_token') ? 'persistent' : 'session';
-  } catch {
-    return 'session';
-  }
+function updateAuthSession(token: string | null, expiry: number | null, newLogin = false) {
+  if (!newLogin && authToken === token && browserSessionExpiry === expiry) return;
+  authToken = token;
+  browserSessionExpiry = expiry;
+  streamToken = null;
+  mediaToken = null;
+  authSessionId += 1;
+  authSessionListeners.forEach(listener => listener());
 }
 
 /** Decode the `exp` claim (seconds since epoch) from a JWT without verifying it — the
@@ -232,7 +217,8 @@ export async function request<T>(
 
     // Handle 401 Unauthorized - only clear token if it's actually invalid
     // Don't clear on "Authentication required" which might be a timing issue
-    if (response.status === 401 && requestSession === getAuthSessionId()) {
+    const browserRefresh = endpoint === '/auth/refresh' && browserSessionExpiry !== null;
+    if (response.status === 401 && requestSession === getAuthSessionId() && !browserRefresh) {
       const invalidTokenMessages = [
         'Could not validate credentials',
         'Token has expired',
@@ -240,7 +226,9 @@ export async function request<T>(
         'Invalid API key',
         'API key has expired',
       ];
-      if (invalidTokenMessages.some(m => message.includes(m))) {
+      const endedBrowserSession = browserSessionExpiry !== null
+        && (message === 'Authentication required' || message === 'Token no longer valid');
+      if (endedBrowserSession || invalidTokenMessages.some(m => message.includes(m))) {
         setAuthToken(null);
         // Notify AuthContext so the protected route guard re-evaluates and
         // redirects to /login on the same tab — without this, AuthContext.user

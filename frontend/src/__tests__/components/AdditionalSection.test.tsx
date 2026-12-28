@@ -55,7 +55,7 @@ describe('AdditionalSection', () => {
     expect(updateField).not.toHaveBeenCalled();
 
     fireEvent.change(picker, { target: { value: '150' } });
-    expect(screen.getByRole('button', { name: 'Other brand reuse 150g' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Other brand reuse\s*150g$/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /Bambu-Lab reusable/ })).not.toBeInTheDocument();
   });
 

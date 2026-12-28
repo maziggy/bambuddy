@@ -26,6 +26,7 @@ import { PrintModal } from '../../components/PrintModal';
 
 const queueItem = {
   id: 9, printer_id: 1, archive_id: 1, position: 1, scheduled_time: null, require_previous_success: false,
+  label: 'AUF-631',
   auto_off_after: false, gcode_injection: false, manual_start: false, ams_mapping: null, plate_id: null,
   bed_levelling: true, flow_cali: false, vibration_cali: true, layer_inspect: false, timelapse: false,
   use_ams: true, status: 'pending', started_at: null, completed_at: null, error_message: null,
@@ -61,6 +62,21 @@ beforeEach(() => {
 });
 
 describe('PrintModal edit-queue-item save', () => {
+
+  it('can clear the existing order number', async () => {
+    let update: Record<string, unknown> | undefined;
+    server.use(http.patch('/api/v1/queue/:id', async ({ request }) => {
+      update = await request.json() as Record<string, unknown>;
+      return HttpResponse.json({ id: 9, status: 'pending' });
+    }));
+    const user = userEvent.setup();
+    renderModal();
+    const label = screen.getByRole('textbox', { name: 'Order number' });
+    expect(label).toHaveValue('AUF-631');
+    await user.clear(label);
+    await user.click(await screen.findByRole('button', { name: /save/i }));
+    await waitFor(() => expect(update?.label).toBeNull());
+  });
 
   it('toasts, reports success and closes once', async () => {
     server.use(http.patch('/api/v1/queue/:id', () => HttpResponse.json({ id: 9, status: 'pending' })));

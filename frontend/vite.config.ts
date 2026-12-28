@@ -175,14 +175,15 @@ export default defineConfig({
   server: {
     host: '0.0.0.0',
     proxy: {
-      '/api/v1/ws': {
+      '^/api/v1/ws(?:[?]|$)': {
         target: backendUrl,
         ws: true,
         changeOrigin: true,
       },
       '/api': {
         target: backendUrl,
-        changeOrigin: true,
+        // Keep the browser-facing Host for the backend's strict Origin check.
+        changeOrigin: false,
       },
     },
   },

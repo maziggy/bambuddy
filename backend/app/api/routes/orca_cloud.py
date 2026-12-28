@@ -44,6 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.cloud import _cloud_api_key_gate, cloud_caller
 from backend.app.core.database import DB_SESSION
+from backend.app.core.encryption import encrypt_secret
 from backend.app.core.permissions import Permission
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
@@ -65,6 +66,7 @@ from backend.app.services.orca_cloud import (
     is_external_access_token,
     is_external_refresh_token,
 )
+from backend.app.services.secret_fields import decrypt_setting_value, encrypt_setting_value
 
 logger = logging.getLogger(__name__)
 
@@ -266,7 +268,7 @@ async def _load_credentials(db: AsyncSession, user: User | None) -> _OrcaCredent
         return creds
 
     result = await db.execute(select(Settings).where(Settings.key.in_(list(_SETTINGS_KEYS.values()))))
-    raw = {s.key: s.value for s in result.scalars().all()}
+    raw = {s.key: decrypt_setting_value(s.key, s.value) for s in result.scalars().all()}
     creds.token = raw.get(_SETTINGS_KEYS["token"])
     creds.refresh_token = raw.get(_SETTINGS_KEYS["refresh_token"])
     creds.expires_at = _parse_iso(raw.get(_SETTINGS_KEYS["expires_at"]))
@@ -347,12 +349,14 @@ async def _persist_tokens(
     the deployment uses. Also clears the pending device-code state on the same
     write, since by this point the pairing is complete."""
     if user is not None:
+        # update().values() bypasses the encrypting User properties, so the
+        # tokens are encrypted explicitly against the renamed mapped columns.
         await db.execute(
             update(User)
             .where(User.id == user.id)
             .values(
-                orca_cloud_token=access_token,
-                orca_cloud_refresh_token=refresh_token,
+                _orca_cloud_token_enc=encrypt_secret(access_token),
+                _orca_cloud_refresh_token_enc=encrypt_secret(refresh_token),
                 orca_cloud_expires_at=expires_at,
                 orca_cloud_email=email,
                 orca_cloud_user_id=user_id,
@@ -410,8 +414,8 @@ async def _persist_rotated_tokens(
             update(User)
             .where(User.id == user.id)
             .values(
-                orca_cloud_token=access_token,
-                orca_cloud_refresh_token=refresh_token,
+                _orca_cloud_token_enc=encrypt_secret(access_token),
+                _orca_cloud_refresh_token_enc=encrypt_secret(refresh_token),
                 orca_cloud_expires_at=expires_at,
             )
         )
@@ -434,8 +438,8 @@ async def _clear_credentials(db: AsyncSession, user: User | None) -> None:
             update(User)
             .where(User.id == user.id)
             .values(
-                orca_cloud_token=None,
-                orca_cloud_refresh_token=None,
+                _orca_cloud_token_enc=None,
+                _orca_cloud_refresh_token_enc=None,
                 orca_cloud_expires_at=None,
                 orca_cloud_email=None,
                 orca_cloud_user_id=None,
@@ -453,7 +457,11 @@ async def _clear_credentials(db: AsyncSession, user: User | None) -> None:
 
 
 async def _upsert_settings(db: AsyncSession, values: dict[str, str | None]) -> None:
-    """Idempotent upsert into the Settings table. ``None`` values delete the row."""
+    """Idempotent upsert into the Settings table. ``None`` values delete the row.
+
+    Secret keys (tokens) are encrypted at rest; legacy plaintext rows read
+    back transparently via ``decrypt_setting_value`` in ``_load_credentials``.
+    """
     keys = [k for k, _ in values.items()]
     result = await db.execute(select(Settings).where(Settings.key.in_(keys)))
     existing = {s.key: s for s in result.scalars().all()}
@@ -463,6 +471,7 @@ async def _upsert_settings(db: AsyncSession, values: dict[str, str | None]) -> N
             if row is not None:
                 await db.delete(row)
             continue
+        value = encrypt_setting_value(key, value)
         if row is not None:
             row.value = value
         else:

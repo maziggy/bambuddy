@@ -1,6 +1,6 @@
 import asyncio
+import hashlib
 import logging
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
@@ -14,13 +14,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from backend.app.api.routes.auth_browser import kiosk_expiry, router as browser_router
 from backend.app.api.routes.settings import get_external_login_url
 from backend.app.core.auth import (
+    _TRUSTED_PROXY_IPS,
     ALGORITHM,
     SECRET_KEY,
     Permission,
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    _cookie_secure,
     _is_token_fresh,
     _validate_api_key,
     authenticate_user,
@@ -42,6 +45,17 @@ from backend.app.core.auth import (
 )
 from backend.app.core.auth_issuers import bind_login_step, load_login_step_user
 from backend.app.core.auth_sessions import drop_anonymous_live_tokens, drop_pending_user_tokens
+from backend.app.core.browser_sessions import (
+    browser_access,
+    browser_login_mode,
+    browser_session_times,
+    drop_browser_sessions,
+    end_browser_session,
+    has_browser_cookie,
+    login_credential,
+    renew_browser_session,
+)
+from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION, async_session
 from backend.app.core.mfa_challenges import create_pre_auth_token, login_mfa_methods
 from backend.app.core.oidc_env import env_bool
@@ -125,14 +139,6 @@ def _api_key_to_user_response(api_key) -> UserResponse:
     )
 
 
-# M-R9-A: Real client IP resolution for rate limiting behind reverse proxies.
-# Set TRUSTED_PROXY_IPS (comma-separated) to enable X-Forwarded-For trust.
-# Without this env var client.host is used directly (safe default).
-_TRUSTED_PROXY_IPS: frozenset[str] = frozenset(
-    ip.strip() for ip in os.environ.get("TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
-)
-
-
 # #1589: read at call time, not import time, so tests can monkeypatch os.environ
 # between cases without re-importing the module.
 def _local_login_env_bypass() -> bool:
@@ -180,7 +186,23 @@ def _get_client_ip(request: Request) -> str:
     return direct_ip
 
 
+def _login_attempt_key(username: str, client_ip: str) -> str:
+    """Composite pre-auth rate-limit bucket: username AND client IP (#613).
+
+    Keying the LOGIN_ATTEMPT bucket on the pair (rather than the username
+    alone) means a third party spraying bad passwords can only exhaust their
+    own source's bucket — the legitimate user logging in from their own
+    address keeps a clean bucket and cannot be locked out of their account.
+    The key is hashed (sha256, ``login:``-prefixed) so a 150-char username
+    combined with an IPv6 literal still fits the AuthRateLimitEvent.username
+    String(150) column and cannot collide with a real username or IP bucket.
+    """
+    raw = f"{username.lower()}|{client_ip.lower()}"
+    return "login:" + hashlib.sha256(raw.encode()).hexdigest()
+
+
 router = APIRouter(prefix="/auth", tags=["authentication"])
+router.include_router(browser_router)
 
 
 async def is_auth_enabled(db: AsyncSession) -> bool:
@@ -373,15 +395,19 @@ async def setup_auth(
 
 
 @router.get("/status")
-async def get_auth_status(db: AsyncSession = DB_SESSION):
+async def get_auth_status(request: Request, response: Response, db: AsyncSession = DB_SESSION):
     """Get authentication status (public endpoint)."""
     auth_enabled = await is_auth_enabled(db)
     setup_completed = await is_setup_completed(db)
-    # Only require setup if it hasn't been completed yet
+    response.headers["Cache-Control"] = "no-store"
     requires_setup = not setup_completed
     if requires_setup and not auth_enabled:
         await asyncio.to_thread(provision_setup_code)
-    return {"auth_enabled": auth_enabled, "requires_setup": requires_setup}
+    return {
+        "auth_enabled": auth_enabled,
+        "requires_setup": requires_setup,
+        **browser_session_times(request),
+    }
 
 
 @router.post("/disable", response_model=dict)
@@ -398,7 +424,6 @@ async def disable_auth(
     result = await db.execute(select(User).where(User.id == current_user.id).options(selectinload(User.groups)))
     user = result.scalar_one()
 
-    # Only admins can disable authentication
     if not user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -412,6 +437,7 @@ async def disable_auth(
             logger.info("Migrated Bambu Cloud credentials from admin '%s' to global storage", user.username)
 
         await set_auth_enabled(db, False)
+        await drop_browser_sessions(db)
         await db.commit()
         forget_all_cloud_presets()
         logger.info("Authentication disabled by admin user: %s", user.username)
@@ -427,39 +453,29 @@ async def disable_auth(
 
 @router.post("/login", response_model=LoginResponse)
 async def login(raw_request: Request, request: LoginRequest, response: Response, db: AsyncSession = DB_SESSION):
-    """Login and get access token.
-
-    Supports username or email-based login. Username lookup is case-insensitive.
-
-    When 2FA is enabled for the user the response contains ``requires_2fa=True``
-    and a short-lived ``pre_auth_token`` instead of the final JWT.  The client
-    must then call ``POST /auth/2fa/verify`` (or first ``POST /auth/2fa/email/send``
-    to trigger an email OTP) to obtain the real access token.
-    """
-    # Check if auth is enabled
-    auth_enabled = await is_auth_enabled(db)
-    if not auth_enabled:
+    """Authenticate by username or email, optionally requiring a second factor."""
+    browser_login_mode(raw_request)
+    if not await is_auth_enabled(db):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Authentication is not enabled",
         )
 
-    # Rate-limit repeated login failures — two independent buckets (M-R5-B / M-R6-A):
-    #   1. Per-username (10/15 min): prevents password brute-force on a known account.
-    #   2. Per-IP     (20/15 min): prevents an attacker from locking out arbitrary accounts
-    #      (DoS) by sending failures for many usernames from a single address.
+    # Rate-limit repeated login failures — two buckets (M-R5-B / M-R6-A, #613):
+    #   1. Per (username, client-IP) (10/15 min): slows password brute-force
+    #      from one source without letting a third party lock the legitimate
+    #      user out of their own account — only the failing source's bucket
+    #      fills (targeted lockout DoS fix).
+    #   2. Per-IP (20/15 min): still caps the breadth of a single-address
+    #      username spray across many different accounts.
     from backend.app.api.routes.mfa import MAX_LOGIN_ATTEMPTS, check_rate_limit, record_failed_attempt
 
-    await check_rate_limit(db, request.username, event_type=EventType.LOGIN_ATTEMPT, max_attempts=MAX_LOGIN_ATTEMPTS)
     client_ip = _get_client_ip(raw_request)
+    login_bucket = _login_attempt_key(request.username, client_ip)
+    await check_rate_limit(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT, max_attempts=MAX_LOGIN_ATTEMPTS)
     await check_rate_limit(db, client_ip, event_type=EventType.LOGIN_IP, max_attempts=20)
 
-    # Initialize `user` up front so every downstream branch can read/write
-    # it without UnboundLocalError. The LDAP success path sets it inside its
-    # own block; the local-credentials and email-credentials paths set it
-    # below. The original code relied on the local-credentials path running
-    # unconditionally to bind `user`; #1589 made that path skippable, so the
-    # init has to live here.
+    # LDAP and local credentials have independently configurable login paths.
     user = None
     # Check if LDAP is enabled
     ldap_user = None
@@ -527,7 +543,7 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             user = await authenticate_user_by_email(db, request.username, request.password)
 
     if not user:
-        await record_failed_attempt(db, request.username, event_type=EventType.LOGIN_ATTEMPT)
+        await record_failed_attempt(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT)
         await record_failed_attempt(db, client_ip, event_type=EventType.LOGIN_IP)
         # Same generic 401 either way — never tell the client whether the
         # username exists or whether local login was disabled. The Settings
@@ -547,7 +563,7 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
     # L-R6-A: Password was correct — reset login failure counters for both buckets
     from backend.app.api.routes.mfa import clear_failed_attempts
 
-    await clear_failed_attempts(db, user.username, event_type=EventType.LOGIN_ATTEMPT)
+    await clear_failed_attempts(db, login_bucket, event_type=EventType.LOGIN_ATTEMPT)
     await clear_failed_attempts(db, client_ip, event_type=EventType.LOGIN_IP)
 
     methods = await login_mfa_methods(db, user.id)
@@ -563,7 +579,9 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             # H-1: only transmit over HTTPS so the binding cookie can't be intercepted
             # on mixed-content deployments.  Falls back to False on plain HTTP so tests
             # and local development still work (the client wouldn't send it otherwise).
-            secure=raw_request.url.scheme == "https",
+            # #615: FORCE_SECURE_COOKIES (or a trusted X-Forwarded-Proto) forces it on
+            # for proxied deployments where the ASGI scheme is not authoritative.
+            secure=_cookie_secure(raw_request),
             samesite="lax",
             max_age=300,
             path="/api/v1/auth/2fa",
@@ -574,15 +592,11 @@ async def login(raw_request: Request, request: LoginRequest, response: Response,
             two_fa_methods=methods,
         )
 
-    # No 2FA — issue full token immediately. Session lifetime honours the
-    # admin-configurable ceiling (#1706); resolver clamps to [1h, 720h].
     access_token_expires = timedelta(minutes=await resolve_session_max_minutes(db))
     access_token = create_access_token(data={"sub": user.username}, expires_delta=access_token_expires)
 
     return LoginResponse(
-        access_token=access_token,
-        token_type="bearer",
-        user=_user_to_response(user),
+        **await login_credential(db, raw_request, response, access_token), user=_user_to_response(user)
     )
 
 
@@ -701,21 +715,12 @@ async def get_current_user_info(
 
 @router.post("/refresh", response_model=LoginResponse)
 async def refresh_token(
+    raw_request: Request,
+    response: Response,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)] = None,
     db: AsyncSession = DB_SESSION,
 ):
-    """Silently renew a still-valid JWT before it expires.
-
-    The SPA calls this shortly before the current token's ``exp`` so long-running
-    sessions don't force a full re-login (and, for SSO users, a full IdP round-trip)
-    just because the tab was left open past the session lifetime. Requires the
-    presented token to still be valid — this is a sliding renewal, not a way to
-    resurrect an expired or revoked session; those still require login/OIDC.
-
-    Rotates the token: the presented jti is revoked (single use) and a new token
-    with a fresh expiry is returned, honouring the same admin-configurable
-    ``session_max_hours`` ceiling as ``/auth/login``.
-    """
+    """Renew a valid session within its configured lifetime."""
     if credentials is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -723,8 +728,15 @@ async def refresh_token(
             headers={"WWW-Authenticate": "Bearer"},
         )
     token = credentials.credentials
+    access = browser_access(raw_request)
     if token.startswith("bb_"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="API keys do not support refresh")
+        if access is None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="API keys do not support refresh")
+        key = await _validate_api_key(db, token, report_expired=True)
+        if key is None:
+            raise HTTPException(401, "Invalid API key")
+        renewed = await renew_browser_session(db, raw_request, response, access, token, expires_at=kiosk_expiry(key))
+        return LoginResponse(**renewed)
 
     try:
         payload = _jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
@@ -754,11 +766,28 @@ async def refresh_token(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    await revoke_jti(jti, datetime.fromtimestamp(exp, tz=timezone.utc), username=username)
+    # #616: absolute session cap — orig_iat marks the login that started this
+    # refresh chain and is preserved (never bumped) across rotations, so a
+    # token kept alive by refreshing still dies at the cap (admin sessions
+    # included; legacy tokens fall back to their own iat as chain origin).
+    orig_iat = payload.get("orig_iat") or iat or 0.0
+    absolute_cap = timedelta(hours=settings.session_absolute_max_hours)
+    if datetime.now(timezone.utc) - datetime.fromtimestamp(float(orig_iat), tz=timezone.utc) > absolute_cap:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     access_token_expires = timedelta(minutes=await resolve_session_max_minutes(db))
-    access_token = create_access_token(data={"sub": username}, expires_delta=access_token_expires)
+    access_token = create_access_token(data={"sub": username}, expires_delta=access_token_expires, orig_iat=orig_iat)
 
+    if access is not None:
+        return LoginResponse(
+            **await renew_browser_session(db, raw_request, response, access, access_token),
+            user=_user_to_response(user),
+        )
+    await revoke_jti(jti, datetime.fromtimestamp(exp, tz=timezone.utc), username=username)
     return LoginResponse(
         access_token=access_token,
         token_type="bearer",
@@ -769,16 +798,16 @@ async def refresh_token(
 @router.post("/logout")
 async def logout(
     raw_request: Request,
+    response: Response,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)] = None,
+    db: AsyncSession = DB_SESSION,
 ):
-    """Logout — revokes the current JWT so it cannot be reused after logout."""
-    if credentials is not None:
+    """End a cookie session or revoke the presented bearer JWT."""
+    if has_browser_cookie(raw_request):
+        await end_browser_session(db, raw_request, response)
+    elif credentials is not None and not credentials.credentials.startswith("bb_"):
         raw_token = credentials.credentials
-        # Nit2: Verify signature before revoking to prevent DoS-revoke attacks
-        # (an attacker crafting a token with an arbitrary jti cannot force
-        # revocation of a legitimate token because the signature check rejects it).
-        # Expired tokens are still accepted — the user is logging out and their
-        # token may have just expired; we still want to record the revocation.
+        # Verify the signature before recording revocation, even for expired JWTs.
         try:
             verified = _jwt.decode(
                 raw_token,

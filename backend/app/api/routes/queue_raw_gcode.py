@@ -82,6 +82,7 @@ async def stage_raw_gcode(
         raise HTTPException(409, "Confirm that the printer plate is ready.")
     item = PrintQueueItem(
         printer_id=data.printer_id,
+        label=data.label,
         archive_id=data.archive_id,
         library_file_id=data.library_file_id,
         scheduled_time=to_naive_utc(data.scheduled_time or datetime.now(timezone.utc)),

@@ -99,13 +99,13 @@ from backend.app.services.queue_model_candidates import (
     LibraryRowClaims as LibraryRowClaims,
     _candidates_for as _candidates_for,
     _ModelCandidate as _ModelCandidate,
-    _sliced_for_model as _sliced_for_model,
     dispatch_mapping,
     h3c_mapping_nozzle_error,
     h3c_preflight_nozzle_error,
     known_nozzle_mismatch,
     scoped_model_printer_query,
 )
+from backend.app.services.queue_model_compat import sliced_model_conflict
 from backend.app.services.queue_print_attribution import QueuePrintAttribution
 from backend.app.services.queue_printer_power import power_on_and_wait
 from backend.app.services.queue_source_metadata import effective_dispatch_plate_id
@@ -1444,6 +1444,13 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
         item.nozzle_mapping = variant.nozzle_mapping
         item.filament_overrides = variant.filament_overrides
         item.required_filament_types = variant.required_filament_types
+        # Each candidate is its own slice, so an inherited plate-clear declaration
+        # follows the file that actually runs. A value the client set itself
+        # stays, in both directions (#630). Both sides are read with a default:
+        # the pick is exercised with lightweight stubs that model neither flag.
+        variant_clears_plate = getattr(variant, "clears_plate", None)
+        if variant_clears_plate is not None and not getattr(item, "clears_plate_explicit", False):
+            item.clears_plate = variant_clears_plate
         if variant.print_time_seconds is not None:
             # The row carried the shortest candidate's estimate so SJF could order
             # it before a printer was known; now that one is chosen, record what is
@@ -2371,9 +2378,25 @@ class PrintScheduler(QueueFilamentMapping, QueuePrintAttribution):
             await self._power_off_if_needed(db, item)
             return
 
+        # Last line of defence for the rows that never passed an HTTP handler:
+        # jobs written before this guard existed, webhook adds, bulk moves. An
+        # A1 slice on a P1S drives the toolhead into the frame, which costs a
+        # machine rather than a print, so the job fails with a reason the user
+        # can act on instead of being sent.
+        sliced_conflict = sliced_model_conflict(archive, library_file, printer.model)
+        if sliced_conflict:
+            if not await self._fail_dispatch(db, item, sliced_conflict):
+                return
+            logger.error("Queue item %s: %s", item.id, sliced_conflict)
+            await self._power_off_if_needed(db, item)
+            return
+
         if archive:
             from backend.app.services.print_confirmation import initialize_queue_outcome
 
+            # The job's own declaration is *not* written onto the archive: for a
+            # job created from one, `archive` is that shared source record, and the
+            # completion handler reads the declaration from the run instead (#630).
             await initialize_queue_outcome(db, item, archive)
             await db.commit()
 

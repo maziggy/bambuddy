@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import defusedxml.ElementTree as ET
+from fastapi import HTTPException
 
 MIB = 1024 * 1024
 MAX_UPLOAD_BYTES = 256 * MIB
@@ -83,6 +84,20 @@ async def read_upload_limited(upload: Any, *, max_bytes: int = MAX_UPLOAD_BYTES,
             raise ArchiveBudgetError(f"upload exceeds {max_bytes} byte limit")
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+async def read_upload_or_http_413(upload: Any, *, max_bytes: int | None = None) -> bytes:
+    """Read an upload with a byte cap; overflow maps to HTTP 413.
+
+    Route-side convenience wrapper so call sites don't each reimplement the
+    ArchiveBudgetError-to-413 translation. ``max_bytes=None`` resolves the
+    module-level default at call time (handy for tests and budget tuning).
+    """
+    limit = MAX_UPLOAD_BYTES if max_bytes is None else max_bytes
+    try:
+        return await read_upload_limited(upload, max_bytes=limit)
+    except ArchiveBudgetError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
 
 
 def _normalised_member_name(name: str) -> str:

@@ -1,7 +1,10 @@
 """Integration tests for SpoolBuddy API endpoints."""
 
+import json
 from datetime import datetime, timedelta, timezone
+from time import time
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
@@ -14,6 +17,20 @@ from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
 from backend.app.services.spoolman import SpoolmanNotFoundError, SpoolmanUnavailableError
 
 API = "/api/v1/spoolbuddy"
+WRITE_ID = "00000000-0000-4000-8000-000000000417"
+
+
+def _write_payload(spool_id, data_origin="local", *, started_tag_uid=None) -> str:
+    return json.dumps(
+        {
+            "spool_id": spool_id,
+            "write_id": WRITE_ID,
+            "expires_at": time() + 60,
+            "started_tag_uid": started_tag_uid,
+            "ndef_data_hex": "DEAD",
+            "data_origin": data_origin,
+        }
+    )
 
 
 @pytest.fixture
@@ -498,8 +515,6 @@ class TestNfcEndpoints:
         older one), so the dashboard shows the wrong spool when the tag is
         scanned.
         """
-        import json as _json
-
         from backend.app.models.settings import Settings
         from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
 
@@ -508,7 +523,7 @@ class TestNfcEndpoints:
         await device_factory(
             device_id="sb-write",
             pending_command="write_tag",
-            pending_write_payload=_json.dumps({"spool_id": 22, "ndef_data_hex": "DEAD", "data_origin": "spoolman"}),
+            pending_write_payload=_write_payload(22, "spoolman", started_tag_uid="DEADBEEF"),
         )
         await db_session.commit()
 
@@ -539,6 +554,7 @@ class TestNfcEndpoints:
                 json={
                     "device_id": "sb-write",
                     "spool_id": 22,
+                    "write_id": WRITE_ID,
                     "tag_uid": "DEADBEEF",
                     "success": True,
                 },
@@ -597,7 +613,7 @@ class TestWriteTagEndpoints:
             mock_ws.broadcast = AsyncMock()
             hb = await async_client.post(
                 f"{API}/devices/{device.device_id}/heartbeat",
-                json={"nfc_ok": True, "scale_ok": True, "uptime_s": 10},
+                json={"nfc_ok": True, "scale_ok": True, "uptime_s": 10, "supports_guarded_writes": True},
             )
 
         hb_data = hb.json()
@@ -623,7 +639,7 @@ class TestWriteTagEndpoints:
             mock_ws.broadcast = AsyncMock()
             hb1 = await async_client.post(
                 f"{API}/devices/{device.device_id}/heartbeat",
-                json={"nfc_ok": True, "scale_ok": True, "uptime_s": 10},
+                json={"nfc_ok": True, "scale_ok": True, "uptime_s": 10, "supports_guarded_writes": True},
             )
         assert hb1.json()["pending_command"] == "write_tag"
 
@@ -632,7 +648,7 @@ class TestWriteTagEndpoints:
             mock_ws.broadcast = AsyncMock()
             hb2 = await async_client.post(
                 f"{API}/devices/{device.device_id}/heartbeat",
-                json={"nfc_ok": True, "scale_ok": True, "uptime_s": 20},
+                json={"nfc_ok": True, "scale_ok": True, "uptime_s": 20, "supports_guarded_writes": True},
             )
         assert hb2.json()["pending_command"] == "write_tag"
 
@@ -661,8 +677,12 @@ class TestWriteTagEndpoints:
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_write_result_success_links_tag(self, async_client: AsyncClient, device_factory, spool_factory):
-        device = await device_factory(device_id="sb-wr", pending_command="write_tag")
         spool = await spool_factory(material="PLA", tag_uid=None)
+        device = await device_factory(
+            device_id="sb-wr",
+            pending_command="write_tag",
+            pending_write_payload=_write_payload(spool.id, started_tag_uid="04AABB11223344"),
+        )
 
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
             mock_ws.broadcast = AsyncMock()
@@ -671,6 +691,7 @@ class TestWriteTagEndpoints:
                 json={
                     "device_id": device.device_id,
                     "spool_id": spool.id,
+                    "write_id": WRITE_ID,
                     "tag_uid": "04AABB11223344",
                     "success": True,
                 },
@@ -691,11 +712,14 @@ class TestWriteTagEndpoints:
         assert spool_data["encode_time"] is not None
 
     async def _write_result(self, async_client: AsyncClient, device_id: str, spool_id: int, tag_uid: str):
+        requested = {"spool_id": spool_id, "write_id": WRITE_ID, "tag_uid": tag_uid}
+        check = await async_client.post(f"{API}/devices/{device_id}/check-write", json=requested)
+        assert check.json()["status"] == "active"
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
             mock_ws.broadcast = AsyncMock()
             resp = await async_client.post(
                 f"{API}/nfc/write-result",
-                json={"device_id": device_id, "spool_id": spool_id, "tag_uid": tag_uid, "success": True},
+                json={**requested, "device_id": device_id, "success": True},
             )
         assert resp.status_code == 200
 
@@ -706,9 +730,11 @@ class TestWriteTagEndpoints:
     ):
         """#3505: the tag now holds spool B's data, so spool A gives it up;
         before, both kept the UID and a scan found A."""
-        device = await device_factory(device_id="sb-move", pending_command="write_tag")
         spool_a = await spool_factory(tag_uid="04AABB11223344", tag_type="ntag")
         spool_b = await spool_factory(tag_uid=None)
+        device = await device_factory(
+            device_id="sb-move", pending_command="write_tag", pending_write_payload=_write_payload(spool_b.id)
+        )
 
         # The daemon reports the UID in any case; the stored one is upper case.
         await self._write_result(async_client, device.device_id, spool_b.id, "04aabb11223344")
@@ -727,9 +753,11 @@ class TestWriteTagEndpoints:
     async def test_an_archived_spool_gives_up_the_written_tag(
         self, async_client: AsyncClient, db_session: AsyncSession, device_factory, spool_factory
     ):
-        device = await device_factory(device_id="sb-move-arch", pending_command="write_tag")
         archived = await spool_factory(tag_uid="04AABB11223355", archived_at=datetime.now(timezone.utc))
         spool = await spool_factory(tag_uid=None)
+        device = await device_factory(
+            device_id="sb-move-arch", pending_command="write_tag", pending_write_payload=_write_payload(spool.id)
+        )
 
         await self._write_result(async_client, device.device_id, spool.id, "04AABB11223355")
 
@@ -741,8 +769,10 @@ class TestWriteTagEndpoints:
     async def test_writing_a_spool_its_own_tag_again_keeps_it(
         self, async_client: AsyncClient, db_session: AsyncSession, device_factory, spool_factory, caplog
     ):
-        device = await device_factory(device_id="sb-rewrite", pending_command="write_tag")
         spool = await spool_factory(tag_uid="04AABB11223366", tag_type="ntag")
+        device = await device_factory(
+            device_id="sb-rewrite", pending_command="write_tag", pending_write_payload=_write_payload(spool.id)
+        )
 
         with caplog.at_level("INFO", logger="backend.app.api.routes.spoolbuddy"):
             await self._write_result(async_client, device.device_id, spool.id, "04AABB11223366")
@@ -757,8 +787,10 @@ class TestWriteTagEndpoints:
     async def test_write_result_failure_broadcasts_error(
         self, async_client: AsyncClient, device_factory, spool_factory
     ):
-        device = await device_factory(device_id="sb-wr-fail", pending_command="write_tag")
         spool = await spool_factory(material="PLA", tag_uid=None)
+        device = await device_factory(
+            device_id="sb-wr-fail", pending_command="write_tag", pending_write_payload=_write_payload(spool.id)
+        )
 
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
             mock_ws.broadcast = AsyncMock()
@@ -769,6 +801,7 @@ class TestWriteTagEndpoints:
                     "spool_id": spool.id,
                     "tag_uid": "04AABBCC",
                     "success": False,
+                    "write_id": WRITE_ID,
                     "message": "Write or verification failed",
                 },
             )
@@ -785,12 +818,12 @@ class TestWriteTagEndpoints:
     @pytest.mark.asyncio
     @pytest.mark.integration
     async def test_write_result_clears_pending_command(self, async_client: AsyncClient, device_factory, spool_factory):
+        spool = await spool_factory()
         device = await device_factory(
             device_id="sb-wr-clear",
             pending_command="write_tag",
-            pending_write_payload='{"spool_id": 1, "ndef_data_hex": "E110120003"}',
+            pending_write_payload=_write_payload(spool.id, started_tag_uid="AABBCCDD"),
         )
-        spool = await spool_factory()
 
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
             mock_ws.broadcast = AsyncMock()
@@ -801,6 +834,7 @@ class TestWriteTagEndpoints:
                     "spool_id": spool.id,
                     "tag_uid": "AABBCCDD",
                     "success": True,
+                    "write_id": WRITE_ID,
                 },
             )
 
@@ -821,13 +855,15 @@ class TestWriteTagEndpoints:
         spool = await spool_factory()
 
         # Queue a write
-        await async_client.post(
+        queued = await async_client.post(
             f"{API}/nfc/write-tag",
             json={"device_id": device.device_id, "spool_id": spool.id},
         )
 
         # Cancel it
-        resp = await async_client.post(f"{API}/devices/{device.device_id}/cancel-write", json={})
+        resp = await async_client.post(
+            f"{API}/devices/{device.device_id}/cancel-write", json={"write_id": queued.json()["write_id"]}
+        )
         assert resp.status_code == 200
 
         # Heartbeat should have no pending command
@@ -844,6 +880,106 @@ class TestWriteTagEndpoints:
     async def test_cancel_write_unknown_device_404(self, async_client: AsyncClient):
         resp = await async_client.post(f"{API}/devices/ghost/cancel-write", json={})
         assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        "ended_by", ["cancel", "expiry", "expiry_without_heartbeat", "replacement", "tare", "old_daemon", "wrong_tag"]
+    )
+    async def test_ended_write_never_links_the_reported_tag(
+        self, async_client: AsyncClient, device_factory, spool_factory, monkeypatch, ended_by
+    ):
+        device = await device_factory()
+        spool = await spool_factory()
+        write_id = str(uuid4())
+        tag_uid = "04AABB11223344"
+        request = {"device_id": device.device_id, "spool_id": spool.id, "write_id": write_id}
+        device_path = f"{API}/devices/{device.device_id}"
+        with patch("backend.app.api.routes.spoolbuddy.ws_manager") as ws:
+            ws.broadcast = AsyncMock()
+            queued = await async_client.post(f"{API}/nfc/write-tag", json={**request, "expected_tag_uid": tag_uid})
+            assert queued.json()["write_id"] == write_id
+            assert queued.json()["expires_in"] == 60
+            heartbeat = await async_client.post(f"{device_path}/heartbeat", json={"supports_guarded_writes": True})
+            assert heartbeat.json()["pending_write_payload"]["write_id"] == write_id
+
+            if ended_by == "cancel":
+                await async_client.post(f"{device_path}/cancel-write", json={"write_id": write_id})
+            elif ended_by in ("expiry", "expiry_without_heartbeat"):
+                future = time() + 61
+                monkeypatch.setattr(spoolbuddy_routes, "_write_clock", lambda: future)
+                if ended_by == "expiry":
+                    heartbeat = await async_client.post(
+                        f"{device_path}/heartbeat", json={"supports_guarded_writes": True}
+                    )
+                    assert heartbeat.json()["pending_write_payload"] is None
+            elif ended_by == "replacement":
+                replacement = await async_client.post(
+                    f"{API}/nfc/write-tag", json={**request, "write_id": str(uuid4())}
+                )
+                replacement_id = replacement.json()["write_id"]
+                await async_client.post(f"{device_path}/cancel-write", json={"write_id": write_id})
+            elif ended_by == "tare":
+                tare = await async_client.post(f"{device_path}/calibration/tare")
+                assert tare.status_code == 200
+            elif ended_by == "old_daemon":
+                heartbeat = await async_client.post(f"{device_path}/heartbeat", json={})
+                assert heartbeat.json()["pending_command"] is None
+                assert any(call.args[0].get("reason") == "daemon_outdated" for call in ws.broadcast.await_args_list)
+            else:
+                tag_uid = "04AABB11223355"
+
+            check = await async_client.post(f"{device_path}/check-write", json={**request, "tag_uid": tag_uid})
+            assert check.json()["status"] == ("wrong_tag" if ended_by == "wrong_tag" else "ignored")
+            result = await async_client.post(
+                f"{API}/nfc/write-result", json={**request, "tag_uid": tag_uid, "success": True}
+            )
+            assert result.json() == {"status": "ignored", "linked": False}
+            assert all(call.args[0]["type"] != "spoolbuddy_tag_written" for call in ws.broadcast.await_args_list)
+
+            if ended_by == "replacement":
+                heartbeat = await async_client.post(f"{device_path}/heartbeat", json={"supports_guarded_writes": True})
+                assert heartbeat.json()["pending_write_payload"]["write_id"] == replacement_id
+
+        spool_result = await async_client.get(f"/api/v1/inventory/spools/{spool.id}")
+        assert spool_result.json()["tag_uid"] is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_claim_reserves_the_reader_and_binds_success_to_its_uid(
+        self, async_client: AsyncClient, device_factory, spool_factory
+    ):
+        device = await device_factory()
+        spool = await spool_factory()
+        path = f"{API}/devices/{device.device_id}"
+        request = {"device_id": device.device_id, "spool_id": spool.id}
+        queued = await async_client.post(f"{API}/nfc/write-tag", json=request)
+        write_id = queued.json()["write_id"]
+        report = {**request, "write_id": write_id, "tag_uid": "04AABB11223344", "success": True}
+        assert (await async_client.post(f"{API}/nfc/write-result", json=report)).json()["status"] == "ignored"
+        assert (await async_client.post(f"{path}/cancel-write", json={})).json()["status"] == "ignored"
+        check = await async_client.post(f"{path}/check-write", json=report)
+        assert check.json() == {"status": "active", "expires_in": 30}
+        assert (await async_client.post(f"{path}/check-write", json=report)).json()["status"] == "ignored"
+        assert (await async_client.post(f"{path}/cancel-write", json={"write_id": write_id})).status_code == 409
+        assert (await async_client.post(f"{API}/nfc/write-tag", json=request)).status_code == 409
+        system = await async_client.post(
+            f"{path}/system/command-result", json={"command": "write_tag", "success": True}
+        )
+        assert system.status_code == 400
+
+        diagnostic = await async_client.post(
+            f"{API}/diagnostics/{device.device_id}/result",
+            json={"diagnostic": "nfc", "success": True, "output": "", "exit_code": 0},
+        )
+        assert diagnostic.status_code == 200
+        assert (await async_client.post(f"{path}/update-status", json={"status": "complete"})).status_code == 200
+        wrong = await async_client.post(
+            f"{API}/nfc/write-result", json={**report, "tag_uid": "04AABB11223355", "success": False}
+        )
+        assert wrong.json()["status"] == "ignored"
+        assert (await async_client.post(f"{API}/nfc/write-result", json=report)).json()["status"] == "ok"
+        assert (await async_client.post(f"{API}/nfc/write-result", json=report)).json()["status"] == "ignored"
 
     @pytest.mark.asyncio
     @pytest.mark.integration
@@ -867,7 +1003,7 @@ class TestWriteTagEndpoints:
             mock_ws.broadcast = AsyncMock()
             hb = await async_client.post(
                 f"{API}/devices/{device.device_id}/heartbeat",
-                json={"nfc_ok": True, "scale_ok": True, "uptime_s": 10},
+                json={"nfc_ok": True, "scale_ok": True, "uptime_s": 10, "supports_guarded_writes": True},
             )
 
         payload = hb.json()["pending_write_payload"]
@@ -2210,12 +2346,10 @@ class TestNfcWriteResultSpoolman:
         self, async_client: AsyncClient, device_factory, spoolman_settings
     ):
         """Successful write for a Spoolman spool calls merge_spool_extra with extra.tag."""
-        import json as _json
-
         await device_factory(
             device_id="sb-wr-sm",
             pending_command="write_tag",
-            pending_write_payload=_json.dumps({"spool_id": 55, "ndef_data_hex": "deadbeef", "data_origin": "spoolman"}),
+            pending_write_payload=_write_payload(55, "spoolman", started_tag_uid="AABBCCDD11223344"),
         )
         mock_client = _mock_spoolman_client()
         mock_client.merge_spool_extra = AsyncMock(return_value={"id": 55})
@@ -2237,6 +2371,7 @@ class TestNfcWriteResultSpoolman:
                 json={
                     "device_id": "sb-wr-sm",
                     "spool_id": 55,
+                    "write_id": WRITE_ID,
                     "tag_uid": "AABBCCDD11223344",
                     "success": True,
                 },
@@ -2252,12 +2387,10 @@ class TestNfcWriteResultSpoolman:
     @pytest.mark.integration
     async def test_failure_does_not_call_spoolman(self, async_client: AsyncClient, device_factory, spoolman_settings):
         """Failed write never calls Spoolman update."""
-        import json as _json
-
         await device_factory(
             device_id="sb-wr-fail",
             pending_command="write_tag",
-            pending_write_payload=_json.dumps({"spool_id": 66, "ndef_data_hex": "deadbeef", "data_origin": "spoolman"}),
+            pending_write_payload=_write_payload(66, "spoolman"),
         )
         mock_client = _mock_spoolman_client()
 
@@ -2274,6 +2407,7 @@ class TestNfcWriteResultSpoolman:
                 json={
                     "device_id": "sb-wr-fail",
                     "spool_id": 66,
+                    "write_id": WRITE_ID,
                     "tag_uid": "AABBCCDD11223344",
                     "success": False,
                     "message": "write timeout",
@@ -2291,15 +2425,11 @@ class TestNfcWriteResultSpoolman:
         self, async_client: AsyncClient, device_factory, spool_factory, db_session
     ):
         """Successful write for a local spool still updates local DB tag_uid."""
-        import json as _json
-
         spool = await spool_factory()
         await device_factory(
             device_id="sb-wr-local",
             pending_command="write_tag",
-            pending_write_payload=_json.dumps(
-                {"spool_id": spool.id, "ndef_data_hex": "deadbeef", "data_origin": "local"}
-            ),
+            pending_write_payload=_write_payload(spool.id, started_tag_uid="DEADBEEF12345678"),
         )
 
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
@@ -2309,6 +2439,7 @@ class TestNfcWriteResultSpoolman:
                 json={
                     "device_id": "sb-wr-local",
                     "spool_id": spool.id,
+                    "write_id": WRITE_ID,
                     "tag_uid": "DEADBEEF12345678",
                     "success": True,
                 },
@@ -2400,12 +2531,10 @@ class TestNfcWriteResultSpoolmanSecurityFixes:
         self, async_client: AsyncClient, device_factory, db_session, spoolman_settings
     ):
         """If Spoolman client raises, device pending_command is still cleared in DB."""
-        import json as _json
-
         device = await device_factory(
             device_id="sb-exc-safe",
             pending_command="write_tag",
-            pending_write_payload=_json.dumps({"spool_id": 77, "ndef_data_hex": "deadbeef", "data_origin": "spoolman"}),
+            pending_write_payload=_write_payload(77, "spoolman", started_tag_uid="AABBCCDD11223344"),
         )
         mock_client = _mock_spoolman_client()
         mock_client.merge_spool_extra = AsyncMock(side_effect=Exception("connection refused"))
@@ -2427,6 +2556,7 @@ class TestNfcWriteResultSpoolmanSecurityFixes:
                 json={
                     "device_id": "sb-exc-safe",
                     "spool_id": 77,
+                    "write_id": WRITE_ID,
                     "tag_uid": "AABBCCDD11223344",
                     "success": True,
                 },
@@ -2448,12 +2578,10 @@ class TestNfcWriteResultSpoolmanSecurityFixes:
         self, async_client: AsyncClient, device_factory, db_session, spoolman_settings
     ):
         """SpoolmanNotFoundError from merge_spool_extra must clear device state and broadcast link_failed."""
-        import json as _json
-
         device = await device_factory(
             device_id="sb-notfound",
             pending_command="write_tag",
-            pending_write_payload=_json.dumps({"spool_id": 55, "ndef_data_hex": "deadbeef", "data_origin": "spoolman"}),
+            pending_write_payload=_write_payload(55, "spoolman", started_tag_uid="AABBCCDD11223344"),
         )
         mock_client = _mock_spoolman_client()
         mock_client.merge_spool_extra = AsyncMock(side_effect=SpoolmanNotFoundError("Spool 55 not found"))
@@ -2475,6 +2603,7 @@ class TestNfcWriteResultSpoolmanSecurityFixes:
                 json={
                     "device_id": "sb-notfound",
                     "spool_id": 55,
+                    "write_id": WRITE_ID,
                     "tag_uid": "AABBCCDD11223344",
                     "success": True,
                 },
@@ -2496,25 +2625,23 @@ class TestNfcWriteResultOrphanedSpool:
     @pytest.mark.integration
     async def test_local_spool_deleted_before_write_back(self, async_client: AsyncClient, device_factory, db_session):
         """When local spool is deleted between write-queue and write-result, return linked=False and broadcast link_failed."""
-        import json as _json
-
         device = await device_factory(
             device_id="sb-orphan",
             pending_command="write_tag",
-            pending_write_payload=_json.dumps(
-                {
-                    "spool_id": 99999,  # non-existent spool
-                    "ndef_data_hex": "aabbccdd",
-                    "data_origin": "local",
-                }
-            ),
+            pending_write_payload=_write_payload(99999, started_tag_uid="AABBCCDD"),
         )
 
         with patch("backend.app.api.routes.spoolbuddy.ws_manager") as mock_ws:
             mock_ws.broadcast = AsyncMock()
             resp = await async_client.post(
                 f"{API}/nfc/write-result",
-                json={"device_id": device.device_id, "spool_id": 99999, "success": True, "tag_uid": "AABBCCDD"},
+                json={
+                    "device_id": device.device_id,
+                    "spool_id": 99999,
+                    "write_id": WRITE_ID,
+                    "success": True,
+                    "tag_uid": "AABBCCDD",
+                },
             )
 
         assert resp.status_code == 200
@@ -2560,10 +2687,10 @@ class TestNfcWriteResultInputValidation:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_malformed_pending_payload_falls_back_to_local(
+    async def test_malformed_pending_payload_cannot_link_a_spool(
         self, async_client: AsyncClient, device_factory, spool_factory, db_session
     ):
-        """Corrupted pending_write_payload JSON falls back to local mode gracefully."""
+        """Corrupted pending_write_payload cannot authorize a result."""
         spool = await spool_factory()
         await device_factory(
             device_id="sb-corrupt-json",
@@ -2578,16 +2705,17 @@ class TestNfcWriteResultInputValidation:
                 json={
                     "device_id": "sb-corrupt-json",
                     "spool_id": spool.id,
+                    "write_id": WRITE_ID,
                     "tag_uid": "DEADBEEF12345678",
                     "success": True,
                 },
             )
 
-        # Must return 200, not 500
         assert resp.status_code == 200
-        # Falls back to local mode — tag written to DB
+        assert resp.json() == {"status": "ignored", "linked": False}
+        mock_ws.broadcast.assert_not_awaited()
         await db_session.refresh(spool)
-        assert spool.tag_uid == "DEADBEEF12345678"
+        assert spool.tag_uid is None
 
 
 # ============================================================================
@@ -2697,12 +2825,10 @@ class TestNfcWriteResultExceptionScrubbing:
         self, async_client: AsyncClient, device_factory, db_session, spoolman_settings
     ):
         """When Spoolman merge raises, WS message is generic; 'connection refused' absent."""
-        import json as _json
-
         await device_factory(
             device_id="sb-scrub-b5",
             pending_command="write_tag",
-            pending_write_payload=_json.dumps({"spool_id": 77, "ndef_data_hex": "deadbeef", "data_origin": "spoolman"}),
+            pending_write_payload=_write_payload(77, "spoolman", started_tag_uid="AABBCCDD11223344"),
         )
         mock_client = _mock_spoolman_client()
         mock_client.merge_spool_extra = AsyncMock(side_effect=Exception("connection refused to 192.168.1.1:7912"))
@@ -2724,6 +2850,7 @@ class TestNfcWriteResultExceptionScrubbing:
                 json={
                     "device_id": "sb-scrub-b5",
                     "spool_id": 77,
+                    "write_id": WRITE_ID,
                     "tag_uid": "AABBCCDD11223344",
                     "success": True,
                 },

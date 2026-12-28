@@ -18,9 +18,12 @@ Ignoring a path does not remove a file that is already tracked.
 recreates `static/`; Vite empties its output directory before writing the current
 bundle. Changes to source assets belong in `frontend/public/`.
 
-The checked-in `static/` bundle is intentional: the native in-app updater in
-`backend/app/api/routes/updates.py` supports installations without `npm` and uses
-the supplied bundle in that case. Keep this existing installation path working.
+The native in-app updater uses the checked-in `static/` bundle from the verified
+release. It prepares Python wheels from `requirements.lock.txt`, using the
+build tools pinned in `requirements-native-build.lock.txt` in a temporary
+environment. Both lockfiles must come from the same verified release.
+When a dependency's native extension must be built from source, the update
+requires the system C/C++ toolchain and headers for the installed Python version.
 Before preparing a release, rebuild from the current source and commit the
 complete resulting delivery bundle, including deleted obsolete chunks. Docker
 and Windows installer builds independently rebuild the frontend from source.

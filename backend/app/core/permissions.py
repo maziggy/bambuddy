@@ -45,6 +45,9 @@ class Permission(StrEnum):
     QUEUE_READ_OWN = "queue:read_own"
     QUEUE_READ_ALL = "queue:read_all"
     QUEUE_CREATE = "queue:create"  # Create queue items, including ASAP items eligible for immediate dispatch
+    # Print a job nobody reviewed. Without it every job this user queues is
+    # staged and waits for someone who has the permission to start it (#625).
+    QUEUE_START_UNREVIEWED = "queue:start_unreviewed"
     QUEUE_UPDATE_OWN = "queue:update_own"
     QUEUE_UPDATE_ALL = "queue:update_all"
     QUEUE_DELETE_OWN = "queue:delete_own"
@@ -245,6 +248,7 @@ PERMISSION_CATEGORIES = {
         Permission.QUEUE_READ_OWN,
         Permission.QUEUE_READ_ALL,
         Permission.QUEUE_CREATE,
+        Permission.QUEUE_START_UNREVIEWED,
         Permission.QUEUE_UPDATE_OWN,
         Permission.QUEUE_UPDATE_ALL,
         Permission.QUEUE_DELETE_OWN,
@@ -438,9 +442,10 @@ DEFAULT_GROUPS = {
             Permission.ARCHIVES_UPDATE_OWN.value,
             Permission.ARCHIVES_DELETE_OWN.value,
             Permission.ARCHIVES_REPRINT_OWN.value,
-            # Queue - own items only
+            # Queue - own items only, but an operator may start what they queue
             Permission.QUEUE_READ_OWN.value,
             Permission.QUEUE_CREATE.value,
+            Permission.QUEUE_START_UNREVIEWED.value,
             Permission.QUEUE_UPDATE_OWN.value,
             Permission.QUEUE_DELETE_OWN.value,
             Permission.QUEUE_REORDER.value,
@@ -523,8 +528,8 @@ DEFAULT_GROUPS = {
             Permission.EXTERNAL_LINKS_CREATE.value,
             Permission.EXTERNAL_LINKS_UPDATE.value,
             Permission.EXTERNAL_LINKS_DELETE.value,
-            # Discovery
-            Permission.DISCOVERY_SCAN.value,
+            # Discovery is deliberately NOT here: subnet scanning turns the
+            # host into a network prober and is admin-granted only (#604).
             # Firmware - read only
             Permission.FIRMWARE_READ.value,
             # Stats & History

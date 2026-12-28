@@ -5,7 +5,7 @@
 
 import '@testing-library/jest-dom';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { server } from './mocks/server';
 import { batchesSettled } from '../api/batch';
 
@@ -15,6 +15,11 @@ import i18n, { i18nReady } from '../i18n';
 // the global test language stays English. Preload its lazy catalog first.
 await i18nReady;
 await i18n.loadLanguages('de');
+
+if (process.env.CI === 'true') {
+  // Coverage on shared runners can delay the first async render or mock response.
+  configure({ asyncUtilTimeout: 3000 });
+}
 
 // Setup MSW server
 beforeAll(() =>

@@ -633,12 +633,17 @@ export const inventoryMaintenanceMethods = {
       token ? `/camwall/printers?token=${encodeURIComponent(token)}` : '/camwall/printers',
     ),
 
-  getOverlayStatus: (printerId: number, token?: string) =>
-    request<OverlayStatus>(
-      token
-        ? `/printers/${printerId}/overlay-status?token=${encodeURIComponent(token)}`
-        : `/printers/${printerId}/overlay-status`,
-    ),
+  getOverlayStatus: (printerId: number, token: string) =>
+    request<OverlayStatus>(`/printers/${printerId}/overlay-status`, {
+      headers: { 'X-PrintOps-Overlay-Token': token },
+    }),
+
+  getOverlayStreamGrant: (printerId: number, token: string, signal: AbortSignal) =>
+    request<{ token: string | null }>(`/printers/${printerId}/overlay-stream-grant`, {
+      method: 'POST',
+      headers: { 'X-PrintOps-Overlay-Token': token },
+      signal,
+    }),
 
   getCameraStreamUrl: (printerId: number, fps = 10) =>
     withStreamToken(`${API_BASE}/printers/${printerId}/camera/stream?fps=${fps}`),

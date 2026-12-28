@@ -78,6 +78,7 @@ async def test_only_material_can_be_added_and_uses_its_own_minimum(async_client,
         "quantity": "2.250001",
         "unit_code": "MTR",
         "unit_label": "Metre",
+        "demands": [],
     }
     assert (await async_client.get(SHOPPING_LIST)).json() == [result.json()]
 
@@ -225,9 +226,12 @@ async def test_startup_metadata_adds_shopping_list_to_an_existing_database(test_
     metadata = load_all_models()
     async with test_engine.begin() as conn:
         await conn.exec_driver_sql("DROP TABLE IF EXISTS warehouse_purchase_orders")
+        await conn.exec_driver_sql("DROP TABLE IF EXISTS warehouse_shopping_list_demands")
         await conn.exec_driver_sql("DROP TABLE IF EXISTS warehouse_shopping_list_items")
         await conn.run_sync(metadata.create_all)
         await conn.run_sync(metadata.create_all)
         tables = await conn.run_sync(lambda connection: inspect(connection).get_table_names())
 
-    assert {"warehouse_shopping_list_items", "warehouse_purchase_orders"} <= set(tables)
+    assert {"warehouse_shopping_list_items", "warehouse_shopping_list_demands", "warehouse_purchase_orders"} <= set(
+        tables
+    )

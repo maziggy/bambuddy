@@ -1,6 +1,7 @@
 """Resolve media by the print that actually produced it."""
 
 import asyncio
+import logging
 from pathlib import Path
 
 from sqlalchemy import select
@@ -9,6 +10,8 @@ from backend.app.models.archive import PrintArchive
 from backend.app.models.print_log import INCLUDE_OPEN_RUNS, RUN_OPEN, PrintLogEntry
 from backend.app.utils.archive_paths import archive_dir
 from backend.app.utils.safe_path import assert_under, safe_join_under
+
+logger = logging.getLogger(__name__)
 
 
 async def run_of(db, archive_id, run_id, *, printer_id=None):
@@ -40,6 +43,12 @@ async def record_finish_photo(db, archive_id, filename, *, run_id=None, printer_
         run.photos = list(dict.fromkeys([*(run.photos or []), filename]))
     archive.photos = list(dict.fromkeys([*(archive.photos or []), filename]))
     await db.commit()
+    from backend.app.core.websocket import ws_manager
+
+    try:
+        await ws_manager.send_archive_updated({"id": archive_id, "photos_updated": True})
+    except Exception:
+        logger.debug("Could not announce finish photo for archive %s", archive_id, exc_info=True)
     return True
 
 

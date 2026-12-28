@@ -24,8 +24,10 @@ _ACTIVE_DEVICES = select(func.count(PrinterIdentity.id)).where(PrinterIdentity.i
 
 async def get_prometheus_settings(db: AsyncSession) -> tuple[bool, str]:
     """Get Prometheus settings from database."""
+    from backend.app.services.secret_fields import decrypt_setting_value
+
     result = await db.execute(select(Settings).where(Settings.key.in_(["prometheus_enabled", "prometheus_token"])))
-    settings_dict = {s.key: s.value for s in result.scalars().all()}
+    settings_dict = {s.key: decrypt_setting_value(s.key, s.value) for s in result.scalars().all()}
 
     enabled = settings_dict.get("prometheus_enabled", "false").lower() == "true"
     token = settings_dict.get("prometheus_token", "")

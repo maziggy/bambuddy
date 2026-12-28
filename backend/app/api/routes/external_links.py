@@ -4,6 +4,7 @@ import logging
 import uuid
 from pathlib import Path
 
+import defusedxml.ElementTree as SafeET
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
@@ -21,15 +22,69 @@ from backend.app.schemas.external_link import (
     ExternalLinkResponse,
     ExternalLinkUpdate,
 )
+from backend.app.utils.archive_budget import MIB, ArchiveBudgetError, read_upload_limited
 from backend.app.utils.safe_logging import url_for_log
 
 # Directory for storing custom icons
 ICONS_DIR = app_settings.base_dir / "icons"
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico"}
+# Sidebar icons are small; 2 MiB matches the business-profile logo budget.
+MAX_ICON_UPLOAD_BYTES = 2 * MIB
+
+# Magic-byte signatures per raster icon extension. SVG is validated by
+# parsing (see _validate_svg_icon).
+_ICON_MAGIC_SIGNATURES = {
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".gif": (b"GIF87a", b"GIF89a"),
+    ".webp": (b"RIFF",),  # plus "WEBP" at offset 8, checked below
+    ".ico": (b"\x00\x00\x01\x00",),
+}
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/external-links", tags=["external-links"])
+
+
+def _validate_svg_icon(content: bytes) -> None:
+    """Reject SVGs that could execute script when served as image/svg+xml.
+
+    Strict-but-safe policy without a sanitizer dependency: parse with
+    defusedxml (blocks DTDs/XXE), require an <svg> root, and reject script
+    elements, on* event-handler attributes and javascript: URLs outright
+    rather than trying to strip them. Entity-encoded evasions are covered
+    because the check runs on the parsed, already-decoded tree.
+    """
+    try:
+        root = SafeET.fromstring(content)
+    except Exception as error:
+        raise HTTPException(400, "Icon file is not a valid SVG") from error
+    if root.tag.rsplit("}", 1)[-1].lower() != "svg":
+        raise HTTPException(400, "Icon file is not a valid SVG")
+    for element in root.iter():
+        if element.tag.rsplit("}", 1)[-1].lower() == "script":
+            raise HTTPException(400, "SVG icons must not contain scripts")
+        for attribute, value in element.attrib.items():
+            name = attribute.rsplit("}", 1)[-1].lower()
+            if name.startswith("on"):
+                raise HTTPException(400, "SVG icons must not contain event handlers")
+            if isinstance(value, str) and "javascript:" in value.lower():
+                raise HTTPException(400, "SVG icons must not contain javascript: URLs")
+
+
+def _validate_icon_content(content: bytes, ext: str) -> None:
+    """Sniff magic bytes so extensions cannot mislabel executable content."""
+    if ext == ".svg":
+        _validate_svg_icon(content)
+        return
+    signatures = _ICON_MAGIC_SIGNATURES[ext]
+    if ext == ".webp":
+        if len(content) < 12 or not content.startswith(b"RIFF") or content[8:12] != b"WEBP":
+            raise HTTPException(400, "Icon content does not match its file type")
+        return
+    if not any(content.startswith(signature) for signature in signatures):
+        raise HTTPException(400, "Icon content does not match its file type")
 
 
 @router.get("/", response_model=list[ExternalLinkResponse])
@@ -197,7 +252,11 @@ async def upload_icon(
     filepath = ICONS_DIR / filename
 
     # Save file
-    content = await file.read()
+    try:
+        content = await read_upload_limited(file, max_bytes=MAX_ICON_UPLOAD_BYTES)
+    except ArchiveBudgetError as exc:
+        raise HTTPException(413, str(exc)) from exc
+    _validate_icon_content(content, ext)
     with open(filepath, "wb") as f:
         f.write(content)
 

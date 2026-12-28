@@ -329,6 +329,10 @@ export default {
     installApp: '安装应用',
     installAppSuccess: 'PrintOps 已安装',
     installAppIosHint: '要在 iPhone 或 iPad 上安装 PrintOps：请点击 Safari 中的分享按钮，然后选择“添加到主屏幕”。',
+    more: '更多',
+    swUpdateReady: '新版本应用已就绪。',
+    swUpdateReload: '重新加载',
+    offlineBanner: '无网络连接 — PrintOps 处于离线状态，正在显示缓存数据。',
   },
 
   printops: {
@@ -1730,6 +1734,20 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "materialDemand": {
+        "title": "材料需求",
+        "originOffer": "报价",
+        "originOrder": "订单",
+        "position": "行项目",
+        "required": "需求",
+        "covered": "已覆盖",
+        "shortage": "缺口",
+        "handoff": "将缺口加入采购清单",
+        "handoffSuccess": "缺口已加入采购清单。",
+        "openShoppingList": "打开采购清单",
+        "noShortage": "没有可转移的缺口。",
+        "loadError": "无法加载材料需求。"
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "创建采购订单草稿",
@@ -3771,6 +3789,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: '订单编号',
+    filterOrderLabel: '按订单编号筛选',
+    changeOrderLabel: '修改订单编号',
+    clearOrderLabelHint: '留空可移除订单编号。',
     preheatProgress: {
       preheating: '预热中',
       heatSoak: '热浸',
@@ -6086,6 +6108,7 @@ export default {
       verifyingButton: '验证中...',
       backToLogin: '← 返回登录页面',
       orContinueWith: '或通过以下方式登录',
+      oidcStandaloneHint: '如果登录页面在 Safari 中打开，请在那里完成登录，然后返回 PrintOps。',
       signInWith: '使用 {{provider}} 登录',
       enterCode: '请输入验证码',
       sendCodeFailed: '验证码发送失败',
@@ -7401,6 +7424,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "混合配方",
+      hint: "服务器使用 Bambu Studio 和嵌入的配置进行切片。修改后的比例将保存在新的 3MF 文件中。",
+      recipe: "混合槽位 {{slot}}",
+      component: "耗材槽位 {{slot}} (%)",
+      start: "槽位 {{slot}} 的起始比例 (%)",
+      end: "槽位 {{slot}} 的结束比例 (%)",
+      invalidGradient: "请输入介于 0 和 100% 之间的起始和结束比例。",
+      invalidShares: "各项比例须大于零，总和须为 100%。",
+      unreadable: "无法读取此项目中的混合配方。",
+    },
     addSupportInterfaceFilament: '添加支撑接触面耗材',
     supportInterfaceFilament: '支撑接触面耗材（槽位 2）',
     searchPresets: "搜索配置",
@@ -8323,7 +8357,8 @@ useEmbedded: '使用文件内置设置',
       confirmTitle: '要从备份恢复吗？',
       confirmMessage: '将从此提交恢复所选类别。缺失的条目会被添加，已有条目保持不变。',
       confirmMessageOverwrite: '将从此提交恢复所选类别，并覆盖本地已存在的条目。此操作无法撤销。',
-      kprofilesOverwriteCaveat: 'K 值配置是例外：写入插槽总会替换打印机上的校准数据。',
+      kprofilesOverwriteCaveat: 'K 值配置是例外：写入插槽总会替换打印机上的校准数据。',
+      cloudProfilesNotRestored: '云端配置会被备份，但不会被恢复：写入 Bambu 或 Orca 账户属于另一项操作。恢复后需要在账户中重新创建。',
       tally: '已恢复 {{restored}} 项，跳过 {{skipped}} 项，失败 {{failed}} 项',
       reloadHint: '请重新加载 PrintOps，以便恢复的数据在各处生效。',
       partialHint: '上面列出的类别已完成并已保存。未列出的类别没有执行。',
@@ -10114,6 +10149,8 @@ useEmbedded: '使用文件内置设置',
       writing: '写入标签中...',
       waiting: '等待 SpoolBuddy...',
       writeSuccess: '标签写入成功！',
+      timedOut: "未在规定时间内放置标签",
+      cancelFailed: "无法取消标签写入",
       writeFailed: '写入失败',
       queueFailed: '排队写入命令失败',
       tryAgain: '重试',

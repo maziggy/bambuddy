@@ -33,7 +33,6 @@ import pyotp
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from jwt import PyJWKClient
-from passlib.context import CryptContext
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, undefer
@@ -49,16 +48,19 @@ from backend.app.core.account_retirement import capture_account, require_current
 from backend.app.core.auth import (
     RequireAdminIfAuthEnabled,
     RequirePermissionIfAuthEnabled,
+    _cookie_secure,
     create_access_token,
     get_current_active_user,
     get_user_by_email,
     get_user_by_username,
     is_auth_enabled,
+    pwd_context,
     resolve_session_max_minutes,
     verify_password,
 )
 from backend.app.core.auth_issuers import bind_login_step, bind_user_issuer, load_login_step_user, user_issuer_valid
 from backend.app.core.auth_sessions import drop_pending_user_tokens
+from backend.app.core.browser_sessions import browser_login_mode, login_credential
 from backend.app.core.database import DB_SESSION
 from backend.app.core.mfa_challenges import (
     consume_pre_auth_token,
@@ -177,9 +179,9 @@ def _as_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
-# Passlib context (same scheme as auth.py)
-pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
-
+# Passlib context shared with core.auth (#601): one configured work factor
+# (PASSWORD_HASH_ROUNDS) governs password, email-OTP and backup-code hashes.
+# Importing it keeps every hash site on the single configured context.
 # TTL / rate-limit constants
 MAX_2FA_ATTEMPTS = 5
 MAX_LOGIN_ATTEMPTS = 10
@@ -231,8 +233,8 @@ async def check_rate_limit(
 ) -> None:
     """Raise HTTP 429 if the user has exceeded the failed attempt limit.
 
-    The username is normalised to lower-case so case-variant attempts
-    (which all resolve to the same user) share the same rate-limit bucket.
+    The key is lower-cased so case-variant attempts share one bucket.
+    #613: /auth/login passes a username|client-IP key (source, not account).
 
     L-2: Known TOCTOU — the SELECT (count) and the subsequent INSERT
     (record_failed_attempt) are not atomic.  Two concurrent requests can both
@@ -994,19 +996,12 @@ async def send_email_otp(
 @router.post("/2fa/verify", response_model=TwoFAVerifyResponse)
 async def verify_2fa(
     request: Request,
+    response: Response,
     body: TwoFAVerifyRequest,
     db: AsyncSession = DB_SESSION,
 ) -> TwoFAVerifyResponse:
-    """Verify a 2FA code and exchange the pre_auth_token for a full JWT.
-
-    Accepted methods: ``totp``, ``email``, ``backup``.
-
-    The pre_auth_token is NOT consumed on failed verification attempts so the
-    user can retry without restarting the login flow.  It is only consumed once
-    verification succeeds, preventing token replay after success.
-    """
-    # Peek without consuming — bad codes must not burn the session token.
-    # Pass the HttpOnly challenge cookie so the binding check is enforced.
+    """Verify a second factor and complete the login."""
+    browser_login_mode(request)
     challenge_id = request.cookies.get("2fa_challenge")
     method = body.method
     user = await peek_pre_auth_token(db, body.pre_auth_token, challenge_id=challenge_id, method=method)
@@ -1119,7 +1114,9 @@ async def verify_2fa(
         await clear_failed_attempts(db, username)
         result = await db.execute(select(User).where(User.id == consumed_user.id).options(selectinload(User.groups)))
         user = result.scalar_one()
-        return TwoFAVerifyResponse(access_token=access_token, token_type="bearer", user=_user_to_response(user))
+        return TwoFAVerifyResponse(
+            **await login_credential(db, request, response, access_token), user=_user_to_response(user)
+        )
 
     access_token = create_access_token(
         data={"sub": consumed_user.username},
@@ -1133,8 +1130,7 @@ async def verify_2fa(
     user = result.scalar_one()
 
     return TwoFAVerifyResponse(
-        access_token=access_token,
-        token_type="bearer",
+        **await login_credential(db, request, response, access_token),
         user=_user_to_response(user),
     )
 
@@ -1992,12 +1988,8 @@ async def oidc_exchange(
     response: Response,
     db: AsyncSession = DB_SESSION,
 ) -> LoginResponse:
-    """Exchange an OIDC exchange token (from the callback redirect) for a full JWT.
-
-    C4: If the resolved user has 2FA enabled the exchange returns a pre_auth_token
-    (requires_2fa=True) instead of a full JWT.  The frontend must then complete the
-    2FA step exactly as it would after a password-based login.
-    """
+    """Exchange an OIDC result, requiring a second factor when configured."""
+    browser_login_mode(raw_request)
     now = datetime.now(timezone.utc)
     # Atomically consume the exchange token (DELETE...RETURNING prevents replay).
     consume_result = await db.execute(
@@ -2020,15 +2012,14 @@ async def oidc_exchange(
 
     two_fa_methods = await login_mfa_methods(db, user.id)
     if two_fa_methods:
-        # User has 2FA — issue a pre_auth_token bound to this browser session via
-        # an HttpOnly cookie (H-A: mirrors the cookie-binding done in auth.py:login).
+        # User has 2FA — issue a pre_auth_token bound via an HttpOnly cookie (H-A).
         challenge_id = secrets.token_urlsafe(32)
         pre_auth_token = await create_pre_auth_token(db, user, challenge_id=challenge_id, methods=two_fa_methods)
         response.set_cookie(
             key="2fa_challenge",
             value=challenge_id,
             httponly=True,
-            secure=raw_request.url.scheme == "https",
+            secure=_cookie_secure(raw_request),  # #615
             samesite="lax",
             max_age=300,
             path="/api/v1/auth/2fa",
@@ -2047,8 +2038,7 @@ async def oidc_exchange(
 
     await db.commit()
     return LoginResponse(
-        access_token=access_token,
-        token_type="bearer",
+        **await login_credential(db, raw_request, response, access_token),
         user=_user_to_response(user),
         requires_2fa=False,
     )

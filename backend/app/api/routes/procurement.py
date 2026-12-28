@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Path, Query, Response, status
+from fastapi import APIRouter, HTTPException, Path, Query, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import RequirePermissionIfAuthEnabled
+from backend.app.core.auth import RequirePermissionIfAuthEnabled, require_permission_if_auth_enabled, security
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.models.procurement import WarehouseShoppingListItem
@@ -17,6 +17,8 @@ from backend.app.schemas.procurement import (
     MaterialResource,
     ProcurementOfferRead,
     ProcurementOffersReplace,
+    ShoppingListHandoffCreate,
+    ShoppingListHandoffResult,
     SupplierCreate,
     SupplierListResponse,
     SupplierRead,
@@ -28,7 +30,7 @@ from backend.app.schemas.procurement import (
     WarehouseShoppingItemRead,
     WarehouseShoppingResource,
 )
-from backend.app.services import procurement as service, warehouse_shopping_list
+from backend.app.services import procurement as service, warehouse_demand, warehouse_shopping_list
 from backend.app.services.order_errors import ResourceInUseError
 from backend.app.services.warehouse_articles import WarehouseError
 
@@ -236,7 +238,7 @@ async def list_warehouse_shopping_items(
         .where(WarehouseShoppingListItem.small_part_id.is_not(None))
         .order_by(WarehouseShoppingListItem.id)
     )
-    return [warehouse_shopping_list.read_item(item) for item in items]
+    return [await warehouse_shopping_list.read_item(db, item) for item in items]
 
 
 @router.put("/warehouse-shopping-list/{kind}/{resource_id}", response_model=WarehouseShoppingItemRead)
@@ -256,10 +258,34 @@ async def add_warehouse_shopping_item(
         )
     try:
         item = await warehouse_shopping_list.add_item(db, resource_id)
-        result = warehouse_shopping_list.read_item(item)
+        result = await warehouse_shopping_list.read_item(db, item)
         await db.commit()
     except WarehouseError as exc:
         raise HTTPException(exc.status, detail={"code": exc.code, "message": str(exc)}) from exc
+    return result
+
+
+@router.post("/warehouse-shopping-list/handoff", response_model=ShoppingListHandoffResult)
+async def handoff_demand_to_shopping_list(
+    payload: ShoppingListHandoffCreate,
+    request: Request,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+) -> ShoppingListHandoffResult:
+    source_permission = Permission.COMMERCIAL_DOCUMENTS_READ if payload.origin == "offer" else Permission.ORDERS_READ
+    await require_permission_if_auth_enabled(source_permission)(
+        credentials=await security(request), x_api_key=request.headers.get("X-API-Key")
+    )
+    try:
+        result = await warehouse_demand.handoff(db, payload)
+        await db.commit()
+    except WarehouseError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": str(exc)}) from exc
+    except IntegrityError as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={"code": "handoff_conflict", "message": "The demand was handed off concurrently"},
+        ) from exc
     return result
 
 

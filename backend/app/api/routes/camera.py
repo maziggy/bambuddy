@@ -67,6 +67,9 @@ from backend.app.utils.ffmpeg_limits import reap_ffmpeg
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/printers", tags=["camera"])
 _camera_http_access = Depends(require_camera_stream_token_if_auth_enabled(allow_key_header=True))
+_camera_mjpeg_access = Depends(
+    require_camera_stream_token_if_auth_enabled(allow_key_header=True, allow_overlay_grant=True)
+)
 
 _LIVE_FRAME_MAX_AGE_SECONDS = 10
 _LIVE_FRAME_PENDING = "The live view has no recent frame yet. Try again in a moment."
@@ -677,7 +680,7 @@ async def camera_stream(
     request: Request,
     fps: int = 10,
     db: AsyncSession = DB_SESSION,
-    _: StreamOpener = _camera_http_access,
+    _: StreamOpener = _camera_mjpeg_access,
 ):
     """Share one multipart MJPEG upstream among viewers of the printer."""
     printer = await get_printer_or_404(printer_id, db)

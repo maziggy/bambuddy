@@ -18,6 +18,7 @@ class PrintLogEntrySchema(BaseModel):
     user_verdict_source: str | None = None
     user_verdict_at: datetime | None = None
     print_name: str | None = None
+    queue_label: str | None = None
     printer_name: str | None = None
     printer_id: int | None = None
     plate_id: int | None = None

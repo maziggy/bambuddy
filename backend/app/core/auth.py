@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 import os
 import secrets
@@ -10,7 +11,7 @@ from typing import Annotated, NamedTuple
 import jwt
 from anyio import CapacityLimiter
 from anyio.to_thread import run_sync
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.exceptions import PyJWTError as JWTError
 from passlib.context import CryptContext
@@ -41,6 +42,7 @@ from backend.app.core.auth_websocket import (
     create_websocket_token as create_websocket_token,
     verify_websocket_token as verify_websocket_token,
 )
+from backend.app.core.config import settings
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.models.api_key import APIKey
@@ -135,6 +137,9 @@ _APIKEY_SCOPE_BY_PERMISSION: dict[Permission, str | tuple[str, ...]] = {
     Permission.WEBSOCKET_CONNECT: "can_read_status",
     # can_queue — queue write ops + reprint (which enqueues an existing archive)
     Permission.QUEUE_CREATE: "can_queue",
+    # A key is a machine client with no reviewer above it, so it must keep
+    # starting what it queues (#625).
+    Permission.QUEUE_START_UNREVIEWED: "can_queue",
     Permission.QUEUE_UPDATE_OWN: "can_queue",
     Permission.QUEUE_UPDATE_ALL: "can_queue",
     Permission.QUEUE_DELETE_OWN: "can_queue",
@@ -491,7 +496,52 @@ def require_energy_cost_update():
 # Password hashing
 # Use pbkdf2_sha256 instead of bcrypt to avoid 72-byte limit and passlib initialization issues
 # pbkdf2_sha256 is a secure password hashing algorithm without bcrypt's limitations
-pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
+#
+# #601: explicit work factor — passlib's built-in default (~29k rounds) is far
+# below the OWASP recommendation of 600k for PBKDF2-HMAC-SHA256. The value is
+# configurable via the PASSWORD_HASH_ROUNDS setting (see config.py) so the test
+# suite can run cheaply; hashes minted with weaker rounds are upgraded
+# transparently on the next successful login (_rehash_password_if_needed).
+pwd_context = CryptContext(
+    schemes=["pbkdf2_sha256"],
+    deprecated="auto",
+    pbkdf2_sha256__rounds=max(1, settings.password_hash_rounds),
+)
+
+
+@functools.cache
+def dummy_hash() -> str:
+    """Cached PBKDF2 hash of random material for timing-equal failure paths.
+
+    Used by login's unknown-username branch (#614) and shared with the
+    connected-apps client-secret check so failed verifications burn the same
+    PBKDF2 cost as real ones. Created once per process with the configured
+    rounds, mirroring the pattern in backend/app/api/routes/connected_apps.py.
+    """
+    return get_password_hash(secrets.token_urlsafe(32))
+
+
+# M-R9-A: proxies trusted to supply X-Forwarded-For / X-Forwarded-Proto
+# (comma-separated TRUSTED_PROXY_IPS env var; empty = trust nobody).
+_TRUSTED_PROXY_IPS: frozenset[str] = frozenset(
+    ip.strip() for ip in os.environ.get("TRUSTED_PROXY_IPS", "").split(",") if ip.strip()
+)
+
+
+def _cookie_secure(request: Request) -> bool:
+    """Secure flag for auth cookies (#615).
+
+    FORCE_SECURE_COOKIES forces Secure on for proxied deployments where the
+    ASGI scheme is not authoritative; X-Forwarded-Proto is honoured only when
+    the direct peer is a trusted proxy (TRUSTED_PROXY_IPS).
+    """
+    if settings.force_secure_cookies:
+        return True
+    if _TRUSTED_PROXY_IPS and request.client and request.client.host in _TRUSTED_PROXY_IPS:
+        proto = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+        if proto:
+            return proto == "https"
+    return request.url.scheme == "https"
 
 
 def _get_jwt_secret() -> str:
@@ -706,8 +756,26 @@ def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:
-    """Create a JWT access token with jti (revocation) and iat (freshness) claims."""
+async def _rehash_password_if_needed(db: AsyncSession, user: User, password: str) -> None:
+    """Rehash-on-login (#601): upgrade a weak-round hash after a successful verify.
+
+    passlib records the work factor inside every hash, so
+    ``pwd_context.needs_update`` detects hashes minted with fewer rounds than
+    the currently configured ``password_hash_rounds``. The fresh hash is
+    written on the already-loaded ORM instance; the login route commits the
+    session shortly after (failure-counter reset), persisting it.
+    """
+    if pwd_context.needs_update(user.password_hash):
+        user.password_hash = get_password_hash(password)
+
+
+def create_access_token(data: dict, expires_delta: timedelta | None = None, *, orig_iat: float | None = None) -> str:
+    """Create a JWT access token with jti (revocation), iat (freshness) claims.
+
+    orig_iat (#616) records the origin of the session chain: login-issued
+    tokens default it to now and /auth/refresh preserves it verbatim, so the
+    absolute session cap cannot be pushed forward by refreshing.
+    """
     to_encode = data.copy()
     now = datetime.now(timezone.utc)
     if expires_delta:
@@ -715,7 +783,8 @@ def create_access_token(data: dict, expires_delta: timedelta | None = None) -> s
     else:
         expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     jti = secrets.token_hex(16)
-    to_encode.update({"exp": expire, "jti": jti, "iat": now.timestamp()})
+    chain_origin = float(orig_iat) if orig_iat is not None else now.timestamp()
+    to_encode.update({"exp": expire, "jti": jti, "iat": now.timestamp(), "orig_iat": chain_origin})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
@@ -740,25 +809,27 @@ def _is_token_fresh(iat: int | float | None, user: User) -> bool:
     return datetime.fromtimestamp(iat, tz=timezone.utc) >= cutoff
 
 
-async def revoke_jti(jti: str, expires_at: datetime, username: str | None = None) -> None:
-    """Store a revoked JWT jti so it is rejected on future requests.
-
-    Silently ignores duplicate inserts (e.g. double-logout with the same token).
-    """
+async def record_jti_revocation(db: AsyncSession, jti: str, expires_at: datetime, username: str | None) -> None:
+    """Add a revocation to the caller's transaction, including duplicate handling."""
     from sqlalchemy.exc import IntegrityError
 
+    try:
+        async with db.begin_nested():
+            db.add(
+                AuthEphemeralToken(
+                    token=jti, token_type=TokenType.REVOKED_JTI, username=username, expires_at=expires_at
+                )
+            )
+    except IntegrityError:
+        if not await is_jti_revoked(jti, db):
+            raise
+
+
+async def revoke_jti(jti: str, expires_at: datetime, username: str | None = None) -> None:
+    """Store a revoked JWT jti so it is rejected on future requests."""
     async with async_session() as db:
-        revoked = AuthEphemeralToken(
-            token=jti,
-            token_type=TokenType.REVOKED_JTI,
-            username=username,
-            expires_at=expires_at,
-        )
-        db.add(revoked)
-        try:
-            await db.commit()
-        except IntegrityError:
-            await db.rollback()  # jti already revoked — desired state, ignore
+        await record_jti_revocation(db, jti, expires_at, username)
+        await db.commit()
 
 
 async def is_jti_revoked(jti: str, db: AsyncSession | None = None) -> bool:
@@ -807,11 +878,21 @@ async def authenticate_user(db: AsyncSession, username: str, password: str) -> U
     """
     user = await get_user_by_username(db, username)
     if not user:
+        # #614: burn the same PBKDF2 cost as a real verification (cached dummy
+        # hash) so login timing does not reveal whether the username exists.
+        verify_password(password, dummy_hash())
         return None
     if getattr(user, "auth_source", "local") in ("ldap", "oidc"):
         return None  # LDAP/OIDC users must authenticate via their provider
     if not user.password_hash or not verify_password(password, user.password_hash):
+        if not user.password_hash:
+            # #614: user row without a local password — same verify cost as a
+            # normal login so this branch is timing-indistinguishable too.
+            verify_password(password, dummy_hash())
         return None
+    # #601: hash was strong enough to verify — upgrade it if the stored work
+    # factor is below the configured rounds (rehash-on-login).
+    await _rehash_password_if_needed(db, user, password)
     if not user.is_active:
         return None
     return user
@@ -825,11 +906,20 @@ async def authenticate_user_by_email(db: AsyncSession, email: str, password: str
     """
     user = await get_user_by_email(db, email)
     if not user:
+        # #614: timing-equal dummy verification for unknown emails.
+        verify_password(password, dummy_hash())
         return None
     if getattr(user, "auth_source", "local") in ("ldap", "oidc"):
         return None  # LDAP/OIDC users must authenticate via their provider
     if not user.password_hash or not verify_password(password, user.password_hash):
+        if not user.password_hash:
+            # #614: user row without a local password — same verify cost as a
+            # normal login so this branch is timing-indistinguishable too.
+            verify_password(password, dummy_hash())
         return None
+    # #601: hash was strong enough to verify — upgrade it if the stored work
+    # factor is below the configured rounds (rehash-on-login).
+    await _rehash_password_if_needed(db, user, password)
     if not user.is_active:
         return None
     return user

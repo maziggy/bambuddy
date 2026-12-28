@@ -35,9 +35,10 @@ export function ArchiveLogCell({ colId, entry, currency, timeFormat, t }: Props)
               onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
             />
           )}
-          <span className="text-white break-words" title={entry.print_name || ''}>
-            {entry.print_name || '—'}
-          </span>
+          <div className="min-w-0">
+            <span className="text-white break-words" title={entry.print_name || ''}>{entry.print_name || '—'}</span>
+            {entry.queue_label && <div className="text-xs text-bambu-gray wrap-anywhere">{t('queue.orderLabel')} · {entry.queue_label}</div>}
+          </div>
         </div>
       );
     case 'printer':

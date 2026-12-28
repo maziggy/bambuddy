@@ -7,7 +7,7 @@ Supports both SSDP discovery (for native installs) and subnet scanning (for Dock
 
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
@@ -18,6 +18,7 @@ from backend.app.services.discovery import (
     discovery_service,
     is_running_in_docker,
     subnet_scanner,
+    validate_scan_subnet,
 )
 from backend.app.services.network_utils import get_network_interfaces
 
@@ -43,7 +44,7 @@ class DiscoveryInfo(BaseModel):
 class SubnetScanRequest(BaseModel):
     """Request to scan a subnet."""
 
-    subnet: str  # CIDR notation, e.g., "192.168.1.0/24"
+    subnet: str  # CIDR notation, e.g., "192.168.1.0/24" (private LAN ranges only)
     timeout: float = 1.0  # Connection timeout per host
 
 
@@ -152,8 +153,16 @@ async def start_subnet_scan(
     Use this when running in Docker where SSDP multicast doesn't work.
 
     Args:
-        request: Subnet to scan in CIDR notation (e.g., "192.168.1.0/24")
+        request: Subnet to scan in CIDR notation (e.g., "192.168.1.0/24").
+            Only private LAN ranges (RFC1918 / IPv6 ULA) are accepted;
+            public, loopback, link-local and cloud-metadata ranges are
+            rejected with 400.
     """
+    try:
+        validate_scan_subnet(request.subnet)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+
     # Start scan in background
     spawn_background_task(
         subnet_scanner.scan_subnet(request.subnet, request.timeout),

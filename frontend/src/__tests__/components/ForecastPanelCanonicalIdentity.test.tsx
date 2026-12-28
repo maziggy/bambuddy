@@ -21,7 +21,7 @@ function setup(brand: string, identity: Partial<InventorySpool> = {}) {
     updated_at: '2026-07-01T00:00:00Z', category: 'Active', k_profiles: [], ...identity,
   } as InventorySpool;
   let loaded = false;
-  setAuthToken('test-token', 'session');
+  setAuthToken('test-token');
   server.use(
     http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
     http.get('*/api/v1/auth/me', () => HttpResponse.json({ id: 1, username: 'reviewer', is_admin: false,

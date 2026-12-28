@@ -93,7 +93,10 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     G-code commands parsed:
         - M73 L<layer>: Layer change marker
         - M620 S<filament>: Filament/tool change (S255 = unload)
-        - M82/M83: Select absolute or relative extrusion (default: relative)
+        - M82/M83: Select absolute or relative extrusion. A file that names
+          neither is read as relative, which is what the slicers emit; the
+          firmware itself powers up absolute, so such a file is ambiguous and
+          the run is logged as a warning instead of being taken silently (#627).
         - G92 E<position>: Reset the extrusion coordinate without extruding
         - G0/G1/G2/G3 E<amount>: Net extrusion moves
     """
@@ -101,6 +104,7 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
     current_layer = 0
     active_filament: int | None = None
     relative_extrusion = True
+    extrusion_mode_declared = False
     extrusion_position = 0.0
     cumulative_extrusion: dict[int, float] = {}  # filament_id -> total mm
     line_count = 0
@@ -192,6 +196,7 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
 
         elif cmd in ("M82", "M83"):
             relative_extrusion = cmd == "M83"
+            extrusion_mode_declared = True
 
         elif cmd in ("G0", "G1", "G2", "G3", "G92"):
             for part in parts[1:]:
@@ -218,6 +223,16 @@ def parse_gcode_layer_filament_usage(gcode_content: str) -> dict[int, dict[int, 
                 if not math.isfinite(updated):
                     raise ArchiveBudgetError("embedded G-code extrusion total is not finite")
                 cumulative_extrusion[active_filament] = updated
+
+    # A file that extrudes without ever naming a mode is ambiguous: the slicers
+    # always emit M82/M83, and a file that does not may be absolute (the firmware
+    # default) while it is read as relative here. Say so, so a wrong spool weight
+    # stays traceable instead of looking like a slicer number (#627).
+    if cumulative_extrusion and not extrusion_mode_declared:
+        logger.warning(
+            "G-code has extrusion but never declares an extrusion mode (M82/M83); "
+            "reading it as relative. An absolute file is over-counted.",
+        )
 
     # Save final layer state
     if cumulative_extrusion:
@@ -878,6 +893,52 @@ def extract_print_time_from_3mf(file_path: Path, plate_id: int | None = None) ->
         logger.warning("Failed to extract print time from %s: %s", file_path, e)
 
     return None
+
+
+def model_plate_names_and_objects(
+    root: XmlElement,
+) -> tuple[dict[int, str], dict[int, list[str]], dict[str, str]]:
+    """Read custom plate names and assignments to named objects."""
+    plate_names: dict[int, str] = {}
+    plate_object_ids: dict[int, list[str]] = {}
+    object_names_by_id: dict[str, str] = {}
+    # Build object ID -> name map
+    for obj_elem in root.findall(".//object"):
+        obj_id = obj_elem.get("id")
+        if not obj_id:
+            continue
+        name_meta = obj_elem.find("metadata[@key='name']")
+        obj_name = name_meta.get("value") if name_meta is not None else None
+        if obj_name:
+            object_names_by_id[obj_id] = obj_name
+
+    for plate_elem in root.findall(".//plate"):
+        plater_id = None
+        plater_name = None
+        for meta in plate_elem.findall("metadata"):
+            key = meta.get("key")
+            value = meta.get("value")
+            if key == "plater_id" and value:
+                try:
+                    plater_id = int(value)
+                except ValueError:
+                    pass  # Skip plate with non-numeric plater_id
+            elif key == "plater_name" and value:
+                plater_name = value.strip()
+        if plater_id is not None and plater_name:
+            plate_names[plater_id] = plater_name
+
+        if plater_id is not None:
+            for instance_elem in plate_elem.findall("model_instance"):
+                for inst_meta in instance_elem.findall("metadata"):
+                    if inst_meta.get("key") == "object_id":
+                        obj_id = inst_meta.get("value")
+                        if not obj_id:
+                            continue
+                        plate_object_ids.setdefault(plater_id, [])
+                        if obj_id not in plate_object_ids[plater_id]:
+                            plate_object_ids[plater_id].append(obj_id)
+    return plate_names, plate_object_ids, object_names_by_id
 
 
 def _model_settings_bed_type(zf: zipfile.ZipFile, plate_id: int) -> str | None:

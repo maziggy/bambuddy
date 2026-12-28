@@ -133,8 +133,12 @@ async def test_trusted_origins_relaxes_csp_and_drops_xfo(async_client: AsyncClie
 
 @pytest.mark.asyncio
 @pytest.mark.integration
-async def test_trusted_origins_applies_to_docs_branch(async_client: AsyncClient, monkeypatch):
-    """The /docs CSP also honors the allowlist (consistent with main app)."""
+async def test_docs_path_uses_default_csp_in_production(async_client: AsyncClient, monkeypatch):
+    """In production (DEBUG=false) the docs routes don't exist (#607), so a
+    request to /docs must NOT be special-cased with the docs CSP (which
+    allows cdn.jsdelivr.net scripts) — it falls through to the default SPA
+    CSP. The frame-ancestors allowlist still applies to whatever the
+    catch-all serves."""
     from backend.app import main as main_module
 
     monkeypatch.setattr(
@@ -145,6 +149,10 @@ async def test_trusted_origins_applies_to_docs_branch(async_client: AsyncClient,
 
     resp = await async_client.get("/docs")
     csp = resp.headers.get("Content-Security-Policy", "")
+    # Docs-specific relaxation must not be applied to a path whose route
+    # is not registered.
+    assert "cdn.jsdelivr.net" not in csp, csp
+    # The trusted-origins allowlist is still honored on the default branch.
     assert "frame-ancestors 'self' https://ha.example.com;" in csp
 
 

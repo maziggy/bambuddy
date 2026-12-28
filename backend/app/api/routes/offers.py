@@ -24,13 +24,31 @@ from backend.app.schemas.commerce import (
     OrderRead,
     VersionedTransition,
 )
-from backend.app.services import offers as offer_service
+from backend.app.schemas.procurement import MaterialDemandRead
+from backend.app.services import offers as offer_service, warehouse_demand
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
 from backend.app.services.offer_listing import list_offer_page
 from backend.app.services.order_errors import OrderDomainError, ResourceNotFoundError, VersionConflictError
 from backend.app.services.stock_availability import InsufficientStock
+from backend.app.services.warehouse_articles import WarehouseError
 
 router = APIRouter(prefix="/offers", tags=["offers"])
+
+
+def _demand_error(error: WarehouseError) -> HTTPException:
+    return HTTPException(error.status, detail={"code": error.code, "message": str(error)})
+
+
+@router.get("/{offer_id}/material-demand", response_model=MaterialDemandRead)
+async def get_offer_material_demand(
+    offer_id: int,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.COMMERCIAL_DOCUMENTS_READ),
+) -> MaterialDemandRead:
+    try:
+        return await warehouse_demand.demand_report(db, origin="offer", origin_id=offer_id)
+    except WarehouseError as exc:
+        raise _demand_error(exc) from exc
 
 
 def _http_error(error: Exception) -> HTTPException:

@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from backend.app.utils.archive_budget import MAX_FILAMENT_SLOTS
+
 NozzleTemperature = Annotated[int, Field(strict=True, ge=165, le=360)]
 FilamentFlowRatio = Annotated[float, Field(strict=True, gt=0, le=2, allow_inf_nan=False)]
 _MAX_FILAMENT_OVERRIDE_SLOTS = 16
@@ -64,6 +66,25 @@ class PresetRef(BaseModel):
     )
 
 
+MixShare = Annotated[int, Field(strict=True, ge=0, le=10_000)]
+
+
+class MixedRecipeEdit(BaseModel):
+    """Edit a project's existing virtual slot. Shares are in hundredths of a percent."""
+
+    slot_id: int = Field(strict=True, ge=1, le=MAX_FILAMENT_SLOTS)
+    ratios: list[MixShare] | None = Field(default=None, min_length=2, max_length=MAX_FILAMENT_SLOTS)
+    gradient_range: tuple[MixShare, MixShare] | None = None
+
+    @model_validator(mode="after")
+    def validate_mix(self) -> "MixedRecipeEdit":
+        if (self.ratios is None) == (self.gradient_range is None):
+            raise ValueError("Provide either mixing shares or gradient endpoints")
+        if self.ratios is not None and (0 in self.ratios or sum(self.ratios) != 10_000):
+            raise ValueError("Mixing shares must be positive and total 100 percent")
+        return self
+
+
 class SliceRequest(BaseModel):
     """Body for `POST /library/files/{file_id}/slice`.
 
@@ -117,6 +138,11 @@ class SliceRequest(BaseModel):
     add_support_interface_filament: bool = Field(
         default=False,
         description="Add slot 2 as the support interface of a supported single-plate, one-filament 3MF.",
+    )
+    mixed_recipe_edits: list[MixedRecipeEdit] | None = Field(
+        default=None,
+        max_length=MAX_FILAMENT_SLOTS,
+        description="Use and verify the source's embedded mixing recipes. An empty list keeps the original recipes.",
     )
 
     nozzle_temperatures: list[NozzleTemperature | None] = Field(
@@ -226,6 +252,11 @@ class SliceRequest(BaseModel):
             ("initial_layer_nozzle_temperatures", self.initial_layer_nozzle_temperatures),
             ("filament_flow_ratios", self.filament_flow_ratios),
         )
+        if self.mixed_recipe_edits is not None:
+            if not self.use_embedded_settings or self.add_support_interface_filament:
+                raise ValueError("Mixing recipes require the original embedded project profiles")
+            if len({edit.slot_id for edit in self.mixed_recipe_edits}) != len(self.mixed_recipe_edits):
+                raise ValueError("Provide at most one edit for each mixing recipe")
         if self.add_support_interface_filament and (
             self.use_embedded_settings or self.plate not in (None, 1) or len(self.filament_presets) != 2
         ):

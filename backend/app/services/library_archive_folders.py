@@ -7,6 +7,7 @@ from backend.app.core.row_visibility import RowVisibility, archive_read_criteria
 from backend.app.models.archive import PrintArchive
 from backend.app.models.library import LibraryFile, LibraryFolder
 from backend.app.schemas.library import FolderResponse
+from backend.app.services.library_folder_access import folder_read_conditions
 
 
 async def read_archive_folders(
@@ -30,7 +31,13 @@ async def read_archive_folders(
                     *library_read_criteria(visibility),
                 ),
             )
-            .where(PrintArchive.id.in_(archive_ids), *archive_read_criteria(visibility))
+            # An archive the caller may read does not make every folder hanging off
+            # it visible — those carry their own ownership rule (#624).
+            .where(
+                PrintArchive.id.in_(archive_ids),
+                *archive_read_criteria(visibility),
+                *folder_read_conditions(visibility),
+            )
             .group_by(LibraryFolder.id, PrintArchive.print_name)
             .order_by(LibraryFolder.name, LibraryFolder.id)
         )

@@ -126,6 +126,7 @@ export function CompactHistoryRow({
       {/* Meta row — printer / filament / duration / user. Indented under the
           thumbnail so it lines up with the name. */}
       <div className="mt-1 ml-[3.25rem] flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-bambu-gray">
+        {item.label && <span className="wrap-anywhere">{t('queue.orderLabel')} · {item.label}</span>}
         {unknownOutcome && <span>{t('archives.runLog.status.outcome_unknown')}</span>}
         {item.printer_name && (
           <span className="flex items-center gap-1 shrink-0">

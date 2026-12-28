@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.api.routes._url_safety import assert_safe_lan_service_url
 from backend.app.core.auth import RequirePermissionIfAuthEnabled
 from backend.app.core.database import DB_SESSION
+from backend.app.core.encryption import encrypt_secret
 from backend.app.core.permissions import Permission
 from backend.app.models.github_backup import GitHubBackupConfig, GitHubBackupLog
 from backend.app.models.user import User
@@ -219,6 +220,9 @@ async def save_config(
         if config_data.schedule_enabled
         else None
     )
+    # update().values() and the constructor bypass the encrypting property
+    # differently — route the token through the encrypted column explicitly.
+    token_enc = encrypt_secret(values.pop("access_token")) or ""
     config = await db.scalar(select(GitHubBackupConfig).limit(1))
 
     if config:
@@ -226,13 +230,14 @@ async def save_config(
         saved = await db.scalar(
             update(GitHubBackupConfig)
             .where(GitHubBackupConfig.id == config.id)
-            .values(**values)
+            .values(**values, _access_token_enc=token_enc)
             .returning(GitHubBackupConfig.id)
         )
         if saved is None:
             raise HTTPException(409, "Backup configuration changed. Reload and retry.")
     else:
         config = GitHubBackupConfig(**values)
+        config._access_token_enc = token_enc
         db.add(config)
 
     await db.commit()
@@ -284,10 +289,12 @@ async def update_config(
             raise HTTPException(422, "An access token is required to verify the backup repository.")
         await _enforce_private_repo(repo_url, token, provider)
         # A concurrent save must not pair this target with a different token.
+        # Compare the stored ciphertext columns — the access_token property is
+        # not usable as a SQL expression.
         query = query.where(
             GitHubBackupConfig.repository_url == config.repository_url,
             GitHubBackupConfig.provider == config.provider,
-            GitHubBackupConfig.access_token == config.access_token,
+            GitHubBackupConfig._access_token_enc == config._access_token_enc,
             GitHubBackupConfig.allow_insecure_http == config.allow_insecure_http,
         )
     elif "allow_insecure_http" in update_dict:
@@ -299,6 +306,13 @@ async def update_config(
         update_dict["next_scheduled_run"] = (
             github_backup_service.calculate_next_run(schedule_type) if schedule_enabled else None
         )
+
+    # Route the token through the encrypted column: update().values() would
+    # resolve the raw "access_token" column name and store plaintext. A null
+    # token means "keep the saved credential" (validated above).
+    token_update = update_dict.pop("access_token", None)
+    if token_update is not None:
+        update_dict["_access_token_enc"] = encrypt_secret(token_update)
 
     saved = await db.scalar(query.values(**update_dict).returning(GitHubBackupConfig.id))
     if saved is None:

@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
-import { setAuthToken, getAuthToken, api, setStreamToken, setMediaToken, withMediaToken } from '../../api/client';
+import { setAuthToken, getAuthToken, setBrowserSession, api, setStreamToken, setMediaToken, withMediaToken } from '../../api/client';
 
 // Mock sessionStorage (H-5: tokens are stored in sessionStorage, not localStorage)
 const sessionStorageMock = {
@@ -39,71 +39,39 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-describe('Auth Token Management', () => {
-  it('setAuthToken stores token in sessionStorage', () => {
-    setAuthToken('test-token-123');
-    expect(sessionStorageMock.setItem).toHaveBeenCalledWith('auth_token', 'test-token-123');
-    expect(getAuthToken()).toBe('test-token-123');
-  });
-
-  it('setAuthToken removes token from sessionStorage when null', () => {
-    setAuthToken('test-token-123');
+describe('Browser credential handling', () => {
+  it('uses explicit bearer credentials only in memory', () => {
+    sessionStorageMock.setItem.mockClear();
+    setAuthToken('test-token');
+    expect(getAuthToken()).toBe('test-token');
+    expect(sessionStorageMock.setItem).not.toHaveBeenCalled();
+    expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', expect.any(String));
     setAuthToken(null);
-    expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('auth_token');
     expect(getAuthToken()).toBeNull();
   });
 
-  it("setAuthToken('persistent') writes to both sessionStorage and localStorage", () => {
-    setAuthToken('persist-token', 'persistent');
-    expect(sessionStorageMock.setItem).toHaveBeenCalledWith('auth_token', 'persist-token');
-    expect(vi.mocked(localStorage.setItem)).toHaveBeenCalledWith('auth_token', 'persist-token');
-    expect(getAuthToken()).toBe('persist-token');
-  });
-
-  it("setAuthToken('session') writes only to sessionStorage, not localStorage", () => {
-    setAuthToken('session-token', 'session');
-    expect(sessionStorageMock.setItem).toHaveBeenCalledWith('auth_token', 'session-token');
-    expect(vi.mocked(localStorage.setItem)).not.toHaveBeenCalledWith('auth_token', expect.any(String));
-  });
-
-  it('setAuthToken(null) removes from both storages regardless of previous persistence', () => {
-    setAuthToken('some-token', 'persistent');
-    vi.mocked(localStorage.setItem).mockClear();
-    setAuthToken(null);
+  it.each(['legacy-jwt', 'bb_legacy_kiosk'])('discards legacy credential %s on startup', async token => {
+    sessionStorageMock.store.auth_token = token;
+    sessionStorageMock.removeItem.mockClear();
+    vi.mocked(localStorage.removeItem).mockClear();
+    vi.resetModules();
+    const core = await import('../../api/client/core');
+    expect(core.getAuthToken()).toBeNull();
     expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('auth_token');
-    expect(vi.mocked(localStorage.removeItem)).toHaveBeenCalledWith('auth_token');
-    expect(getAuthToken()).toBeNull();
+    expect(localStorage.removeItem).toHaveBeenCalledWith('auth_token');
+    expect(sessionStorageMock.store.auth_token).toBeUndefined();
   });
 
-  it('setAuthToken keeps in-memory token when sessionStorage throws', () => {
-    sessionStorageMock.setItem.mockImplementationOnce(() => {
-      throw new DOMException('QuotaExceededError');
+  it('uses cookie-session metadata without adding a bearer header', async () => {
+    const capture = vi.fn(({ request }: { request: Request }) => {
+      expect(request.credentials).toBe('include');
+      expect(request.headers.get('Authorization')).toBeNull();
+      return HttpResponse.json({ spoolman_enabled: 'false' });
     });
-    // Should not throw even when storage is unavailable
-    expect(() => setAuthToken('fallback-token')).not.toThrow();
-    // In-memory token must still be set
-    expect(getAuthToken()).toBe('fallback-token');
-  });
-
-  it('setAuthToken(null) removes from sessionStorage even when localStorage.removeItem throws', () => {
-    setAuthToken('some-token', 'persistent');
-    vi.mocked(localStorage.removeItem).mockImplementationOnce(() => {
-      throw new DOMException('SecurityError');
-    });
-    // Must not throw — localStorage failure must not abort the sessionStorage removal
-    expect(() => setAuthToken(null)).not.toThrow();
-    expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('auth_token');
-    expect(getAuthToken()).toBeNull();
-  });
-
-  it('setAuthToken(null) removes from localStorage even when sessionStorage.removeItem throws', () => {
-    setAuthToken('some-token', 'persistent');
-    sessionStorageMock.removeItem.mockImplementationOnce(() => {
-      throw new DOMException('SecurityError');
-    });
-    // Must not throw — sessionStorage failure must not abort the localStorage removal
-    expect(() => setAuthToken(null)).not.toThrow();
-    expect(vi.mocked(localStorage.removeItem)).toHaveBeenCalledWith('auth_token');
+    server.use(http.get('/api/v1/settings/spoolman', capture));
+    setBrowserSession(Math.floor(Date.now() / 1000) + 3600);
+    await api.getSpoolmanSettings();
+    expect(capture).toHaveBeenCalledOnce();
     expect(getAuthToken()).toBeNull();
   });
 });
@@ -171,7 +139,6 @@ describe('API Client Auth Header', () => {
     }
 
     expect(getAuthToken()).toBeNull();
-    expect(sessionStorageMock.removeItem).toHaveBeenCalledWith('auth_token');
   });
 
   it('keeps a replacement session when an older request returns an invalid-token response', async () => {

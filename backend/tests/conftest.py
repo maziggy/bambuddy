@@ -19,6 +19,10 @@ from backend.tests.postgres.suite_databases import configure_postgres_suite
 # This must happen before settings/config are loaded
 os.environ["LOG_TO_FILE"] = "false"
 os.environ["DEBUG"] = "false"
+# #601: cheap PBKDF2 rounds for the whole suite (the 600k production default
+# would dominate runtime — tests log in constantly). Must be set before the
+# app modules are imported so CryptContext picks it up at creation time.
+os.environ.setdefault("PASSWORD_HASH_ROUNDS", "1000")
 TEST_PG_URL = configure_postgres_suite()
 _pg_data_dir = tempfile.TemporaryDirectory(prefix="printops_test_pg_") if TEST_PG_URL else None
 if _pg_data_dir is not None:

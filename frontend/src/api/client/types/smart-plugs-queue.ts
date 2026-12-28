@@ -305,6 +305,7 @@ export interface QueueColorSubstitution {
 }
 
 export interface PrintQueueHistoryFilters {
+  label?: string;
   printerId?: number;
   status?: string;
   location?: string;
@@ -318,6 +319,7 @@ export interface PrintQueueHistoryResponse {
 }
 
 export interface PrintQueueItem {
+  label?: string | null;
   raw_gcode_staged?: boolean;
   raw_gcode_phase?: string | null;
   raw_gcode_dispatch_available?: boolean;
@@ -568,6 +570,7 @@ export interface PrintBatchPlateProgress extends PrintBatchPlateTarget {
 }
 
 export interface PrintQueueItemCreate {
+  label?: string | null;
   confirm_outcome?: boolean;
   expected_parts?: number | null;
   printer_id?: number | null;  // null = unassigned
@@ -641,6 +644,7 @@ export interface PrintBatchDispatchRequest {
 }
 
 export interface PrintQueueItemUpdate {
+  label?: string | null;
   confirm_outcome?: boolean;
   expected_parts?: number | null;
   printer_id?: number | null;  // null = unassign
@@ -670,6 +674,7 @@ export interface PrintQueueItemUpdate {
 }
 
 export interface PrintQueueBulkUpdate {
+  label?: string | null;
   item_ids: number[];
   printer_id?: number | null;
   scheduled_time?: string | null;

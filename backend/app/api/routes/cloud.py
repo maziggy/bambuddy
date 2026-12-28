@@ -26,6 +26,7 @@ from backend.app.core.auth import (
     security,
 )
 from backend.app.core.database import DB_SESSION, async_session
+from backend.app.core.encryption import encrypt_secret
 from backend.app.core.permissions import Permission
 from backend.app.core.tasks import spawn_background_task
 from backend.app.models.api_key import APIKey
@@ -55,6 +56,7 @@ from backend.app.services.bambu_cloud import (
     invalidate_validation_cache,
 )
 from backend.app.services.cloud_preset_refs import follow_cloud_preset
+from backend.app.services.secret_fields import decrypt_setting_value, encrypt_setting_value
 from backend.app.utils.filament_ids import filament_id_to_setting_id
 from backend.app.utils.generic_filament_catalog import GENERIC_FILAMENT_CATALOG
 
@@ -225,7 +227,7 @@ async def get_stored_token(db: AsyncSession, user: User | None = None) -> tuple[
     result = await db.execute(
         select(Settings).where(Settings.key.in_([CLOUD_TOKEN_KEY, CLOUD_EMAIL_KEY, CLOUD_REGION_KEY]))
     )
-    settings = {s.key: s.value for s in result.scalars().all()}
+    settings = {s.key: decrypt_setting_value(s.key, s.value) for s in result.scalars().all()}
     return (
         settings.get(CLOUD_TOKEN_KEY),
         settings.get(CLOUD_EMAIL_KEY),
@@ -243,11 +245,18 @@ async def store_token(db: AsyncSession, token: str, email: str, region: str, use
     invalidate_validation_cache(token)
     if user is not None:
         # User object is from the auth dependency's session (detached),
-        # so use a direct UPDATE via the route's db session.
+        # so use a direct UPDATE via the route's db session. The token is
+        # encrypted via the renamed mapped column (update().values() bypasses
+        # the encrypting User.cloud_token property).
         await db.execute(
             update(User)
             .where(User.id == user.id)
-            .values(cloud_token=token, cloud_email=email, cloud_region=region, cloud_token_invalid_at=None)
+            .values(
+                _cloud_token_enc=encrypt_secret(token),
+                cloud_email=email,
+                cloud_region=region,
+                cloud_token_invalid_at=None,
+            )
         )
         await db.commit()
         forget_cloud_presets_for_account(user.id)
@@ -258,9 +267,9 @@ async def store_token(db: AsyncSession, token: str, email: str, region: str, use
         result = await db.execute(select(Settings).where(Settings.key == key))
         setting = result.scalar_one_or_none()
         if setting:
-            setting.value = value
+            setting.value = encrypt_setting_value(key, value)
         else:
-            db.add(Settings(key=key, value=value))
+            db.add(Settings(key=key, value=encrypt_setting_value(key, value)))
     await _clear_cloud_token_invalid(db, None)
     await db.commit()
     forget_cloud_presets_for_account(None)
@@ -280,7 +289,12 @@ async def clear_token(db: AsyncSession, user: User | None = None) -> None:
         await db.execute(
             update(User)
             .where(User.id == user.id)
-            .values(cloud_token=None, cloud_email=None, cloud_region=None, cloud_token_invalid_at=None)
+            .values(
+                _cloud_token_enc=None,
+                cloud_email=None,
+                cloud_region=None,
+                cloud_token_invalid_at=None,
+            )
         )
         await db.commit()
         forget_cloud_presets_for_account(user.id)
@@ -344,7 +358,7 @@ async def migrate_user_cloud_token_to_global(db: AsyncSession, user: User) -> bo
     ]:
         if value is None:
             continue
-        db.add(Settings(key=key, value=value))
+        db.add(Settings(key=key, value=encrypt_setting_value(key, value)))
 
     user.cloud_token = None
     user.cloud_email = None

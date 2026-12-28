@@ -23,11 +23,20 @@
 
 services:
   orca-slicer-api:
-    image: ghcr.io/maziggy/orca-slicer-api:${SIDECAR_TAG:-latest}
+    # Immutable digest of the upstream `latest` tag, resolved 2026-12-22 —
+    # mutable tags can be silently republished by the image maintainer.
+    # To move to a newer image, resolve the new digest (anonymous GHCR
+    # token, then HEAD the manifest for docker-content-digest) and update
+    # it here, or set SIDECAR_TAG in .env to an explicit existing tag
+    # (e.g. printops-X.Y.Z) to override the pin.
+    image: ghcr.io/maziggy/orca-slicer-api:${SIDECAR_TAG:-latest@sha256:c83a55265c39140075f79c196f5f7f6ec6ff22509b9201a66a7397cb4db0e82f}
     container_name: orca-slicer-api
     restart: unless-stopped
     ports:
-      - "${SIDECAR_BIND:+${SIDECAR_BIND}:}${ORCA_API_PORT:-3003}:3000"
+      # SIDECAR_BIND defaults to 127.0.0.1: the API is unauthenticated, so
+      # it must not publish on all host interfaces by default. Set
+      # SIDECAR_BIND (e.g. 0.0.0.0 or a LAN IP) in .env to expose it.
+      - "${SIDECAR_BIND:-127.0.0.1}:${ORCA_API_PORT:-3003}:3000"
     volumes:
       - ./data/orca:/app/data
     environment:
@@ -41,11 +50,14 @@ services:
       retries: 3
 
   bambu-studio-api:
-    image: ghcr.io/maziggy/bambu-studio-api:${SIDECAR_TAG:-latest}
+    # Pinned to the immutable digest of the upstream `latest` tag
+    # (resolved 2026-12-22); see the orca-slicer-api comment for how to
+    # update or override via SIDECAR_TAG.
+    image: ghcr.io/maziggy/bambu-studio-api:${SIDECAR_TAG:-latest@sha256:1517d63d75fd1e6f98494dad129d5cda091193c99323eca79f9f8f8d1fe7ffc0}
     container_name: bambu-studio-api
     restart: unless-stopped
     ports:
-      - "${SIDECAR_BIND:+${SIDECAR_BIND}:}${BAMBU_API_PORT:-3001}:3000"
+      - "${SIDECAR_BIND:-127.0.0.1}:${BAMBU_API_PORT:-3001}:3000"
     volumes:
       - ./data/bambu:/app/data
     environment:

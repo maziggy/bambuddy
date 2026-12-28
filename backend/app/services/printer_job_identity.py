@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from backend.app.models.archive import PrintArchive
 from backend.app.models.print_queue import PrintQueueItem
+from backend.app.utils.filename import derive_remote_filename
 from backend.app.utils.print_jobs import _job_stem, ignore_internal_printer_job, is_internal_printer_job
 
 logger = logging.getLogger(__name__)
@@ -20,7 +21,10 @@ def expected_print_keys(printer_id, filename, subtask_name):
         filename = filename.rsplit("/", 1)[-1]
         base = filename.replace(".gcode", "").replace(".3mf", "")
         keys.extend((printer_id, name) for name in (filename, base, f"{base}.3mf"))
-    return keys
+    # The printer can report the original title and an internal plate path.
+    # Try the queue's uploaded filename after the exact reported names.
+    upload_keys = [(printer_id, derive_remote_filename(name)) for _, name in keys if name.endswith(".3mf")]
+    return list(dict.fromkeys([*keys, *upload_keys]))
 
 
 async def ignore_internal_event(printer_id, data, phase, *, expected, registered_at, ttl, active, session_factory):

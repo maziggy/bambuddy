@@ -73,6 +73,7 @@ from backend.app.services.project_library_transfer import (
     link_imported_folder,
 )
 from backend.app.services.project_timeline import project_print_events
+from backend.app.utils.archive_budget import MIB, read_upload_or_http_413
 from backend.app.utils.http import build_content_disposition
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.safe_path import safe_join_under
@@ -1135,9 +1136,9 @@ async def upload_attachment(
     file_path = attachments_dir / unique_filename  # SEC-PATH-OK: unique_filename = uuid.uuid4().hex + ext
 
     # Save file
+    content = await read_upload_or_http_413(file)
     try:
         with open(file_path, "wb") as f:
-            content = await file.read()
             f.write(content)
         logger.info("=== FILE SAVED: %s, size: %s ===", file_path, len(content))
     except Exception as e:
@@ -1311,9 +1312,9 @@ async def upload_project_cover_image(
 
     unique_filename = f"cover_{uuid.uuid4().hex}{ext}"
     file_path = attachments_dir / unique_filename  # SEC-PATH-OK: unique_filename = f"cover_{uuid.uuid4().hex}{ext}"
+    content = await read_upload_or_http_413(file, max_bytes=10 * MIB)
     try:
         with open(file_path, "wb") as f:
-            content = await file.read()
             f.write(content)
     except OSError as e:
         logger.error("Failed to save cover image: %s", e)
@@ -1871,9 +1872,8 @@ async def import_project_file(
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
 
-    # Determine file type
     filename_lower = file.filename.lower()
-    content = await file.read()
+    content = await read_upload_or_http_413(file)
 
     if filename_lower.endswith(".zip"):
         # Extract project.json from ZIP

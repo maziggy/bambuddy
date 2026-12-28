@@ -136,7 +136,7 @@ Set `SIDECAR_BIND` in the same `.env` to publish both ports on one host address.
 Use `127.0.0.1` for PrintOps running on the same host with host networking, or the
 host address that the PrintOps container or proxy uses to reach the sidecar.
 Use brackets for IPv6, for example `SIDECAR_BIND=[::1]`. Leaving the value empty
-preserves Docker's default host bindings.
+uses the loopback address `127.0.0.1`.
 
 ## PrintOps wiring
 
@@ -189,8 +189,8 @@ other models, installed nozzles, and print dispatch need separate verification.
 
 ## Sources and integrity
 
-The unchanged default services reference `ghcr.io/maziggy/orca-slicer-api` and
-`ghcr.io/maziggy/bambu-studio-api`. `SIDECAR_TAG` selects an existing tag there;
+The default services pin an image digest for `ghcr.io/maziggy/orca-slicer-api` and
+`ghcr.io/maziggy/bambu-studio-api`. `SIDECAR_TAG` explicitly selects an existing tag instead;
 PrintOps does not publish those repositories or guarantee `printops-X.Y.Z` tags.
 
 The local native image pins the

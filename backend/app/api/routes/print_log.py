@@ -3,7 +3,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
-from sqlalchemy import delete, func, nullslast, select
+from sqlalchemy import delete, func, nullslast, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -86,8 +86,11 @@ async def get_print_log(
         query = query.where(PrintLogEntry.status == status)
         count_query = count_query.where(PrintLogEntry.status == status)
     if search:
-        query = query.where(PrintLogEntry.print_name.ilike(f"%{search}%"))
-        count_query = count_query.where(PrintLogEntry.print_name.ilike(f"%{search}%"))
+        match = or_(
+            PrintLogEntry.print_name.ilike(f"%{search}%"), PrintLogEntry.queue_label.icontains(search, autoescape=True)
+        )
+        query = query.where(match)
+        count_query = count_query.where(match)
     if date_from:
         query = query.where(PrintLogEntry.created_at >= date_from)
         count_query = count_query.where(PrintLogEntry.created_at >= date_from)

@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, getAuthSessionId, subscribeAuthSession, setStreamToken, getStreamToken, setMediaToken, getMediaToken } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
+import { readOverlayToken } from '../utils/streamOverlay';
 
 type TokenKind = 'media' | 'camera';
 
@@ -27,8 +28,11 @@ function tokenKindForUrl(src: string): TokenKind | null {
 
 /** Retrofit only local media URLs belonging to this credential type. */
 export function rewriteMediaSrcWithToken(root: ParentNode, token: string, kind: TokenKind = 'media'): number {
+  // Overlay links now carry the shared camera token in the #token=… fragment
+  // (never sent to servers); the ?token= query form stays supported as a
+  // legacy fallback. See buildOverlayUrl/readOverlayToken in utils/streamOverlay.
   const explicitStreamToken = /^\/(?:overlay\/\d+|camera\/\d+|camwall)\/?$/.test(window.location.pathname)
-    ? new URLSearchParams(window.location.search).get('token') : null;
+    ? readOverlayToken(new URLSearchParams(window.location.search).get('token')) : null;
   const tokenParam = `token=${encodeURIComponent(token)}`;
   let updated = 0;
   root.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img[src*="/api/v1/"], video[src*="/api/v1/"]').forEach((el) => {

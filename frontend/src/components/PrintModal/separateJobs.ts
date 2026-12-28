@@ -45,6 +45,7 @@ export interface SeparateJobsResume {
  * plate and default options.
  */
 export interface SeparateJobsSettings {
+  label?: string;
   /** Each listed file's plate. */
   plateByFile: Record<number, number | null>;
   assignmentMode: AssignmentMode;

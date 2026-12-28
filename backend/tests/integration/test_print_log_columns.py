@@ -2,6 +2,31 @@ import pytest
 from httpx import AsyncClient
 
 
+@pytest.mark.asyncio
+async def test_print_log_search_keeps_order_label_from_run_start(async_client, db_session):
+    from backend.app.models.print_log import RUN_OPEN
+    from backend.app.models.print_queue import PrintQueueItem
+    from backend.app.services.print_log import write_log_entry
+
+    item = PrintQueueItem(status="printing", label="AUF-631")
+    db_session.add(item)
+    await db_session.flush()
+    fields = {"queue_item_id": item.id, "print_name": "Test part"}
+    run = await write_log_entry(db_session, status=RUN_OPEN, **fields)
+    item.label = "AUF-632"
+    await write_log_entry(db_session, status="completed", run_id=run.id, **fields)
+    await db_session.delete(item)
+    await db_session.commit()
+
+    found = await async_client.get("/api/v1/print-log/", params={"search": "auf-631"})
+    assert found.status_code == 200, found.text
+    assert found.json()["total"] == 1
+    assert found.json()["items"][0]["queue_label"] == "AUF-631"
+    assert found.json()["items"][0]["print_name"] == "Test part"
+    missing = await async_client.get("/api/v1/print-log/", params={"search": "auf-632"})
+    assert missing.status_code == 200 and missing.json()["total"] == 0
+
+
 class TestPrintLogSorting:
     """#2636: the Print Log's column headers sort the whole log.
 

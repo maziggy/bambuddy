@@ -74,6 +74,7 @@ from backend.app.services.slice_formats import (
     is_server_sliceable_filename,
     unsliceable_detail,
 )
+from backend.app.services.slicer_mixed_recipes import mixed_recipe_metadata
 from backend.app.utils.archive_budget import (
     MAX_TIMELAPSE_UPLOAD_BYTES,
     ArchiveBudgetError,
@@ -89,6 +90,7 @@ from backend.app.utils.threemf_tools import (
     extract_project_filaments_from_3mf,
     extract_source_filament_slots,
     extract_support_filament_slots_from_3mf,
+    model_plate_names_and_objects,
     names_carry_gcode,
     preview_build_volume,
     slice_filament_is_used,
@@ -1716,6 +1718,15 @@ async def update_archive(
             raise HTTPException(403, "You can only update your own archives")
 
     await ensure_whole_archive_visible(db, archive, auth_result)
+
+    # Declaring that the file clears its own plate is the same claim about the
+    # machine as confirming a plate, so it needs printers:clear_plate — and only
+    # when switching it on (#630).
+    if update_data.clears_plate is True and not archive.clears_plate:
+        from backend.app.api.queue_validation import require_clear_plate_permission
+        from backend.app.core.row_visibility import RowVisibility
+
+        await require_clear_plate_permission(db, RowVisibility(user, api_key, False))
 
     previous_grams, previous_cost = archive.filament_used_grams, archive.cost
     update_payload = update_data.model_dump(exclude_unset=True)
@@ -3391,6 +3402,7 @@ async def get_archive_plates(
             include_api_key=True,
         )
     ),
+    for_slice: bool = False,
 ):
     """Get available plates from a multi-plate 3MF archive.
 
@@ -3401,10 +3413,14 @@ async def get_archive_plates(
 
     import defusedxml.ElementTree as ET
 
-    service = ArchiveService(db)
-    archive = await _ensure_archive_history_visible(db, await service.get_archive(archive_id), auth_result)
-
-    file_path = settings.base_dir / archive.file_path
+    if for_slice:
+        visibility = await resolve_row_visibility(db, auth_result.user, auth_result.api_key)
+        archive = await require_archive_source(db, archive_id, visibility)
+        file_path = safe_join_under(settings.base_dir, archive.source_3mf_path or archive.file_path)
+    else:
+        service = ArchiveService(db)
+        archive = await _ensure_archive_history_visible(db, await service.get_archive(archive_id), auth_result)
+        file_path = settings.base_dir / archive.file_path
     if not file_path.is_file():
         raise HTTPException(404, "Archive file not found")
 
@@ -3416,11 +3432,14 @@ async def get_archive_plates(
     # Printer / process preset names the 3MF was prepared with — used by the
     # SliceModal to default its dropdowns (#1325).
     embedded_presets: dict[str, str | None] = {"printer": None, "process": None}
+    recipe_metadata = {}
 
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
             embedded_presets = extract_embedded_presets_from_3mf(zf)
+            if for_slice:
+                recipe_metadata = mixed_recipe_metadata(zf)
 
             # Find all plate gcode files to determine available plates
             gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
@@ -3468,6 +3487,7 @@ async def get_archive_plates(
                     "filename": archive.filename,
                     "plates": [],
                     "is_multi_plate": False,
+                    **recipe_metadata,
                 }
 
             plate_indices.sort()
@@ -3481,42 +3501,7 @@ async def get_archive_plates(
                 try:
                     model_content = zf.read("Metadata/model_settings.config").decode()
                     model_root = ET.fromstring(model_content)
-                    # Build object ID -> name map
-                    for obj_elem in model_root.findall(".//object"):
-                        obj_id = obj_elem.get("id")
-                        if not obj_id:
-                            continue
-                        name_meta = obj_elem.find("metadata[@key='name']")
-                        obj_name = name_meta.get("value") if name_meta is not None else None
-                        if obj_name:
-                            object_names_by_id[obj_id] = obj_name
-
-                    for plate_elem in model_root.findall(".//plate"):
-                        plater_id = None
-                        plater_name = None
-                        for meta in plate_elem.findall("metadata"):
-                            key = meta.get("key")
-                            value = meta.get("value")
-                            if key == "plater_id" and value:
-                                try:
-                                    plater_id = int(value)
-                                except ValueError:
-                                    pass  # Skip plate with non-numeric plater_id
-                            elif key == "plater_name" and value:
-                                plater_name = value.strip()
-                        if plater_id is not None and plater_name:
-                            plate_names[plater_id] = plater_name
-
-                        if plater_id is not None:
-                            for instance_elem in plate_elem.findall("model_instance"):
-                                for inst_meta in instance_elem.findall("metadata"):
-                                    if inst_meta.get("key") == "object_id":
-                                        obj_id = inst_meta.get("value")
-                                        if not obj_id:
-                                            continue
-                                        plate_object_ids.setdefault(plater_id, [])
-                                        if obj_id not in plate_object_ids[plater_id]:
-                                            plate_object_ids[plater_id].append(obj_id)
+                    plate_names, plate_object_ids, object_names_by_id = model_plate_names_and_objects(model_root)
                 except Exception:
                     pass  # model_settings.config parsing is optional
 
@@ -3682,6 +3667,7 @@ async def get_archive_plates(
         "has_gcode": has_gcode,
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
+        **recipe_metadata,
     }
 
 

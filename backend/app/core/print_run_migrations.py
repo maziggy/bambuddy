@@ -8,6 +8,7 @@ async def migrate_queue_dispatch_columns(conn, safe_execute) -> None:
     time_type = "DATETIME" if conn.dialect.name == "sqlite" else "TIMESTAMP"
     await safe_execute(conn, f"ALTER TABLE print_queue ADD COLUMN dispatching_at {time_type}")
     await safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN manual_start_approved BOOLEAN")
+    await safe_execute(conn, "ALTER TABLE print_queue ADD COLUMN label VARCHAR(100)")
 
 
 async def migrate_print_run_columns(conn, safe_execute):
@@ -21,6 +22,7 @@ async def migrate_print_run_columns(conn, safe_execute):
         "ALTER TABLE print_archives ADD COLUMN source_library_file_id INTEGER REFERENCES library_files(id) ON DELETE SET NULL",
     )
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN plate_id INTEGER")
+    await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN queue_label VARCHAR(100)")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN subtask_id VARCHAR(64)")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN ended_offline BOOLEAN")
     await safe_execute(conn, "ALTER TABLE print_log_entries ADD COLUMN timelapse_path VARCHAR(500)")

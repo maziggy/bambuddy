@@ -350,7 +350,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         data-testid="toast-viewport"
         className={`fixed z-[60] flex flex-col items-end gap-2 ${viewportSuppressed ? 'hidden' : ''}`}
         style={{
-          bottom: 'calc(1rem + env(safe-area-inset-bottom))',
+          // --bottom-chrome keeps toasts above the mobile tab bar.
+          bottom: 'calc(1rem + var(--safe-bottom) + var(--bottom-chrome, 0px))',
           right: 'calc(5rem + env(safe-area-inset-right))',
         }}
       >

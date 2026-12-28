@@ -17,6 +17,7 @@ import { WarehouseActionHeader, WarehouseRowActions, type WarehouseAction } from
 import { warehousePageClass, warehouseTableDescriptionClass, warehouseTableIdentifierClass, warehouseTableQuantityClass } from '../components/warehouse/warehouseStyles';
 import { stockMicroUnits, warehouseUnit } from '../components/warehouse/warehouseTableValues';
 import { useWarehouseCopy, warehouseQuantity } from '../components/warehouse/warehouseGoodsCopy';
+import { formatDemandOrigins } from '../utils/materialDemandLabels';
 import { OrderTableRow } from '../components/orders/OrderLayout';
 import { OrderSortHeader } from '../components/orders/OrderSortHeader';
 import { nextOrderSort, orderValueComparator, type OrderSort } from '../utils/orderSorting';
@@ -373,6 +374,9 @@ export function WarehouseReorderPage() {
                       <p className="text-sm font-medium text-white">{item.name}</p>
                       <p className="font-mono text-xs text-table-secondary">{item.sku}</p>
                       <p className="text-sm tabular-nums text-table-secondary">{warehouseQuantity(item.quantity, locale)} {unitFor(item.unit_code, item.unit_label)}</p>
+                      {item.demands?.length ? (
+                        <p className="text-xs text-table-secondary">{formatDemandOrigins(item.demands, t)}</p>
+                      ) : null}
                     </div>
                     {order && (
                       <Link className="shrink-0 text-accent-foreground hover:underline" to={`/warehouse/purchase-orders#purchase-order-${order.id}`}>

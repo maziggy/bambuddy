@@ -937,7 +937,7 @@ class TestSecurityHeaders:
 
 
 class TestRateLimitBuckets:
-    """IP-spray and username-spray must each trip the correct independent bucket."""
+    """IP spray must trip the per-IP bucket; username spray must not lock accounts (#613).""" ""
 
     @pytest.mark.asyncio
     @pytest.mark.integration
@@ -974,17 +974,20 @@ class TestRateLimitBuckets:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
-    async def test_username_spray_trips_username_bucket(self, async_client: AsyncClient):
-        """One username targeted from 10+ different IPs trips the username bucket.
+    async def test_username_spray_from_rotating_ips_cannot_lock_account(self, async_client: AsyncClient):
+        """#613: one username targeted from 10+ different IPs must NOT lock it.
 
-        Each per-IP bucket only sees 1 failure, so no IP bucket is tripped.
-        The username bucket (max 10) is what fires the 429.
+        The pre-auth bucket is keyed on (username, client IP), so each spray
+        attempt lands in a fresh bucket: no 429 is ever returned, and the
+        legitimate user can still log in from their own address afterwards.
+        A username-only bucket here would let anyone lock out a known account
+        (targeted lockout DoS) from any IP.
         """
         from unittest.mock import patch as _patch
 
         from backend.app.api.routes.mfa import MAX_LOGIN_ATTEMPTS
 
-        # Ensure auth is enabled
+        # Ensure auth is enabled — the admin doubles as the lockout victim
         await async_client.post(
             AUTH_SETUP_URL,
             json={
@@ -994,7 +997,7 @@ class TestRateLimitBuckets:
             },
         )
 
-        target_username = "spray_uname_victim"
+        target_username = "spray_uname_admin"
         status_codes: list[int] = []
         for i in range(MAX_LOGIN_ATTEMPTS + 2):
             rotating_ip = f"10.99.2.{i + 1}"
@@ -1005,10 +1008,18 @@ class TestRateLimitBuckets:
                 )
                 status_codes.append(resp.status_code)
 
-        # After MAX_LOGIN_ATTEMPTS failures for same username the bucket fires
-        assert status_codes[-1] == 429, (
-            f"Expected 429 after {MAX_LOGIN_ATTEMPTS} username-spray failures, got: {status_codes}"
+        # No bucket ever fills: every (username, IP) pair is unique and each
+        # IP sees a single failure — none of the responses is a 429 lockout.
+        assert all(code == 401 for code in status_codes), (
+            f"Username spray must not lock the account, got: {status_codes}"
         )
+
+        # The legitimate user, from their own address, logs in normally.
+        legit = await async_client.post(
+            LOGIN_URL,
+            json={"username": target_username, "password": "SprayUname_admin1"},
+        )
+        assert legit.status_code == 200, f"Legitimate login locked out: {legit.status_code}"
 
 
 # ============================================================================

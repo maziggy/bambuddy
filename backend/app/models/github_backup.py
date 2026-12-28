@@ -6,6 +6,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, fal
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
+from backend.app.core.encryption import decrypt_secret, encrypt_secret
 
 
 class GitHubBackupConfig(Base):
@@ -15,7 +16,9 @@ class GitHubBackupConfig(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     repository_url: Mapped[str] = mapped_column(String(500))  # Full GitHub URL
-    access_token: Mapped[str] = mapped_column(Text)  # Personal Access Token
+    # Personal Access Token — encrypted at rest (fernet: prefix; legacy
+    # plaintext rows read back transparently). Use the access_token property.
+    _access_token_enc: Mapped[str] = mapped_column("access_token", Text)  # Personal Access Token
     branch: Mapped[str] = mapped_column(String(100), default="main")
     provider: Mapped[str] = mapped_column(String(30), default="github", server_default="github")
     allow_insecure_http: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
@@ -46,6 +49,16 @@ class GitHubBackupConfig(Base):
 
     # Relationships
     logs: Mapped[list["GitHubBackupLog"]] = relationship(back_populates="config", cascade="all, delete-orphan")
+
+    @property
+    def access_token(self) -> str:
+        """Decrypted personal access token (legacy plaintext passes through)."""
+        return decrypt_secret(self._access_token_enc) or ""
+
+    @access_token.setter
+    def access_token(self, value: str) -> None:
+        """Store the personal access token, encrypting it at rest."""
+        self._access_token_enc = encrypt_secret(value) or ""
 
 
 class GitHubBackupLog(Base):

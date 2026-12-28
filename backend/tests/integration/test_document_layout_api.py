@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
+from fastapi.openapi.utils import get_openapi
+
 from backend.app.core.auth import create_access_token, generate_api_key
 from backend.app.core.permissions import Permission
+from backend.app.main import app
 from backend.app.models.api_key import APIKey
 from backend.app.models.business_profile import BusinessProfile
 from backend.app.models.commercial_document import CommercialDocument
@@ -232,7 +235,9 @@ async def test_document_render_api_key_scope_is_explicit_and_complete(async_clie
 
 
 async def test_render_openapi_contains_only_id_based_strict_inputs(async_client):
-    schema = (await async_client.get("/openapi.json")).json()
+    # /openapi.json is disabled in production (#607) — derive the schema the
+    # same way the endpoint would (FastAPI's get_openapi over app.routes).
+    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
     schemas = schema["components"]["schemas"]
     forbidden = {"html", "css", "url", "path", "content", "snapshot"}
     for name in ("PreviewRequest", "ExternalRenderRequest"):

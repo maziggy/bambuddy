@@ -40,6 +40,8 @@ Als Betreiber kann ich nach Freigabe PrusaLink und OctoPrint getrennt aktivieren
 
 ### US5 · Beta ausrollen und zurücknehmen (P1)
 
+Moonraker, PrusaLink und OctoPrint werden mit dem nächsten regulären PrintOps-Release als Beta-Funktionen ausgeliefert. Alle drei Geräteschalter sind standardmäßig aus.
+
 Als Administrator kann ich die Beta pro Installation und unterstützter Schnittstelle aktivieren, einen einzelnen Drucker zunächst lesend testen und dessen Dispatch gezielt freischalten. Bei Problemen kann ich neue Aufträge anhalten und laufende Drucke zu Ende beobachten.
 
 - Beim Deaktivieren werden neue Verbindungsproben, Freischaltungen, Uploads und Starts blockiert. Ein bereits beobachteter Druck oder ungeklärter Start bleibt zur Zuordnung sichtbar. Berechtigte Bediener können einen wirksam zugeordneten aktiven Druck weiterhin pausieren oder abbrechen.

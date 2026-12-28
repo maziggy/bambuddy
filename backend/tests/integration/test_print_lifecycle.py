@@ -82,8 +82,11 @@ class TestPlateClearGate:
         stack.enter_context(patch("backend.app.main.mqtt_relay")).on_print_complete = AsyncMock()
         mock_pm = stack.enter_context(patch("backend.app.main.printer_manager"))
         mock_pm.get_printer.return_value = None
-        # Real method under test — track each call so the test can assert on it.
-        mock_pm.set_awaiting_plate_clear = MagicMock()
+        # The gate decision lives in plate_clear_finish (#630), so that module's
+        # printer_manager is the one whose call the test can observe.
+        mock_plate_pm = stack.enter_context(patch("backend.app.services.plate_clear_finish.printer_manager"))
+        mock_plate_pm.set_awaiting_plate_clear = MagicMock()
+        mock_pm.set_awaiting_plate_clear = mock_plate_pm.set_awaiting_plate_clear
 
         mock_session = AsyncMock()
         mock_session.__aenter__ = AsyncMock(return_value=mock_session)
@@ -93,6 +96,14 @@ class TestPlateClearGate:
         )
         mock_session.scalars = AsyncMock(return_value=MagicMock(all=MagicMock(return_value=[])))
         mock_session_maker.return_value = mock_session
+        # The policy itself is covered by test_clears_plate_per_job; here the
+        # question is only whether the callback asks at all.
+        stack.enter_context(
+            patch(
+                "backend.app.services.plate_clear_finish.finish_needs_plate_confirmation",
+                AsyncMock(return_value=True),
+            )
+        )
         return mock_pm
 
     @pytest.mark.asyncio

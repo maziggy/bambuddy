@@ -6,6 +6,8 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.app.core.encryption import decrypt_secret, encrypt_secret
+
 SECRET_PLACEHOLDER = "********"
 URL_USERINFO_PATTERN = re.compile(r"""(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]{0,63}://)[^/\s?#"'<>]*@""")
 _SLICER_SECRET_KEYS = frozenset({"printhost_apikey", "printhost_password", "printhost_user"})
@@ -46,6 +48,45 @@ SETTINGS_CREDENTIAL_FIELDS = frozenset(SETTINGS_SECRETS) | frozenset(
     field for destinations in SETTINGS_SECRETS.values() for field in destinations
 )
 SMTP_DESTINATIONS = ("smtp_host", "smtp_port", "smtp_security")
+
+# Settings-table keys whose values are encrypted at rest with the shared
+# Fernet key (``fernet:`` prefix marks a stored value as encrypted). Values
+# written through set_setting()/encrypt_setting_value() are encrypted;
+# legacy plaintext remains readable during upgrades and backup restoration.
+ENCRYPTED_SETTING_KEYS = frozenset(SETTINGS_SECRETS) | frozenset(
+    {
+        "smtp_password",
+        # Bambu Cloud / Orca Cloud auth-disabled global fallbacks
+        # (routes/cloud.py, routes/orca_cloud.py) — same credentials the
+        # user-row columns hold when auth is enabled.
+        "bambu_cloud_token",
+        "orca_cloud_token",
+        "orca_cloud_refresh_token",
+    }
+)
+
+
+def encrypt_setting_value(key: str, value: Any) -> Any:
+    """Encrypt a Settings-table value when ``key`` is a known secret key.
+
+    Non-secret keys and empty values pass through unchanged; secret writes
+    fail closed when no encryption key is configured (see core.encryption).
+    """
+    if key in ENCRYPTED_SETTING_KEYS and value:
+        return encrypt_secret(str(value))
+    return value
+
+
+def decrypt_setting_value(key: str, value: Any) -> Any:
+    """Decrypt a Settings-table value when ``key`` is a known secret key.
+
+    Legacy plaintext rows (no ``fernet:`` prefix) pass through unchanged.
+    """
+    if key in ENCRYPTED_SETTING_KEYS and value:
+        return decrypt_secret(str(value))
+    return value
+
+
 REST_PLUG_URLS = ("rest_on_url", "rest_off_url", "rest_status_url", "rest_power_url", "rest_energy_url")
 SMART_PLUG_SECRETS = {
     "password": ("plug_type", "ip_address"),
@@ -141,6 +182,32 @@ def mask_notification_config(config: dict[str, Any]) -> dict[str, Any]:
         key: SECRET_PLACEHOLDER if value and _notification_secret(key, value) else value
         for key, value in config.items()
     }
+
+
+def encrypt_notification_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Copy a provider config with secret values encrypted for at-rest storage.
+
+    Uses the same secret-value predicate as ``mask_notification_config`` so
+    exactly the fields that are masked on the read API are encrypted at
+    rest. Non-dict configs (legacy/corrupt rows) pass through unchanged.
+    """
+    if not isinstance(config, dict):
+        return config
+    return {
+        key: encrypt_secret(value) if isinstance(value, str) and value and _notification_secret(key, value) else value
+        for key, value in config.items()
+    }
+
+
+def decrypt_notification_config(config: dict[str, Any]) -> dict[str, Any]:
+    """Copy a stored provider config with secret values decrypted.
+
+    Legacy plaintext values pass through unchanged (lazy migration).
+    """
+    if not isinstance(config, dict):
+        return config
+    # Redaction predicates based on a URL's contents cannot inspect ciphertext.
+    return {key: decrypt_secret(value) if isinstance(value, str) else value for key, value in config.items()}
 
 
 def merge_notification_config(

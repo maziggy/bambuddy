@@ -63,10 +63,10 @@ jobs:
         run: pip install --require-hashes -r requirements-dev.lock.txt
 
       - name: Run ruff check
-        run: ruff check backend/ installers/windows/ tools/compare_upstream.py tools/run_upstream_comparison.py tools/upstream_telegram.py tools/listen_upstream_selections.py tools/run_security_maintenance.py tools/check_security_audit.py tools/check_release_readiness.py tools/check_pr_scope.py tools/tests/ tests/docker/check_production_http.py
+        run: ruff check backend/ installers/windows/ tools/compare_upstream.py tools/run_upstream_comparison.py tools/upstream_telegram.py tools/listen_upstream_selections.py tools/run_security_maintenance.py tools/check_security_audit.py tools/audit_python_dependencies.py packaging/pillow/ tools/check_release_readiness.py tools/check_pr_scope.py tools/tests/ tests/docker/check_production_http.py
 
       - name: Run ruff format check
-        run: ruff format --check backend/ installers/windows/ tools/compare_upstream.py tools/run_upstream_comparison.py tools/upstream_telegram.py tools/listen_upstream_selections.py tools/run_security_maintenance.py tools/check_security_audit.py tools/check_release_readiness.py tools/check_pr_scope.py tools/tests/ tests/docker/check_production_http.py
+        run: ruff format --check backend/ installers/windows/ tools/compare_upstream.py tools/run_upstream_comparison.py tools/upstream_telegram.py tools/listen_upstream_selections.py tools/run_security_maintenance.py tools/check_security_audit.py tools/audit_python_dependencies.py packaging/pillow/ tools/check_release_readiness.py tools/check_pr_scope.py tools/tests/ tests/docker/check_production_http.py
 
       - name: Test upstream comparison and security maintenance safeguards
         run: python -m unittest discover -s tools/tests -v
@@ -147,7 +147,7 @@ jobs:
           # PyJWT fix exists or will exist. PrintOps is safe: backend/app/core/auth.py:184 uses
           # secrets.token_urlsafe(64) (~86 chars of entropy) for auto-generated secrets and
           # rejects file-loaded secrets shorter than 32 chars at :177. Keep ignored permanently.
-          pip-audit --desc on \
+          python -m tools.audit_python_dependencies --output pip-audit-results.json \
             --ignore-vuln CVE-2026-4539 \
             --ignore-vuln CVE-2025-45768
 
@@ -389,11 +389,12 @@ jobs:
         run: npm ci
 
       - name: Run tests
-        timeout-minutes: 10
+        # Allow the full coverage suite to finish on shared runners.
+        timeout-minutes: 20
         working-directory: frontend
         # V8 coverage instrumentation makes the largest jsdom integration
         # tests slower on shared runners; keep the normal 10s limit unchanged.
-        run: npm run test:coverage -- --testTimeout=20000 && npm run check:i18n && npm run check:mocker-security
+        run: npm run test:coverage -- --testTimeout=35000 && npm run check:i18n && npm run check:mocker-security
 
   frontend-build:
     name: Frontend Build

@@ -88,6 +88,7 @@ from backend.app.api.routes import (
 )
 from backend.app.api.routes.maintenance import _get_printer_maintenance_internal, ensure_default_types
 from backend.app.api.routes.support import init_debug_logging
+from backend.app.core.browser_sessions import BrowserSessionMiddleware, has_browser_cookie
 from backend.app.core.config import APP_VERSION, settings as app_settings
 from backend.app.core.database import async_session, engine, init_db
 from backend.app.core.request_validation import request_validation_error
@@ -134,6 +135,7 @@ from backend.app.services.mqtt_relay import mqtt_relay
 from backend.app.services.mqtt_smart_plug import mqtt_smart_plug_service
 from backend.app.services.notification_service import notification_service
 from backend.app.services.obico_detection import obico_detection_service
+from backend.app.services.plate_clear_finish import mark_plate_clear_after_print
 from backend.app.services.print_completion_identity import (
     bump_library_file_usage_if_completed as _bump_library_file_usage_if_completed,
     update_queue_status_for_completion,
@@ -181,6 +183,7 @@ from backend.app.services.tasmota import tasmota_service
 from backend.app.services.wled import wled_manager
 from backend.app.utils.filament_types import printer_filament_type
 from backend.app.utils.local_time import to_naive_utc, utcnow_naive
+from backend.app.utils.public_media_routes import public_media_route_regexes
 from backend.app.utils.tray_ids import AmsType, external_tray_id, unit_ams_type, unit_label
 
 
@@ -3774,8 +3777,14 @@ async def on_print_complete(printer_id: int, data: dict):
             data = {**data, "status": "cancelled"}
         _user_stopped_printers.discard(printer_id)
         if data.get("status", "completed") in ("completed", "failed", "aborted", "cancelled"):
-            # Any terminal result may leave material on the plate (#961, #1171).
-            printer_manager.set_awaiting_plate_clear(printer_id, True)
+            # Material may be left behind (#961), unless the job cleared it itself
+            # (#630) — and only a finished run may claim that.
+            await mark_plate_clear_after_print(
+                printer_id,
+                archive_id,
+                active_run.queue_item_id if active_run is not None else None,
+                completed=data.get("status", "completed") == "completed",
+            )
 
     # MQTT relay - publish print complete
     try:
@@ -5334,7 +5343,7 @@ _AUTH_CLEANUP_INTERVAL = 3600  # seconds (hourly)
 async def _run_auth_cleanup() -> None:
     """Single cleanup pass: remove stale TOTP records, expired revoked JTIs, and old rate-limit events."""
     from backend.app.core.database import async_session
-    from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent
+    from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent, BrowserSession
     from backend.app.models.user_totp import UserTOTP
 
     now = datetime.now(timezone.utc)
@@ -5358,11 +5367,10 @@ async def _run_auth_cleanup() -> None:
     except Exception as e:
         logging.warning("Auth cleanup: failed to purge stale TOTP records: %s", e)
 
-    # Remove expired revoked-JTI entries (they are no longer needed once the
-    # original token's exp has passed — the token would be rejected by JWT
-    # signature verification regardless).
+    # Expired revocations and browser sessions cannot authenticate requests.
     try:
         async with async_session() as db:
+            await db.execute(delete(BrowserSession).where(BrowserSession.expires_at <= now))
             await db.execute(
                 delete(AuthEphemeralToken).where(
                     AuthEphemeralToken.token_type == "revoked_jti",
@@ -5866,12 +5874,21 @@ async def lifespan(app: FastAPI):
     await engine.dispose()
 
 
+# Interactive API docs enumerate the whole API surface unauthenticated (#607):
+# only served in development (DEBUG=true); production keeps them off.
+API_DOCS_URL: str | None = "/docs" if app_settings.debug else None
+API_REDOC_URL: str | None = "/redoc" if app_settings.debug else None
+API_OPENAPI_URL: str | None = "/openapi.json" if app_settings.debug else None
+
 app = FastAPI(
     title=app_settings.app_name,
     description="Operate and manage local 3D printing workflows",
     version=APP_VERSION,
     lifespan=lifespan,
     exception_handlers={RequestValidationError: request_validation_error},
+    docs_url=API_DOCS_URL,
+    redoc_url=API_REDOC_URL,
+    openapi_url=API_OPENAPI_URL,
 )
 
 app.add_middleware(RefusedHeaderResponseMask)  # Keep masking inside the response-streaming middleware.
@@ -5919,32 +5936,16 @@ PUBLIC_API_PREFIXES = [
     "/api/v1/auth/oidc/authorize/",
 ]
 
-# Route patterns that are public (read-only display data)
-# These are checked with "in path" - needed because browsers load images/videos
-# via <img src> and <video src> which don't include Authorization headers
-PUBLIC_API_PATTERNS = [
-    # Thumbnails
-    "/thumbnail",  # /archives/{id}/thumbnail, /library/files/{id}/thumbnail
-    "/plate-thumbnail/",  # /archives/{id}/plate-thumbnail/{plate_id}
-    # Images and media
-    "/photos/",  # /archives/{id}/photos/{filename}
-    "/project-image/",  # /archives/{id}/project-image/{path}
-    "/qrcode",  # /archives/{id}/qrcode
-    "/timelapse",  # /archives/{id}/timelapse (video)
-    "/cover",  # /printers/{id}/cover
-    "/icon",  # /external-links/{id}/icon
-    # Camera (streams loaded via <img> tag)
-    "/camera/stream",  # /printers/{id}/camera/stream
-    "/camera/snapshot",  # /printers/{id}/camera/snapshot
-    "/overlay-status",  # /printers/{id}/overlay-status
-    # Slicer token-authenticated downloads — protocol handlers (bambustudioopen://,
-    # orcaslicer://) cannot send auth headers. These endpoints validate a short-lived
-    # download token in the URL path instead.
-    "/dl/",  # /archives/{id}/dl/{token}/{filename}, /library/files/{id}/dl/{token}/{filename}
-    # Obico ML API fetches JPEG frames by one-shot nonce (issue #172 follow-up).
-    # The nonce itself is the credential: 32-byte random, single-use, ~30s TTL.
-    "/obico/cached-frame/",  # /obico/cached-frame/{nonce}
-]
+# Public media routes (loaded via <img>/<video>) are exempted from the JWT
+# check via segment-based route-table regexes (#612; utils.public_media_routes).
+_PUBLIC_MEDIA_ROUTE_REGEXES: tuple[re.Pattern[str], ...] | None = None
+
+
+def _public_media_route_regexes() -> tuple[re.Pattern[str], ...]:
+    global _PUBLIC_MEDIA_ROUTE_REGEXES
+    if _PUBLIC_MEDIA_ROUTE_REGEXES is None:
+        _PUBLIC_MEDIA_ROUTE_REGEXES = public_media_route_regexes(app.routes)
+    return _PUBLIC_MEDIA_ROUTE_REGEXES
 
 
 _security_headers_logger = logging.getLogger("backend.app.main.security_headers")
@@ -6071,10 +6072,13 @@ async def security_headers_middleware(request, call_next):
             "base-uri 'self'; "
             "frame-src 'self' http: https:; " + _frame_ancestors("'self'")
         )
-    elif request.url.path in ("/docs", "/redoc", "/docs/oauth2-redirect"):
+    elif API_DOCS_URL is not None and request.url.path in ("/docs", "/redoc", "/docs/oauth2-redirect"):
         # FastAPI's built-in Swagger UI / ReDoc pages load assets from
         # cdn.jsdelivr.net and bootstrap with an inline <script>, so the
-        # default CSP would render a blank page.
+        # default CSP would render a blank page. Docs are only registered
+        # when DEBUG=true (API_DOCS_URL is None in production), so this
+        # branch is dead in production and must not special-case the
+        # (then non-existent) /docs and /redoc paths (#607).
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; "
             "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
@@ -6120,15 +6124,12 @@ async def auth_middleware(request, call_next):
 
     path = request.url.path
 
-    # Only apply to API routes
     if not path.startswith("/api/"):
         return await call_next(request)
 
-    # Allow public routes
-    if path in PUBLIC_API_ROUTES:
+    if path in PUBLIC_API_ROUTES or (path == "/api/v1/auth/logout" and has_browser_cookie(request)):
         return await call_next(request)
 
-    # Allow public prefixes
     # Only the exact notification capability endpoints bypass session parsing.
     # Their indexed, expiring, single-run token grants only a good/reject answer.
     import re
@@ -6166,9 +6167,11 @@ async def auth_middleware(request, call_next):
     ):
         return await call_next(request)
 
-    # Allow public patterns (read-only display data like thumbnails)
-    for pattern in PUBLIC_API_PATTERNS:
-        if pattern in path:
+    # Allow public media routes (read-only display data). The matchers are
+    # derived segment-based from the route table (#612): a path that merely
+    # CONTAINS a pattern stays behind the JWT check.
+    for route_regex in _public_media_route_regexes():
+        if route_regex.match(path):
             return await call_next(request)
 
     def unauthorized(detail: str) -> JSONResponse:
@@ -6231,6 +6234,9 @@ async def auth_middleware(request, call_next):
         )
 
     return await call_next(request)
+
+
+app.add_middleware(BrowserSessionMiddleware)
 
 
 @app.middleware("http")

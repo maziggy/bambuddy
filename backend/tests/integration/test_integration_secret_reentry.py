@@ -12,7 +12,7 @@ from backend.app.services.mqtt_relay import mqtt_relay
 from backend.app.services.notification_service import notification_service
 from backend.app.services.obico_detection import obico_detection_service
 from backend.app.services.rest_smart_plug import rest_smart_plug_service
-from backend.app.services.secret_fields import SECRET_PLACEHOLDER
+from backend.app.services.secret_fields import SECRET_PLACEHOLDER, decrypt_setting_value
 from backend.app.services.tasmota import tasmota_service
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]
@@ -38,7 +38,8 @@ async def test_settings_mask_credentials_and_reject_reusing_them_for_another_des
 
     kept = await async_client.put(endpoint, json={"mqtt_broker": "mqtt.local", "mqtt_password": SECRET_PLACEHOLDER})
     assert kept.status_code == 200
-    assert await db_session.scalar(select(Settings.value).where(Settings.key == "mqtt_password")) == "fixture-mqtt"
+    stored_mqtt = await db_session.scalar(select(Settings.value).where(Settings.key == "mqtt_password"))
+    assert decrypt_setting_value("mqtt_password", stored_mqtt) == "fixture-mqtt"
 
     cleared = await async_client.put(endpoint, json={"mqtt_broker": "new.local", "mqtt_password": None})
     assert cleared.status_code == 200
@@ -92,7 +93,8 @@ async def test_smtp_password_stays_bound_and_is_cleared_when_auth_is_disabled_du
     assert (await async_client.get(endpoint)).json()["smtp_password"] is None
     moved = {**smtp, "smtp_host": "new-mail.local", "smtp_password": SECRET_PLACEHOLDER}
     assert (await async_client.post(endpoint, json=moved)).status_code == 400
-    assert await db_session.scalar(select(Settings.value).where(Settings.key == "smtp_password")) == "fixture-smtp"
+    stored_smtp = await db_session.scalar(select(Settings.value).where(Settings.key == "smtp_password"))
+    assert decrypt_setting_value("smtp_password", stored_smtp) == "fixture-smtp"
 
     moved.update(smtp_auth_enabled=False, smtp_password="")
     assert (await async_client.post(endpoint, json=moved)).status_code == 200

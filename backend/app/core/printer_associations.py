@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from typing import cast
 
 from sqlalchemy import delete, exists, inspect, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
@@ -162,12 +163,20 @@ async def migrate_legacy_virtual_printer(conn: AsyncConnection) -> None:
         _LEGACY_TARGET_KEY,
         "virtual_printer_remote_interface_ip",
     )
-    stored = dict((await conn.execute(select(Settings.key, Settings.value).where(Settings.key.in_(keys)))).all())
+    rows = (await conn.execute(select(Settings.key, Settings.value).where(Settings.key.in_(keys)))).all()
+    stored = cast("dict[str, str | None]", {row[0]: row[1] for row in rows})
     if "virtual_printer_enabled" not in stored:
         return
 
+    # The access code is stored encrypted at rest; the imported virtual
+    # printer needs the plaintext code for slicer MQTT/FTP authentication.
+    from backend.app.core.encryption import decrypt_secret
+
+    stored["virtual_printer_access_code"] = decrypt_secret(stored.get("virtual_printer_access_code"))
+
     try:
-        target = int(stored[_LEGACY_TARGET_KEY]) if stored.get(_LEGACY_TARGET_KEY) else None
+        legacy_target = stored.get(_LEGACY_TARGET_KEY)
+        target = int(legacy_target) if legacy_target else None
     except ValueError:
         return
     if target is not None and await conn.scalar(select(Printer.id).where(Printer.id == target)) is None:

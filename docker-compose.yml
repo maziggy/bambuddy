@@ -32,6 +32,12 @@ services:
     cap_add:
       - NET_BIND_SERVICE
     #
+    # Modest resource limits so a runaway upload/G-code-preview/camera
+    # workload cannot exhaust the whole host. Raise for heavy multi-
+    # printer setups with many parallel camera streams.
+    mem_limit: 2g
+    pids_limit: 1024
+    #
     # LINUX: Use host mode for printer discovery and camera streaming
     network_mode: host
     #
@@ -183,6 +189,9 @@ services:
     cap_add:
       - CHOWN
       - DAC_OVERRIDE
+    # Short-lived chown-only job: tiny limits suffice.
+    mem_limit: 512m
+    pids_limit: 128
     environment:
       - PUID=${PUID:-1000}
       - PGID=${PGID:-1000}

@@ -1,4 +1,4 @@
-"""Convert the legacy PostgreSQL column types used by active prints and inventory."""
+"""Upgrade legacy PostgreSQL column types to the model definitions."""
 
 import json
 import logging
@@ -13,6 +13,13 @@ _TYPES = (
     ("active_print_spoolman", "tray_remain_start", "text", "JSON"),
     ("smart_plugs", "rest_energy_total_multiplier", "real", "DOUBLE PRECISION"),
     ("spool", "weight_used_baseline", "real", "DOUBLE PRECISION"),
+    # Encrypted credentials grow beyond the old plaintext column widths.
+    ("printers", "access_code", "character varying", "TEXT"),
+    ("smart_plugs", "password", "character varying", "TEXT"),
+    ("users", "cloud_token", "character varying", "TEXT"),
+    ("users", "orca_cloud_refresh_token", "character varying", "TEXT"),
+    ("users", "orca_cloud_token", "character varying", "TEXT"),
+    ("virtual_printers", "access_code", "character varying", "TEXT"),
 )
 _JSON_KEYS = {"active_print_sessions": "printer_id", "active_print_spoolman": "id"}
 _GET_TYPE = text("""
@@ -72,5 +79,7 @@ async def migrate_postgres_column_types(conn: AsyncConnection) -> None:
             continue
         if new_type == "JSON":
             await _convert_active_print_json(conn, table, column)
+        elif new_type == "TEXT":
+            await conn.exec_driver_sql(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE TEXT")
         else:
             await _widen_float(conn, table, column, new_type)

@@ -1015,16 +1015,16 @@ export const spoolbuddyApi = {
   getSSHPublicKey: () =>
     request<{ public_key: string }>('/spoolbuddy/ssh/public-key'),
 
-  writeTag: (deviceId: string, spoolId: number) =>
-    request<{ status: string; warnings?: string[] }>('/spoolbuddy/nfc/write-tag', {
+  writeTag: (deviceId: string, spoolId: number, writeId?: string, expectedTagUid?: string | null) =>
+    request<{ status: string; write_id?: string; expires_in?: number; result_window?: number; warnings?: string[] }>('/spoolbuddy/nfc/write-tag', {
       method: 'POST',
-      body: JSON.stringify({ device_id: deviceId, spool_id: spoolId }),
+      body: JSON.stringify({ device_id: deviceId, spool_id: spoolId, write_id: writeId, expected_tag_uid: expectedTagUid }),
     }),
 
-  cancelWrite: (deviceId: string) =>
+  cancelWrite: (deviceId: string, writeId?: string) =>
     request<{ status: string }>(`/spoolbuddy/devices/${deviceId}/cancel-write`, {
       method: 'POST',
-      body: '{}',
+      body: JSON.stringify({ write_id: writeId }),
     }),
 
   systemCommand: (deviceId: string, command: 'reboot' | 'shutdown' | 'restart_daemon' | 'restart_browser') =>

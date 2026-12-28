@@ -1,11 +1,13 @@
 """Notification provider and log models for push notifications."""
 
+import json
 from datetime import datetime
 
 from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String, Text, false, true
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
+from backend.app.services.secret_fields import decrypt_notification_config, encrypt_notification_config
 
 
 class NotificationDigestQueue(Base):
@@ -63,8 +65,12 @@ class NotificationProvider(Base):
     homeassistant_action_enabled = Column(Boolean, nullable=False, default=False, server_default=false())
     homeassistant_action_approval = Column(String(64), nullable=True)
 
-    # Provider-specific configuration stored as JSON string
-    config = Column(Text, nullable=False)
+    # Provider-specific configuration stored as a JSON string. Secret values
+    # inside the JSON (bot tokens, passwords, auth headers, ... — the same keys
+    # masked by secret_fields.mask_notification_config) are encrypted at rest
+    # with the fernet: prefix; legacy plaintext rows read back transparently.
+    # Use the config property, not _config_enc.
+    _config_enc: Mapped[str] = mapped_column("config", Text, nullable=False)
 
     on_app_message = Column(Boolean, nullable=False, default=False, server_default=false())
 
@@ -150,3 +156,34 @@ class NotificationProvider(Base):
     printer = relationship("Printer", back_populates="notification_providers")
     logs = relationship("NotificationLog", back_populates="provider", cascade="all, delete-orphan")
     digest_queue = relationship("NotificationDigestQueue", back_populates="provider", cascade="all, delete-orphan")
+
+    @property
+    def config(self) -> str:
+        """Provider config as plaintext JSON (secret values decrypted).
+
+        Returns the same JSON string callers always parsed with
+        ``json.loads(provider.config)``; corrupt or non-dict legacy values are
+        returned unchanged, matching the defensive parsing in the routes.
+        """
+        stored = self._config_enc
+        if not isinstance(stored, str) or not stored:
+            return stored
+        try:
+            parsed = json.loads(stored)
+        except (TypeError, ValueError):
+            return stored
+        if not isinstance(parsed, dict):
+            return stored
+        return json.dumps(decrypt_notification_config(parsed))
+
+    @config.setter
+    def config(self, value: str) -> None:
+        """Store the provider config, encrypting secret values at rest."""
+        if isinstance(value, str) and value:
+            try:
+                parsed = json.loads(value)
+            except (TypeError, ValueError):
+                parsed = None
+            if isinstance(parsed, dict):
+                value = json.dumps(encrypt_notification_config(parsed))
+        self._config_enc = value

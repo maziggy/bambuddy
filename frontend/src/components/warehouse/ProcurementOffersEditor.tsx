@@ -6,6 +6,7 @@ import type { ProcurementOfferDraft, Supplier } from '../../api/procurement';
 import {
   Button,
   Checkbox,
+  FormField,
   NumberField,
   Select,
   TextField,
@@ -257,7 +258,19 @@ function OfferSection({
         <NumberField label={text('leadTimeDays')} min={0} max={3650} step={1} value={offer.lead_time_days ?? ''} onValueChange={(value) => onUpdate(offerIndex, 'lead_time_days', integerOrNull(value))} disabled={readOnly} />
         <NumberField label={text('netPrice')} min={0} step="any" value={offer.net_price} onValueChange={(value) => onUpdate(offerIndex, 'net_price', value)} disabled={readOnly} />
         <NumberField label={text('grossPrice')} min={0} step="any" value={offer.gross_price} onValueChange={(value) => onUpdate(offerIndex, 'gross_price', value)} disabled={readOnly} />
-        <Checkbox label={text('active')} checked={offer.is_active} onCheckedChange={(checked) => onUpdate(offerIndex, 'is_active', checked)} disabled={readOnly} />
+        {/* FormField gives the checkbox the same label row as the neighbouring
+            fields, so the box sits level with the price input instead of level
+            with its label. */}
+        <FormField label={text('active')}>
+          {({ controlId }) => (
+            <Checkbox
+              id={controlId}
+              checked={offer.is_active}
+              onCheckedChange={(checked) => onUpdate(offerIndex, 'is_active', checked)}
+              disabled={readOnly}
+            />
+          )}
+        </FormField>
       </div>
     </section>
   );

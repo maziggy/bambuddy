@@ -56,7 +56,7 @@ describe('ColorSection — catalog color picker (#1340)', () => {
 
     // Catalog swatches are rendered as buttons with the hex as their background;
     // the most reliable handle is the title text built from name + manufacturer.
-    const swatch = screen.getByTitle(/Galaxy PLA \(Bambu Lab/);
+    const swatch = screen.getByRole('button', { name: /Galaxy PLA \(Bambu Lab/ });
     fireEvent.click(swatch);
 
     expect(updateField).toHaveBeenCalledWith('rgba', '1A1A2EFF');
@@ -80,7 +80,7 @@ describe('ColorSection — catalog color picker (#1340)', () => {
       formData: { extra_colors: 'aabbcc,ddeeff', effect_type: 'sparkle' },
     });
 
-    const swatch = screen.getByTitle(/Plain Red \(Bambu Lab/);
+    const swatch = screen.getByRole('button', { name: /Plain Red \(Bambu Lab/ });
     fireEvent.click(swatch);
 
     // The catalog entry is a complete preset — picking a solid preset must
@@ -104,7 +104,7 @@ describe('ColorSection — catalog color picker (#1340)', () => {
     });
 
     // The QUICK_COLORS palette includes Black/White/etc. Pick any one.
-    const whiteSwatch = screen.getByTitle('White');
+    const whiteSwatch = screen.getByRole('button', { name: 'White' });
     fireEvent.click(whiteSwatch);
 
     expect(updateField).toHaveBeenCalledWith('rgba', 'FFFFFFFF');
@@ -124,20 +124,20 @@ describe('ColorSection — catalog color picker (#1340)', () => {
       ],
     });
 
-    expect(screen.getByTitle(/Matching Blue \(Bambu Lab/)).toBeVisible();
-    expect(screen.queryByTitle(/Other Blue/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Matching Blue \(Bambu Lab/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Other Blue/ })).not.toBeInTheDocument();
     const expand = screen.getByRole('button', { name: /show all/i });
     fireEvent.click(expand);
     expect(expand).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getAllByTitle(/(?:Matching|Other) Blue/).map(swatch => swatch.getAttribute('title'))).toEqual([
+    expect(screen.getAllByRole('button', { name: /(?:Matching|Other) Blue/ }).map(swatch => swatch.getAttribute('aria-label'))).toEqual([
       'Matching Blue (Bambu Lab — PLA Matte)', 'Other Blue (Bambu Lab — PETG HF)',
     ]);
-    expect(screen.queryByTitle(/Unrelated Blue/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Unrelated Blue/ })).not.toBeInTheDocument();
 
     const search = screen.getByPlaceholderText(/search colors/i);
     fireEvent.change(search, { target: { value: 'Other' } });
-    expect(screen.queryByTitle(/Matching Blue/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTitle(/Other Blue/));
+    expect(screen.queryByRole('button', { name: /Matching Blue/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Other Blue/ }));
     expect(updateField).toHaveBeenCalledWith('color_name', 'Other Blue');
     expect(updateField).not.toHaveBeenCalledWith('material', expect.anything());
   });
@@ -151,7 +151,7 @@ describe('ColorSection — catalog color picker (#1340)', () => {
     });
     fireEvent.change(screen.getByPlaceholderText(/search colors/i), { target: { value: 'Warm' } });
     const sort = screen.getByRole('button', { name: /sort by actual color/i });
-    const firstColor = () => screen.getAllByTitle(/Warm (White|Black)/)[0].getAttribute('title');
+    const firstColor = () => screen.getAllByRole('button', { name: /Warm (White|Black)/ })[0].getAttribute('aria-label');
     expect(firstColor()).toMatch(/Warm White/);
     fireEvent.click(sort);
     expect(sort).toHaveAttribute('aria-pressed', 'true');

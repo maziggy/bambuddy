@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Boxes, CircleX, PackageCheck, Scale } from 'lucide-react';
+import { ArrowLeft, Boxes, CircleX, PackageCheck, PackageSearch, Scale } from 'lucide-react';
 import { Link, useParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 
 import { ordersApi, type CustomerOrder, type OrderDetail } from '../api/offers';
 import { DocumentAmounts } from '../components/orders/DocumentAmounts';
+import { MaterialDemandDialog } from '../components/orders/MaterialDemandDialog';
 import { Button, NumberField } from '../components/ui';
+import { useAuth } from '../contexts/AuthContext';
 import { OrderHeader, OrderStatus, orderActionClass, orderPageClass, orderPanelClass } from '../components/orders/OrderLayout';
 import { dashboardStyles } from '../components/dashboardStyles';
 import { formatCount, formatGrams } from '../utils/calculationFormatting';
@@ -15,6 +17,7 @@ import { snapshotPart } from '../utils/offerSnapshot';
 export function OrderDetailPage() {
   const { id } = useParams();
   const { t, i18n } = useTranslation();
+  const { hasPermission } = useAuth();
   const text = (key: string, options?: Record<string, unknown>) => t(`orders.runtimeDomain.orderDetail.${key}`, options);
   const locale = i18n.resolvedLanguage || i18n.language || 'en-US';
   const queryClient = useQueryClient();
@@ -25,6 +28,7 @@ export function OrderDetailPage() {
   const order = detail.data;
   const [values, setValues] = useState<Record<number, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [demandOpen, setDemandOpen] = useState(false);
   const updateOrder = (updated: CustomerOrder) => {
     queryClient.setQueryData<OrderDetail>(orderKey, current => current && { ...current, ...updated });
     setError(null);
@@ -66,12 +70,26 @@ export function OrderDetailPage() {
           {text('openProject')}
         </Link>
         {order.status === 'active' && (
+          <Button type="button" variant="ghost" onClick={() => setDemandOpen(true)}>
+            <PackageSearch aria-hidden="true" className="h-4 w-4" />{t('orders.runtimeDomain.materialDemand.title')}
+          </Button>
+        )}
+        {order.status === 'active' && (
           <Button type="button" variant="ghost" onClick={() => void cancel()} className="text-red-700! dark:text-red-300!">
             <CircleX aria-hidden="true" className="h-4 w-4" />{text('cancel')}
           </Button>
         )}
       </OrderHeader>
       {error && <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-red-700 dark:text-red-300">{error}</div>}
+      {demandOpen && (
+        <MaterialDemandDialog
+          origin="order"
+          originId={order.id}
+          originNumber={order.number}
+          canUpdate={hasPermission('inventory:update')}
+          onClose={() => setDemandOpen(false)}
+        />
+      )}
       <div className={`${orderPanelClass} space-y-5 text-sm text-table-secondary`}>
         <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div className="min-w-0">

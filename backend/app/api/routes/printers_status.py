@@ -1,7 +1,7 @@
 import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,8 @@ from backend.app.core.auth import (
     is_auth_enabled,
     require_permission_with_key,
 )
+from backend.app.core.auth_camera import create_overlay_stream_grant
+from backend.app.core.auth_media import require_overlay_token_if_auth_enabled
 from backend.app.core.database import DB_SESSION
 from backend.app.core.permissions import Permission
 from backend.app.core.row_visibility import RowVisibility, resolve_printer_visibility
@@ -382,10 +384,21 @@ def overlay_temperatures(temperatures: dict | None, chamber_sensor: bool) -> dic
     return result
 
 
+_overlay_stream_share = Depends(require_overlay_token_if_auth_enabled(allow_legacy_query=False))
+
+
+@router.post("/{printer_id}/overlay-stream-grant")
+async def issue_overlay_stream_grant(
+    printer_id: int, response: Response, share_id: int | None = _overlay_stream_share
+) -> dict[str, str | None]:
+    response.headers["Cache-Control"] = "no-store"
+    return {"token": await create_overlay_stream_grant(printer_id, share_id)}
+
+
 @router.get("/{printer_id}/overlay-status")
 async def get_overlay_status(
     printer_id: int,
-    _: None = RequireOverlayTokenIfAuthEnabled,
+    _: int | None = RequireOverlayTokenIfAuthEnabled,
     db: AsyncSession = DB_SESSION,
 ) -> dict:
     """Minimal single-printer status for unauthenticated OBS overlay embeds."""

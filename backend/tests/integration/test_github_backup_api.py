@@ -6,6 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import update
 
+from backend.app.core.encryption import encrypt_secret
 from backend.app.models.github_backup import GitHubBackupConfig
 
 BACKUP_CONFIG_URL = "/api/v1/github-backup/config"
@@ -133,7 +134,12 @@ class TestGitHubBackupConfigAPI:
             await db_session.execute(
                 update(GitHubBackupConfig)
                 .where(GitHubBackupConfig.id == created.json()["id"])
-                .values(repository_url=other_destination, access_token="fixture-replacement")
+                .values(
+                    repository_url=other_destination,
+                    # access_token is an encrypting property (issue #605) — a
+                    # concurrent save writes the encrypted column directly.
+                    _access_token_enc=encrypt_secret("fixture-replacement"),
+                )
             )
             await db_session.commit()
             return {"success": True, "is_private": True}

@@ -120,7 +120,9 @@ class NFCReader:
             logger.debug("NTAG user data could not be read: %s", type(exc).__name__)
             return None
 
-    def write_ntag(self, data: bytes, data_v2: bytes | None = None) -> tuple[bool, str]:
+    def write_ntag(
+        self, data: bytes, data_v2: bytes | None = None, *, start_deadline: float | None = None
+    ) -> tuple[bool, str]:
         """Write raw NDEF bytes to currently present NTAG tag.
 
         *data* is OpenTag3D v1, which fits every NTAG. *data_v2* (OpenTag3D
@@ -173,6 +175,9 @@ class NFCReader:
             selected = self._nfc.reactivate_card()
             if not selected or selected[0] != uid_bytes:
                 return False, "Failed to reactivate card for write"
+
+            if start_deadline is not None and time.monotonic() >= start_deadline:
+                return False, "Tag write expired before writing began"
 
             # Write starting at page 4
             if not self._nfc.ntag_write_pages(start_page=4, data=data):

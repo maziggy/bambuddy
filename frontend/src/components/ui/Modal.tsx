@@ -3,11 +3,14 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock';
 
 import { IconButton } from './IconButton';
 import { ScrollArea } from './ScrollArea';
@@ -59,11 +62,31 @@ export function Modal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
 
+  // iOS does not resize the layout viewport for the on-screen keyboard — only
+  // the visual viewport shrinks. Without this clamp, inputs in the lower half
+  // of a tall dialog stay behind the keyboard while body scroll is locked.
+  // --vv-h tracks visualViewport.height while the modal is open; engines
+  // without visualViewport keep the previous geometry.
+  const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
+  useEffect(() => {
+    if (!open) {
+      setVisualViewportHeight(null);
+      return undefined;
+    }
+    const viewport = window.visualViewport;
+    if (!viewport) return undefined;
+    const sync = () => setVisualViewportHeight(viewport.height);
+    sync();
+    viewport.addEventListener('resize', sync);
+    return () => {
+      viewport.removeEventListener('resize', sync);
+      setVisualViewportHeight(null);
+    };
+  }, [open]);
+
   useEffect(() => {
     if (!open) return undefined;
     previouslyFocused.current = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     const dialog = dialogRef.current;
     if (dialog) {
       const focusable = focusableElements(dialog);
@@ -76,10 +99,13 @@ export function Modal({
     }
 
     return () => {
-      document.body.style.overflow = previousOverflow;
       previouslyFocused.current?.focus();
     };
   }, [initialFocusRef, open]);
+
+  // Shared counter-based lock: an auto-opened modal can sit on top of the
+  // compact drawer; whoever locked first must unlock last.
+  useBodyScrollLock(open);
 
   if (!open) return null;
 
@@ -114,7 +140,10 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-x-0 top-0 bottom-0 z-50 flex items-center justify-center bg-black/60 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]"
+      style={(visualViewportHeight !== null
+        ? { height: `${visualViewportHeight}px`, '--vv-h': `${visualViewportHeight}px` }
+        : { '--vv-h': '100dvh' }) as unknown as CSSProperties}
       onPointerDown={(event) => {
         if (closeOnBackdrop && event.target === event.currentTarget) onClose();
       }}
@@ -126,7 +155,7 @@ export function Modal({
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
         tabIndex={-1}
-        className={`flex max-h-[min(90dvh,calc(100dvh-2rem))] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary shadow-lg ${className}`}
+        className={`flex max-h-[min(90dvh,calc(var(--vv-h,100dvh)-2rem))] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-bambu-dark-tertiary bg-bambu-dark-secondary shadow-lg ${className}`}
         onKeyDown={handleKeyDown}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-bambu-dark-tertiary px-6 py-4">

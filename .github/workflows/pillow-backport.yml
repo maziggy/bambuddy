@@ -1,0 +1,121 @@
+name: Pillow backport wheels
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pillow-backport-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  wheels:
+    name: Wheels (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            runner: ubuntu-24.04
+            arch: x86_64
+            build: "cp3{11,12,13,14,15}-manylinux*"
+          - target: linux-aarch64
+            runner: ubuntu-24.04-arm
+            arch: aarch64
+            build: "cp3{11,12,13,14,15}-manylinux*"
+          - target: macos-x86_64
+            runner: macos-26-intel
+            arch: x86_64
+            build: "cp3{11,12,13,14,15}-macosx*"
+            deployment: "10.15"
+          - target: macos-arm64
+            runner: macos-15
+            arch: arm64
+            build: "cp3{11,12,13,14,15}-macosx*"
+            deployment: "11.0"
+          - target: windows-amd64
+            runner: windows-2022
+            arch: AMD64
+            build: "cp3{11,12,13,14,15}-win_amd64"
+    env:
+      CIBW_ARCHS: ${{ matrix.arch }}
+      CIBW_BUILD: ${{ matrix.build }}
+      CIBW_ENABLE: cpython-prerelease
+      CIBW_TEST_COMMAND: 'python "{project}/printops-wheel-smoke.py"'
+      CIBW_TEST_REQUIRES: ""
+      CIBW_TEST_EXTRAS: ""
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: python-pillow/Pillow
+          ref: 293218ad059d994baf1777d882911bed6a49704a # 13.0.0
+          path: pillow-source
+          submodules: true
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+
+      - name: Apply the exact upstream fix
+        run: python packaging/pillow/prepare.py pillow-source
+
+      - name: Install upstream wheel builder
+        run: python -m pip install -r pillow-source/.ci/requirements-cibw.txt
+
+      - name: Build and verify Linux and macOS wheels
+        if: runner.os != 'Windows'
+        working-directory: pillow-source
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment }}
+        run: python -m cibuildwheel --output-dir ../wheelhouse
+
+      - name: Prepare Windows wheel dependencies
+        if: runner.os == 'Windows'
+        working-directory: pillow-source
+        shell: pwsh
+        run: |
+          choco install nasm --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "C:\Program Files\NASM" >> $env:GITHUB_PATH
+          python winbuild/build_prepare.py --no-imagequant --architecture=AMD64
+
+      - name: Build and verify Windows wheels
+        if: runner.os == 'Windows'
+        working-directory: pillow-source
+        shell: bash
+        env:
+          CIBW_BEFORE_ALL: '{package}\winbuild\build\build_dep_all.cmd'
+        run: |
+          for file in winbuild/build/license/*; do
+            name=$(basename "${file%.*}")
+            case "$name" in
+              fribidi*|libimagequant*) continue ;;
+            esac
+            printf '\n===== %s =====\n' "$name" >> LICENSE
+            cat "$file" >> LICENSE
+          done
+          cmd //c "winbuild\\build\\build_env.cmd && $pythonLocation\\python.exe -m cibuildwheel . --output-dir ../wheelhouse"
+
+      - name: Attest wheel provenance
+        uses: actions/attest@36051bcae73b7c2a8a6945a48cbf80953c6baa35 # v4
+        with:
+          subject-path: wheelhouse/*.whl
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pillow-${{ matrix.target }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error

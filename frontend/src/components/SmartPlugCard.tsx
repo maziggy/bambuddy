@@ -124,15 +124,13 @@ export function SmartPlugCard({ plug, onEdit }: SmartPlugCardProps) {
   const offlineColor = 'text-red-700 dark:text-red-300';
   const stateColor = !isReachable ? offlineColor : isOn ? onlineColor : 'text-table-secondary';
 
-  // Generate admin URL with auto-login credentials (Tasmota only)
+  // Generate admin URL (Tasmota only).
+  // Never embed credentials in the href: the password would be readable on
+  // hover, in screenshots/screen shares and by history-reading extensions
+  // (#608). Users authenticate in the plug's own web UI instead.
   const getAdminUrl = () => {
     if (plug.plug_type !== 'tasmota' || !plug.ip_address) return null;
-    const ip = plug.ip_address;
-    if (plug.username && plug.password) {
-      // Use HTTP Basic Auth in URL for auto-login
-      return `http://${encodeURIComponent(plug.username)}:${encodeURIComponent(plug.password)}@${ip}/`;
-    }
-    return `http://${ip}/`;
+    return `http://${plug.ip_address}/`;
   };
 
   const adminUrl = getAdminUrl();

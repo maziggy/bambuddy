@@ -250,10 +250,9 @@ describe('PrintersPage - H3C AMS 3H', () => {
 
     render(<PrintersPage />);
 
-    await waitFor(() => {
-      expect(screen.getAllByTestId('filament-slot')).toHaveLength(9);
-    });
-    fireEvent.mouseEnter(screen.getAllByTestId('filament-slot')[8]);
+    const externalInput = await screen.findByRole('button', { name: /PETG/ });
+    externalInput.focus();
+    await user.keyboard('{Enter}');
     await user.click(await screen.findByRole('button', { name: 'Configure' }));
 
     // Input 250 is stored as (255, 5); the generic label read "External Slot 6".

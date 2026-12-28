@@ -230,6 +230,55 @@ describe('SliceModal', () => {
     mockApi.listSlicerPipelines.mockResolvedValue({ pipelines: [] });
   });
 
+  it('edits a virtual recipe and slices with the embedded profiles', async () => {
+    mockApi.getLibraryFilePlates.mockResolvedValue({
+      file_id: 100,
+      filename: 'Mix.3mf',
+      plates: [],
+      is_multi_plate: false,
+      mixed_recipes: [{ slot_id: 3, components: [1, 2], ratios: [4000, 6000], gradient_range: null }],
+    });
+    mockApi.sliceLibraryFile.mockResolvedValue({ job_id: 42 });
+    renderWithTracker({ source: { kind: 'libraryFile', id: 100, filename: 'Mix.3mf' }, onClose: vi.fn() });
+
+    const first = await screen.findByRole('spinbutton', { name: 'Filament slot 1 (%)' });
+    const second = screen.getByRole('spinbutton', { name: 'Filament slot 2 (%)' });
+    const submit = screen.getByRole('button', { name: 'Slice' });
+    expect(first).toHaveValue(40);
+    expect(second).toHaveValue(60);
+    expect(submit).toBeEnabled();
+
+    fireEvent.change(first, { target: { value: '25.5' } });
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('the total must be 100%');
+    fireEvent.change(second, { target: { value: '74.5' } });
+    expect(submit).toBeEnabled();
+
+    fireEvent.click(submit);
+    await waitFor(() => expect(mockApi.sliceLibraryFile).toHaveBeenCalledWith(100, {
+      use_embedded_settings: true,
+      mixed_recipe_edits: [{ slot_id: 3, ratios: [2550, 7450] }],
+    }));
+    expect(mockApi.getSlicerPresets).not.toHaveBeenCalled();
+    expect(mockApi.getLibraryFileFilamentRequirements).not.toHaveBeenCalled();
+  });
+
+  it('stops before slicing if an existing mix cannot be read', async () => {
+    mockApi.getArchivePlates.mockResolvedValue({
+      archive_id: 100,
+      filename: 'Mix.3mf',
+      plates: [],
+      is_multi_plate: false,
+      mixed_recipe_error: true,
+    });
+    renderWithTracker({ source: { kind: 'archive', id: 100, filename: 'Mix.3mf' }, onClose: vi.fn() });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('mixing recipes in this project could not be read');
+    expect(screen.getByRole('button', { name: 'Slice' })).toBeDisabled();
+    expect(mockApi.getArchiveFilamentRequirements).not.toHaveBeenCalled();
+    expect(mockApi.sliceArchive).not.toHaveBeenCalled();
+  });
+
   it('auto-selects the highest-priority tier per slot on first load', async () => {
     renderWithTracker({
       source: { kind: 'libraryFile', id: 100, filename: 'Cube.stl' },
@@ -775,7 +824,7 @@ describe('SliceModal', () => {
     });
 
     await screen.findByRole('button', { name: /Plate 1.*Cube/ });
-    expect(mockApi.getArchivePlates).toHaveBeenCalledWith(100);
+    expect(mockApi.getArchivePlates).toHaveBeenCalledWith(100, true);
     expect(mockApi.getLibraryFilePlates).not.toHaveBeenCalled();
   });
 

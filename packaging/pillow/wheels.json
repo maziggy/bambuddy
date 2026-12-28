@@ -1,0 +1,127 @@
+{
+  "pillow-13.0.0+printops.1-cp311-cp311-macosx_10_15_x86_64.whl": {
+    "extension": "_imagingmath.cpython-311-darwin.so",
+    "extension_sha256": "d42d80f72697798323e51206ee9b8143e42ac3446b1afedbb60e4abae1c45cf5",
+    "sha256": "9cdf58a5767ae5ae246647dbe7e5d01b444594d09a4e46e9b5b851d54d098e3b"
+  },
+  "pillow-13.0.0+printops.1-cp311-cp311-macosx_11_0_arm64.whl": {
+    "extension": "_imagingmath.cpython-311-darwin.so",
+    "extension_sha256": "b68e2e9352fb48f1bb428f2e2c52c7dba29a4df871006ce17db72325c2d69d7c",
+    "sha256": "5d4cbd17001ff1371f625405923d17928068c029c3acbdb96ea0a01cc9dac285"
+  },
+  "pillow-13.0.0+printops.1-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": {
+    "extension": "_imagingmath.cpython-311-aarch64-linux-gnu.so",
+    "extension_sha256": "f60c407a2999f40b1c491b21191883dca649d813eec2fae3be0221a596e35db3",
+    "sha256": "48b4c9af3f86c0091740d9baa6573dc2297d2acce02fad0846419b5d3d0fe54f"
+  },
+  "pillow-13.0.0+printops.1-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": {
+    "extension": "_imagingmath.cpython-311-x86_64-linux-gnu.so",
+    "extension_sha256": "7e6d1bccf5f862d7ecf1ff6386528739a6656981edc72ed0df11478dfa68f854",
+    "sha256": "bf450c2c360194b9bda71242d4958dae79801a45a6907875fd3e84b644f2aa5e"
+  },
+  "pillow-13.0.0+printops.1-cp311-cp311-win_amd64.whl": {
+    "extension": "_imagingmath.cp311-win_amd64.pyd",
+    "extension_sha256": "2acbfd24cf7b43e3b8b22e5bab3ff70b790a4a95145862c8d726e9e459428dfe",
+    "sha256": "5d009c34d4fd64059898ffa70f03211f1d2246a1cbb49cb20003f26cfae21927"
+  },
+  "pillow-13.0.0+printops.1-cp312-cp312-macosx_10_15_x86_64.whl": {
+    "extension": "_imagingmath.cpython-312-darwin.so",
+    "extension_sha256": "0a14cf502642dccf6a68d0460c30b558280502dd30e112c9bdd92933d1e8cd9e",
+    "sha256": "87d2f8cc8e1600caae88ad75e2e51e5fb70de8354bdf23d6afc5c27300d9b07f"
+  },
+  "pillow-13.0.0+printops.1-cp312-cp312-macosx_11_0_arm64.whl": {
+    "extension": "_imagingmath.cpython-312-darwin.so",
+    "extension_sha256": "56e56ce7a47e65e25f19e95948c9f38074fbbf30f289ff99eebc8fc07823e55a",
+    "sha256": "2ca6e89a45cc90f0df91d2ae6bdfe8b0dba08eb874b82135b30631c8541eca24"
+  },
+  "pillow-13.0.0+printops.1-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": {
+    "extension": "_imagingmath.cpython-312-aarch64-linux-gnu.so",
+    "extension_sha256": "03f94497930c51a05ac91a53423ad6582345848ca37ebee0ee0a59b24f4f0477",
+    "sha256": "7eec2f377708f909920bd10b829217d1513fc54de56d796bdb3c23581186d110"
+  },
+  "pillow-13.0.0+printops.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": {
+    "extension": "_imagingmath.cpython-312-x86_64-linux-gnu.so",
+    "extension_sha256": "f76f1ae3ff05480d1246ea22f597fd48ffac3dda6935080c4e889537021584bc",
+    "sha256": "f5c7a94860f53d8af2063b5ad5536a64e22f8ee46e162295e4a636415a9f80ab"
+  },
+  "pillow-13.0.0+printops.1-cp312-cp312-win_amd64.whl": {
+    "extension": "_imagingmath.cp312-win_amd64.pyd",
+    "extension_sha256": "e92aac1aed6390c1e0ffa4724ea56f8283be45874cf1617432f5c522549b3dd6",
+    "sha256": "7539a9d454cbb19e9b28fbd44c39b8ec1b428d31f5ba86a836863bfa5c93b74d"
+  },
+  "pillow-13.0.0+printops.1-cp313-cp313-macosx_10_15_x86_64.whl": {
+    "extension": "_imagingmath.cpython-313-darwin.so",
+    "extension_sha256": "f1bd1537c33594ae3a04653c51c9d251c845f4c4aafd9c20a0b3ce853bd69ca3",
+    "sha256": "b697e7e167cdbf6362d04fb563b65cc01a239bd537fd6fd52b9550c0ef0a5cae"
+  },
+  "pillow-13.0.0+printops.1-cp313-cp313-macosx_11_0_arm64.whl": {
+    "extension": "_imagingmath.cpython-313-darwin.so",
+    "extension_sha256": "3a0e1af0107ef7c675f7fc3bd3a2118941411514cf119511c77d8f737d1044dd",
+    "sha256": "49fca840665327733f385807a828602f8f503051673a65b8a588160ed1a9c51d"
+  },
+  "pillow-13.0.0+printops.1-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": {
+    "extension": "_imagingmath.cpython-313-aarch64-linux-gnu.so",
+    "extension_sha256": "e2705e0f466e58716300f5c36820c61784695147a86caeff2a61bdc833780c39",
+    "sha256": "4310ecdf2ca3c17fe7da162b12c18eb17e3872cb12bb37d3cf69b90edbfc9af4"
+  },
+  "pillow-13.0.0+printops.1-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": {
+    "extension": "_imagingmath.cpython-313-x86_64-linux-gnu.so",
+    "extension_sha256": "49bea5cb0369d3eba83524eab133d00d2a4450fd1365598ac52da4a3606f90d2",
+    "sha256": "a18c0ceb6b91bec5c5b052a6771a66cf6c5f7ad2ed7c45f8f408ec58268f971f"
+  },
+  "pillow-13.0.0+printops.1-cp313-cp313-win_amd64.whl": {
+    "extension": "_imagingmath.cp313-win_amd64.pyd",
+    "extension_sha256": "1cf9b356e9aba1a4e0011080b47470669d6f666ee59c39f5b33f978e2712bdba",
+    "sha256": "d99df5052bc0056c2bfe81b5a669859b239bdeb83049c3baaf52f6a9b1ee2080"
+  },
+  "pillow-13.0.0+printops.1-cp314-cp314-macosx_10_15_x86_64.whl": {
+    "extension": "_imagingmath.cpython-314-darwin.so",
+    "extension_sha256": "a75bd774a4fd529d2687d2ce9365769f20db77956e454c1980b454f72a6e786a",
+    "sha256": "8624189b7850cc9d5e3f0e9cd81f50886e3adc887f4345db2f44706d6a10ea81"
+  },
+  "pillow-13.0.0+printops.1-cp314-cp314-macosx_11_0_arm64.whl": {
+    "extension": "_imagingmath.cpython-314-darwin.so",
+    "extension_sha256": "1275489816912840ac349aeab06364798f6cbf11aae3c8fd0b192e863594e0b2",
+    "sha256": "98e5a49dcda1534fd8842067b72d809b7abdae6e053712b73e6b8284a094281c"
+  },
+  "pillow-13.0.0+printops.1-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": {
+    "extension": "_imagingmath.cpython-314-aarch64-linux-gnu.so",
+    "extension_sha256": "b132f669ea96f9d8eaec9fab9ff6fdda30490f92928d4c8228a0458e4f91593d",
+    "sha256": "cd73ee051c14af6cc5f5da305230ff2ab5f4b802b94d30de4cb7132e4f8730f7"
+  },
+  "pillow-13.0.0+printops.1-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": {
+    "extension": "_imagingmath.cpython-314-x86_64-linux-gnu.so",
+    "extension_sha256": "a107026c3c38fdaf2a28928359aa2e2725f3680c55076e10f1593d52490bb271",
+    "sha256": "0cb63458f55bc3e8619207daf9d385cf480ffaddcf871111178edf857b96a8e3"
+  },
+  "pillow-13.0.0+printops.1-cp314-cp314-win_amd64.whl": {
+    "extension": "_imagingmath.cp314-win_amd64.pyd",
+    "extension_sha256": "273aa970a16b897c73d4b8b31f88e8c6c68e951bf39c22e9aea72a1a153bca20",
+    "sha256": "a9b5c66ade779b8cac977fc11a715f2db087bd68527eb53942ace045a8aa61b6"
+  },
+  "pillow-13.0.0+printops.1-cp315-cp315-macosx_10_15_x86_64.whl": {
+    "extension": "_imagingmath.cpython-315-darwin.so",
+    "extension_sha256": "1e05cb19b218c5239f08663cdc41908b7a8858bfbc4bde4a94416fd70c0c02a3",
+    "sha256": "fc0c0b77a6d60b26f5a304b9809e1a99b2b5c389ab4705e27ad4f14722c9be84"
+  },
+  "pillow-13.0.0+printops.1-cp315-cp315-macosx_11_0_arm64.whl": {
+    "extension": "_imagingmath.cpython-315-darwin.so",
+    "extension_sha256": "ba07e86e944ca59243e771bbde3d1aed33ff4cdeb823cd1d746a9cd88612c07f",
+    "sha256": "34d936fd30b5e9864cee8ff61d8cb2d890b48e617e4ae03b6c4b7897163a830a"
+  },
+  "pillow-13.0.0+printops.1-cp315-cp315-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": {
+    "extension": "_imagingmath.cpython-315-aarch64-linux-gnu.so",
+    "extension_sha256": "55003407f2ec4593b9fec3515796c4f439cc969b16f5fcfe9c36d54107cae629",
+    "sha256": "fe256b63ab484c8f5506715f18114441cbf12193b6d15ca51c6c23aeaecd97d0"
+  },
+  "pillow-13.0.0+printops.1-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": {
+    "extension": "_imagingmath.cpython-315-x86_64-linux-gnu.so",
+    "extension_sha256": "174c720cbd467ce7c50d8a2d54d42288154983de175c9dbe53ba31531ebb20cf",
+    "sha256": "5cabc76289399f473386f3deb1e5707f0aec5ae490847b86b2a545dc21b1904c"
+  },
+  "pillow-13.0.0+printops.1-cp315-cp315-win_amd64.whl": {
+    "extension": "_imagingmath.cp315-win_amd64.pyd",
+    "extension_sha256": "2706bbc7a10ab832b073185ffa34c2f55cf5c08b3f28d0a1dd6cd9d0f79d8ddd",
+    "sha256": "f81af0bcaa50722313db567fed0928d2aa5f23c331848769f38e05d05cc2ab8a"
+  }
+}

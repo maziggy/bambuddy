@@ -20,6 +20,9 @@ class ArchiveBase(BaseModel):
 class ArchiveUpdate(IgnoresNullForRequiredColumns, ArchiveBase):
     __orm_table__ = "print_archives"
 
+    # The file's own G-code clears the build plate (#630). Turning it on needs
+    # printers:clear_plate.
+    clears_plate: bool | None = None
     cost: float | None = Field(default=None, ge=0, le=1_000_000, allow_inf_nan=False)
     filament_used_grams: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     printer_id: int | None = None
@@ -106,6 +109,9 @@ class ArchiveResponse(BaseModel):
     nozzle_temperature: int | None
 
     sliced_for_model: str | None = None  # Printer model this file was sliced for
+    # The file's own G-code clears the build plate, so the printer does not wait
+    # for a confirmation after it (#630).
+    clears_plate: bool = False
 
     status: str = Field(
         ...,

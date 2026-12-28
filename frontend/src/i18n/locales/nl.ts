@@ -331,6 +331,10 @@ export default {
     installApp: "App installeren",
     installAppSuccess: "PrintOps is geïnstalleerd",
     installAppIosHint: "Om PrintOps op je iPhone of iPad te installeren: tik in Safari op de deelknop en kies “Voeg toe aan beginscherm”.",
+    more: 'Meer',
+    swUpdateReady: 'Er staat een nieuwe app-versie klaar.',
+    swUpdateReload: 'Herladen',
+    offlineBanner: 'Geen verbinding — PrintOps is offline en toont gecachte gegevens.',
   },
 
   printops: {
@@ -1768,6 +1772,20 @@ export default {
         "loadSuppliersFailed": "Leveranciers konden niet worden geladen. De spoel kan nog steeds worden opgeslagen zonder de inkoopbronnen te wijzigen.",
         "offersNotReady": "Inkoopbronnen zijn nog niet volledig geladen.",
         "saveOffersFailed": "Inkoopbronnen konden niet worden opgeslagen."
+      },
+      "materialDemand": {
+        "title": "Materiaalbehoefte",
+        "originOffer": "Offerte",
+        "originOrder": "Order",
+        "position": "Post",
+        "required": "Behoefte",
+        "covered": "Gedekt",
+        "shortage": "Tekort",
+        "handoff": "Voeg het tekort toe aan de inkooplijst",
+        "handoffSuccess": "Het tekort is toegevoegd aan de inkooplijst.",
+        "openShoppingList": "Inkooplijst openen",
+        "noShortage": "Er is geen overdraagbaar tekort.",
+        "loadError": "De materiaalbehoefte kon niet worden geladen."
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "Conceptinkooporder maken",
@@ -3819,6 +3837,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Ordernummer',
+    filterOrderLabel: 'Filter op ordernummer',
+    changeOrderLabel: 'Ordernummer wijzigen',
+    clearOrderLabelHint: 'Laat dit veld leeg om het ordernummer te verwijderen.',
     preheatProgress: {
       preheating: 'Voorverwarmen',
       heatSoak: 'Doorwarmen',
@@ -6166,6 +6188,7 @@ export default {
       verifyingButton: "Verifiëren...",
       backToLogin: "← Terug naar login",
       orContinueWith: "of doorgaan met",
+      oidcStandaloneHint: 'Als de aanmeldpagina in Safari opent, rond de aanmelding daar af en keer daarna terug naar PrintOps.',
       signInWith: "Inloggen met {{provider}}",
       enterCode: "Voer de verificatiecode in",
       sendCodeFailed: "Verificatiecode verzenden mislukt",
@@ -7486,6 +7509,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Mengrecepten",
+      hint: "Slicen op de server met Bambu Studio gebruikt de ingebedde profielen. De gewijzigde verhoudingen worden opgeslagen in een nieuw 3MF-bestand.",
+      recipe: "Mengslot {{slot}}",
+      component: "Filamentslot {{slot}} (%)",
+      start: "Beginaandeel van slot {{slot}} (%)",
+      end: "Eindaandeel van slot {{slot}} (%)",
+      invalidGradient: "Voer voor elk eindpunt een waarde tussen 0 en 100% in.",
+      invalidShares: "Elk aandeel moet groter zijn dan nul en samen moeten ze 100% zijn.",
+      unreadable: "De mengrecepten van dit project konden niet worden gelezen.",
+    },
     addSupportInterfaceFilament: 'Filament voor het steuncontactvlak toevoegen',
     supportInterfaceFilament: 'Filament voor het steuncontactvlak (slot 2)',
     searchPresets: "Profielen zoeken",
@@ -8418,7 +8452,8 @@ export default {
       confirmTitle: "Herstellen vanuit back-up?",
       confirmMessage: "De geselecteerde categorieën worden uit deze commit hersteld. Ontbrekende items worden toegevoegd; bestaande blijven zoals ze zijn.",
       confirmMessageOverwrite: "De geselecteerde categorieën worden uit deze commit hersteld en bestaande lokale items worden overschreven. Dit kan niet ongedaan worden gemaakt.",
-      kprofilesOverwriteCaveat: "K-profielen zijn de uitzondering: het schrijven van een sleuf vervangt altijd de kalibratie op de printer.",
+      kprofilesOverwriteCaveat: "K-profielen zijn de uitzondering: het schrijven van een sleuf vervangt altijd de kalibratie op de printer.",
+      cloudProfilesNotRestored: 'Cloudprofielen worden geback-upt maar nooit teruggezet: ze naar een Bambu- of Orca-account schrijven is een aparte handeling. Na een herstel moet je ze in het account opnieuw aanmaken.',
       tally: "{{restored}} hersteld, {{skipped}} overgeslagen, {{failed}} mislukt",
       reloadHint: "Herlaad PrintOps zodat de herstelde gegevens overal verschijnen.",
       partialHint: "De hierboven vermelde categorieën zijn voltooid en staan op schijf. Ontbrekende categorieën zijn niet uitgevoerd.",
@@ -10215,6 +10250,8 @@ export default {
       writing: "Tag schrijven...",
       waiting: "Wachten op SpoolBuddy...",
       writeSuccess: "Tag succesvol geschreven!",
+      timedOut: "Er is niet op tijd een tag geplaatst",
+      cancelFailed: "Het schrijven van de tag kon niet worden geannuleerd",
       writeFailed: "Schrijven mislukt",
       queueFailed: "Schrijfopdracht in wachtrij plaatsen mislukt",
       tryAgain: "Opnieuw proberen",

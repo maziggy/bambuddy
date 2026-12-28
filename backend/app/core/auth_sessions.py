@@ -7,7 +7,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from backend.app.models.api_key import APIKey, AppMessageQuota
-from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent, TokenType
+from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent, BrowserSession, TokenType
 from backend.app.models.user import User
 
 _KEY_TOKEN_TYPES = (TokenType.CAMERA_STREAM, TokenType.WEBSOCKET)
@@ -99,6 +99,7 @@ async def invalidate_all_sessions(conn: AsyncConnection) -> None:
     await conn.execute(update(User).values(password_changed_at=datetime.now(timezone.utc), updated_at=User.updated_at))
     await conn.execute(delete(AuthEphemeralToken).where(AuthEphemeralToken.token_type != TokenType.REVOKED_JTI))
     await conn.execute(delete(AuthRateLimitEvent))
+    await conn.execute(delete(BrowserSession))
 
 
 async def handle_restored_sessions() -> None:

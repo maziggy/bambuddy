@@ -877,9 +877,13 @@ class TestSettingsAPI:
         assert result["ha_enabled"] is True
         assert result["ha_url"] == "http://192.168.1.100:8123"
         assert result["ha_token"] == SECRET_PLACEHOLDER
-        assert (
-            await db_session.scalar(select(Settings.value).where(Settings.key == "ha_token")) == "my-long-lived-token"
-        )
+        # The token is encrypted at rest (issue #605) and decrypted on read.
+        stored_ha_token = await db_session.scalar(select(Settings.value).where(Settings.key == "ha_token"))
+        assert stored_ha_token.startswith("fernet:")
+        assert stored_ha_token != "my-long-lived-token"
+        from backend.app.api.routes.settings import get_setting
+
+        assert await get_setting(db_session, "ha_token") == "my-long-lived-token"
 
 
 class TestOpenInSlicerOverride:

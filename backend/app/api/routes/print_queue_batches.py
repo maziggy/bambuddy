@@ -52,6 +52,7 @@ from backend.app.services.print_batch import (
 from backend.app.services.queue_announcements import announce_queue_jobs_added
 from backend.app.services.queue_item_printer import drop_printer_resolved
 from backend.app.services.queue_position import lock_queue_positions
+from backend.app.services.queue_review import queue_review_required_for
 
 logger = logging.getLogger(__name__)
 
@@ -433,6 +434,7 @@ async def dispatch_batch(
                 only_plate=data.only_plate,
                 limit=data.limit,
                 created_by_id=current_user.id if current_user else None,
+                manual_start_required=queue_review_required_for(current_user),
             )
         except BatchDispatchError as exc:
             raise HTTPException(400, str(exc)) from exc

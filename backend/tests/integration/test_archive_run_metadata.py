@@ -1,7 +1,9 @@
 """Plate evidence and printer scope are evaluated for each run."""
 
+import asyncio
 import logging
 import zipfile
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -144,6 +146,108 @@ def quiet_completion(monkeypatch, test_engine):
     monkeypatch.setattr(main.printer_manager, "clear_current_print_user", lambda *args: None)
     monkeypatch.setattr(main.ws_manager, "send_print_complete", AsyncMock())
     monkeypatch.setattr(main.mqtt_relay, "on_archive_updated", AsyncMock())
+
+
+@pytest.mark.parametrize("auto_archive", [False, True])
+async def test_archive_reprint_records_a_new_run_when_printer_reports_the_title_with_spaces(
+    auto_archive,
+    quiet_start,
+    quiet_completion,
+    async_client,
+    db_session,
+    printer_factory,
+    archive_factory,
+    monkeypatch,
+    tmp_path,
+):
+    from backend.app.api.routes import camera as camera_routes
+    from backend.app.services import archive as archive_service, bambu_ftp, camera, timelapse_archive
+
+    video_bytes = b"simulated recording for the reprint"
+    photo_bytes = b"simulated last frame for the reprint"
+    monkeypatch.setattr(archive_service, "settings", main.app_settings)
+    monkeypatch.setattr(bambu_ftp, "download_file_bytes_async", AsyncMock(return_value=video_bytes))
+    monkeypatch.setattr(timelapse_archive, "asyncio", SimpleNamespace(Lock=asyncio.Lock, sleep=AsyncMock()))
+    monkeypatch.setattr(main, "_FINISH_PHOTO_TIMELAPSE_POLL_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(camera_routes, "live_frame_for_capture", AsyncMock(return_value=(True, None)))
+    monkeypatch.setattr(
+        main,
+        "_list_timelapse_videos",
+        AsyncMock(return_value=([{"name": "reprint.mp4", "size": len(video_bytes)}], "/timelapse")),
+    )
+
+    async def extract_frame(video_path, photo_path):
+        assert video_path.read_bytes() == video_bytes
+        photo_path.write_bytes(photo_bytes)
+        return True
+
+    monkeypatch.setattr(camera, "extract_video_last_frame", extract_frame)
+
+    @asynccontextmanager
+    async def simulated_camera_light(*args, **kwargs):
+        yield
+
+    monkeypatch.setattr(main, "automatic_camera_light", simulated_camera_light)
+    pending_media = {}
+
+    def collect_media_tasks(coro, *, name):
+        if name == "background-finish-photo" or name.startswith("scan-timelapse-"):
+            pending_media[name] = coro
+        else:
+            coro.close()
+
+    monkeypatch.setattr(main, "spawn_background_task", collect_media_tasks)
+    printer = await printer_factory(auto_archive=auto_archive)
+    archive = await archive_factory(
+        printer.id,
+        filename="Halter mit Bohrung.gcode.3mf",
+        print_name="Halter mit Bohrung",
+        started_at=datetime(2026, 11, 9, 12),
+        completed_at=datetime(2026, 11, 9, 13),
+        subtask_id="801",
+    )
+    item = PrintQueueItem(
+        printer_id=printer.id, archive_id=archive.id, status="printing", plate_id=2, started_at=main.utcnow_naive()
+    )
+    db_session.add(item)
+    await db_session.commit()
+    main.register_expected_print(printer.id, "Halter_mit_Bohrung.3mf", archive.id, plate_id=2)
+    start = {
+        "filename": "Metadata/plate_2.gcode",
+        "subtask_name": "Halter mit Bohrung",
+        "subtask_id": "802",
+    }
+
+    await main.on_print_start(printer.id, start)
+    main._timelapse_baselines[printer.id] = set()
+    try:
+        await main.on_print_complete(
+            printer.id, {**start, "status": "completed", "progress": 100, "timelapse_was_active": True}
+        )
+        await pending_media.pop(f"scan-timelapse-{archive.id}")
+        photo_filename = await pending_media.pop("background-finish-photo")
+    finally:
+        for coro in pending_media.values():
+            coro.close()
+
+    log = await async_client.get(f"/api/v1/archives/{archive.id}/runs")
+    assert log.status_code == 200
+    runs = log.json()["items"]
+    assert [(run["status"], run["plate_id"]) for run in runs] == [("completed", 2), ("completed", None)]
+    new_run, previous_run = runs
+    assert new_run["has_timelapse"] and not previous_run["has_timelapse"]
+    assert photo_filename and new_run["photos"] == [photo_filename]
+    assert not previous_run["photos"]
+    await db_session.refresh(archive)
+    assert (tmp_path / archive.timelapse_path).read_bytes() == video_bytes
+    assert (tmp_path / archive.file_path).parent.joinpath("photos", photo_filename).read_bytes() == photo_bytes
+    main.ws_manager.send_archive_updated.assert_any_await({"id": archive.id, "photos_updated": True})
+    assert await db_session.scalar(select(func.count(PrintArchive.id))) == 1
+    await db_session.refresh(item)
+    assert item.status == "completed"
+    stats = await async_client.get("/api/v1/archives/stats")
+    assert stats.status_code == 200
+    assert stats.json()["total_prints"] == stats.json()["successful_prints"] == 2
 
 
 @pytest.mark.parametrize("reconnect", [False, True])

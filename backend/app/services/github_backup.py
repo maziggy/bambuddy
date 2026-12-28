@@ -507,7 +507,7 @@ class GitHubBackupService:
         if global_token:
             bambu.append(("global", None))
 
-        result = await db.execute(select(User).where(User.cloud_token.isnot(None)))
+        result = await db.execute(select(User).where(User._cloud_token_enc.isnot(None)))
         for user in result.scalars().all():
             bambu.append((f"user-{user.id}", user))
 

@@ -16,6 +16,7 @@ from sqlalchemy.orm import selectinload
 from backend.app.api.queue_validation import (
     check_missing_start_filament,
     require_active_model,
+    require_clear_plate_permission,
     require_model_target_scope,
 )
 from backend.app.api.routes.library_variants import normalize_model_name, resolve_variant_model
@@ -85,7 +86,9 @@ from backend.app.services.queue_material_policy import (
     require_queue_materials,
 )
 from backend.app.services.queue_model_candidates import queue_models_match
+from backend.app.services.queue_model_compat import source_sliced_for_model
 from backend.app.services.queue_position import lock_queue_positions, reorder_queue_positions
+from backend.app.services.queue_review import may_start_queue_item, queue_review_required_for
 from backend.app.services.queue_source_metadata import (
     active_printer_model,
     printed_plate_of_multi_plate_file,
@@ -212,15 +215,6 @@ def _extract_filament_types_from_3mf(file_path: Path, plate_id: int | None = Non
 _extract_print_time_from_3mf = extract_print_time_from_3mf
 
 
-def _source_sliced_for(archive: PrintArchive | None, library_file: LibraryFile | None) -> str | None:
-    if archive:
-        return archive.sliced_for_model
-    if library_file and library_file.file_metadata:
-        value = library_file.file_metadata.get("sliced_for_model")
-        return str(value) if value else None
-    return None
-
-
 _COLOR_SUBSTITUTIONS = TypeAdapter(list[ColorSubstitution])
 
 
@@ -251,6 +245,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
             pass
     item_dict = {
         "id": item.id,
+        "label": item.label,
         "printer_id": item.printer_id,
         "raw_gcode_staged": item.raw_gcode_binding is not None,
         "target_model": item.target_model,
@@ -270,6 +265,7 @@ def _enrich_response(item: PrintQueueItem, shortest_first: bool | None = None) -
         "filament_short": bool(item.filament_short),
         "color_substitutions": color_substitutions,
         "skip_filament_check": bool(item.skip_filament_check),
+        "clears_plate": bool(item.clears_plate),
         "ams_mapping": ams_mapping_parsed,
         "plate_id": item.plate_id,
         "bed_levelling": item.bed_levelling,
@@ -625,6 +621,9 @@ def _variant_values(
         "library_file_id": library_file.id,
         "target_model": model,
         "plate_id": spec.plate_id,
+        # Each candidate is a different slice: one may clear its own plate and the
+        # other may not (#630). An explicit value on the spec wins.
+        "clears_plate": spec.clears_plate if spec.clears_plate is not None else bool(library_file.clears_plate),
         "ams_mapping": json.dumps(spec.ams_mapping) if spec.ams_mapping else None,
         "nozzle_mapping": json.dumps(spec.nozzle_mapping) if spec.nozzle_mapping else None,
         "filament_overrides": filament_overrides_json,
@@ -665,6 +664,12 @@ async def create_queue_items(
                 400, "Cannot combine variants with archive_id or library_file_id — the variants are the files"
             )
         variant_specs = await _resolve_queue_variants(db, data.variants, visibility)
+        # A candidate that declares a plate clearing its file does not already
+        # declare needs the same permission as the item-level flag (#630).
+        for spec, variant_file, _variant_model in variant_specs:
+            if spec.clears_plate is True and not variant_file.clears_plate:
+                await require_clear_plate_permission(db, visibility)
+                break
         # Mirror the first candidate onto the item so the queue listing, the SJF
         # grouping and the "Any H2S" label have something before a printer is
         # picked. Resolution overwrites it with whichever candidate actually runs.
@@ -704,12 +709,22 @@ async def create_queue_items(
             raise HTTPException(400, str(e)) from e
 
     target_hardware_model = target_model_norm or assigned_printer_model
-    sliced_for_model = _source_sliced_for(archive, library_file)
+    sliced_for_model = source_sliced_for_model(archive, library_file)
     if target_hardware_model and not is_gcode_compatible(sliced_for_model, target_hardware_model):
         raise HTTPException(
             400,
             f"File was sliced for {sliced_for_model} and cannot be dispatched to {target_hardware_model} printers",
         )
+
+    # A job inherits its file's plate declaration; only an explicit value in the
+    # request overrides it. Switching it on is the same claim about the machine as
+    # confirming a plate, so it needs the same permission (#630).
+    plate_source = archive or library_file
+    if data.clears_plate is True and not (plate_source is not None and plate_source.clears_plate):
+        await require_clear_plate_permission(db, visibility)
+    clears_plate = (
+        bool(data.clears_plate) if data.clears_plate is not None else bool(getattr(plate_source, "clears_plate", False))
+    )
 
     required_filament_types = None
     file_path = None
@@ -807,22 +822,16 @@ async def create_queue_items(
     # The UI reorders one list, so every producer shares its sequence.
     queue_scope = (PrintQueueItem.status == "pending",)
 
-    insert_position = max(1, data.insert_position or 1)
+    last_position = await db.scalar(select(func.max(PrintQueueItem.position)).where(*queue_scope)) or 0
+    start_position = last_position + 1
     if data.insert_at_top or data.insert_position is not None:
-        result = await db.execute(select(func.max(PrintQueueItem.position)).where(*queue_scope))
-        max_pos = result.scalar() or 0
-        insert_position = min(insert_position, max_pos + 1)
+        start_position = min(max(1, data.insert_position or 1), start_position)
         await db.execute(
             update(PrintQueueItem)
             .where(*queue_scope)
-            .where(PrintQueueItem.position >= insert_position)
+            .where(PrintQueueItem.position >= start_position)
             .values(position=PrintQueueItem.position + quantity)
         )
-        start_position = insert_position
-    else:
-        result = await db.execute(select(func.max(PrintQueueItem.position)).where(*queue_scope))
-        max_pos = result.scalar() or 0
-        start_position = max_pos + 1
 
     cached_print_time, _ = queue_source_estimate(archive, library_file, plate_id, settings.base_dir)
 
@@ -831,6 +840,10 @@ async def create_queue_items(
         project_result = await db.execute(select(Project).where(Project.id == data.project_id))
         if not project_result.scalar_one_or_none():
             raise HTTPException(status_code=404, detail="Project not found")
+
+    # Without queue:start_unreviewed the job waits for someone who has it,
+    # whatever the request asked for (#625).
+    review_required = queue_review_required_for(current_user)
 
     ams_mapping_json = json.dumps(data.ams_mapping) if data.ams_mapping else None
     wants_live_color_match = any(o.get("force_color_match") for o in (data.filament_overrides or []))
@@ -842,6 +855,7 @@ async def create_queue_items(
     for i in range(quantity):
         item = PrintQueueItem(
             printer_id=data.printer_id,
+            label=data.label,
             target_model=target_model_norm,
             target_location=data.target_location,
             required_filament_types=required_filament_types,
@@ -851,7 +865,7 @@ async def create_queue_items(
             scheduled_time=to_naive_utc(data.scheduled_time),
             require_previous_success=data.require_previous_success,
             auto_off_after=data.auto_off_after,
-            manual_start=data.manual_start,
+            manual_start=data.manual_start or review_required,
             skip_filament_check=data.skip_filament_check,
             ams_mapping=ams_mapping_json,
             plate_id=plate_id,
@@ -862,6 +876,8 @@ async def create_queue_items(
             preheat_override=data.preheat_override,
             preheat_chamber_target_override=data.preheat_chamber_target_override,
             gcode_injection=data.gcode_injection,
+            clears_plate=clears_plate,
+            clears_plate_explicit=data.clears_plate is not None,
             cleanup_library_after_dispatch=data.cleanup_library_after_dispatch,
             project_id=data.project_id,
             position=start_position + i,
@@ -934,7 +950,10 @@ async def bulk_update_queue_items(
     if not update_data:
         raise HTTPException(400, "No fields to update")
 
-    # Validate printer_id if being changed
+    # Validate printer_id if being changed. Its model decides afterwards
+    # whether each row may move at all: a file sliced for another model is
+    # skipped and reported rather than failing the whole request (#629).
+    printer_model = None
     if "printer_id" in update_data and update_data["printer_id"] is not None:
         result = await db.execute(select(Printer).where(Printer.id == update_data["printer_id"]))
         printer = result.scalar_one_or_none()
@@ -942,7 +961,21 @@ async def bulk_update_queue_items(
             raise HTTPException(400, "Printer not found")
         if not user_can_access_printer(user, printer.id):
             raise HTTPException(404, "Printer not found")
+        printer_model = printer.model
 
+    incompatible_ids: list[int] = []
+    # Clearing the staging flag is the review itself, exactly as in the single
+    # PATCH — a bulk edit must not release a batch of unreviewed jobs (#625).
+    if update_data.get("manual_start") is False and not can_modify_all and queue_review_required_for(user):
+        raise HTTPException(403, "These jobs wait for someone who may start prints without review")
+    if update_data.get("manual_start") is False:
+        update_data["manual_start_approved"] = True
+    # The bulk form can switch the plate flag on for many rows at once, so it
+    # needs the same permission as the single PATCH (#630).
+    if "clears_plate" in update_data:
+        if update_data["clears_plate"] is True:
+            await require_clear_plate_permission(db, user)
+        update_data["clears_plate_explicit"] = True
     updated_count, skipped_count = await apply_bulk_queue_updates(
         db,
         data.item_ids,
@@ -950,16 +983,26 @@ async def bulk_update_queue_items(
         owner_id=user.id if user else None,
         can_modify_all=can_modify_all,
         allowed_printer_ids=allowed_printer_ids_for_user(user),
+        printer_model=printer_model,
+        incompatible_ids=incompatible_ids,
     )
 
     await db.commit()
 
     logger.info("Bulk updated %s queue items, skipped %s", updated_count, skipped_count)
+    incompatible_count = len(incompatible_ids)
+    skipped_other = skipped_count - incompatible_count
+    reasons = []
+    if skipped_other:
+        reasons.append(f"{skipped_other} non-pending/not-owned")
+    if incompatible_count:
+        reasons.append(f"{incompatible_count} sliced for another printer model")
+    skipped_detail = ", ".join(reasons)
     return PrintQueueBulkUpdateResponse(
         updated_count=updated_count,
         skipped_count=skipped_count,
-        message=f"Updated {updated_count} items"
-        + (f", skipped {skipped_count} non-pending/not-owned" if skipped_count else ""),
+        incompatible_count=incompatible_count,
+        message=f"Updated {updated_count} items" + (f", skipped {skipped_detail}" if skipped_detail else ""),
     )
 
 
@@ -1047,6 +1090,21 @@ async def update_queue_item(
         raise HTTPException(409, "Item is being dispatched; cancel it first to make changes")
 
     update_data = data.model_dump(exclude_unset=True)
+    # Clearing the staging flag is the same review the /start route performs, so
+    # an edit must not hand back the right the caller was refused there (#625).
+    if update_data.get("manual_start") is False and not can_modify_all and queue_review_required_for(user):
+        raise HTTPException(403, "This job waits for someone who may start prints without review")
+    if update_data.get("manual_start") is False:
+        # Mirror the /start route: the reviewer took the job over.
+        update_data["manual_start_approved"] = True
+    # Only switching the plate flag on needs printers:clear_plate; switching it
+    # off can only add a confirmation (#630).
+    if update_data.get("clears_plate") is True and not item.clears_plate:
+        await require_clear_plate_permission(db, user)
+    if "clears_plate" in update_data:
+        # From here on this job decides for itself, so dispatch must not replace
+        # it with whichever candidate runs (#630).
+        update_data["clears_plate_explicit"] = True
 
     # Normalize target_model if being updated (see add_to_queue for why the
     # code map has to run first).
@@ -1477,6 +1535,11 @@ async def start_queue_item(
         if item.created_by_id is not None and item.created_by_id != user.id:
             raise HTTPException(403, "You can only start your own queue items")
     _ensure_queue_printer_access(user, item)
+
+    # Starting a staged job is exactly the review this permission is about, so
+    # the same right that lets a job skip the wait also lets it be started (#625).
+    if not may_start_queue_item(user, can_modify_all, item.created_by_id):
+        raise HTTPException(403, "This job waits for someone who may start prints without review")
 
     if item.raw_gcode_binding is not None:
         raise HTTPException(409, "The raw G-code queue cannot start via the legacy dispatch route.")

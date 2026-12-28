@@ -66,4 +66,3 @@ wiki. See [Contributing](../CONTRIBUTING.md#documentation-requirements).
 - [PrintOps 1.2.8.5](releases/1.2.8.5.md)
 - [PrintOps 1.2.8.6](releases/1.2.8.6.md)
 - [PrintOps 1.2.8.7](releases/1.2.8.7.md)
-- [PrintOps 1.2.8.8](releases/1.2.8.8.md)

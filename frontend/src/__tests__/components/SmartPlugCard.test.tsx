@@ -226,6 +226,40 @@ describe('SmartPlugCard', () => {
     });
   });
 
+  describe('admin page link', () => {
+    it('links to the plain plug IP without embedded credentials', () => {
+      const plug = createMockPlug({
+        plug_type: 'tasmota',
+        ip_address: '192.168.1.100',
+        username: 'admin',
+        password: 's3cret-pass',
+      });
+      render(<SmartPlugCard plug={plug} onEdit={mockOnEdit} />);
+
+      const link = screen.getByTitle('Open plug admin page');
+      expect(link).toHaveAttribute('href', 'http://192.168.1.100/');
+    });
+
+    it('never renders the plug password in the DOM when credentials are set', () => {
+      const plug = createMockPlug({
+        plug_type: 'tasmota',
+        username: 'admin',
+        password: 'hunter2',
+      });
+      const { container } = render(<SmartPlugCard plug={plug} onEdit={mockOnEdit} />);
+
+      expect(container.innerHTML).not.toContain('hunter2');
+      expect(container.innerHTML).not.toContain('admin:hunter2');
+    });
+
+    it('shows no admin link for non-Tasmota plugs', () => {
+      const plug = createMockPlug({ plug_type: 'rest', ip_address: '192.168.1.100' });
+      render(<SmartPlugCard plug={plug} onEdit={mockOnEdit} />);
+
+      expect(screen.queryByTitle('Open plug admin page')).not.toBeInTheDocument();
+    });
+  });
+
   describe('power control', () => {
     it('shows confirmation modal before power off', async () => {
       const user = userEvent.setup();

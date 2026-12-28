@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
 import { AuthProvider, useAuth } from '../../contexts/AuthContext';
-import { api, getAuthSessionId, getAuthToken, setAuthToken } from '../../api/client';
+import { api, getAuthSessionId, getBrowserSessionExpiry, setAuthToken } from '../../api/client';
 import { usePrinterCardTextScale } from '../../hooks/usePrinterCardTextScale';
 import { PrinterCardTextScaleControl } from '../../pages/printers/PrinterCardTextScale';
 
@@ -13,14 +13,14 @@ const account = { id: 7, sub: 'provider-account', username: 'viewer', role: 'use
   is_admin: false, auth_source: 'local', groups: [], permissions: [], created_at: '2026-01-01T00:00:00Z' };
 let refresh: () => Promise<void>;
 let refreshUser: () => Promise<void>;
-let signOut: () => void;
-let finishLogin: ReturnType<typeof useAuth>['loginWithToken'];
+let signOut: () => Promise<void>;
+let finishLogin: ReturnType<typeof useAuth>['completeLogin'];
 function Probe({ onRefreshUser }: { onRefreshUser?: (result: Promise<void>) => void } = {}) {
   const auth = useAuth();
   const preference = usePrinterCardTextScale();
   useEffect(() => {
     refresh = auth.refreshAuth;
-    finishLogin = auth.loginWithToken;
+    finishLogin = auth.completeLogin;
     refreshUser = auth.refreshUser;
     signOut = auth.logout;
   }, [auth]);
@@ -122,7 +122,7 @@ describe('card scale with real auth-status provenance', () => {
     await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
     expect(screen.getByTestId('verified')).toHaveTextContent('true');
     expectUnavailable();
-    act(() => finishLogin('verified-token-session', account));
+    act(() => finishLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: account }));
     expect(screen.getByTestId('scale')).toHaveTextContent('110');
     expect(screen.getByRole('combobox', { name: 'Card text and icons' })).toBeEnabled();
     act(() => window.dispatchEvent(new Event('auth:expired')));
@@ -197,12 +197,13 @@ describe('card scale with real auth-status provenance', () => {
     await requestStarted;
     expect(requests).toBe(source === 'mount' ? 1 : 2);
     const sessionA = getAuthSessionId();
-    act(() => finishLogin('token-b', { ...account, id: 8, sub: 'account-b' }));
+    const latestExpiry = Math.floor(Date.now() / 1000) + 3600;
+    act(() => finishLogin({ session_expires_at: latestExpiry, user: { ...account, id: 8, sub: 'account-b' } }));
     expect(getAuthSessionId()).toBeGreaterThan(sessionA);
     await act(async () => { releaseA(); await refreshRequest; });
     await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
     await waitFor(() => expect(screen.getByTestId('scale')).toHaveTextContent('120'));
-    expect(getAuthToken()).toBe('token-b');
+    expect(getBrowserSessionExpiry()).toBe(latestExpiry);
     expect(screen.getByTestId('account')).toHaveTextContent('8');
     fireEvent.click(screen.getByText('Attempt preference write'));
     expect(storage.get(prefix + 'user:provider-account')).toBe('110');
@@ -220,8 +221,9 @@ describe('card scale with real auth-status provenance', () => {
     );
     render(<AuthProvider><Probe /></AuthProvider>);
     await waitFor(() => expect(requests).toBe(1));
-    act(() => {
-      if (boundary === 'logout') signOut();
+    server.use(http.post('/api/v1/auth/logout', () => HttpResponse.json({ message: 'Logged out' })));
+    await act(async () => {
+      if (boundary === 'logout') await signOut();
       else window.dispatchEvent(new Event('auth:expired'));
     });
     await act(async () => { releaseA(); });
@@ -257,19 +259,20 @@ describe('card scale with real auth-status provenance', () => {
     render(<AuthProvider><Probe /></AuthProvider>);
     await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
     vi.useFakeTimers();
-    const expiringToken = `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 }))}.signature`;
-    let release!: (value: { access_token: string; token_type: string }) => void;
-    const pending = new Promise<{ access_token: string; token_type: string }>(resolve => { release = resolve; });
+    const expiry = Math.floor(Date.now() / 1000) + 60;
+    let release!: (value: { session_expires_at: number; token_type: string }) => void;
+    const pending = new Promise<{ session_expires_at: number; token_type: string }>(resolve => { release = resolve; });
     const renewal = vi.spyOn(api, 'refreshToken').mockReturnValue(pending);
-    act(() => finishLogin(expiringToken, account));
+    act(() => finishLogin({ session_expires_at: expiry, user: account }));
     const sessionA = getAuthSessionId();
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(renewal).toHaveBeenCalledOnce();
-    if (switchAccount) act(() => finishLogin('token-b', { ...account, id: 8, sub: 'account-b' }));
-    await act(async () => { release({ access_token: 'renewed-token-a', token_type: 'bearer' }); });
+    if (switchAccount) act(() => finishLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: { ...account, id: 8, sub: 'account-b' } }));
+    const latestExpiry = getBrowserSessionExpiry();
+    await act(async () => { release({ session_expires_at: expiry + 3600, token_type: 'cookie' }); });
     expect(getAuthSessionId()).toBeGreaterThan(sessionA);
     if (switchAccount) {
-      expect(getAuthToken()).toBe('token-b');
+      expect(getBrowserSessionExpiry()).toBe(latestExpiry);
       expect(screen.getByTestId('scale')).toHaveTextContent('100');
       expect(screen.getByTestId('ready')).toHaveTextContent('true');
       fireEvent.click(screen.getByText('Attempt preference write'));

@@ -2,7 +2,7 @@
 
 import asyncio
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from daemon.config import Config
@@ -546,6 +546,59 @@ class TestNoSecondWrite:
 
 
 class TestNfcPollLoopWrite:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("check_status", ["ignored", "wrong_tag", "offline", "expired", "active"])
+    async def test_guarded_write_checks_live_request_with_simulated_transport(self, check_status):
+        from daemon.nfc_reader import NFCState
+
+        nfc = MagicMock(ok=True, state=NFCState.TAG_PRESENT, current_sak=0x00, current_uid="04A1B2C3")
+        nfc.poll.return_value = ("none", None)
+        nfc.write_ntag.return_value = (True, "Verified")
+        api = _make_api()
+        api.check_write = AsyncMock(
+            return_value=None if check_status == "offline" else {"status": check_status, "expires_in": 30}
+        )
+        shared = {
+            "nfc": nfc,
+            "display": MagicMock(),
+            "pending_write": {
+                "write_id": "job-1",
+                "spool_id": 7,
+                "ndef_data": b"v1",
+                "ndef_v2": b"v2",
+                "deadline": time.monotonic() + (-1 if check_status == "expired" else 60),
+            },
+        }
+
+        async def inline(fn, *args, **kwargs):
+            return fn(*args, **kwargs)
+
+        with patch("daemon.main.asyncio.to_thread", inline):
+            task = asyncio.create_task(nfc_poll_loop(_make_config(nfc_poll_interval=0.0), api, shared))
+            for _ in range(20):
+                await asyncio.sleep(0)
+                if "pending_write" not in shared:
+                    break
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+        if check_status == "expired":
+            api.check_write.assert_not_awaited()
+        else:
+            api.check_write.assert_awaited_once_with("dev-1", 7, "job-1", "04A1B2C3")
+        if check_status == "active":
+            nfc.write_ntag.assert_called_once_with(b"v1", b"v2", start_deadline=ANY)
+            assert api.write_tag_result.await_args.kwargs["success"] is True
+        else:
+            nfc.write_ntag.assert_not_called()
+        if check_status == "wrong_tag":
+            assert api.write_tag_result.await_args.kwargs["success"] is False
+        if check_status in ("active", "wrong_tag"):
+            assert api.write_tag_result.await_args.kwargs["write_id"] == "job-1"
+        else:
+            api.write_tag_result.assert_not_awaited()
+
     @pytest.mark.asyncio
     async def test_the_v2_encoding_reaches_the_write(self):
         # #3500: the reader picks v1 or v2 by the tag's size, so it needs both.

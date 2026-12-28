@@ -400,8 +400,8 @@ export const historyLibraryMethods = {
   deleteVariantGroup: (groupId: number) =>
     request<void>(`/library/variant-groups/${groupId}`, { method: 'DELETE' }),
 
-  getLibraryFilePlates: (fileId: number) =>
-    request<LibraryFilePlatesResponse>(`/library/files/${fileId}/plates`),
+  getLibraryFilePlates: (fileId: number, forSlice = false) =>
+    request<LibraryFilePlatesResponse>(`/library/files/${fileId}/plates${forSlice ? '?for_slice=true' : ''}`),
 
   getLibraryFileFilamentRequirements: (
     fileId: number,

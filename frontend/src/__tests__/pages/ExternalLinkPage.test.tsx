@@ -7,7 +7,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { ExternalLinkPage } from '../../pages/ExternalLinkPage';
 import { AuthProvider, useAuth } from '../../contexts/AuthContext';
 import { ThemeProvider, useTheme } from '../../contexts/ThemeContext';
-import { getAuthSessionId, getAuthToken, setAuthToken, subscribeAuthSession, type ExternalLink, type UserResponse } from '../../api/client';
+import { getAuthSessionId, getBrowserSessionExpiry, setAuthToken, subscribeAuthSession, type ExternalLink, type UserResponse } from '../../api/client';
 import { server } from '../mocks/server';
 
 const registered: ExternalLink = {
@@ -170,11 +170,11 @@ describe('registered sidebar app bridge', () => {
 
   it('does not reuse cached registration after same numeric user ID changes account/session', async () => {
     setup(); await frame();
-    act(() => auth.loginWithToken('test-account-a', account));
+    act(() => auth.completeLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: account }));
     const first = await frame();
     let resolve!: (value: Response) => void;
     server.use(http.get('*/api/v1/external-links/:id', () => new Promise<Response>(done => { resolve = done; })));
-    act(() => auth.loginWithToken('test-account-b', { ...account, sub: 'account-b', username: 'bob' }));
+    act(() => auth.completeLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: { ...account, sub: 'account-b', username: 'bob' } }));
     expect(screen.queryByTitle('Local app')).toBeNull();
     message(first.contentWindow, origin, { type: 'printops:navigate', path: '/queue' });
     expect(screen.getByTestId('location').textContent).toBe('/external/1');
@@ -187,7 +187,7 @@ describe('registered sidebar app bridge', () => {
 
   it('removes authority after permission is revoked without a session change', async () => {
     setup(); await frame();
-    act(() => auth.loginWithToken('test-account-a', account));
+    act(() => auth.completeLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: account }));
     const iframe = await frame();
     server.use(http.get('*/api/v1/auth/me', () => HttpResponse.json({ ...account, permissions: [] })));
     await act(async () => { await auth.refreshUser(); });
@@ -218,16 +218,16 @@ describe('registered sidebar app bridge', () => {
   async function pendingSilentRenewal() {
     setup(); await frame();
     const timers = vi.spyOn(globalThis, 'setTimeout');
-    const token = `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 60 }))}.old`;
-    const renewed = `header.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.new`;
-    act(() => auth.loginWithToken(token, account));
+    const expiry = Math.floor(Date.now() / 1000) + 60;
+    const renewed = expiry + 3600;
+    act(() => auth.completeLogin({ session_expires_at: expiry, user: account }));
     const iframe = await frame(); const source = iframe.contentWindow!;
     Object.defineProperty(source, 'unsavedDraft', { value: 'Keep this app state', configurable: true });
     const post = vi.spyOn(source, 'postMessage');
     let resolve!: (value: Response) => void;
     let authorization: string | null = null;
     server.use(
-      http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ access_token: renewed, token_type: 'bearer' })),
+      http.post('*/api/v1/auth/refresh', () => HttpResponse.json({ session_expires_at: renewed, token_type: 'cookie' })),
       http.get('*/api/v1/external-links/:id', ({ request }) => {
         authorization = request.headers.get('Authorization');
         return new Promise<Response>(done => { resolve = done; });
@@ -258,14 +258,14 @@ describe('registered sidebar app bridge', () => {
       expect(detached).toBe(false);
       expect(iframe.contentWindow).toBe(source);
     } finally { unsubscribe(); observer.disconnect(); }
-    expect(getAuthToken()).toBe(renewed);
-    expect(authorization).toBe(`Bearer ${renewed}`);
+    expect(getBrowserSessionExpiry()).toBe(renewed);
+    expect(authorization).toBeNull();
     return { iframe, source, post, finish: async (response: Response) => {
       await act(async () => { resolve(response); });
     } };
   }
 
-  it('preserves iframe and app-local state through actual silent JWT renewal while suspending bridge authority', async () => {
+  it('preserves iframe and app-local state through silent cookie-session renewal while suspending bridge authority', async () => {
     const { iframe, source, post, finish } = await pendingSilentRenewal();
     expect(screen.getByTitle('Local app')).toBe(iframe);
     expect(iframe.contentWindow).toBe(source);
@@ -312,9 +312,9 @@ describe('registered sidebar app bridge', () => {
 
   it('replaces the frame on explicit same-subject login instead of treating it as silent renewal', async () => {
     setup(); await frame();
-    act(() => auth.loginWithToken('first-login', account));
+    act(() => auth.completeLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: account }));
     const iframe = await frame(); const source = iframe.contentWindow;
-    act(() => auth.loginWithToken('explicit-second-login', account));
+    act(() => auth.completeLogin({ session_expires_at: Math.floor(Date.now() / 1000) + 3600, user: account }));
     expect(screen.queryByTitle('Local app')).toBeNull();
     expect(await frame()).not.toBe(iframe);
     message(source, origin, { type: 'printops:navigate', path: '/queue' });

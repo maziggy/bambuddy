@@ -1,5 +1,6 @@
 import { TablePagination } from '../components/ui/TablePagination';
 import { OfferDetailsDialog } from '../components/orders/OfferDetailsDialog';
+import { MaterialDemandDialog } from '../components/orders/MaterialDemandDialog';
 import { offerCalculationTitle, snapshotPart } from '../utils/offerSnapshot';
 import { TableActionHeader, TableRowActions, type TableAction } from '../components/ui/TableRowActions';
 import { useAuth } from '../contexts/AuthContext';
@@ -11,7 +12,7 @@ import { OrderSortHeader } from '../components/orders/OrderSortHeader';
 import { nextOrderSort, orderValueComparator, type OrderSort } from '../utils/orderSorting';
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Calculator, Check, ClipboardList, Eye, FileText, RefreshCw, Search, Send, X, XCircle } from 'lucide-react';
+import { Calculator, Check, ClipboardList, Eye, FileText, PackageSearch, RefreshCw, Search, Send, X, XCircle } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useTranslation } from 'react-i18next';
 
@@ -52,6 +53,7 @@ export function OffersPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [documentId, setDocumentId] = useState<number | null>(null);
+  const [demandTarget, setDemandTarget] = useState<Offer | null>(null);
   const customerFilter = orderRecordId(params.get('customer'));
   const profileFilter = orderRecordId(params.get('profile'));
   const calculationFilter = orderRecordId(params.get('calculation'));
@@ -143,6 +145,9 @@ export function OffersPage() {
       }] : []),
       ...(canReadCalculations && calculationId !== null ? [{
         icon: Calculator, label: t('orders.runtimeDashboard.openCalculation'), onSelect: () => navigate(`/orders/calculation?open=${calculationId}`),
+      }] : []),
+      ...(canRead ? [{
+        icon: PackageSearch, label: t('orders.runtimeDomain.materialDemand.title'), onSelect: () => setDemandTarget(offer),
       }] : []),
       ...(canReadOrders && offer.order_id ? [{
         icon: ClipboardList, label: t('orders.rowActions.openOrder'), onSelect: () => navigate(`/orders/${offer.order_id}`),
@@ -269,6 +274,15 @@ export function OffersPage() {
           onClose={() => changeParams(next => next.delete('offer'))} />
       )}
       {documentId !== null && <CommercialDocumentDialog key={documentId} id={documentId} onClose={() => setDocumentId(null)} />}
+      {demandTarget && (
+        <MaterialDemandDialog
+          origin="offer"
+          originId={demandTarget.id}
+          originNumber={demandTarget.number}
+          canUpdate={hasPermission('inventory:update')}
+          onClose={() => setDemandTarget(null)}
+        />
+      )}
     </div>
   );
 }

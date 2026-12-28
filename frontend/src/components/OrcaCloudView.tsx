@@ -275,12 +275,14 @@ function ConnectCard({ pairing, connectError, onConnect, onCancel, isStarting, c
             </span>
           </div>
 
-          <a href={pairing.verification_uri_complete} target="_blank" rel="noopener noreferrer">
-            <Button className="w-full mb-3">
-              <ExternalLink className="w-4 h-4" />
-              {t('profiles.orcaCloud.device.openButton')}
-            </Button>
-          </a>
+          {pairing.verification_uri_complete && /^https?:\/\//i.test(pairing.verification_uri_complete) && (
+            <a href={pairing.verification_uri_complete} target="_blank" rel="noopener noreferrer">
+              <Button className="w-full mb-3">
+                <ExternalLink className="w-4 h-4" />
+                {t('profiles.orcaCloud.device.openButton')}
+              </Button>
+            </a>
+          )}
           <p className="text-xs text-bambu-gray break-all mb-6">
             {t('profiles.orcaCloud.device.manualHint', { url: pairing.verification_uri })}
           </p>

@@ -23,7 +23,9 @@ from backend.app.services.print_control import STOPPABLE_STATES, stop_print_by_u
 from backend.app.services.print_defaults import default_print_options
 from backend.app.services.printer_manager import printer_manager
 from backend.app.services.queue_announcements import announce_queue_jobs_added
+from backend.app.services.queue_model_compat import sliced_model_conflict
 from backend.app.services.queue_position import next_queue_position
+from backend.app.services.queue_review import queue_review_required_for
 from backend.app.services.queue_source_metadata import printed_plate_of_multi_plate_file, saved_slicer_ams_mapping
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.safe_path import safe_join_under
@@ -125,6 +127,12 @@ async def webhook_add_to_queue(
     if not printer:
         raise HTTPException(status_code=404, detail="Printer not found")
 
+    # The webhook has no human in the loop to read a warning: refuse a file
+    # sliced for another model before it can reach the printer (#629).
+    sliced_conflict = sliced_model_conflict(archive, None, printer.model)
+    if sliced_conflict:
+        raise HTTPException(status_code=400, detail=sliced_conflict)
+
     next_position = await next_queue_position(db)
 
     # Parse scheduled time if provided
@@ -140,6 +148,9 @@ async def webhook_add_to_queue(
     plate_id = printed_plate_of_multi_plate_file(safe_join_under(settings.base_dir, archive.file_path))
     queue_item = PrintQueueItem(
         printer_id=data.printer_id,
+        # An owned key inherits its owner's review duty (#625); a key without an
+        # owner, or an installation without auth, has no reviewer.
+        manual_start=queue_review_required_for(visibility.user),
         archive_id=data.archive_id,
         project_id=data.project_id,
         created_by_id=visibility.user.id if visibility.user else None,
@@ -148,6 +159,9 @@ async def webhook_add_to_queue(
         require_previous_success=data.require_previous_success,
         auto_off_after=data.auto_off_after,
         plate_id=plate_id,
+        # The job inherits the file's own plate declaration (#630); the webhook has
+        # no dialog to ask, so the archive is the only source.
+        clears_plate=bool(archive.clears_plate),
         ams_mapping=saved_slicer_ams_mapping(archive, data.printer_id, plate_id),
         **await default_print_options(db),
     )

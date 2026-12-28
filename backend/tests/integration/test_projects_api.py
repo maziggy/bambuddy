@@ -1664,3 +1664,73 @@ class TestSubProjectRollup:
 
         assert "Wing" not in rows
         assert rows["Airframe"]["child_count"] == 1
+
+
+class TestProjectUploadBudgets:
+    """Security tests for project upload size caps (unbounded-read DoS)."""
+
+    @pytest.fixture
+    async def project_factory(self, db_session):
+        async def _create(**kwargs):
+            from backend.app.models.project import Project
+
+            defaults = {"name": "Budget Project", "color": "#00ff00"}
+            defaults.update(kwargs)
+            project = Project(**defaults)
+            db_session.add(project)
+            await db_session.commit()
+            await db_session.refresh(project)
+            return project
+
+        return _create
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_oversized_attachment_rejected(self, async_client: AsyncClient, project_factory, monkeypatch):
+        from backend.app.utils import archive_budget
+
+        monkeypatch.setattr(archive_budget, "MAX_UPLOAD_BYTES", 64)
+        project = await project_factory()
+        response = await async_client.post(
+            f"/api/v1/projects/{project.id}/attachments",
+            files={"file": ("big.txt", b"x" * 128, "text/plain")},
+        )
+        assert response.status_code == 413
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_attachment_within_budget_accepted(self, async_client: AsyncClient, project_factory):
+        project = await project_factory()
+        response = await async_client.post(
+            f"/api/v1/projects/{project.id}/attachments",
+            files={"file": ("notes.txt", b"hello attachment", "text/plain")},
+        )
+        assert response.status_code == 200
+        assert response.json()["original_name"] == "notes.txt"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_oversized_cover_image_rejected(self, async_client: AsyncClient, project_factory, monkeypatch):
+        from backend.app.api.routes import projects as projects_routes
+
+        monkeypatch.setattr(projects_routes, "MIB", 8)
+        project = await project_factory()
+        response = await async_client.post(
+            f"/api/v1/projects/{project.id}/cover-image",
+            files={"file": ("cover.png", b"\x89PNG\r\n\x1a\n" + b"0" * 128, "image/png")},
+        )
+        assert response.status_code == 413
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_oversized_project_import_rejected(self, async_client: AsyncClient, monkeypatch):
+        import io
+        import json
+
+        from backend.app.utils import archive_budget
+
+        monkeypatch.setattr(archive_budget, "MAX_UPLOAD_BYTES", 32)
+        payload = json.dumps({"name": "Big Import"}).encode() + b" " * 128
+        files = {"file": ("project.json", io.BytesIO(payload), "application/json")}
+        response = await async_client.post("/api/v1/projects/import/file", files=files)
+        assert response.status_code == 413

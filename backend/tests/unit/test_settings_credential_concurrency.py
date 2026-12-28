@@ -87,8 +87,13 @@ async def test_concurrent_mqtt_update_cannot_retarget_a_newly_saved_password(dia
                 await asyncio.gather(*(task for task in (first, second) if task is not None), return_exceptions=True)
 
         async with sessions() as reader:
-            result = await reader.execute(select(Settings.key, Settings.value))
-            assert dict(result.all()) == {"mqtt_broker": "mqtt.local", "mqtt_password": "fixture-password"}
+            result = dict((await reader.execute(select(Settings.key, Settings.value))).all())
+            assert result["mqtt_broker"] == "mqtt.local"
+            # mqtt_password is encrypted at rest (issue #605); decrypt via the
+            # settings accessor rather than comparing the raw column.
+            from backend.app.services.secret_fields import decrypt_setting_value
+
+            assert decrypt_setting_value("mqtt_password", result["mqtt_password"]) == "fixture-password"
     finally:
         if schema:
             async with engine.begin() as connection:

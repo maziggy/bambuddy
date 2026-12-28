@@ -1,10 +1,11 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Numeric, String, false, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, Numeric, String, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
+from backend.app.core.encryption import decrypt_secret, encrypt_secret
 from backend.app.services.equipment_costs import calculate_hourly_rate, calculate_residual_value
 
 
@@ -20,7 +21,11 @@ class PrinterIdentity(Base):
     name: Mapped[str] = mapped_column(String(100))
     serial_number: Mapped[str] = mapped_column(String(50), unique=True)
     ip_address: Mapped[str] = mapped_column(String(253))
-    access_code: Mapped[str] = mapped_column(String(20))
+    # Access code — encrypted at rest (fernet: prefix). Use .access_code /
+    # the access_code property rather than touching _access_code_enc; the
+    # mapped column stays "access_code" so existing plaintext rows read
+    # back transparently (lazy migration on next write).
+    _access_code_enc: Mapped[str] = mapped_column("access_code", Text)
     model: Mapped[str | None] = mapped_column(String(50))
     # Keep the device-reported/internal code separate from the display model.
     # H2C-family codes O1C and O1C2 intentionally share the display name but
@@ -86,6 +91,16 @@ class PrinterIdentity(Base):
         back_populates="printer", cascade="all, delete-orphan"
     )
     ha_sensors: Mapped[list["PrinterHASensor"]] = relationship(back_populates="printer", cascade="all, delete-orphan")
+
+    @property
+    def access_code(self) -> str:
+        """Decrypted printer access code (legacy plaintext passes through)."""
+        return decrypt_secret(self._access_code_enc) or ""
+
+    @access_code.setter
+    def access_code(self, value: str) -> None:
+        """Store the access code, encrypting it at rest."""
+        self._access_code_enc = encrypt_secret(value) or ""
 
     @property
     def residual_value(self) -> Decimal | None:

@@ -40,12 +40,15 @@ from backend.app.models.api_key import APIKey
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
 from backend.app.schemas.settings import ADMIN_ONLY_SETTING_KEYS, AppSettings, AppSettingsUpdate
+from backend.app.services import portable_sqlite_schema
 from backend.app.services.brother_ql import configured_printer
 from backend.app.services.secret_fields import (
     SECRET_PLACEHOLDER,
     SETTINGS_CREDENTIAL_FIELDS,
     SETTINGS_SECRETS,
     SecretConfigError,
+    decrypt_setting_value,
+    encrypt_setting_value,
     lock_settings_credentials,
     merge_secret_update,
     same_value,
@@ -74,37 +77,23 @@ _NULLABLE_TYPED_SETTING_KEYS = frozenset(
 _NON_NULL_TYPED_SETTING_KEYS = _TYPED_SETTING_ADAPTERS.keys() - _NULLABLE_TYPED_SETTING_KEYS
 
 
-def _sqlalchemy_type_to_sqlite_type(type_repr: str) -> str:
-    """Map a SQLAlchemy column type's ``str()`` to a SQLite-native column type.
-
-    Used by ``create_backup_zip`` to reconstruct a portable SQLite database
-    file from PostgreSQL data. Falling through to TEXT for binary columns
-    corrupts non-UTF8 bytes — the BLOB branch is the #1333 regression guard
-    for OIDC icon BLOBs.
-
-    Extracted as a pure helper so it can be unit-tested without spinning up
-    the full FastAPI app + backup pipeline.
-    """
-    type_str = type_repr.upper()
-    if "INT" in type_str:
-        return "INTEGER"
-    if "FLOAT" in type_str or "REAL" in type_str or "NUMERIC" in type_str:
-        return "REAL"
-    if "BOOL" in type_str:
-        return "BOOLEAN"
-    if "BLOB" in type_str or "BYTEA" in type_str or "BINARY" in type_str:
-        # OIDC icon BLOB column (#1333) — without this branch the column
-        # was created as TEXT and non-UTF8 bytes were corrupted during the
-        # PG→SQLite-ZIP backup round trip.
-        return "BLOB"
-    return "TEXT"
+# The portable export builds its statements in a service, so the type mapping and
+# the DDL builders are unit-testable without the FastAPI app (#628). The name is
+# kept here because existing tests import it from this module.
+_sqlalchemy_type_to_sqlite_type = portable_sqlite_schema.sqlite_type_for
 
 
 async def get_setting(db: AsyncSession, key: str) -> str | None:
-    """Get a single setting value by key."""
+    """Get a single setting value by key.
+
+    Secret setting keys (see ``ENCRYPTED_SETTING_KEYS``) are decrypted —
+    legacy plaintext rows pass through unchanged.
+    """
     result = await db.execute(select(Settings).where(Settings.key == key))
     setting = result.scalar_one_or_none()
-    return setting.value if setting else None
+    if setting is None:
+        return None
+    return decrypt_setting_value(key, setting.value)
 
 
 async def get_external_login_url(db: AsyncSession) -> str:
@@ -129,10 +118,10 @@ async def get_external_login_url(db: AsyncSession) -> str:
 
 
 async def set_setting(db: AsyncSession, key: str, value: str) -> None:
-    """Set a single setting value."""
+    """Set a single setting value. Secret keys are encrypted at rest."""
     from backend.app.core.db_dialect import upsert_setting
 
-    await upsert_setting(db, Settings, key, value)
+    await upsert_setting(db, Settings, key, encrypt_setting_value(key, value))
 
 
 async def _build_settings_response(
@@ -166,7 +155,7 @@ async def _build_settings_response(
             # the frontend sees a true null and falls back as intended.
             settings_dict[setting.key] = setting.value if setting.value and setting.value != "None" else None
         else:
-            settings_dict[setting.key] = setting.value
+            settings_dict[setting.key] = decrypt_setting_value(setting.key, setting.value)
 
     if validate_stored_values or fields is not None:
         return AppSettings(**settings_dict)
@@ -385,7 +374,7 @@ async def update_settings(
             from backend.app.services.mqtt_relay import mqtt_relay
 
             rows = await db.execute(select(Settings.key, Settings.value).where(Settings.key.in_(mqtt_keys)))
-            mqtt = dict(rows.tuples().all())
+            mqtt = {key: decrypt_setting_value(key, value) for key, value in rows.tuples().all()}
             mqtt_settings = {
                 "mqtt_enabled": mqtt.get("mqtt_enabled") == "true",
                 "mqtt_broker": mqtt.get("mqtt_broker") or "",
@@ -715,7 +704,7 @@ async def get_homeassistant_settings(db: AsyncSession) -> dict:
     ha_token_env = os.environ.get("HA_TOKEN")
     keys = ("ha_url", "ha_token", "ha_enabled")
     rows = await db.execute(select(Settings.key, Settings.value).where(Settings.key.in_(keys)))
-    stored = dict(rows.all())
+    stored = {key: decrypt_setting_value(key, value) for key, value in rows.all()}
     ha_url = ha_url_env or stored.get("ha_url") or ""
     ha_token = ha_token_env or stored.get("ha_token") or ""
     ha_enabled_db = stored.get("ha_enabled") or "false"
@@ -778,19 +767,11 @@ async def create_backup_zip(output_path: Path | None = None) -> tuple[Path, str]
             async with aiosqlite.connect(backup_db_path) as dst:
                 metadata = Base.metadata
 
-                # Create tables in SQLite backup (simplified — just column names and types)
-                for table in metadata.tables.values():
-                    cols = []
-                    pk_cols = [col.name for col in table.columns if col.primary_key]
-                    for col in table.columns:
-                        col_type = _sqlalchemy_type_to_sqlite_type(str(col.type))
-                        # Only inline PRIMARY KEY for single-column PKs
-                        pk = " PRIMARY KEY" if col.primary_key and len(pk_cols) == 1 else ""
-                        cols.append(f"{col.name} {col_type}{pk}")
-                    # Add composite primary key constraint if needed
-                    if len(pk_cols) > 1:
-                        cols.append(f"PRIMARY KEY ({', '.join(pk_cols)})")
-                    await dst.execute(f"CREATE TABLE IF NOT EXISTS {table.name} ({', '.join(cols)})")  # noqa: S608
+                # Create the tables the way the application declares them, so a
+                # restore keeps NOT NULL, defaults, uniques, foreign keys and
+                # indexes instead of only names and types (#628).
+                for statement in portable_sqlite_schema.schema_statements(metadata):
+                    await dst.execute(statement)
 
                 def serialize_value(value, scale):
                     if isinstance(value, (list, dict)):

@@ -76,7 +76,7 @@ function mockForecastApis() {
 }
 
 function setFakeToken() {
-  setAuthToken('test-token', 'session');
+  setAuthToken('test-token');
 }
 
 function mockNoReadAccess() {

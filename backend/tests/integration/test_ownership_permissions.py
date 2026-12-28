@@ -105,6 +105,7 @@ class TestOwnershipPermissionsSetup:
             "operator2_token": operator2_token,
             "operator2_user": operator2_user,
             "viewer_token": viewer_token,
+            "viewer_user": viewer_login.json()["user"],
         }
 
 
@@ -308,6 +309,22 @@ class TestArchiveOwnershipPermissions(TestOwnershipPermissionsSetup):
         )
 
         assert response.status_code == 410
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_archive_slice_plate_metadata_requires_reprint_and_read_scope(
+        self, async_client: AsyncClient, auth_setup, archive_factory, printer_factory
+    ):
+        printer = await printer_factory()
+        archive = await archive_factory(printer.id, created_by_id=auth_setup["viewer_user"]["id"])
+        path = f"/api/v1/archives/{archive.id}/plates?for_slice=true"
+
+        viewer = await async_client.get(path, headers={"Authorization": f"Bearer {auth_setup['viewer_token']}"})
+        assert viewer.status_code == 403
+        assert "archives:reprint" in viewer.json()["detail"]
+
+        other_owner = await async_client.get(path, headers={"Authorization": f"Bearer {auth_setup['operator_token']}"})
+        assert other_owner.status_code == 404
 
     # ========================================================================
     # Queue route — archives:reprint_* gate (#1625)

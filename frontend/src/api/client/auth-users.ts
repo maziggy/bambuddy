@@ -36,7 +36,7 @@ import type {
   UserResponse,
   UserUpdate,
 } from './types';
-import { request } from './core';
+import { request, type TokenPersistence } from './core';
 
 export const authUsersMethods = {
   getMediaToken: () => request<{ token: string }>('/auth/media-token', { method: 'POST' }),
@@ -51,10 +51,17 @@ export const authUsersMethods = {
       body: JSON.stringify(data),
     }),
 
-  login: (data: LoginRequest) =>
+  login: (data: LoginRequest, persistence: TokenPersistence) =>
     request<LoginResponse>('/auth/login', {
       method: 'POST',
+      headers: { 'X-PrintOps-Session': persistence },
       body: JSON.stringify(data),
+    }),
+
+  startKioskSession: (apiKey: string) =>
+    request<LoginResponse>('/auth/browser-session', {
+      method: 'POST',
+      headers: { 'X-PrintOps-Session': 'persistent', 'X-API-Key': apiKey },
     }),
 
   logout: () =>
@@ -191,9 +198,10 @@ export const authUsersMethods = {
     }),
 
   // 2FA - verify (completes login)
-  verify2FA: (data: TwoFAVerifyRequest) =>
+  verify2FA: (data: TwoFAVerifyRequest, persistence: TokenPersistence) =>
     request<LoginResponse>('/auth/2fa/verify', {
       method: 'POST',
+      headers: { 'X-PrintOps-Session': persistence },
       body: JSON.stringify(data),
     }),
 
@@ -242,10 +250,11 @@ export const authUsersMethods = {
   getOIDCAuthorizeUrl: (providerId: number) =>
     request<{ auth_url: string }>(`/auth/oidc/authorize/${providerId}`),
 
-  // OIDC exchange token for JWT
+  // Complete browser SSO after the identity provider redirects back
   exchangeOIDCToken: (oidcToken: string) =>
     request<LoginResponse>('/auth/oidc/exchange', {
       method: 'POST',
+      headers: { 'X-PrintOps-Session': 'persistent' },
       body: JSON.stringify({ oidc_token: oidcToken }),
     }),
 

@@ -3,12 +3,21 @@
 Tests the full request/response cycle for /api/v1/discovery/ endpoints.
 """
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
 import pytest
 from httpx import AsyncClient
 
 
 class TestDiscoveryAPI:
     """Integration tests for /api/v1/discovery/ endpoints."""
+
+    @pytest.fixture(autouse=True)
+    def mock_subnet_probes(self, monkeypatch):
+        from backend.app.services.discovery import SubnetScanner
+
+        monkeypatch.setattr(SubnetScanner, "_probe_host", AsyncMock())
 
     # ========================================================================
     # Info endpoint
@@ -137,8 +146,82 @@ class TestDiscoveryAPI:
         """Verify invalid subnet format is rejected."""
         response = await async_client.post("/api/v1/discovery/scan", json={"subnet": "invalid-subnet", "timeout": 1.0})
 
-        # Should return 422 validation error or 200 with empty results
-        assert response.status_code in [200, 422]
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        "subnet",
+        [
+            "8.8.8.0/24",  # public DNS range
+            "203.0.113.0/24",  # public documentation range
+            "0.0.0.0/0",  # the whole internet
+            "169.254.0.0/16",  # link-local / cloud metadata segment
+            "169.254.169.0/24",  # IMDS neighbourhood
+            "127.0.0.0/8",  # loopback
+            "::1/128",  # IPv6 loopback
+            "fe80::/10",  # IPv6 link-local
+            "2001:db8::/32",  # public IPv6 documentation range
+            "fd00:ec2::/64",  # ULA range containing the AWS IMDS IPv6 endpoint
+        ],
+    )
+    async def test_subnet_scan_rejects_non_private_ranges(self, async_client: AsyncClient, subnet):
+        """Subnet scans must not become a general-purpose network scanner (#604)."""
+        response = await async_client.post("/api/v1/discovery/scan", json={"subnet": subnet, "timeout": 0.1})
+        assert response.status_code == 400
+        assert (
+            "private LAN" in response.json()["detail"]
+            or "loopback" in response.json()["detail"]
+            or "metadata" in response.json()["detail"]
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize("subnet", ["10.0.0.0/24", "172.16.0.0/24", "192.168.1.0/30", "fd12::/64"])
+    async def test_subnet_scan_accepts_private_ranges(self, async_client: AsyncClient, subnet):
+        """RFC1918 and ULA ranges remain scannable for LAN printer discovery."""
+        response = await async_client.post("/api/v1/discovery/scan", json={"subnet": subnet, "timeout": 0.1})
+        assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_subnet_scanner_bounds_address_iteration(monkeypatch):
+    from backend.app.services import discovery
+
+    scanner = discovery.SubnetScanner()
+    probe = AsyncMock()
+    monkeypatch.setattr(scanner, "_probe_host", probe)
+
+    def test_hosts():
+        for index in range(scanner.MAX_HOSTS):
+            yield f"fixture-host-{index}"
+        pytest.fail("The scanner iterated past the host limit")
+
+    monkeypatch.setattr(discovery, "validate_scan_subnet", lambda _: SimpleNamespace(hosts=test_hosts))
+    await scanner.scan_subnet("fixture")
+    assert scanner.progress == (scanner.MAX_HOSTS, scanner.MAX_HOSTS)
+    assert probe.await_count == scanner.MAX_HOSTS
+
+
+class TestScanSubnetPolicy:
+    """Unit tests for validate_scan_subnet (#604)."""
+
+    def test_public_cidr_rejected(self):
+        from backend.app.services.discovery import validate_scan_subnet
+
+        with pytest.raises(ValueError, match="private LAN"):
+            validate_scan_subnet("8.8.8.0/24")
+
+    def test_metadata_ipv6_in_ula_rejected(self):
+        from backend.app.services.discovery import validate_scan_subnet
+
+        with pytest.raises(ValueError, match="metadata"):
+            validate_scan_subnet("fd00:ec2::/64")
+
+    def test_rfc1918_accepted(self):
+        from backend.app.services.discovery import validate_scan_subnet
+
+        assert str(validate_scan_subnet("192.168.1.5/24")) == "192.168.1.0/24"
 
 
 class TestDiscoveryService:

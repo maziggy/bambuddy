@@ -329,6 +329,10 @@ export default {
     installApp: 'Install app',
     installAppSuccess: 'PrintOps was installed',
     installAppIosHint: 'To install PrintOps on your iPhone or iPad: tap the Share button in Safari, then choose “Add to Home Screen”.',
+    more: 'More',
+    swUpdateReady: 'A new app version is ready.',
+    swUpdateReload: 'Reload',
+    offlineBanner: 'No connection — PrintOps is offline and showing cached data.',
   },
 
   printops: {
@@ -1766,6 +1770,20 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "materialDemand": {
+        "title": "Material demand",
+        "originOffer": "Offer",
+        "originOrder": "Order",
+        "position": "Line item",
+        "required": "Required",
+        "covered": "Covered",
+        "shortage": "Shortage",
+        "handoff": "Add the shortage to the shopping list",
+        "handoffSuccess": "The shortage was added to the shopping list.",
+        "openShoppingList": "Open shopping list",
+        "noShortage": "There is no purchasable shortage.",
+        "loadError": "The material demand could not be loaded."
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "Create purchase order draft",
@@ -3817,6 +3835,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Order number',
+    filterOrderLabel: 'Filter by order number',
+    changeOrderLabel: 'Change order number',
+    clearOrderLabelHint: 'Leave blank to remove the order number.',
     preheatProgress: {
       preheating: 'Preheating',
       heatSoak: 'Heat soak',
@@ -6164,6 +6186,7 @@ export default {
       verifyingButton: 'Verifying...',
       backToLogin: '← Back to login',
       orContinueWith: 'or continue with',
+      oidcStandaloneHint: 'If the sign-in page opens in Safari, finish signing in there, then return to PrintOps.',
       signInWith: 'Sign in with {{provider}}',
       enterCode: 'Please enter the verification code',
       sendCodeFailed: 'Failed to send verification code',
@@ -7484,6 +7507,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Mixing recipes",
+      hint: "Server-side slicing in Bambu Studio uses the embedded profiles. Edited shares are saved in a new 3MF.",
+      recipe: "Mix slot {{slot}}",
+      component: "Filament slot {{slot}} (%)",
+      start: "Starting share of slot {{slot}} (%)",
+      end: "Ending share of slot {{slot}} (%)",
+      invalidGradient: "Enter a value between 0 and 100% for each endpoint.",
+      invalidShares: "Each share must be greater than zero and the total must be 100%.",
+      unreadable: "The mixing recipes in this project could not be read.",
+    },
     addSupportInterfaceFilament: 'Add filament for the support interface',
     supportInterfaceFilament: 'Support interface filament (slot 2)',
     searchPresets: "Search profiles",
@@ -8416,7 +8450,8 @@ export default {
       confirmTitle: 'Restore from backup?',
       confirmMessage: 'The selected categories will be restored from this commit. Missing entries are added; existing entries stay as they are.',
       confirmMessageOverwrite: 'The selected categories will be restored from this commit, overwriting entries that already exist locally. This cannot be undone.',
-      kprofilesOverwriteCaveat: 'K-profiles are the exception: writing a slot always replaces the calibration on the printer.',
+      kprofilesOverwriteCaveat: 'K-profiles are the exception: writing a slot always replaces the calibration on the printer.',
+      cloudProfilesNotRestored: 'Cloud profiles are backed up but never restored: writing them into a Bambu or Orca account is a separate operation. After a restore you have to recreate them in the account.',
       tally: '{{restored}} restored, {{skipped}} skipped, {{failed}} failed',
       reloadHint: 'Reload PrintOps so the restored data appears everywhere.',
       partialHint: 'The categories listed above finished and are on disk. Any that are missing did not run.',
@@ -10213,6 +10248,8 @@ export default {
       writing: 'Writing tag...',
       waiting: 'Waiting for SpoolBuddy...',
       writeSuccess: 'Tag written successfully!',
+      timedOut: "No tag was placed in time",
+      cancelFailed: "Could not cancel the tag write",
       writeFailed: 'Write failed',
       queueFailed: 'Failed to queue write command',
       tryAgain: 'Try Again',

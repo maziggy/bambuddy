@@ -95,7 +95,7 @@ function mockForecastApis() {
 }
 
 function mockPermissions(permissions: string[]) {
-  setAuthToken('test-token', 'session');
+  setAuthToken('test-token');
   server.use(
     http.get('*/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
     http.get('*/api/v1/auth/me', () => HttpResponse.json({

@@ -2653,7 +2653,7 @@ function CloudProfilesView({
                 ({filteredPresets.filter(p => p.type === 'filament').length})
               </span>
             </div>
-            <div className="space-y-1 max-h-[calc(100vh-320px)] overflow-y-auto pr-1">
+            <div className="space-y-1 max-h-[calc(100dvh-320px)] overflow-y-auto pr-1">
               {filteredPresets
                 .filter(p => p.type === 'filament')
                 .map((preset) => (
@@ -2684,7 +2684,7 @@ function CloudProfilesView({
                 ({filteredPresets.filter(p => p.type === 'process').length})
               </span>
             </div>
-            <div className="space-y-1 max-h-[calc(100vh-320px)] overflow-y-auto pr-1">
+            <div className="space-y-1 max-h-[calc(100dvh-320px)] overflow-y-auto pr-1">
               {filteredPresets
                 .filter(p => p.type === 'process')
                 .map((preset) => (
@@ -2715,7 +2715,7 @@ function CloudProfilesView({
                 ({filteredPresets.filter(p => p.type === 'printer').length})
               </span>
             </div>
-            <div className="space-y-1 max-h-[calc(100vh-320px)] overflow-y-auto pr-1">
+            <div className="space-y-1 max-h-[calc(100dvh-320px)] overflow-y-auto pr-1">
               {filteredPresets
                 .filter(p => p.type === 'printer')
                 .map((preset) => (

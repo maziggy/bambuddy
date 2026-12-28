@@ -62,7 +62,7 @@ PRINTOPS_PORT="8000"
 NON_INTERACTIVE="false"
 REBOOT_NEEDED="false"
 KIOSK_USER=""            # auto-detected from $SUDO_USER
-KIOSK_URL=""             # derived from $PRINTOPS_URL/spoolbuddy?token=$API_KEY
+KIOSK_URL=""             # URL without credentials, used for the launcher fallback
 SSH_PUBKEY=""            # PrintOps's SSH public key for remote updates
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -974,7 +974,7 @@ setup_kiosk() {
 
     # Detect kiosk user (the human user who ran sudo)
     KIOSK_USER="${SUDO_USER:-$(logname 2>/dev/null || echo pi)}"
-    KIOSK_URL="${PRINTOPS_URL}/spoolbuddy?token=${API_KEY}"
+    KIOSK_URL="${PRINTOPS_URL}/spoolbuddy"
     local KIOSK_HOME kiosk_account
     kiosk_account=$(getent -- passwd "$KIOSK_USER") || error "Kiosk user '$KIOSK_USER' does not exist"
     IFS=: read -r _ _ _ _ _ KIOSK_HOME _ <<< "$kiosk_account"
@@ -1209,7 +1209,7 @@ fi
 
 if [[ -n "\$backend_url" && -n "\$api_key" ]]; then
     backend_url="\${backend_url%/}"
-    kiosk_url="\${backend_url}/spoolbuddy?token=\${api_key}"
+    kiosk_url="\${backend_url}/spoolbuddy#token=\${api_key}"
 else
     kiosk_url="\$FALLBACK_URL"
 fi
@@ -1228,8 +1228,7 @@ done
 
 # Ephemeral user-data-dir under /tmp + wipe on every launch.
 #
-# The kiosk has no per-user state worth persisting (the auth token is in
-# the URL query, not a stored cookie), but the default profile at
+# The kiosk starts a new session from the URL fragment. The default profile at
 # ~/.config/chromium was accumulating two specific kinds of state across
 # reboots that broke deploys badly:
 #

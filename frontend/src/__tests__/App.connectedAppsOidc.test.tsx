@@ -55,7 +55,7 @@ afterEach(() => {
 
 it.each([false, true])('restores the full consent URL after automatic OIDC with MFA=%s', async (requiresMfa) => {
   setAuthToken(null);
-  const loginResponse = { access_token: 'oidc-fixture-token', token_type: 'bearer', user: {
+  const loginResponse = { session_expires_at: Math.floor(Date.now() / 1000) + 3600, token_type: 'cookie', user: {
     id: 102, username: 'person', role: 'user', is_admin: false, is_active: true,
     groups: [], permissions, created_at: '2026-01-01T00:00:00Z',
   } };

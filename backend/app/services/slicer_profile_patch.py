@@ -9,6 +9,7 @@ import zipfile
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from backend.app.services.slicer_3mf_convert import sanitize_project_settings_sentinels
 from backend.app.utils.archive_budget import ArchiveBudgetError, read_json_member
 from backend.app.utils.slicer_strings import first_slicer_string
 from backend.app.utils.threemf_tools import extract_project_filaments_from_3mf, supports_enabled_in_config
@@ -53,6 +54,19 @@ def patch_process_support_settings(process_json: str, source_3mf_bytes: bytes) -
         if key in source:
             process[key] = source[key]
     return json.dumps(process)
+
+
+def prepare_3mf_slice(model_bytes: bytes, process_json: str | None) -> tuple[bytes, str | None]:
+    """Keep the original plate layout and embedded settings for the sidecar.
+
+    Remove known sentinel values that the CLI validates as indices (#1201).
+    When a picked process profile overrides embedded settings, carry source
+    support settings onto it so explicit support geometry still slices (#1881).
+    """
+    model_bytes = sanitize_project_settings_sentinels(model_bytes)
+    if process_json is not None:
+        process_json = patch_process_support_settings(process_json, model_bytes)
+    return model_bytes, process_json
 
 
 def _source_plate_colours(model_bytes: bytes) -> list[str]:

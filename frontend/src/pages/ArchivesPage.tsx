@@ -477,7 +477,7 @@ function ArchiveCard({
       icon: <Globe className="w-4 h-4" />,
       onClick: () => {
         const url = archive.external_url || archive.makerworld_url;
-        if (url) window.open(url, '_blank');
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
       },
       disabled: !archive.external_url && !archive.makerworld_url,
     },
@@ -1208,7 +1208,7 @@ function ArchiveCard({
             className="min-w-0 p-1 sm:p-1.5"
             onClick={() => {
               const url = archive.external_url || archive.makerworld_url;
-              if (url) window.open(url, '_blank');
+              if (url) window.open(url, '_blank', 'noopener,noreferrer');
             }}
             disabled={!archive.external_url && !archive.makerworld_url}
             title={
@@ -1838,7 +1838,7 @@ function ArchiveListRow({
       icon: <Globe className="w-4 h-4" />,
       onClick: () => {
         const url = archive.external_url || archive.makerworld_url;
-        if (url) window.open(url, '_blank');
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
       },
       disabled: !archive.external_url && !archive.makerworld_url,
     },
@@ -2212,7 +2212,7 @@ function ArchiveListRow({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => window.open((archive.external_url || archive.makerworld_url)!, '_blank')}
+              onClick={() => window.open((archive.external_url || archive.makerworld_url)!, '_blank', 'noopener,noreferrer')}
               title={archive.external_url ? t('archives.card.externalLink') : 'MakerWorld'}
             >
               <Globe className="w-4 h-4" />

@@ -1891,11 +1891,13 @@ class TestSpoolmanInventorySSRFSpoolBuddyPath:
         With an SSRF URL, _get_spoolman_client_or_none returns None so the call is skipped
         and the route returns 502 (tag written but link not persisted — not a server crash).
         """
-        import json as _json
+        from time import time
+        from uuid import uuid4
 
         from backend.app.models.settings import Settings
         from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
 
+        write_id = str(uuid4())
         db_session.add(Settings(key="spoolman_enabled", value="true"))
         db_session.add(Settings(key="spoolman_url", value=evil_url))
         # Register the device so the route doesn't 404 before reaching the SSRF guard.
@@ -1905,7 +1907,16 @@ class TestSpoolmanInventorySSRFSpoolBuddyPath:
                 hostname="sb-ssrf-wr.local",
                 ip_address="127.0.0.1",
                 pending_command="write_tag",
-                pending_write_payload=_json.dumps({"spool_id": 99, "ndef_data_hex": "DEAD", "data_origin": "spoolman"}),
+                pending_write_payload=json.dumps(
+                    {
+                        "spool_id": 99,
+                        "write_id": write_id,
+                        "expires_at": time() + 60,
+                        "started_tag_uid": "AABBCCDD",
+                        "ndef_data_hex": "DEAD",
+                        "data_origin": "spoolman",
+                    }
+                ),
             )
         )
         await db_session.commit()
@@ -1919,6 +1930,7 @@ class TestSpoolmanInventorySSRFSpoolBuddyPath:
                 json={
                     "device_id": "sb-ssrf-wr",
                     "spool_id": 99,
+                    "write_id": write_id,
                     "tag_uid": "AABBCCDD",
                     "success": True,
                 },

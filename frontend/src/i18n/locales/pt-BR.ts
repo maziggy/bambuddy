@@ -329,6 +329,10 @@ export default {
     installApp: 'Instalar app',
     installAppSuccess: 'PrintOps foi instalado',
     installAppIosHint: 'Para instalar o PrintOps no seu iPhone ou iPad: toque no botão Compartilhar no Safari e escolha “Adicionar à Tela de Início”.',
+    more: 'Mais',
+    swUpdateReady: 'Uma nova versão do aplicativo está pronta.',
+    swUpdateReload: 'Recarregar',
+    offlineBanner: 'Sem conexão — o PrintOps está offline e exibindo dados em cache.',
   },
 
   printops: {
@@ -1730,6 +1734,20 @@ export default {
         "loadSuppliersFailed": "Suppliers could not be loaded. The spool can still be saved without changing procurement sources.",
         "offersNotReady": "Procurement sources are not fully loaded yet.",
         "saveOffersFailed": "Procurement sources could not be saved."
+      },
+      "materialDemand": {
+        "title": "Demanda de material",
+        "originOffer": "Oferta",
+        "originOrder": "Pedido",
+        "position": "Item",
+        "required": "Demanda",
+        "covered": "Coberto",
+        "shortage": "Falta",
+        "handoff": "Adicionar a falta à lista de compras",
+        "handoffSuccess": "A falta foi adicionada à lista de compras.",
+        "openShoppingList": "Abrir a lista de compras",
+        "noShortage": "Não há falta transferível.",
+        "loadError": "A demanda de material não pôde ser carregada."
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "Criar rascunho de pedido",
@@ -3771,6 +3789,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Número do pedido',
+    filterOrderLabel: 'Filtrar por número do pedido',
+    changeOrderLabel: 'Alterar número do pedido',
+    clearOrderLabelHint: 'Deixe em branco para remover o número do pedido.',
     preheatProgress: {
       preheating: 'Pré-aquecendo',
       heatSoak: 'Estabilização térmica',
@@ -6086,6 +6108,7 @@ export default {
       verifyingButton: 'Verificando...',
       backToLogin: '← Voltar para o login',
       orContinueWith: 'ou entrar com',
+      oidcStandaloneHint: 'Se a página de login abrir no Safari, conclua o login lá e depois volte ao PrintOps.',
       signInWith: 'Entrar com {{provider}}',
       enterCode: 'Por favor, insira o código de verificação',
       sendCodeFailed: 'Falha ao enviar o código de verificação',
@@ -7401,6 +7424,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Receitas de mistura",
+      hint: "O fatiamento no servidor com o Bambu Studio usa os perfis incorporados. As proporções editadas são salvas em um novo 3MF.",
+      recipe: "Slot de mistura {{slot}}",
+      component: "Slot de filamento {{slot}} (%)",
+      start: "Proporção inicial do slot {{slot}} (%)",
+      end: "Proporção final do slot {{slot}} (%)",
+      invalidGradient: "Digite um valor entre 0 e 100% para cada extremo.",
+      invalidShares: "Cada proporção deve ser maior que zero e o total deve ser 100%.",
+      unreadable: "Não foi possível ler as receitas de mistura do projeto.",
+    },
     addSupportInterfaceFilament: 'Adicionar filamento para a interface de suporte',
     supportInterfaceFilament: 'Filamento da interface de suporte (slot 2)',
     searchPresets: "Buscar perfis",
@@ -8323,7 +8357,8 @@ useEmbedded: 'Usar as configurações internas do arquivo',
       confirmTitle: 'Restaurar do backup?',
       confirmMessage: 'As categorias selecionadas serão restauradas deste commit. As entradas ausentes são adicionadas e as existentes permanecem como estão.',
       confirmMessageOverwrite: 'As categorias selecionadas serão restauradas deste commit, sobrescrevendo as entradas que já existem localmente. Não é possível desfazer.',
-      kprofilesOverwriteCaveat: 'Os perfis K são a exceção: gravar um slot sempre substitui a calibração na impressora.',
+      kprofilesOverwriteCaveat: 'Os perfis K são a exceção: gravar um slot sempre substitui a calibração na impressora.',
+      cloudProfilesNotRestored: 'Os perfis na nuvem são incluídos no backup, mas não são restaurados: gravá-los em uma conta Bambu ou Orca é uma operação separada. Depois de uma restauração, eles precisam ser recriados na conta.',
       tally: '{{restored}} restaurados, {{skipped}} ignorados, {{failed}} com falha',
       reloadHint: 'Recarregue o PrintOps para que os dados restaurados apareçam em todos os lugares.',
       partialHint: 'As categorias listadas acima foram concluídas e estão salvas. As que faltam não chegaram a ser executadas.',
@@ -10115,6 +10150,8 @@ useEmbedded: 'Usar as configurações internas do arquivo',
       writing: 'Gravando tag...',
       waiting: 'Aguardando SpoolBuddy...',
       writeSuccess: 'Tag gravado com sucesso!',
+      timedOut: "Nenhuma tag foi colocada a tempo",
+      cancelFailed: "Não foi possível cancelar a gravação da tag",
       writeFailed: 'Falha na gravação',
       queueFailed: 'Falha ao enfileirar comando de gravação',
       tryAgain: 'Tentar novamente',

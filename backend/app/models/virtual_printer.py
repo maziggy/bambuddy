@@ -1,9 +1,10 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, false, func, true
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.app.core.database import Base
+from backend.app.core.encryption import decrypt_secret, encrypt_secret
 
 # Canonical VP mode values. The legacy values `immediate` (→ archive) and
 # `print_queue` (→ queue) shipped before the UI labels were aligned with the
@@ -55,7 +56,12 @@ class VirtualPrinter(Base):
     # injection (#1516). Default off so existing gcode_snippets users don't
     # silently start injecting; no-op when no snippets exist for the model.
     model: Mapped[str | None] = mapped_column(String(50), nullable=True)  # SSDP model code (server mode)
-    access_code: Mapped[str | None] = mapped_column(String(8), nullable=True)  # 8 chars (server mode)
+    # Access code for slicer MQTT/FTP authentication (server mode). The DB
+    # migration in core/database.py syncs this column verbatim from
+    # printers.access_code for target-linked VPs, so it holds the same
+    # fernet: ciphertext once the target printer's code is encrypted at rest.
+    # Encrypted at rest here too — use the access_code property.
+    _access_code_enc: Mapped[str | None] = mapped_column("access_code", Text, nullable=True)
     target_printer_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("printers.id", ondelete="CASCADE"), nullable=True
     )  # proxy mode
@@ -69,3 +75,19 @@ class VirtualPrinter(Base):
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    @property
+    def access_code(self) -> str | None:
+        """Decrypted VP access code (legacy plaintext passes through).
+
+        The startup backfill in core/database.py copies printers.access_code
+        into this column verbatim — i.e. as fernet: ciphertext once printer
+        codes are encrypted — so decrypt-on-read keeps slicer MQTT/FTP
+        authentication working against the plaintext code users configure.
+        """
+        return decrypt_secret(self._access_code_enc)
+
+    @access_code.setter
+    def access_code(self, value: str | None) -> None:
+        """Store the VP access code, encrypting it at rest."""
+        self._access_code_enc = encrypt_secret(value)

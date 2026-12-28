@@ -8,11 +8,13 @@ import logging
 import math
 import time
 from datetime import datetime, timedelta, timezone
+from time import time as _write_clock
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.api.routes.spoolbuddy_load import router as weighed_load_router
@@ -30,6 +32,8 @@ from backend.app.models.spoolbuddy_device import SpoolBuddyDevice
 from backend.app.models.user import User
 from backend.app.schemas.spoolbuddy import (
     CalibrationResponse,
+    CancelTagWriteRequest,
+    CheckTagWriteRequest,
     DeviceRegisterRequest,
     DeviceResponse,
     DiagnosticResultRequest,
@@ -61,6 +65,8 @@ router.include_router(weighed_load_router)
 
 OFFLINE_THRESHOLD_SECONDS = 30
 ONLINE_BROADCAST_INTERVAL_SECONDS = 10
+WRITE_TAG_TTL_SECONDS = 60
+WRITE_TAG_RESULT_TTL_SECONDS = 30
 _SSRF_WARN_THROTTLE_SECONDS = 60
 _spoolbuddy_online_last_broadcast: dict[str, float] = {}
 _ssrf_warn_last_broadcast: dict[str, float] = {}
@@ -289,6 +295,84 @@ async def unregister_device(
     return {"status": "deleted", "device_id": device_id}
 
 
+def _queued_write(device: SpoolBuddyDevice) -> dict | None:
+    if device.pending_command != "write_tag" or not device.pending_write_payload:
+        return None
+    try:
+        payload = json.loads(device.pending_write_payload)
+    except (ValueError, TypeError):
+        return None
+    if (
+        isinstance(payload, dict)
+        and isinstance(payload.get("write_id"), str)
+        and isinstance(payload.get("spool_id"), int)
+        and isinstance(payload.get("expires_at"), (int, float))
+        and math.isfinite(payload["expires_at"])
+        and payload.get("data_origin") in ("local", "spoolman")
+        and isinstance(payload.get("ndef_data_hex"), str)
+    ):
+        return payload
+    return None
+
+
+async def _replace_device_command(
+    db: AsyncSession, device: SpoolBuddyDevice, command: str, payload: str | None = None
+) -> dict | None:
+    replaced = _queued_write(device)
+    if replaced and replaced.get("started_tag_uid") and replaced["expires_at"] > _write_clock():
+        raise HTTPException(status_code=409, detail="A tag write has already started")
+    updated = await db.execute(
+        update(SpoolBuddyDevice)
+        .where(
+            SpoolBuddyDevice.id == device.id,
+            SpoolBuddyDevice.pending_command == device.pending_command,
+            SpoolBuddyDevice.pending_write_payload == device.pending_write_payload,
+        )
+        .values(pending_command=command, pending_write_payload=payload)
+        .returning(SpoolBuddyDevice.id)
+    )
+    if updated.scalar_one_or_none() is None:
+        raise HTTPException(status_code=409, detail="The pending device command changed")
+    return replaced
+
+
+async def _clear_queued_write(db: AsyncSession, device: SpoolBuddyDevice) -> bool:
+    """Consume only the command observed by this request."""
+    cleared = await db.execute(
+        update(SpoolBuddyDevice)
+        .where(
+            SpoolBuddyDevice.id == device.id,
+            SpoolBuddyDevice.pending_command == "write_tag",
+            SpoolBuddyDevice.pending_write_payload == device.pending_write_payload,
+        )
+        .values(pending_command=None, pending_write_payload=None)
+        .returning(SpoolBuddyDevice.id)
+    )
+    return cleared.scalar_one_or_none() is not None
+
+
+_WRITE_END_MESSAGES = {
+    "cancelled": "Tag write cancelled",
+    "expired": "No tag was placed in time",
+    "replaced": "Another command replaced the tag write",
+    "daemon_outdated": "Update the SpoolBuddy daemon before writing a tag",
+}
+
+
+async def _broadcast_write_ended(device_id: str, payload: dict | None, reason: str) -> None:
+    if payload is not None:
+        await ws_manager.broadcast(
+            {
+                "type": "spoolbuddy_tag_write_failed",
+                "device_id": device_id,
+                "spool_id": payload["spool_id"],
+                "write_id": payload["write_id"],
+                "reason": reason,
+                "message": _WRITE_END_MESSAGES[reason],
+            }
+        )
+
+
 @router.post("/devices/{device_id}/heartbeat", response_model=HeartbeatResponse)
 async def device_heartbeat(
     device_id: str,
@@ -326,13 +410,21 @@ async def device_heartbeat(
     pending = device.pending_command
     pending_write = None
     pending_system = None
-    if pending == "write_tag" and device.pending_write_payload:
-        # Parse the stored JSON payload to include in response
-        try:
-            pending_write = json.loads(device.pending_write_payload)
-        except (json.JSONDecodeError, TypeError):
-            pending_write = None
-        # Don't clear write_tag command — it gets cleared by write-result
+    ended_write = None
+    write_end_reason = "expired"
+    if pending == "write_tag":
+        write = _queued_write(device)
+        remaining = write["expires_at"] - _write_clock() if write else 0
+        if write and remaining > 0 and req.supports_guarded_writes:
+            pending_write = {**write, "expires_in": remaining}
+        elif write and remaining > 0 and write.get("started_tag_uid"):
+            pending = None
+        else:
+            if await _clear_queued_write(db, device):
+                ended_write = write
+                if remaining > 0:
+                    write_end_reason = "daemon_outdated"
+            pending = None
     elif pending == "apply_system_config":
         try:
             stored_config = json.loads(device.pending_system_payload or "{}")
@@ -347,8 +439,15 @@ async def device_heartbeat(
             pass
         if pending_system is None:
             # Drop configurations queued before the settings-permission gate.
-            device.pending_system_payload = None
-            device.pending_command = None
+            await db.execute(
+                update(SpoolBuddyDevice)
+                .where(
+                    SpoolBuddyDevice.id == device.id,
+                    SpoolBuddyDevice.pending_command == pending,
+                    SpoolBuddyDevice.pending_system_payload == device.pending_system_payload,
+                )
+                .values(pending_system_payload=None, pending_command=None)
+            )
             pending = None
         elif not req.supports_connection_config:
             # Keep the command queued for a daemon with a local allowlist.
@@ -357,10 +456,18 @@ async def device_heartbeat(
     elif pending and pending.startswith("run_") and pending.endswith("_diag"):
         # Don't clear diagnostic commands — they get cleared by the device reporting results
         pass
-    else:
-        device.pending_command = None
+    elif pending:
+        consumed = await db.execute(
+            update(SpoolBuddyDevice)
+            .where(SpoolBuddyDevice.id == device.id, SpoolBuddyDevice.pending_command == pending)
+            .values(pending_command=None)
+            .returning(SpoolBuddyDevice.id)
+        )
+        if consumed.scalar_one_or_none() is None:
+            pending = None
 
     await db.commit()
+    await _broadcast_write_ended(device_id, ended_write, write_end_reason)
 
     # Emit online presence on offline->online transitions immediately, and
     # periodically while online so newly connected UIs can bootstrap state.
@@ -659,21 +766,38 @@ async def nfc_write_tag(
                 "; ".join(nfc_warnings),
             )
 
-    # Store write payload and set pending command
-    device.pending_write_payload = json.dumps(
+    write_id = str(req.write_id or uuid4())
+    expected_uid = req.expected_tag_uid.upper() if req.expected_tag_uid else None
+    previous_write = _queued_write(device)
+    if previous_write and previous_write["write_id"] == write_id:
+        remaining = previous_write["expires_at"] - _write_clock()
+        if (
+            previous_write["spool_id"] != req.spool_id
+            or previous_write.get("expected_tag_uid") != expected_uid
+            or remaining <= 0
+        ):
+            raise HTTPException(status_code=409, detail="Write request ID is already in use")
+        return {
+            "status": "queued",
+            "write_id": write_id,
+            "expires_in": remaining,
+            "result_window": WRITE_TAG_RESULT_TTL_SECONDS,
+            "warnings": nfc_warnings,
+        }
+    payload = json.dumps(
         {
             "spool_id": req.spool_id,
-            # OpenTag3D v1, which fits every NTAG; what a reader that knows
-            # nothing else writes.
+            "write_id": write_id,
+            "expires_at": _write_clock() + WRITE_TAG_TTL_SECONDS,
+            "expected_tag_uid": expected_uid,
             "ndef_data_hex": ndef_data.hex(),
-            # OpenTag3D 2.004, for a tag with room for it (NTAG215/216). The
-            # daemon picks by the tag's size (#3500).
             "ndef_v2_hex": ndef_v2.hex(),
             "data_origin": data_origin,
         }
     )
-    device.pending_command = "write_tag"
+    previous_write = await _replace_device_command(db, device, "write_tag", payload)
     await db.commit()
+    await _broadcast_write_ended(req.device_id, previous_write, "replaced")
 
     logger.info(
         "Write tag queued for device %s, spool %d (%s, %d bytes)",
@@ -682,10 +806,62 @@ async def nfc_write_tag(
         data_origin,
         len(ndef_data),
     )
-    result: dict = {"status": "queued"}
+    result: dict = {
+        "status": "queued",
+        "write_id": write_id,
+        "expires_in": WRITE_TAG_TTL_SECONDS,
+        "result_window": WRITE_TAG_RESULT_TTL_SECONDS,
+    }
     if nfc_warnings:
         result["warnings"] = nfc_warnings
     return result
+
+
+@router.post("/devices/{device_id}/check-write")
+async def check_tag_write(
+    device_id: str,
+    req: CheckTagWriteRequest,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
+):
+    """Reserve one start for the presented tag before the daemon touches it."""
+    result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
+    device = result.scalar_one_or_none()
+    if not device:
+        return {"status": "ignored"}
+    write = _queued_write(device)
+    if (
+        not write
+        or write["write_id"] != str(req.write_id)
+        or write["spool_id"] != req.spool_id
+        or write.get("started_tag_uid")
+        or write["expires_at"] <= _write_clock()
+    ):
+        return {"status": "ignored"}
+    tag_uid = req.tag_uid.upper()
+    if write.get("expected_tag_uid") not in (None, tag_uid):
+        return {"status": "wrong_tag"}
+    claimed = await db.execute(
+        update(SpoolBuddyDevice)
+        .where(
+            SpoolBuddyDevice.id == device.id,
+            SpoolBuddyDevice.pending_command == "write_tag",
+            SpoolBuddyDevice.pending_write_payload == device.pending_write_payload,
+        )
+        .values(
+            pending_write_payload=json.dumps(
+                {**write, "started_tag_uid": tag_uid, "expires_at": _write_clock() + WRITE_TAG_RESULT_TTL_SECONDS}
+            )
+        )
+        .returning(SpoolBuddyDevice.id)
+    )
+    if claimed.scalar_one_or_none() is None:
+        return {"status": "ignored"}
+    if write["expires_at"] <= _write_clock():
+        await db.rollback()
+        return {"status": "ignored"}
+    await db.commit()
+    return {"status": "active", "expires_in": WRITE_TAG_RESULT_TTL_SECONDS}
 
 
 @router.post("/nfc/write-result")
@@ -701,16 +877,20 @@ async def nfc_write_result(
     if not device:
         raise HTTPException(status_code=404, detail="Device not registered")
 
-    # Capture data_origin before clearing the payload
-    try:
-        payload_dict = json.loads(device.pending_write_payload or "{}")
-    except (json.JSONDecodeError, TypeError):
-        payload_dict = {}
-        logger.warning("Malformed pending_write_payload for device %s — treating as local", req.device_id)
-    data_origin = payload_dict.get("data_origin", "local")
-
-    device.pending_command = None
-    device.pending_write_payload = None
+    write = _queued_write(device)
+    if not req.write_id or not write or write["write_id"] != str(req.write_id) or write["spool_id"] != req.spool_id:
+        return {"status": "ignored", "linked": False}
+    started_uid = write.get("started_tag_uid")
+    if (started_uid or req.success) and started_uid != req.tag_uid.upper():
+        return {"status": "ignored", "linked": False}
+    if not await _clear_queued_write(db, device):
+        return {"status": "ignored", "linked": False}
+    if write["expires_at"] <= _write_clock():
+        await db.commit()
+        await _broadcast_write_ended(req.device_id, write, "expired")
+        return {"status": "ignored", "linked": False}
+    data_origin = write["data_origin"]
+    event = {"device_id": req.device_id, "spool_id": req.spool_id, "write_id": write["write_id"]}
 
     if req.success:
         if data_origin == "spoolman":
@@ -723,8 +903,7 @@ async def nfc_write_result(
                 await ws_manager.broadcast(
                     {
                         "type": "spoolbuddy_tag_link_failed",
-                        "device_id": req.device_id,
-                        "spool_id": req.spool_id,
+                        **event,
                         "tag_uid": req.tag_uid,
                         "message": "Spoolman not configured",
                     }
@@ -800,8 +979,7 @@ async def nfc_write_result(
                 await ws_manager.broadcast(
                     {
                         "type": "spoolbuddy_tag_written",
-                        "device_id": req.device_id,
-                        "spool_id": req.spool_id,
+                        **event,
                         "tag_uid": req.tag_uid,
                     }
                 )
@@ -809,8 +987,7 @@ async def nfc_write_result(
                 await ws_manager.broadcast(
                     {
                         "type": "spoolbuddy_tag_link_failed",
-                        "device_id": req.device_id,
-                        "spool_id": req.spool_id,
+                        **event,
                         "tag_uid": req.tag_uid,
                         # Generic message — full exception (may contain internal URLs/hostnames)
                         # is logged server-side only to prevent information leakage via WebSocket.
@@ -836,8 +1013,7 @@ async def nfc_write_result(
                 await ws_manager.broadcast(
                     {
                         "type": "spoolbuddy_tag_link_failed",
-                        "device_id": req.device_id,
-                        "spool_id": req.spool_id,
+                        **event,
                         "message": "Spool not found",
                     }
                 )
@@ -863,8 +1039,7 @@ async def nfc_write_result(
             await ws_manager.broadcast(
                 {
                     "type": "spoolbuddy_tag_written",
-                    "device_id": req.device_id,
-                    "spool_id": req.spool_id,
+                    **event,
                     "tag_uid": req.tag_uid,
                 }
             )
@@ -873,8 +1048,7 @@ async def nfc_write_result(
         await ws_manager.broadcast(
             {
                 "type": "spoolbuddy_tag_write_failed",
-                "device_id": req.device_id,
-                "spool_id": req.spool_id,
+                **event,
                 "message": req.message,
             }
         )
@@ -886,6 +1060,7 @@ async def nfc_write_result(
 @router.post("/devices/{device_id}/cancel-write")
 async def cancel_write(
     device_id: str,
+    req: CancelTagWriteRequest | None = None,
     db: AsyncSession = DB_SESSION,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
@@ -895,11 +1070,15 @@ async def cancel_write(
     if not device:
         raise HTTPException(status_code=404, detail="Device not registered")
 
-    if device.pending_command == "write_tag":
-        device.pending_command = None
-        device.pending_write_payload = None
-        await db.commit()
-        logger.info("Write tag cancelled for device %s", device_id)
+    write = _queued_write(device)
+    if write and (not req or write["write_id"] != str(req.write_id)):
+        return {"status": "ignored"}
+    if write and write.get("started_tag_uid") and write["expires_at"] > _write_clock():
+        raise HTTPException(status_code=409, detail="The tag write has already started")
+    if device.pending_command != "write_tag" or not await _clear_queued_write(db, device):
+        return {"status": "ignored"}
+    await db.commit()
+    await _broadcast_write_ended(device_id, write, "cancelled")
 
     return {"status": "ok"}
 
@@ -1023,8 +1202,9 @@ async def tare_scale(
     if not device:
         raise HTTPException(status_code=404, detail="Device not registered")
 
-    device.pending_command = "tare"
+    replaced = await _replace_device_command(db, device, "tare")
     await db.commit()
+    await _broadcast_write_ended(device_id, replaced, "replaced")
     return {"status": "ok", "message": "Tare command queued"}
 
 
@@ -1193,9 +1373,10 @@ async def queue_system_config_update(
     if req.api_key is not None and req.api_key.strip():
         raise HTTPException(status_code=400, detail="Change the API key in the local device configuration")
 
+    replaced = await _replace_device_command(db, device, "apply_system_config")
     device.pending_system_payload = json.dumps({"connection_config_version": 1, "backend_url": req.backend_url.strip()})
-    device.pending_command = "apply_system_config"
     await db.commit()
+    await _broadcast_write_ended(device_id, replaced, "replaced")
 
     logger.info("Queued system config update for device %s", device_id)
     return {"status": "queued", "message": "System config update queued"}
@@ -1233,18 +1414,11 @@ async def queue_system_command(
     if not _is_online(device):
         raise HTTPException(status_code=409, detail="Device is offline")
 
-    queued = await db.execute(
-        update(SpoolBuddyDevice)
-        .where(
-            SpoolBuddyDevice.device_id == device_id,
-            or_(SpoolBuddyDevice.pending_command.is_(None), SpoolBuddyDevice.pending_command != "apply_system_config"),
-        )
-        .values(pending_command=req.command)
-        .execution_options(synchronize_session=False)
-    )
-    if not queued.rowcount:
+    if device.pending_command == "apply_system_config":
         raise HTTPException(status_code=409, detail="The device is still applying its configuration")
+    replaced = await _replace_device_command(db, device, req.command)
     await db.commit()
+    await _broadcast_write_ended(device_id, replaced, "replaced")
 
     logger.info("System command queued for device %s: %s", device_id, req.command)
     return {"status": "queued", "command": req.command}
@@ -1258,6 +1432,9 @@ async def system_command_result(
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
     """Receive completion status for queued system command from daemon."""
+    if req.command not in VALID_SYSTEM_COMMANDS and req.command != "apply_system_config":
+        raise HTTPException(status_code=400, detail="Invalid system command")
+
     result = await db.execute(select(SpoolBuddyDevice).where(SpoolBuddyDevice.device_id == device_id))
     device = result.scalar_one_or_none()
     if not device:
@@ -1273,9 +1450,13 @@ async def system_command_result(
             detail=f"Command mismatch: pending '{device.pending_command}', got '{req.command}'",
         )
 
+    clear_command = update(SpoolBuddyDevice).where(
+        SpoolBuddyDevice.id == device.id, SpoolBuddyDevice.pending_command == req.command
+    )
     if req.command == "apply_system_config":
-        device.pending_system_payload = None
-    device.pending_command = None
+        clear_command = clear_command.where(SpoolBuddyDevice.pending_system_payload == device.pending_system_payload)
+        clear_command = clear_command.values(pending_system_payload=None)
+    await db.execute(clear_command.values(pending_command=None))
     await db.commit()
 
     logger.info(
@@ -1315,9 +1496,10 @@ async def queue_diagnostic(
     if not device:
         raise HTTPException(status_code=404, detail="Device not registered")
 
-    device.pending_command = f"run_{diagnostic}_diag"
+    replaced = await _replace_device_command(db, device, f"run_{diagnostic}_diag")
     _diagnostic_results.pop((device_id, diagnostic), None)
     await db.commit()
+    await _broadcast_write_ended(device_id, replaced, "replaced")
 
     logger.info("Diagnostic queued for device %s: %s", device_id, diagnostic)
     return {"status": "queued", "diagnostic": diagnostic, "message": f"Diagnostic '{diagnostic}' queued for device"}
@@ -1376,7 +1558,11 @@ async def report_diagnostic_result(
         "exit_code": req.exit_code,
     }
 
-    device.pending_command = None
+    await db.execute(
+        update(SpoolBuddyDevice)
+        .where(SpoolBuddyDevice.id == device.id, SpoolBuddyDevice.pending_command == f"run_{req.diagnostic}_diag")
+        .values(pending_command=None)
+    )
     await db.commit()
 
     logger.info("Diagnostic result received for device %s: %s (success=%s)", device_id, req.diagnostic, req.success)
@@ -1506,7 +1692,11 @@ async def report_update_status(
     # via the UI. The SSH service's own _update_progress clears on both "complete" and "error"
     # because it owns the full update lifecycle end-to-end.
     if req.status == "complete":
-        device.pending_command = None
+        await db.execute(
+            update(SpoolBuddyDevice)
+            .where(SpoolBuddyDevice.id == device.id, SpoolBuddyDevice.pending_command == "update")
+            .values(pending_command=None)
+        )
     await db.commit()
 
     logger.info("SpoolBuddy %s: update status=%s msg=%s", device_id, req.status, req.message)

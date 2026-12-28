@@ -157,6 +157,38 @@ describe('SpoolBuddyWriteTagPage', () => {
     mockOutletContext.sbState.deviceOnline = false; // reset
   });
 
+  it('only treats a result for the current write on the chosen device as success', async () => {
+    vi.mocked(mockedApi.getSpools).mockResolvedValue([{ id: 99, material: 'PLA', rgba: 'FF0000FF' } as never]);
+    vi.mocked(mockedSpoolbuddyApi.getDevices).mockResolvedValue([
+      { device_id: 'sb-test', hostname: 'sb-test.local', online: true } as never,
+    ]);
+    mockOutletContext.sbState.deviceOnline = true;
+    try {
+      renderPage();
+      fireEvent.click(await screen.findByText('PLA'));
+      fireEvent.click(screen.getByText('Write Tag'));
+      const event = { device_id: 'sb-test', spool_id: 99, write_id: 'old-write' };
+      act(() => window.dispatchEvent(new CustomEvent('spoolbuddy-tag-written', { detail: event })));
+      expect(screen.queryByText('Tag written successfully!')).toBeNull();
+      expect(screen.getByText('Waiting for SpoolBuddy...')).toBeDefined();
+      const currentId = vi.mocked(mockedSpoolbuddyApi.writeTag).mock.calls[0][2];
+      act(() => {
+        window.dispatchEvent(new CustomEvent('spoolbuddy-tag-written', {
+          detail: { ...event, device_id: 'other-device', write_id: currentId },
+        }));
+      });
+      expect(screen.queryByText('Tag written successfully!')).toBeNull();
+      act(() => {
+        window.dispatchEvent(new CustomEvent('spoolbuddy-tag-written', {
+          detail: { ...event, write_id: currentId },
+        }));
+      });
+      expect(screen.getByText('Tag written successfully!')).toBeDefined();
+    } finally {
+      mockOutletContext.sbState.deviceOnline = false;
+    }
+  });
+
   it('shows one toast per warning when writeTag returns multiple warnings (B5 / T2)', async () => {
     const spool = {
       id: 99,
@@ -318,7 +350,7 @@ describe('SpoolBuddyWriteTagPage', () => {
 
       await writeSelectedSpool();
 
-      await waitFor(() => expect(mockedSpoolbuddyApi.writeTag).toHaveBeenCalledWith('kiosk', 7));
+      await waitFor(() => expect(mockedSpoolbuddyApi.writeTag).toHaveBeenCalledWith('kiosk', 7, expect.any(String), null));
       // One online device: nothing to choose.
       expect(screen.queryByText('spoolbuddy.writeTag.writeWith')).toBeNull();
       mockOutletContext.sbState.deviceOnline = false;
@@ -336,7 +368,7 @@ describe('SpoolBuddyWriteTagPage', () => {
       fireEvent.click(await screen.findByRole('option', { name: 'right' }));
       await writeSelectedSpool();
 
-      await waitFor(() => expect(mockedSpoolbuddyApi.writeTag).toHaveBeenCalledWith('right', 7));
+      await waitFor(() => expect(mockedSpoolbuddyApi.writeTag).toHaveBeenCalledWith('right', 7, expect.any(String), null));
       expect(localStorage.setItem).toHaveBeenCalledWith('spoolbuddy.kioskDeviceId', 'right');
       mockOutletContext.sbState.deviceOnline = false;
     });

@@ -14,8 +14,8 @@ async def test_legacy_queue_items_keep_unknown_approval_history():
             for _ in range(2):
                 await migrate_queue_dispatch_columns(conn, _safe_execute)
             rows = await conn.execute(
-                text("SELECT manual_start, manual_start_approved, dispatching_at FROM print_queue ORDER BY id")
+                text("SELECT manual_start, manual_start_approved, dispatching_at, label FROM print_queue ORDER BY id")
             )
-            assert rows.all() == [(0, None, None), (1, None, None)]
+            assert rows.all() == [(0, None, None, None), (1, None, None, None)]
     finally:
         await engine.dispose()

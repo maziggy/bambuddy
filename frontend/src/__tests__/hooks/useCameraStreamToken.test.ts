@@ -117,4 +117,12 @@ describe('rewriteMediaSrcWithToken', () => {
     window.history.replaceState({}, '', '/');
   });
 
+  it('reads the explicit overlay token from the #token= fragment (#609)', () => {
+    window.history.replaceState({}, '', '/overlay/1#token=bblt_fragment');
+    const camera = addImg('/api/v1/printers/1/camera/stream?token=bblt_fragment');
+    rewriteMediaSrcWithToken(root, 'SESSION', 'camera');
+    expect(camera.getAttribute('src')).toBe('/api/v1/printers/1/camera/stream?token=bblt_fragment');
+    window.history.replaceState({}, '', '/');
+  });
+
 });

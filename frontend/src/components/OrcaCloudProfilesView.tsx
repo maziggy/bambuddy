@@ -308,7 +308,7 @@ function PresetColumn({ icon, title, presets, emptyText, onSelect }: PresetColum
         <h3 className="text-sm font-medium text-bambu-gray">{title}</h3>
         <span className="text-xs text-bambu-gray-dark">({presets.length})</span>
       </div>
-      <div className="space-y-1 max-h-[calc(100vh-320px)] overflow-y-auto pr-1">
+      <div className="space-y-1 max-h-[calc(100dvh-320px)] overflow-y-auto pr-1">
         {presets.length === 0 ? (
           <p className="text-xs text-bambu-gray-dark px-3 py-2">{emptyText}</p>
         ) : (

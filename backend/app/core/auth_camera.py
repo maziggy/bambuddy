@@ -118,6 +118,83 @@ async def camera_share_status(db: AsyncSession, record: LongLivedToken, printer_
     return 200
 
 
+async def require_overlay_share(db: AsyncSession, token: str, printer_id: int) -> LongLivedToken:
+    from backend.app.services.long_lived_tokens import verify_token
+
+    record = await verify_token(db, token, scope="overlay")
+    if record is None:
+        raise HTTPException(401, "Valid streaming overlay token required.")
+    access = await camera_share_status(db, record, printer_id)
+    if access != 200:
+        raise HTTPException(access, "Printer access denied.")
+    return record
+
+
+async def create_overlay_stream_grant(printer_id: int, share_id: int | None) -> str | None:
+    from backend.app.core import auth
+
+    if share_id is None:
+        return None
+    async with auth.async_session() as db:
+        if await db.get(Printer, printer_id) is None:
+            raise HTTPException(404, "Printer not found")
+        token = token_urlsafe(24)
+        now = datetime.now(timezone.utc)
+        await db.execute(
+            delete(AuthEphemeralToken).where(
+                AuthEphemeralToken.token_type == TokenType.OVERLAY_STREAM,
+                AuthEphemeralToken.expires_at <= now,
+            )
+        )
+        db.add(
+            AuthEphemeralToken(
+                token=token,
+                token_type=TokenType.OVERLAY_STREAM,
+                provider_id=share_id,
+                nonce=str(printer_id),
+                expires_at=now + timedelta(seconds=30),
+            )
+        )
+        await db.commit()
+        return token
+
+
+def _share_opener(record: LongLivedToken) -> StreamOpener:
+    return StreamOpener(
+        share_id=record.id, share_owner_id=record.user_id, share_scope=record.scope, share_hash=record.secret_hash
+    )
+
+
+async def _consume_overlay_stream_grant(db: AsyncSession, token: str, printer_id: int) -> StreamOpener | None:
+    from backend.app.services.long_lived_tokens import _is_expired
+
+    now = datetime.now(timezone.utc)
+    share_id = await db.scalar(
+        delete(AuthEphemeralToken)
+        .where(
+            AuthEphemeralToken.token == token,
+            AuthEphemeralToken.token_type == TokenType.OVERLAY_STREAM,
+            AuthEphemeralToken.nonce == str(printer_id),
+            AuthEphemeralToken.expires_at > now,
+        )
+        .returning(AuthEphemeralToken.provider_id)
+    )
+    if share_id is None:
+        return None
+    share = await db.get(LongLivedToken, share_id)
+    opener = None
+    if (
+        share is not None
+        and share.scope == "overlay"
+        and share.revoked_at is None
+        and not _is_expired(share, now)
+        and await camera_share_status(db, share, printer_id) == 200
+    ):
+        opener = _share_opener(share)
+    await db.commit()
+    return opener
+
+
 async def _get_ephemeral(db: AsyncSession, token: str) -> AuthEphemeralToken | None:
     return await db.scalar(
         select(AuthEphemeralToken).where(
@@ -141,19 +218,20 @@ async def _token_access(db: AsyncSession, token: str, printer_id: int | None) ->
     status = await camera_share_status(db, record, printer_id)
     if status != 200:
         return status, None
-    return 200, StreamOpener(
-        share_id=record.id, share_owner_id=record.user_id, share_scope=record.scope, share_hash=record.secret_hash
-    )
+    return 200, _share_opener(record)
 
 
 async def camera_request_access(
-    token: str | None, printer_id: int, *, api_key_value: str | None = None
+    token: str | None, printer_id: int, *, api_key_value: str | None = None, overlay_grant: str | None = None
 ) -> tuple[int, StreamOpener | None]:
     from backend.app.core import auth
 
     async with auth.async_session() as db:
         if not await auth.is_auth_enabled(db):
             return 200, StreamOpener()
+        if overlay_grant is not None:
+            opener = await _consume_overlay_stream_grant(db, overlay_grant, printer_id)
+            return (200, opener) if opener is not None else (401, None)
         if token:
             return await _token_access(db, token, printer_id)
         key = await auth._validate_api_key(db, api_key_value) if api_key_value else None

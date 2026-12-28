@@ -16,6 +16,28 @@ const CANDIDATE_CODECS = [
 
 export type CameraStreamStatus = 'idle' | 'connecting' | 'playing' | 'error' | 'unsupported';
 
+// Safari on iPhone exposes ManagedMediaSource instead of MediaSource (WebKit
+// shipped it with iOS 17.1; iPad/Mac got it in Safari 17.0). It manages its
+// own buffer eviction and asks the page to pause fetching via the streaming
+// property while the app is backgrounded — better for battery than plain
+// MSE, and without it iPhones get no MSE camera path at all. Plain
+// MediaSource stays the constructor everywhere else. Feature detection only:
+// the JS syntax baseline remains Safari 16.0.
+interface MediaSourceFactory {
+  new (): MediaSource & { streaming?: boolean };
+  isTypeSupported(type: string): boolean;
+}
+
+function getMediaSourceCtor(): MediaSourceFactory | null {
+  const w = window as unknown as { ManagedMediaSource?: MediaSourceFactory; MediaSource?: MediaSourceFactory };
+  return w.ManagedMediaSource ?? w.MediaSource ?? null;
+}
+
+function isManagedMediaSourceCtor(ctor: MediaSourceFactory): boolean {
+  const w = window as unknown as { ManagedMediaSource?: MediaSourceFactory };
+  return w.ManagedMediaSource === ctor;
+}
+
 // A dropped socket is usually transient (Wi-Fi ↔ LTE handover, standby
 // resume, proxy hiccup), so retry with backoff before reporting an error —
 // the viewer treats 'error' as "fall back to MJPEG permanently", and one
@@ -78,11 +100,19 @@ export function useCameraStream({ printerId, enabled, onError, onPlaying }: UseC
       return;
     }
 
-    if (!('MediaSource' in window)) {
+    if (!('MediaSource' in window) && !('ManagedMediaSource' in window)) {
       setStatus('unsupported');
       onError?.();
       return;
     }
+
+    const MediaSourceCtor = getMediaSourceCtor();
+    if (!MediaSourceCtor) {
+      setStatus('unsupported');
+      onError?.();
+      return;
+    }
+    const managed = isManagedMediaSourceCtor(MediaSourceCtor);
 
     const generation = ++generationRef.current;
     const video = videoRef.current;
@@ -93,10 +123,17 @@ export function useCameraStream({ printerId, enabled, onError, onPlaying }: UseC
 
     setStatus('connecting');
 
-    const ms = new MediaSource();
+    const ms = new MediaSourceCtor();
     mediaSourceRef.current = ms;
+    // ManagedMediaSource only starts streaming when remote playback is
+    // explicitly disabled (or an AirPlay alternative exists) — without this
+    // sourceopen never fires on iOS.
+    if (managed) video.disableRemotePlayback = true;
     const objectUrl = URL.createObjectURL(ms);
     video.src = objectUrl;
+    // While the agent says it is not streaming (backgrounded app), drop live
+    // fragments instead of buffering them — this is a live view.
+    const canAppend = () => !managed || ms.streaming !== false;
 
     let sourceBuffer: SourceBuffer | null = null;
     // Chunks that arrive while the SourceBuffer is mid-append get queued
@@ -145,7 +182,7 @@ export function useCameraStream({ printerId, enabled, onError, onPlaying }: UseC
     };
 
     const supportedCodecs = CANDIDATE_CODECS.filter((c) =>
-      MediaSource.isTypeSupported(`video/mp4; codecs="${c}"`)
+      MediaSourceCtor.isTypeSupported(`video/mp4; codecs="${c}"`)
     ).join();
 
     ws.onopen = () => {
@@ -215,6 +252,10 @@ export function useCameraStream({ printerId, enabled, onError, onPlaying }: UseC
 
       // Binary frame: an fMP4 init segment or media fragment.
       const chunk = ev.data as ArrayBuffer;
+      if (!canAppend()) {
+        // ManagedMediaSource paused fetching (e.g. backgrounded iOS app).
+        return;
+      }
       if (!sourceBuffer) {
         // Handshake reply hasn't landed yet (shouldn't normally happen —
         // go2rtc replies before sending data) — drop rather than crash.

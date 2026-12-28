@@ -195,6 +195,24 @@ class Settings(BaseSettings):
     enable_ha_rtsp_passthrough: bool = False
     ha_rtsp_passthrough_port: int = 8554
 
+    # PBKDF2-SHA256 work factor for password / email-OTP / backup-code hashing
+    # (#601). OWASP recommends 600,000 iterations; passlib's built-in default
+    # is ~29k. The test suite overrides this to a low value (PASSWORD_HASH_ROUNDS
+    # is set in backend/tests/conftest.py before the app is imported) so the
+    # many logins the suite performs stay fast. Existing weaker hashes are
+    # transparently re-hashed on the next successful login.
+    password_hash_rounds: int = Field(default=600_000, ge=1)
+
+    # #615: set true on deployments behind a TLS-terminating proxy that does
+    # NOT pass proxy headers through — auth cookies then always carry the
+    # Secure flag even though the app itself only sees plain HTTP.
+    force_secure_cookies: bool = False
+
+    # #616: absolute session lifetime enforced across JWT refresh rotations
+    # (sliding renewal alone would let a stolen token live forever). Default
+    # 30 days, admin-configured session lifetimes included.
+    session_absolute_max_hours: int = Field(default=24 * 30, ge=1)
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

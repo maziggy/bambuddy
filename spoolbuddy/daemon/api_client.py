@@ -41,7 +41,7 @@ class APIClient:
     async def close(self):
         await self._client.aclose()
 
-    async def _post(self, path: str, data: dict) -> dict | None:
+    async def _post(self, path: str, data: dict, *, buffer_on_failure: bool = True) -> dict | None:
         async with self._send_lock:
             if self._buffer and (key := _state_key(path, data)) is not None:
                 # A new reading supersedes older state from the same device, even before reconnect.
@@ -59,7 +59,8 @@ class APIClient:
                 if self._connected:
                     logger.warning("Backend connection lost: %s", e)
                     self._connected = False
-                self._buffer.append({"path": path, "data": data})
+                if buffer_on_failure:
+                    self._buffer.append({"path": path, "data": data})
                 return None
 
     async def _get(self, path: str) -> dict | None:
@@ -151,6 +152,7 @@ class APIClient:
             "nfc_connection": nfc_connection,
             "backend_url": backend_url,
             "supports_connection_config": True,
+            "supports_guarded_writes": True,
         }
         if system_stats is not None:
             payload["system_stats"] = system_stats
@@ -212,7 +214,14 @@ class APIClient:
         )
 
     async def write_tag_result(
-        self, device_id: str, spool_id: int, tag_uid: str, success: bool, message: str | None = None
+        self,
+        device_id: str,
+        spool_id: int,
+        tag_uid: str,
+        success: bool,
+        message: str | None = None,
+        *,
+        write_id: str | None = None,
     ) -> dict | None:
         return await self._post(
             WRITE_RESULT_PATH,
@@ -222,7 +231,15 @@ class APIClient:
                 "tag_uid": tag_uid,
                 "success": success,
                 "message": message,
+                **({"write_id": write_id} if write_id else {}),
             },
+        )
+
+    async def check_write(self, device_id: str, spool_id: int, write_id: str, tag_uid: str) -> dict | None:
+        return await self._post(
+            f"/devices/{device_id}/check-write",
+            {"spool_id": spool_id, "write_id": write_id, "tag_uid": tag_uid},
+            buffer_on_failure=False,
         )
 
     async def report_update_status(self, device_id: str, status: str, message: str = "") -> dict | None:

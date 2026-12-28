@@ -10,6 +10,7 @@ from backend.app.api.routes.cloud import CLOUD_EMAIL_KEY, CLOUD_REGION_KEY, CLOU
 from backend.app.core.auth import get_password_hash
 from backend.app.models.settings import Settings
 from backend.app.models.user import User
+from backend.app.services.secret_fields import decrypt_setting_value
 
 
 async def _seed_global_token(db: AsyncSession, token: str = "tok-global", region: str = "china") -> None:
@@ -29,7 +30,8 @@ async def _global_rows(db: AsyncSession) -> dict[str, str]:
         .scalars()
         .all()
     )
-    return {row.key: row.value for row in rows}
+    # The global token is encrypted at rest (issue #605) — decrypt for assertions.
+    return {row.key: decrypt_setting_value(row.key, row.value) for row in rows}
 
 
 async def _make_admin(db: AsyncSession, username: str) -> User:

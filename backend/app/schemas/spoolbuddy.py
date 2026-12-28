@@ -1,6 +1,7 @@
 import json
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -69,6 +70,7 @@ class HeartbeatRequest(BaseModel):
     backend_url: str | None = Field(None, max_length=255)
     system_stats: dict | None = None
     supports_connection_config: bool = False
+    supports_guarded_writes: bool = False
 
     @field_validator("system_stats")
     @classmethod
@@ -152,6 +154,8 @@ class CalibrationResponse(BaseModel):
 class WriteTagRequest(BaseModel):
     device_id: str = Field(..., max_length=50)
     spool_id: int = Field(..., gt=0)
+    write_id: UUID | None = None
+    expected_tag_uid: str | None = Field(None, min_length=8, max_length=30, pattern=r"^[0-9A-Fa-f]+$")
 
 
 class WriteTagResultRequest(BaseModel):
@@ -160,6 +164,17 @@ class WriteTagResultRequest(BaseModel):
     tag_uid: str = Field(..., min_length=8, max_length=30, pattern=r"^[0-9A-Fa-f]+$")
     success: bool
     message: str | None = Field(None, max_length=500)
+    write_id: UUID | None = None
+
+
+class CheckTagWriteRequest(BaseModel):
+    spool_id: int = Field(..., gt=0)
+    write_id: UUID
+    tag_uid: str = Field(..., min_length=8, max_length=30, pattern=r"^[0-9A-Fa-f]+$")
+
+
+class CancelTagWriteRequest(BaseModel):
+    write_id: UUID | None = None
 
 
 class DisplaySettingsRequest(BaseModel):

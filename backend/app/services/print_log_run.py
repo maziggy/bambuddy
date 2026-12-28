@@ -21,7 +21,7 @@ async def lock_print_run(db: AsyncSession, run_id: int) -> bool:
     return await db.scalar(statement.returning(PrintLogEntry.id)) is not None
 
 
-SNAPSHOT_FIELDS = frozenset({"project_id", "quantity", "confirm_requested"})
+SNAPSHOT_FIELDS = frozenset({"project_id", "quantity", "confirm_requested", "queue_label"})
 KEEP_IF_UNREPORTED = frozenset(
     {
         "queue_item_id",

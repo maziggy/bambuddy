@@ -36,6 +36,10 @@ class FolderUpdate(IgnoresNullForRequiredColumns):
     parent_id: int | None = None
     project_id: int | None = None  # 0 to unlink
     archive_id: int | None = None  # 0 to unlink
+    # Ownership is an admin decision (#624). ``created_by_id: 0`` clears the owner,
+    # which makes the folder visible to everyone again.
+    created_by_id: int | None = None
+    shared: bool | None = None
 
 
 class FolderResponse(BaseModel):
@@ -53,6 +57,10 @@ class FolderResponse(BaseModel):
     external_readonly: bool = False
     external_show_hidden: bool = False
     file_count: int = 0  # Computed field
+    # Owner and share switch (#624). ``created_by_id`` None means "no owner", which
+    # the access path treats as visible to everyone.
+    created_by_id: int | None = None
+    shared: bool = False
     # max(folder.updated_at, max(immediate-child file.updated_at)). Used by the
     # File Manager folder tree's "sort by recent activity" mode (#1770) so that
     # adding a file inside a folder bubbles it up — folder.updated_at alone only
@@ -93,6 +101,9 @@ class FolderTreeItem(BaseModel):
     external_path: str | None = None
     external_readonly: bool = False
     file_count: int = 0
+    # Owner and share switch (#624), same meaning as on FolderResponse.
+    created_by_id: int | None = None
+    shared: bool = False
     # See FolderResponse.latest_activity_at — #1770 folder sort source.
     latest_activity_at: datetime | None = None
     children: list["FolderTreeItem"] = []
@@ -153,6 +164,9 @@ class FileUpdate(IgnoresNullForRequiredColumns):
     project_id: int | None = None
     notes: str | None = None
     external_url: str | None = Field(None, max_length=500)
+    # The file's own G-code clears the build plate (#630). Turning it on needs
+    # printers:clear_plate.
+    clears_plate: bool | None = None
 
     @field_validator("external_url")
     @classmethod
@@ -205,6 +219,8 @@ class FileResponse(BaseModel):
     notes: str | None
     external_url: str | None = None
     photos: list[str] = []
+    # The file's own G-code clears the build plate (#630).
+    clears_plate: bool = False
     source_type: str | None = None
     source_url: str | None = None
 
@@ -265,6 +281,8 @@ class FileListResponse(BaseModel):
     print_time_seconds: int | None = None
     filament_used_grams: float | None = None
     sliced_for_model: str | None = None
+    # The file's own G-code clears the build plate (#630).
+    clears_plate: bool = False
 
     # Tags assigned to this file (#1268). Empty list when the file has none —
     # never null, so the FE can iterate without a guard.

@@ -229,6 +229,37 @@ def mfa_encrypt(plaintext: str) -> str:
     return _FERNET_PREFIX + f.encrypt(plaintext.encode()).decode()
 
 
+def encrypt_secret(value: str | None) -> str | None:
+    """Encrypt a credential for at-rest storage (inverse of ``decrypt_secret``).
+
+    Thin wrapper around :func:`mfa_encrypt` for the non-MFA credentials
+    (printer access codes, cloud tokens, notification provider secrets, ...).
+    ``None`` and empty strings pass through unchanged so optional
+    credentials keep their "unset" semantics instead of storing an
+    encrypted empty blob. Otherwise the contract is identical to
+    ``mfa_encrypt``: fail-closed (RuntimeError) when no key is configured,
+    unless ``MFA_ALLOW_PLAINTEXT_FALLBACK`` is explicitly enabled.
+    """
+    if not value:
+        return value
+    return mfa_encrypt(value)
+
+
+def decrypt_secret(value: str | None) -> str | None:
+    """Decrypt a credential stored with :func:`encrypt_secret`.
+
+    Values without the ``fernet:`` prefix are legacy plaintext and pass
+    through unchanged — silently, unlike :func:`mfa_decrypt`, because these
+    fields sit on hot paths (printer listings, MQTT/FTP connects) where the
+    "consider re-enrolling" warning would spam the log on every read of a
+    not-yet-migrated row. Undecryptable values (wrong key) raise
+    ``RuntimeError`` exactly like ``mfa_decrypt`` — fail-closed.
+    """
+    if value and value.startswith(_FERNET_PREFIX):
+        return mfa_decrypt(value)
+    return value
+
+
 def mfa_decrypt(value: str) -> str:
     """Decrypt a value previously encrypted with ``mfa_encrypt``.
 

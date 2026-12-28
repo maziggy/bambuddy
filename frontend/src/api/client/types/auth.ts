@@ -114,7 +114,9 @@ export interface LoginRequest {
 }
 
 export interface LoginResponse {
-  access_token?: string;
+  access_token?: string | null;
+  session_expires_at?: number | null;
+  session_renew_at?: number | null;
   token_type?: string;
   user?: UserResponse;
   /** Set when 2FA verification is required before a full token is issued. */
@@ -359,5 +361,7 @@ export interface SetupResponse {
 
 export interface AuthStatus {
   auth_enabled: boolean;
+  session_expires_at?: number | null;
+  session_renew_at?: number | null;
   requires_setup: boolean;
 }

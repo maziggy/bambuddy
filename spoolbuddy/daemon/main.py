@@ -169,42 +169,59 @@ async def nfc_poll_loop(config: Config, api: APIClient, shared: dict):
                     tag_uid=event_data["tag_uid"],
                 )
 
-            # Check for pending write command
             pending = shared.get("pending_write")
+            if pending and pending.get("deadline", float("inf")) <= time.monotonic():
+                shared.pop("pending_write", None)
+                pending = None
             if pending and nfc.state == NFCState.TAG_PRESENT:
-                if nfc.current_sak in (0x00, 0x04):
+                tag_uid = nfc.current_uid
+                write_id = pending.get("write_id")
+                start_deadline = None
+                if write_id:
+                    check_started = time.monotonic()
+                    check = await api.check_write(config.device_id, pending["spool_id"], write_id, tag_uid or "")
+                    # A heartbeat can revoke or replace the request during this check.
+                    if shared.get("pending_write") is not pending:
+                        continue
+                    shared.pop("pending_write")
+                    if not isinstance(check, dict):
+                        continue
+                    status = check.get("status")
+                    if status not in ("active", "wrong_tag"):
+                        continue
+                    if status == "active":
+                        remaining = check.get("expires_in", 0)
+                        if not isinstance(remaining, (int, float)) or not check_started + remaining > time.monotonic():
+                            continue
+                        start_deadline = check_started + remaining
+                    # Remember the request before I/O, including while its result is buffered.
+                    shared["finished_write_id"] = write_id
+
+                if write_id and (status == "wrong_tag" or nfc.current_uid != tag_uid):
+                    success, msg = False, "Place the tag that was present when the write was requested."
+                elif nfc.current_sak in (0x00, 0x04):
                     logger.info("Executing pending tag write for spool %d", pending["spool_id"])
-                    success, msg = await asyncio.to_thread(nfc.write_ntag, pending["ndef_data"], pending.get("ndef_v2"))
-                    await api.write_tag_result(
-                        device_id=config.device_id,
-                        spool_id=pending["spool_id"],
-                        tag_uid=nfc.current_uid or "",
-                        success=success,
-                        message=msg,
+                    success, msg = await asyncio.to_thread(
+                        nfc.write_ntag,
+                        pending["ndef_data"],
+                        pending.get("ndef_v2"),
+                        **({"start_deadline": start_deadline} if start_deadline is not None else {}),
                     )
-                    shared.pop("pending_write", None)
-                    if api.has_buffered(WRITE_RESULT_PATH):
-                        # The backend keeps the write command until it has the
-                        # result, so heartbeats keep bringing it back meanwhile
-                        # (#3076). See the write_tag handling in heartbeat_loop.
-                        shared["write_result_unsent"] = pending["spool_id"]
                 else:
-                    # Fail fast when a non-NTAG is presented during write mode.
-                    # Without this, UI can appear stuck on "waiting for SpoolBuddy".
-                    sak = nfc.current_sak
-                    await api.write_tag_result(
-                        device_id=config.device_id,
-                        spool_id=pending["spool_id"],
-                        tag_uid=nfc.current_uid or "",
-                        success=False,
-                        message=f"Incompatible tag type (SAK=0x{sak:02X}). Place an NTAG tag to write.",
-                    )
-                    logger.warning(
-                        "Write aborted for spool %d: incompatible tag type SAK=0x%02X",
-                        pending["spool_id"],
-                        sak,
-                    )
+                    success = False
+                    msg = f"Incompatible tag type (SAK=0x{nfc.current_sak:02X}). Place an NTAG tag to write."
+                await api.write_tag_result(
+                    device_id=config.device_id,
+                    spool_id=pending["spool_id"],
+                    tag_uid=tag_uid or "",
+                    success=success,
+                    message=msg,
+                    **({"write_id": write_id} if write_id else {}),
+                )
+                if shared.get("pending_write") is pending:
                     shared.pop("pending_write", None)
+                if not write_id and api.has_buffered(WRITE_RESULT_PATH):
+                    shared["write_result_unsent"] = pending["spool_id"]
 
             await asyncio.sleep(config.nfc_poll_interval)
     finally:
@@ -271,6 +288,41 @@ async def scale_poll_loop(config: Config, api: APIClient, shared: dict):
         scale.close()
 
 
+def _sync_pending_write(api: APIClient, shared: dict, payload: dict | None, heartbeat_started: float) -> None:
+    if not payload:
+        shared.pop("pending_write", None)
+        return
+    write_id = payload.get("write_id")
+    if write_id:
+        pending = shared.get("pending_write")
+        if pending and pending.get("write_id") == write_id:
+            return
+        shared.pop("pending_write", None)
+        if payload.get("started_tag_uid") or shared.get("finished_write_id") == write_id:
+            return
+        remaining = payload.get("expires_in")
+        if not isinstance(remaining, (int, float)):
+            return
+        deadline = heartbeat_started + remaining
+        if not deadline > time.monotonic():
+            return
+        fields = {"write_id": write_id, "deadline": deadline}
+    else:
+        # Older servers use spool IDs. Retain the buffered-result guard for those servers.
+        unsent = shared.get("write_result_unsent")
+        if unsent == payload["spool_id"]:
+            if not api.has_buffered(WRITE_RESULT_PATH):
+                shared.pop("write_result_unsent", None)
+            return
+        fields = {}
+    shared["pending_write"] = {
+        **fields,
+        "spool_id": payload["spool_id"],
+        "ndef_data": bytes.fromhex(payload["ndef_data_hex"]),
+        "ndef_v2": bytes.fromhex(payload.get("ndef_v2_hex") or "") or None,
+    }
+
+
 async def heartbeat_loop(config: Config, api: APIClient, start_time: float, shared: dict):
     """Periodic heartbeat to keep device registered and pick up commands."""
     display: DisplayControl = shared["display"]
@@ -283,6 +335,7 @@ async def heartbeat_loop(config: Config, api: APIClient, start_time: float, shar
         scale = shared.get("scale")
         uptime = int(time.monotonic() - start_time)
         stats = await asyncio.to_thread(system_stats.collect)
+        heartbeat_started = time.monotonic()
         result = await api.heartbeat(
             device_id=config.device_id,
             nfc_ok=nfc.ok if nfc else False,
@@ -302,6 +355,8 @@ async def heartbeat_loop(config: Config, api: APIClient, start_time: float, shar
                 _deploy_ssh_key(ssh_key)
 
             cmd = result.get("pending_command")
+            if cmd != "write_tag":
+                shared.pop("pending_write", None)
             if cmd == "tare":
                 scale = shared.get("scale")
                 if scale and scale.ok:
@@ -388,32 +443,7 @@ async def heartbeat_loop(config: Config, api: APIClient, start_time: float, shar
                         shared["nfc_scan_paused"] = False
                 continue
             elif cmd == "write_tag":
-                write_payload = result.get("pending_write_payload")
-                unsent = shared.get("write_result_unsent")
-                if write_payload and unsent is not None and write_payload["spool_id"] == unsent:
-                    # The write was done; its result hadn't reached the backend
-                    # when this heartbeat was answered, so the command is the
-                    # same write again. Running it would write the tag on the
-                    # reader a second time, a different one if it was swapped
-                    # (#3076). Once the result is out, the backend clears the
-                    # command and a new write request arrives as usual.
-                    if not api.has_buffered(WRITE_RESULT_PATH):
-                        shared.pop("write_result_unsent", None)
-                    logger.info(
-                        "Write tag command for spool %d ignored: the result of that write is still on its way",
-                        unsent,
-                    )
-                elif write_payload:
-                    shared["pending_write"] = {
-                        "spool_id": write_payload["spool_id"],
-                        "ndef_data": bytes.fromhex(write_payload["ndef_data_hex"]),
-                        # OpenTag3D v2 for a tag with room for it (#3500);
-                        # absent from an older PrintOps.
-                        "ndef_v2": bytes.fromhex(write_payload["ndef_v2_hex"])
-                        if write_payload.get("ndef_v2_hex")
-                        else None,
-                    }
-                    logger.info("Write tag command received for spool %d", write_payload["spool_id"])
+                _sync_pending_write(api, shared, result.get("pending_write_payload"), heartbeat_started)
             elif cmd in ("reboot", "shutdown", "restart_daemon", "restart_browser"):
                 logger.info("System command received: %s", cmd)
                 try:

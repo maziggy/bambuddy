@@ -165,6 +165,7 @@ class WarehousePurchaseOrderRead(ProcurementSchema):
     quantity: Decimal
     unit_code: str
     unit_label: str
+    origin_label: str | None = None
     created_at: datetime
     received_quantity: Decimal = Decimal("0")
     open_quantity: Decimal = Decimal("0")
@@ -193,7 +194,55 @@ class WarehouseShoppingItemRead(ProcurementSchema):
     quantity: Decimal
     unit_code: str
     unit_label: str
+    demands: list[ShoppingListDemandRead] = []
 
     @field_serializer("quantity", when_used="json")
     def serialize_quantity(self, value: Decimal) -> str:
         return format(value, "f")
+
+
+MaterialDemandOrigin = Literal["offer", "order"]
+
+
+class MaterialDemandLineRead(ProcurementSchema):
+    source_key: str
+    description: str | None = None
+    resource_kind: Literal["filament", "small_part"]
+    small_part_id: int | None = None
+    unit_code: str
+    required_quantity: Decimal
+    covered_quantity: Decimal
+    shortage_quantity: Decimal
+    transferable: bool = False
+
+
+class MaterialDemandRead(ProcurementSchema):
+    origin: MaterialDemandOrigin
+    origin_id: int
+    origin_number: str
+    checked_at: datetime
+    lines: list[MaterialDemandLineRead]
+
+
+class ShoppingListHandoffCreate(ProcurementSchema):
+    origin: MaterialDemandOrigin
+    origin_id: int = Field(gt=0)
+    source_keys: list[str] | None = Field(default=None, max_length=100)
+
+
+class ShoppingListDemandRead(ProcurementSchema):
+    id: int
+    origin: MaterialDemandOrigin
+    origin_id: int
+    origin_number: str
+    source_key: str
+    required_quantity: Decimal
+    covered_quantity: Decimal
+    shortage_quantity: Decimal
+    transferred_quantity: Decimal
+
+
+class ShoppingListHandoffResult(ProcurementSchema):
+    items: list[WarehouseShoppingItemRead]
+    demands: list[ShoppingListDemandRead]
+    skipped: list[MaterialDemandLineRead]

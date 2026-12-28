@@ -10,12 +10,22 @@ PrintOps has two outbound-URL policies:
 Both policies reject unsafe cases that are never legitimate: non-HTTP schemes,
 numeric-encoded IPs, cloud metadata endpoints, multicast and unspecified
 addresses, and IPv4-mapped IPv6 encodings of those addresses.
+
+Hostnames additionally get a DNS check (A + AAAA): a name that resolves to
+an address the guard's own policy blocks — cloud metadata, multicast,
+unspecified, IPv4 link-local — is rejected too, so an attacker-controlled DNS
+record cannot smuggle a request to e.g. 169.254.169.254. DNS resolution is
+bounded; when it fails outright (mDNS ``.local`` names that only resolve on
+the LAN, air-gapped setups) the historical allow-behavior is preserved.
+Private/LAN targets remain intentionally allowed for these services.
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import ipaddress
 import re
+import socket
 from urllib.parse import urlparse
 
 # Cloud-provider metadata endpoints — the classic SSRF credential-exfil
@@ -94,6 +104,40 @@ def unwrap_ipv4_mapped(
     return addr
 
 
+# The SSRF guards are synchronous (Pydantic validators, service helpers) and
+# are often called from the event loop. A dedicated bounded pool keeps a
+# hanging system resolver from stalling the loop indefinitely.
+_dns_pool = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="printops-url-safety")
+_DNS_LOOKUP_TIMEOUT = 2.0
+
+
+def resolve_hostname_addresses(
+    hostname: str,
+) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, ...] | None:
+    """Resolve *hostname* (A + AAAA) to unwrapped IP addresses.
+
+    Returns ``None`` when resolution fails or times out — callers treat that
+    as "cannot classify" and preserve their historical behavior instead of
+    breaking LAN services (mDNS ``.local`` names, DNS-less deployments).
+    """
+    try:
+        answers = _dns_pool.submit(socket.getaddrinfo, hostname, None, socket.AF_UNSPEC, socket.SOCK_STREAM).result(
+            timeout=_DNS_LOOKUP_TIMEOUT
+        )
+    except (OSError, UnicodeError, concurrent.futures.TimeoutError):
+        return None
+    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = []
+    for answer in answers:
+        try:
+            addr = ipaddress.ip_address(answer[4][0])
+        except ValueError:
+            continue
+        effective = unwrap_ipv4_mapped(addr)
+        if effective not in addresses:
+            addresses.append(effective)
+    return tuple(addresses) or None
+
+
 def assert_safe_lan_service_url(url: str, *, label: str) -> None:
     """Raise ValueError if *url* is unsafe for a service that may live on the LAN."""
     parsed = urlparse(url)
@@ -115,6 +159,22 @@ def assert_safe_lan_service_url(url: str, *, label: str) -> None:
     try:
         addr = ipaddress.ip_address(hostname)
     except ValueError:
+        # Hostname: apply the same address policy to its DNS answers. A name
+        # resolving to a cloud-metadata/link-local address must not bypass
+        # the literal-IP checks above. LAN/private answers stay allowed.
+        resolved = resolve_hostname_addresses(hostname)
+        if resolved is None:
+            # Unresolvable at validation time (e.g. mDNS .local names that
+            # only resolve on the target LAN): preserve allow-behavior.
+            return
+        for address in resolved:
+            effective = unwrap_ipv4_mapped(address)
+            if effective in CLOUD_METADATA_IPS:
+                raise ValueError(f"{label} must not point to a cloud metadata endpoint")
+            if effective.is_multicast or effective.is_unspecified:
+                raise ValueError(f"{label} must not point to a multicast or unspecified address")
+            if isinstance(effective, ipaddress.IPv4Address) and effective.is_link_local:
+                raise ValueError(f"{label} must not point to an IPv4 link-local address")
         return
 
     effective = unwrap_ipv4_mapped(addr)

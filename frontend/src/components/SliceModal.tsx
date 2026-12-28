@@ -19,6 +19,8 @@ import { useSliceLoadedSpools } from '../hooks/useSliceLoadedSpools';
 import { printerPresetModel, sameModel } from '../utils/sliceLoadedSpools';
 import { SliceLoadedSpoolSelect } from './SliceLoadedSpoolSelect';
 import { SliceFilamentSettings } from './SliceFilamentSettings';
+import { SliceMixedRecipes } from './SliceMixedRecipes';
+import { mixedRecipeEdits } from '../utils/sliceMixedRecipes';
 import { EMPTY_SLICE_FILAMENT_SETTINGS, isValidSliceFilamentSettings, type SliceFilamentSettingsValues } from '../utils/sliceFilamentSettings';
 import { PlatePickerModal } from './PlatePickerModal';
 import type { PlateFilament } from '../types/plates';
@@ -288,12 +290,21 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     queryKey: ['slicePlates', source.kind, source.id],
     queryFn: async () => {
       if (source.kind === 'libraryFile') {
-        return api.getLibraryFilePlates(source.id);
+        return api.getLibraryFilePlates(source.id, true);
       }
-      return api.getArchivePlates(source.id);
+      return api.getArchivePlates(source.id, true);
     },
     staleTime: 60_000,
   });
+  const recipes = platesQuery.data?.mixed_recipes;
+  const recipeError = platesQuery.data?.mixed_recipe_error === true;
+  const hasRecipes = !!recipes?.length;
+  const recipeSource = `${source.kind}:${source.id}`;
+  const [mixDraft, setMixDraft] = useState<{ source: string; values: Record<number, string[]> }>({
+    source: recipeSource, values: {},
+  });
+  const recipeDrafts = mixDraft.source === recipeSource ? mixDraft.values : {};
+  const recipeEdits = recipes ? mixedRecipeEdits(recipes, recipeDrafts) : [];
 
   const isMultiPlate =
     !!platesQuery.data?.is_multi_plate && (platesQuery.data?.plates?.length ?? 0) > 1;
@@ -330,7 +341,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
       }
       return api.getArchiveFilamentRequirements(source.id, effectivePlateId, previewRequestId);
     },
-    enabled: !needsPlatePicker,
+    enabled: !platesQuery.isLoading && !needsPlatePicker && !hasRecipes && !recipeError,
     staleTime: 60_000,
   });
 
@@ -362,7 +373,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
     staleTime: 60_000,
     // Don't fetch presets while the plate picker is on screen — saves a
     // round-trip if the user cancels out of the plate step.
-    enabled: !platesQuery.isLoading && !needsPlatePicker,
+    enabled: !platesQuery.isLoading && !needsPlatePicker && !hasRecipes && !recipeError,
   });
 
   // Manual refresh — bypasses the backend's 5-minute cloud cache and 1-hour
@@ -579,6 +590,13 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // is the 1-indexed plate number to slice, or ``null`` for STL / single-
   // plate 3MF sources where the field is omitted entirely.
   function buildSliceBody(plate: number | null): SliceRequest {
+    if (hasRecipes && recipeEdits !== null) {
+      return {
+        use_embedded_settings: true,
+        mixed_recipe_edits: recipeEdits,
+        ...(plate != null ? { plate } : {}),
+      };
+    }
     if (
       !printerPreset ||
       !processPreset ||
@@ -615,16 +633,14 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   }
 
 
-  // Slice button stays disabled until the preview slice / embedded-metadata
-  // read has succeeded (filamentReqsQuery.isSuccess) and every filament slot
-  // has a picked profile.
-  const isReady =
+  const presetsReady =
     printerPreset != null &&
     processPreset != null &&
     filamentReqsQuery.isSuccess &&
     filamentPresets.length === filamentSlots.length &&
     filamentPresets.every((r) => r != null) &&
     activeFilamentEdits.every(isValidSliceFilamentSettings);
+  const isReady = !platesQuery.isLoading && !recipeError && (hasRecipes ? recipeEdits !== null : presetsReady);
   const isEnqueuing = enqueueMutation.isPending;
   const totalPlateCount = platesQuery.data?.plates?.length ?? 0;
   const canSliceAll = isMultiPlate && totalPlateCount > 1 && !needsPlatePicker;
@@ -647,7 +663,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
   // because the presets query is gated on it; the loader covers both.
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-x-0 top-0 bottom-0 z-50 flex items-center justify-center bg-black/60 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))] pl-[calc(1rem+var(--safe-left))] pr-[calc(1rem+var(--safe-right))]"
       onClick={() => {
         if (!isEnqueuing) onClose();
       }}
@@ -692,7 +708,23 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
             </div>
           )}
 
-          {presetsQuery.isError && (
+          {recipeError && (
+            <p className="text-sm text-red-700 dark:text-red-400" role="alert">{t('slice.mixedRecipes.unreadable')}</p>
+          )}
+
+          {recipes && hasRecipes && !recipeError && (
+            <SliceMixedRecipes
+              recipes={recipes}
+              drafts={recipeDrafts}
+              disabled={isEnqueuing}
+              onChange={(slot, values) => setMixDraft(current => ({
+                source: recipeSource,
+                values: { ...(current.source === recipeSource ? current.values : {}), [slot]: values },
+              }))}
+            />
+          )}
+
+          {!hasRecipes && !recipeError && presetsQuery.isError && (
             <div className="text-sm text-red-700 dark:text-red-400" role="alert">
               {t(
                 'slice.presetsLoadFailed',
@@ -701,7 +733,7 @@ export function SliceModal({ source, onClose }: SliceModalProps) {
             </div>
           )}
 
-          {presetsQuery.data && (
+          {!hasRecipes && !recipeError && presetsQuery.data && (
             <>
               <div className="flex items-start justify-between gap-2">
                 <div className="flex-1 space-y-2">

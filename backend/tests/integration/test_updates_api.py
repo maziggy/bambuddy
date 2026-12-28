@@ -335,8 +335,9 @@ class TestUpdatesAPI:
             proc = MagicMock(returncode=0)
             if "get-url" in args:
                 proc.communicate = AsyncMock(return_value=(b"https://github.com/ichwars/PrintOps.git\n", b""))
-            elif "cat-file" in args:
-                proc.communicate = AsyncMock(return_value=(b"commit\n", b""))
+            elif "rev-parse" in args:
+                proc.returncode = 1
+                proc.communicate = AsyncMock(return_value=(b"", b"not an annotated tag"))
             else:
                 proc.communicate = AsyncMock(return_value=(b"", b""))
             return proc
@@ -347,6 +348,7 @@ class TestUpdatesAPI:
             patch.object(updates_module.settings, "update_trusted_signers_file", signers),
             patch.object(updates_module.settings, "update_signing_principal", "release@printops"),
             patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
+            patch.object(updates_module, "install_locked_native_dependencies", new_callable=AsyncMock),
             patch.object(updates_module.asyncio, "create_subprocess_exec", side_effect=fake_create_subprocess_exec),
         ):
             await updates_module._perform_update("v1.0.0")
@@ -420,8 +422,8 @@ class TestUpdatesAPI:
             # output.
             if "get-url" in args and "origin" in args:
                 proc.communicate = AsyncMock(return_value=(b"git@github.com:ichwars/PrintOps.git\n", b""))
-            elif "cat-file" in args:
-                proc.communicate = AsyncMock(return_value=(b"tag\n", b""))
+            elif "cat-file" in args and "blob" in args:
+                proc.communicate = AsyncMock(return_value=(b"locked package bytes\n", b""))
             elif "rev-parse" in args:
                 proc.communicate = AsyncMock(return_value=(b"1" * 40 + b"\n", b""))
             else:
@@ -435,6 +437,7 @@ class TestUpdatesAPI:
             patch.object(updates_module.settings, "update_trusted_signers_file", signers),
             patch.object(updates_module.settings, "update_signing_principal", "release@printops"),
             patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
+            patch.object(updates_module, "install_locked_native_dependencies", new_callable=AsyncMock),
             patch.object(
                 updates_module.asyncio,
                 "create_subprocess_exec",
@@ -476,8 +479,8 @@ class TestUpdatesAPI:
             # origin is set to a fork — must be rewritten.
             if "get-url" in args and "origin" in args:
                 proc.communicate = AsyncMock(return_value=(b"git@github.com:somefork/printops.git\n", b""))
-            elif "cat-file" in args:
-                proc.communicate = AsyncMock(return_value=(b"tag\n", b""))
+            elif "cat-file" in args and "blob" in args:
+                proc.communicate = AsyncMock(return_value=(b"locked package bytes\n", b""))
             elif "rev-parse" in args:
                 proc.communicate = AsyncMock(return_value=(b"2" * 40 + b"\n", b""))
             else:
@@ -491,6 +494,7 @@ class TestUpdatesAPI:
             patch.object(updates_module.settings, "update_trusted_signers_file", signers),
             patch.object(updates_module.settings, "update_signing_principal", "release@printops"),
             patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
+            patch.object(updates_module, "install_locked_native_dependencies", new_callable=AsyncMock),
             patch.object(
                 updates_module.asyncio,
                 "create_subprocess_exec",
@@ -533,10 +537,11 @@ class TestUpdatesAPI:
             proc = MagicMock()
             if "get-url" in args and "origin" in args:
                 proc.communicate = AsyncMock(return_value=(b"git@github.com:ichwars/PrintOps.git\n", b""))
-            elif "cat-file" in args:
-                proc.communicate = AsyncMock(return_value=(b"tag\n", b""))
+            elif "cat-file" in args and "blob" in args:
+                proc.communicate = AsyncMock(return_value=(b"locked package bytes\n", b""))
             elif "rev-parse" in args:
-                proc.communicate = AsyncMock(return_value=(b"3" * 40 + b"\n", b""))
+                oid = b"a" if args[-1].endswith("^{tag}") else b"3"
+                proc.communicate = AsyncMock(return_value=(oid * 40 + b"\n", b""))
             else:
                 proc.communicate = AsyncMock(return_value=(b"", b""))
             proc.returncode = 0
@@ -548,6 +553,7 @@ class TestUpdatesAPI:
             patch.object(updates_module.settings, "update_trusted_signers_file", signers),
             patch.object(updates_module.settings, "update_signing_principal", "release@printops"),
             patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
+            patch.object(updates_module, "install_locked_native_dependencies", new_callable=AsyncMock),
             patch.object(
                 updates_module.asyncio,
                 "create_subprocess_exec",
@@ -568,7 +574,9 @@ class TestUpdatesAPI:
         assert "+refs/tags/v0.2.4b1:refs/tags/v0.2.4b1" in fetch_calls[0]["args"]
         verify_calls = [c for c in calls if "verify-tag" in c["args"]]
         assert verify_calls
-        assert verify_calls[0]["args"][-1] == "refs/tags/v0.2.4b1"
+        assert verify_calls[0]["args"][-1] == "a" * 40
+        assert any(c["args"][-1] == "a" * 40 + "^{commit}" for c in calls)
+        assert not any("npm" in c["args"] for c in calls)
         assert calls.index(verify_calls[0]) < calls.index(reset_calls[0])
 
     @pytest.mark.asyncio
@@ -642,8 +650,8 @@ class TestUpdatesAPI:
             calls.append((args, kwargs))
             proc = MagicMock(returncode=0)
             output, error = b"", b""
-            if "cat-file" in args:
-                output = b"tag\n"
+            if "cat-file" in args and "blob" in args:
+                output = b"locked package bytes\n"
             elif "rev-parse" in args:
                 output = b"4" * 40 + b"\n"
             elif str(app_dir / "scripts/vendor_pdf_runtime.py") in args:
@@ -657,6 +665,7 @@ class TestUpdatesAPI:
             patch.object(updates_module.settings, "update_trusted_signers_file", signers),
             patch.object(updates_module.settings, "update_signing_principal", "release@printops"),
             patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
+            patch.object(updates_module, "install_locked_native_dependencies", new_callable=AsyncMock),
             patch.object(updates_module.asyncio, "create_subprocess_exec", side_effect=spawn),
         ):
             await updates_module._perform_update("v1.0.0")
@@ -673,44 +682,38 @@ class TestUpdatesAPI:
             assert "signature rejected" in updates_module._update_status["error"]
 
     @pytest.mark.asyncio
-    async def test_perform_update_runs_pip_in_app_dir_not_data_dir(self, tmp_path):
-        """Native install: `requirements.txt` lives at INSTALL_PATH (the source-
-        code dir), NOT at DATA_DIR (where systemd sets DATA_DIR=INSTALL_PATH/data).
-        Pre-fix, the updater ran `pip install -r requirements.txt` with
-        `cwd=settings.base_dir`, which on a native install resolves to the data
-        dir — `requirements.txt` isn't there and pip fails with `Could not open
-        requirements file`. The fix: pip's cwd is `settings.app_dir` (the source
-        tree) so it can actually find the file.
-
-        This test mocks every subprocess so it can capture the cwd of each call
-        and assert that the pip step runs in app_dir while git steps continue
-        to run in base_dir (their existing behaviour — git walks up to find
-        `.git` so that path keeps working)."""
+    @pytest.mark.parametrize(
+        "missing", [None, "requirements.lock.txt", "requirements-native-build.lock.txt", "static/index.html"]
+    )
+    async def test_perform_update_reads_dependencies_from_verified_commit(self, tmp_path, missing):
         from backend.app.api.routes import updates as updates_module
 
-        # Set up fake install layout: app_dir has requirements.txt, data_dir is
-        # a sibling (mirroring `INSTALL_PATH=/opt/printops`, `DATA_DIR=/opt/printops/data`).
         app_dir = tmp_path / "app"
-        data_dir = tmp_path / "app" / "data"
-        app_dir.mkdir()
-        data_dir.mkdir()
-        (app_dir / "requirements.txt").write_text("fastapi\n")
+        data_dir = app_dir / "data"
+        data_dir.mkdir(parents=True)
+        (app_dir / "requirements.lock.txt").write_bytes(b"old working tree lock")
         signers = self._write_update_signers(tmp_path)
+        tag_object = "a" * 40
+        release_commit = "4" * 40
+        locks = {
+            "requirements.lock.txt": b"signed runtime lock",
+            "requirements-native-build.lock.txt": b"signed build lock",
+        }
+        calls = []
 
-        # Capture every subprocess call's cwd + the executable token.
-        calls: list[dict] = []
-
-        async def fake_create_subprocess_exec(*args, **kwargs):
-            calls.append({"args": args, "cwd": kwargs.get("cwd")})
-            proc = MagicMock()
-            if "cat-file" in args:
-                proc.communicate = AsyncMock(return_value=(b"tag\n", b""))
-            elif "rev-parse" in args:
-                proc.communicate = AsyncMock(return_value=(b"4" * 40 + b"\n", b""))
-            else:
-                proc.communicate = AsyncMock(return_value=(b"", b""))
-            proc.returncode = 0
-            return proc
+        async def run(*args, cwd, step, timeout):
+            calls.append((args, cwd))
+            process = MagicMock(returncode=0)
+            if step == "git resolve tag object":
+                return process, tag_object.encode(), b""
+            if step == "git rev-parse":
+                return process, release_commit.encode(), b""
+            if step in {"git read release lock", "git check release frontend"}:
+                oid, name = args[-1].split(":", 1)
+                assert oid == release_commit
+                process.returncode = int(name == missing)
+                return process, locks.get(name, b""), b""
+            return process, b"", b""
 
         with (
             patch.object(updates_module.settings, "base_dir", data_dir),
@@ -718,28 +721,18 @@ class TestUpdatesAPI:
             patch.object(updates_module.settings, "update_trusted_signers_file", signers),
             patch.object(updates_module.settings, "update_signing_principal", "release@printops"),
             patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
-            patch.object(
-                updates_module.asyncio,
-                "create_subprocess_exec",
-                side_effect=fake_create_subprocess_exec,
-            ),
+            patch.object(updates_module, "run_step", side_effect=run),
+            patch.object(updates_module, "install_locked_native_dependencies", new_callable=AsyncMock) as install,
         ):
-            await updates_module._perform_update("v0.2.4b1")
+            await updates_module._perform_update("v1.0.0")
 
-        # Find the pip invocation (sys.executable + "-m" + "pip" + "install").
-        pip_calls = [c for c in calls if "pip" in c["args"] and "install" in c["args"]]
-        assert pip_calls, "pip install was never invoked. Captured: " + repr([c["args"] for c in calls])
-        pip_cwd = pip_calls[0]["cwd"]
-        assert pip_cwd == str(app_dir), (
-            f"pip install must run in app_dir ({app_dir}) so it finds "
-            f"requirements.txt; got cwd={pip_cwd}. Regression to base_dir "
-            f"breaks every native-install upgrade."
-        )
-
-        # Sanity check: the requirements.txt that pip would read actually exists
-        # at the captured cwd. If this fails the cwd is wrong even if it isn't
-        # base_dir — useful diagnostic if someone refactors path handling.
-        assert (Path(pip_cwd) / "requirements.txt").exists()
+        if missing is not None:
+            install.assert_not_awaited()
+            assert all("reset" not in args for args, _ in calls)
+            assert updates_module._update_status["status"] == "error"
+            return
+        install.assert_awaited_once_with(app_dir, *locks.values(), timeout=updates_module.INSTALL_STEP_TIMEOUT)
+        assert updates_module._update_status["status"] == "complete"
 
     @pytest.mark.asyncio
     async def test_perform_update_runs_git_in_app_dir_when_data_dir_on_separate_mount(self, tmp_path):
@@ -772,8 +765,8 @@ class TestUpdatesAPI:
             proc = MagicMock()
             if "get-url" in args and "origin" in args:
                 proc.communicate = AsyncMock(return_value=(b"git@github.com:ichwars/PrintOps.git\n", b""))
-            elif "cat-file" in args:
-                proc.communicate = AsyncMock(return_value=(b"tag\n", b""))
+            elif "cat-file" in args and "blob" in args:
+                proc.communicate = AsyncMock(return_value=(b"locked package bytes\n", b""))
             elif "rev-parse" in args:
                 proc.communicate = AsyncMock(return_value=(b"5" * 40 + b"\n", b""))
             else:
@@ -787,6 +780,7 @@ class TestUpdatesAPI:
             patch.object(updates_module.settings, "update_trusted_signers_file", signers),
             patch.object(updates_module.settings, "update_signing_principal", "release@printops"),
             patch.object(updates_module, "_find_executable", return_value="/usr/bin/git"),
+            patch.object(updates_module, "install_locked_native_dependencies", new_callable=AsyncMock),
             patch.object(
                 updates_module.asyncio,
                 "create_subprocess_exec",

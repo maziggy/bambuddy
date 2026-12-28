@@ -62,6 +62,7 @@ class PrintLogEntry(Base):
     # Independent external-prompt claim; UI hints and public tokens are separate.
     confirm_prompted_at: Mapped[datetime | None] = mapped_column(DateTime)
     print_name: Mapped[str | None] = mapped_column(String(255))
+    queue_label: Mapped[str | None] = mapped_column(String(100))
     printer_name: Mapped[str | None] = mapped_column(String(255))
     printer_id: Mapped[int | None] = mapped_column(Integer)
     pause_warned_layer: Mapped[int | None] = mapped_column(Integer)

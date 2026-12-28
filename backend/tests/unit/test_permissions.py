@@ -60,6 +60,16 @@ class TestDefaultGroups:
         viewers = DEFAULT_GROUPS["Viewers"]
         assert "printers:clear_plate" not in viewers["permissions"]
 
+    def test_discovery_scan_not_in_operators(self):
+        """Subnet scanning is admin-granted only; Operators must not have it (#604)."""
+        operators = DEFAULT_GROUPS["Operators"]
+        assert "discovery:scan" not in operators["permissions"]
+
+    def test_discovery_scan_still_in_administrators(self):
+        """Administrators keep discovery:scan so it remains grantable."""
+        admins = DEFAULT_GROUPS["Administrators"]
+        assert "discovery:scan" in admins["permissions"]
+
 
 class TestPermissionCategoriesCompleteness:
     """Test that all enum permissions appear in exactly one category."""

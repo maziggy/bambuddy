@@ -75,6 +75,9 @@
     "source-map-js": "^1.2.2",
     "gcode-preview": {
       "three": "0.181.2"
+    },
+    "jsdom": {
+      "parse5": "^8.1.1"
     }
   },
   "devDependencies": {
@@ -97,7 +100,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
-    "jsdom": "^25.0.0",
+    "jsdom": "^28.1.0",
     "msw": "^2.6.0",
     "postcss": "^8.5.23",
     "tailwindcss": "^4.1.17",

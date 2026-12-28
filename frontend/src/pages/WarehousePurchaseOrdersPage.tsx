@@ -8,6 +8,7 @@ import {
   PURCHASE_ORDERS_QUERY, SHOPPING_LIST_QUERY, warehousePurchaseOrdersApi, type WarehousePurchaseOrder,
 } from '../api/procurement';
 import { useAuth } from '../contexts/AuthContext';
+import { formatOriginLabel } from '../utils/materialDemandLabels';
 import { Button, Modal, NumberField } from '../components/ui';
 import { TablePagination } from '../components/ui/TablePagination';
 import { tableBodyCellClass, tableHeaderClass, tableHeaderRowClass } from '../components/ui/tableStyles';
@@ -101,6 +102,9 @@ function PurchaseOrderTable({ id, title, empty, orders, targetId, actionsFor }: 
                       className={`${warehouseTableRowClass} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent-foreground`}>
                       <th scope="row" className={`${tableBodyCellClass} text-left`}>
                         <span className={`${warehouseTableIdentifierClass} whitespace-nowrap text-accent-foreground`}>{order.number}</span>
+                        {order.origin_label && (
+                          <div className="text-xs text-table-secondary">{formatOriginLabel(order.origin_label, t)}</div>
+                        )}
                       </th>
                       <td className={`${tableBodyCellClass} min-w-44 wrap-anywhere`}>
                         <div className={warehouseTableDescriptionClass}>{order.name}</div>

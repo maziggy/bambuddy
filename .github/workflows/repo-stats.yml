@@ -14,7 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: run-ghrs
-        uses: jgehrcke/github-repo-stats@v1.4.2
+        # jgehrcke/github-repo-stats v1.4.2
+        uses: jgehrcke/github-repo-stats@306db38ad131cab2aa5f2cd3062bf6f8aa78c1aa
         with:
           repository: ichwars/PrintOps
           ghtoken: ${{ secrets.GHRS_GITHUB_API_TOKEN }}

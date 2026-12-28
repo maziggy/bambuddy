@@ -1,5 +1,7 @@
+from time import monotonic
 from unittest.mock import MagicMock
 
+import pytest
 from daemon.nfc_reader import NFCReader, NFCState, capacity_refusal, choose_ndef
 
 
@@ -143,6 +145,23 @@ class TestWriteNtagReadBack:
         # Read from page 4 over the whole payload, after a fresh select.
         assert nfc.ntag_read_pages.call_args_list[-1].kwargs == {"start_page": 4, "num_pages": 48}
         assert nfc.reactivate_card.call_count == 3
+
+    @pytest.mark.parametrize("swap_before", ["write", "read_back"])
+    def test_swapping_tags_cannot_confirm_a_write(self, swap_before):
+        reader, nfc = TestWriteNtag()._reader()
+        original = (TestWriteNtag.UID, 0x00)
+        other = (bytes.fromhex("04AABBCCDDEEFF"), 0x00)
+        selects = [original, other] if swap_before == "write" else [original, original, other]
+        nfc.reactivate_card.side_effect = selects
+
+        assert reader.write_ntag(TestChooseNdef.V1, TestChooseNdef.V2)[0] is False
+        assert nfc.ntag_write_pages.call_count == (1 if swap_before == "read_back" else 0)
+
+    def test_expired_start_deadline_sends_no_write(self):
+        reader, nfc = TestWriteNtag()._reader()
+
+        assert reader.write_ntag(TestChooseNdef.V1, start_deadline=monotonic() - 1)[0] is False
+        nfc.ntag_write_pages.assert_not_called()
 
     def test_other_data_fails_the_write_and_names_the_page(self):
         def corrupt_page_9(written: bytes) -> bytes:

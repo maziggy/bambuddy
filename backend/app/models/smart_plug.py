@@ -4,6 +4,7 @@ from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Te
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
+from backend.app.core.encryption import decrypt_secret, encrypt_secret
 
 
 class SmartPlug(Base):
@@ -60,7 +61,10 @@ class SmartPlug(Base):
     rest_off_url: Mapped[str | None] = mapped_column(String(500), nullable=True)  # Full URL to turn OFF
     rest_off_body: Mapped[str | None] = mapped_column(Text, nullable=True)  # Request body for OFF
     rest_method: Mapped[str | None] = mapped_column(String(10), nullable=True)  # HTTP method: POST, PUT, GET
-    rest_headers: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON string of custom headers
+    # JSON string of custom headers — may embed Authorization tokens, so the
+    # whole value is encrypted at rest (fernet: prefix; legacy plaintext rows
+    # read back transparently). Use the rest_headers property, not _rest_headers_enc.
+    _rest_headers_enc: Mapped[str | None] = mapped_column("rest_headers", Text, nullable=True)
     # Status polling (optional)
     rest_status_url: Mapped[str | None] = mapped_column(String(500), nullable=True)  # GET endpoint for state
     rest_status_path: Mapped[str | None] = mapped_column(String(200), nullable=True)  # JSON path to state value
@@ -109,9 +113,11 @@ class SmartPlug(Base):
     auto_off_after_drying: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     off_delay_after_drying_minutes: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
 
-    # Optional auth (some Tasmota configs require it)
+    # Optional auth (some Tasmota configs require it). The password is
+    # encrypted at rest (fernet: prefix; legacy plaintext rows read back
+    # transparently). Use the password property, not _password_enc.
     username: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    password: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    _password_enc: Mapped[str | None] = mapped_column("password", Text, nullable=True)
 
     # Power alerts
     power_alert_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -146,6 +152,24 @@ class SmartPlug(Base):
     # Relationship
     printer: Mapped["Printer"] = relationship(back_populates="smart_plugs")
     equipment: Mapped["Equipment"] = relationship()
+
+    @property
+    def password(self) -> str | None:
+        """Decrypted plug password (legacy plaintext passes through)."""
+        return decrypt_secret(self._password_enc)
+
+    @password.setter
+    def password(self, value: str | None) -> None:
+        self._password_enc = encrypt_secret(value)
+
+    @property
+    def rest_headers(self) -> str | None:
+        """Decrypted custom-header JSON string (legacy plaintext passes through)."""
+        return decrypt_secret(self._rest_headers_enc)
+
+    @rest_headers.setter
+    def rest_headers(self, value: str | None) -> None:
+        self._rest_headers_enc = encrypt_secret(value)
 
 
 from backend.app.models.equipment import Equipment  # noqa: E402

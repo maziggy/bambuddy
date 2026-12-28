@@ -2,7 +2,20 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Select, String, Text, func, select
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Select,
+    String,
+    Text,
+    false,
+    func,
+    select,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -26,6 +39,20 @@ class LibraryFolder(Base):
     # Link to project or archive
     project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True)
     archive_id: Mapped[int | None] = mapped_column(ForeignKey("print_archives.id", ondelete="SET NULL"), nullable=True)
+
+    # Who owns the folder (#624). ``library:read_own`` could not mean anything for
+    # folders while they had no owner, so every caller saw every folder — and with
+    # it the upload targets pointing into other people's project structures.
+    #
+    # NULL means "no owner": folders that existed before this column, and folders
+    # created through an API key without a user. They stay visible to everyone; a
+    # migration that hid them would make a library disappear on upgrade.
+    created_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # Shared with everyone. A switch, not an ACL: per-folder read/write grants are
+    # deliberately not modelled here.
+    shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
@@ -99,6 +126,12 @@ class LibraryFile(Base):
     """File stored in the library."""
 
     __tablename__ = "library_files"
+    __table_args__ = (
+        # The folder visibility check asks "does this folder hold files of mine?",
+        # once per folder that fails the cheaper alternatives. Without this
+        # composite lookup that is a full scan of the file table per folder (#624).
+        Index("ix_library_files_folder_owner", "folder_id", "created_by_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     folder_id: Mapped[int | None] = mapped_column(ForeignKey("library_folders.id", ondelete="CASCADE"), nullable=True)
@@ -151,6 +184,10 @@ class LibraryFile(Base):
     # NOT written into ``file_metadata``: that holds what was parsed out of the
     # file, and a user's assertion must not become indistinguishable from it.
     variant_target_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # The file's own G-code clears the build plate when it ends (#630). A queued
+    # job inherits this unless it says otherwise, so the plate-clear gate stops
+    # waiting for a confirmation that the print already performed.
+    clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # User tracking (Issue #206)
     created_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

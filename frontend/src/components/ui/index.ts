@@ -45,6 +45,8 @@ export { TextField, controlClass } from './TextField';
 export type { TextFieldProps } from './TextField';
 export { TimeField } from './TimeField';
 export type { TimeFieldProps } from './TimeField';
+export { Tooltip } from './Tooltip';
+export type { TooltipProps } from './Tooltip';
 export {
   addDays,
   addMonthsClamped,

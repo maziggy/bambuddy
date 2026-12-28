@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.core.config import settings
+from backend.app.core.encryption import decrypt_secret
 from backend.app.core.logging_filters import (
     URL_CREDENTIALS_PATTERN,
     redact_log_secrets,
@@ -264,17 +265,21 @@ async def collect_sensitive_strings(db: AsyncSession) -> dict[str, str]:
     """
     sensitive_strings: dict[str, str] = {}
 
-    # Printer names, serial numbers, IP addresses, and access codes
+    # Printer names, serial numbers, IP addresses, and access codes. The raw
+    # encrypted column is selected (the access_code property cannot be used in
+    # a column select) and decrypted here so the plaintext code keeps getting
+    # redacted from logs once encryption at rest is enabled.
     result = await db.execute(
-        select(Printer.name, Printer.serial_number, Printer.ip_address, Printer.access_code, Printer.model)
+        select(Printer.name, Printer.serial_number, Printer.ip_address, Printer._access_code_enc, Printer.model)
     )
-    for name, serial, ip_address, access_code, model in result.all():
+    for name, serial, ip_address, access_code_enc, model in result.all():
         if name and not _is_model_name(name, model):
             sensitive_strings[name] = "[PRINTER]"
         if serial:
             sensitive_strings[serial] = "[SERIAL]"
         if ip_address:
             sensitive_strings[ip_address] = "[IP]"
+        access_code = decrypt_secret(access_code_enc)
         if access_code:
             sensitive_strings[access_code] = "[ACCESS_CODE]"
 
@@ -294,6 +299,8 @@ async def collect_sensitive_strings(db: AsyncSession) -> dict[str, str]:
     for key, value in result.all():
         key_lower = str(key).lower()
         if value and any(marker in key_lower for marker in ("token", "secret", "password", "api_key", "access_code")):
-            sensitive_strings[str(value)] = "[CREDENTIAL]"
+            plaintext = decrypt_secret(str(value))
+            if plaintext:
+                sensitive_strings[str(plaintext)] = "[CREDENTIAL]"
 
     return sensitive_strings

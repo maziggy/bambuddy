@@ -7,7 +7,7 @@ import { FilamentSwatch } from '../FilamentSwatch';
 import { buildFilamentBackground, FILAMENT_EFFECT_OPTIONS } from '../filamentSwatchHelpers';
 import { getSwatchStyle } from '../../utils/colors';
 import { compareInventoryColors } from '../../utils/inventoryColorSort';
-import { ColorInput, LegacySelect, TextField } from '../ui';
+import { ColorInput, LegacySelect, TextField, Tooltip } from '../ui';
 
 /** Parse user paste from 3dfilamentprofiles.com etc.: split on commas/whitespace,
  *  drop the leading `#`, accept 6/8-char hex, lowercase. Returns null when no
@@ -307,18 +307,19 @@ export function ColorSection({
           </div>
           <div className="flex flex-wrap gap-1.5">
             {recentColors.map(color => (
-              <button
-                key={color.hex}
-                type="button"
-                onClick={() => selectColor(color.hex, color.name)}
-                className={`w-6 h-6 rounded border-2 transition-all hover:opacity-80 ${
-                  isSelected(color.hex)
-                    ? 'border-bambu-green ring-1 ring-bambu-green/30 scale-110'
-                    : 'border-bambu-dark-tertiary'
-                }`}
-                style={swatchStyle(color.hex)}
-                title={color.name}
-              />
+              <Tooltip key={color.hex} label={color.name}>
+                <button
+                  type="button"
+                  onClick={() => selectColor(color.hex, color.name)}
+                  aria-label={color.name}
+                  className={`w-6 h-6 rounded border-2 transition-all hover:opacity-80 ${
+                    isSelected(color.hex)
+                      ? 'border-bambu-green ring-1 ring-bambu-green/30 scale-110'
+                      : 'border-bambu-dark-tertiary'
+                  }`}
+                  style={swatchStyle(color.hex)}
+                />
+              </Tooltip>
             ))}
           </div>
         </div>
@@ -359,34 +360,28 @@ export function ColorSection({
             </div>
           </div>
           <div id={catalogPaletteId} className="flex flex-wrap gap-1.5">
-            {catalogSearchResults.map(color => (
-              <button
-                key={catalogColorKey(color)}
-                type="button"
-                onClick={() => selectColor(color.hex, color.name, color.extra_colors, color.effect_type)}
-                className={`w-6 h-6 rounded border-2 transition-all hover:opacity-80 hover:z-20 relative group ${
-                  isSelected(color.hex)
-                    ? 'border-bambu-green ring-1 ring-bambu-green/30 scale-110'
-                    : 'border-bambu-dark-tertiary'
-                }`}
-                style={swatchStyle(color.hex)}
-                title={
-                  color.manufacturer && color.material
-                    ? `${color.name} (${color.manufacturer} — ${color.material})`
-                    : color.manufacturer
-                    ? `${color.name} (${color.manufacturer})`
-                    : color.name
-                }
-              >
-                <span className="absolute -bottom-7 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-20 shadow-lg text-white">
-                  {color.manufacturer && color.material
-                    ? `${color.name} (${color.manufacturer} — ${color.material})`
-                    : color.manufacturer
-                    ? `${color.name} (${color.manufacturer})`
-                    : color.name}
-                </span>
-              </button>
-            ))}
+            {catalogSearchResults.map(color => {
+              const label = color.manufacturer && color.material
+                ? `${color.name} (${color.manufacturer} — ${color.material})`
+                : color.manufacturer
+                ? `${color.name} (${color.manufacturer})`
+                : color.name;
+              return (
+                <Tooltip key={catalogColorKey(color)} label={label}>
+                  <button
+                    type="button"
+                    onClick={() => selectColor(color.hex, color.name, color.extra_colors, color.effect_type)}
+                    aria-label={label}
+                    className={`w-6 h-6 rounded border-2 transition-all hover:opacity-80 ${
+                      isSelected(color.hex)
+                        ? 'border-bambu-green ring-1 ring-bambu-green/30 scale-110'
+                        : 'border-bambu-dark-tertiary'
+                    }`}
+                    style={swatchStyle(color.hex)}
+                  />
+                </Tooltip>
+              );
+            })}
             {catalogSearchResults.length === 0 && (
               <p className="text-sm text-bambu-gray py-1">{t('inventory.noColorsFound')}</p>
             )}
@@ -413,22 +408,19 @@ export function ColorSection({
           </div>
           <div className="flex flex-wrap gap-1.5">
             {filteredFallbackColors.map(color => (
-              <button
-                key={color.hex}
-                type="button"
-                onClick={() => selectColor(color.hex, color.name)}
-                className={`w-6 h-6 rounded border-2 transition-all hover:opacity-80 hover:z-20 relative group ${
-                  isSelected(color.hex)
-                    ? 'border-bambu-green ring-1 ring-bambu-green/30 scale-110'
-                    : 'border-bambu-dark-tertiary'
-                }`}
-                style={swatchStyle(color.hex)}
-                title={color.name}
-              >
-                <span className="absolute -bottom-7 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-bambu-dark-secondary border border-bambu-dark-tertiary rounded text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-20 shadow-lg text-white">
-                  {color.name}
-                </span>
-              </button>
+              <Tooltip key={color.hex} label={color.name}>
+                <button
+                  type="button"
+                  onClick={() => selectColor(color.hex, color.name)}
+                  aria-label={color.name}
+                  className={`w-6 h-6 rounded border-2 transition-all hover:opacity-80 ${
+                    isSelected(color.hex)
+                      ? 'border-bambu-green ring-1 ring-bambu-green/30 scale-110'
+                      : 'border-bambu-dark-tertiary'
+                  }`}
+                  style={swatchStyle(color.hex)}
+                />
+              </Tooltip>
             ))}
             {filteredFallbackColors.length === 0 && (
               <p className="text-sm text-bambu-gray py-1">{t('inventory.noColorsFound')}</p>

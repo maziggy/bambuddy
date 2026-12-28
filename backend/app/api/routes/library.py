@@ -90,6 +90,7 @@ from backend.app.services.design_settings import (
     record_process_changes,
 )
 from backend.app.services.library_archive_folders import read_archive_folders
+from backend.app.services.library_folder_access import folder_is_manageable, folder_read_conditions
 from backend.app.services.library_folder_move import lock_folder_tree_for_move, validate_folder_move
 from backend.app.services.library_previews import generate_pdf_thumbnail
 from backend.app.services.library_queue_references import (
@@ -106,14 +107,14 @@ from backend.app.services.slice_formats import (
     unsliceable_detail,
 )
 from backend.app.services.slice_output_check import imported_high_flow_profile, slicer_output_error
-from backend.app.services.slicer_3mf_convert import (
-    PROJECT_SETTINGS_INHERIT_KEYS,
-    sanitize_project_settings_sentinels as _sanitize_project_settings_sentinels,
+from backend.app.services.slicer_3mf_convert import PROJECT_SETTINGS_INHERIT_KEYS
+from backend.app.services.slicer_mixed_recipes import (
+    MixedRecipeError,
+    mixed_recipe_metadata,
+    prepare_mixed_recipe_slice,
+    verify_mixed_recipe_slice,
 )
-from backend.app.services.slicer_profile_patch import (
-    patch_process_support_settings as _patch_process_support_settings,
-    patch_requested_filament_profiles,
-)
+from backend.app.services.slicer_profile_patch import patch_requested_filament_profiles, prepare_3mf_slice
 from backend.app.services.slicer_support_interface import (
     SupportInterfaceSliceError,
     output_uses_support_interface,
@@ -144,6 +145,7 @@ from backend.app.utils.threemf_tools import (
     extract_project_filaments_from_3mf,
     extract_source_filament_slots,
     extract_support_filament_slots_from_3mf,
+    model_plate_names_and_objects,
     preview_metadata_from_3mf,
     slice_filament_is_used,
 )
@@ -820,6 +822,9 @@ async def list_folders(
         select(LibraryFolder, Project.name, PrintArchive.id, PrintArchive.print_name)
         .outerjoin(Project, LibraryFolder.project_id == Project.id)
         .outerjoin(PrintArchive, and_(LibraryFolder.archive_id == PrintArchive.id, *archive_read_criteria(visibility)))
+        # The tree is also the upload-target picker, so it carries the same
+        # ownership rule as everything else (#624).
+        .where(*folder_read_conditions(visibility))
         .order_by(LibraryFolder.name)
     )
     rows = result.all()
@@ -859,17 +864,21 @@ async def list_folders(
             external_path=folder.external_path,
             external_readonly=folder.external_readonly,
             file_count=file_counts.get(folder.id, 0),
+            created_by_id=folder.created_by_id,
+            shared=bool(folder.shared),
             latest_activity_at=own_activity,
             children=[],
         )
         folder_map[folder.id] = folder_item
 
-    # Link children to parents
+    # Link children to parents. A folder whose parent is filtered out is promoted
+    # to a root instead of vanishing: whoever may see a folder must be able to
+    # reach it, even when its parent belongs to someone else (#624).
     for folder, _, _, _ in rows:
         folder_item = folder_map[folder.id]
-        if folder.parent_id is None:
+        if folder.parent_id is None or folder.parent_id not in folder_map:
             root_folders.append(folder_item)
-        elif folder.parent_id in folder_map:
+        else:
             folder_map[folder.parent_id].children.append(folder_item)
 
     # Recursive newest-descendant bubble (#2680). Post-order: a folder's activity
@@ -915,7 +924,7 @@ async def get_folders_by_project(
         select(LibraryFolder, Project.name, PrintArchive.id)
         .outerjoin(Project, LibraryFolder.project_id == Project.id)
         .outerjoin(PrintArchive, and_(LibraryFolder.archive_id == PrintArchive.id, *archive_read_criteria(visibility)))
-        .where(LibraryFolder.project_id == project_id)
+        .where(LibraryFolder.project_id == project_id, *folder_read_conditions(visibility))
         .order_by(LibraryFolder.name)
     )
     rows = result.all()
@@ -952,6 +961,8 @@ async def get_folders_by_project(
                 external_readonly=folder.external_readonly,
                 external_show_hidden=folder.external_show_hidden,
                 file_count=file_count,
+                created_by_id=folder.created_by_id,
+                shared=bool(folder.shared),
                 latest_activity_at=latest_activity_at,
                 created_at=folder.created_at,
                 updated_at=folder.updated_at,
@@ -1011,6 +1022,11 @@ async def create_folder(
         parent_id=data.parent_id,
         project_id=data.project_id,
         archive_id=data.archive_id,
+        # The creator owns the folder, so library:read_own finally means something
+        # for the tree too (#624). Resolved identity, not the raw actor: an API key
+        # owned by a user creates folders for that user. Only a key without an
+        # owner leaves the folder unowned.
+        created_by_id=visibility.user.id if visibility.user is not None else None,
     )
     db.add(folder)
     await db.commit()
@@ -1028,6 +1044,8 @@ async def create_folder(
         external_path=folder.external_path,
         external_readonly=folder.external_readonly,
         external_show_hidden=folder.external_show_hidden,
+        created_by_id=folder.created_by_id,
+        shared=bool(folder.shared),
         file_count=0,
         # New folder has no files yet — fall back to the folder's own
         # updated_at so this matches the list-route semantics (#1770).
@@ -1055,7 +1073,8 @@ async def get_folder(
         select(LibraryFolder, Project.name, PrintArchive.id, PrintArchive.print_name)
         .outerjoin(Project, LibraryFolder.project_id == Project.id)
         .outerjoin(PrintArchive, and_(LibraryFolder.archive_id == PrintArchive.id, *archive_read_criteria(visibility)))
-        .where(LibraryFolder.id == folder_id)
+        # Same visibility rule as the tree: an id is not a permission (#624).
+        .where(LibraryFolder.id == folder_id, *folder_read_conditions(visibility))
     )
     row = result.one_or_none()
 
@@ -1091,6 +1110,8 @@ async def get_folder(
         external_readonly=folder.external_readonly,
         external_show_hidden=folder.external_show_hidden,
         file_count=file_count,
+        created_by_id=folder.created_by_id,
+        shared=bool(folder.shared),
         latest_activity_at=latest_activity_at,
         created_at=folder.created_at,
         updated_at=folder.updated_at,
@@ -1202,6 +1223,23 @@ async def update_folder(
                     raise HTTPException(status_code=404, detail="Project not found")
                 folder.project_id = data.project_id
 
+        # Sharing and assigning a folder decide who else sees it, so they are an
+        # administrative action (#624). 0 clears the owner, which makes the folder
+        # visible to everyone again.
+        if data.created_by_id is not None or data.shared is not None:
+            if not folder_is_manageable(visibility):
+                raise HTTPException(403, "Only users who can manage all library folders can change ownership")
+        if data.created_by_id is not None:
+            if data.created_by_id == 0:
+                folder.created_by_id = None
+            else:
+                owner = await db.execute(select(User.id).where(User.id == data.created_by_id))
+                if owner.scalar_one_or_none() is None:
+                    raise HTTPException(404, "User not found")
+                folder.created_by_id = data.created_by_id
+        if data.shared is not None:
+            folder.shared = data.shared
+
         if data.archive_id is not None:
             if data.archive_id == 0:
                 if folder.archive_id in await visible_archive_names(db, [folder.archive_id], visibility):
@@ -1248,6 +1286,8 @@ async def update_folder(
         external_readonly=folder.external_readonly,
         external_show_hidden=folder.external_show_hidden,
         file_count=file_count,
+        created_by_id=folder.created_by_id,
+        shared=bool(folder.shared),
         latest_activity_at=latest_activity_at,
         created_at=folder.created_at,
         updated_at=folder.updated_at,
@@ -1445,7 +1485,7 @@ async def create_external_folder(
     # /api/v1/library/folders). LIBRARY_UPLOAD was always the wrong scope —
     # SETTINGS_UPDATE is the admin-class gate that already protects every
     # other host-affecting setting (SMTP, LDAP, cloud, smart plugs).
-    _: User | None = Depends(require_permission_if_auth_enabled(Permission.SETTINGS_UPDATE)),
+    operator: User | None = Depends(require_permission_if_auth_enabled(Permission.SETTINGS_UPDATE)),
 ):
     """Create an external folder that points to a host directory."""
     resolved = _validate_external_path(data.external_path)
@@ -1473,6 +1513,9 @@ async def create_external_folder(
         external_path=str(resolved),
         external_readonly=data.readonly,
         external_show_hidden=data.show_hidden,
+        # Registering a host directory is an operator capability, so the folder
+        # belongs to that operator rather than to nobody (#624).
+        created_by_id=operator.id if operator else None,
     )
     db.add(folder)
     await db.commit()
@@ -1488,6 +1531,8 @@ async def create_external_folder(
         external_path=folder.external_path,
         external_readonly=folder.external_readonly,
         external_show_hidden=folder.external_show_hidden,
+        created_by_id=folder.created_by_id,
+        shared=bool(folder.shared),
         file_count=0,
         # Newly-created external folder hasn't been scanned yet — fall back
         # to the folder's own updated_at (#1770).
@@ -1680,6 +1725,7 @@ async def list_files(
                 print_time_seconds=print_time,
                 filament_used_grams=filament_grams,
                 sliced_for_model=sliced_for_model,
+                clears_plate=bool(f.clears_plate),
                 tags=[TagSummary(id=t.id, name=t.name) for t in f.tags],
                 variant_group_id=f.variant_group_id,
                 variant_count=variant_counts.get(f.variant_group_id, 0) if f.variant_group_id else 0,
@@ -1908,6 +1954,9 @@ async def extract_zip_file(
 
     visibility = await resolve_row_visibility(db, access.user, access.api_key)
     account = capture_account(visibility.user)
+    # Folders this upload creates belong to the uploader (#624), so another user
+    # with library:read_own does not inherit the project structure of a zip dump.
+    uploader_id = visibility.user.id if visibility.user is not None else None
 
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="Only ZIP files are supported")
@@ -1970,7 +2019,7 @@ async def extract_zip_file(
                 zip_folder_id = existing_folder.id
                 logger.info("Reusing existing folder '%s' with id=%s", zip_folder_name, zip_folder_id)
             else:
-                new_folder = LibraryFolder(name=zip_folder_name, parent_id=folder_id)
+                new_folder = LibraryFolder(name=zip_folder_name, parent_id=folder_id, created_by_id=uploader_id)
                 db.add(new_folder)
                 await db.flush()
                 await db.commit()  # Commit folder creation immediately
@@ -2025,7 +2074,9 @@ async def extract_zip_file(
                                     if existing_folder:
                                         current_parent = existing_folder.id
                                     else:
-                                        new_folder = LibraryFolder(name=part, parent_id=current_parent)
+                                        new_folder = LibraryFolder(
+                                            name=part, parent_id=current_parent, created_by_id=uploader_id
+                                        )
                                         db.add(new_folder)
                                         await db.flush()
                                         current_parent = new_folder.id
@@ -2437,6 +2488,7 @@ async def get_library_file_plates(
             Permission.LIBRARY_READ_OWN,
         )
     ),
+    for_slice: bool = False,
 ):
     """Get available plates from a multi-plate 3MF library file.
 
@@ -2461,11 +2513,14 @@ async def get_library_file_plates(
     plates = []
     embedded_presets: dict[str, str | None] = {"printer": None, "process": None}
     preview_metadata = {}
+    recipe_metadata = {}
     try:
         with zipfile.ZipFile(file_path, "r") as zf:
             namelist = zf.namelist()
             embedded_presets = extract_embedded_presets_from_3mf(zf)
             preview_metadata = preview_metadata_from_3mf(zf)
+            if for_slice:
+                recipe_metadata = mixed_recipe_metadata(zf)
 
             # Find all plate gcode files to determine available plates
             gcode_files = [n for n in namelist if n.startswith("Metadata/plate_") and n.endswith(".gcode")]
@@ -2506,7 +2561,7 @@ async def get_library_file_plates(
                         plate_indices.append(index)
 
             if not plate_indices:
-                return {**summary, **preview_metadata}
+                return {**summary, **preview_metadata, **recipe_metadata}
 
             plate_indices.sort()
 
@@ -2517,41 +2572,7 @@ async def get_library_file_plates(
             if "Metadata/model_settings.config" in namelist:
                 try:
                     model_root = read_xml_member(zf, "Metadata/model_settings.config")
-                    for obj_elem in model_root.findall(".//object"):
-                        obj_id = obj_elem.get("id")
-                        if not obj_id:
-                            continue
-                        name_meta = obj_elem.find("metadata[@key='name']")
-                        obj_name = name_meta.get("value") if name_meta is not None else None
-                        if obj_name:
-                            object_names_by_id[obj_id] = obj_name
-
-                    for plate_elem in model_root.findall(".//plate"):
-                        plater_id = None
-                        plater_name = None
-                        for meta in plate_elem.findall("metadata"):
-                            key = meta.get("key")
-                            value = meta.get("value")
-                            if key == "plater_id" and value:
-                                try:
-                                    plater_id = int(value)
-                                except ValueError:
-                                    pass  # Ignore plate with non-numeric plater_id
-                            elif key == "plater_name" and value:
-                                plater_name = value.strip()
-                        if plater_id is not None and plater_name:
-                            plate_names[plater_id] = plater_name
-
-                        if plater_id is not None:
-                            for instance_elem in plate_elem.findall("model_instance"):
-                                for inst_meta in instance_elem.findall("metadata"):
-                                    if inst_meta.get("key") == "object_id":
-                                        obj_id = inst_meta.get("value")
-                                        if not obj_id:
-                                            continue
-                                        plate_object_ids.setdefault(plater_id, [])
-                                        if obj_id not in plate_object_ids[plater_id]:
-                                            plate_object_ids[plater_id].append(obj_id)
+                    plate_names, plate_object_ids, object_names_by_id = model_plate_names_and_objects(model_root)
                 except Exception:
                     pass  # model_settings.config is optional; skip if missing or malformed
 
@@ -2691,6 +2712,7 @@ async def get_library_file_plates(
         "embedded_printer": embedded_presets["printer"],
         "embedded_process": embedded_presets["process"],
         **preview_metadata,
+        **recipe_metadata,
     }
 
 
@@ -3118,6 +3140,16 @@ async def _run_slicer_with_fallback(
         raise HTTPException(status_code=400, detail="Embedded settings can only be used with 3MF files")
     embedded_mode = bool(request.use_embedded_settings and is_3mf)
     preferred = (await get_setting(db, "preferred_slicer")) or "bambu_studio"
+    expected_recipes = None
+    if request.mixed_recipe_edits is not None:
+        if not embedded_mode or not request.export_3mf or preferred != "bambu_studio":
+            raise HTTPException(400, "Mixing recipes require a 3MF export using the embedded profiles in Bambu Studio.")
+        try:
+            model_bytes, expected_recipes = await asyncio.to_thread(
+                prepare_mixed_recipe_slice, model_bytes, request.mixed_recipe_edits
+            )
+        except MixedRecipeError as exc:
+            raise HTTPException(400, str(exc)) from exc
     if not embedded_mode and preferred == "bambu_studio" and request.bed_type in ORCA_ONLY_BED_TYPES:
         raise HTTPException(400, f"{request.bed_type} requires OrcaSlicer. Select a Bambu Studio build plate.")
     user: User | None = None
@@ -3154,29 +3186,11 @@ async def _run_slicer_with_fallback(
     high_flow = preferred == "orcaslicer" and imported_high_flow_profile(request.printer_preset, presets.get("printer"))
     api_url = await require_slicer_api_url(db, preferred)
 
-    # Keep plate definitions and embedded defaults in the source 3MF. Stripping
-    # model_settings, project_settings or slice_info can make the CLI exit without
-    # a result and trigger a fallback to the wrong printer. --load-settings
-    # overrides the selected profiles while retaining the rest of the model.
     primary_bytes = model_bytes
     if is_3mf:
-        # Strip known inherit/active-filament index markers from
-        # Metadata/project_settings.config so the CLI's StaticPrintConfig
-        # range validator accepts the file (#1201). Surgical — keeps the
-        # config present, just removes the offending keys; the supplied
-        # --load-settings (and the fallback's embedded values for keys we
-        # didn't touch) still drive the slice.
-        primary_bytes = _sanitize_project_settings_sentinels(primary_bytes)
-
-        # #1881: preserve the source 3MF's support configuration on top of
-        # the picked process preset. Bambu's shipped process presets set
-        # `enable_support: 0` by default (supports are a per-print, not
-        # per-quality, decision); `--load-settings` is authoritative so
-        # without patching, the source's `enable_support: 1` + support-slot
-        # assignments get discarded and the slice comes out single-material
-        # with a PVA slot loaded but never used.
-        if not embedded_mode:
-            presets["process"] = _patch_process_support_settings(presets["process"], primary_bytes)
+        primary_bytes, process_profile = prepare_3mf_slice(model_bytes, presets.get("process"))
+        if process_profile is not None:
+            presets["process"] = process_profile
 
     # #1493: cross-nozzle-class re-slice (single <-> dual). Without
     # intervention the slicer rejects with either "G-code in unprintable
@@ -3442,6 +3456,11 @@ async def _run_slicer_with_fallback(
         await service.close()
 
     _raise_for_unsafe_slicer_output(result.content, request, used_embedded_settings, require_high_flow=high_flow)
+    if expected_recipes is not None:
+        try:
+            await asyncio.to_thread(verify_mixed_recipe_slice, result.content, expected_recipes)
+        except MixedRecipeError as exc:
+            raise HTTPException(422, str(exc)) from exc
     if (
         request.add_support_interface_filament
         and request.export_3mf
@@ -4241,6 +4260,7 @@ async def get_file(
         print_time_seconds=print_time,
         filament_used_grams=filament_grams,
         sliced_for_model=sliced_for_model,
+        clears_plate=bool(file.clears_plate),
     )
 
 
@@ -4302,6 +4322,16 @@ async def update_file(
 
     if "external_url" in data.model_fields_set:
         file.external_url = data.external_url
+
+    # Declaring that the file clears its own plate is the same claim about the
+    # machine as confirming a plate, so it needs printers:clear_plate — and only
+    # when switching it on (#630).
+    if data.clears_plate is not None:
+        if data.clears_plate and not file.clears_plate:
+            from backend.app.api.queue_validation import require_clear_plate_permission
+
+            await require_clear_plate_permission(db, user)
+        file.clears_plate = data.clears_plate
 
     await db.commit()
     await db.refresh(file)

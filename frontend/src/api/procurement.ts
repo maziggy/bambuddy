@@ -74,6 +74,18 @@ export interface ProcurementOffer extends ProcurementOfferDraft {
   supplier: Supplier;
 }
 
+export interface ShoppingListDemand {
+  id: number;
+  origin: MaterialDemandOrigin;
+  origin_id: number;
+  origin_number: string;
+  source_key: string;
+  required_quantity: string;
+  covered_quantity: string;
+  shortage_quantity: string;
+  transferred_quantity: string;
+}
+
 export interface WarehouseShoppingItem {
   id: number;
   resource_kind: 'material';
@@ -83,6 +95,35 @@ export interface WarehouseShoppingItem {
   quantity: string;
   unit_code: string;
   unit_label: string;
+  demands: ShoppingListDemand[];
+}
+
+export type MaterialDemandOrigin = 'offer' | 'order';
+
+export interface MaterialDemandLine {
+  source_key: string;
+  description: string | null;
+  resource_kind: 'filament' | 'small_part';
+  small_part_id: number | null;
+  unit_code: string;
+  required_quantity: string;
+  covered_quantity: string;
+  shortage_quantity: string;
+  transferable: boolean;
+}
+
+export interface MaterialDemandReport {
+  origin: MaterialDemandOrigin;
+  origin_id: number;
+  origin_number: string;
+  checked_at: string;
+  lines: MaterialDemandLine[];
+}
+
+export interface ShoppingListHandoffResult {
+  items: WarehouseShoppingItem[];
+  demands: ShoppingListDemand[];
+  skipped: MaterialDemandLine[];
 }
 
 export interface WarehousePurchaseOrder {
@@ -98,6 +139,7 @@ export interface WarehousePurchaseOrder {
   quantity: string;
   unit_code: string;
   unit_label: string;
+  origin_label: string | null;
 }
 
 function queryString<T extends object>(params: T): string {
@@ -189,6 +231,23 @@ export const warehousePurchaseOrdersApi = {
   create: (itemId: number) => request<WarehousePurchaseOrder>(
     `/warehouse-shopping-list/${itemId}/purchase-order`, { method: 'POST' },
   ),
+};
+
+export const materialDemandApi = {
+  forOffer: (id: number) => request<MaterialDemandReport>(`/offers/${id}/material-demand`),
+  forOrder: (id: number) => request<MaterialDemandReport>(`/orders/${id}/material-demand`),
+};
+
+export const warehouseShoppingHandoffApi = {
+  handoff: (origin: MaterialDemandOrigin, originId: number, sourceKeys?: string[]) =>
+    request<ShoppingListHandoffResult>('/warehouse-shopping-list/handoff', {
+      method: 'POST',
+      body: JSON.stringify({
+        origin,
+        origin_id: originId,
+        ...(sourceKeys === undefined ? {} : { source_keys: sourceKeys }),
+      }),
+    }),
 };
 
 export const warehouseShoppingListApi = {

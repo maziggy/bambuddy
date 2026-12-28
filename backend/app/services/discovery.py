@@ -18,9 +18,48 @@ import socket
 import struct
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import islice
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+# Explicit allowlist instead of ipaddress.is_private: in newer Python the
+# documentation/reserved ranges (203.0.113.0/24, 2001:db8::/32, …) also count
+# as "private", which would let a scan probe them.
+_SCAN_ALLOWED_RANGES = {
+    4: (
+        ipaddress.ip_network("10.0.0.0/8"),
+        ipaddress.ip_network("172.16.0.0/12"),
+        ipaddress.ip_network("192.168.0.0/16"),
+    ),
+    6: (ipaddress.ip_network("fc00::/7"),),
+}
+
+
+def validate_scan_subnet(subnet: str) -> ipaddress.IPv4Network | ipaddress.IPv6Network:
+    """Restrict subnet scans to private/LAN ranges (RFC1918 + IPv6 ULA).
+
+    The scan turns the PrintOps host into a per-host HTTP prober with the
+    results reflected to the caller, so arbitrary CIDRs make it an internal
+    network scanner. Only RFC1918 and fc00::/7 ranges are accepted; public,
+    loopback and link-local (169.254.0.0/16 — covers the cloud-metadata
+    segment) ranges are rejected, as is any range containing a known
+    cloud-metadata endpoint (e.g. fd00:ec2::254 inside ULA).
+
+    Raises ValueError with a user-facing message otherwise.
+    """
+    from backend.app.api.routes._url_safety import CLOUD_METADATA_IPS
+
+    try:
+        network = ipaddress.ip_network(subnet, strict=False)
+    except ValueError as error:
+        raise ValueError(f"Invalid subnet {subnet!r}: expected CIDR notation") from error
+    if not any(network.subnet_of(candidate) for candidate in _SCAN_ALLOWED_RANGES[network.version]):
+        raise ValueError("Subnet scans are restricted to private LAN ranges (RFC1918 / ULA)")
+    for metadata_ip in CLOUD_METADATA_IPS:
+        if metadata_ip.version == network.version and metadata_ip in network:
+            raise ValueError("Subnet scans must not include cloud metadata endpoints")
+    return network
 
 
 def is_running_in_docker() -> bool:
@@ -317,6 +356,7 @@ class SubnetScanner:
     # Bambu printer ports
     MQTT_PORT = 8883
     FTP_PORT = 990
+    MAX_HOSTS = 1024
 
     def __init__(self):
         self._discovered: dict[str, DiscoveredPrinter] = {}
@@ -350,19 +390,15 @@ class SubnetScanner:
         if self._running:
             return []
 
+        network = validate_scan_subnet(subnet)
+
         self._running = True
         self._discovered.clear()
         self._scanned = 0
 
         try:
-            network = ipaddress.ip_network(subnet, strict=False)
-            hosts = list(network.hosts())
+            hosts = list(islice(network.hosts(), self.MAX_HOSTS))
             self._total = len(hosts)
-
-            if self._total > 1024:
-                logger.warning("Subnet %s has %s hosts, limiting to /22 (1024 hosts)", subnet, self._total)
-                self._total = 1024
-                hosts = hosts[:1024]
 
             logger.info("Starting subnet scan of %s (%s hosts)", subnet, self._total)
 

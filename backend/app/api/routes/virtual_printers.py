@@ -233,8 +233,7 @@ async def create_virtual_printer(
     # match the printer's code. The UI now renders the field read-only when a
     # target is set; this is the belt-and-braces backstop for any non-UI client.
     effective_access_code = body.access_code
-    if body.mode != "proxy" and target_printer is not None:
-        effective_access_code = target_printer.access_code
+    inherit_target = target_printer if body.mode != "proxy" else None
 
     # Generate next serial suffix
     result = await db.execute(select(VirtualPrinter.serial_suffix).order_by(VirtualPrinter.id.desc()))
@@ -271,6 +270,14 @@ async def create_virtual_printer(
         serial_suffix=new_suffix,
         position=next_pos,
     )
+    if inherit_target is not None:
+        # Copy the stored ciphertext verbatim (not inherit_target.access_code,
+        # which the property setter would re-encrypt into a different fernet:
+        # token for the same plaintext). The startup backfill in
+        # core/database.py compares the raw columns, so identical bytes keep
+        # it a no-op; the decrypting VirtualPrinter.access_code property makes
+        # both forms equivalent at runtime.
+        vp._access_code_enc = inherit_target._access_code_enc
     db.add(vp)
     await db.commit()
     await db.refresh(vp)
@@ -547,7 +554,9 @@ async def update_virtual_printer(
         result = await db.execute(select(PrinterModelAC).where(PrinterModelAC.id == vp.target_printer_id))
         target_for_ac = result.scalar_one_or_none()
         if target_for_ac is not None and vp.access_code != target_for_ac.access_code:
-            vp.access_code = target_for_ac.access_code
+            # Copy the stored ciphertext verbatim — see create_virtual_printer
+            # for why re-encrypting here would churn the startup backfill.
+            vp._access_code_enc = target_for_ac._access_code_enc
 
     # Determine final enabled state
     explicitly_enabling = body.enabled is True

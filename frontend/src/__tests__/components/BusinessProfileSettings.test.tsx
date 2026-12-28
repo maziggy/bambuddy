@@ -261,7 +261,7 @@ describe('BusinessProfileSettings', () => {
     useProfiles([profile({ logo_media_type: 'image/png', logo_version: 9 })]);
     server.use(
       http.get('/api/v1/business-profiles/7/logo', () =>
-        new HttpResponse(new Blob(['logo'], { type: 'image/png' })),
+        new HttpResponse('logo', { headers: { 'Content-Type': 'image/png' } }),
       ),
     );
     render(<BusinessProfileSettings />);

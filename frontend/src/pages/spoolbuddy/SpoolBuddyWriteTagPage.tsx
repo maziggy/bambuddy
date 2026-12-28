@@ -16,6 +16,7 @@ import {
 } from '../../api/client';
 import { useDisplayCurrency } from '../../hooks/useDisplayCurrency';
 import { getSwatchStyle } from '../../utils/colors';
+import { cryptoRandomUuid } from '../../utils/random';
 import { FilamentSection } from '../../components/spool-form/FilamentSection';
 import { ColorSection } from '../../components/spool-form/ColorSection';
 import { AdditionalSection } from '../../components/spool-form/AdditionalSection';
@@ -36,6 +37,26 @@ import { useKioskDevice } from '../../hooks/useKioskDevice';
 
 type Tab = 'existing' | 'new' | 'replace';
 type WriteStatus = 'idle' | 'selected' | 'writing' | 'success' | 'error';
+type ActiveWrite = {
+  id: string;
+  deviceId: string;
+  spoolId: number;
+  queued: ReturnType<typeof spoolbuddyApi.writeTag>;
+  timeout?: ReturnType<typeof setTimeout>;
+};
+type WriteEvent = {
+  write_id?: string;
+  device_id?: string;
+  spool_id?: number;
+  message?: string;
+  reason?: string;
+};
+
+function isWriteEvent(write: ActiveWrite | null, event: WriteEvent | undefined): boolean {
+  return !!write && !!event
+    && event.write_id === write.id && event.device_id === write.deviceId && event.spool_id === write.spoolId;
+}
+
 const SIMPLE_COMMON_MATERIALS = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'PVA', 'HIPS'];
 
 export function SpoolBuddyWriteTagPage() {
@@ -51,6 +72,12 @@ export function SpoolBuddyWriteTagPage() {
   const [untagging, setUntagging] = useState(false);
   const [tagOnReader, setTagOnReader] = useState(false);
   const [tagUid, setTagUid] = useState<string | null>(null);
+  const activeWrite = useRef<ActiveWrite | null>(null);
+  const clearWrite = useCallback(() => {
+    clearTimeout(activeWrite.current?.timeout);
+    activeWrite.current = null;
+  }, []);
+  useEffect(() => clearWrite, [clearWrite]);
 
   // Detect Spoolman mode — when the user has Spoolman as their inventory
   // backend, every read/write on this page must go to /spoolman/inventory/*
@@ -154,28 +181,31 @@ export function SpoolBuddyWriteTagPage() {
   }, [fromOtherDevice]);
 
   const handleTagWritten = useCallback((e: Event) => {
-    const detail = (e as CustomEvent).detail;
-    if (fromOtherDevice(detail?.data ?? detail)) return;
-    if (detail.spool_id === selectedSpool?.id || detail.data?.spool_id === selectedSpool?.id) {
-      setWriteStatus('success');
-      setWriteMessage(t('spoolbuddy.writeTag.writeSuccess', 'Tag written successfully!'));
-      refetchSpools();
-      setTimeout(() => {
-        setWriteStatus('idle');
-        setSelectedSpool(null);
-        setWriteMessage('');
-      }, 5000);
-    }
-  }, [fromOtherDevice, selectedSpool, t, refetchSpools]);
+    const detail = (e as CustomEvent<WriteEvent & { data?: WriteEvent }>).detail;
+    if (!isWriteEvent(activeWrite.current, detail?.data ?? detail)) return;
+    clearWrite();
+    setWriteStatus('success');
+    setWriteMessage(t('spoolbuddy.writeTag.writeSuccess', 'Tag written successfully!'));
+    void refetchSpools();
+    setTimeout(() => {
+      if (activeWrite.current) return;
+      setWriteStatus('idle');
+      setSelectedSpool(null);
+      setWriteMessage('');
+    }, 5000);
+  }, [clearWrite, t, refetchSpools]);
 
   const handleWriteFailed = useCallback((e: Event) => {
-    const detail = (e as CustomEvent).detail;
-    if (fromOtherDevice(detail?.data ?? detail)) return;
-    if (detail.spool_id === selectedSpool?.id || detail.data?.spool_id === selectedSpool?.id) {
-      setWriteStatus('error');
-      setWriteMessage(detail.message ?? detail.data?.message ?? t('spoolbuddy.writeTag.writeFailed', 'Write failed'));
-    }
-  }, [fromOtherDevice, selectedSpool, t]);
+    const detail = (e as CustomEvent<WriteEvent & { data?: WriteEvent }>).detail;
+    const event = detail?.data ?? detail;
+    if (!isWriteEvent(activeWrite.current, event)) return;
+    clearWrite();
+    const cancelled = event.reason === 'cancelled';
+    setWriteStatus(cancelled ? 'idle' : 'error');
+    setWriteMessage(cancelled ? '' : event.reason === 'expired'
+      ? t('spoolbuddy.writeTag.timedOut', 'No tag was placed in time')
+      : event.message ?? t('spoolbuddy.writeTag.writeFailed', 'Write failed'));
+  }, [clearWrite, t]);
 
   useEffect(() => {
     window.addEventListener('spoolbuddy-unknown-tag', handleUnknownTag);
@@ -201,29 +231,62 @@ export function SpoolBuddyWriteTagPage() {
   }, [activeTab]);
 
   const handleWriteTag = async () => {
-    if (!selectedSpool || !device) return;
+    if (!selectedSpool || !device || activeWrite.current) return;
+    const id = cryptoRandomUuid();
+    const detectedUid = sbState.deviceId === device.device_id
+      ? sbState.unknownTagUid ?? sbState.matchedSpool?.tag_uid
+      : null;
+    const current: ActiveWrite = {
+      id,
+      deviceId: device.device_id,
+      spoolId: selectedSpool.id,
+      queued: spoolbuddyApi.writeTag(device.device_id, selectedSpool.id, id, tagUid ?? detectedUid ?? null),
+    };
+    activeWrite.current = current;
     setWriteStatus('writing');
     setWriteMessage(t('spoolbuddy.writeTag.waiting', 'Waiting for SpoolBuddy...'));
     try {
-      const resp = await spoolbuddyApi.writeTag(device.device_id, selectedSpool.id);
+      const resp = await current.queued;
+      if (activeWrite.current !== current) return;
+      current.timeout = setTimeout(() => {
+        if (activeWrite.current !== current) return;
+        clearWrite();
+        setWriteStatus('error');
+        setWriteMessage(t('spoolbuddy.writeTag.timedOut', 'No tag was placed in time'));
+      }, ((resp.expires_in ?? 60) + (resp.result_window ?? 0)) * 1000);
       if (resp?.warnings?.length) {
         for (const w of resp.warnings) {
           showToast(w, 'warning');
         }
       }
     } catch {
+      if (activeWrite.current !== current) return;
+      clearWrite();
       setWriteStatus('error');
       setWriteMessage(t('spoolbuddy.writeTag.queueFailed', 'Failed to queue write command'));
     }
   };
 
   const handleCancelWrite = async () => {
-    if (!device) return;
+    const current = activeWrite.current;
+    if (!current) return;
     try {
-      await spoolbuddyApi.cancelWrite(device.device_id);
-    } catch { /* ignore */ }
-    setWriteStatus('idle');
-    setWriteMessage('');
+      await current.queued;
+      if (activeWrite.current !== current) return;
+      const { status } = await spoolbuddyApi.cancelWrite(current.deviceId, current.id);
+      if (activeWrite.current !== current) return;
+      if (status !== 'ok') {
+        setWriteMessage(t('spoolbuddy.writeTag.cancelFailed', 'Could not cancel the tag write'));
+        return;
+      }
+      clearWrite();
+      setWriteStatus('idle');
+      setWriteMessage('');
+    } catch {
+      if (activeWrite.current === current) {
+        setWriteMessage(t('spoolbuddy.writeTag.cancelFailed', 'Could not cancel the tag write'));
+      }
+    }
   };
 
   const handleUntagSpool = async () => {
@@ -282,6 +345,7 @@ export function SpoolBuddyWriteTagPage() {
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
+            disabled={writeStatus === 'writing'}
             className={`flex-1 py-3 text-sm font-medium transition-colors ${
               activeTab === tab.key
                 ? 'text-bambu-green border-b-2 border-bambu-green bg-bambu-dark'
@@ -333,6 +397,7 @@ export function SpoolBuddyWriteTagPage() {
                       spool={spool}
                       selected={selectedSpool?.id === spool.id}
                       showTag={activeTab === 'replace'}
+                      disabled={writeStatus === 'writing'}
                       onClick={() => {
                         setSelectedSpool(spool);
                         setWriteStatus('idle');
@@ -393,10 +458,11 @@ function isReplaceTagged(spool: InventorySpool): boolean {
 }
 
 // --- Spool list item ---
-function SpoolListItem({ spool, selected, showTag, onClick }: {
+function SpoolListItem({ spool, selected, showTag, disabled, onClick }: {
   spool: InventorySpool;
   selected: boolean;
   showTag: boolean;
+  disabled: boolean;
   onClick: () => void;
 }) {
   const remaining = Math.max(0, spool.label_weight - spool.weight_used);
@@ -405,6 +471,7 @@ function SpoolListItem({ spool, selected, showTag, onClick }: {
   return (
     <button
       onClick={onClick}
+      disabled={disabled}
       className={`w-full flex items-center gap-3 p-3 rounded-lg text-left transition-colors ${
         selected
           ? 'bg-bambu-green/15 border border-bambu-green/50'

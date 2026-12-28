@@ -71,6 +71,7 @@ function queueHistoryParams(filters: PrintQueueHistoryFilters) {
   if (filters.printerId !== undefined) params.set('printer_id', String(filters.printerId));
   if (filters.status) params.set('status', filters.status);
   if (filters.location) params.set('location', filters.location);
+  if (filters.label) params.set('label', filters.label);
   return params;
 }
 
@@ -115,6 +116,7 @@ export const queueProfilesNotificationsMethods = {
 
   stageRawGcode: (data: {
     printer_id: number; source_sha256: string; profile_sha256: string;
+    label?: string;
     material: string; plate_ready: boolean; confirm_missing_metadata: boolean;
   } & ({ library_file_id: number } | { archive_id: number })) => request<{ id: number }>('/queue/raw-gcode', { method: 'POST', body: JSON.stringify(data) }),
 

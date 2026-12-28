@@ -30,6 +30,7 @@ from backend.app.services.obico_smoothing import (
     thresholds,
     triggers_action,
 )
+from backend.app.services.secret_fields import decrypt_setting_value
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +138,7 @@ class ObicoDetectionService:
         ]
         async with async_session() as db:
             result = await db.execute(select(Settings).where(Settings.key.in_(keys)))
-            rows = {r.key: r.value for r in result.scalars().all()}
+            rows = {r.key: decrypt_setting_value(r.key, r.value) for r in result.scalars().all()}
 
         enabled_printers_raw = rows.get("obico_enabled_printers", "")
         if enabled_printers_raw:

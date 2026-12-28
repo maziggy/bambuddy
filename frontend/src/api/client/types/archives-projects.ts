@@ -117,6 +117,7 @@ export interface ArchiveSlim {
 }
 
 export interface PrintLogEntry {
+  queue_label?: string | null;
   project_id?: number | null;
   quantity?: number;
   confirm_requested?: boolean;

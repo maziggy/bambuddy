@@ -17,9 +17,11 @@ from backend.app.schemas.commerce import (
     ReservationCommand,
     ReservationQuantityCommand,
 )
-from backend.app.services import stock_reservations
+from backend.app.schemas.procurement import MaterialDemandRead
+from backend.app.services import stock_reservations, warehouse_demand
 from backend.app.services.document_recipients import document_recipient, resolve_recipient_names
 from backend.app.services.order_errors import OrderDomainError, ResourceNotFoundError
+from backend.app.services.warehouse_articles import WarehouseError
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -66,6 +68,22 @@ async def get_order(
         customer_display_name=names[order.id],
         confirmation=CommercialAmountsRead.model_validate(confirmation) if confirmation is not None else None,
     )
+
+
+@router.get("/{order_id}/material-demand", response_model=MaterialDemandRead)
+async def get_order_material_demand(
+    order_id: int,
+    db: AsyncSession = DB_SESSION,
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.ORDERS_READ),
+) -> MaterialDemandRead:
+    try:
+        order = await stock_reservations.get_order(db, order_id)
+    except OrderDomainError as exc:
+        _raise(exc)
+    try:
+        return await warehouse_demand.demand_report(db, origin="order", origin_id=order.id)
+    except WarehouseError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": str(exc)}) from exc
 
 
 @router.get("/{order_id}/production")

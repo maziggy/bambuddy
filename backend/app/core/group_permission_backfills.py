@@ -29,6 +29,13 @@ _BACKFILLS = (
         (("inventory:read", ("inventory:forecast_read",)), ("inventory:update", ("inventory:forecast_write",))),
     ),
     (
+        # Everyone who could queue before #625 may still print without review;
+        # only groups created afterwards start without it.
+        "_backfill_625_start_unreviewed_permission_done",
+        "queue:start_unreviewed",
+        (("queue:create", ("queue:start_unreviewed",)),),
+    ),
+    (
         "_backfill_1425_pipeline_permissions_done",
         "pipelines:read",
         (("library:read_own", ("pipelines:read",)), ("settings:read", ("pipelines:read",))),

@@ -61,10 +61,11 @@ unicodedata2==15.1.0; python_version < "3.13"
 
 # QR Code generation
 qrcode[pil]>=7.4.0
-# Keep the image codec floor explicit because Pillow is imported directly by
+# Keep the temporary Pillow backport explicit because Pillow is imported directly by
 # thumbnail, QR, report, and document-rendering paths.
 # 13.0.0 fixes the October 2026 image-codec security advisories.
-pillow>=13.0.0
+--find-links https://github.com/ichwars/PrintOps/releases/expanded_assets/deps-pillow-13.0.0-printops.1
+pillow==13.0.0+printops.1
 
 # PDF generation (spool label printing — #809)
 reportlab>=4.0.0

@@ -3,9 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <!-- CSP: all scripts are local; unsafe-eval needed by Three.js shader compiler;
-       unsafe-inline needed by dat.GUI and jQuery for inline styles/event handlers -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; worker-src blob:;">
+  <!-- CSP: all scripts are local. 'unsafe-eval' was dropped after a static
+       audit found no eval()/new Function usage in the vendored Three.js r108
+       build (or any other bundled script); shaders compile without it.
+       NOTE: needs one manual smoke test of the G-code viewer after deploy.
+       unsafe-inline styles still needed by dat.GUI and jQuery. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; worker-src blob:;">
   <title>PrettyGCode — PrintOps</title>
 
   <link rel="stylesheet" href="css/prettygcode.css">

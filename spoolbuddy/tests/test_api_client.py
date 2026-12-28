@@ -1,6 +1,7 @@
 """Tests for daemon.api_client — APIClient HTTP communication."""
 
 import asyncio
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -67,6 +68,24 @@ class TestPost:
 
         assert api.has_buffered(WRITE_RESULT_PATH)
         assert not api.has_buffered("/heartbeat")
+
+    @pytest.mark.asyncio
+    async def test_write_check_uses_current_job_and_is_never_replayed(self, api):
+        requests = []
+
+        def handle(request):
+            requests.append(request)
+            raise httpx.ConnectError("reader offline", request=request)
+
+        await api.close()
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            api._client = client
+            assert await api.check_write("dev-1", 7, "job-1", "04AABBCC") is None
+
+        assert len(requests) == 1
+        assert requests[0].url.path.endswith("/devices/dev-1/check-write")
+        assert json.loads(requests[0].content) == {"spool_id": 7, "write_id": "job-1", "tag_uid": "04AABBCC"}
+        assert not api.has_buffered("/devices/dev-1/check-write")
 
     @pytest.mark.asyncio
     async def test_post_failure_logs_connection_lost_once(self, api):

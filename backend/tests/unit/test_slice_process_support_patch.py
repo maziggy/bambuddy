@@ -19,7 +19,7 @@ import io
 import json
 import zipfile
 
-from backend.app.api.routes.library import _patch_process_support_settings
+from backend.app.services.slicer_profile_patch import patch_process_support_settings as _patch_process_support_settings
 
 
 def _make_3mf(project_settings: dict | None) -> bytes:

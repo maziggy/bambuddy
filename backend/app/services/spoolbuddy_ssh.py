@@ -233,7 +233,7 @@ async def perform_ssh_update(device_id: str, ip_address: str, install_path: str 
     the device's SSH public key is stored on first connect and verified on
     all subsequent connections.
     """
-    from sqlalchemy import select
+    from sqlalchemy import select, update
 
     from backend.app.api.routes.spoolbuddy import ws_manager
     from backend.app.core.database import async_session
@@ -276,7 +276,11 @@ async def perform_ssh_update(device_id: str, ip_address: str, install_path: str 
                 device.update_status = status
                 device.update_message = message[:255] if message else None
                 if status in ("complete", "error"):
-                    device.pending_command = None
+                    await db.execute(
+                        update(SpoolBuddyDevice)
+                        .where(SpoolBuddyDevice.id == device.id, SpoolBuddyDevice.pending_command == "update")
+                        .values(pending_command=None)
+                    )
                 await db.commit()
 
         await ws_manager.broadcast(

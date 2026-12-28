@@ -329,6 +329,10 @@ export default {
     installApp: 'App installieren',
     installAppSuccess: 'PrintOps wurde installiert',
     installAppIosHint: 'So installierst du PrintOps auf iPhone oder iPad: Tippe in Safari auf die Teilen-Taste und wähle dann „Zum Home-Bildschirm“.',
+    more: 'Mehr',
+    swUpdateReady: 'Eine neue App-Version steht bereit.',
+    swUpdateReload: 'Neu laden',
+    offlineBanner: 'Keine Verbindung — PrintOps ist offline und zeigt gespeicherte Daten.',
   },
 
   printops: {
@@ -1766,6 +1770,20 @@ export default {
         "loadSuppliersFailed": "Lieferanten konnten nicht geladen werden. Die Spule kann weiterhin ohne Änderung der Bezugsquellen gespeichert werden.",
         "offersNotReady": "Bezugsquellen sind noch nicht vollständig geladen.",
         "saveOffersFailed": "Bezugsquellen konnten nicht gespeichert werden."
+      },
+      "materialDemand": {
+        "title": "Materialbedarf",
+        "originOffer": "Angebot",
+        "originOrder": "Auftrag",
+        "position": "Position",
+        "required": "Bedarf",
+        "covered": "Gedeckt",
+        "shortage": "Fehlmenge",
+        "handoff": "Fehlmenge auf die Einkaufsliste übernehmen",
+        "handoffSuccess": "Die Fehlmenge wurde der Einkaufsliste hinzugefügt.",
+        "openShoppingList": "Einkaufsliste öffnen",
+        "noShortage": "Es gibt keine übernehmbare Fehlmenge.",
+        "loadError": "Der Materialbedarf konnte nicht geladen werden."
       },
       "warehouseReorder": {
         "preparePurchaseOrder": "Bestellentwurf anlegen",
@@ -3808,6 +3826,10 @@ export default {
 
   // Queue page
   queue: {
+    orderLabel: 'Auftragsnummer',
+    filterOrderLabel: 'Nach Auftragsnummer filtern',
+    changeOrderLabel: 'Auftragsnummer ändern',
+    clearOrderLabelHint: 'Leer lassen, um die Auftragsnummer zu entfernen.',
     preheatProgress: {
       preheating: 'Vorheizen',
       heatSoak: 'Durchwärmen',
@@ -6135,6 +6157,7 @@ export default {
       verifyingButton: 'Wird überprüft...',
       backToLogin: '← Zurück zur Anmeldung',
       orContinueWith: 'oder anmelden mit',
+      oidcStandaloneHint: 'Falls sich die Anmeldeseite in Safari öffnet, schließe die Anmeldung dort ab und kehre dann zu PrintOps zurück.',
       signInWith: 'Anmelden mit {{provider}}',
       enterCode: 'Bitte geben Sie den Bestätigungscode ein',
       sendCodeFailed: 'Bestätigungscode konnte nicht gesendet werden',
@@ -7450,6 +7473,17 @@ export default {
 
   // Slice (slicer-API integration via SliceModal)
   slice: {
+    mixedRecipes: {
+      title: "Mischrezepte",
+      hint: "Der serverseitige Schnitt in Bambu Studio verwendet die eingebetteten Profile. Die geänderten Anteile werden in einer neuen 3MF gespeichert.",
+      recipe: "Mischslot {{slot}}",
+      component: "Filamentslot {{slot}} (%)",
+      start: "Startanteil von Slot {{slot}} (%)",
+      end: "Endanteil von Slot {{slot}} (%)",
+      invalidGradient: "Gib für Start und Ende Werte zwischen 0 und 100 % ein.",
+      invalidShares: "Jeder Anteil muss größer als 0 sein. Zusammen müssen die Anteile 100 % ergeben.",
+      unreadable: "Die Mischrezepte dieses Projekts konnten nicht gelesen werden.",
+    },
     addSupportInterfaceFilament: 'Filament für die Stützschnittstelle hinzufügen',
     supportInterfaceFilament: 'Filament für die Stützschnittstelle (Slot 2)',
     searchPresets: "Profile durchsuchen",
@@ -8372,7 +8406,8 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
       confirmTitle: 'Aus Backup wiederherstellen?',
       confirmMessage: 'Die ausgewählten Kategorien werden aus diesem Commit wiederhergestellt. Fehlende Einträge werden ergänzt, vorhandene bleiben unverändert.',
       confirmMessageOverwrite: 'Die ausgewählten Kategorien werden aus diesem Commit wiederhergestellt und lokal vorhandene Einträge überschrieben. Dies kann nicht rückgängig gemacht werden.',
-      kprofilesOverwriteCaveat: 'K-Profile sind die Ausnahme: Das Schreiben eines Slots ersetzt immer die Kalibrierung auf dem Drucker.',
+      kprofilesOverwriteCaveat: 'K-Profile sind die Ausnahme: Das Schreiben eines Slots ersetzt immer die Kalibrierung auf dem Drucker.',
+      cloudProfilesNotRestored: 'Cloud-Profile werden gesichert, aber nicht wiederhergestellt — sie in ein Bambu- oder Orca-Konto zu schreiben ist ein eigener Vorgang. Nach einer Wiederherstellung legst du sie im Konto neu an.',
       tally: '{{restored}} wiederhergestellt, {{skipped}} übersprungen, {{failed}} fehlgeschlagen',
       reloadHint: 'PrintOps neu laden, damit die wiederhergestellten Daten überall erscheinen.',
       partialHint: 'Die oben aufgeführten Kategorien wurden abgeschlossen und sind gespeichert. Fehlende Kategorien wurden nicht ausgeführt.',
@@ -10163,6 +10198,8 @@ useEmbedded: 'Datei-eigene Einstellungen verwenden',
       writing: 'Tag wird beschrieben...',
       waiting: 'Warte auf SpoolBuddy...',
       writeSuccess: 'Tag erfolgreich beschrieben!',
+      timedOut: "Es wurde nicht rechtzeitig ein Tag aufgelegt",
+      cancelFailed: "Der Schreibauftrag konnte nicht abgebrochen werden",
       writeFailed: 'Schreiben fehlgeschlagen',
       queueFailed: 'Schreibbefehl konnte nicht eingereiht werden',
       tryAgain: 'Erneut versuchen',

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, false, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.app.core.database import Base
@@ -51,6 +51,11 @@ class PrintArchive(Base):
 
     # Printer model this file was sliced for (extracted from 3MF metadata)
     sliced_for_model: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # The file's own G-code clears the build plate when it ends (#630). A print
+    # of this file therefore does not leave the printer waiting for a human to
+    # confirm the plate before the next job may start.
+    clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # Print result
     status: Mapped[str] = mapped_column(String(20), default="completed")

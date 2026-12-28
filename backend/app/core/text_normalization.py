@@ -1,11 +1,7 @@
 from __future__ import annotations
 
 import unicodedata as stdlib_unicodedata
-
-try:
-    import unicodedata2
-except ImportError:  # Python 3.13 already ships the pinned Unicode 15.1 tables.
-    unicodedata2 = None
+from importlib import import_module
 
 from backend.app.core.unicode_casefold_15_1 import CASEFOLD_15_1, CASEFOLD_UNICODE_VERSION
 
@@ -28,7 +24,17 @@ def _select_unicode_provider(stdlib_provider, backport_provider):
     )
 
 
-unicodedata = _select_unicode_provider(stdlib_unicodedata, unicodedata2)
+def _load_unicode_provider():
+    backport = None
+    if stdlib_unicodedata.unidata_version != UNICODE_NORMALIZATION_VERSION:
+        try:
+            backport = import_module("unicodedata2")
+        except ImportError:
+            pass
+    return _select_unicode_provider(stdlib_unicodedata, backport)
+
+
+unicodedata = _load_unicode_provider()
 
 
 def normalize_case_insensitive_key(value: str) -> str:

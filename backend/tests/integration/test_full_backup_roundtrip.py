@@ -54,7 +54,8 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
     loop_thread = threading.get_ident()
     writer_threads = set()
     extractor_threads = set()
-    original_extract = zipfile.ZipFile.extractall
+    original_extract = zipfile.ZipFile.extract
+    original_extractall = zipfile.ZipFile.extractall
     original_write = zipfile.ZipFile.write
 
     def record_writer(zip_file, *args, **kwargs):
@@ -65,8 +66,13 @@ async def test_full_backup_roundtrips_wal_and_custom_archive_off_event_loop(tmp_
         extractor_threads.add(threading.get_ident())
         return original_extract(zip_file, *args, **kwargs)
 
+    def record_extractall(zip_file, *args, **kwargs):
+        extractor_threads.add(threading.get_ident())
+        return original_extractall(zip_file, *args, **kwargs)
+
     monkeypatch.setattr(zipfile.ZipFile, "write", record_writer)
-    monkeypatch.setattr(zipfile.ZipFile, "extractall", record_extract)
+    monkeypatch.setattr(zipfile.ZipFile, "extract", record_extract)
+    monkeypatch.setattr(zipfile.ZipFile, "extractall", record_extractall)
     monkeypatch.setattr(database, "reinitialize_database", AsyncMock())
     monkeypatch.setattr(database, "init_db", AsyncMock())
     monkeypatch.setattr(auth_sessions, "handle_restored_sessions", AsyncMock())

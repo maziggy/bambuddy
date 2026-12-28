@@ -58,6 +58,38 @@ async def test_overlay_camera_http_scope_tracks_owner_changes(async_client, prin
         assert (await async_client.get(f"/api/v1/printers/{denied.id}/camera/stream", params=params)).status_code == 200
 
 
+async def test_overlay_stream_grants_are_per_connection_and_follow_the_share(async_client, printer_factory):
+    printer = await printer_factory()
+    other = await printer_factory()
+    uid, admin, params = await mint(async_client, [printer.id, other.id])
+    prefix = f"/api/v1/printers/{printer.id}"
+    header = {"X-PrintOps-Overlay-Token": params["token"]}
+    assert (await async_client.get(f"{prefix}/overlay-status", headers=header)).status_code == 200
+    assert (await async_client.post(f"{prefix}/overlay-stream-grant")).status_code == 401
+
+    response = await async_client.post(f"{prefix}/overlay-stream-grant", headers=header)
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    grant = {"grant": response.json()["token"]}
+    assert grant["grant"] != params["token"]
+    with (
+        patch("backend.app.api.routes.camera.get_camera_source", return_value=None),
+        patch("backend.app.api.routes.camera.generate_mjpeg_stream", software_camera),
+    ):
+        assert (await async_client.get(f"/api/v1/printers/{other.id}/camera/stream", params=grant)).status_code == 401
+        stream = await async_client.get(f"{prefix}/camera/stream", params=grant)
+        assert stream.content == b"SOFTWARE_CAMERA_FRAME"
+        assert (await async_client.get(f"{prefix}/camera/stream", params=grant)).status_code == 401
+
+        renewal = await async_client.post(f"{prefix}/overlay-stream-grant", headers=header)
+        assert renewal.status_code == 200
+        await async_client.patch(f"/api/v1/users/{uid}", headers=admin, json={"allowed_printer_ids": [other.id]})
+        assert (
+            await async_client.get(f"{prefix}/camera/stream", params={"grant": renewal.json()["token"]})
+        ).status_code == 401
+        assert (await async_client.post(f"{prefix}/overlay-stream-grant", headers=header)).status_code == 403
+
+
 @pytest.mark.parametrize("scope", ["camera_stream", "camwall"])
 async def test_other_camera_scope_contracts_remain_unchanged(async_client, printer_factory, scope):
     allowed = await printer_factory()

@@ -1,7 +1,6 @@
 """PrintOps identity consent and S256 code exchange; no API access token is issued."""
 
 import base64
-import functools
 import hmac
 import re
 import secrets
@@ -13,7 +12,14 @@ from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from backend.app.core.auth import get_current_user, get_password_hash, is_auth_enabled, security, verify_password
+from backend.app.core.auth import (
+    dummy_hash,
+    get_current_user,
+    get_password_hash,
+    is_auth_enabled,
+    security,
+    verify_password,
+)
 from backend.app.core.auth_issuers import bind_user_issuer, user_issuer_valid
 from backend.app.core.database import DB_SESSION
 from backend.app.models.auth_ephemeral import AuthEphemeralToken, AuthRateLimitEvent, EventType, TokenType
@@ -212,11 +218,6 @@ async def authorize(
     await db.commit()
     response.headers["Cache-Control"] = "no-store"
     return ConnectAuthorizeResponse(code=code, redirect_uri=app.redirect_uri)
-
-
-@functools.cache
-def dummy_hash() -> str:
-    return get_password_hash(secrets.token_urlsafe(32))
 
 
 @router.post("/token", response_model=ConnectTokenResponse)

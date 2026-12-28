@@ -167,3 +167,122 @@ class TestExternalLinksIconAPI:
         link = await link_factory()
         response = await async_client.delete(f"/api/v1/external-links/{link.id}/icon")
         assert response.status_code == 200
+
+
+class TestExternalLinksIconUploadSecurity:
+    """Security tests for the icon upload (upload caps + content sniffing)."""
+
+    @pytest.fixture
+    async def link_factory(self, db_session):
+        async def _create_link(**kwargs):
+            from backend.app.models.external_link import ExternalLink
+
+            defaults = {"name": "Icon Sec Link", "url": "https://example.com", "icon": "Link", "sort_order": 0}
+            defaults.update(kwargs)
+            link = ExternalLink(**defaults)
+            db_session.add(link)
+            await db_session.commit()
+            await db_session.refresh(link)
+            return link
+
+        return _create_link
+
+    @pytest.fixture
+    def isolated_icons_dir(self, tmp_path, monkeypatch):
+        """Keep icon uploads out of the real data directory."""
+        from backend.app.api.routes import external_links
+
+        icons_dir = tmp_path / "icons"
+        icons_dir.mkdir()
+        monkeypatch.setattr(external_links, "ICONS_DIR", icons_dir)
+        return icons_dir
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_upload_png_icon_succeeds(self, async_client: AsyncClient, link_factory, isolated_icons_dir):
+        link = await link_factory()
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+        response = await async_client.post(
+            f"/api/v1/external-links/{link.id}/icon",
+            files={"file": ("logo.png", png, "image/png")},
+        )
+        assert response.status_code == 200
+        assert response.json()["custom_icon"].endswith(".png")
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_upload_clean_svg_icon_succeeds(self, async_client: AsyncClient, link_factory, isolated_icons_dir):
+        link = await link_factory()
+        svg = (
+            b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+            b'<path d="M4 4h16v16H4z" fill="#123456"/></svg>'
+        )
+        response = await async_client.post(
+            f"/api/v1/external-links/{link.id}/icon",
+            files={"file": ("logo.svg", svg, "image/svg+xml")},
+        )
+        assert response.status_code == 200
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    @pytest.mark.parametrize(
+        "svg",
+        [
+            b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+            b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><path d="M0 0"/></svg>',
+            b'<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><text>x</text></a></svg>',
+            # Entity-encoded javascript: must be caught after parsing.
+            b'<svg xmlns="http://www.w3.org/2000/svg"><a href="&#106;avascript:alert(1)">x</a></svg>',
+            b'<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><body onload="alert(1)"/></foreignObject></svg>',
+        ],
+    )
+    async def test_upload_malicious_svg_rejected(
+        self, async_client: AsyncClient, link_factory, isolated_icons_dir, svg
+    ):
+        link = await link_factory()
+        response = await async_client.post(
+            f"/api/v1/external-links/{link.id}/icon",
+            files={"file": ("evil.svg", svg, "image/svg+xml")},
+        )
+        assert response.status_code == 400
+        assert response.json()["detail"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_upload_svg_with_broken_xml_rejected(
+        self, async_client: AsyncClient, link_factory, isolated_icons_dir
+    ):
+        link = await link_factory()
+        response = await async_client.post(
+            f"/api/v1/external-links/{link.id}/icon",
+            files={"file": ("broken.svg", b"<svg><path></oops", "image/svg+xml")},
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_upload_mismatched_content_rejected(
+        self, async_client: AsyncClient, link_factory, isolated_icons_dir
+    ):
+        """Extension-only allowlist used to accept this; sniffing rejects it."""
+        link = await link_factory()
+        response = await async_client.post(
+            f"/api/v1/external-links/{link.id}/icon",
+            files={"file": ("shell.jpg", b"<?php system($_GET['c']); ?>", "image/jpeg")},
+        )
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_upload_oversized_icon_rejected(
+        self, async_client: AsyncClient, link_factory, isolated_icons_dir, monkeypatch
+    ):
+        from backend.app.api.routes import external_links
+
+        monkeypatch.setattr(external_links, "MAX_ICON_UPLOAD_BYTES", 32)
+        link = await link_factory()
+        response = await async_client.post(
+            f"/api/v1/external-links/{link.id}/icon",
+            files={"file": ("big.png", b"\x89PNG\r\n\x1a\n" + b"0" * 128, "image/png")},
+        )
+        assert response.status_code == 413

@@ -37,9 +37,18 @@ export interface PlateMetadata {
 // its project_settings.config. Used by the SliceModal to default its printer
 // and process dropdowns (#1325). Null / absent when the file carries no
 // embedded slicer config (STL, plain model 3MF, parse failure).
+export interface MixedRecipe {
+  slot_id: number;
+  components: number[];
+  ratios: number[];
+  gradient_range: [number, number] | null;
+}
+
 interface EmbeddedPresets {
   embedded_printer?: string | null;
   embedded_process?: string | null;
+  mixed_recipes?: MixedRecipe[];
+  mixed_recipe_error?: boolean;
 }
 
 export interface ArchivePlatesResponse extends EmbeddedPresets {

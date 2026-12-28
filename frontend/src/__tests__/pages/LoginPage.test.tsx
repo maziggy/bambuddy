@@ -12,9 +12,13 @@ import lightWordmark from '../../assets/printops-logo.svg';
 import darkWordmark from '../../assets/printops-logo-dark.svg';
 import { http, HttpResponse } from 'msw';
 import { server } from '../mocks/server';
+import { getBrowserSessionExpiry, setAuthToken } from '../../api/client';
 
 describe('LoginPage', () => {
+  let requestedSessionMode: string | null = null;
   beforeEach(() => {
+    requestedSessionMode = null;
+    setAuthToken(null);
     server.use(
       http.get('/api/v1/auth/status', () => {
         return HttpResponse.json({ auth_enabled: true, requires_setup: false });
@@ -118,8 +122,8 @@ describe('LoginPage', () => {
           const body = await request.json() as { username: string; password: string };
           if (body.username === 'validuser' && body.password === 'validpass') {
             return HttpResponse.json({
-              access_token: 'test-token',
-              token_type: 'bearer',
+              session_expires_at: Math.floor(Date.now() / 1000) + 3600,
+              token_type: 'cookie',
               user: {
                 id: 1,
                 username: 'validuser',
@@ -162,8 +166,8 @@ describe('LoginPage', () => {
         http.post('/api/v1/auth/login', async () => {
           await loginPromise;
           return HttpResponse.json({
-            access_token: 'test-token',
-            token_type: 'bearer',
+            session_expires_at: Math.floor(Date.now() / 1000) + 3600,
+            token_type: 'cookie',
             user: {
               id: 1,
               username: 'testuser',
@@ -249,8 +253,8 @@ describe('LoginPage', () => {
           verifyCalled = true;
           verifyBody = await request.json();
           return HttpResponse.json({
-            access_token: 'final-jwt',
-            token_type: 'bearer',
+            session_expires_at: Math.floor(Date.now() / 1000) + 3600,
+            token_type: 'cookie',
             user: {
               id: 1,
               username: 'mfa-user',
@@ -349,13 +353,14 @@ describe('LoginPage', () => {
       vi.mocked(localStorage.setItem).mockClear();
       sessionStorage.clear();
       server.use(
-        http.post('/api/v1/auth/login', () =>
-          HttpResponse.json({
-            access_token: 'test-token',
-            token_type: 'bearer',
+        http.post('/api/v1/auth/login', ({ request }) => {
+          requestedSessionMode = request.headers.get('X-PrintOps-Session');
+          return HttpResponse.json({
+            session_expires_at: Math.floor(Date.now() / 1000) + 3600,
+            token_type: 'cookie',
             user: mockUser,
-          })
-        ),
+          });
+        }),
         // Prevent checkAuthStatus from clearing the token when getCurrentUser is called
         http.get('/api/v1/auth/me', () => HttpResponse.json(mockUser))
       );
@@ -371,7 +376,7 @@ describe('LoginPage', () => {
       expect(screen.getByRole('checkbox', { name: /Remember Me/i })).not.toBeChecked();
     });
 
-    it('does not persist token to localStorage when unchecked (default)', async () => {
+    it('requests a session cookie by default', async () => {
       const user = userEvent.setup();
       render(<LoginPage />);
 
@@ -383,14 +388,15 @@ describe('LoginPage', () => {
       await user.type(screen.getByLabelText(/Password/i), 'testpassword');
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
-      // Token must be in sessionStorage (tab-only) but not in localStorage
       await waitFor(() => {
         expect(vi.mocked(localStorage.setItem)).not.toHaveBeenCalledWith('auth_token', expect.any(String));
-        expect(sessionStorage.getItem('auth_token')).toBe('test-token');
+        expect(sessionStorage.getItem('auth_token')).toBeNull();
+        expect(getBrowserSessionExpiry()).toEqual(expect.any(Number));
+        expect(requestedSessionMode).toBe('session');
       });
     });
 
-    it('persists token to localStorage when Remember Me is checked', async () => {
+    it('requests a persistent cookie when Remember Me is checked', async () => {
       const user = userEvent.setup();
       render(<LoginPage />);
 
@@ -404,7 +410,9 @@ describe('LoginPage', () => {
       await user.click(screen.getByRole('button', { name: /Sign in/i }));
 
       await waitFor(() => {
-        expect(vi.mocked(localStorage.setItem)).toHaveBeenCalledWith('auth_token', 'test-token');
+        expect(getBrowserSessionExpiry()).toEqual(expect.any(Number));
+        expect(requestedSessionMode).toBe('persistent');
+        expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', expect.any(String));
       });
     });
 
@@ -417,13 +425,14 @@ describe('LoginPage', () => {
             two_fa_methods: ['totp'],
           })
         ),
-        http.post('/api/v1/auth/2fa/verify', () =>
-          HttpResponse.json({
-            access_token: 'final-token',
-            token_type: 'bearer',
+        http.post('/api/v1/auth/2fa/verify', ({ request }) => {
+          requestedSessionMode = request.headers.get('X-PrintOps-Session');
+          return HttpResponse.json({
+            session_expires_at: Math.floor(Date.now() / 1000) + 3600,
+            token_type: 'cookie',
             user: mockUser,
-          })
-        )
+          });
+        })
       );
 
       const user = userEvent.setup();
@@ -447,9 +456,10 @@ describe('LoginPage', () => {
       await user.type(screen.getByRole('textbox', { name: /Verification Code/i }), '123456');
       await user.click(screen.getByRole('button', { name: /Verify/i }));
 
-      // Token must be persisted to localStorage because Remember Me was checked
       await waitFor(() => {
-        expect(vi.mocked(localStorage.setItem)).toHaveBeenCalledWith('auth_token', 'final-token');
+        expect(getBrowserSessionExpiry()).toEqual(expect.any(Number));
+        expect(requestedSessionMode).toBe('persistent');
+        expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', expect.any(String));
       });
     });
 
@@ -506,26 +516,29 @@ describe('LoginPage', () => {
       sessionStorage.clear();
     });
 
-    it('persists token to localStorage after OIDC redirect', async () => {
+    it('requests a persistent cookie after OIDC redirect', async () => {
       server.use(
-        http.post('/api/v1/auth/oidc/exchange', () =>
-          HttpResponse.json({
-            access_token: 'oidc-token',
-            token_type: 'bearer',
+        http.post('/api/v1/auth/oidc/exchange', ({ request }) => {
+          requestedSessionMode = request.headers.get('X-PrintOps-Session');
+          return HttpResponse.json({
+            session_expires_at: Math.floor(Date.now() / 1000) + 3600,
+            token_type: 'cookie',
             user: mockUser,
-          })
-        )
+          });
+        })
       );
 
       window.location.hash = '#oidc_token=test-exchange-token';
       render(<LoginPage />);
 
       await waitFor(() => {
-        expect(vi.mocked(localStorage.setItem)).toHaveBeenCalledWith('auth_token', 'oidc-token');
+        expect(getBrowserSessionExpiry()).toEqual(expect.any(Number));
+        expect(requestedSessionMode).toBe('persistent');
+        expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', expect.any(String));
       });
     });
 
-    it('persists token to localStorage through OIDC + 2FA flow', async () => {
+    it('keeps the persistent cookie preference through OIDC and 2FA', async () => {
       server.use(
         http.post('/api/v1/auth/oidc/exchange', () =>
           HttpResponse.json({
@@ -534,13 +547,14 @@ describe('LoginPage', () => {
             two_fa_methods: ['totp'],
           })
         ),
-        http.post('/api/v1/auth/2fa/verify', () =>
-          HttpResponse.json({
-            access_token: 'oidc-2fa-token',
-            token_type: 'bearer',
+        http.post('/api/v1/auth/2fa/verify', ({ request }) => {
+          requestedSessionMode = request.headers.get('X-PrintOps-Session');
+          return HttpResponse.json({
+            session_expires_at: Math.floor(Date.now() / 1000) + 3600,
+            token_type: 'cookie',
             user: mockUser,
-          })
-        )
+          });
+        })
       );
 
       window.location.hash = '#oidc_token=test-exchange-token';
@@ -555,28 +569,33 @@ describe('LoginPage', () => {
       await user.click(screen.getByRole('button', { name: /Verify/i }));
 
       await waitFor(() => {
-        expect(vi.mocked(localStorage.setItem)).toHaveBeenCalledWith('auth_token', 'oidc-2fa-token');
+        expect(getBrowserSessionExpiry()).toEqual(expect.any(Number));
+        expect(requestedSessionMode).toBe('persistent');
+        expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', expect.any(String));
       });
     });
 
-    it('persists token to localStorage even when Remember Me was left unchecked', async () => {
+    it('requests a persistent SSO cookie independently of Remember Me', async () => {
       // Remember Me only governs local username/password login now — SSO
       // ignores it and always persists.
       server.use(
-        http.post('/api/v1/auth/oidc/exchange', () =>
-          HttpResponse.json({
-            access_token: 'oidc-session-token',
-            token_type: 'bearer',
+        http.post('/api/v1/auth/oidc/exchange', ({ request }) => {
+          requestedSessionMode = request.headers.get('X-PrintOps-Session');
+          return HttpResponse.json({
+            session_expires_at: Math.floor(Date.now() / 1000) + 3600,
+            token_type: 'cookie',
             user: mockUser,
-          })
-        )
+          });
+        })
       );
 
       window.location.hash = '#oidc_token=test-exchange-token';
       render(<LoginPage />);
 
       await waitFor(() => {
-        expect(vi.mocked(localStorage.setItem)).toHaveBeenCalledWith('auth_token', 'oidc-session-token');
+        expect(getBrowserSessionExpiry()).toEqual(expect.any(Number));
+        expect(requestedSessionMode).toBe('persistent');
+        expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', expect.any(String));
       });
     });
 
@@ -609,7 +628,7 @@ describe('LoginPage', () => {
       server.use(
         // Response is missing both access_token and requires_2fa — hits the else branch
         http.post('/api/v1/auth/oidc/exchange', () =>
-          HttpResponse.json({ token_type: 'bearer' })
+          HttpResponse.json({ token_type: 'cookie' })
         )
       );
 

@@ -63,7 +63,7 @@ describe('BulkTagsPickerModal', () => {
     renderModal([10, 11, 12]);
     await screen.findByText('toy');
 
-    await user.click(screen.getByRole('checkbox', { name: /^toy\b/i }));
+    await user.click(screen.getByRole('checkbox', { name: /^toy\s*2$/i }));
 
     await user.click(screen.getByRole('button', { name: /Add tags/i }));
     await waitFor(() => {
@@ -84,7 +84,7 @@ describe('BulkTagsPickerModal', () => {
     // Pick the Remove radio.
     await user.click(screen.getByRole('radio', { name: /Remove from selected files/i }));
 
-    await user.click(screen.getByRole('checkbox', { name: /^petg\b/i }));
+    await user.click(screen.getByRole('checkbox', { name: /^petg\s*7$/i }));
 
     await user.click(screen.getByRole('button', { name: /Remove tags/i }));
     await waitFor(() => {

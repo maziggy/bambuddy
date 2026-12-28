@@ -8,15 +8,34 @@ Die Beta mit administrativer Profilfreigabe wurde auf Hauptbranch `72a124730` f�
 
 | Stufe | Vorhanden | Zur Freigabe offen |
 | --- | --- | --- |
-| G1 · Interne Beta | Der lokale CI-Kandidat enthält die Profilfreigabe. Quellstand, Produktionsbundle und die lokale Probe für Neuinstallation, Datenbankupgrade, Vollrestore und Rückkehr sind dokumentiert. | Erfolgreiche PR-Validierung für den Kandidaten und spätere Zuordnung der Release-Artefakte zum ausgelieferten Commit. |
-| G2 · Schreibende Gerätebeta | Der Admin-Dialog erteilt und widerruft die protokollierte Freigabe für den exakten, gespeicherten Profilstand. Die Testfolge je Kombination steht unten. | Freigabe für die auf Softwareebene belegten Fähigkeiten. Eine physische Gerätefreigabe je Anbieter wird für diese Beta nicht gefordert. |
-| G3 · Verteilte Beta | Anleitung je Anbieter, Changelog-Entwurf, Rollout- und Rückkehrplan. | Freigaben für nachgewiesene Fähigkeiten, Wiki-Ablage, exakter Release-Tag, Registry-Digest, Attestation, Release-Artefakte und Updateprobe der ausgelieferten Vorabversion. |
+| G1 · Interne Beta | Softwareabnahme für Moonraker, PrusaLink und OctoPrint auf `64068d806` bestanden. | Zuordnung der Release-Artefakte zum ausgelieferten Commit. |
+| G2 · Schreibende Gerätebeta | Profilfreigabe, Roh-G-Code-Queue, Wiederanlauf und Abschluss der simulierten Aufträge sind softwareseitig abgenommen. | Für den konkreten Einsatz gilt die administrative Freigabe je gespeichertem Geräteprofil. Physische Geräteabnahme für diese Beta nicht durchgeführt. |
+| G3 · Regulärer Release | Auslieferung im nächsten regulären Release mit drei standardmäßig ausgeschalteten Beta-Schaltern festgelegt. Wiki und Changelog lokal abgeglichen. [Release-Abnahmeplan](release-acceptance.md). | Exakten Release-Commit und stabilen Tag zuordnen, abgestimmte Dokumentation veröffentlichen und die ausgelieferten Artefakte abnehmen. |
+
+### Softwareabnahme auf main
+
+Am 28.12.2026 auf `64068d806` abgeschlossen. Die vollständige Hauptbranch-CI enthält 21 erfolgreiche Jobs. Der redaktionelle PR-Job wurde beim Push übersprungen. Host- und Docker-Backend-Suite, PostgreSQL-Migrationsprüfung, Frontend-Tests und Sprachparität, Produktionsbuild mit Browserprüfung, Containerprüfung und PrintOps PR Validation liefen erfolgreich. Auch CodeQL und Security Audit bestanden. [CI](https://github.com/ichwars/PrintOps/actions/runs/52078552385) · [CodeQL](https://github.com/ichwars/PrintOps/actions/runs/52078552296) · [Security Audit](https://github.com/ichwars/PrintOps/actions/runs/52078552360)
+
+Zwei gezielte Backend-Prüfungen ergänzen den Zielstand.
+
+- **Moonraker, AT-04.** Gebündelter Statusabruf mit dateibasiertem SQLite, separatem Simulatorprozess, neun HTTP-Quellen mit zwei absichtlichen Timeouts und simuliertem P2S. Je 120 Stichproben bei 1 Hz mit der regulären Einstellung von 600.000 Hashing-Runden für API-Schlüssel. p95 lag bei **79,744 ms aus und 78,417 ms ein (-1,66 %)**. Das Budget von +20 % ist eingehalten. Der P2S lieferte in allen 240 Antworten laufenden Druck und wechselnden Fortschritt. Der Referenzstatus blieb frisch.
+- **Alle drei Adapter, AT-07/AT-08.** Drei getrennte HTTP-Simulatoren lieferten ihre eigenen Statusdaten, erholten sich nach einzeln ausgelösten Störungen und reagierten unabhängig auf die Schalter. In der gemeinsamen Queue wurden drei gleichnamige Dateien mit verschiedenen Inhalten überlappend übertragen. Die Profile wurden über die Admin-API freigegeben. Trotz verlorener OctoPrint-Startantwort gab es je einen Upload und einen Start. Ein neuer HTTP-Client glich alle Läufe eindeutig ab. Der wiederholte REST-Abgleich erzeugte insgesamt drei Abschlüsse und drei Drucklog-Einträge.
+
+Der bisherige Dev-Nachweis für Karten, Menüs und den P2S stammt aus [#558](https://github.com/ichwars/PrintOps/pull/558). Auf dem Zielstand wurden die drei Varianten von „Drucker hinzufügen“ im Chromium-Produktionsbundle bei 390 Pixel Breite und verkleinertem Viewport erneut geprüft. Auswahl, Formular und Verbindungsprobe mit synthetischen Antworten funktionierten für alle drei Provider. Die lokalen Rollout-Proben unten belegen Upgrade, Vollrestore und Rückkehr auf SQLite und PostgreSQL 16 für die dort benannten älteren Stände.
+
+Physische Geräteabnahme **nicht durchgeführt**. Die Abnahme gilt für die nachgewiesenen Softwarepfade. PrusaLink-`.bgcode` benötigt eine eigene Freigabe. Wiki und Changelog sind lokal abgeglichen. Der [Release-Abnahmeplan](release-acceptance.md) dokumentiert den verifizierten Rückkehrstand und die Prüfungen für den stabilen Tag, die ausgelieferten Artefakte und den regulären Updatekanal. [#510](https://github.com/ichwars/PrintOps/issues/510)
+
+### Dokumentation und regulärer Release · #510
+
+Die Wiki-Quellen für Drucker, Warteschlange und Sicherung/Updates sind auf Deutsch und Englisch ergänzt. Die Vorschau wurde aus den sechs aktuell ausgelieferten Artikeln erstellt. Sie erhält deren bestehende Abschnitte und ergänzt die Beta-Anleitung im Artikel und Inhaltsverzeichnis. Der Changelog beschreibt denselben Funktionsumfang unter `Unreleased`. Die Veröffentlichung folgt dem konkreten Release.
+
+Moonraker, PrusaLink und OctoPrint sind als standardmäßig ausgeschaltete Beta-Funktionen für den regulären Release `1.2.8.8` vorbereitet. Die Aktivierung erfolgt pro Anbindung in der App. Die [Release-Abnahme](release-acceptance.md) hält den attestierten Rückkehr-Digest von `1.2.8.7` und die Prüfungen für das stabile Release fest.
 
 ### Administrative Profilfreigabe · #512
 
 Ein angemeldetes Administrationskonto mit Zugriff auf das Zielgerät öffnet **Drucker → Bearbeiten**. Nach dem Speichern des G-Code-Profils kann es den angezeigten Stand freigeben oder die Freigabe widerrufen. Änderungen an Profil, Ziel oder Zugangsdaten setzen die Freigabe zurück. Die API weist veraltete Profil-Hashes ab und erlaubt den Widerruf auch bei ausgeschaltetem Betaschalter. Das Anwendungslog erfasst Geräte-ID, handelndes Konto, Profil-Hash und Freigabestatus bei Änderungen.
 
-Der Widerruf sperrt neue Starts und weitere Steuerbefehle. Ein bereits reservierter Upload darf keinen Start mehr auslösen, auch nach sofortiger erneuter Freigabe. Bereits versandte Startanfragen und beobachtete Drucke bleiben an das ursprüngliche Profil gebunden. Positive Belege aus der Gerätebeobachtung können sie abschließen. Für ungeklärte Versuche bleibt die dokumentierte Klärung nach frisch bestätigtem Leerlauf möglich. Beim Vollrestore wird zusätzlich die automatische Beobachtung der restaurierten Versuche ausgesetzt, bis das exakte Profil erneut freigegeben ist.
+Der Widerruf sperrt neue Starts und das Fortsetzen. Pause und Abbruch bleiben für den gebundenen laufenden Auftrag verfügbar. Ein bereits reservierter Upload darf keinen Start mehr auslösen, auch nach sofortiger erneuter Freigabe. Bereits versandte Startanfragen und beobachtete Drucke bleiben an das ursprüngliche Profil gebunden. Positive Belege aus der Gerätebeobachtung können sie abschließen. Für ungeklärte Versuche bleibt die dokumentierte Klärung nach frisch bestätigtem Leerlauf möglich. Beim Vollrestore setzt PrintOps Geräteschalter und Profilfreigaben zurück. Bereits gesendete Versuche bleiben bei passender Geräte- und Profilzuordnung abgleichbar und administrativ klärbar. Ein zuvor nicht gesendeter Versuch kann nach dem Restore kein Startfenster öffnen.
 
 Der lokale Funktionstest vom 13. Dezember 2026 lief mit drei separaten HTTP-Simulatoren. Nach dem Widerruf wechselte ein Versuch mit verlorener Startantwort von `unknown` zu `printing`. Bei zwei bereits laufenden Versuchen wurde die Freigabe während `printing` widerrufen. Der reguläre Abgleich verbuchte danach für jeden Versuch genau einen Abschluss, auch beim wiederholten Abgleich. Neue Starts und Steuerbefehle wurden abgewiesen. Ein separater Test widerrief und erneuerte die Freigabe während des Uploads und bestätigte, dass kein Start gesendet wurde. Die gezielten Backend-Prüfungen bestanden auf beiden unterstützten Datenbanken, einschließlich Gerätescope, veralteter Profil-Hashes, Migration und Vollrestore im jeweils anwendbaren Testaufbau. Dieser Lauf belegt die Funktion mit Simulatoren. Eine reale Geräteabnahme findet nicht statt; der Release-Nachweis steht aus.
 
@@ -49,19 +68,11 @@ Diese Schritte beschreiben eine Geräteprüfung für den Fall, dass später ein 
 ## Lokaler Rollout und Rückkehr
 
 1. Vor dem Release Hauptbranch und ausgewählten Commit abgleichen. Den CI-Lauf für den exakten Commit und die beiden Architekturartefakte `linux/amd64` und `linux/arm64` zuordnen. Der lokale Probecontainer dient als amd64-Nachweis. Den späteren Registry-Manifest-Digest, die Attestation und die App-Version aus der tatsächlichen Pipeline belegen. [Auslieferungs- und Signierweg](../../docs/release-security.md).
-2. Den begrenzten Testkreis auf einen verifizierten Digest setzen. Vor Veröffentlichung den aktuellen Stand von Versions-Tag, `latest` und `rc` erfassen. Ein Vorab-Tag verschiebt in der bestehenden Pipeline `rc`. Installationen, die direkt `rc` verwenden, folgen diesem Tag beim nächsten Pull. Die App-Einstellung `include_beta_updates` steuert die Erkennung der Vorabversion im Updatecheck. Docker-Auswahl und Geräteschalter sind eigene Entscheidungen.
+2. Das stabile Versionsimage per verifiziertem Digest prüfen. Vor dem Release den aktuellen Stand von `latest` und `rc` erfassen. Nach dem regulären Release und der Promotion muss `latest` auf den geprüften stabilen Digest zeigen. Die Updateprüfung muss den Release auch mit ausgeschalteter Einstellung `include_beta_updates` anbieten. Die Geräteschalter wirken unabhängig davon.
 3. Die Version der Testinstanz nach dem Start abfragen. Health, Authentifizierung, vorhandene Geräte-ID und Produktionsbundle prüfen. Für ein Upgrade vor dem Wechsel einen geprüften Snapshot und die alte Image-Referenz sichern. Die Stufen erst nach dokumentierter Abnahme freigeben. Änderungen am Wiki und an externen Referenzen folgen der vereinbarten Freigabe zur Veröffentlichung.
 4. Bei Rücknahme zuerst neue Starts sperren und aktive oder ungeklärte Versuche klären. Nach dem Wechsel zur alten Version deren eigenen Vor-Beta-Datenstand wiederherstellen und Health, Anmeldung, Gerät und Daten prüfen. Den neueren Stand getrennt sichern. Aufträge und Buchungen seit dem Sicherungszeitpunkt abgleichen. [Rückkehr zur Vor-Beta-Version](../../docs/moonraker-beta.md#auf-die-version-vor-der-beta-zurückkehren).
 
-Die veröffentlichte Vorabversion wird für den Testkreis erst nach erfolgreicher Verifikation des aus der Pipeline übernommenen Manifest-Digests eingetragen. Mit `candidate_digest` aus dem Release-Nachweis kann der Betreiber dasselbe Artefakt in Prüfung und Pilot verwenden.
-
-```bash
-read -r candidate_digest
-[[ "$candidate_digest" =~ ^sha256:[a-f0-9]{64}$ ]] || exit 1
-candidate_image="ghcr.io/ichwars/printops@$candidate_digest"
-gh attestation verify "oci://$candidate_image" --repo ichwars/PrintOps
-docker buildx imagetools inspect "$candidate_image"
-```
+Die [lesende Artefaktprüfung zum regulären Release](release-acceptance.md#lesende-artefaktprüfung) verbindet stabilen Tag, CI, Registry-Index und Attestation. Derselbe verifizierte Digest dient für die isolierte Laufzeit- und Rückkehrprobe.
 
 ## CI-Kandidat mit Profilfreigabe
 
@@ -69,7 +80,7 @@ Der Anwendungskandidat `bec40e042` auf Basis von `72a124730` liegt im lokalen Br
 
 Der Backend-Volltest auf `60c64a1cf` ist mit **14.296 bestandenen und 52 übersprungenen Tests** abgeschlossen. Der erste koordinierte Lauf blieb nach einem Worker-Ausfall am Container-Speicherlimit bei 99 Prozent stehen. Vier Archiv-Zusammenführungstests meldeten in diesem Lauf `busy`. Der vollständige Nachlauf prüfte die Suite in vier unabhängigen Gruppen. Archiv-Zusammenführung, Vollbackup-Rundlauf und das Modul des beendeten Workers wurden separat ausgeführt. Alle Testgruppen und Einzelmodule endeten erfolgreich.
 
-Das vorhandene [CI-Profil](../../.github/workflows/ci.yml) klassifiziert den Kandidaten als `full`. Ein Entwurfs-PR gegen `main` ordnet die Ausführung der Prüfung **PrintOps PR Validation** und der zugehörigen Backend-, Frontend-, Sicherheits- und Containerjobs zu. Der GitHub-Lauf und eine Freigabe zur Verteilung stehen aus. Die Release-Pipeline und ihre Artefaktprüfungen folgen im gesonderten Releaseschritt.
+Das vorhandene [CI-Profil](../../.github/workflows/ci.yml) klassifiziert den Kandidaten als `full`. Ein Entwurfs-PR gegen `main` ordnet die Ausführung der Prüfung **PrintOps PR Validation** und der zugehörigen Backend-, Frontend-, Sicherheits- und Containerjobs zu. Dieser Abschnitt hält die damalige CI-Vorbereitung fest. Der spätere Hauptbranch-Lauf steht unter [Softwareabnahme auf main](#softwareabnahme-auf-main). Die Release-Pipeline und ihre Artefaktprüfungen folgen im gesonderten Releaseschritt.
 
 Das lokale Linux-amd64-Prüfabbild zum gleichwertigen Anwendungsstand `40b2a4fa4` mit der ID `sha256:7c76b3db3c288c3071f9430b6fe24674ff0dcdcf41f7c0bc3b08ce204d5ef1e1` verwendet die bereits geprüfte Produktionsruntime und das neu gebaute Bundle. Im isolierten Lauf bestanden HTTP- und Bundle-Prüfung sowie Neuinstallation, Upgrade, Vollrestore, Rückkehr und erneuter Start mit SQLite und PostgreSQL 16. Die Profilfreigabe und der Widerruf liefen über die Admin-API. Nach dem Vollrestore waren Geräte- und Profilfreigaben zurückgesetzt. Die Abgleichfreigabe des ungeklärten Versuchs war zurückgesetzt und der vor dem Start widerrufene Versuch blieb gesperrt.
 
@@ -91,4 +102,4 @@ Die Registry-Vorprüfung fand für `1.2.8.7` und `latest` den gemeinsamen Manife
 
 Im simulierten Release-Katalog erkannte die Update-API die Vorabversion nur bei aktivierter Beta-Präferenz. Das Umschalten änderte keinen der drei Geräteschalter. Umgekehrt ließ das Aktivieren der Geräte-Betas die Beta-Präferenz ausgeschaltet. Der gezielte Lauf bestand 52 Tests und fünf Subtests zur Update-API und Release-Prüfung.
 
-Für einen späteren Windows-Beta-Kanal den vorhandenen Installer-Lauf am ausgewählten Tag ausführen und dessen Setup- und Upgrade-Probe erfassen. Der lokale OCI-Prüfcontainer belegt nur den Linux-amd64-Pfad.
+Für die reguläre Windows-Auslieferung den Installer-Lauf am stabilen Tag und die Setup- und Upgrade-Probe erfassen. Der lokale OCI-Prüfcontainer belegt den Linux-amd64-Pfad.

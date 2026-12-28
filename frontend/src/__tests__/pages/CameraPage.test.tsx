@@ -160,7 +160,7 @@ describe('CameraPage', () => {
 
     it('waits for the signed-in identity before opening its saved snapshot', async () => {
       localStorage.setItem('printops:camera-view:v2:http%3A%2F%2Flocalhost%3A3000:user:account-1:printer:00M09A350100001', '{"version":1,"mode":"snapshot"}');
-      setAuthToken('preference-test-token', 'session');
+      setAuthToken('preference-test-token');
       let resolveIdentity!: () => void;
       let identityRequested = false;
       const identity = new Promise<void>(resolve => { resolveIdentity = resolve; });

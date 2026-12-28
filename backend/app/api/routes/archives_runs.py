@@ -204,6 +204,7 @@ def archive_to_response(
         "bed_type": archive.bed_type,
         "nozzle_temperature": archive.nozzle_temperature,
         "sliced_for_model": archive.sliced_for_model,
+        "clears_plate": bool(archive.clears_plate),
         "status": archive.status,
         "started_at": archive.started_at,
         "completed_at": archive.completed_at,

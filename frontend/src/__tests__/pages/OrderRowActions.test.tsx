@@ -144,7 +144,8 @@ describe('Order table row actions', () => {
     await user.click(await screen.findByRole('button', { name: 'Actions: OFFER-4' }));
     expect(detail).not.toHaveBeenCalled();
     const menu = screen.getByRole('menu');
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(2);
+    expect(within(menu).getByRole('menuitem', { name: 'Material demand' })).toBeInTheDocument();
     await user.click(within(menu).getByRole('menuitem', { name: 'Open offer' }));
     expect(await screen.findByRole('dialog', { name: 'OFFER-4' })).toHaveTextContent('Bracket');
     expect(screen.getByText('No document lines available.')).toBeInTheDocument();

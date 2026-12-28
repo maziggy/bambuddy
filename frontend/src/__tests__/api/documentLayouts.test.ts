@@ -150,7 +150,7 @@ describe('document layouts API', () => {
         );
       }),
       http.get('/api/v1/document-layouts/preview/job-1/pdf', () =>
-        new HttpResponse(new Blob(['pdf'], { type: 'application/pdf' }), {
+        new HttpResponse('pdf', {
           headers: { 'Content-Type': 'application/pdf', ETag: '"pdf-v1"' },
         }),
       ),

@@ -206,13 +206,39 @@ class TestPrintQueueAPI:
         data = {
             "printer_id": printer.id,
             "archive_id": archive.id,
+            "label": "  AUF-631-A  ",
         }
         response = await async_client.post("/api/v1/queue/", json=data)
         assert response.status_code == 200
         result = response.json()
         assert result["printer_id"] == printer.id
         assert result["archive_id"] == archive.id
+        assert result["label"] == "AUF-631-A"
         assert result["status"] == "pending"
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_order_label_can_be_edited_and_cleared_in_bulk(self, async_client, queue_item_factory):
+        first = await queue_item_factory()
+        second = await queue_item_factory()
+        url = f"/api/v1/queue/{first.id}"
+        added = await async_client.patch(url, json={"label": " AUF-631 "})
+        assert added.status_code == 200 and added.json()["label"] == "AUF-631"
+        invalid = await async_client.patch(url, json={"label": "x" * 101})
+        assert invalid.status_code == 422
+        unchanged = await async_client.patch(url, json={"auto_off_after": True})
+        assert unchanged.status_code == 200 and unchanged.json()["label"] == "AUF-631"
+
+        payload = {"item_ids": [first.id, second.id], "label": "AUF-632"}
+        bulk = await async_client.patch("/api/v1/queue/bulk", json=payload)
+        assert bulk.status_code == 200 and bulk.json()["updated_count"] == 2
+        rows = (await async_client.get("/api/v1/queue/")).json()
+        assert {row["label"] for row in rows} == {"AUF-632"}
+
+        bulk = await async_client.patch("/api/v1/queue/bulk", json={**payload, "label": "  "})
+        assert bulk.status_code == 200 and bulk.json()["updated_count"] == 2
+        rows = (await async_client.get("/api/v1/queue/")).json()
+        assert {row["label"] for row in rows} == {None}
 
     @pytest.mark.asyncio
     @pytest.mark.integration

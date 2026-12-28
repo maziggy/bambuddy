@@ -11,7 +11,7 @@ import { server } from '../mocks/server';
 import { AuthProvider, useAuth } from '../../contexts/AuthContext';
 import { ThemeProvider } from '../../contexts/ThemeContext';
 import { ToastProvider } from '../../contexts/ToastContext';
-import { api, getAuthToken, setAuthToken, type LoginResponse, type Permission } from '../../api/client';
+import { api, getAuthToken, getBrowserSessionExpiry, setAuthToken, type LoginResponse, type Permission } from '../../api/client';
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -54,15 +54,37 @@ describe('AuthContext', () => {
     }
   });
 
-  it('retains the existing API-key bootstrap on ordinary app routes', async () => {
+  it.each([
+    ['/dashboard?token=bb_fixture&tab=printers', 'bb_fixture', '?tab=printers', ''],
+    ['/spoolbuddy#token=bb_fragment_kiosk', 'bb_fragment_kiosk', '', ''],
+    ['/spoolbuddy#token=bb_frag&view=kiosk', 'bb_frag', '', '#view=kiosk'],
+  ])('exchanges the URL credential for a cookie at %s', async (path, apiKey, search, hash) => {
     setAuthToken(null);
-    window.history.replaceState({}, '', '/dashboard?token=bb_fixture&tab=printers');
-    server.use(http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })));
-    const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
-    await waitFor(() => expect(result.current.loading).toBe(false));
+    const expiry = Math.floor(Date.now() / 1000) + 3600;
+    const exchange = vi.fn(({ request }: { request: Request }) => {
+      expect(request.headers.get('X-API-Key')).toBe(apiKey);
+      expect(request.headers.get('X-PrintOps-Session')).toBe('persistent');
+      return HttpResponse.json({ session_expires_at: expiry });
+    });
+    window.history.replaceState({}, '', path);
+    server.use(
+      http.post('/api/v1/auth/browser-session', exchange),
+      http.get('/api/v1/auth/status', () => HttpResponse.json({
+        auth_enabled: true, requires_setup: false, session_expires_at: expiry,
+      })),
+      http.get('/api/v1/auth/me', ({ request }) => {
+        expect(request.headers.get('Authorization')).toBeNull();
+        return HttpResponse.json({ id: 0, username: 'api-key', is_active: true, permissions: [], groups: [] });
+      }),
+    );
     try {
-      expect(window.location.search).toBe('?tab=printers');
-      expect(getAuthToken()).toBe('bb_fixture');
+      const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.user?.username).toBe('api-key'));
+      expect(exchange).toHaveBeenCalledOnce();
+      expect(getAuthToken()).toBeNull();
+      expect(getBrowserSessionExpiry()).toBe(expiry);
+      expect(window.location.search).toBe(search);
+      expect(window.location.hash).toBe(hash);
     } finally {
       window.history.replaceState({}, '', '/');
       setAuthToken(null);
@@ -356,86 +378,92 @@ describe('AuthContext', () => {
     });
   });
 
-  describe('token validation on mount (#1889)', () => {
+  describe('browser session validation on mount', () => {
+    const expiry = Math.floor(Date.now() / 1000) + 3600;
     beforeEach(() => {
-      // Persisted "Remember Me" token — lives in localStorage.
-      setAuthToken('valid-token', 'persistent');
-      server.use(
-        http.get('/api/v1/auth/status', () =>
-          HttpResponse.json({ auth_enabled: true, requires_setup: false })
-        )
-      );
-    });
-
-    afterEach(() => {
       setAuthToken(null);
-      localStorage.removeItem('auth_token');
+      server.use(http.get('/api/v1/auth/status', () => HttpResponse.json({
+        auth_enabled: true, requires_setup: false, session_expires_at: expiry,
+      })));
     });
+    afterEach(() => { setAuthToken(null); });
 
-    it('keeps the persisted token when /auth/me fails transiently (does not force re-login)', async () => {
-      // Backend not ready yet / brief blip → 500 on every attempt.
+    it('keeps session metadata when the current user endpoint fails transiently', async () => {
       server.use(http.get('/api/v1/auth/me', () => new HttpResponse(null, { status: 500 })));
-      vi.mocked(window.localStorage.removeItem).mockClear();
-
       const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
-
       await waitFor(() => expect(result.current.loading).toBe(false), { timeout: 4000 });
-
-      // No user this load, but the token MUST survive so a reload can recover —
-      // the pre-#1889 blanket catch deleted it, making the session unrecoverable.
       expect(result.current.user).toBeNull();
-      expect(getAuthToken()).toBe('valid-token');
-      // Persisted copy must not be wiped (setAuthToken(null) removes it).
-      expect(window.localStorage.removeItem).not.toHaveBeenCalledWith('auth_token');
+      expect(result.current.authRetrying).toBe(true);
+      expect(getBrowserSessionExpiry()).toBe(expiry);
     });
 
-    it('clears the token on a definitive 401 invalid-token response', async () => {
-      server.use(
-        http.get('/api/v1/auth/me', () =>
-          HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 })
-        )
-      );
-      vi.mocked(window.localStorage.removeItem).mockClear();
-
+    it('clears session metadata after a definitive rejection', async () => {
+      server.use(http.get('/api/v1/auth/me', () =>
+        HttpResponse.json({ detail: 'Could not validate credentials' }, { status: 401 })));
       const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
-
-      await waitFor(() => expect(result.current.loading).toBe(false), { timeout: 4000 });
-
+      await waitFor(() => expect(result.current.loading).toBe(false));
       expect(result.current.user).toBeNull();
-      expect(getAuthToken()).toBeNull();
-      // Definitive invalid-token → persisted copy is removed.
-      expect(window.localStorage.removeItem).toHaveBeenCalledWith('auth_token');
+      expect(getBrowserSessionExpiry()).toBeNull();
     });
 
-    it('loads the user when the persisted token is valid', async () => {
-      server.use(
-        http.get('/api/v1/auth/me', () =>
-          HttpResponse.json({
-            id: 1,
-            username: 'alice',
-            is_active: true,
-            permissions: [],
-            groups: [],
-          })
-        )
-      );
-
+    it('loads the user when the session is valid', async () => {
+      server.use(http.get('/api/v1/auth/me', () => HttpResponse.json({
+        id: 1, username: 'alice', is_active: true, permissions: [], groups: [],
+      })));
       const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.user?.username).toBe('alice'));
+      expect(getBrowserSessionExpiry()).toBe(expiry);
+    });
 
-      await waitFor(() => expect(result.current.user).not.toBeNull());
-      expect(result.current.user?.username).toBe('alice');
-      expect(getAuthToken()).toBe('valid-token');
+    it('renews an open session long before it expires and backs off after a failure', async () => {
+      const now = Math.floor(Date.now() / 1000);
+      const day = 24 * 3600;
+      const refresh = vi.spyOn(api, 'refreshToken')
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue({ session_expires_at: now + day, session_renew_at: now + day / 12 });
+      const timers = vi.spyOn(globalThis, 'setTimeout');
+      const scheduled = (min: number, max: number) => timers.mock.calls
+        .find(([, delay]) => delay !== undefined && delay >= min && delay <= max)?.[0] as (() => void) | undefined;
+      server.use(
+        http.get('/api/v1/auth/status', () => HttpResponse.json({
+          auth_enabled: true, requires_setup: false, session_expires_at: now + day / 2, session_renew_at: now - 60,
+        })),
+        http.get('/api/v1/auth/me', () => HttpResponse.json({
+          id: 1, username: 'alice', is_active: true, permissions: [], groups: [],
+        })),
+      );
+      try {
+        const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
+        await waitFor(() => expect(result.current.user?.username).toBe('alice'));
+        await waitFor(() => expect(scheduled(5000, 5000)).toBeDefined());
+        act(() => { scheduled(5000, 5000)!(); });
+        expect(refresh).toHaveBeenCalledTimes(1);
+
+        // The failed attempt is retried after five minutes, not every five seconds.
+        await waitFor(() => expect(scheduled(280_000, 300_000)).toBeDefined());
+        const retry = scheduled(280_000, 300_000)!;
+        const clock = vi.spyOn(Date, 'now').mockReturnValue((now + 301) * 1000);
+        await act(async () => { retry(); });
+        clock.mockRestore();
+        expect(refresh).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(getBrowserSessionExpiry()).toBe(now + day));
+      } finally {
+        timers.mockRestore();
+        refresh.mockRestore();
+      }
     });
   });
 
-  it('confirms and persists a new kiosk key after the auth status endpoint recovers', async () => {
+  it('recovers the kiosk cookie session when the auth status endpoint returns', async () => {
     setAuthToken(null);
     vi.mocked(localStorage.setItem).mockClear();
     window.history.replaceState({}, '', '/spoolbuddy?token=bb_new_kiosk');
     let statusAvailable = false;
+    const expiry = Math.floor(Date.now() / 1000) + 3600;
     server.use(
+      http.post('/api/v1/auth/browser-session', () => HttpResponse.json({ session_expires_at: expiry })),
       http.get('/api/v1/auth/status', () => statusAvailable
-        ? HttpResponse.json({ auth_enabled: true, requires_setup: false })
+        ? HttpResponse.json({ auth_enabled: true, requires_setup: false, session_expires_at: expiry })
         : HttpResponse.json({ detail: 'Temporary outage' }, { status: 503 })),
       http.get('/api/v1/auth/me', () => HttpResponse.json({
         id: 0, username: 'api-key', is_active: true, permissions: [], groups: [],
@@ -445,15 +473,14 @@ describe('AuthContext', () => {
       const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
       await waitFor(() => expect(result.current.authRetrying).toBe(true));
       expect(result.current.authStatusVerified).toBe(false);
-      expect(getAuthToken()).toBe('bb_new_kiosk');
-      expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', 'bb_new_kiosk');
+      expect(getAuthToken()).toBeNull();
       expect(window.location.search).toBe('');
 
       statusAvailable = true;
       await waitFor(() => expect(result.current.user?.username).toBe('api-key'), { timeout: 4000 });
       expect(result.current.authRetrying).toBe(false);
       expect(result.current.authStatusVerified).toBe(true);
-      expect(localStorage.setItem).toHaveBeenCalledWith('auth_token', 'bb_new_kiosk');
+      expect(localStorage.setItem).not.toHaveBeenCalledWith('auth_token', expect.any(String));
     } finally {
       window.history.replaceState({}, '', '/');
       setAuthToken(null);
@@ -527,7 +554,7 @@ describe('AuthContext', () => {
     );
     const { result } = renderHook(() => useAuth(), { wrapper: createWrapper() });
     await waitFor(() => expect(result.current.user?.username).toBe('alice'));
-    act(() => result.current.logout());
+    await act(async () => { await result.current.logout(); });
     expect(getAuthToken()).toBeNull();
     expect(result.current.user).toBeNull();
     await waitFor(() => expect(revoke).toHaveBeenCalledTimes(1));
@@ -557,7 +584,7 @@ describe('AuthContext', () => {
     it.each([401, 403])('clears the active user after a definitive %s from the server', async (status) => {
       let denied = false;
       const token = status === 403 ? 'bb_kiosk' : 'valid-token';
-      setAuthToken(token, 'persistent');
+      setAuthToken(token);
       server.use(
         http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
         http.get('/api/v1/auth/me', () => denied
@@ -576,7 +603,7 @@ describe('AuthContext', () => {
     });
 
     it('keeps the active session during a failed status probe and retries when the server returns', async () => {
-      setAuthToken('valid-token', 'persistent');
+      setAuthToken('valid-token');
       const statusReply = vi.fn(() => HttpResponse.json({ auth_enabled: true, requires_setup: false }));
       server.use(
         http.get('/api/v1/auth/status', statusReply),

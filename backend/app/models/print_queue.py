@@ -12,6 +12,7 @@ class PrintQueueItem(Base):
     __tablename__ = "print_queue"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    label: Mapped[str | None] = mapped_column(String(100))
 
     # Links
     printer_id: Mapped[int | None] = mapped_column(ForeignKey("printers.id", ondelete="CASCADE"), nullable=True)
@@ -149,6 +150,16 @@ class PrintQueueItem(Base):
     # "scheduler re-flagged" (#1698-followup).
     skip_filament_check: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
+    # This job clears its own build plate (#630). Taken from the source file when
+    # the client says nothing, and read by the completion handler — through the
+    # run it belongs to — to decide whether the printer waits for a confirmation
+    # before the next job.
+    clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Whether ``clears_plate`` above is the client's own decision instead of the
+    # source file's declaration. Only an inherited value may be replaced by the
+    # candidate that actually runs.
+    clears_plate_explicit: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+
     # Tracking
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -230,6 +241,9 @@ class PrintQueueVariant(Base):
     filament_overrides: Mapped[str | None] = mapped_column(Text, nullable=True)
     required_filament_types: Mapped[str | None] = mapped_column(Text, nullable=True)
     print_time_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Same meaning as the identically named column on PrintQueueItem (#630):
+    # a candidate's file may clear its own plate while another does not.
+    clears_plate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     # How many times this candidate has been dispatched and bounced back to
     # pending by the start-watchdog. The resolver tries least-attempted first, so

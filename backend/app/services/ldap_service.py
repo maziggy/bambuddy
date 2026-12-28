@@ -57,7 +57,14 @@ class LDAPConfig:
 
 
 def parse_ldap_config(settings: dict[str, str]) -> LDAPConfig | None:
-    """Parse LDAP config from settings key-value pairs. Returns None if LDAP not enabled."""
+    """Parse LDAP config from settings key-value pairs. Returns None if LDAP not enabled.
+
+    The bind password is stored encrypted at rest (``fernet:`` prefix);
+    callers hand in raw Settings values, so it is decrypted here — legacy
+    plaintext passes through unchanged.
+    """
+    from backend.app.services.secret_fields import decrypt_setting_value
+
     if settings.get("ldap_enabled", "false").lower() != "true":
         return None
 
@@ -74,7 +81,7 @@ def parse_ldap_config(settings: dict[str, str]) -> LDAPConfig | None:
     return LDAPConfig(
         server_url=server_url,
         bind_dn=settings.get("ldap_bind_dn", "").strip(),
-        bind_password=settings.get("ldap_bind_password", ""),
+        bind_password=decrypt_setting_value("ldap_bind_password", settings.get("ldap_bind_password", "")),
         search_base=settings.get("ldap_search_base", "").strip(),
         user_filter=settings.get("ldap_user_filter", "(sAMAccountName={username})").strip(),
         security=settings.get("ldap_security", "starttls").strip(),

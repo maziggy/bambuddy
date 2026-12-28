@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from datetime import datetime, timezone
 
 from pydantic import BaseModel, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.models.color_catalog import ColorCatalogEntry
@@ -79,14 +79,21 @@ CSV_COLUMNS = [
     "added_full",
 ]
 
-# These describe the source inventory. The target generates its own IDs,
-# relationships and lifecycle timestamps.
+# Written on export, not imported: they point at rows the target does not share.
 _EXPORT_ONLY_COLUMNS = ("id", "core_weight_catalog_id", "location_id", "stock_checked_at", "created_at", "updated_at")
+
+# Export-only columns that are still read back. The spool id is printed on
+# labels and encoded in QR codes, so a migration keeps it when it is free (#626);
+# renumbering it would leave every printed label pointing at the wrong spool.
+_IMPORTABLE_EXPORT_COLUMNS = frozenset({"id"})
 
 # Upload ceiling for the import endpoint. A spool inventory CSV is a few KB
 # even with thousands of rows; 5 MB is a generous cap that still refuses an
 # OOM-sized body before it's read into memory.
 MAX_CSV_IMPORT_BYTES = 5 * 1024 * 1024
+
+# Largest value the ``spool.id`` column can hold: PostgreSQL maps it to INTEGER.
+MAX_SPOOL_ID = 2**31 - 1
 
 # Spreadsheet formula-injection guard. A cell whose first character is one of
 # these is treated as a formula by Excel / LibreOffice / Sheets; we prefix it
@@ -350,6 +357,48 @@ async def _import_identities(db: AsyncSession) -> _ImportIdentities:
     return existing
 
 
+async def _import_spool_ids(db: AsyncSession) -> set[int]:
+    """Spool ids already taken in the target inventory.
+
+    A CSV carries the ids of the inventory it came from. Keeping a free one is
+    what makes printed spool labels survive a migration; a taken one has to be
+    reported rather than renumbered behind the user's back (#626).
+    """
+    return set((await db.scalars(select(Spool.id))).all())
+
+
+def _id_error(raw_id: int, occupied: set[int], seen_in_file: set[int]) -> str | None:
+    if raw_id <= 0:
+        return f"id must be a positive whole number (got {raw_id})"
+    # ``id`` bypasses SpoolCreate, so the range is checked here. PostgreSQL maps
+    # the column to INTEGER; a larger value would abort the whole import there and
+    # on SQLite (integer overflow) instead of failing this one row.
+    if raw_id > MAX_SPOOL_ID:
+        return f"id must be at most {MAX_SPOOL_ID} (got {raw_id})"
+    if raw_id in seen_in_file:
+        return f"id {raw_id} appears more than once in this file"
+    if raw_id in occupied:
+        return f"id {raw_id} already exists in this inventory"
+    return None
+
+
+async def _realign_spool_id_sequence(db: AsyncSession) -> None:
+    """Move the PostgreSQL id sequence past the highest stored spool.
+
+    Writing an explicit id leaves the sequence untouched, so the next ordinary
+    spool would reuse a number that is already assigned. SQLite derives the next
+    rowid from MAX(id) and needs nothing here.
+    """
+    if db.get_bind().dialect.name != "postgresql":
+        return
+    await db.execute(
+        text(
+            "SELECT setval(pg_get_serial_sequence('spool', 'id'), (SELECT COALESCE(MAX(id), 1) FROM spool))"
+            " WHERE pg_get_serial_sequence('spool', 'id') IS NOT NULL"
+        )
+    )
+
+
 def _identity_error(identities: dict, occupied: _ImportIdentities) -> str | None:
     for field, limit in (("spool_number", 100), ("tag_uid", MAX_TAG_UID_LENGTH), ("tray_uuid", 32), ("tag_type", 20)):
         value = identities[field]
@@ -418,9 +467,11 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
         return _empty_preview(["CSV is empty."])
 
     norm_header = [_normalize_header(h) for h in header]
-    known = set(CSV_COLUMNS)
+    known = set(CSV_COLUMNS) | _IMPORTABLE_EXPORT_COLUMNS
     unknown = [h for h in norm_header if h and h not in known and h not in _EXPORT_ONLY_COLUMNS]
-    export_only = [field for field in _EXPORT_ONLY_COLUMNS if field in norm_header]
+    export_only = [
+        field for field in _EXPORT_ONLY_COLUMNS if field in norm_header and field not in _IMPORTABLE_EXPORT_COLUMNS
+    ]
     if export_only:
         warnings.append(f"Export-only columns not imported: {', '.join(export_only)}")
     if unknown:
@@ -442,6 +493,10 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
     identities_in_use = (
         await _import_identities(db) if any(field in col_index for field in _IDENTITY_FIELDS) else _ImportIdentities()
     )
+    # A free spool id is kept so printed labels and QR codes still resolve (#626).
+    # Loading the occupied ids once matches in memory instead of a SELECT per row.
+    occupied_ids: set[int] = await _import_spool_ids(db) if "id" in col_index else set()
+    ids_in_file: set[int] = set()
 
     def cell(row: list[str], field: str) -> str:
         idx = col_index.get(field)
@@ -597,6 +652,19 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
         if row_error is None:
             row_error = _identity_error(identities, identities_in_use)
 
+        # A free spool id is carried over so a label printed before the migration
+        # still finds its spool. A taken id is a row error, never a silent rename.
+        explicit_id: int | None = None
+        if row_error is None:
+            raw_id = cell(raw_row, "id").strip()
+            if raw_id:
+                try:
+                    explicit_id = int(raw_id)
+                except ValueError:
+                    row_error = f"id must be a whole number (got '{raw_id}')"
+                else:
+                    row_error = _id_error(explicit_id, occupied_ids, ids_in_file)
+
         if row_error is not None:
             rows.append(
                 ImportRowResult(
@@ -632,6 +700,9 @@ async def parse_and_validate(raw_bytes: bytes, db: AsyncSession) -> ImportPrevie
         spool_data = spool.model_dump()
         identities_in_use.add(identities)
         spool_data.update({field: value for field, value in identities.items() if value})
+        if explicit_id is not None:
+            spool_data["id"] = explicit_id
+            ids_in_file.add(explicit_id)
         spool_data.update(recorded_fields)
         for field in ("last_dried_temp", "last_dried_hours"):
             if field in data:
@@ -742,9 +813,20 @@ async def persist_valid_rows(db: AsyncSession, preview: ImportPreview) -> int:
     # obtaining it so another request cannot import the same identity twice.
     await lock_material_numbers(db)
     occupied = await _import_identities(db)
-    # Reserve explicit numbers first so a preceding legacy row cannot consume
-    # a number later in this file.
-    ordered = sorted(preview.rows, key=lambda row: not (row.spool or {}).get("spool_number"))
+    occupied_ids = await _import_spool_ids(db)
+    kept_ids = False
+    # Reserve explicit ids and numbers first, in that order: a preceding legacy
+    # row must not consume a number later in this file, and a row with a
+    # database-allocated id must not consume an id this file promises to a row
+    # further down (SQLite picks MAX(id)+1, so inserting the explicit ids first
+    # keeps them out of reach).
+    ordered = sorted(
+        preview.rows,
+        key=lambda row: (
+            (row.spool or {}).get("id") is None,
+            not (row.spool or {}).get("spool_number"),
+        ),
+    )
     for row in ordered:
         if row.status != "valid" or row.spool is None:
             continue
@@ -755,11 +837,30 @@ async def persist_valid_rows(db: AsyncSession, preview: ImportPreview) -> int:
             preview.valid_count -= 1
             preview.error_count += 1
             continue
+        # Another request may have taken the id between the preview and this
+        # write; the lock is held now, so this check is the authoritative one.
+        if (explicit_id := row.spool.get("id")) is not None:
+            if explicit_id in occupied_ids:
+                row.status = "error"
+                row.reason = f"id {explicit_id} already exists in this inventory"
+                row.spool = None
+                preview.valid_count -= 1
+                preview.error_count += 1
+                continue
         spool = Spool(**row.spool)
         await ensure_sku(db, spool)
         if not spool.spool_number:
             spool.spool_number = await reserve_number(db, key="spool")
         db.add(spool)
+        if explicit_id is not None:
+            occupied_ids.add(explicit_id)
+            kept_ids = True
         occupied.add({"spool_number": spool.spool_number, "tag_uid": spool.tag_uid, "tray_uuid": spool.tray_uuid})
         created += 1
+    if kept_ids:
+        # The realignment reads MAX(id) in plain SQL; pending objects are only
+        # visible to the ORM, so flush them first or the last imported spool is
+        # excluded and the next ordinary insert reuses its id.
+        await db.flush()
+        await _realign_spool_id_sequence(db)
     return created

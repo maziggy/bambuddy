@@ -57,6 +57,25 @@ async def test_pages_keep_batch_siblings_and_location_filters(
     assert (await page(limit=0))["items"] == []
 
 
+async def test_history_pages_and_clear_filter_by_literal_order_label(async_client, db_session):
+    matching = PrintQueueItem(status="completed", label="AUF-%631")
+    other = PrintQueueItem(status="completed", label="AUF-0631")
+    unlabeled = PrintQueueItem(status="completed")
+    db_session.add_all([matching, other, unlabeled])
+    await db_session.commit()
+    params = {"label": "auf-%"}
+
+    response = await async_client.get("/api/v1/queue/history", params=params)
+    assert response.status_code == 200, response.text
+    assert response.json()["total"] == 1
+    assert [row["id"] for row in response.json()["items"]] == [matching.id]
+    cleared = await async_client.post("/api/v1/queue/history/clear", params=params)
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json() == {"cleared": 1, "kept": 0}
+    remaining = set(await db_session.scalars(select(PrintQueueItem.id)))
+    assert remaining == {other.id, unlabeled.id}
+
+
 async def test_bulk_clear_keeps_last_source_and_respects_history_filters(async_client, db_session, printer_factory):
     printer = await printer_factory(location="Annex")
     batch = PrintBatch(name="Open batch", quantity=2)

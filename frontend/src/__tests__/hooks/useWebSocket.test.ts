@@ -422,7 +422,11 @@ describe('useWebSocket hook', () => {
       vi.unstubAllGlobals();
     });
 
-    it('invalidates archives on archive_updated message', async () => {
+    it.each([
+      { status: 'completed' },
+      { timelapse_attached: true },
+      { photos_updated: true },
+    ])('refreshes archive runs and the print log after %j', async (update) => {
       vi.useFakeTimers();
       vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
         cb(0);
@@ -431,6 +435,12 @@ describe('useWebSocket hook', () => {
       const { useWebSocket } = await import('../../hooks/useWebSocket');
 
       const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+      queryClient.setQueryDefaults(['archive-runs'], { gcTime: Infinity });
+      queryClient.setQueryDefaults(['print-log'], { gcTime: Infinity });
+      queryClient.setQueryDefaults(['archiveStats'], { gcTime: Infinity });
+      queryClient.setQueryData(['archive-runs', 1], { items: [] });
+      queryClient.setQueryData(['print-log', 1], { items: [] });
+      queryClient.setQueryData(['archiveStats'], { total_prints: 0 });
 
       renderHook(() => useWebSocket(), {
         wrapper: createWrapper(queryClient),
@@ -443,20 +453,22 @@ describe('useWebSocket hook', () => {
         ws.open();
       });
 
-      // Simulate archive updated (e.g., timelapse attached)
       act(() => {
         ws.simulateMessage({
           type: 'archive_updated',
-          data: { id: 1, timelapse_attached: true },
+          data: { id: 1, ...update },
         });
       });
 
       // Advance timers to trigger debounced invalidation (3000ms delay)
       await act(async () => {
-        vi.advanceTimersByTime(4000);
+        vi.advanceTimersByTime(5000);
       });
 
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['archives'] });
+      expect(queryClient.getQueryState(['archive-runs', 1])?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(['print-log', 1])?.isInvalidated).toBe(true);
+      expect(queryClient.getQueryState(['archiveStats'])?.isInvalidated).toBe(update.status === 'completed');
 
       vi.useRealTimers();
       vi.unstubAllGlobals();

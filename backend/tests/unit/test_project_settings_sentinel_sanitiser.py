@@ -35,7 +35,9 @@ import pytest
 
 from backend.app.api.routes.library import (
     _PROJECT_SETTINGS_SENTINEL_KEYS,
-    _sanitize_project_settings_sentinels,
+)
+from backend.app.services.slicer_3mf_convert import (
+    sanitize_project_settings_sentinels as _sanitize_project_settings_sentinels,
 )
 
 

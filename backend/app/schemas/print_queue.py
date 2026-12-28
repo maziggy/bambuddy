@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, model_validator
+from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
@@ -18,6 +18,11 @@ def serialize_utc_datetime(dt: datetime | None) -> str | None:
 
 
 UTCDatetime = Annotated[datetime | None, PlainSerializer(serialize_utc_datetime)]
+QueueLabel = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=100, pattern=r"^[^\x00\r\n]*$"),
+    AfterValidator(lambda value: value or None),
+]
 
 
 class QueueVariantCreate(BaseModel):
@@ -37,9 +42,12 @@ class QueueVariantCreate(BaseModel):
     ams_mapping: list[int] | None = None
     nozzle_mapping: list[int] | None = None
     filament_overrides: list[dict] | None = None
+    # None takes the file's own declaration (#630); True/False overrides it.
+    clears_plate: bool | None = None
 
 
 class PrintQueueItemCreate(BaseModel):
+    label: QueueLabel | None = None
     printer_id: int | None = None  # None = unassigned, user assigns later
     target_model: str | None = None  # Target printer model (mutually exclusive with printer_id)
     target_location: str | None = None  # Target location filter (only used with target_model)
@@ -83,6 +91,9 @@ class PrintQueueItemCreate(BaseModel):
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=60)
     # Auto-print G-code injection
     gcode_injection: bool = False
+    # The file clears its own build plate (#630). None takes the source file's
+    # declaration; setting it needs printers:clear_plate.
+    clears_plate: bool | None = None
     # Batch: create multiple copies (creates a batch if > 1)
     quantity: int = 1
     # Existing batch to add this item into. When set, the item's batch_id is
@@ -105,6 +116,7 @@ class PrintQueueItemCreate(BaseModel):
 class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     __orm_table__ = "print_queue"
 
+    label: QueueLabel | None = None
     printer_id: int | None = None
     target_model: str | None = None  # Target printer model (mutually exclusive with printer_id)
     target_location: str | None = None  # Target location filter (only used with target_model)
@@ -133,6 +145,9 @@ class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     preheat_chamber_target_override: int | None = Field(default=None, ge=0, le=60)
     # Auto-print G-code injection
     gcode_injection: bool | None = None
+    # The file clears its own build plate (#630). Turning it on needs
+    # printers:clear_plate.
+    clears_plate: bool | None = None
     # H2C dual-nozzle-rack slicer pick (#1780). list[int] per-filament
     # physical nozzle position IDs from BambuStudio's project_file MQTT
     # body; sent back to the printer verbatim on dispatch.
@@ -161,6 +176,7 @@ class ColorSubstitution(BaseModel):
 
 class PrintQueueItemResponse(BaseModel):
     id: int
+    label: str | None = None
     raw_gcode_staged: bool = False
     raw_gcode_phase: str | None = None
     raw_gcode_dispatch_available: bool = False
@@ -186,6 +202,9 @@ class PrintQueueItemResponse(BaseModel):
     # (#1496). Display-only — the ▶ click recomputes deficit against live
     # spool state.
     filament_short: bool = False
+    # The job's file clears its own build plate (#630), so the printer does not
+    # wait for a confirmation after it.
+    clears_plate: bool = False
     color_substitutions: list[ColorSubstitution] | None = None
     # User has acknowledged "Print Anyway" — scheduler skips the deficit check
     # for this item (#1698-followup).
@@ -299,6 +318,7 @@ class PrintQueueBulkUpdate(IgnoresNullForRequiredColumns):
 
     item_ids: list[int]
     # Fields to update (all optional - only set fields are applied)
+    label: QueueLabel | None = None
     printer_id: int | None = None
     scheduled_time: datetime | None = None
     require_previous_success: bool | None = None
@@ -323,6 +343,9 @@ class PrintQueueBulkUpdateResponse(BaseModel):
 
     updated_count: int
     skipped_count: int  # Items that were not pending
+    # Subset of skipped_count: rows whose file was sliced for another printer
+    # model, reported separately so the bulk move says why it left a row alone.
+    incompatible_count: int = 0
     message: str
 
 

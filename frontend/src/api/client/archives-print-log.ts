@@ -661,8 +661,8 @@ export const archivesPrintLogMethods = {
     return `${API_BASE}/archives/${archiveId}/dl/${token}/${encodeURIComponent(safe.endsWith('.3mf') ? safe : safe + '.3mf')}`;
   },
 
-  getArchivePlates: (archiveId: number) =>
-    request<ArchivePlatesResponse>(`/archives/${archiveId}/plates`),
+  getArchivePlates: (archiveId: number, forSlice = false) =>
+    request<ArchivePlatesResponse>(`/archives/${archiveId}/plates${forSlice ? '?for_slice=true' : ''}`),
 
   getArchiveFilamentRequirements: (
     archiveId: number,

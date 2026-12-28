@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ApiError, api, getAuthSessionId, subscribeAuthSession, getAuthToken, getTokenExpiry, getTokenPersistence, setAuthToken } from '../api/client';
+import { ApiError, api, getAuthSessionId, subscribeAuthSession, getAuthToken, getTokenExpiry, getBrowserSessionExpiry, getBrowserSessionRenewAt, setAuthToken, setBrowserSession } from '../api/client';
 import type { LoginResponse, Permission, TokenPersistence, UserResponse } from '../api/client';
 
 // Renew the token this long before it actually expires, so a request made
@@ -24,9 +24,8 @@ interface AuthContextType {
   isAdmin: boolean;
   /** Login with username/password. Returns LoginResponse (may include requires_2fa). */
   login: (username: string, password: string, persistence?: TokenPersistence) => Promise<LoginResponse>;
-  /** Finalise login after 2FA or OIDC — store token and set user directly. */
-  loginWithToken: (token: string, user: UserResponse, persistence?: TokenPersistence) => void;
-  logout: () => void;
+  completeLogin: (response: LoginResponse) => void;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
   refreshAuth: () => Promise<void>;
   hasPermission: (permission: Permission) => boolean;
@@ -36,6 +35,42 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+function consumeKioskCredential(): string | null {
+  if (/^\/(?:overlay\/\d+|camera\/\d+|camwall)\/?$/.test(window.location.pathname)) return null;
+  const url = new URL(window.location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const fragmentToken = fragment.get('token');
+  const token = fragmentToken || url.searchParams.get('token');
+  if (token) {
+    url.searchParams.delete('token');
+    if (fragmentToken) {
+      fragment.delete('token');
+      url.hash = fragment.toString();
+    }
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+  }
+  return token?.startsWith('bb_') ? token : null;
+}
+
+function applyBrowserStatus(expiry: number | null | undefined, renewAt?: number | null) {
+  if (typeof expiry === 'number' || getBrowserSessionExpiry() !== null) {
+    setBrowserSession(expiry ?? null, false, renewAt ?? null);
+  }
+}
+
+function sessionExpiry(): number | null {
+  const token = getAuthToken();
+  return getBrowserSessionExpiry() ?? (token ? getTokenExpiry(token) : null);
+}
+
+/** Renew while the app is in use rather than only right before expiry, so an
+ *  active user stays signed in. A failed attempt waits before the next one. */
+function renewalDue(expiry: number, retryAfter: number): number {
+  const latest = expiry * 1000 - REFRESH_BUFFER_MS;
+  const renewAt = getBrowserSessionRenewAt();
+  return renewAt === null ? latest : Math.min(latest, Math.max(renewAt * 1000, retryAfter));
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserResponse | null>(null);
@@ -47,11 +82,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [authRetrying, setAuthRetrying] = useState(false);
   const pendingKioskTokenRef = useRef<string | null>(null);
+  const kioskExchangeRef = useRef<Promise<void> | null>(null);
+  const browserSessionChannel = useRef<BroadcastChannel | null>(null);
   const authStatusCheckRef = useRef(0);
   const hasRedirectedRef = useRef(false);
   const mountedRef = useRef(true);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renewalRef = useRef<Promise<LoginResponse> | null>(null);
+  const renewalRetryAfterRef = useRef(0);
+
+  useEffect(() => {
+    if (!window.BroadcastChannel) return;
+    const channel = new window.BroadcastChannel('printops-browser-session');
+    browserSessionChannel.current = channel;
+    channel.onmessage = ({ data }) => {
+      if (data === 'changed') window.location.reload();
+    };
+    return () => {
+      browserSessionChannel.current = null;
+      channel.close();
+    };
+  }, []);
 
   const clearRefreshTimer = () => {
     if (refreshTimerRef.current) {
@@ -66,20 +117,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // the user was actively using the app.
   const scheduleTokenRefresh = useCallback(() => {
     clearRefreshTimer();
-    const token = getAuthToken();
-    if (!token) return;
-    const exp = getTokenExpiry(token); // null for non-JWT tokens (e.g. API keys) — nothing to refresh
+    const exp = sessionExpiry();
     if (exp === null) return;
 
-    const msUntilRefresh = exp * 1000 - Date.now() - REFRESH_BUFFER_MS;
+    const msUntilRefresh = renewalDue(exp, renewalRetryAfterRef.current) - Date.now();
     const delay = Math.max(5000, Math.min(msUntilRefresh, MAX_TIMEOUT_MS));
 
     refreshTimerRef.current = setTimeout(async () => {
       if (!mountedRef.current) return;
-      const currentToken = getAuthToken();
-      if (!currentToken) return;
-      const currentExp = getTokenExpiry(currentToken);
-      if (currentExp !== null && currentExp * 1000 - Date.now() > REFRESH_BUFFER_MS) {
+      const currentExp = sessionExpiry();
+      if (currentExp === null) return;
+      if (renewalDue(currentExp, renewalRetryAfterRef.current) > Date.now()) {
         // Delay was clamped to MAX_TIMEOUT_MS and the token isn't actually due yet.
         scheduleTokenRefresh();
         return;
@@ -90,30 +138,45 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       renewalRef.current = renewal;
       try {
         const resp = await renewal;
-        if (!mountedRef.current || !resp.access_token || requestSession !== getAuthSessionId()) return;
+        if (!mountedRef.current || requestSession !== getAuthSessionId()) return;
         const sameCheck = check === authStatusCheckRef.current;
-        setAuthToken(resp.access_token, getTokenPersistence());
+        if (typeof resp.session_expires_at === 'number') {
+          if (resp.session_expires_at <= currentExp) return;
+          setBrowserSession(resp.session_expires_at, false, resp.session_renew_at ?? null);
+        } else if (getAuthToken() && resp.access_token) {
+          setAuthToken(resp.access_token);
+        } else return;
         const renewedSession = getAuthSessionId();
         // Carry preference proof through renewal only for the session that requested it.
         setPreferenceIdentity(previous => sameCheck && previous?.session === requestSession
           ? { ...previous, session: renewedSession } : null);
         scheduleTokenRefresh();
       } catch {
-        // Refresh failed (token already expired/revoked, offline, etc.) — the
-        // existing 401 handling (`auth:expired`) takes over on the next
-        // authenticated request rather than forcing anything here.
+        renewalRetryAfterRef.current = Date.now() + REFRESH_BUFFER_MS;
+        if (getBrowserSessionExpiry() !== null) window.dispatchEvent(new Event('auth:recheck'));
       } finally {
         if (renewalRef.current === renewal) renewalRef.current = null;
       }
     }, delay);
   }, []);
 
-  const persistConfirmedKioskToken = useCallback(() => {
+  const bootstrapKiosk = useCallback(async () => {
+    pendingKioskTokenRef.current = consumeKioskCredential() ?? pendingKioskTokenRef.current;
     const token = pendingKioskTokenRef.current;
-    if (token && token === getAuthToken()) {
-      setAuthToken(token, 'persistent');
-      pendingKioskTokenRef.current = null;
+    if (!token) return;
+    if (!kioskExchangeRef.current) {
+      kioskExchangeRef.current = api.startKioskSession(token).then(() => {
+        pendingKioskTokenRef.current = null;
+        browserSessionChannel.current?.postMessage('changed');
+      }).catch((error: unknown) => {
+        if (error instanceof ApiError && [400, 401, 403].includes(error.status)) {
+          pendingKioskTokenRef.current = null;
+          return;
+        }
+        throw error;
+      }).finally(() => { kioskExchangeRef.current = null; });
     }
+    await kioskExchangeRef.current;
   }, []);
 
   const waitForAuthServer = useCallback(() => {
@@ -126,25 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setVerifiedAuthMode(null);
     setPreferenceIdentity(null);
     try {
-      // Bootstrap: if URL has ?token= param, store it session-only first and
-      // strip it from the URL. Allows SpoolBuddy kiosk to pass an API key via
-      // URL on first load. Persistence to localStorage is deferred until the
-      // token has been verified by the server (L-4: prevents session fixation
-      // where an attacker-crafted URL immediately persists a forged/stolen token).
-      const urlParams = new URLSearchParams(window.location.search);
-      const streamingRoute = /^\/(?:overlay\/\d+|camera\/\d+|camwall)\/?$/.test(window.location.pathname);
-      const urlToken = streamingRoute ? null : urlParams.get('token');
-      if (urlToken) {
-        pendingKioskTokenRef.current = urlToken;
-        setAuthToken(urlToken, 'session'); // session-only until server confirms it's valid
-        urlParams.delete('token');
-        const cleanSearch = urlParams.toString();
-        const cleanUrl = window.location.pathname
-          + (cleanSearch ? `?${cleanSearch}` : '')
-          + window.location.hash;
-        window.history.replaceState({}, '', cleanUrl);
-      }
-
+      await bootstrapKiosk();
       const status = await api.getAuthStatus();
       if (!mountedRef.current || check !== authStatusCheckRef.current) return;
       if (typeof status.auth_enabled !== 'boolean') throw new Error('Invalid authentication status');
@@ -153,17 +198,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       setVerifiedAuthMode(status.auth_enabled);
       if (status.auth_enabled) {
-        const token = getAuthToken();
+        applyBrowserStatus(status.session_expires_at, status.session_renew_at);
         const requestSession = getAuthSessionId();
-        if (token) {
-          // Validate the stored token. A transient failure here (backend not
-          // yet ready after a container/proxy restart, a brief network blip)
-          // must NOT discard a valid persisted token — doing so logs the user
-          // out and, because the token is deleted, a reload can't recover it
-          // (#1889). Only a definitive 401 invalid-token response clears the
-          // token, and `request()` already does that clearing + dispatches
-          // `auth:expired`; here we just retry the transient cases and keep the
-          // token so the session survives a slow load.
+        if (getBrowserSessionExpiry() !== null || getAuthToken()) {
           let currentUser: UserResponse | null = null;
           let authFailureStatus: number | undefined;
           const maxAttempts = 3;
@@ -190,8 +227,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setUser(currentUser);
             setPreferenceIdentity(currentUser.id > 0 && currentUser.sub
               ? { session: requestSession, sub: currentUser.sub, epoch: check } : null);
-            // Persist kiosk token only after the server confirms it is valid.
-            persistConfirmedKioskToken();
           } else {
             setUser(null);
             if (authFailureStatus === undefined) {
@@ -205,7 +240,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
         }
       } else {
-        // Auth not enabled, allow access
+        if (getBrowserSessionExpiry() !== null) setBrowserSession(null);
         setUser(null);
       }
       setAuthRetrying(false);
@@ -217,7 +252,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setLoading(false);
       }
     }
-  }, [persistConfirmedKioskToken, waitForAuthServer]);
+  }, [bootstrapKiosk, waitForAuthServer]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -260,6 +295,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           requestSession = getAuthSessionId();
           if (!isCurrent()) return;
         }
+        await bootstrapKiosk();
         const status = await api.getAuthStatus();
         if (!isCurrent()) return;
         if (typeof status.auth_enabled !== 'boolean') throw new Error('Invalid authentication status');
@@ -267,7 +303,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAuthEnabled(status.auth_enabled);
         setVerifiedAuthMode(status.auth_enabled);
         setRequiresSetup(status.requires_setup);
-        if (!status.auth_enabled || !getAuthToken()) {
+        applyBrowserStatus(status.auth_enabled ? status.session_expires_at : null, status.session_renew_at);
+        requestSession = getAuthSessionId();
+        if (!status.auth_enabled || (getBrowserSessionExpiry() === null && !getAuthToken())) {
           setUser(null);
           setPreferenceIdentity(null);
         } else {
@@ -275,7 +313,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const currentUser = await api.getCurrentUser();
             if (!isCurrent()) return;
             setUser(currentUser);
-            persistConfirmedKioskToken();
             setPreferenceIdentity(previous => currentUser.id > 0 && currentUser.sub
               ? { session: requestSession, sub: currentUser.sub,
                   epoch: previous?.session === requestSession && previous.sub === currentUser.sub ? previous.epoch : check }
@@ -312,7 +349,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(retryTimer);
       clearRefreshTimer();
     };
-  }, [checkAuthStatus, persistConfirmedKioskToken]);
+  }, [bootstrapKiosk, checkAuthStatus]);
 
   // (Re)schedule silent renewal whenever a user session becomes active (initial
   // load, login, 2FA/OIDC completion) and stop it once logged out.
@@ -341,18 +378,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [loading, authRetrying, requiresSetup, authEnabled]);
 
-  const login = async (username: string, password: string, persistence: TokenPersistence = 'session'): Promise<LoginResponse> => {
-    const response = await api.login({ username, password });
-    if (!response.requires_2fa && response.access_token) {
-      setAuthToken(response.access_token, persistence);
-      await checkAuthStatus();
-    }
-    return response;
-  };
-
-  const loginWithToken = (token: string, userObj: UserResponse, persistence: TokenPersistence = 'session') => {
+  const completeLogin = (response: LoginResponse) => {
+    const { user: userObj, session_expires_at: expiry, session_renew_at: renewAt } = response;
+    if (!userObj || typeof expiry !== 'number') throw new Error('Invalid browser session response');
     authStatusCheckRef.current += 1;
-    setAuthToken(token, persistence);
+    setBrowserSession(expiry, true, renewAt ?? null);
+    browserSessionChannel.current?.postMessage('changed');
     setUser(userObj);
     setAuthRetrying(false);
     setAuthEnabled(true);
@@ -361,22 +392,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ? { session: getAuthSessionId(), sub: userObj.sub, epoch: authStatusCheckRef.current } : null);
   };
 
-  const logout = () => {
+  const login = async (username: string, password: string, persistence: TokenPersistence = 'session'): Promise<LoginResponse> => {
+    const response = await api.login({ username, password }, persistence);
+    if (!response.requires_2fa) completeLogin(response);
+    return response;
+  };
+
+  const logout = async () => {
+    try {
+      await api.logout();
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) {
+        console.error('Logout request failed', error);
+        return;
+      }
+    }
     authStatusCheckRef.current += 1;
     setPreferenceIdentity(null);
     setVerifiedAuthMode(null);
     clearRefreshTimer();
-    const revoke = api.logout();
     setAuthToken(null);
     setUser(null);
-    void revoke.catch(() => {
-      // Ignore logout errors
-    });
+    browserSessionChannel.current?.postMessage('changed');
     window.location.href = '/login';
   };
 
   const refreshUser = async () => {
-    if (authEnabled && getAuthToken()) {
+    if (authEnabled && (getBrowserSessionExpiry() !== null || getAuthToken())) {
       const check = authStatusCheckRef.current;
       const requestSession = getAuthSessionId();
       const isCurrent = () =>
@@ -468,7 +510,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         authRetrying,
         isAdmin,
         login,
-        loginWithToken,
+        completeLogin,
         logout,
         refreshUser,
         refreshAuth,

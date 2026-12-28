@@ -10,18 +10,18 @@ import { StreamOverlayBuilder } from '../../components/settings/StreamOverlayBui
 import { buildOverlayUrl, parseOverlayConfig } from '../../utils/streamOverlay';
 
 describe('overlay share links', () => {
-  it('omits every default while preserving the explicit streaming token', () => {
+  it('omits every default while preserving the explicit streaming token in the fragment', () => {
     expect(buildOverlayUrl('https://printops.example', 7, parseOverlayConfig(new URLSearchParams()), 'bblt_a b'))
-      .toBe('https://printops.example/overlay/7?token=bblt_a+b');
+      .toBe('https://printops.example/overlay/7#token=bblt_a%20b');
   });
   it('keeps login credentials out of share links', () => {
     expect(buildOverlayUrl('https://printops.example', 7, parseOverlayConfig(new URLSearchParams()), 'eyJhbGciOi.JWTPayload.signature'))
       .toBe('https://printops.example/overlay/7');
   });
-  it('canonicalizes independent fields and option order with token last', () => {
+  it('canonicalizes independent fields and keeps the token in the fragment', () => {
     const config = parseOverlayConfig(new URLSearchParams('show=temperatures,model,printer,progress&fps=25&camera=0&size=large'));
     expect(buildOverlayUrl('https://printops.example', 7, config, 'bblt_x'))
-      .toBe('https://printops.example/overlay/7?show=progress%2Cprinter%2Cmodel%2Ctemperatures&size=large&fps=25&camera=false&token=bblt_x');
+      .toBe('https://printops.example/overlay/7?show=progress%2Cprinter%2Cmodel%2Ctemperatures&size=large&fps=25&camera=false#token=bblt_x');
   });
   it('keeps an empty field selection empty and rejects invalid enum options', () => {
     expect(buildOverlayUrl('https://printops.example', 7, parseOverlayConfig(new URLSearchParams('show=&size=invalid&fps=NaN'))))
@@ -51,7 +51,7 @@ describe('overlay share links', () => {
       await screen.findByText('Studio printer');
       fireEvent.change(screen.getByLabelText(/Overlay token/), { target: { value: 'bblt_fixture' } });
       fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith('http://localhost:3000/overlay/7?token=bblt_fixture'));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('http://localhost:3000/overlay/7#token=bblt_fixture'));
       expect(screen.queryByTitle('Stream Overlay')).not.toBeInTheDocument();
       expect(submitted).toEqual([]);
     } finally {
@@ -84,7 +84,7 @@ describe('authenticated sharing boundaries', () => {
     expect(screen.queryByText('Private printer')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: 'Allowed studio' }));
     fireEvent.change(screen.getByLabelText(/Overlay token/), { target: { value: 'bblt_fixture' } });
-    expect(screen.getByRole('textbox', { name: 'Overlay URL' })).toHaveValue('http://localhost:3000/overlay/7?token=bblt_fixture');
+    expect(screen.getByRole('textbox', { name: 'Overlay URL' })).toHaveValue('http://localhost:3000/overlay/7#token=bblt_fixture');
   });
   it('offers no printer or share action for a deny-all scope', async () => {
     signedIn([]);
@@ -105,7 +105,7 @@ describe('authenticated sharing boundaries', () => {
     fireEvent.change(screen.getByLabelText(/Overlay token/), { target: { value: 'bblt_fixture' } });
     expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Show preview' }));
-    expect(screen.getByTitle('Stream Overlay')).toHaveAttribute('src', 'http://localhost:3000/overlay/2?token=bblt_fixture');
+    expect(screen.getByTitle('Stream Overlay')).toHaveAttribute('src', 'http://localhost:3000/overlay/2#token=bblt_fixture');
     fireEvent.change(screen.getByLabelText(/Overlay token/), { target: { value: '' } });
     expect(screen.queryByTitle('Stream Overlay')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show preview' })).toBeDisabled();

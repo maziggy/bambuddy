@@ -14,6 +14,7 @@ Plus tests for the archive G-code endpoint behaviour the viewer depends on:
 flag on the plates endpoint that gates the frontend plate picker.
 """
 
+import json
 import zipfile
 from pathlib import Path
 
@@ -344,3 +345,40 @@ class TestArchivePlatesHasGcode:
         # The endpoint still reports plates (from JSON/PNG) — the flag is what
         # the frontend keys on, not an empty plate list.
         assert len(data["plates"]) == 3
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_slice_plate_metadata_uses_the_retained_project(
+        self, async_client: AsyncClient, archive_factory, printer_factory, _patch_archive_base_dir
+    ):
+        _write_3mf(_patch_archive_base_dir / "sliced.3mf", plate_gcode={1: "G0\n"})
+        project_path = _patch_archive_base_dir / "original.3mf"
+        _write_3mf(project_path, include_png_for=[1])
+        with zipfile.ZipFile(project_path, "a") as project:
+            project.writestr(
+                "Metadata/project_settings.config",
+                json.dumps(
+                    {
+                        "filament_is_mixed": ["0", "0", "1"],
+                        "filament_mixed_components": ["", "", "1,2"],
+                        "filament_mixed_sublayer_ratios": ["", "", "0.4000,0.6000"],
+                    }
+                ),
+            )
+        printer = await printer_factory()
+        archive = await archive_factory(
+            printer.id, filename="sliced.3mf", file_path="sliced.3mf", source_3mf_path="original.3mf"
+        )
+        path = f"/api/v1/archives/{archive.id}/plates"
+
+        history = await async_client.get(path)
+        assert history.status_code == 200
+        assert history.json()["has_gcode"] is True
+        assert "mixed_recipes" not in history.json()
+
+        slicing = await async_client.get(path, params={"for_slice": "true"})
+        assert slicing.status_code == 200
+        assert slicing.json()["has_gcode"] is False
+        assert slicing.json()["mixed_recipes"] == [
+            {"slot_id": 3, "components": [1, 2], "ratios": [4000, 6000], "gradient_range": None}
+        ]

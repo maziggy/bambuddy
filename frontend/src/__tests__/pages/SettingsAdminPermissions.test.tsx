@@ -14,7 +14,7 @@ afterEach(() => setAuthToken(null));
 
 it('saves an ordinary edit without resubmitting administrator settings', async () => {
   window.history.replaceState({}, '', '/');
-  setAuthToken('test-token', 'session');
+  setAuthToken('test-token');
   const writes: Record<string, unknown>[] = [];
   const settings = {
     currency: 'USD',
@@ -55,7 +55,7 @@ it('saves an ordinary edit without resubmitting administrator settings', async (
 
 it.each([false, true])('reflects administrator-only user and group writes (administrator: %s)', async (isAdmin) => {
   window.history.replaceState({}, '', '/settings?tab=users');
-  setAuthToken('test-token', 'session');
+  setAuthToken('test-token');
   server.use(
     http.get('/api/v1/auth/status', () => HttpResponse.json({ auth_enabled: true, requires_setup: false })),
     http.get('/api/v1/auth/me', () => HttpResponse.json({

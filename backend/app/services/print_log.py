@@ -87,6 +87,7 @@ async def write_log_entry(
         else 1,
         "confirm_requested": bool(item.confirm_outcome if item else archive and archive.confirm_requested),
         "queue_item_id": queue_item_id,
+        "queue_label": item.label if item else None,
         "print_name": print_name,
         "printer_name": printer_name,
         "printer_id": printer_id,

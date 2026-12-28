@@ -47,7 +47,13 @@ class QueueHistoryClearResponse(BaseModel):
     kept: int
 
 
-def _history_conditions(visibility: RowVisibility, printer_id: int | None, status: str | None, location: str | None):
+def _history_conditions(
+    visibility: RowVisibility,
+    printer_id: int | None,
+    status: str | None,
+    location: str | None,
+    label: str | None = None,
+):
     conditions = [
         *visibility.criteria(
             PrintQueueItem.created_by_id,
@@ -74,6 +80,8 @@ def _history_conditions(visibility: RowVisibility, printer_id: int | None, statu
             .scalar_subquery()
         )
         conditions.append(func.coalesce(func.nullif(PrintQueueItem.target_location, ""), printer_location) == location)
+    if label and label.strip():
+        conditions.append(PrintQueueItem.label.icontains(label.strip(), autoescape=True))
     return conditions
 
 
@@ -82,6 +90,7 @@ async def get_queue_history(
     printer_id: int | None = Query(None, ge=-1),
     status: str | None = Query(None),
     location: str | None = Query(None, max_length=255),
+    label: str | None = Query(None, max_length=100),
     sort_by: Literal["date", "name", "printer"] = Query("date"),
     reverse: bool = Query(False),
     limit: int = Query(50, ge=0, le=500),
@@ -90,7 +99,7 @@ async def get_queue_history(
     db: AsyncSession = DB_SESSION,
 ):
     visibility = await resolve_row_visibility(db, access.user, access.api_key)
-    conditions = _history_conditions(visibility, printer_id, status, location)
+    conditions = _history_conditions(visibility, printer_id, status, location, label)
     total = await db.scalar(select(func.count(PrintQueueItem.id)).where(*conditions))
     locations = await _history_locations(db, visibility)
     if not total or not limit:
@@ -156,6 +165,7 @@ async def clear_queue_history(
     printer_id: int | None = Query(None, ge=-1),
     status: str | None = Query(None),
     location: str | None = Query(None, max_length=255),
+    label: str | None = Query(None, max_length=100),
     read_access: OwnershipAccess = _READ,
     delete_access: OwnershipAccess = _DELETE,
     db: AsyncSession = DB_SESSION,
@@ -163,7 +173,7 @@ async def clear_queue_history(
     read_visibility = await resolve_row_visibility(db, read_access.user, read_access.api_key)
     delete_visibility = await resolve_row_visibility(db, delete_access.user, delete_access.api_key)
     conditions = [
-        *_history_conditions(read_visibility, printer_id, status, location),
+        *_history_conditions(read_visibility, printer_id, status, location, label),
         *delete_visibility.criteria(
             PrintQueueItem.created_by_id,
             Permission.QUEUE_DELETE_ALL,

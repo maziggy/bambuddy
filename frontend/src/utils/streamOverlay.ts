@@ -30,8 +30,23 @@ export function buildOverlayUrl(origin: string, printerId: number, config: Overl
   if (config.size !== 'medium') url.searchParams.set('size', config.size);
   if (config.fps !== 15) url.searchParams.set('fps', String(config.fps));
   if (!config.showCamera) url.searchParams.set('camera', 'false');
-  if (token.startsWith('bblt_')) url.searchParams.set('token', token);
+  // The camera token rides in the URL fragment (#token=…). Fragments are
+  // never sent to servers, which keeps the bblt_ credential out of server,
+  // reverse-proxy and CDN access logs for the overlay page load. The overlay
+  // page reads it client-side via readOverlayToken.
+  if (token.startsWith('bblt_')) url.hash = `token=${encodeURIComponent(token)}`;
   return url.toString();
+}
+
+/**
+ * Read a shared overlay/camera token from the current URL: the #token=…
+ * fragment first (never transmitted to a server), then the legacy ?token=
+ * query form. Used by the overlay page and the media-src rewriter so both
+ * delivery forms keep working during the transition.
+ */
+export function readOverlayToken(queryToken: string | null): string | null {
+  const hashToken = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('token');
+  return hashToken ?? queryToken;
 }
 
 /** Session status may contain extra MQTT values; render only valid sensor readings. */

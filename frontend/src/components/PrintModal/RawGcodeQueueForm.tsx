@@ -8,17 +8,19 @@ import { useToast } from '../../contexts/ToastContext';
 import { Button } from '../Button';
 import { Checkbox, Select, TextField } from '../ui';
 
-export function RawGcodeQueueForm({ source, sha256, canAttest, onQueued }: {
+export function RawGcodeQueueForm({ source, sha256, canAttest, onQueued, initialOrderLabel }: {
   source: { library_file_id: number } | { archive_id: number };
   sha256: string;
   canAttest: boolean;
   onQueued: () => void;
+  initialOrderLabel?: string | null;
 }) {
   const { t } = useTranslation();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [printerId, setPrinterId] = useState(0);
   const [material, setMaterial] = useState('');
+  const [orderLabel, setOrderLabel] = useState(initialOrderLabel ?? '');
   const [plateReady, setPlateReady] = useState(false);
   const [missingMetadata, setMissingMetadata] = useState(false);
   const [attested, setAttested] = useState(false);
@@ -36,6 +38,7 @@ export function RawGcodeQueueForm({ source, sha256, canAttest, onQueued }: {
       source_sha256: sha256,
       profile_sha256: profileSha,
       material: material.trim(),
+      label: orderLabel.trim() || undefined,
       plate_ready: plateReady,
       confirm_missing_metadata: attested,
     }),
@@ -73,6 +76,7 @@ export function RawGcodeQueueForm({ source, sha256, canAttest, onQueued }: {
         }} />
         <TextField label={t('rawGcodeBeta.material')} value={material} maxLength={64}
           onValueChange={(value) => { setMaterial(value); resetConfirmation(); }} />
+        <TextField label={t('queue.orderLabel')} value={orderLabel} maxLength={100} onValueChange={setOrderLabel} />
         <Checkbox label={t('rawGcodeBeta.plateReady')} checked={plateReady} onCheckedChange={setPlateReady} />
         {missingMetadata && canAttest && (
           <Checkbox label={t('rawGcodeBeta.attest')} checked={attested} onCheckedChange={setAttested} />

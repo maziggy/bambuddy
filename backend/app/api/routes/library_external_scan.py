@@ -130,6 +130,9 @@ async def scan_external_folder(folder_id: int, db: AsyncSession):
                             name=part,
                             parent_id=current_parent,
                             is_external=True,
+                            # Discovered subfolders belong to whoever owns the linked
+                            # folder, never to the scan that happened to find them (#624).
+                            created_by_id=folder.created_by_id,
                             external_path=str(
                                 ext_path / current_path
                             ),  # SEC-PATH-OK: current_path built from Path(rel_dir).parts of an os.walk descent under ext_path

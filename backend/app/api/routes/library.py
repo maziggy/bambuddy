@@ -6319,6 +6319,7 @@ async def slice_and_persist_as_archive(
         logger.warning("Failed to parse sliced 3MF metadata for %s: %s", out_filename, exc)
 
     metadata = dict(source_archive.extra_data) if source_archive.extra_data else {}
+    metadata.pop("nozzle_volume_type", None)
     metadata.update(parsed_metadata)
     # Grams from the produced 3MF's slice_info first (#3764, see above); the
     # length falls back to the 3MF's G-code header when the sidecar leaves
@@ -6383,6 +6384,7 @@ async def slice_and_persist_as_archive(
         filament_color=new_filament_color,
         layer_height=source_archive.layer_height,
         nozzle_diameter=source_archive.nozzle_diameter,
+        nozzle_volume_type=parsed_metadata.get("nozzle_volume_type"),
         # The re-sliced output is for whatever printer the user just picked,
         # not the source archive's printer — read the model the slicer baked
         # into the new 3MF, falling back to the source only if it's absent.

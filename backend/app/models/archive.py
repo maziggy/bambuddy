@@ -80,6 +80,7 @@ class PrintArchive(Base):
     layer_height: Mapped[float | None] = mapped_column(Float)
     total_layers: Mapped[int | None] = mapped_column(Integer)
     nozzle_diameter: Mapped[float | None] = mapped_column(Float)
+    nozzle_volume_type: Mapped[str | None] = mapped_column(String(32))
     bed_temperature: Mapped[int | None] = mapped_column(Integer)
     bed_type: Mapped[str | None] = mapped_column(String(64))  # e.g. "Cool Plate", "Textured PEI Plate"
     nozzle_temperature: Mapped[int | None] = mapped_column(Integer)

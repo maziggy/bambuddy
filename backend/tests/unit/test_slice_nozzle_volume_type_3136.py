@@ -56,6 +56,8 @@ class TestFlowOf:
             ("HH01", "High Flow"),
             ("hh00", "High Flow"),
             ("HS01", "Standard"),
+            ("HB01", "E3D High Flow"),
+            ("hb00", "E3D High Flow"),
             # X1 / P1 report the material, which says nothing about flow.
             ("hardened_steel", None),
             ("stainless_steel", None),
@@ -181,6 +183,9 @@ class TestSliceRequestNozzleVolumeType:
             "High Flow",
             "Standard",
         ]
+
+    def test_takes_the_e3d_high_flow_nozzle(self):
+        assert self._request(nozzle_volume_type=["E3D High Flow"]).nozzle_volume_type == ["E3D High Flow"]
 
     @pytest.mark.parametrize("bad", [[], ["HH01"], ["High Flow"] * 3, ["high flow"]])
     def test_refuses_anything_else(self, bad):

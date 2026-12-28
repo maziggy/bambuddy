@@ -1115,6 +1115,193 @@ def extract_build_volume_from_3mf(zf: zipfile.ZipFile) -> dict[str, float] | Non
     }
 
 
+@dataclass(frozen=True, slots=True)
+class NozzleRequirement:
+    """Nozzle diameter and flow a sliced file requires on one extruder."""
+
+    diameter: float
+    flow: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SliceNozzleRequirements:
+    """Nozzle flow metadata read from a sliced 3MF file."""
+
+    flow: str | None = None
+    extruders: dict[int, NozzleRequirement] | None = None
+
+
+# Authoritative flow names a slicer writes in project_settings / slice_info.
+_SLICE_FLOW_NAMES = {
+    "standard": "Standard",
+    "high flow": "High Flow",
+    "e3d high flow": "E3D High Flow",
+    "tpu high flow": "TPU High Flow",
+    "tpu285": "TPU285",
+}
+# slice_info.config's plate metadata writes the flow as a numeric code.
+_SLICE_FLOW_BY_NUMBER = {"0": "Standard", "1": "High Flow", "5": "E3D High Flow"}
+
+
+def slice_nozzle_flow_name(raw: object) -> str | None:
+    """The canonical flow name for a slicer-written ``nozzle_volume_type``, or None."""
+    if raw is None:
+        return None
+    return _SLICE_FLOW_NAMES.get(str(raw).strip().lower())
+
+
+def slice_nozzle_flow_from_plate_metadata(value: object) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    return _SLICE_FLOW_BY_NUMBER.get(text) or _SLICE_FLOW_NAMES.get(text.lower())
+
+
+def slice_nozzle_requirements_from_zip(zf: zipfile.ZipFile, plate_id: int | None = None) -> SliceNozzleRequirements:
+    """Nozzle flow and per-extruder requirements from an already-open 3MF zip."""
+    names = zf.namelist()
+    has_slice_info = "Metadata/slice_info.config" in names
+    has_project = "Metadata/project_settings.config" in names
+    plates: list[XmlElement] = []
+    if has_slice_info:
+        try:
+            root = ET.fromstring(zf.read("Metadata/slice_info.config").decode())
+            plates = _plates_in_scope(root, plate_id)
+        except Exception:
+            plates = []
+    data: dict | None = None
+    if has_project:
+        try:
+            parsed = json.loads(zf.read("Metadata/project_settings.config").decode())
+            if isinstance(parsed, dict):
+                data = parsed
+        except Exception:
+            data = None
+
+    flow_candidates: set[str] = set()
+    filament_elems: list[XmlElement] = []
+    for plate in plates:
+        for metadata in plate.findall("metadata"):
+            if metadata.get("key") == "nozzle_volume_type":
+                flow = slice_nozzle_flow_from_plate_metadata(metadata.get("value"))
+                if flow:
+                    flow_candidates.add(flow)
+        for elem in plate.findall(".//filament"):
+            filament_elems.append(elem)
+            flow = slice_nozzle_flow_name(elem.get("volume_type"))
+            if flow:
+                flow_candidates.add(flow)
+        for elem in plate.findall(".//nozzle"):
+            flow = slice_nozzle_flow_name(elem.get("volume_type"))
+            if flow:
+                flow_candidates.add(flow)
+    if data is not None:
+        project_flows = data.get("nozzle_volume_type")
+        raw_flows = project_flows if isinstance(project_flows, list) else [project_flows]
+        for raw in raw_flows:
+            flow = slice_nozzle_flow_name(raw)
+            if flow:
+                flow_candidates.add(flow)
+
+    flow = next(iter(flow_candidates)) if len(flow_candidates) == 1 else None
+    extruders = _extruder_requirements_from_zip(zf, filament_elems, data, plate_id, flow)
+    return SliceNozzleRequirements(flow=flow, extruders=extruders)
+
+
+def _extruder_requirements_from_zip(
+    zf: zipfile.ZipFile,
+    filament_elems: list[XmlElement],
+    data: dict | None,
+    plate_id: int | None,
+    default_flow: str | None,
+) -> dict[int, NozzleRequirement] | None:
+    if data is None or not filament_elems or any(elem.get("group_id") is None for elem in filament_elems):
+        return None
+    by_slot = extract_nozzle_mapping_from_3mf(zf, plate_id=plate_id)
+    sizes = data.get("nozzle_diameter")
+    physical = data.get("physical_extruder_map")
+    if not by_slot or not isinstance(sizes, list) or not isinstance(physical, list) or len(physical) != len(sizes):
+        return None
+    try:
+        physical_ids = [int(str(entry)) for entry in physical]
+    except ValueError:
+        return None
+
+    project_flows = data.get("nozzle_volume_type")
+    project_flow_by_extruder: dict[int, str] = {}
+    if isinstance(project_flows, list) and len(project_flows) == len(physical_ids):
+        for index, extruder_id in enumerate(physical_ids):
+            flow = slice_nozzle_flow_name(project_flows[index])
+            if flow:
+                project_flow_by_extruder[extruder_id] = flow
+
+    def _size(value: object) -> float | None:
+        try:
+            size = float(str(value))
+        except (TypeError, ValueError):
+            return None
+        return size if size > 0 else None
+
+    needed: dict[int, float] = {}
+    flow_by_extruder: dict[int, str | None] = {}
+    flow_conflicts: set[int] = set()
+    for elem in filament_elems:
+        try:
+            extruder_id = by_slot[int(elem.get("id") or "")]
+        except (KeyError, ValueError):
+            return None
+        size = _size(elem.get("nozzle_diameter"))
+        if size is None and extruder_id in physical_ids:
+            size = _size(sizes[physical_ids.index(extruder_id)])
+        if size is None:
+            return None
+        # Two filaments on one extruder that disagree on its size: no answer.
+        if abs(needed.setdefault(extruder_id, size) - size) > 1e-6:
+            return None
+        filament_flow = slice_nozzle_flow_name(elem.get("volume_type"))
+        project_flow = project_flow_by_extruder.get(extruder_id)
+        if filament_flow and project_flow and filament_flow != project_flow:
+            flow_conflicts.add(extruder_id)
+        flow = filament_flow or project_flow or default_flow
+        if flow is not None:
+            existing = flow_by_extruder.get(extruder_id)
+            if existing is None:
+                flow_by_extruder[extruder_id] = flow
+            elif existing != flow:
+                flow_conflicts.add(extruder_id)
+        else:
+            flow_by_extruder.setdefault(extruder_id, None)
+    return {
+        extruder_id: NozzleRequirement(
+            size,
+            None if extruder_id in flow_conflicts else flow_by_extruder.get(extruder_id),
+        )
+        for extruder_id, size in needed.items()
+    } or None
+
+
+def extract_slice_nozzle_requirements_from_3mf(file_path: Path, plate_id: int | None = None) -> SliceNozzleRequirements:
+    """Nozzle flow and per-extruder requirements from one read of a 3MF. Never raises."""
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            return slice_nozzle_requirements_from_zip(zf, plate_id)
+    except Exception as exc:
+        logger.warning("Failed to read nozzle flow from %s: %s", file_path, exc)
+        return SliceNozzleRequirements()
+
+
+def extract_slice_nozzle_flow_from_3mf(file_path: Path, plate_id: int | None = None) -> str | None:
+    """The nozzle flow the sliced file requires, or None when unknown. Never raises."""
+    return extract_slice_nozzle_requirements_from_3mf(file_path, plate_id).flow
+
+
+def extract_extruder_nozzle_requirements_from_3mf(
+    file_path: Path, plate_id: int | None = None
+) -> dict[int, NozzleRequirement] | None:
+    """Per-MQTT-extruder nozzle diameter and flow requirements, or None when unknown."""
+    return extract_slice_nozzle_requirements_from_3mf(file_path, plate_id).extruders
+
+
 def extract_extruder_nozzles_from_3mf(file_path: Path, plate_id: int | None = None) -> dict[int, float] | None:
     """The nozzle size each extruder the plate prints with was sliced for (#3814).
 
@@ -1129,53 +1316,10 @@ def extract_extruder_nozzles_from_3mf(file_path: Path, plate_id: int | None = No
     where the slicer writes one, else the project's ``nozzle_diameter`` for
     that extruder. Never raises.
     """
-    try:
-        with zipfile.ZipFile(file_path) as zf:
-            names = zf.namelist()
-            if "Metadata/slice_info.config" not in names or "Metadata/project_settings.config" not in names:
-                return None
-            plates = _plates_in_scope(ET.fromstring(zf.read("Metadata/slice_info.config").decode()), plate_id)
-            filament_elems = [elem for plate in plates for elem in plate.findall(".//filament")]
-            if not filament_elems or any(elem.get("group_id") is None for elem in filament_elems):
-                return None
-            by_slot = extract_nozzle_mapping_from_3mf(zf, plate_id=plate_id)
-            data = json.loads(zf.read("Metadata/project_settings.config").decode())
-    except Exception as exc:
-        logger.warning("Failed to read extruder nozzle sizes from %s: %s", file_path, exc)
+    requirements = extract_extruder_nozzle_requirements_from_3mf(file_path, plate_id)
+    if not requirements:
         return None
-    if not by_slot or not isinstance(data, dict):
-        return None
-    sizes = data.get("nozzle_diameter")
-    physical = data.get("physical_extruder_map")
-    if not isinstance(sizes, list) or not isinstance(physical, list) or len(physical) != len(sizes):
-        return None
-    try:
-        physical_ids = [int(str(entry)) for entry in physical]
-    except ValueError:
-        return None
-
-    def _size(value: object) -> float | None:
-        try:
-            size = float(str(value))
-        except (TypeError, ValueError):
-            return None
-        return size if size > 0 else None
-
-    needed: dict[int, float] = {}
-    for elem in filament_elems:
-        try:
-            extruder_id = by_slot[int(elem.get("id") or "")]
-        except (KeyError, ValueError):
-            return None
-        size = _size(elem.get("nozzle_diameter"))
-        if size is None and extruder_id in physical_ids:
-            size = _size(sizes[physical_ids.index(extruder_id)])
-        if size is None:
-            return None
-        # Two filaments on one extruder that disagree on its size: no answer.
-        if abs(needed.setdefault(extruder_id, size) - size) > 1e-6:
-            return None
-    return needed or None
+    return {extruder_id: requirement.diameter for extruder_id, requirement in requirements.items()}
 
 
 @dataclass(frozen=True)

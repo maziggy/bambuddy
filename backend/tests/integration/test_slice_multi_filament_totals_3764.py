@@ -44,13 +44,20 @@ SLICE_INFO = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
-def _sliced_3mf(with_slice_info: bool = True) -> bytes:
+def _sliced_3mf(with_slice_info: bool = True, flow: str | None = None) -> bytes:
+    slice_info = SLICE_INFO
+    if flow is not None:
+        code = {"Standard": "0", "High Flow": "1", "E3D High Flow": "5"}[flow]
+        slice_info = slice_info.replace(
+            '<metadata key="index" value="1"/>',
+            f'<metadata key="index" value="1"/><metadata key="nozzle_volume_type" value="{code}"/>',
+        )
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("3D/3dmodel.model", "<model/>")
         zf.writestr("Metadata/plate_1.gcode", HEADER)
         if with_slice_info:
-            zf.writestr("Metadata/slice_info.config", SLICE_INFO)
+            zf.writestr("Metadata/slice_info.config", slice_info)
     return buf.getvalue()
 
 
@@ -127,3 +134,42 @@ class TestTheHeaderFallbackSums:
 
         assert response.filament_used_g == pytest.approx(36.73)
         assert response.filament_used_mm == pytest.approx(12316.26)
+
+
+class TestResliceUsesItsOwnNozzleFlow:
+    async def test_the_new_slice_flow_replaces_the_sources(self, db_session, archive_factory, printer_factory):
+        from backend.app.models.archive import PrintArchive
+
+        printer = await printer_factory()
+        source = await archive_factory(
+            printer.id,
+            print_name="Two cubes",
+            filename="Two cubes.3mf",
+            nozzle_volume_type="High Flow",
+            extra_data={"nozzle_volume_type": "High Flow", "keep": 1},
+        )
+
+        response = await _to_archive(db_session, source, _sliced_3mf(flow="Standard"))
+
+        new_archive = await db_session.get(PrintArchive, response.archive_id)
+        assert new_archive.nozzle_volume_type == "Standard"
+        assert new_archive.extra_data["nozzle_volume_type"] == "Standard"
+        assert new_archive.extra_data["keep"] == 1
+
+    async def test_an_unknown_new_flow_is_not_inherited(self, db_session, archive_factory, printer_factory):
+        from backend.app.models.archive import PrintArchive
+
+        printer = await printer_factory()
+        source = await archive_factory(
+            printer.id,
+            print_name="Two cubes",
+            filename="Two cubes.3mf",
+            nozzle_volume_type="High Flow",
+            extra_data={"nozzle_volume_type": "High Flow"},
+        )
+
+        response = await _to_archive(db_session, source, _sliced_3mf())
+
+        new_archive = await db_session.get(PrintArchive, response.archive_id)
+        assert new_archive.nozzle_volume_type is None
+        assert "nozzle_volume_type" not in new_archive.extra_data

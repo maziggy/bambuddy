@@ -24,13 +24,18 @@ from backend.app.services.nozzle_fit import fit_filament_map, fitted_nozzles_for
 from backend.app.services.nozzle_volume_type import FittedNozzle, plan_nozzle_volume_type, profile_extruders
 from backend.app.services.print_scheduler import (
     _extruder_mismatch_message,
-    _extruder_nozzle_misses,
-    _file_extruder_nozzles,
+    _extruder_misses,
+    _file_slice_requirements,
     _wrong_nozzle_label,
     describe_extruder_nozzles,
 )
 from backend.app.services.slicer_api import SlicerApiServerError
-from backend.app.utils.threemf_tools import extract_extruder_nozzles_from_3mf, extract_nozzle_mapping_from_3mf
+from backend.app.utils.threemf_tools import (
+    NozzleRequirement,
+    SliceNozzleRequirements,
+    extract_extruder_nozzles_from_3mf,
+    extract_nozzle_mapping_from_3mf,
+)
 from backend.tests.unit.test_slice_filament_map import TestSliceRouteWiring as FilamentMapRouteWiring
 
 pytestmark = pytest.mark.unit
@@ -464,17 +469,18 @@ class TestExtruderNozzlesFrom3mf:
         path = tmp_path / "job.3mf"
         path.write_bytes(_h2d_3mf(filaments=[(1, 0, "0.4")]))
         calls = []
-        real = print_scheduler.extract_extruder_nozzles_from_3mf
+        real = print_scheduler.extract_slice_nozzle_requirements_from_3mf
         monkeypatch.setattr(
             print_scheduler,
-            "extract_extruder_nozzles_from_3mf",
+            "extract_slice_nozzle_requirements_from_3mf",
             lambda p, plate_id=None: calls.append(p) or real(p, plate_id),
         )
         library_file = SimpleNamespace(file_path=str(path))
-        assert _file_extruder_nozzles(None, library_file, None) == {1: 0.4}
-        assert _file_extruder_nozzles(None, library_file, None) == {1: 0.4}
+        expected = SliceNozzleRequirements(extruders={1: NozzleRequirement(0.4, None)})
+        assert _file_slice_requirements(None, library_file, None) == expected
+        assert _file_slice_requirements(None, library_file, None) == expected
         assert len(calls) == 1
-        assert _file_extruder_nozzles(None, None, None) is None
+        assert _file_slice_requirements(None, None, None) is None
 
 
 def _state(left: str, right: str, rack=None):
@@ -486,20 +492,21 @@ def _state(left: str, right: str, rack=None):
 
 class TestStartGuardPerSide:
     def test_the_report_is_a_mismatch_on_the_left(self):
-        assert _extruder_nozzle_misses(_state("0.2", "0.4"), {1: 0.4}) == [(1, 0.4, 0.2)]
-        message = _extruder_mismatch_message(_state("0.2", "0.4"), {1: 0.4})
+        needed = {1: NozzleRequirement(0.4, None)}
+        assert _extruder_misses(_state("0.2", "0.4"), needed) == [(1, 0.4, 0.2, None, None)]
+        message = _extruder_mismatch_message(_state("0.2", "0.4"), needed)
         assert "the left nozzle for 0.4mm" in message
         assert "0.2mm on the left" in message
 
     def test_the_side_with_the_size_passes(self):
-        assert _extruder_mismatch_message(_state("0.2", "0.4"), {0: 0.4}) is None
+        assert _extruder_mismatch_message(_state("0.2", "0.4"), {0: NozzleRequirement(0.4, None)}) is None
 
     @pytest.mark.parametrize(
         ("state", "needed"),
         [
-            (None, {1: 0.4}),
+            (None, {1: NozzleRequirement(0.4, None)}),
             (_state("0.2", "0.4"), None),
-            (_state("", "0.4"), {1: 0.4}),  # the printer does not say
+            (_state("", "0.4"), {1: NozzleRequirement(0.4, None)}),  # the printer does not say
         ],
     )
     def test_unknown_is_never_a_mismatch(self, state, needed):
@@ -507,13 +514,32 @@ class TestStartGuardPerSide:
 
     def test_a_rack_fetches_its_nozzle(self):
         rack = [{"id": 16, "diameter": "0.4", "serial_number": "SN16", "max_temp": 300}]
-        assert _extruder_nozzle_misses(_state("0.2", "0.4", rack), {1: 0.4}) == []
+        assert _extruder_misses(_state("0.2", "0.4", rack), {1: NozzleRequirement(0.4, None)}) == []
 
     def test_the_any_model_pick_skips_the_printer(self):
-        assert _wrong_nozzle_label("H2D-1", _state("0.2", "0.4"), 0.4, {1: 0.4}) == "H2D-1 (left 0.2mm)"
-        assert _wrong_nozzle_label("H2D-1", _state("0.2", "0.4"), 0.4, {0: 0.4}) is None
+        assert (
+            _wrong_nozzle_label(
+                "H2D-1",
+                _state("0.2", "0.4"),
+                0.4,
+                SliceNozzleRequirements(extruders={1: NozzleRequirement(0.4, None)}),
+            )
+            == "H2D-1 (left 0.2mm)"
+        )
+        assert (
+            _wrong_nozzle_label(
+                "H2D-1",
+                _state("0.2", "0.4"),
+                0.4,
+                SliceNozzleRequirements(extruders={0: NozzleRequirement(0.4, None)}),
+            )
+            is None
+        )
         assert _wrong_nozzle_label("H2D-1", _state("0.2", "0.4"), 0.4) is None
-        assert describe_extruder_nozzles({0: 0.4, 1: 0.4}) == "left 0.4mm, right 0.4mm"
+        assert (
+            describe_extruder_nozzles({0: NozzleRequirement(0.4, None), 1: NozzleRequirement(0.4, None)})
+            == "left 0.4mm, right 0.4mm"
+        )
 
 
 # --- The start guard inside _start_print -------------------------------------
@@ -631,12 +657,15 @@ async def _pick(farm, states, **kwargs):
 class TestAnyH2dPick:
     async def test_the_printer_with_the_size_on_the_files_side_is_picked(self, h2d_farm):
         states = {1: _state("0.2", "0.4"), 2: _state("0.4", "0.2")}
-        assert await _pick(h2d_farm, states, sliced_nozzle=0.4, extruder_nozzles={1: 0.4}) == (2, None)
-        assert await _pick(h2d_farm, states, sliced_nozzle=0.4, extruder_nozzles={0: 0.4}) == (1, None)
+        left = SliceNozzleRequirements(extruders={1: NozzleRequirement(0.4, None)})
+        right = SliceNozzleRequirements(extruders={0: NozzleRequirement(0.4, None)})
+        assert await _pick(h2d_farm, states, sliced_nozzle=0.4, requirements=left) == (2, None)
+        assert await _pick(h2d_farm, states, sliced_nozzle=0.4, requirements=right) == (1, None)
 
     async def test_none_fits_names_the_side(self, h2d_farm):
         states = {1: _state("0.2", "0.4"), 2: _state("0.2", "0.4")}
-        assert await _pick(h2d_farm, states, sliced_nozzle=0.4, extruder_nozzles={1: 0.4}) == (
+        left = SliceNozzleRequirements(extruders={1: NozzleRequirement(0.4, None)})
+        assert await _pick(h2d_farm, states, sliced_nozzle=0.4, requirements=left) == (
             None,
             "No H2D has the nozzles the file prints with (left 0.4mm): H2D-1 (left 0.2mm), H2D-2 (left 0.2mm)",
         )
@@ -658,7 +687,10 @@ class TestAnyH2dPick:
             filament_overrides=None,
             plate_id=None,
         )
-        assert [c.extruder_nozzles for c in _candidates_for(item)] == [{1: 0.4}]
+        assert [
+            {eid: requirement.diameter for eid, requirement in c.requirements.extruders.items()}
+            for c in _candidates_for(item)
+        ] == [{1: 0.4}]
 
 
 class TestPlateFilamentMap:

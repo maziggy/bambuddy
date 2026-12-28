@@ -119,6 +119,7 @@ class ArchiveResponse(BaseModel):
     layer_height: float | None
     total_layers: int | None = None
     nozzle_diameter: float | None
+    nozzle_volume_type: str | None = None
     bed_temperature: int | None
     bed_type: str | None = None  # e.g. "Cool Plate", "Textured PEI Plate" (from 3MF curr_bed_type)
     nozzle_temperature: int | None

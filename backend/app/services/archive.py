@@ -28,7 +28,11 @@ from backend.app.utils.ffmpeg_output import NO_FFMPEG_OUTPUT, summarize_ffmpeg_s
 from backend.app.utils.filename import clean_display_name
 from backend.app.utils.local_time import local_date_end, local_date_start
 from backend.app.utils.safe_path import PathTraversalError, assert_under, safe_join_under
-from backend.app.utils.threemf_tools import bed_temperature_from_config, used_filament_indexes
+from backend.app.utils.threemf_tools import (
+    bed_temperature_from_config,
+    slice_nozzle_requirements_from_zip,
+    used_filament_indexes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -260,6 +264,11 @@ class ThreeMFParser:
             with zipfile.ZipFile(self.file_path, "r") as zf:
                 self._parse_slice_info(zf)  # Now sets self.plate_number from slice_info
                 self._parse_project_settings(zf)
+                requirements = slice_nozzle_requirements_from_zip(zf, self.plate_number)
+                if requirements.flow is not None:
+                    self.metadata["nozzle_volume_type"] = requirements.flow
+                else:
+                    self.metadata.pop("nozzle_volume_type", None)
                 self._parse_gcode_header(zf)
                 self._parse_3dmodel(zf)
                 self._extract_thumbnail(zf)  # Uses correct plate_number for thumbnail
@@ -600,6 +609,9 @@ class ThreeMFParser:
                     self.metadata["nozzle_diameter"] = float(val[0])
                 elif isinstance(val, (int, float, str)):
                     self.metadata["nozzle_diameter"] = float(val)
+
+            # Nozzle flow required by the slice is read from the file by
+            # ``slice_nozzle_requirements_from_zip`` after both configs parse.
 
             # Bed temperature, for the plate this project is sliced for. This
             # used to look for `bed_temperature` alone, a key BambuStudio does
@@ -1617,6 +1629,7 @@ class ArchiveService:
                 "layer_height",
                 "total_layers",
                 "nozzle_diameter",
+                "nozzle_volume_type",
                 "bed_temperature",
                 "bed_type",
                 "nozzle_temperature",
@@ -1669,6 +1682,7 @@ class ArchiveService:
             layer_height=metadata.get("layer_height"),
             total_layers=metadata.get("total_layers"),
             nozzle_diameter=metadata.get("nozzle_diameter"),
+            nozzle_volume_type=metadata.get("nozzle_volume_type"),
             bed_temperature=metadata.get("bed_temperature"),
             bed_type=metadata.get("bed_type"),
             nozzle_temperature=metadata.get("nozzle_temperature"),
@@ -1758,6 +1772,7 @@ class ArchiveService:
             "layer_height",
             "total_layers",
             "nozzle_diameter",
+            "nozzle_volume_type",
             "bed_temperature",
             "bed_type",
             "nozzle_temperature",

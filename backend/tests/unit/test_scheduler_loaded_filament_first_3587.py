@@ -1622,7 +1622,7 @@ class TestReservationAndPlateClear:
         ):
             reserved = await scheduler._reservable_printer_for_model(
                 None,
-                [SimpleNamespace(target_model="X1C", sliced_nozzle=None, extruder_nozzles=None)],
+                [SimpleNamespace(target_model="X1C", sliced_nozzle=None, requirements=None)],
                 set(),
                 SimpleNamespace(target_location=None, require_previous_success=False),
                 None,

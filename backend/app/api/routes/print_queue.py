@@ -836,6 +836,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
             response.filament_color = item.archive.filament_color
             response.layer_height = item.archive.layer_height
             response.nozzle_diameter = item.archive.nozzle_diameter
+            response.nozzle_volume_type = item.archive.nozzle_volume_type
             response.sliced_for_model = item.archive.sliced_for_model
             response.bed_type = item.archive.bed_type
             # Marks history/reprint rows whose archive carries the slicer's own
@@ -885,6 +886,7 @@ def _enrich_response(item: PrintQueueItem) -> PrintQueueItemResponse:
             response.filament_color = item.library_file.file_metadata.get("filament_color")
             response.layer_height = item.library_file.file_metadata.get("layer_height")
             response.nozzle_diameter = item.library_file.file_metadata.get("nozzle_diameter")
+            response.nozzle_volume_type = item.library_file.file_metadata.get("nozzle_volume_type")
             response.sliced_for_model = item.library_file.file_metadata.get("sliced_for_model")
             response.bed_type = item.library_file.file_metadata.get("bed_type")
         if item.plate_id:

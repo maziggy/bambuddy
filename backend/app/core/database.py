@@ -4467,6 +4467,11 @@ async def _run_migrations(conn):
     # rendered on archive cards.
     await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN bed_type VARCHAR(64)")
 
+    # Migration: Add nozzle_volume_type to print_archives (#4152)
+    # Nozzle flow required by the sliced 3MF (Standard / High Flow / E3D High Flow),
+    # read alongside nozzle_diameter so the dispatch guard can compare both.
+    await _safe_execute(conn, "ALTER TABLE print_archives ADD COLUMN nozzle_volume_type VARCHAR(32)")
+
     # Migration: Add deleted_at to print_archives (#1343)
     # Soft-delete sentinel so deleting an archive entry from the UI no longer
     # wipes its filament / time / cost contribution from Quick Stats. Listings

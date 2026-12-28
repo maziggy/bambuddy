@@ -512,21 +512,26 @@ class TestTheStoredProfileLookupIsPerRackNozzle:
         assert (await self._find(None)).cali_idx == 3
 
 
-class TestSlicingIsLeftAsItWas:
-    """The TPU and E3D nozzles are flows for K profiles only: the slicer takes Standard and High Flow."""
+class TestSlicingKnowsTheE3DFlow:
+    """E3D High Flow is a slicer flow; the TPU variants stay K-profile only."""
 
-    @pytest.mark.parametrize("reported", ["HT01", "HU01", "HB01", "HE01"])
-    def test_a_tpu_or_e3d_nozzle_names_no_flow_to_slice_for(self, reported):
+    @pytest.mark.parametrize("reported", ["HT01", "HU01", "HE01"])
+    def test_a_tpu_or_unknown_nozzle_names_no_flow_to_slice_for(self, reported):
         from backend.app.services.nozzle_volume_type import flow_of
 
         assert flow_of(reported) is None
 
-    def test_the_slice_request_takes_standard_and_high_flow_only(self):
+    def test_an_e3d_high_flow_nozzle_names_its_flow_to_slice_for(self):
+        from backend.app.services.nozzle_volume_type import flow_of
+
+        assert flow_of("HB01") == "E3D High Flow"
+
+    def test_the_slice_request_takes_the_e3d_flow(self):
         from backend.app.schemas.slicer import SliceRequest
 
         annotation = str(SliceRequest.model_fields["nozzle_volume_type"].annotation)
-        assert "Standard" in annotation and "High Flow" in annotation
-        assert "TPU" not in annotation and "E3D" not in annotation
+        assert "Standard" in annotation and "High Flow" in annotation and "E3D High Flow" in annotation
+        assert "TPU" not in annotation
 
     def test_a_tpu_nozzle_in_an_h2c_rack_is_matched_as_before(self):
         from backend.app.services.bambu_mqtt import _rack_slot_is_eligible

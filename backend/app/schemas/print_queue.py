@@ -328,6 +328,7 @@ class PrintQueueItemResponse(BaseModel):
     filament_color: str | None = None  # e.g. "#FFFFFF" (from archive/library file)
     layer_height: float | None = None  # e.g. 0.2 (from archive/library file)
     nozzle_diameter: float | None = None  # e.g. 0.4 (from archive/library file)
+    nozzle_volume_type: str | None = None  # e.g. "High Flow" (from archive/library file)
     sliced_for_model: str | None = None  # e.g. "P1S" (from archive/library file)
     # Build plate type (e.g. "Textured PEI Plate") so the user knows which
     # plate to mount on the printer (#1281). Per-plate accurate on multi-plate

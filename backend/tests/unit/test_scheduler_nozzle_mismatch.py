@@ -25,9 +25,9 @@ from backend.app.models.print_queue import PrintQueueItem
 from backend.app.models.printer import Printer
 from backend.app.services.print_scheduler import (
     PrintScheduler,
-    _installed_nozzle_diameters,
+    _installed_nozzles,
     _nozzle_mismatch_message,
-    _rack_nozzle_diameters,
+    _rack_nozzles,
 )
 from backend.tests._fixtures.background_tasks import discarding_spawn_patch
 
@@ -37,33 +37,48 @@ def _state(*diameters: str):
     return SimpleNamespace(nozzles=[SimpleNamespace(nozzle_diameter=d) for d in diameters])
 
 
+def _installed_diameters(status):
+    return [diameter for diameter, _flow in _installed_nozzles(status)]
+
+
+def _rack_diameters(status):
+    return [diameter for diameter, _flow in _rack_nozzles(status)]
+
+
+def _mismatch(sliced, installed, rack=None, sliced_flow=None):
+    def _specs(items):
+        return [item if isinstance(item, tuple) else (item, None) for item in (items or [])]
+
+    return _nozzle_mismatch_message(sliced, _specs(installed), _specs(rack), sliced_flow=sliced_flow)
+
+
 # ---------------------------------------------------------------------------
 # _installed_nozzle_diameters
 # ---------------------------------------------------------------------------
 
 
 def test_installed_parses_single_nozzle():
-    assert _installed_nozzle_diameters(_state("0.6")) == [0.6]
+    assert _installed_diameters(_state("0.6")) == [0.6]
 
 
 def test_installed_parses_dual_nozzle():
-    assert _installed_nozzle_diameters(_state("0.4", "0.6")) == [0.4, 0.6]
+    assert _installed_diameters(_state("0.4", "0.6")) == [0.4, 0.6]
 
 
 def test_installed_skips_empty_default_stub():
     # Single-nozzle printers still emit a 2-entry array; the second is an
     # empty-string default until MQTT fills it in.
-    assert _installed_nozzle_diameters(_state("0.4", "")) == [0.4]
+    assert _installed_diameters(_state("0.4", "")) == [0.4]
 
 
 def test_installed_skips_unparseable_and_zero():
-    assert _installed_nozzle_diameters(_state("", "abc", "0", "0.4")) == [0.4]
+    assert _installed_diameters(_state("", "abc", "0", "0.4")) == [0.4]
 
 
 def test_installed_handles_no_status_or_no_nozzles():
-    assert _installed_nozzle_diameters(None) == []
-    assert _installed_nozzle_diameters(SimpleNamespace()) == []
-    assert _installed_nozzle_diameters(SimpleNamespace(nozzles=[])) == []
+    assert _installed_diameters(None) == []
+    assert _installed_diameters(SimpleNamespace()) == []
+    assert _installed_diameters(SimpleNamespace(nozzles=[])) == []
 
 
 # ---------------------------------------------------------------------------
@@ -72,47 +87,47 @@ def test_installed_handles_no_status_or_no_nozzles():
 
 
 def test_mismatch_blocks_single_nozzle():
-    msg = _nozzle_mismatch_message(0.6, [0.4])
+    msg = _mismatch(0.6, [0.4])
     assert msg is not None
     assert "0.6mm" in msg
     assert "0.4mm" in msg
 
 
 def test_match_single_nozzle_passes():
-    assert _nozzle_mismatch_message(0.4, [0.4]) is None
+    assert _mismatch(0.4, [0.4]) is None
 
 
 def test_match_within_float_tolerance_passes():
     # 0.4 slice vs a 0.40000001 reported diameter must not trip.
-    assert _nozzle_mismatch_message(0.4, [0.40000001]) is None
+    assert _mismatch(0.4, [0.40000001]) is None
 
 
 def test_dual_nozzle_match_on_either_passes():
     # 0.6 slice on a printer with a 0.4 and a 0.6 hotend is fine.
-    assert _nozzle_mismatch_message(0.6, [0.4, 0.6]) is None
+    assert _mismatch(0.6, [0.4, 0.6]) is None
 
 
 def test_dual_nozzle_mismatch_on_both_blocks():
-    msg = _nozzle_mismatch_message(0.8, [0.4, 0.6])
+    msg = _mismatch(0.8, [0.4, 0.6])
     assert msg is not None
     assert "0.4mm / 0.6mm" in msg
 
 
 def test_no_sliced_diameter_is_failsafe_none():
     # Slice didn't declare a nozzle diameter → never block.
-    assert _nozzle_mismatch_message(None, [0.4]) is None
-    assert _nozzle_mismatch_message(0.0, [0.4]) is None
+    assert _mismatch(None, [0.4]) is None
+    assert _mismatch(0.0, [0.4]) is None
 
 
 def test_no_installed_nozzles_is_failsafe_none():
     # Printer hasn't reported nozzles → unknown, never block.
-    assert _nozzle_mismatch_message(0.6, []) is None
+    assert _mismatch(0.6, []) is None
 
 
 def test_adjacent_sizes_are_distinguished():
     # 0.2 gap between adjacent sizes stays well outside the 0.05 tolerance.
-    assert _nozzle_mismatch_message(0.4, [0.6]) is not None
-    assert _nozzle_mismatch_message(0.6, [0.8]) is not None
+    assert _mismatch(0.4, [0.6]) is not None
+    assert _mismatch(0.6, [0.8]) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -144,19 +159,19 @@ def _h2c_state():
 
 def test_rack_reads_dock_positions_only():
     # ids 16-21 are the docks; 0/1 are the hotends and must not leak in.
-    assert _rack_nozzle_diameters(_h2c_state()) == [0.4, 0.4, 0.4, 0.6, 0.2]
+    assert _rack_diameters(_h2c_state()) == [0.4, 0.4, 0.4, 0.6, 0.2]
 
 
 def test_rack_empty_dock_is_absent_not_zero():
     # R2 (id 17) held no nozzle and the printer simply omitted it, so five
     # entries come back for a six-position rack.
-    assert len(_rack_nozzle_diameters(_h2c_state())) == 5
+    assert len(_rack_diameters(_h2c_state())) == 5
 
 
 def test_rack_empty_on_printers_without_one():
-    assert _rack_nozzle_diameters(_state("0.4")) == []
-    assert _rack_nozzle_diameters(None) == []
-    assert _rack_nozzle_diameters(SimpleNamespace(nozzle_rack=[])) == []
+    assert _rack_diameters(_state("0.4")) == []
+    assert _rack_diameters(None) == []
+    assert _rack_diameters(SimpleNamespace(nozzle_rack=[])) == []
 
 
 def test_rack_ignores_unparseable_entries():
@@ -170,13 +185,13 @@ def test_rack_ignores_unparseable_entries():
             {"id": "x", "diameter": "0.6"},
         ]
     )
-    assert _rack_nozzle_diameters(status) == [0.4]
+    assert _rack_diameters(status) == [0.4]
 
 
 def test_rack_accepts_the_serialised_key_name():
     # PrinterState says "diameter"; the REST schema says "nozzle_diameter".
     status = SimpleNamespace(nozzle_rack=[{"id": 21, "nozzle_diameter": "0.2"}])
-    assert _rack_nozzle_diameters(status) == [0.2]
+    assert _rack_diameters(status) == [0.2]
 
 
 def test_rack_reads_an_h3c_s_seventh_to_ninth_positions():
@@ -190,7 +205,7 @@ def test_rack_reads_an_h3c_s_seventh_to_ninth_positions():
             {"id": 25, "diameter": "0.2"},
         ]
     )
-    assert _rack_nozzle_diameters(status) == [0.4] * 5 + [0.6, 0.8]
+    assert _rack_diameters(status) == [0.4] * 5 + [0.6, 0.8]
 
 
 def test_a_rack_of_only_high_positions_is_still_a_rack():
@@ -203,8 +218,8 @@ def test_a_rack_of_only_high_positions_is_still_a_rack():
             {"id": 23, "diameter": "0.6", "max_temp": 350, "serial_number": "SN23"},
         ],
     )
-    assert _installed_nozzle_diameters(status) == []
-    assert _rack_nozzle_diameters(status) == [0.6, 0.6]
+    assert _installed_diameters(status) == []
+    assert _rack_diameters(status) == [0.6, 0.6]
 
 
 # A dock entry: what makes a machine a rack machine.
@@ -214,7 +229,7 @@ _DOCK = {"id": 16, "diameter": "0.4", "max_temp": 350, "serial_number": "20D06A6
 def test_installed_keeps_the_h2c_fixed_hotend_without_a_chip():
     # id 1 reads max_temp 0 / serial "N/A" with a nozzle fitted: it can't park
     # its nozzle, so its diameter is real (#3803).
-    assert _installed_nozzle_diameters(_h2c_state()) == [0.4, 0.4]
+    assert _installed_diameters(_h2c_state()) == [0.4, 0.4]
 
 
 def test_h2c_left_only_diameter_dispatches_3803():
@@ -229,12 +244,12 @@ def test_h2c_left_only_diameter_dispatches_3803():
             *({"id": i, "diameter": "0.4", "max_temp": 350, "serial_number": f"SN{i}"} for i in range(18, 22)),
         ],
     )
-    installed = _installed_nozzle_diameters(status)
-    rack = _rack_nozzle_diameters(status)
+    installed = _installed_diameters(status)
+    rack = _rack_diameters(status)
     assert installed == [0.4, 0.6]
-    assert _nozzle_mismatch_message(0.6, installed, rack) is None
+    assert _mismatch(0.6, installed, rack) is None
     # ...and a size the machine really lacks is still refused.
-    assert _nozzle_mismatch_message(0.8, installed, rack) is not None
+    assert _mismatch(0.8, installed, rack) is not None
 
 
 def test_installed_drops_an_empty_rack_carriage():
@@ -248,7 +263,7 @@ def test_installed_drops_an_empty_rack_carriage():
             _DOCK,
         ],
     )
-    assert _installed_nozzle_diameters(status) == [0.6]
+    assert _installed_diameters(status) == [0.6]
 
 
 def test_installed_keeps_chipless_hotends_without_a_rack():
@@ -261,12 +276,12 @@ def test_installed_keeps_chipless_hotends_without_a_rack():
             {"id": 1, "diameter": "0.6", "max_temp": 0, "serial_number": "N/A"},
         ],
     )
-    assert _installed_nozzle_diameters(status) == [0.4, 0.6]
+    assert _installed_diameters(status) == [0.4, 0.6]
 
 
 def test_installed_keeps_hotends_when_no_nozzle_info_is_reported():
     # Printers that never send nozzle_info behave exactly as before.
-    assert _installed_nozzle_diameters(_state("0.4", "0.6")) == [0.4, 0.6]
+    assert _installed_diameters(_state("0.4", "0.6")) == [0.4, 0.6]
 
 
 def test_installed_keeps_a_hotend_when_only_one_signal_says_empty():
@@ -281,8 +296,8 @@ def test_installed_keeps_a_hotend_when_only_one_signal_says_empty():
         nozzles=[SimpleNamespace(nozzle_diameter="0.4")],
         nozzle_rack=[{"id": 0, "diameter": "0.4", "max_temp": 0, "serial_number": "SN123"}, _DOCK],
     )
-    assert _installed_nozzle_diameters(only_serial_says_empty) == [0.4]
-    assert _installed_nozzle_diameters(only_temp_says_empty) == [0.4]
+    assert _installed_diameters(only_serial_says_empty) == [0.4]
+    assert _installed_diameters(only_temp_says_empty) == [0.4]
 
 
 def test_installed_keeps_a_hotend_when_the_firmware_reports_neither_field():
@@ -297,9 +312,9 @@ def test_installed_keeps_a_hotend_when_the_firmware_reports_neither_field():
             _DOCK,
         ],
     )
-    assert _installed_nozzle_diameters(quiet) == [0.4, 0.6]
+    assert _installed_diameters(quiet) == [0.4, 0.6]
     # ...and the guard therefore still blocks a genuinely wrong slice.
-    assert _nozzle_mismatch_message(0.2, _installed_nozzle_diameters(quiet), []) is not None
+    assert _mismatch(0.2, _installed_diameters(quiet), []) is not None
 
 
 def test_installed_tolerates_a_non_numeric_max_temp():
@@ -307,26 +322,26 @@ def test_installed_tolerates_a_non_numeric_max_temp():
         nozzles=[SimpleNamespace(nozzle_diameter="0.4")],
         nozzle_rack=[{"id": 0, "diameter": "0.4", "max_temp": "hot", "serial_number": "N/A"}, _DOCK],
     )
-    assert _installed_nozzle_diameters(odd) == [0.4]
+    assert _installed_diameters(odd) == [0.4]
 
 
 def test_docked_nozzle_counts_as_reachable():
     # The bug: a 0.2 slice was blocked while a 0.2 sat in R6.
-    assert _nozzle_mismatch_message(0.2, [0.4], [0.4, 0.6, 0.2]) is None
+    assert _mismatch(0.2, [0.4], [0.4, 0.6, 0.2]) is None
     # And it was never only about 0.2 -- a 0.6 in R5 was blocked the same way.
-    assert _nozzle_mismatch_message(0.6, [0.4], [0.4, 0.6, 0.2]) is None
+    assert _mismatch(0.6, [0.4], [0.4, 0.6, 0.2]) is None
 
 
 def test_h2c_live_state_no_longer_blocks_any_stocked_diameter():
     status = _h2c_state()
-    installed = _installed_nozzle_diameters(status)
-    rack = _rack_nozzle_diameters(status)
+    installed = _installed_diameters(status)
+    rack = _rack_diameters(status)
     for sliced in (0.2, 0.4, 0.6):
-        assert _nozzle_mismatch_message(sliced, installed, rack) is None, sliced
+        assert _mismatch(sliced, installed, rack) is None, sliced
 
 
 def test_diameter_in_neither_hotend_nor_rack_still_blocks():
-    msg = _nozzle_mismatch_message(0.8, [0.4], [0.4, 0.6, 0.2])
+    msg = _mismatch(0.8, [0.4], [0.4, 0.6, 0.2])
     assert msg is not None
     assert "0.8mm" in msg
     assert "0.4mm installed" in msg
@@ -335,14 +350,14 @@ def test_diameter_in_neither_hotend_nor_rack_still_blocks():
 
 
 def test_message_names_an_empty_carriage_rather_than_claiming_a_size():
-    msg = _nozzle_mismatch_message(0.8, [], [0.4])
+    msg = _mismatch(0.8, [], [0.4])
     assert msg is not None
     assert "no nozzle mounted" in msg
 
 
 def test_rack_only_still_fail_safe_when_nothing_is_known():
     # No hotend and no rack -> unknown, never block.
-    assert _nozzle_mismatch_message(0.8, [], []) is None
+    assert _mismatch(0.8, [], []) is None
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +373,7 @@ async def archive_case(tmp_path):
         await conn.run_sync(Base.metadata.create_all)
     session_maker = async_sessionmaker(engine, expire_on_commit=False)
 
-    async def make_case(*, sliced_nozzle: float | None):
+    async def make_case(*, sliced_nozzle: float | None, sliced_flow: str | None = None):
         base_dir = tmp_path / "case"
         base_dir.mkdir(exist_ok=True)
         archive_rel = Path("archives") / "job.3mf"
@@ -376,14 +391,17 @@ async def archive_case(tmp_path):
             )
             db.add(printer)
             await db.flush()
-            archive = PrintArchive(
-                printer_id=printer.id,
-                filename="job.3mf",
-                file_path=str(archive_rel),
-                file_size=archive_abs.stat().st_size,
-                nozzle_diameter=sliced_nozzle,
-                status="completed",
-            )
+            archive_kwargs = {
+                "printer_id": printer.id,
+                "filename": "job.3mf",
+                "file_path": str(archive_rel),
+                "file_size": archive_abs.stat().st_size,
+                "nozzle_diameter": sliced_nozzle,
+                "status": "completed",
+            }
+            if sliced_flow is not None:
+                archive_kwargs["nozzle_volume_type"] = sliced_flow
+            archive = PrintArchive(**archive_kwargs)
             db.add(archive)
             await db.flush()
             item = PrintQueueItem(
@@ -416,10 +434,14 @@ async def archive_case(tmp_path):
         await engine.dispose()
 
 
-async def _run_start_print(ctx, *, installed_nozzles, nozzle_rack=None):
+async def _run_start_print(ctx, *, installed_nozzles, nozzle_rack=None, nozzle_types=None):
     scheduler = PrintScheduler()
+    types = list(nozzle_types) if nozzle_types is not None else [None] * len(installed_nozzles)
     status = SimpleNamespace(
-        nozzles=[SimpleNamespace(nozzle_diameter=d) for d in installed_nozzles],
+        nozzles=[
+            SimpleNamespace(nozzle_diameter=d, nozzle_type=t or "")
+            for d, t in zip(installed_nozzles, types, strict=True)
+        ],
         nozzle_rack=nozzle_rack or [],
     )
     # The mismatch case returns before the upload path; the match case drives it

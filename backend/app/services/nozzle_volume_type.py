@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 STANDARD = "Standard"
 HIGH_FLOW = "High Flow"
+E3D_HIGH_FLOW = "E3D High Flow"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +44,7 @@ class FittedNozzle:
 
     extruder_id: int
     diameter: str | None
-    flow: str | None  # STANDARD, HIGH_FLOW, or None when the printer does not say
+    flow: str | None  # STANDARD, HIGH_FLOW, E3D_HIGH_FLOW, or None when the printer does not say
 
 
 def flow_of(nozzle_type: object) -> str | None:
@@ -51,6 +52,8 @@ def flow_of(nozzle_type: object) -> str | None:
     code = str(nozzle_type or "").strip().upper()[:2]
     if code == "HH":
         return HIGH_FLOW
+    if code == "HB":
+        return E3D_HIGH_FLOW
     if code == "HS":
         return STANDARD
     return None

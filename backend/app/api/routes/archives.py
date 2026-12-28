@@ -628,6 +628,7 @@ def archive_to_response(
         "layer_height": archive.layer_height,
         "total_layers": archive.total_layers,
         "nozzle_diameter": archive.nozzle_diameter,
+        "nozzle_volume_type": archive.nozzle_volume_type,
         "bed_temperature": archive.bed_temperature,
         "bed_type": archive.bed_type,
         "nozzle_temperature": archive.nozzle_temperature,

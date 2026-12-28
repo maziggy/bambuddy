@@ -262,7 +262,7 @@ Optional but recommended — drop the [`slicer-api/` Compose stack](slicer-api/R
 - Staggered batch start (start printers in groups with configurable interval to avoid power spikes — works in both Print and Queue dialogs)
 - Configurable default print options (bed levelling, flow/vibration calibration and nozzle offset as Off / On / Auto, first layer inspection, timelapse) in Settings → Workflow
 - Model-based queue assignment (send to "any X1C" for load balancing, or to **several printer models** at once — the job takes whichever frees up first) with location filtering
-- Filament override for model-based queue (swap filament colors/types before scheduling)
+- Filament override for model-based queue (swap filament colors/types before scheduling, or force a color and approve several per slot)
 - Filament validation (only assign to printers with required filaments)
 - Prefer lowest remaining filament (consume partial spools first when multiple match)
 - Per-printer AMS mapping (individual slot configuration for print farms)

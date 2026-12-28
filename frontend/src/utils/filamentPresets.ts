@@ -57,6 +57,13 @@ const GENERIC_FILAMENT_IDS: Record<string, string> = {
   'PE': 'GFP99', 'PP': 'GFP97',
 };
 
+const GENERIC_IDS = new Set(Object.values(GENERIC_FILAMENT_IDS));
+
+/** Whether an id is a generic Bambu preset (GFL99 ...), which names no variant. As `forced_variant` on the server. */
+export function isGenericFilamentId(filamentId: string): boolean {
+  return GENERIC_IDS.has(filamentId) || (filamentId.startsWith('GF') && filamentId.endsWith('99'));
+}
+
 /** Resolve a material string to a generic Bambu filament id, trying the exact
  *  spelling before progressively stripping the suffixes slicer presets add
  *  ("-CF", "+", " HF"). Returns '' when nothing matches, which callers must

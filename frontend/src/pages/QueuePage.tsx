@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, createContext, useContext } from 'react';
+import { Fragment, useState, useMemo, useEffect, useCallback, createContext, useContext } from 'react';
 import { PreheatStartNowButton, PreheatTemperatures } from '../components/QueuePreheat';
 import { formatCountdown, preheatNoteText, preheatTimedOutText, useSoakSecondsLeft, useTickingNow } from '../utils/queuePreheat';
 import { bulkUpdateToast } from '../utils/queueBulkUpdate';
@@ -80,7 +80,7 @@ import { type TimeFormat, formatETA, formatDuration, formatRelativeTime, parseUT
 import { getBedTypeInfo } from '../utils/bedType';
 import { getColorName } from '../utils/colors';
 import { useFilamentNameByIdx } from '../components/PrintModal/useFilamentLabels';
-import { plannedQueueFilaments, plansAgree, plateLabelOf, variantPlans } from '../utils/queuePlannedFilaments';
+import { plannedColorName, plannedQueueFilaments, plansAgree, plateLabelOf, variantPlans } from '../utils/queuePlannedFilaments';
 import type { PrintQueueItem, PrintQueueBulkUpdate, Permission, CalibrationMode, PrinterStatus, SlotSpoolIdentity } from '../api/client';
 import { formatSlotLabel, getEmptySlotKind, isAmsHtUnit } from '../utils/amsHelpers';
 import { locateTray, trayLayoutOf } from '../utils/trayIds';
@@ -121,6 +121,8 @@ type QueueFilamentDisplay = {
   subtype?: string;
   /** The stored mapping names a slot the printer reports as empty. */
   emptySlot?: boolean;
+  /** Further colours the slot accepts, until a tray is mapped (#3721). */
+  altColors?: { color: string; colorName: string }[];
 };
 
 /**
@@ -178,14 +180,22 @@ function backupTrays(mapping: number[] | null | undefined, log: [number, number]
 
 // An unmapped slot leads with its material too, so the card says what to load
 // into the AMS before the job starts, not only which colour (#3742).
-function queueFilamentLabel(filament: QueueFilamentDisplay): string {
+function queueFilamentLabel(filament: QueueFilamentDisplay, or: string): string {
+  const colorName = plannedColorName(filament, or);
   return filament.slotLabel
     ? [
         filament.slotLabel,
         filament.spoolName || filament.type,
-        filament.colorName,
+        colorName,
       ].filter(Boolean).join(' · ')
-    : [filament.type, filament.colorName].filter(Boolean).join(' · ');
+    : [filament.type, colorName].filter(Boolean).join(' · ');
+}
+
+/** Small swatches of the further colours a slot accepts (#3721). */
+function AltColorSwatches({ filament }: { filament: QueueFilamentDisplay }) {
+  return filament.altColors?.map((c, i) => (
+    <FilamentSwatch key={i} rgba={c.color} className="w-2 h-2 sm:w-2.5 sm:h-2.5 pointer-events-none" effectSize="table" />
+  ));
 }
 
 /**
@@ -258,26 +268,30 @@ function resolveQueueFilaments(
 
 /** The filaments of a queued job: named swatches, or compact swatches past two. */
 function QueueFilamentList({ filaments }: { filaments: QueueFilamentDisplay[] }) {
+  const { t } = useTranslation();
+  const labelOf = (filament: QueueFilamentDisplay) => queueFilamentLabel(filament, t('queueTodo.or'));
   return filaments.length > 2 ? (
     <span
       data-testid="queue-filament-compact"
       className="flex items-center gap-0.5 flex-shrink-0"
-      title={filaments.map(queueFilamentLabel).join('\n')}
+      title={filaments.map(labelOf).join('\n')}
       // The tooltip needs a hover; touch screens and screen readers
       // get the same lines through the accessible name instead.
       role="img"
-      aria-label={filaments.map(queueFilamentLabel).join(', ')}
+      aria-label={filaments.map(labelOf).join(', ')}
     >
       {filaments.map((filament) => (
-        <FilamentSwatch
-          key={`filament-${filament.slotId}`}
-          rgba={filament.color}
-          extraColors={filament.extraColors}
-          effectType={filament.effectType}
-          subtype={filament.subtype}
-          className="w-2.5 h-2.5 sm:w-3 sm:h-3 pointer-events-none"
-          effectSize="table"
-        />
+        <Fragment key={`filament-${filament.slotId}`}>
+          <FilamentSwatch
+            rgba={filament.color}
+            extraColors={filament.extraColors}
+            effectType={filament.effectType}
+            subtype={filament.subtype}
+            className="w-2.5 h-2.5 sm:w-3 sm:h-3 pointer-events-none"
+            effectSize="table"
+          />
+          <AltColorSwatches filament={filament} />
+        </Fragment>
       ))}
       {filaments.some((filament) => filament.emptySlot) && (
         <AlertCircle
@@ -288,7 +302,7 @@ function QueueFilamentList({ filaments }: { filaments: QueueFilamentDisplay[] })
     </span>
   ) : (
     filaments.map((filament) => {
-      const mappedLabel = queueFilamentLabel(filament);
+      const mappedLabel = labelOf(filament);
       return (
         <span
           key={`filament-${filament.slotId}`}
@@ -303,9 +317,10 @@ function QueueFilamentList({ filaments }: { filaments: QueueFilamentDisplay[] })
             className="w-3 h-3 sm:w-3.5 sm:h-3.5"
             effectSize="table"
           />
+          <AltColorSwatches filament={filament} />
           <span
-            className={`truncate max-w-[110px] sm:max-w-[260px]${
-              filament.emptySlot ? ' text-yellow-700 dark:text-yellow-400' : ''
+            className={`truncate max-w-[110px] sm:max-w-[260px] ${
+              filament.emptySlot ? 'text-yellow-700 dark:text-yellow-400' : ''
             }`}
           >
             {mappedLabel}

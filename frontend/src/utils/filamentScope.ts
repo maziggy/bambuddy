@@ -1,5 +1,6 @@
-import type { FilamentPolicy, FilamentRule } from '../api/client';
+import type { ApprovedColor, FilamentPolicy, FilamentRule } from '../api/client';
 import { canonicalFilamentType } from './amsHelpers';
+import { acceptedColors } from './approvedColors';
 
 // Mirrors backend/app/core/filament_scope.py (#3522): the server enforces the
 // same rules, so the print dialog only shows ahead of time what it would do.
@@ -65,8 +66,10 @@ export function withFilamentRule(rules: FilamentRule[], match: FilamentRule['mat
 interface JudgedOverride {
   slot_id: number;
   type: string;
+  color?: string;
   tray_info_idx?: string | null;
   force_color_match?: boolean;
+  alt_colors?: ApprovedColor[];
 }
 
 /**
@@ -74,28 +77,37 @@ interface JudgedOverride {
  * (#3522). Mirrors `judged_requirements` on the server: an overridden slot is
  * judged as its override names it, with its filament id only for a forced
  * colour (a swap clears the id), and one left naming no id isn't judged here:
- * the tray matcher never maps it onto a spool the user may not use.
+ * the tray matcher never maps it onto a spool the user may not use. A slot with
+ * several approved colours carries the ids of all of them in `accepted_ids`, and
+ * isn't judged when one of them names no id (#3721).
  */
 export function judgedFilaments<T extends { slot_id: number; type: string; tray_info_idx?: string | null }>(
   reqs: T[] | undefined,
   overrides: JudgedOverride[] | undefined,
-): T[] {
+): (T & { accepted_ids?: string[] })[] {
   const bySlot = new Map((overrides ?? []).map((o) => [o.slot_id, o]));
   return (reqs ?? []).flatMap((req) => {
     const override = bySlot.get(req.slot_id);
     if (!override) return [req];
-    const id = override.force_color_match ? (override.tray_info_idx ?? '').trim() : '';
-    return id ? [{ ...req, type: override.type, tray_info_idx: id }] : [];
+    if (!override.force_color_match) return [];
+    const ids = acceptedColors(override).map((c) => (c.tray_info_idx ?? '').trim());
+    if (!ids.every(Boolean)) return [];
+    const judged = { ...req, type: override.type, tray_info_idx: ids[0] };
+    return [ids.length > 1 ? { ...judged, accepted_ids: ids } : judged];
   });
 }
 
-/** Names of the requirements the policies don't allow, each once, in order. */
+/**
+ * Names of the requirements the policies don't allow, each once, in order. One
+ * that accepts several filaments is blocked only when none is allowed (#3721).
+ */
 export function blockedFilamentNames(
-  reqs: { type: string; tray_info_idx?: string | null }[] | undefined,
+  reqs: { type: string; tray_info_idx?: string | null; accepted_ids?: string[] }[] | undefined,
   policies: FilamentPolicy[] | null | undefined,
 ): string[] {
-  const names = (reqs ?? [])
-    .filter((req) => !filamentAllowed(policies, req.type, req.tray_info_idx))
-    .map((req) => filamentName(req.type, req.tray_info_idx));
+  const names = (reqs ?? []).flatMap((req) => {
+    const ids = req.accepted_ids ?? [req.tray_info_idx];
+    return ids.some((id) => filamentAllowed(policies, req.type, id)) ? [] : ids.map((id) => filamentName(req.type, id));
+  });
   return [...new Set(names)];
 }

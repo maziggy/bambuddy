@@ -1,16 +1,18 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Circle, RotateCcw, Palette, AlertTriangle } from 'lucide-react';
-import type { InventoryFilament } from '../../api/client';
+import type { ApprovedColor, InventoryFilament } from '../../api/client';
 import { getColorName, resolveSpoolColorName } from '../../utils/colors';
 import { canonicalFilamentType, normalizeColorForCompare } from '../../utils/amsHelpers';
 import { MixedFilamentList } from '../MixedFilamentList';
-import { SlotPicker } from './SlotPicker';
+import { ApprovedColors } from './ApprovedColors';
+import { SlotPicker, type SlotPickerOption } from './SlotPicker';
 import { displayHex } from './displayHex';
 import { findStoredMatch } from './inventoryMatch';
 import { useFilamentLabels } from './useFilamentLabels';
 import { useFilamentPolicies } from '../../hooks/useFilamentPolicies';
 import { filamentAllowed, filamentName } from '../../utils/filamentScope';
+import { acceptedColors, fitsAccepted, MAX_APPROVED_COLORS } from '../../utils/approvedColors';
 import type { FilamentReqsData } from './types';
 
 /** A slot's override. `tray_info_idx` is set only for an inventory pick whose
@@ -72,6 +74,9 @@ interface FilamentOverrideProps {
   /** Undo an automatic tick (reset, or a switch to a loaded row), unless the
    *  user changed the box themselves since (#3590). */
   onAutoForceColorRelease?: (slotId: number) => void;
+  /** Per slot, the further colours it accepts while its colour is forced (#3721). */
+  approvedColors?: Record<number, ApprovedColor[]>;
+  onApprovedColorsChange?: (slotId: number, colors: ApprovedColor[]) => void;
   /** Names the plate these requirements belong to, when one panel is rendered per
    *  selected plate. Each plate prints its own subset of the file's slots (#2552). */
   plateLabel?: string;
@@ -98,6 +103,8 @@ export function FilamentOverride({
   forceColorMatch,
   onForceColorMatchChange,
   onAutoForceColorRelease,
+  approvedColors,
+  onApprovedColorsChange,
   plateLabel,
   showHint = true,
 }: FilamentOverrideProps) {
@@ -256,6 +263,15 @@ export function FilamentOverride({
           );
           const inventoryGroup = t('printModal.overrideGroupInventory', 'In inventory, not loaded');
 
+          // The colours a forced slot accepts, its own first (#3721).
+          const accepted = acceptedColors({
+            color: override?.color ?? req.color,
+            tray_info_idx: override?.tray_info_idx,
+            force_color_match: true,
+            alt_colors: approvedColors?.[req.slot_id],
+          });
+          const alternatives = accepted.slice(1);
+
           // Which row the stored override is. A loaded row wins (exact value, else
           // same canonical type and colour, so an 8-digit #RRGGBBAA or another
           // spelling still lands on it); otherwise an inventory entry; an entry
@@ -296,8 +312,8 @@ export function FilamentOverride({
           if (selectedInventory) {
             if (selectedInventory.spool_count <= 0) {
               stockWarning = t('printModal.stockNoneWarning', 'None of this filament is left in the inventory.');
-              // Only a forced colour makes the job wait for it.
-              if (forceColorMatch?.[req.slot_id]) {
+              // Only a forced colour makes the job wait for it, and only without another approved one.
+              if (forceColorMatch?.[req.slot_id] && alternatives.length === 0) {
                 stockWarning += ` ${t('printModal.stockNoneWaits', 'The job will wait until it is loaded.')}`;
               }
             } else if (!weightUnknown(selectedInventory) && selectedInventory.remaining_grams < required) {
@@ -307,6 +323,81 @@ export function FilamentOverride({
               });
             }
           }
+
+          const options: SlotPickerOption[] = [
+            ...compatible.map((f, idx) => {
+              // Listed but not selectable: the group may not use it (#3522).
+              const blocked = !filamentAllowed(filamentPolicies, f.type, f.tray_info_idx);
+              return {
+                // The value stays `TYPE|COLOR` for loaded rows -- `handleChange`
+                // parses it -- but two spools of the same type and colour
+                // on different printers collapse to one value, so the key
+                // keeps the sub-brand and the index as it did before.
+                value: `${f.type}|${f.color}`,
+                key: `${f.type}-${f.color}-${f.tray_sub_brands}-${idx}`,
+                label: `${f.tray_sub_brands || f.type} (${getColorName(f.color, f.tray_sub_brands, f.tray_info_idx)})`,
+                rgba: f.color,
+                hex: displayHex(f.color),
+                group: loadedGroup,
+                exactMatch:
+                  normalizeColorForCompare(req.color) !== '' &&
+                  normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color),
+                disabled: blocked,
+                disabledReason: blocked
+                  ? t('printModal.filamentBlockedSlot', { filament: filamentName(f.type, f.tray_info_idx) })
+                  : undefined,
+              };
+            }),
+            ...inventoryRows.map((f) => {
+              // The same rule for a spool on the shelf (#3522). Without a
+              // variant only a rule on the type can decide here; the
+              // scheduler checks the loaded tray again at dispatch.
+              const blocked = !filamentAllowed(filamentPolicies, f.type, f.tray_info_idx ?? '');
+              return {
+                value: inventoryValue(f),
+                key: `inv-${inventoryValue(f)}`,
+                label: inventoryLabel(f),
+                meta: stockMeta(f),
+                rgba: f.rgba ?? f.color.replace('#', ''),
+                extraColors: f.extra_colors,
+                effectType: f.effect_type,
+                subtype: f.subtype,
+                hex: displayHex(f.color),
+                group: inventoryGroup,
+                exactMatch:
+                  normalizeColorForCompare(req.color) !== '' &&
+                  normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color),
+                disabled: blocked,
+                disabledReason: blocked
+                  ? t('printModal.filamentBlockedSlot', { filament: filamentName(f.type, f.tray_info_idx ?? '') })
+                  : undefined,
+              };
+            }),
+            ...(syntheticRow
+              ? [{ ...syntheticRow, key: `stored-${syntheticRow.value}`, hex: displayHex(override.color), group: savedGroup }]
+              : []),
+          ];
+          // The rows whose colour can still be approved: not one a spool would pass with already.
+          const isAccepted = (f: { color: string; tray_info_idx?: string }) => fitsAccepted(accepted, f.color, f.tray_info_idx);
+          const acceptedValues = new Set([
+            ...compatible.filter(isAccepted).map((f) => `${f.type}|${f.color}`),
+            ...inventoryRows.filter(isAccepted).map(inventoryValue),
+            ...(syntheticRow ? [syntheticRow.value] : []),
+          ]);
+          const addable = options.filter((o) => !acceptedValues.has(o.value));
+          const addApprovedColor = (value: string) => {
+            const stocked = inventoryRows.find((f) => inventoryValue(f) === value);
+            const loaded = compatible.find((f) => `${f.type}|${f.color}` === value);
+            const picked = stocked ?? loaded;
+            if (!picked) return;
+            const colorName =
+              (stocked && ownColorName(stocked)) || getColorName(picked.color, loaded?.tray_sub_brands, loaded?.tray_info_idx);
+            // As for the slot's own colour, only an inventory pick names a variant.
+            onApprovedColorsChange?.(req.slot_id, [
+              ...alternatives,
+              { color: picked.color, color_name: colorName, ...(stocked?.tray_info_idx ? { tray_info_idx: stocked.tray_info_idx } : {}) },
+            ]);
+          };
 
           return (
             <div key={req.slot_id} className="space-y-1">
@@ -350,59 +441,7 @@ export function FilamentOverride({
                       ? 'border-blue-500/50 dark:border-blue-400/50 text-blue-700 dark:text-blue-400'
                       : 'border-bambu-gray/30 text-bambu-gray'
                   }
-                  options={[
-                    ...compatible.map((f, idx) => {
-                      // Listed but not selectable: the group may not use it (#3522).
-                      const blocked = !filamentAllowed(filamentPolicies, f.type, f.tray_info_idx);
-                      return {
-                        // The value stays `TYPE|COLOR` for loaded rows -- `handleChange`
-                        // parses it -- but two spools of the same type and colour
-                        // on different printers collapse to one value, so the key
-                        // keeps the sub-brand and the index as it did before.
-                        value: `${f.type}|${f.color}`,
-                        key: `${f.type}-${f.color}-${f.tray_sub_brands}-${idx}`,
-                        label: `${f.tray_sub_brands || f.type} (${getColorName(f.color, f.tray_sub_brands, f.tray_info_idx)})`,
-                        rgba: f.color,
-                        hex: displayHex(f.color),
-                        group: loadedGroup,
-                        exactMatch:
-                          normalizeColorForCompare(req.color) !== '' &&
-                          normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color),
-                        disabled: blocked,
-                        disabledReason: blocked
-                          ? t('printModal.filamentBlockedSlot', { filament: filamentName(f.type, f.tray_info_idx) })
-                          : undefined,
-                      };
-                    }),
-                    ...inventoryRows.map((f) => {
-                      // The same rule for a spool on the shelf (#3522). Without a
-                      // variant only a rule on the type can decide here; the
-                      // scheduler checks the loaded tray again at dispatch.
-                      const blocked = !filamentAllowed(filamentPolicies, f.type, f.tray_info_idx ?? '');
-                      return {
-                        value: inventoryValue(f),
-                        key: `inv-${inventoryValue(f)}`,
-                        label: inventoryLabel(f),
-                        meta: stockMeta(f),
-                        rgba: f.rgba ?? f.color.replace('#', ''),
-                        extraColors: f.extra_colors,
-                        effectType: f.effect_type,
-                        subtype: f.subtype,
-                        hex: displayHex(f.color),
-                        group: inventoryGroup,
-                        exactMatch:
-                          normalizeColorForCompare(req.color) !== '' &&
-                          normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color),
-                        disabled: blocked,
-                        disabledReason: blocked
-                          ? t('printModal.filamentBlockedSlot', { filament: filamentName(f.type, f.tray_info_idx ?? '') })
-                          : undefined,
-                      };
-                    }),
-                    ...(syntheticRow
-                      ? [{ ...syntheticRow, key: `stored-${syntheticRow.value}`, hex: displayHex(override.color), group: savedGroup }]
-                      : []),
-                  ]}
+                  options={options}
                 />
                 {/* Reset button */}
                 {isOverridden ? (
@@ -429,6 +468,24 @@ export function FilamentOverride({
                 <Palette className="w-3 h-3" />
                 {t('printModal.forceColorMatch')}
               </label>
+              {forceColorMatch?.[req.slot_id] && onApprovedColorsChange && (
+                <ApprovedColors
+                  colors={alternatives}
+                  onChange={(colors) => onApprovedColorsChange(req.slot_id, colors)}
+                >
+                  {addable.length > 0 && alternatives.length < MAX_APPROVED_COLORS && (
+                    <SlotPicker
+                      value=""
+                      onChange={addApprovedColor}
+                      placeholder={t('printModal.addApprovedColor')}
+                      ariaLabel={`${t('printModal.addApprovedColor')}: ${resolvedName}`}
+                      exactMatchLabel={t('printModal.exactColorMatch')}
+                      className="border-bambu-gray/30 text-bambu-gray"
+                      options={addable}
+                    />
+                  )}
+                </ApprovedColors>
+              )}
               {stockWarning && (
                 <p className="flex items-start gap-1.5 text-xs text-yellow-600 dark:text-yellow-400 pl-5" role="alert">
                   <AlertTriangle className="w-3 h-3 mt-0.5 shrink-0" />

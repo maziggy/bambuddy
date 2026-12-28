@@ -91,6 +91,27 @@ describe('QueueTodoList', () => {
     expect(screen.getAllByTestId('todo-swatch')).toHaveLength(2);
   });
 
+  it('names every approved colour with its swatch (#3721)', () => {
+    const filament = {
+      type: 'PLA', color: '#FFFFFF', color_name: 'White', no_stock: false,
+      alt_colors: [{ color: '#8E9089', color_name: 'Grey' }],
+    };
+    const jobs = [{ id: 30, name: 'Bracket', can_start: false }];
+    const list = (f: typeof filament & { short?: boolean }): QueueTodo => ({
+      count: 1,
+      groups: [{
+        printer_id: 1, printer_name: 'P1S', target_model: null,
+        entries: [{ kind: 'load_filament', jobs, filaments: [f], printers: [], detail: null }],
+      }],
+    });
+    const { rerender } = render(<QueueTodoList todo={list(filament)} />);
+    expect(screen.getByTestId('todo-entry-load_filament')).toHaveTextContent('PLA White or Grey');
+    expect(screen.getAllByTestId('todo-swatch').map((s) => s.title)).toEqual(['White', 'Grey']);
+    // A short spool is one colour, whatever else the job accepts.
+    rerender(<QueueTodoList todo={list({ ...filament, short: true })} />);
+    expect(screen.getAllByTestId('todo-swatch')).toHaveLength(1);
+  });
+
   it('names the nozzle of a dual-nozzle filament, and none otherwise', () => {
     const black = { type: 'PETG', color: '#000000', color_name: 'Black', no_stock: false };
     const dual: QueueTodo = {

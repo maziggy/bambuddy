@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, PlainSerializer, model_validator
 
 from backend.app.schemas.not_null import IgnoresNullForRequiredColumns
+from backend.app.utils.approved_colors import accepted_colors, is_hex_color
 from backend.app.utils.local_time import to_naive_utc
 from backend.app.utils.printer_models import MAX_CHAMBER_TEMP_C
 
@@ -28,6 +29,46 @@ def _blank_label_is_none(value: object) -> object:
 
 # The user's own label on a job, such as an order number (#3847). Blank clears it.
 QueueLabel = Annotated[Annotated[str, Field(max_length=100)] | None, BeforeValidator(_blank_label_is_none)]
+
+
+MAX_ALT_COLORS = 15
+
+
+def _check_alt_colors(overrides: list[dict] | None) -> list[dict] | None:
+    """Check the further approved colours of forced overrides (#3721); the rest of an override stays as sent."""
+    checked = []
+    for override in overrides or []:
+        alternatives = override.get("alt_colors")
+        override = {k: v for k, v in override.items() if k != "alt_colors"}
+        checked.append(override)
+        if alternatives is None:
+            continue
+        if not isinstance(alternatives, list) or len(alternatives) > MAX_ALT_COLORS:
+            raise ValueError(f"alt_colors must be a list of up to {MAX_ALT_COLORS} colors")
+        for color in alternatives:
+            if not isinstance(color, dict) or not is_hex_color(color.get("color")):
+                raise ValueError("each of alt_colors needs a color like #RRGGBB")
+            if not all(isinstance(color.get(key) or "", str) for key in ("color_name", "tray_info_idx")):
+                raise ValueError("color_name and tray_info_idx of alt_colors must be text")
+        # Without force_color_match the list means nothing, so it isn't stored.
+        extra = accepted_colors({**override, "alt_colors": alternatives})[1:]
+        if extra:
+            override["alt_colors"] = extra
+    return None if overrides is None else checked
+
+
+# Per-slot filament overrides of a job. A forced one can list further approved colours (#3721).
+FilamentOverrides = Annotated[
+    list[dict] | None,
+    AfterValidator(_check_alt_colors),
+    Field(
+        description=(
+            "One object per overridden slot: slot_id, type, color, color_name, tray_info_idx, force_color_match. "
+            "With force_color_match, alt_colors lists further approved colors as {color, color_name, tray_info_idx}: "
+            "a loaded spool has to match one of them."
+        )
+    ),
+]
 
 
 def _naive_utc(value: datetime | None) -> datetime | None:
@@ -90,7 +131,7 @@ class QueueVariantCreate(BaseModel):
     # {group_id: 1-based position}. The operator's pick, re-checked against the
     # live rack at dispatch; null means "assign them for me".
     nozzle_rack_choice: dict[int, int] | None = None
-    filament_overrides: list[dict] | None = None
+    filament_overrides: FilamentOverrides = None
     # Whether this printer's slice clears its own plate (#3576); null takes the
     # candidate file's flag.
     clears_plate: bool | None = None
@@ -103,7 +144,7 @@ class PrintQueueItemCreate(BaseModel):
     extra_target_models: list[str] | None = None
     target_location: str | None = None  # Target location filter (only used with target_model)
     required_filament_types: list[str] | None = None  # Required filament types for model-based assignment
-    filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
+    filament_overrides: FilamentOverrides = None  # Filament overrides for model-based assignment
     label: QueueLabel = None  # The user's own label, such as an order number (#3847)
     # Either archive_id OR library_file_id must be provided
     archive_id: int | None = None
@@ -181,7 +222,7 @@ class PrintQueueItemUpdate(IgnoresNullForRequiredColumns):
     # More models the job may also run on (#2590); an empty list clears them
     extra_target_models: list[str] | None = None
     target_location: str | None = None  # Target location filter (only used with target_model)
-    filament_overrides: list[dict] | None = None  # Filament overrides for model-based assignment
+    filament_overrides: FilamentOverrides = None  # Filament overrides for model-based assignment
     position: int | None = None
     scheduled_time: NaiveUTCDatetime = None
     require_previous_success: bool | None = None
@@ -649,6 +690,11 @@ class QueueTodoShortTray(BaseModel):
     remaining_grams: float | None = None
 
 
+class QueueTodoColor(BaseModel):
+    color: str = ""
+    color_name: str = ""
+
+
 class QueueTodoFilament(BaseModel):
     """One filament a waiting job needs loaded (#3615). ``color`` is "#RRGGBB" or empty."""
 
@@ -659,6 +705,8 @@ class QueueTodoFilament(BaseModel):
     no_stock: bool = False
     # The nozzle a dual-nozzle file wants it on: 0 right, 1 left, None when it names none.
     nozzle: int | None = None
+    # The other colours the job accepts for this slot: a spool in any one of them will do (#3721).
+    alt_colors: list[QueueTodoColor] = []
     # The rack hotend an H3C / P3C file was sliced for (#3883): its size and flow ("0.6", "High Flow").
     # Empty when the file names none.
     hotend_diameter: str = ""

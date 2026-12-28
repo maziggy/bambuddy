@@ -1,4 +1,5 @@
 import { getColorName } from './colors';
+import { acceptedColors, joinColorNames } from './approvedColors';
 import { productLineOf } from '../components/PrintModal/useFilamentLabels';
 import type { PrintQueueItem } from '../api/client';
 import type { PlateMetadata } from '../types/plates';
@@ -9,10 +10,33 @@ export interface PlannedFilament {
   type: string;
   color: string;
   colorName: string;
+  /** The further colours a forced slot accepts (#3721); absent without any. */
+  altColors?: { color: string; colorName: string }[];
+}
+
+/** The colour of a planned filament in words, "White or Grey" when it accepts several (#3721). */
+export function plannedColorName(filament: Pick<PlannedFilament, 'colorName' | 'altColors'>, or: string): string {
+  return joinColorNames([filament.colorName, ...(filament.altColors ?? []).map((c) => c.colorName)], or);
 }
 
 type Overrides = PrintQueueItem['filament_overrides'];
 type Variant = NonNullable<PrintQueueItem['variants']>[number];
+
+/** `altColors` of an override, or nothing for a slot with one colour. */
+function altColorsOf(
+  override: NonNullable<Overrides>[number] | undefined,
+  filamentNameByIdx: Record<string, string>,
+): Pick<PlannedFilament, 'altColors'> {
+  const others = override ? acceptedColors(override).slice(1) : [];
+  if (!override || others.length === 0) return {};
+  return {
+    altColors: others.map((c) => ({
+      color: c.color,
+      colorName:
+        c.color_name?.trim() || getColorName(c.color, productLineOf(c.tray_info_idx, override.type, filamentNameByIdx)),
+    })),
+  };
+}
 
 /**
  * The filaments a plate of a sliced file is set to use, with the queue's
@@ -51,6 +75,7 @@ export function plannedQueueFilaments(
           type,
           color,
           colorName: override?.color_name?.trim() || getColorName(color, productLine),
+          ...altColorsOf(override, filamentNameByIdx),
         };
       });
   }
@@ -63,6 +88,7 @@ export function plannedQueueFilaments(
       colorName:
         override.color_name?.trim() ||
         getColorName(override.color, productLineOf(override.tray_info_idx, override.type, filamentNameByIdx)),
+      ...altColorsOf(override, filamentNameByIdx),
     }));
   }
 
@@ -112,14 +138,18 @@ export function variantPlans(
 
 /**
  * Whether every alternative prints the same plate in the same filaments, so
- * one label says it for all of them. Compared by type and colour per slot,
+ * one label says it for all of them. Compared by type and colours per slot,
  * the way the card shows them.
  */
 export function plansAgree(plans: VariantPlan[]): boolean {
   const key = (plan: VariantPlan) =>
     JSON.stringify([
       plan.plateLabel,
-      plan.filaments.map((f) => [f.slotId, f.type.toUpperCase(), f.color.toUpperCase().slice(0, 6)]),
+      plan.filaments.map((f) => [
+        f.slotId,
+        f.type.toUpperCase(),
+        ...[f, ...(f.altColors ?? [])].map((c) => c.color.toUpperCase().slice(0, 6)),
+      ]),
     ]);
   return plans.every((plan) => key(plan) === key(plans[0]));
 }

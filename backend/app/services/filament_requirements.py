@@ -10,7 +10,8 @@ regardless of loaded colour).
 
 The shape returned here matches the `filament_overrides` JSON shape the
 scheduler validates against, minus the `force_color_match` flag — callers
-add that themselves based on their own setting.
+add that themselves based on their own setting. `alt_colors` (#3721) is never
+in it: further approved colours come from the job, not from the file.
 """
 
 from __future__ import annotations

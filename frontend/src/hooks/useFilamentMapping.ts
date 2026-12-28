@@ -23,8 +23,29 @@ import {
   type RackHotendNozzle,
 } from '../utils/rackHotend';
 import { markBlocked } from '../utils/filamentScope';
-import type { ExternalSlotSettings, FilamentPolicy, PrinterStatus, SlotSpoolIdentity } from '../api/client';
+import { assignAcceptedTrays, fitsAccepted, hasColorChoice } from '../utils/approvedColors';
+import type { ApprovedColor, ExternalSlotSettings, FilamentPolicy, PrinterStatus, SlotSpoolIdentity } from '../api/client';
 import { externalSlotName } from '../utils/externalSlot';
+
+/**
+ * Whether a tray can feed a slot at all: on its nozzle, unless `anyNozzle` (a
+ * switch routes every slot to both), and on a rack from the hotend it was sliced for.
+ */
+export function feedsSlot(req: FilamentRequirement, f: LoadedFilament, anyNozzle: boolean): boolean {
+  return (
+    (req.nozzle_id == null || anyNozzle || f.extruderId === req.nozzle_id)
+    && (!namesSlicedHotend(req) || feedsSlicedHotend(req, f))
+  );
+}
+
+/**
+ * Whether a tray that can feed the slot holds its type, used by another slot or
+ * not. For a slot with approved colours that stays empty: it lacks the colour
+ * then, not the type (#3721).
+ */
+export function slotTypeLoaded(req: FilamentRequirement, loaded: LoadedFilament[], anyNozzle: boolean): boolean {
+  return loaded.some((f) => !f.blocked && filamentTypesCompatible(f.type, req.type) && feedsSlot(req, f, anyNozzle));
+}
 
 /** Global-tray-id → the identity of the spool Bambuddy has bound to that slot. */
 export type SlotSpoolIdentities = Map<number, SlotSpoolIdentity>;
@@ -257,6 +278,10 @@ export interface FilamentRequirement {
   /** What that group needs of a hotend, for filtering the rack positions it
    *  can be sent to. */
   group?: RackGroupInfo;
+  /** The colours a forced slot accepts, its own first (#3721). Set only when a
+   *  slot of the print has a choice: the matchers then serve the forced slots
+   *  first, and one with a choice takes no other colour. */
+  accepted?: ApprovedColor[];
 }
 
 /**
@@ -333,6 +358,13 @@ function coloursMatch(loadedColor: string | undefined, requiredColor: string | u
   );
 }
 
+/** The colour verdict on a slot's tray: one of its approved colours when it has a choice (#3721). */
+function slotColoursMatch(loaded: LoadedFilament, req: FilamentRequirement): boolean {
+  return hasColorChoice(req)
+    ? fitsAccepted(req.accepted, loaded.color, loaded.trayInfoIdx)
+    : coloursMatch(loaded.color, req.color);
+}
+
 /**
  * Compare required filaments with loaded filaments (non-hook version).
  *
@@ -366,7 +398,7 @@ export function buildFilamentComparison(
     const manualLoaded = loadedFilaments.find((f) => f.globalTrayId === manualMappings[slotId]);
     if (!manualLoaded) return undefined;
     const typeMatch = filamentTypesCompatible(manualLoaded.type, req.type);
-    const colorMatch = coloursMatch(manualLoaded.color, req.color);
+    const colorMatch = slotColoursMatch(manualLoaded, req);
     let status: FilamentStatus;
     if (typeMatch && colorMatch) {
       status = 'match';
@@ -406,7 +438,12 @@ export function buildFilamentComparison(
   // hotend has the size and flow the file was sliced for.
   const onOtherHotends = (req: FilamentRequirement): boolean =>
     namesSlicedHotend(req)
-    && unusedOnNozzle(req).some((f) => !feedsSlicedHotend(req, f) && filamentTypesCompatible(f.type, req.type));
+    && unusedOnNozzle(req).some(
+      (f) =>
+        !feedsSlicedHotend(req, f)
+        && filamentTypesCompatible(f.type, req.type)
+        && (!hasColorChoice(req) || slotColoursMatch(f, req)),
+    );
 
   // The trays a slot may take, in the order ties are broken by.
   const availableFor = (req: FilamentRequirement): LoadedFilament[] => {
@@ -484,18 +521,20 @@ export function buildFilamentComparison(
       usedTrayIds.add(loaded.globalTrayId);
     }
     const hasFilament = !!loaded;
-    const typeMatch = hasFilament;
+    // A slot with a choice of colours stays empty when none of them is loaded
+    // (#3721); its type can be loaded all the same.
+    const typeMatch = hasFilament || (hasColorChoice(req) && slotTypeLoaded(req, loadedFilaments, !!ftsActive));
     // #2687: judge the colour on the tray we actually picked, never on which
     // branch found it. tray_info_idx identifies the filament *variant* — GFA00
     // is PLA Basic, GFA01 PLA Matte, GFA17 PLA Translucent — not an individual
     // spool, so one Matte spool idx-matches every Matte requirement whatever
     // colour it is. Variant still decides *selection* (#2650: Basic is not
     // Matte) — it just no longer decides the verdict.
-    const colorMatch = hasFilament && coloursMatch(loaded.color, req.color);
+    const colorMatch = hasFilament && slotColoursMatch(loaded, req);
     // No tray of the required type at all is a type mismatch; otherwise the
     // colour decides between a full match and type-only.
     let status: FilamentStatus;
-    if (!hasFilament) {
+    if (!typeMatch) {
       status = 'mismatch';
     } else if (colorMatch) {
       status = 'match';
@@ -514,13 +553,20 @@ export function buildFilamentComparison(
     };
   };
 
-  filamentReqs.filaments.forEach((req, i) => {
-    if (results[i]) return;
+  // With approved colours in the print, its forced slots go first (#3721).
+  const reqs = filamentReqs.filaments;
+  assignAcceptedTrays(reqs, (i) =>
+    results[i] ? [] : availableFor(reqs[i]).filter((f) => filamentTypesCompatible(f.type, reqs[i].type)),
+  ).forEach((loaded, i) => {
+    results[i] = autoResult(reqs[i], loaded);
+  });
+  reqs.forEach((req, i) => {
+    if (results[i] || hasColorChoice(req)) return;
     const loaded = goodMatch(req);
     if (loaded) results[i] = autoResult(req, loaded);
   });
-  filamentReqs.filaments.forEach((req, i) => {
-    if (!results[i]) results[i] = autoResult(req, fallbackMatch(req));
+  reqs.forEach((req, i) => {
+    if (!results[i]) results[i] = autoResult(req, hasColorChoice(req) ? undefined : fallbackMatch(req));
   });
   return results as FilamentComparison[];
 }

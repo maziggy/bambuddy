@@ -682,3 +682,80 @@ describe('FilamentMapping — H3C rack hotends (#3883)', () => {
     expect(screen.getByTestId('wrong-hotend-notice')).toBeInTheDocument();
   });
 });
+
+describe('FilamentMapping — approved colours (#3721)', () => {
+  const WHITE = { color: '#FFFFFF' };
+  const GREY = { color: '#8E9089', color_name: 'Grey' };
+
+  const renderMapping = (loadedColor: string, extra: Partial<React.ComponentProps<typeof FilamentMapping>> = {}) => {
+    server.use(
+      http.get('/api/v1/printers/:id/spool-assignments', () => HttpResponse.json([])),
+      http.get('/api/v1/printers/:id/status', () =>
+        HttpResponse.json(
+          createStatus({
+            ams: [{ id: 0, tray: [{ id: 0, tray_type: 'PLA', tray_color: loadedColor, tray_info_idx: '' }] }],
+          } as unknown as Partial<PrinterStatus>),
+        ),
+      ),
+    );
+    const onApproved = vi.fn();
+    render(
+      <FilamentMapping
+        printerId={1}
+        blockedFilaments={[]}
+        filamentReqs={{
+          filaments: [{ slot_id: 1, type: 'PLA', ...WHITE, used_grams: 500, used_meters: 8.5, accepted: [WHITE, GREY] }],
+        }}
+        manualMappings={{}}
+        onManualMappingChange={() => {}}
+        currencySymbol="$"
+        defaultCostPerKg={20}
+        defaultExpanded
+        forceColorMatch={{ 1: true }}
+        onForceColorMatchChange={() => {}}
+        onApprovedColorsChange={onApproved}
+        {...extra}
+      />,
+    );
+    return onApproved;
+  };
+
+  it('is ready with the second colour loaded', async () => {
+    renderMapping('8E9089FF');
+    expect(await screen.findByText('(Ready)')).toBeInTheDocument();
+    expect(screen.getByRole('combobox')).toHaveTextContent(/A1/);
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
+  });
+
+  it('names every approved colour it waits for, and still prices the slot', async () => {
+    const onCost = vi.fn();
+    renderMapping('000000FF', { onEstimatedCostChange: onCost });
+    expect(await screen.findByTestId('forced-stand-in')).toHaveTextContent('Waits until White or Grey is loaded.');
+    // No tray of another colour is shown for it, and its type is not missing.
+    expect(screen.getByRole('combobox')).toHaveTextContent(/Select slot/i);
+    expect(screen.getByText('(Color mismatch)')).toBeInTheDocument();
+    expect(onCost).toHaveBeenLastCalledWith(10);
+  });
+
+  it('does not wait for a colour that is loaded on the other nozzle', async () => {
+    renderMapping('FFFFFFFF', {
+      filamentReqs: {
+        filaments: [{ slot_id: 1, type: 'PLA', ...WHITE, used_grams: 5, used_meters: 2, nozzle_id: 1, accepted: [WHITE, GREY] }],
+      } as never,
+    });
+    expect(await screen.findByRole('combobox')).toHaveTextContent(/Select slot/i);
+    expect(screen.queryByTestId('forced-stand-in')).not.toBeInTheDocument();
+  });
+
+  it('names them too when the kept tray holds another colour now', async () => {
+    renderMapping('000000FF', { manualMappings: { 1: 0 }, keptForcedSlots: [1] });
+    expect(await screen.findByTestId('forced-stand-in')).toHaveTextContent('Waits for White or Grey; the spool shown');
+  });
+
+  it('removes a colour, but offers none to add', async () => {
+    const onApproved = renderMapping('8E9089FF');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove Grey' }));
+    expect(onApproved).toHaveBeenCalledWith(1, []);
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+  });
+});

@@ -14,6 +14,8 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 
+from backend.app.utils.approved_colors import accepted_colors
+
 KIND_PLATE_CLEAR = "plate_clear"
 KIND_PLATE_CHANGER_EMPTY = "plate_changer_empty"
 KIND_NO_SD_CARD = "no_sd_card"
@@ -71,6 +73,9 @@ class TodoFilament:
     name the tray of that spool and ``required_grams`` is what the job prints
     of the filament. None of the three takes part in equality, so a list of
     filaments compares as it did before they existed.
+
+    ``alt_colors`` are the other colours a forced slot accepts, as (color,
+    color_name): a spool in any one of them will do (#3721).
     """
 
     type: str
@@ -80,6 +85,7 @@ class TodoFilament:
     nozzle: int | None = None
     hotend_diameter: str = ""
     hotend_volume_type: str = ""
+    alt_colors: tuple[tuple[str, str], ...] = ()
     short: bool = field(default=False, compare=False)
     short_trays: tuple[ShortTray, ...] = field(default=(), compare=False)
     required_grams: float | None = field(default=None, compare=False)
@@ -110,6 +116,7 @@ def todo_filament_from_requirement(req: Mapping) -> TodoFilament:
         nozzle=nozzle if type(nozzle) is int and nozzle in (0, 1) else None,
         hotend_diameter=hotend_diameter,
         hotend_volume_type=str(req.get("volume_type") or "").strip() if hotend_diameter else "",
+        alt_colors=tuple((normalize_hex(c["color"]), c["color_name"]) for c in accepted_colors(req)[1:]),
     )
 
 
@@ -168,9 +175,16 @@ class _Group:
     entries: dict[tuple, dict] = field(default_factory=dict)
 
 
+def _colors(f: TodoFilament) -> tuple[str, ...]:
+    # "White or Grey" and "Grey or White" ask for the same thing (#3721).
+    return tuple(sorted({f.color, *(color for color, _name in f.alt_colors)}))
+
+
 def _sorted(filaments: Iterable[TodoFilament]) -> tuple[TodoFilament, ...]:
     # Without a nozzle first, then right (0) before left (1).
-    return tuple(sorted(filaments, key=lambda f: (f.type, f.color, f.color_name, -1 if f.nozzle is None else f.nozzle)))
+    return tuple(
+        sorted(filaments, key=lambda f: (f.type, _colors(f), f.color_name, -1 if f.nozzle is None else f.nozzle))
+    )
 
 
 def filament_identity(f: TodoFilament) -> tuple:
@@ -191,7 +205,7 @@ def _fil_key(filaments: Iterable[TodoFilament], trays: bool = True) -> tuple:
     return tuple(
         (
             f.type,
-            f.color,
+            _colors(f),
             f.nozzle,
             f.hotend_diameter,
             f.hotend_volume_type,
@@ -379,6 +393,7 @@ def build_todo(
                         "nozzle": f.nozzle,
                         "hotend_diameter": f.hotend_diameter,
                         "hotend_volume_type": f.hotend_volume_type,
+                        "alt_colors": [{"color": color, "color_name": name} for color, name in f.alt_colors],
                         "short": f.short,
                         "short_trays": [
                             {"ams_id": t.ams_id, "tray_id": t.tray_id, "remaining_grams": t.remaining_grams}

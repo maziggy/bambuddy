@@ -1,14 +1,16 @@
 import { useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { feedsSlicedHotend, namesSlicedHotend } from '../utils/rackHotend';
 import type { ExternalSlotSettings, FilamentPolicy, PrinterStatus, Printer } from '../api/client';
 import { externalSlotsQueryKey } from '../utils/externalSlot';
+import { assignAcceptedTrays, fitsAccepted, hasColorChoice } from '../utils/approvedColors';
 import {
   buildLoadedFilaments,
   computeAmsMapping,
   type LoadedFilament,
   type FilamentRequirement,
+  feedsSlot,
+  slotTypeLoaded,
 } from './useFilamentMapping';
 import {
   normalizeColorForCompare,
@@ -100,14 +102,20 @@ export interface UseMultiPrinterFilamentMappingResult {
   allPrintersReady: boolean;
 }
 
-/** How an auto-picked tray matched its slot. */
-type AutoPick = { loaded: LoadedFilament | undefined; colourMatch: boolean };
+/** How an auto-picked tray matched its slot. `otherColour`: none of its approved colours is loaded, only its type (#3721). */
+type AutoPick = { loaded: LoadedFilament | undefined; colourMatch: boolean; otherColour?: boolean };
+
+/** Whether the slots' nozzles do not matter: behind a switch, or on a printer that reports no extruders. */
+export function takesAnyNozzle(loadedFilaments: LoadedFilament[], ftsActive: boolean): boolean {
+  return ftsActive || loadedFilaments.every((f) => f.extruderId == null);
+}
 
 /**
  * Auto-pick a tray for every slot without a manual override, in two passes
  * (#3917): first each slot's exact or similar colour, then the slots still
  * without one take the nearest colour of their type. A fallback can then never
- * take the tray a later slot matches exactly. Keyed by the slot's index in
+ * take the tray a later slot matches exactly. With approved colours in the
+ * print, its forced slots go before both (#3721). Keyed by the slot's index in
  * `filamentReqs`; manual slots are absent.
  */
 export function autoPickTrays(
@@ -121,23 +129,19 @@ export function autoPickTrays(
   const usedTrayIds = new Set<number>(Object.values(manualMappings));
   const picks = new Map<number, AutoPick>();
 
+  // Not on a printer that reports no extruders (a file sliced for two nozzles
+  // sent to one), and not with an FTS, which routes any slot to either nozzle.
+  const anyNozzle = takesAnyNozzle(loadedFilaments, ftsActive);
+
   const candidatesFor = (req: FilamentRequirement): LoadedFilament[] => {
     // Nozzle-aware filtering. A tray the user's groups block is never
     // auto-picked (#3522).
     let candidates = loadedFilaments.filter((f) => !usedTrayIds.has(f.globalTrayId) && !f.blocked);
     // Only trays on the slot's nozzle, as in the print dialog's matcher: a tray
-    // of the other nozzle fails the print. Not on a printer that reports no
-    // extruders (a file sliced for two nozzles sent to one), and not with an
-    // FTS, which routes any slot to either nozzle. Before, a slot whose nozzle
-    // had no tray of its type took one of the other nozzle.
-    if (req.nozzle_id != null && !ftsActive && loadedFilaments.some((f) => f.extruderId != null)) {
-      candidates = candidates.filter((f) => f.extruderId === req.nozzle_id);
-    }
-    // The rack hotend the file was sliced for (#3883): a hard filter, as in
-    // `buildFilamentComparison` and the scheduler.
-    if (namesSlicedHotend(req)) {
-      candidates = candidates.filter((f) => feedsSlicedHotend(req, f));
-    }
+    // of the other nozzle fails the print. Before, a slot whose nozzle had no
+    // tray of its type took one of the other nozzle. The rack hotend the file
+    // was sliced for (#3883) is a hard filter too, as in the scheduler.
+    candidates = candidates.filter((f) => feedsSlot(req, f, anyNozzle));
 
     if (preferLowest) {
       candidates = [...candidates].sort((a, b) =>
@@ -162,8 +166,16 @@ export function autoPickTrays(
     return slotId > 0 && manualMappings[slotId] !== undefined;
   };
 
+  assignAcceptedTrays(filamentReqs, (index) =>
+    isManual(filamentReqs[index]) ? [] : candidatesFor(filamentReqs[index]),
+  ).forEach((loaded, index) => take(index, { loaded, colourMatch: true }));
   filamentReqs.forEach((req, index) => {
-    if (isManual(req)) return;
+    if (isManual(req) || picks.has(index)) return;
+    if (hasColorChoice(req)) {
+      const otherColour = slotTypeLoaded(req, loadedFilaments, anyNozzle);
+      take(index, { loaded: undefined, colourMatch: false, otherColour });
+      return;
+    }
     const candidates = candidatesFor(req);
     const match =
       candidates.find((f) => normalizeColorForCompare(f.color) === normalizeColorForCompare(req.color)) ??
@@ -206,8 +218,10 @@ function computeMatchDetails(
       const typeMatch = !!manualLoaded && filamentTypesCompatible(manualLoaded.type, req.type);
       const colorMatch =
         !!manualLoaded &&
-        (normalizeColorForCompare(manualLoaded.color) === normalizeColorForCompare(req.color) ||
-          colorsAreSimilar(manualLoaded.color, req.color));
+        (hasColorChoice(req)
+          ? fitsAccepted(req.accepted, manualLoaded.color, manualLoaded.trayInfoIdx)
+          : normalizeColorForCompare(manualLoaded.color) === normalizeColorForCompare(req.color) ||
+            colorsAreSimilar(manualLoaded.color, req.color));
       if (typeMatch && colorMatch) {
         exactMatches++;
       } else if (typeMatch) {
@@ -217,7 +231,7 @@ function computeMatchDetails(
       }
     } else if (pick.loaded && pick.colourMatch) {
       exactMatches++;
-    } else if (pick.loaded) {
+    } else if (pick.loaded || pick.otherColour) {
       typeOnlyMatches++;
     } else {
       missingTypes++;

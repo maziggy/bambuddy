@@ -72,6 +72,8 @@ class PrintQueueItem(Base):
 
     # Filament overrides for model-based assignment: JSON array of override objects
     # Format: '[{"slot_id": 1, "type": "PLA", "color": "#FFFFFF"}]'
+    # A forced one also has "force_color_match": true, its colour name and variant ("color_name",
+    # "tray_info_idx"), and "alt_colors" with further approved colours in the same shape (#3721).
     # Only slots with overrides are included (sparse). null = use original 3MF values.
     filament_overrides: Mapped[str | None] = mapped_column(Text, nullable=True)
 

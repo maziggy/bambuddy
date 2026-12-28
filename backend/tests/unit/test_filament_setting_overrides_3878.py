@@ -57,6 +57,16 @@ INTERFACE_ON_2 = {"support_interface_filament": "2", "enable_support": "1"}
 _SETTINGS = "Metadata/project_settings.config"
 
 
+def _entries(zip_bytes: bytes) -> list[tuple[str, bytes]]:
+    """A 3MF's entries in order, without the times the zip stamps on them.
+
+    Each slice writes the file again, so two slices a second apart differ in
+    the entry times alone; comparing the raw bytes failed on that now and then.
+    """
+    with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+        return [(info.filename, zf.read(info)) for info in zf.infolist()]
+
+
 class TestNormalise:
     def test_the_issue_example_is_stored_as_a_preset_stores_it(self):
         assert normalise_filament_setting_overrides([TPU_AIR]) == [TPU_AIR_STORED]
@@ -673,7 +683,7 @@ class TestTheSlice:
         before = baseline.slice_with_profiles.await_args.kwargs
         after = service.slice_with_profiles.await_args.kwargs
         assert after["filament_profile_jsons"] == before["filament_profile_jsons"]
-        assert after["model_bytes"] == before["model_bytes"]
+        assert _entries(after["model_bytes"]) == _entries(before["model_bytes"])
 
     async def test_an_stl_gets_them_too(self):
         service, _ = await _slice(
@@ -880,7 +890,7 @@ class TestFromTheFile:
         before = baseline.slice_with_profiles.await_args.kwargs
         after = service.slice_with_profiles.await_args.kwargs
         assert after["filament_profile_jsons"] == before["filament_profile_jsons"]
-        assert after["model_bytes"] == before["model_bytes"]
+        assert _entries(after["model_bytes"]) == _entries(before["model_bytes"])
 
     async def test_an_stl_has_no_file_values(self):
         service, _ = await _slice(

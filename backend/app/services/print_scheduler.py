@@ -3129,7 +3129,13 @@ class PrintScheduler:
                 entry = pinned_printers.get(printer_id)
                 return (entry[0] if entry else "") or f"printer {printer_id}"
 
-            async def hold_item(item: PrintQueueItem, reason: str | None, *, notify: bool = True) -> None:
+            async def hold_item(
+                item: PrintQueueItem,
+                reason: str | None,
+                *,
+                notify: bool = True,
+                filaments: Sequence[NotificationFilament] = (),
+            ) -> None:
                 """Record why *item* is not going out, in the words the queue row shows.
 
                 The fixed-printer branch's single writer for ``waiting_reason``
@@ -3162,6 +3168,8 @@ class PrintScheduler:
                 *notify* is how a caller opts out. The sensor interlock does: it
                 has never sent this notification, and a change about what the
                 queue *displays* is not the place to start (#1148).
+
+                *filaments* is what the reason names, as data for the notification (#3641).
                 """
                 if item.waiting_reason == reason:
                     return
@@ -3181,6 +3189,7 @@ class PrintScheduler:
                         waiting_reason=reason,
                         db=db,
                         printer_id=item.printer_id,
+                        filaments=filaments,
                     )
                 except Exception as e:
                     # A queue that cannot say why it is waiting is the bug being
@@ -3914,7 +3923,11 @@ class PrintScheduler:
                             item.printer_id,
                             f"Busy: {printer_label(item.printer_id)} (kept for a job waiting for its filament to be loaded)",
                         )
-                        await hold_item(item, _not_loaded_reason(status, unloaded, name))
+                        await hold_item(
+                            item,
+                            _not_loaded_reason(status, unloaded, name),
+                            filaments=self._tray_filaments(item.printer_id, unloaded),
+                        )
                         skip_reasons["filament_not_loaded"] = skip_reasons.get("filament_not_loaded", 0) + 1
                         continue
 
@@ -4438,6 +4451,7 @@ class PrintScheduler:
                                         waiting_reason=waiting_reason,
                                         db=db,
                                         printer_id=None,
+                                        filaments=self._tray_filaments(printer_id, unloaded),
                                     )
                                 except Exception as e:
                                     logger.debug("Waiting notification failed for item %s: %s", item.id, e)
@@ -12301,6 +12315,19 @@ class PrintScheduler:
                     color = str(tray["tray_color"])
             filaments.append(NotificationFilament(type=d.filament_type or None, color_hex=color, slot=slot))
         return filaments
+
+    def _tray_filaments(self, printer_id: int, tray_ids: Sequence[int]) -> list[NotificationFilament]:
+        """The filaments in the given global trays as notification filaments: type, colour and slot (#3641)."""
+        layout = printer_tray_layout(printer_id, printer_manager)
+        trays = _live_trays(printer_id)
+        return [
+            NotificationFilament(
+                type=trays.get(t, {}).get("tray_type") or None,
+                color_hex=trays.get(t, {}).get("tray_color") or None,
+                slot=_slot_label_from_global_tray(t, layout),
+            )
+            for t in tray_ids
+        ]
 
     def _short_notice_filaments(self, printer_id: int, short: list[TodoFilament]) -> list[NotificationFilament]:
         """What ``_short_filaments_on`` found short on a printer, as the pinned short wait names it (#3641).

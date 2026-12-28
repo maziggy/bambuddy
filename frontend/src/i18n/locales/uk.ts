@@ -10355,7 +10355,7 @@ export default {
       restoreFile: "Відновити файл із кошика",
       loadFilamentOn: "Завантажте філамент у",
       plateChangerEmpty: "Змінювач пластин порожній",
-      noSdCard: "Вставте SD-картку",
+      noSdCard: "Вставте SD-картку або USB-накопичувач",
       replaceSpool: "Замінити котушку",
       replaceSpoolOn: "Замінити котушку в",
     },

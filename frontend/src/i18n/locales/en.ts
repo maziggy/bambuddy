@@ -10361,7 +10361,7 @@ export default {
       restoreFile: "Restore the file from the trash",
       loadFilamentOn: "Load filament on",
       plateChangerEmpty: "Plate changer empty",
-      noSdCard: "Insert an SD card",
+      noSdCard: "Insert an SD card or USB drive",
       replaceSpool: "Replace spool",
       replaceSpoolOn: "Replace spool on",
     },

@@ -10306,7 +10306,7 @@ export default {
       restoreFile: "Datei aus dem Papierkorb wiederherstellen",
       loadFilamentOn: "Filament einlegen in",
       plateChangerEmpty: "Plattenwechsler leer",
-      noSdCard: "SD-Karte einlegen",
+      noSdCard: "SD-Karte oder USB-Stick einstecken",
       replaceSpool: "Spule ersetzen",
       replaceSpoolOn: "Spule ersetzen in",
     },

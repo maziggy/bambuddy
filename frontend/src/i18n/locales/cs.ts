@@ -10354,7 +10354,7 @@ export default {
       restoreFile: "Obnovte soubor z koše",
       loadFilamentOn: "Zaveďte filament na",
       plateChangerEmpty: "Měnič podložek je prázdný",
-      noSdCard: "Vložte SD kartu",
+      noSdCard: "Vložte SD kartu nebo USB disk",
       replaceSpool: "Vyměňte cívku",
       replaceSpoolOn: "Vyměňte cívku na",
     },

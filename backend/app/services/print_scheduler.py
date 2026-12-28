@@ -1372,6 +1372,9 @@ class _WaitNotices:
       another job of the same printer or model shows the ask has ended;
     - a job matched to a printer lets go of what it asked of that printer, and
       a filament it waited for on that printer goes for every job;
+    - a job staged for a missing filament keeps its reason until the user starts
+      it, so it lets go once that filament is loaded on its printer (or, for a
+      job for a model, on one of its printers), whoever prints with it;
     - a job leaving the queue lets go of everything, and a printer's job that
       leaves having started takes that printer's filament asks with it for
       every job; one deleted or cancelled before it started does not.
@@ -1484,6 +1487,10 @@ class _WaitNotices:
                 scope, asks = entry
                 if held := self._keys(scope, asks) & standing:
                     self._held[item_id] = held
+
+    def release(self, keys: set[_NoticeKey]) -> None:
+        """Every job lets go of *keys*: what they asked for was done, so the same ask later is new."""
+        self._held = {item_id: held - keys for item_id, held in self._held.items() if held - keys}
 
     def forget(self, item_id: int) -> None:
         self._held.pop(item_id, None)
@@ -3378,6 +3385,7 @@ class PrintScheduler:
             # refusal hands it back, and it must not tell it all again (#3967).
             await self._load_wait_notices(db)
             await self._prune_wait_notices(db, pending_ids | set(self._inflight))
+            await self._release_loaded_staged_waits(db, items)
             # Whom each job's waits were told for, and its reason, before this pass assigns printers.
             reasons_before = {i.id: (_notice_scope(i), i.waiting_reason) for i in items}
 
@@ -12340,6 +12348,58 @@ class PrintScheduler:
                 # Read as not started: the waiting jobs keep the filament told.
                 logger.warning("Could not read which jobs that left the queue started: %s", e)
         self._wait_notices.prune(pending_ids, printed)
+
+    async def _release_loaded_staged_waits(self, db: AsyncSession, items: list[PrintQueueItem]) -> None:
+        """Let staged jobs go of a missing filament that is loaded by now (#3967).
+
+        A job staged by the unmatched-filament hold keeps its reason while it is
+        staged, so the reason cannot say that the filament was there in between.
+        Read from the trays instead, in every pass: a print that uses it starts
+        in a pass that sees it loaded. Once it was there, the filament running
+        out again is new for the next job, and so is the inventory having none.
+        """
+        for item in items:
+            if not item.manual_start or item.skip_filament_check or not self._wait_notices.held_by(item.id):
+                continue
+            try:
+                loaded = await self._staged_filaments_loaded(db, item)
+            except Exception as e:
+                # Read as not loaded: what was told stays told.
+                logger.warning("Could not read whether queue item %s has its filament by now: %s", item.id, e)
+                continue
+            if not loaded:
+                continue
+            scope = _notice_scope(item)
+            asks = {ask for ask in _asks_of(item) if ask[0] == _ASK}
+            asks |= {(_STOCK, _one_spelling(name)) for name in loaded}
+            self._wait_notices.release({(scope, kind, text) for kind, text in asks})
+
+    async def _staged_filaments_loaded(self, db: AsyncSession, item: PrintQueueItem) -> set[str]:
+        """The filaments a job's unmatched-filament hold names that a printer it may take has loaded now."""
+        reason = item.waiting_reason or ""
+        if item.printer_id:
+            printer = await self._get_printer(db, item.printer_id)
+            printers = [printer] if printer is not None else []
+        else:
+            printers = await self._printers_for_model(db, item.target_model or "", item.target_location)
+        held_name = (printers[0].name or "") if item.printer_id and printers else ""
+        if not _is_unmatched_hold_reason(reason, held_name):
+            return set()
+        wanted = reason.removeprefix(f"{held_name.strip()}{_UNMATCHED_HOLD_VERB}").removeprefix(_UNMATCHED_HOLD_PREFIX)
+        named = {name.removesuffix(_NO_STOCK_SUFFIX) for name in wanted.split(", ")}
+        loaded: set[str] = set()
+        for printer in printers:
+            status = printer_manager.get_status(printer.id)
+            # No tray reported says nothing of what is loaded.
+            if status is None or not self._build_loaded_filaments(status):
+                continue
+            mapping = await self._compute_ams_mapping_for_printer(db, printer.id, item)
+            required = await self._unmatched_requirements(db, item, printer.id, [])
+            missing = await self._unmatched_requirements(db, item, printer.id, mapping)
+            loaded |= {_describe_filament(r, "nozzle_id") for r in required} - {
+                _describe_filament(r, "nozzle_id") for r in missing
+            }
+        return named & loaded
 
     async def _load_wait_notices(self, db: AsyncSession) -> None:
         """Read what was told before a restart, once per process (#3967)."""

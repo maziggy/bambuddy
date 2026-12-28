@@ -6765,6 +6765,11 @@ class PrintScheduler:
         used = {t for t in mapping or [] if _is_tray_id(t) and t in blocked_ids}
         if used:
             return spool_hold_message(tray for tray in loaded if tray["global_tray_id"] in used)
+        if _external_only(item):
+            # It leaves no slot to the printer (#4128): `_external_spool_violation`
+            # holds it for one without a spool, and names a blocked external
+            # spool of that nozzle, not a tray the job never uses.
+            return None
         # What is left is a slot the printer fills by itself, so only a
         # blocked spool it could pick matters: an AMS tray, and an external
         # spool where it feeds those. With the AMS on, a single-nozzle
@@ -6919,7 +6924,8 @@ class PrintScheduler:
         fit. When it does fit, its resolved slots are kept as they are and only
         the slots the plate prints that are still unresolved are matched again;
         all of it is left alone when the user has acknowledged it with "Print
-        Anyway".
+        Anyway", except that an "External spool only" job still gets its
+        unresolved slots filled (#4128).
 
         When recompute cannot resolve it either (no compatible tray loaded), the
         bogus [-1] is cleared to None so it is not later mistaken for an explicit
@@ -6985,14 +6991,18 @@ class PrintScheduler:
         # is about to run this item before trusting it (#2799). "Print anyway"
         # is the user overriding exactly this judgement, so it short-circuits.
         if item.ams_mapping and not _mapping_is_all_unresolved(stored_mapping):
-            if item.skip_filament_check:
+            conflict = None
+            if not item.skip_filament_check:
+                conflict = await self._stored_mapping_conflict(db, printer_id, item, stored_mapping)
+            elif not _external_only(item):
                 return None
-            conflict = await self._stored_mapping_conflict(db, printer_id, item, stored_mapping)
             if conflict is None:
                 # It fits, but a slot the plate prints may still be empty: the
                 # spool was missing when it was mapped, and has perhaps been
                 # loaded since. Nothing else would ever look at that slot again,
-                # so a job held for it would be held again on every Start.
+                # so a job held for it would be held again on every Start. Also
+                # for "Print anyway" on an external spool (#4128), which leaves
+                # no slot to the printer and waits until each has a spool.
                 filled = await self._fill_unresolved_slots(db, printer_id, item, stored_mapping)
                 if filled is not None:
                     item.ams_mapping = json.dumps(filled)

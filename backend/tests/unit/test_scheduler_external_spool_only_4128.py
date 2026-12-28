@@ -14,7 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from backend.app.core.filament_scope import FilamentRule, FilamentScope, GroupFilamentPolicy
+from backend.app.core.filament_scope import FilamentRule, FilamentScope, GroupFilamentPolicy, spool_hold_message
 from backend.app.models.print_queue import PrintQueueItem
 from backend.app.services.external_spool import matchable_trays
 from backend.app.services.print_scheduler import FilamentScopeHold, PrintScheduler, _ModelCandidate
@@ -253,6 +253,45 @@ class TestPrintAnyway:
         case.scheduler._creator_filament_scope = AsyncMock(return_value=NO_PLA)
         blocked = await case._call("_blocked_for_print_anyway", 1, case.item, [{**PETG_RED, "nozzle_id": nozzle}])
         assert bool(blocked) is named
+
+    @pytest.mark.parametrize("dual", [False, True])
+    async def test_a_blocked_ams_tray_is_not_named_for_it(self, dual):
+        """Both blocked: the spool the job would print from is named, not the tray it never uses."""
+        ams = [{"id": "0", "tray": [{"id": "0", "tray_type": "ABS", "tray_info_idx": "", "tray_color": "00FF00FF"}]}]
+        holders = [_vt("PLA", 254), _vt("ASA", 255)] if dual else [_vt("PLA")]
+        required = ({**PETG_RED, "nozzle_id": 1},) if dual else (PETG_RED,)
+        case = _Case(_status(ams, holders, dual=dual), required=required, skip_filament_check=True)
+        blocked = tuple(FilamentRule("material", material) for material in ("PLA", "ABS", "ASA"))
+        scope = FilamentScope((GroupFilamentPolicy("Friends", "block", blocked),))
+        case.scheduler._creator_filament_scope = AsyncMock(return_value=scope)
+        answer = (await case.ensure())[1]
+        assert answer.reason == spool_hold_message([{"type": "PLA"}])
+        assert answer.held_by == '"External spool only"'
+
+    async def test_a_spool_loaded_later_fills_the_gap(self):
+        """Queued with one external spool loaded, then the second one joins it."""
+        required = ({**PETG_RED, "nozzle_id": 0}, {**PETG_RED, "slot_id": 2, "type": "PLA", "nozzle_id": 1})
+        case = _Case(
+            _status(AMS_PETG, [_vt("ABS", 255)], dual=True),
+            required=required,
+            skip_filament_check=True,
+            ams_mapping="[255, -1]",
+        )
+        mapping, answer, _ = await case.ensure()
+        assert mapping == [255, -1]
+        assert isinstance(answer, FilamentScopeHold)
+
+        case.status = _status(AMS_PETG, [_vt("ABS", 254), _vt("ABS", 255)], dual=True)
+        assert (await case.ensure())[:2] == ([255, 254], None)
+        assert await case._call("_claimed_scope_violation", case.item) is None
+
+    async def test_a_gap_is_left_alone_without_the_flag(self):
+        required = (PETG_RED, {**PETG_RED, "slot_id": 2})
+        status = _status(AMS_PETG, [_vt("PETG")])
+        case = _Case(
+            status, required=required, skip_filament_check=True, ams_mapping="[254, -1]", external_spool_only=False
+        )
+        assert (await case.ensure())[:2] == ([254, -1], None)
 
     async def test_more_filaments_than_spools_are_held(self):
         required = (PETG_RED, {**PETG_RED, "slot_id": 2, "type": "PLA"})

@@ -1,7 +1,9 @@
 import asyncio
 import json
 import logging
-from contextlib import AsyncExitStack, asynccontextmanager
+import time
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -1413,11 +1415,254 @@ async def search_colors(
     return list(result.scalars().all())
 
 
+# ── FilamentColors.xyz sync ──────────────────────────────────────────────────
+
+FILAMENT_COLORS_USER_AGENT = "Bambuddy/1.0 (+https://github.com/maziggy/bambuddy)"
+# The swatch endpoint caps page_size at 100 (the default is 15, ~170 requests
+# for the whole catalog); anonymous callers are throttled at 100 requests/min.
+FILAMENT_COLORS_PAGE_SIZE = 100
+FILAMENT_COLORS_MAX_RETRIES = 2
+FILAMENT_COLORS_MAX_RETRY_WAIT = 65.0
+# Everything a single sync (or manufacturer list load) may spend waiting out
+# 429s; past that it ends with an error instead of hanging for many minutes.
+FILAMENT_COLORS_TOTAL_RETRY_WAIT = 120.0
+FILAMENT_COLORS_DEFAULT_RETRY_WAIT = 5.0
+FILAMENT_COLORS_MANUFACTURERS_TTL = 3600.0
+# The manufacturer list is a plain JSON response, so a reverse proxy (nginx
+# defaults to a 60 s read timeout) would drop it during a long wait: keep the
+# longest wait and all waits together below that.
+FILAMENT_COLORS_LIST_MAX_RETRY_WAIT = 20.0
+FILAMENT_COLORS_LIST_TOTAL_RETRY_WAIT = 40.0
+# The sync stream sends a comment line this often while nothing else is sent
+# (waiting out a 429, a slow page), so proxies do not time the connection out.
+FILAMENT_COLORS_KEEPALIVE_INTERVAL = 15.0
+# Each selected manufacturer costs at least one request, the whole catalog about 23
+# pages. Up to this many are fetched one by one; a bigger selection takes the
+# paged full sync and keeps the swatches of the selected manufacturers.
+FILAMENT_COLORS_SELECTION_LIMIT = 20
+# There are ~330 manufacturers; this only keeps absurd requests out.
+FILAMENT_COLORS_MAX_SELECTION = 1000
+
+# (fetched_at monotonic, [{"id": int, "name": str}]) — the manufacturer list
+# changes rarely, so the dialog does not hit FilamentColors.xyz on every open.
+_filamentcolors_manufacturers_cache: tuple[float, list[dict[str, Any]]] | None = None
+
+
+class ColorSyncRequest(BaseModel):
+    """Optional body of POST /colors/sync; no body (or no ids) syncs every manufacturer."""
+
+    manufacturer_ids: list[int] | None = Field(default=None, max_length=FILAMENT_COLORS_MAX_SELECTION)
+
+
+class FilamentColorsManufacturer(BaseModel):
+    id: int
+    name: str
+    in_catalog: bool = False
+
+
+def _retry_wait_seconds(response: httpx.Response, max_wait: float = FILAMENT_COLORS_MAX_RETRY_WAIT) -> float:
+    """How long a 429 asks us to wait (Retry-After seconds), within sane bounds."""
+    try:
+        wait = float(response.headers.get("Retry-After", ""))
+    except ValueError:
+        wait = FILAMENT_COLORS_DEFAULT_RETRY_WAIT
+    return min(max(wait, 0.0), max_wait)
+
+
+class FilamentColorsThrottled(httpx.HTTPError):
+    """FilamentColors.xyz kept answering 429 for longer than a sync is willing to wait."""
+
+
+class _RetryBudget:
+    """The time one sync may still spend waiting out 429 answers, across all its requests."""
+
+    def __init__(
+        self, seconds: float = FILAMENT_COLORS_TOTAL_RETRY_WAIT, max_wait: float = FILAMENT_COLORS_MAX_RETRY_WAIT
+    ):
+        self.remaining = seconds
+        self.max_wait = max_wait
+
+
+async def _filamentcolors_get(
+    client: httpx.AsyncClient, path: str, params: dict[str, Any], budget: _RetryBudget
+) -> dict[str, Any]:
+    """GET one page from FilamentColors.xyz, waiting out a throttled (429) answer within ``budget``."""
+    for attempt in range(FILAMENT_COLORS_MAX_RETRIES + 1):
+        response = await client.get(f"{FILAMENT_COLORS_API}/{path}/", params=params)
+        if response.status_code == 429 and attempt < FILAMENT_COLORS_MAX_RETRIES:
+            wait = _retry_wait_seconds(response, budget.max_wait)
+            if wait > budget.remaining:
+                logger.warning("FilamentColors.xyz keeps throttling the sync, giving up")
+                raise FilamentColorsThrottled(
+                    "FilamentColors.xyz keeps throttling requests; try again in a few minutes"
+                )
+            budget.remaining -= wait
+            logger.warning("FilamentColors.xyz throttled the sync, retrying in %.0fs", wait)
+            await asyncio.sleep(wait)
+            continue
+        response.raise_for_status()
+        return response.json()
+    raise AssertionError("unreachable")  # pragma: no cover - the last attempt returns or raises
+
+
+async def _import_swatches(db: AsyncSession, swatches: list[dict[str, Any]]) -> tuple[int, int]:
+    """Add the swatches the catalog does not have yet; returns (added, skipped)."""
+    added = 0
+    skipped = 0
+    for swatch in swatches:
+        manufacturer_data = swatch.get("manufacturer")
+        manufacturer_name = manufacturer_data.get("name", "") if isinstance(manufacturer_data, dict) else ""
+        filament_type_data = swatch.get("filament_type")
+        mat = filament_type_data.get("name", "") if isinstance(filament_type_data, dict) else None
+        color_name_val = swatch.get("color_name", "")
+        hex_color_val = swatch.get("hex_color", "")
+
+        if not manufacturer_name or not color_name_val or not hex_color_val:
+            skipped += 1
+            continue
+
+        if not hex_color_val.startswith("#"):
+            hex_color_val = f"#{hex_color_val}"
+
+        # Check if entry already exists
+        existing = await db.execute(
+            select(ColorCatalogEntry)
+            .where(
+                ColorCatalogEntry.manufacturer == manufacturer_name,
+                ColorCatalogEntry.color_name == color_name_val,
+                ColorCatalogEntry.material == mat,
+            )
+            .limit(1)
+        )
+        if existing.scalar_one_or_none():
+            skipped += 1
+        else:
+            db.add(
+                ColorCatalogEntry(
+                    manufacturer=manufacturer_name,
+                    color_name=color_name_val,
+                    hex_color=hex_color_val.upper(),
+                    material=mat,
+                    is_default=False,
+                )
+            )
+            added += 1
+
+    await db.commit()
+    return added, skipped
+
+
+def _filamentcolors_client() -> httpx.AsyncClient:
+    # Identify honestly as Bambuddy rather than leaking httpx's
+    # default "python-httpx/x.y" UA — consistent with every other
+    # outbound client (bambu_cloud, makerworld, firmware_check).
+    return httpx.AsyncClient(timeout=120.0, headers={"User-Agent": FILAMENT_COLORS_USER_AGENT})
+
+
+@router.get("/colors/sync/manufacturers", response_model=list[FilamentColorsManufacturer])
+async def list_filamentcolors_manufacturers(
+    db: AsyncSession = Depends(get_db, scope="function"),
+    _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_READ),
+):
+    """Manufacturers FilamentColors.xyz has swatches for, for the sync dialog.
+
+    ``in_catalog`` marks the ones the local color catalog already has entries for.
+    """
+    global _filamentcolors_manufacturers_cache
+
+    cached = _filamentcolors_manufacturers_cache
+    if cached is not None and time.monotonic() - cached[0] < FILAMENT_COLORS_MANUFACTURERS_TTL:
+        manufacturers = cached[1]
+    else:
+        manufacturers = []
+        try:
+            budget = _RetryBudget(FILAMENT_COLORS_LIST_TOTAL_RETRY_WAIT, FILAMENT_COLORS_LIST_MAX_RETRY_WAIT)
+            async with _filamentcolors_client() as client:
+                page = 1
+                while True:
+                    data = await _filamentcolors_get(client, "manufacturer", {"page": page}, budget)
+                    results = data.get("results", [])
+                    manufacturers.extend(
+                        {"id": m["id"], "name": m["name"]}
+                        for m in results
+                        if isinstance(m, dict) and isinstance(m.get("id"), int) and m.get("name")
+                    )
+                    if not results or not data.get("next"):
+                        break
+                    page += 1
+        except httpx.HTTPError as e:
+            logger.error("HTTP error listing FilamentColors.xyz manufacturers: %s", e)
+            raise HTTPException(
+                status_code=502, detail="Could not load the manufacturer list from FilamentColors.xyz"
+            ) from e
+        manufacturers.sort(key=lambda m: m["name"].lower())
+        _filamentcolors_manufacturers_cache = (time.monotonic(), manufacturers)
+
+    known = {
+        name.lower() for name in (await db.execute(select(ColorCatalogEntry.manufacturer).distinct())).scalars().all()
+    }
+    return [FilamentColorsManufacturer(**m, in_catalog=m["name"].lower() in known) for m in manufacturers]
+
+
+_STREAM_DONE = object()
+
+
+async def _with_keepalive(events: AsyncIterator[str], interval: float) -> AsyncIterator[str]:
+    """Pass ``events`` through, adding an SSE comment line whenever none arrived for ``interval`` seconds.
+
+    A long wait (a throttled request, a slow page) would otherwise leave the
+    connection silent, and reverse proxies close those after their read
+    timeout (nginx: 60 s by default). Clients ignore comment lines.
+    """
+    queue: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def pump() -> None:
+        try:
+            async for event in events:
+                await queue.put(event)
+        finally:
+            await queue.put(_STREAM_DONE)
+
+    task = asyncio.create_task(pump())
+    try:
+        while True:
+            try:
+                event = await asyncio.wait_for(queue.get(), timeout=interval)
+            except TimeoutError:
+                yield ": keepalive\n\n"
+                continue
+            if event is _STREAM_DONE:
+                break
+            yield event
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 @router.post("/colors/sync")
 async def sync_from_filamentcolors(
+    body: ColorSyncRequest | None = None,
     _: User | None = RequirePermissionIfAuthEnabled(Permission.INVENTORY_UPDATE),
 ):
-    """Sync colors from FilamentColors.xyz API with progress streaming."""
+    """Sync colors from FilamentColors.xyz API with progress streaming.
+
+    Without a body (or without ``manufacturer_ids``) every manufacturer is synced;
+    otherwise only the swatches of the listed FilamentColors.xyz manufacturer ids.
+    A few manufacturers are fetched one by one; a selection of more than
+    ``FILAMENT_COLORS_SELECTION_LIMIT`` costs more requests than the whole catalog
+    has pages, so it runs the paged full sync and keeps the selected ones.
+    """
+    manufacturer_ids = list(dict.fromkeys(body.manufacturer_ids)) if body and body.manufacturer_ids else None
+    # The ids to fetch one by one; None runs the paged full sync (for everything or a big selection).
+    one_by_one: list[int] | None = None
+    # Set for a big selection: the paged full sync only imports these manufacturers.
+    keep_only: set[int] | None = None
+    if manufacturer_ids is not None:
+        if len(manufacturer_ids) <= FILAMENT_COLORS_SELECTION_LIMIT:
+            one_by_one = manufacturer_ids
+        else:
+            keep_only = set(manufacturer_ids)
 
     async def generate():
         from backend.app.core.database import async_session
@@ -1427,93 +1672,89 @@ async def sync_from_filamentcolors(
         total_fetched = 0
         total_available = 0
 
-        try:
-            # Identify honestly as Bambuddy rather than leaking httpx's
-            # default "python-httpx/x.y" UA — consistent with every other
-            # outbound client (bambu_cloud, makerworld, firmware_check).
-            async with httpx.AsyncClient(
-                timeout=120.0,
-                headers={"User-Agent": "Bambuddy/1.0 (+https://github.com/maziggy/bambuddy)"},
-            ) as client:
-                page = 1
-                while True:
-                    response = await client.get(
-                        f"{FILAMENT_COLORS_API}/swatch/",
-                        params={"page": page},
-                    )
-                    response.raise_for_status()
-                    data = response.json()
-                    total_available = data.get("count", total_available)
-                    results = data.get("results", [])
-                    if not results:
-                        break
-
-                    async with async_session() as db:
-                        for swatch in results:
-                            total_fetched += 1
-                            manufacturer_data = swatch.get("manufacturer")
-                            manufacturer_name = (
-                                manufacturer_data.get("name", "") if isinstance(manufacturer_data, dict) else ""
-                            )
-                            filament_type_data = swatch.get("filament_type")
-                            mat = filament_type_data.get("name", "") if isinstance(filament_type_data, dict) else None
-                            color_name_val = swatch.get("color_name", "")
-                            hex_color_val = swatch.get("hex_color", "")
-
-                            if not manufacturer_name or not color_name_val or not hex_color_val:
-                                skipped += 1
-                                continue
-
-                            if not hex_color_val.startswith("#"):
-                                hex_color_val = f"#{hex_color_val}"
-
-                            # Check if entry already exists
-                            existing = await db.execute(
-                                select(ColorCatalogEntry)
-                                .where(
-                                    ColorCatalogEntry.manufacturer == manufacturer_name,
-                                    ColorCatalogEntry.color_name == color_name_val,
-                                    ColorCatalogEntry.material == mat,
-                                )
-                                .limit(1)
-                            )
-                            if existing.scalar_one_or_none():
-                                skipped += 1
-                            else:
-                                db.add(
-                                    ColorCatalogEntry(
-                                        manufacturer=manufacturer_name,
-                                        color_name=color_name_val,
-                                        hex_color=hex_color_val.upper(),
-                                        material=mat,
-                                        is_default=False,
-                                    )
-                                )
-                                added += 1
-
-                        await db.commit()
-
-                    progress = {
-                        "type": "progress",
-                        "added": added,
-                        "skipped": skipped,
-                        "total_fetched": total_fetched,
-                        "total_available": total_available,
-                    }
-                    yield f"data: {json.dumps(progress)}\n\n"
-
-                    if not data.get("next") or total_fetched >= total_available:
-                        break
-                    page += 1
-
-            result = {
-                "type": "complete",
+        def progress_event(kind: str) -> str:
+            event = {
+                "type": kind,
                 "added": added,
                 "skipped": skipped,
                 "total_fetched": total_fetched,
                 "total_available": total_available,
             }
-            yield f"data: {json.dumps(result)}\n\n"
+            return f"data: {json.dumps(event)}\n\n"
+
+        async def import_page(results: list[dict[str, Any]]) -> None:
+            nonlocal added, skipped, total_fetched
+            total_fetched += len(results)
+            if keep_only is not None:
+                results = [
+                    swatch
+                    for swatch in results
+                    if isinstance(swatch.get("manufacturer"), dict) and swatch["manufacturer"].get("id") in keep_only
+                ]
+            async with async_session() as db:
+                page_added, page_skipped = await _import_swatches(db, results)
+            added += page_added
+            skipped += page_skipped
+
+        try:
+            budget = _RetryBudget()
+            async with _filamentcolors_client() as client:
+                if one_by_one is None:
+                    page = 1
+                    while True:
+                        data = await _filamentcolors_get(
+                            client, "swatch", {"page": page, "page_size": FILAMENT_COLORS_PAGE_SIZE}, budget
+                        )
+                        total_available = data.get("count", total_available)
+                        results = data.get("results", [])
+                        if not results:
+                            break
+
+                        await import_page(results)
+                        yield progress_event("progress")
+
+                        if not data.get("next") or total_fetched >= total_available:
+                            break
+                        page += 1
+                else:
+                    # Ask for every manufacturer's first page up front so the progress
+                    # total covers the whole selection from the start.
+                    first_pages: dict[int, dict[str, Any]] = {}
+                    for manufacturer_id in one_by_one:
+                        first_pages[manufacturer_id] = await _filamentcolors_get(
+                            client,
+                            "swatch",
+                            {"manufacturer__id": manufacturer_id, "page": 1, "page_size": FILAMENT_COLORS_PAGE_SIZE},
+                            budget,
+                        )
+                        total_available += first_pages[manufacturer_id].get("count", 0)
+
+                    for manufacturer_id in one_by_one:
+                        data = first_pages[manufacturer_id]
+                        page = 1
+                        while True:
+                            results = data.get("results", [])
+                            if not results:
+                                break
+
+                            await import_page(results)
+                            yield progress_event("progress")
+
+                            if not data.get("next"):
+                                break
+                            page += 1
+                            data = await _filamentcolors_get(
+                                client,
+                                "swatch",
+                                {
+                                    "manufacturer__id": manufacturer_id,
+                                    "page": page,
+                                    "page_size": FILAMENT_COLORS_PAGE_SIZE,
+                                },
+                                budget,
+                            )
+
+            yield progress_event("complete")
 
         except httpx.HTTPError as e:
             logger.error("HTTP error syncing from FilamentColors.xyz: %s", e)
@@ -1522,7 +1763,9 @@ async def sync_from_filamentcolors(
             logger.error("Error syncing from FilamentColors.xyz: %s", e)
             yield f"data: {json.dumps({'type': 'error', 'error': 'Unexpected error during sync'})}\n\n"
 
-    return StreamingResponse(generate(), media_type="text/event-stream")
+    return StreamingResponse(
+        _with_keepalive(generate(), FILAMENT_COLORS_KEEPALIVE_INTERVAL), media_type="text/event-stream"
+    )
 
 
 # ── Spool CRUD ───────────────────────────────────────────────────────────────

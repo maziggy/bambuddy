@@ -437,6 +437,20 @@ describe('FilamentMapping — nozzle badge on the slots (#4119)', () => {
     expect(within(trigger).getByTitle('Left nozzle')).toHaveTextContent('L');
   });
 
+  it('shows it for a printer that names a second nozzle but no temperature for it yet', async () => {
+    mount({
+      ...h2d,
+      temperatures: { nozzle: 25 },
+      nozzles: [
+        { nozzle_type: 'hardened_steel', nozzle_diameter: '0.4' },
+        { nozzle_type: 'hardened_steel', nozzle_diameter: '0.4' },
+      ],
+    } as unknown as Partial<PrinterStatus>);
+    const listbox = await openSlotPicker();
+    expect(within(row(listbox, /Left PETG/)).getByTitle('Left nozzle')).toHaveTextContent('L');
+    expect(within(row(listbox, /Right PLA/)).getByTitle('Right nozzle')).toHaveTextContent('R');
+  });
+
   it('leaves the "Select slot" row without a badge', async () => {
     mount(h2d);
     const listbox = await openSlotPicker();

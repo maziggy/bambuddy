@@ -21,6 +21,7 @@ from sqlalchemy import update
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.printer import Printer
 from backend.app.services.inventory_stock import StockEntry
+from backend.app.services.notification_content import NotificationFilament
 from backend.app.services.print_scheduler import _NO_STOCK_SUFFIX, PrintScheduler, _what_wait_asks
 from backend.app.services.queue_todo import KIND_LOAD_FILAMENT, TodoFilament, TodoJob, build_todo
 from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
@@ -379,6 +380,10 @@ class TestQueuePass:
         # Told once, when the job stopped waiting only for a busy printer.
         waiting.assert_awaited_once()
         assert waiting.await_args.kwargs["waiting_reason"] == reason
+        # The colour as data too, for the notification's own fields (#3641).
+        assert waiting.await_args.kwargs["filaments"] == [
+            NotificationFilament(type="PLA", color_hex="#FF0000", color_name="Red")
+        ]
 
         # The same state on the next passes says nothing again.
         for _ in range(2):

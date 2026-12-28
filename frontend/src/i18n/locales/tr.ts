@@ -562,6 +562,7 @@ export default {
     nozzleFilament: 'Filament',
     nozzleWear: 'Aşınma',
     nozzlePrintTime: 'Baskı süresi',
+    nozzleSwapCount: 'Değişim sayısı',
     nozzleMaxTemp: 'Maks. Sıcaklık',
     nozzleSerial: 'Seri',
     nozzleHardenedSteel: 'Sertleştirilmiş Çelik',

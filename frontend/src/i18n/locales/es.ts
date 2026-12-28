@@ -562,6 +562,7 @@ export default {
     nozzleFilament: 'Filamento',
     nozzleWear: 'Desgaste',
     nozzlePrintTime: 'Tiempo de impresión',
+    nozzleSwapCount: 'Cambios',
     nozzleMaxTemp: 'Temp. máx.',
     nozzleSerial: 'Serie',
     nozzleHardenedSteel: 'Acero endurecido',

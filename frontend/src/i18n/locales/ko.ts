@@ -539,6 +539,7 @@ export default {
     nozzleFilament: '필라멘트',
     nozzleWear: '마모',
     nozzlePrintTime: '출력 시간',
+    nozzleSwapCount: '교체 횟수',
     nozzleMaxTemp: '최대 온도',
     nozzleSerial: '일련번호',
     nozzleHardenedSteel: '경화강',

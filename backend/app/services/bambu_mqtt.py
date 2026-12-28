@@ -1318,6 +1318,19 @@ def nozzle_print_time_s(value: object) -> int | None:
     return int(value)
 
 
+def nozzle_swap_count(value: object) -> int | None:
+    """How often a nozzle was swapped, from its ``nozzle_info`` entry (#4142).
+
+    A P3C reports it per nozzle as ``c_t``, which Bambu Studio reads as the
+    nozzle's switch count. Other models (H2C, H2D) leave it out, which stays
+    None so the UI hides the row instead of showing 0. A bool is an int to
+    Python but never a count.
+    """
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
 # What await_cali_ack reports when the printer did not answer a K-profile write
 # in time. Not a refusal: firmware that predates the ack never answers.
 CALI_ACK_UNCONFIRMED = "no acknowledgement from printer"
@@ -6725,6 +6738,8 @@ class BambuMQTTClient:
                                 "wear": n.get("wear"),
                                 # H2C: seconds this nozzle has printed (#1908)
                                 "print_time_s": nozzle_print_time_s(n.get("p_t")),
+                                # P3C: times this nozzle was swapped (#4142)
+                                "swap_count": nozzle_swap_count(n.get("c_t")),
                                 "stat": n.get("stat"),
                                 # H2C uses "tm", H2D uses "max_temp"
                                 "max_temp": n.get("max_temp") or n.get("tm", 0),

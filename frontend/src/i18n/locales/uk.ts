@@ -565,6 +565,7 @@ export default {
     nozzleFilament: "Філамент",
     nozzleWear: "Знос",
     nozzlePrintTime: "Час друку",
+    nozzleSwapCount: 'К-сть змін',
     nozzleMaxTemp: "Макс. температура",
     nozzleSerial: "Серійний номер",
     nozzleHardenedSteel: "Загартована сталь",

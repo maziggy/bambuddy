@@ -565,6 +565,7 @@ export default {
     nozzleFilament: 'Filament',
     nozzleWear: 'Slitage',
     nozzlePrintTime: 'Utskriftstid',
+    nozzleSwapCount: 'Byten',
     nozzleMaxTemp: 'Max temp',
     nozzleSerial: 'Serienummer',
     nozzleHardenedSteel: 'Härdat stål',

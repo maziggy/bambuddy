@@ -939,6 +939,52 @@ describe('PrintersPage', () => {
       expect(screen.queryByText('Print time')).not.toBeInTheDocument();
     });
 
+    it('shows the swap count on the rack hover card (#4142)', async () => {
+      const withSwaps = {
+        ...h2cStatus,
+        nozzle_rack: h2cStatus.nozzle_rack.map(n => (n.id === 17 ? { ...n, swap_count: 188 } : n)),
+      };
+      server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json(withSwaps)));
+
+      render(<PrintersPage />);
+      await hoverRackDiameter('0.6');
+
+      expect(await screen.findByText('Swaps')).toBeInTheDocument();
+      expect(screen.getByText('188')).toBeInTheDocument();
+    });
+
+    it('shows the swap count of the left and right hotend, a zero included (#4142)', async () => {
+      localStorage.setItem('printerCardSize', '2');
+      const h2c = { ...mockPrinters[0], model: 'H2C', nozzle_count: 2 };
+      const dualWithSwaps = {
+        ...h2cStatus,
+        temperatures: { ...mockPrinterStatus.temperatures, nozzle_2: 25 },
+        nozzle_rack: h2cStatus.nozzle_rack.map(n =>
+          n.id === 0 ? { ...n, swap_count: 11 } : n.id === 1 ? { ...n, swap_count: 0 } : n,
+        ),
+      };
+      server.use(
+        http.get('/api/v1/printers/', () => HttpResponse.json([h2c])),
+        http.get('/api/v1/printers/:id/status', () => HttpResponse.json(dualWithSwaps)),
+      );
+
+      render(<PrintersPage />);
+      await userEvent.setup().hover(await screen.findByText('L 0.4'));
+
+      const labels = await screen.findAllByText('Swaps');
+      expect(labels.map(l => l.nextElementSibling?.textContent).sort()).toEqual(['0', '11']);
+    });
+
+    it('leaves the swap count row out when the printer does not report it (#4142)', async () => {
+      server.use(http.get('/api/v1/printers/:id/status', () => HttpResponse.json(h2cStatus)));
+
+      render(<PrintersPage />);
+      await hoverRackDiameter('0.6');
+
+      expect(await screen.findByText('Wear')).toBeInTheDocument();
+      expect(screen.queryByText('Swaps')).not.toBeInTheDocument();
+    });
+
     it('keeps empty slot anchored to physical position when its nozzle is mounted (#943)', async () => {
       // H2C with rack slot 16 picked up into the hotend — firmware omits ID 16
       // entirely from nozzle.info. Each rack diameter is unique so we can assert

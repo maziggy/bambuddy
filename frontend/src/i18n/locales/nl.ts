@@ -565,6 +565,7 @@ export default {
     nozzleFilament: 'Filament',
     nozzleWear: 'Slijtage',
     nozzlePrintTime: 'Printtijd',
+    nozzleSwapCount: 'Wissels',
     nozzleMaxTemp: 'Max. temp.',
     nozzleSerial: 'Serienummer',
     nozzleHardenedSteel: 'Gehard staal',

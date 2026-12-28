@@ -36,6 +36,7 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
   // The Saudi riyal sign (Unicode 17, 2025): most system fonts lack it yet,
   // so index.css supplies it from a one-glyph Noto Naskh Arabic subset (#3845).
   SAR: '\u20C1',
+  RON: 'RON',
 };
 
 export function getCurrencySymbol(currencyCode: string): string {

@@ -189,6 +189,31 @@ describe('InventoryPage — Storage tab with locations it does not know yet', ()
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(locationRequests).toBe(settled);
   });
+
+  it('does not refetch the locations when it knows every one', async () => {
+    let locationRequests = 0;
+    server.use(
+      http.get('/api/v1/inventory/locations', () => {
+        locationRequests += 1;
+        return HttpResponse.json(LOCATIONS);
+      }),
+    );
+    await openStorageTab();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(locationRequests).toBe(1);
+  });
+
+  it('opens a link to "No location" on a spool whose location it does not know', async () => {
+    server.use(
+      http.get('/api/v1/inventory/spools', () => HttpResponse.json([...SPOOLS, NEW_SPOOL])),
+      http.get('/api/v1/inventory/locations', () => HttpResponse.json(LOCATIONS)),
+    );
+    window.history.pushState({}, '', '/inventory?tab=storage#location-0-spool-5');
+    render(<InventoryPageRouter />);
+    await waitFor(() =>
+      expect(document.getElementById('storage-spool-5')).toHaveAttribute('data-highlighted', 'true'),
+    );
+  });
 });
 
 describe('InventoryPage — links to the Storage tab and filters', () => {

@@ -158,12 +158,11 @@ export function StorageTab({
       .join(',');
   }, [activeSpools, knownLocationIds]);
 
-  // Refetch the locations once per set of unknown ids; a location that is still
-  // missing afterwards (deleted meanwhile) must not make this loop.
-  const refetchedUnknownRef = useRef('');
+  // Refetch the locations when the set of unknown ids changes. A refetch leaves the
+  // key as it is when a location stays missing (deleted meanwhile), and isLoading
+  // does not change on a refetch, so this runs once per set and cannot loop.
   useEffect(() => {
-    if (!unknownLocationKey || locationsLoading || unknownLocationKey === refetchedUnknownRef.current) return;
-    refetchedUnknownRef.current = unknownLocationKey;
+    if (!unknownLocationKey || locationsLoading) return;
     invalidateInventoryLocations(queryClient);
   }, [unknownLocationKey, locationsLoading, queryClient]);
 

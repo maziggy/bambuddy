@@ -5958,6 +5958,22 @@ export default {
     tagValue: 'Мітка: {{tag}}',
   },
 
+  storage: {
+    subtitle: "{{placed}} із {{total}} котушок перебувають у місцях зберігання",
+    searchPlaceholder: "Пошук котушок або місць зберігання...",
+    filterAlerts: "Лише сповіщення датчиків",
+    filterFree: "Лише з вільними місцями",
+    unassigned: "Без місця зберігання",
+    freeSlot: "Вільно",
+    emptyBox: "Котушок поки немає",
+    noLocations: "Місць зберігання поки немає. Створіть першу полицю або сушильний бокс, щоб почати.",
+    noMatches: "Жодне місце зберігання не відповідає цим фільтрам",
+    remaining: "Залишилось {{percent}}%",
+    moved: "Котушку переміщено",
+    moveFailed: "Не вдалося перемістити котушку",
+    moveTo: 'Перемістити до…',
+    moveAria: 'Перемістити котушку {{id}} в інше місце',
+  },
   locations: {
     title: "Місця зберігання",
     subtitle: "Керуйте полицями, шухлядами та іншими фізичними місцями для зберігання своїх котушок",
@@ -5969,6 +5985,13 @@ export default {
     sensors: "Датчики",
     empty: "Місць зберігання ще немає. Створіть свою першу полицю або ящик.",
     manage: "Розташування",
+    maxSpools: "Макс. котушок",
+    maxSpoolsPlaceholder: "Без обмеження",
+    maxSpoolsHint: "Необов’язково. Скільки котушок тут вміщується; огляд зберігання показує вільні місця.",
+    maxSpoolsInvalid: "Макс. котушок має бути цілим числом від 1 до 1000",
+    slotsFree: 'вільно: {{free}}',
+    slotsFull: 'заповнено',
+    overLimit: "На {{count}} більше, ніж дозволяє ліміт",
     createPlaceholder: "напр. Полиця А, ящик 1",
     nameRequired: "Потрібно вказати назву місця",
     created: "Розташування створено",
@@ -5986,6 +6009,8 @@ export default {
 
   // Inventory
   inventory: {
+    tabInventory: 'Облік',
+    tabStorage: 'Зберігання',
     title: "Облік котушок",
     subtitle: "Керуйте своїми котушками",
     addToInventory: "Додати до обліку",
@@ -6331,6 +6356,7 @@ export default {
     // dropdown header. `storageLocationNone` is new (the "no location set"
     // group, mirrors `categoryNone`).
     storageLocationNone: "Місцезнаходження не встановлено",
+    openLocation: 'Відкрити «{{name}}» у місцях зберігання',
     lowStockThresholdOverride: "Поріг низького запасу (ця котушка)",
     lowStockThresholdOverrideHelp: "Залиште поле порожнім, щоб використовувати глобальне порогове значення ({{global}}%).",
     nozzleTemp: "Температура сопла",
@@ -10366,7 +10392,7 @@ export default {
       restoreFile: "Відновити файл із кошика",
       loadFilamentOn: "Завантажте філамент у",
       plateChangerEmpty: "Змінювач пластин порожній",
-      noSdCard: "Вставте SD-картку",
+      noSdCard: "Вставте SD-картку або USB-накопичувач",
       replaceSpool: "Замінити котушку",
       replaceSpoolOn: "Замінити котушку в",
     },

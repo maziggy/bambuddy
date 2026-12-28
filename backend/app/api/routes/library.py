@@ -5973,23 +5973,31 @@ def split_slice_by_plate(
     Usually one, the request as it came, with ``plate_of`` ``None``. With
     ``one_file_per_plate`` on a multi-plate 3MF sliced as a whole (``plate=0``)
     it is one per plate, each named "<name> - plate N", asking for that plate
-    alone, with ``plate_of`` ``(N, plates in the source)`` (#2818). An empty
+    alone, with ``plate_of`` ``(N, plates in the source)`` (#2818). A plate the
+    source names gets its name too, "<name> - plate N - <plate name>" (#4146):
+    the number stays first, so the files sort in plate order. An empty
     plate is skipped: the slicer refuses it, and there is nothing to print.
     A source with a single plate, or that is not a 3MF, stays the one slice it was.
     """
     if request.plate != 0 or not request.one_file_per_plate or not model_filename.lower().endswith(".3mf"):
         return [(model_filename, request, None)]
 
-    from backend.app.services.slicer_3mf_convert import count_plates_in_3mf, plates_with_objects_in_3mf
+    from backend.app.services.slicer_3mf_convert import (
+        count_plates_in_3mf,
+        plate_names_in_3mf,
+        plates_with_objects_in_3mf,
+    )
 
     plate_count = count_plates_in_3mf(model_bytes)
     plates = plates_with_objects_in_3mf(model_bytes)
     if plate_count <= 1 or not plates:
         return [(model_filename, request, None)]
     stem, ext = model_filename.rsplit(".", 1)
+    names = plate_names_in_3mf(model_bytes)
     return [
         (
-            f"{stem} - plate {plate}.{ext}",
+            # Reduced to a safe file name where it is stored (slice_and_persist).
+            f"{stem} - plate {plate}{f' - {names[plate]}' if plate in names else ''}.{ext}",
             request.model_copy(update={"plate": plate, "one_file_per_plate": False}),
             (plate, plate_count),
         )

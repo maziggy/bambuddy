@@ -1882,6 +1882,50 @@ describe('QueuePage', () => {
       });
       expect(screen.getByText('Waiting for plate confirmation')).toBeInTheDocument();
     });
+
+    it('does not fetch printer status for a staged plate-waiting job', async () => {
+      const queued = {
+        ...mockQueueItems[0],
+        archive_name: 'Plate waiting job',
+        waiting_reason: 'Waiting for plate confirmation: Test Printer',
+      };
+      const staged = {
+        ...queued,
+        id: 2,
+        printer_id: 2,
+        position: 2,
+        printer_name: 'Staged Printer',
+        archive_name: 'Staged plate waiting job',
+        waiting_reason: 'Waiting for plate confirmation: Staged Printer',
+        manual_start: true,
+      };
+      const requestedStatus = vi.fn();
+      server.use(
+        ...serveQueue([queued, staged]),
+        http.get('/api/v1/printers/', () => HttpResponse.json([
+          ...mockPrinters,
+          { ...mockPrinters[0], id: 2, name: 'Staged Printer' },
+        ])),
+        http.get('/api/v1/printers/:id/status', ({ params }) => {
+          requestedStatus(Number(params.id));
+          return HttpResponse.json({ id: Number(params.id), connected: true, state: 'IDLE' });
+        }),
+      );
+
+      // Open Timeline directly: queue cards fetch status for pending jobs
+      // independently of the Timeline's own status queries.
+      vi.mocked(localStorage.getItem).mockImplementation(key =>
+        key === 'queue.activeTab' ? 'timeline' : null,
+      );
+      render(<QueuePage />);
+
+      // The eligible printer is a positive control: wait for its status and bar
+      // before asserting that the staged printer was not queried.
+      expect(await screen.findByTitle(/^Plate waiting job ·/)).toBeInTheDocument();
+      expect(requestedStatus).toHaveBeenCalledWith(1);
+      expect(requestedStatus).not.toHaveBeenCalledWith(2);
+      expect(screen.queryByTitle(/^Staged plate waiting job ·/)).not.toBeInTheDocument();
+    });
   });
 
   describe('queue actions', () => {

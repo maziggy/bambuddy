@@ -268,6 +268,18 @@ describe('QueueTimelineView plate clearance (#4104)', () => {
     expect(screen.queryByText(label)).not.toBeInTheDocument();
   });
 
+  it('does not forecast a connected printer in INIT', () => {
+    renderItems([
+      pending(1, 'Scheduled job', 1, HOUR, {
+        scheduled_time: new Date(NOW.getTime() + HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'Plate job', 2, HOUR, { waiting_reason: waiting }),
+    ], { statuses: { 1: { connected: true, state: 'INIT', remaining_time: 30 } } });
+    expect(screen.queryByText('Scheduled job')).not.toBeInTheDocument();
+    expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
+    expect(screen.queryByText(label)).not.toBeInTheDocument();
+  });
+
   it('waits for live printer status rather than assuming it is idle', () => {
     renderItems([pending(1, 'Plate job', 1, HOUR, { waiting_reason: waiting })], { statuses: {} });
     expect(screen.queryByText('Plate job')).not.toBeInTheDocument();
@@ -294,6 +306,23 @@ describe('QueueTimelineView plate clearance (#4104)', () => {
     expect(startPct('First plate job')).toBeCloseTo(nowPct);
     expect(startPct('Scheduled first in queue')).toBeCloseTo(nowPct + 2 / 24 * 100);
     expect(startPct('Second plate job')).toBeCloseTo(nowPct + 3 / 24 * 100);
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it('starts with the earliest scheduled job when none is ready', () => {
+    renderItems([
+      pending(1, 'Later scheduled job', 1, HOUR, {
+        waiting_reason: waiting,
+        scheduled_time: new Date(NOW.getTime() + 4 * HOUR * 1000).toISOString(),
+      }),
+      pending(2, 'Earlier scheduled job', 2, HOUR, {
+        waiting_reason: waiting,
+        scheduled_time: new Date(NOW.getTime() + 2 * HOUR * 1000).toISOString(),
+      }),
+    ]);
+    expect(barsLeftToRight()).toEqual(['Earlier scheduled job', 'Later scheduled job']);
+    expect(startPct('Earlier scheduled job')).toBeCloseTo(nowPct + 2 / 24 * 100);
+    expect(startPct('Later scheduled job')).toBeCloseTo(nowPct + 4 / 24 * 100);
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 

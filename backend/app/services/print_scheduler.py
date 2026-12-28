@@ -3657,8 +3657,8 @@ class PrintScheduler:
                         await hold_for_printer(
                             item,
                             item.printer_id,
-                            "it reports no SD card",
-                            f"No SD card: {printer_label(item.printer_id)}",
+                            "it reports no SD card or USB drive",
+                            f"No SD card or USB drive: {printer_label(item.printer_id)}",
                             name_short_spool=True,
                         )
                         skip_reasons["no_sd_card"] = skip_reasons.get("no_sd_card", 0) + 1
@@ -6004,7 +6004,7 @@ class PrintScheduler:
             reasons.append(f"Plate changer empty: {', '.join(printers_plate_empty)}")
         if printers_no_card:
             # Needs someone at the printer, so it never reads as "Busy" either.
-            reasons.append(f"No SD card: {', '.join(printers_no_card)}")
+            reasons.append(f"No SD card or USB drive: {', '.join(printers_no_card)}")
         if printers_failed:
             if not reasons and not (printers_busy or printers_offline or printers_offline_no_plug):
                 # Only failed printers are free: the wording the Resume banner was built on.

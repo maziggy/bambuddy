@@ -324,6 +324,28 @@ class TestCameraAPI:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_camera_snapshot_is_noted_as_a_viewer(self, async_client: AsyncClient, printer_factory):
+        """A snapshot poller (a Cam Wall tile in snapshot mode) watches the
+        printer: the detection camera keeper reads when it last asked (#3870),
+        failed captures included."""
+        from backend.app.api.routes import camera as camera_routes
+
+        printer = await printer_factory()
+        camera_routes._last_snapshot_requests.pop(printer.id, None)
+        assert camera_routes.seconds_since_snapshot(printer.id) is None
+
+        with patch("backend.app.api.routes.camera.capture_camera_frame", new_callable=AsyncMock) as mock_capture:
+            mock_capture.return_value = False
+            with patch("pathlib.Path.exists", return_value=False), patch("pathlib.Path.unlink"):
+                await async_client.get(f"/api/v1/printers/{printer.id}/camera/snapshot")
+
+        age = camera_routes.seconds_since_snapshot(printer.id)
+        assert age is not None and 0 <= age < 5
+        await camera_routes.forget_printer(printer.id)
+        assert camera_routes.seconds_since_snapshot(printer.id) is None
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_camera_snapshot_reuses_buffered_frame_when_stream_active(
         self, async_client: AsyncClient, printer_factory
     ):
@@ -514,6 +536,38 @@ class TestCameraAPI:
         assert "is_empty" in result
         assert "confidence" in result
         assert "message" in result
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
+    async def test_plate_counts_follow_live_camera(self, async_client: AsyncClient, printer_factory):
+        """Check and status report the references of the live camera, not all (#3870)."""
+        printer = await printer_factory()
+        state = MagicMock(liveview_camera=5, liveview_cameras=[4, 5], chamber_light=True)
+
+        mock_result = MagicMock(debug_image=None)
+        mock_result.to_dict.return_value = {"is_empty": True, "message": "ok", "needs_calibration": False}
+        mock_detector = MagicMock()
+        mock_detector.get_calibration_count.return_value = 2
+        mock_detector.MAX_REFERENCES = 5
+
+        with (
+            patch("backend.app.services.printer_manager.printer_manager.get_status", return_value=state),
+            patch("backend.app.services.plate_detection.is_plate_detection_available", return_value=True),
+            patch("backend.app.services.plate_detection.check_plate_empty", new_callable=AsyncMock) as mock_check,
+            patch("backend.app.services.plate_detection.PlateDetector", return_value=mock_detector),
+            patch(
+                "backend.app.services.plate_detection.get_calibration_status", return_value={"reference_count": 2}
+            ) as mock_status,
+        ):
+            mock_check.return_value = mock_result
+            check = await async_client.get(f"/api/v1/printers/{printer.id}/camera/check-plate")
+            status = await async_client.get(f"/api/v1/printers/{printer.id}/camera/plate-detection/status")
+
+        assert check.status_code == 200
+        assert status.status_code == 200
+        assert mock_check.call_args.kwargs["camera"] == "birdseye"
+        mock_detector.get_calibration_count.assert_called_with(printer.id, "birdseye")
+        assert mock_status.call_args.kwargs["camera"] == "birdseye"
 
     @pytest.mark.asyncio
     @pytest.mark.integration

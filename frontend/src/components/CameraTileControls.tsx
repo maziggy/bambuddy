@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Pause, Play, Square } from 'lucide-react';
@@ -16,7 +17,8 @@ interface CameraTileControlsProps {
   chamberLight: boolean | null;
 }
 
-const BUTTON =
+// Also the camera switch's look on a tile (#3870).
+export const TILE_CONTROL_BUTTON =
   'flex h-7 w-7 items-center justify-center rounded-md bg-black/70 text-white backdrop-blur-sm transition-colors hover:bg-black/90 focus:outline-none focus:ring-2 focus:ring-bambu-green disabled:cursor-not-allowed disabled:opacity-50';
 
 /**
@@ -98,7 +100,7 @@ export function CameraTileControls({
           <>
             <button
               type="button"
-              className={BUTTON}
+              className={TILE_CONTROL_BUTTON}
               disabled={busy}
               onClick={() => setConfirm(isPaused ? 'resume' : 'pause')}
               title={isPaused ? t('printers.resume') : t('printers.pause')}
@@ -108,7 +110,7 @@ export function CameraTileControls({
             </button>
             <button
               type="button"
-              className={`${BUTTON} hover:text-red-400`}
+              className={`${TILE_CONTROL_BUTTON} hover:text-red-400`}
               disabled={busy}
               onClick={() => setConfirm('stop')}
               title={t('printers.stop')}
@@ -120,7 +122,7 @@ export function CameraTileControls({
         )}
         <button
           type="button"
-          className={BUTTON}
+          className={TILE_CONTROL_BUTTON}
           disabled={light.isPending}
           aria-pressed={lightOn}
           onClick={() => light.mutate(!lightOn)}
@@ -131,43 +133,52 @@ export function CameraTileControls({
         </button>
       </div>
 
-      {confirm === 'stop' && (
-        <ConfirmModal
-          title={t('printers.confirm.stopTitle')}
-          message={t('printers.confirm.stopMessage', { name: printerName })}
-          confirmText={t('printers.confirm.stopButton')}
-          variant="danger"
-          onConfirm={() => {
-            stop.mutate();
-            setConfirm(null);
-          }}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
-      {confirm === 'pause' && (
-        <ConfirmModal
-          title={t('printers.confirm.pauseTitle')}
-          message={t('printers.confirm.pauseMessage', { name: printerName })}
-          confirmText={t('printers.confirm.pauseButton')}
-          onConfirm={() => {
-            pause.mutate();
-            setConfirm(null);
-          }}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
-      {confirm === 'resume' && (
-        <ConfirmModal
-          title={t('printers.confirm.resumeTitle')}
-          message={t('printers.confirm.resumeMessage', { name: printerName })}
-          confirmText={t('printers.confirm.resumeButton')}
-          onConfirm={() => {
-            resume.mutate();
-            setConfirm(null);
-          }}
-          onCancel={() => setConfirm(null)}
-        />
-      )}
+      {/* On the page, not in the tile's controls: those are a stacking context
+          (z-20, and opacity while they fade), which would put the dialog under
+          the header and sidebar, or hide it with the controls (#3870). */}
+      {confirm !== null &&
+        createPortal(
+          <>
+            {confirm === 'stop' && (
+              <ConfirmModal
+                title={t('printers.confirm.stopTitle')}
+                message={t('printers.confirm.stopMessage', { name: printerName })}
+                confirmText={t('printers.confirm.stopButton')}
+                variant="danger"
+                onConfirm={() => {
+                  stop.mutate();
+                  setConfirm(null);
+                }}
+                onCancel={() => setConfirm(null)}
+              />
+            )}
+            {confirm === 'pause' && (
+              <ConfirmModal
+                title={t('printers.confirm.pauseTitle')}
+                message={t('printers.confirm.pauseMessage', { name: printerName })}
+                confirmText={t('printers.confirm.pauseButton')}
+                onConfirm={() => {
+                  pause.mutate();
+                  setConfirm(null);
+                }}
+                onCancel={() => setConfirm(null)}
+              />
+            )}
+            {confirm === 'resume' && (
+              <ConfirmModal
+                title={t('printers.confirm.resumeTitle')}
+                message={t('printers.confirm.resumeMessage', { name: printerName })}
+                confirmText={t('printers.confirm.resumeButton')}
+                onConfirm={() => {
+                  resume.mutate();
+                  setConfirm(null);
+                }}
+                onCancel={() => setConfirm(null)}
+              />
+            )}
+          </>,
+          document.body,
+        )}
     </>
   );
 }

@@ -6,6 +6,7 @@ const PLATE_CHECK_FAILURE_REASONS = [
   'analysis_error',
   'opencv_missing',
   'not_calibrated',
+  'no_reference_for_camera',
 ] as const;
 
 /** Why a plate check could not run, in the reader's language. */

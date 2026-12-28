@@ -519,6 +519,7 @@ export interface Printer {
   // only the A-series has a single variant.
   supports_nozzle_flow_type: boolean;
   is_active: boolean;
+  maintenance_reason: string | null;  // why it is in maintenance mode, null when it is not (#3800)
   auto_archive: boolean;
   external_camera_url: string | null;
   external_camera_type: string | null;  // "mjpeg", "rtsp", "snapshot"
@@ -1003,6 +1004,7 @@ export interface PrinterCreate {
   abrasive_wear_cost_per_hour?: number | null;
   dispatch_priority?: number | null;
   require_plate_clear?: boolean | null;
+  maintenance_reason?: string | null;  // #3800, cleared by the server when is_active is true
   wled_config?: WLEDConfig | null;
 }
 

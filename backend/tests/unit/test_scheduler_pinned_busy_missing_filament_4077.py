@@ -25,6 +25,7 @@ from backend.tests.unit.test_scheduler_loaded_filament_first_3587 import (
     _get,
     _mode,
     _run,
+    _set,
     ctx,  # noqa: F401 - fixture
 )
 
@@ -291,3 +292,123 @@ class TestPrinterKeptFree:
         await _run(ctx, scheduler, deficit_items={1}, unmatched_items={item_id}, extra_patches=_mapping(scheduler))
 
         assert (await _get(ctx, item_id)).waiting_reason == KEPT_FREE
+
+
+class TestThePrintersOwnHoldIsTold:
+    """A plate to confirm, an empty plate changer or a missing card is said once, also
+    when the filament wait next to it was said before."""
+
+    HOLDS = {
+        "plate": "Waiting for plate confirmation: X1C-1",
+        "changer": "Plate changer empty: X1C-1",
+        "card": "No SD card or USB drive: X1C-1",
+    }
+
+    async def _pass(self, ctx, scheduler, item_id, waiting, hold=None, *, lacks=True, extra=()):
+        """One pass with X1C-1 taken: printing, or held by *hold*."""
+        await _set(ctx, "require_plate_clear", "true")
+
+        def loads(attr, on):
+            async def load(_db):
+                setattr(scheduler, attr, {1: "X1C-1"} if on else {})
+
+            return load
+
+        await _run(
+            ctx,
+            scheduler,
+            waiting=waiting,
+            unmatched_items={item_id} if lacks else frozenset(),
+            idle=lambda pid: False,
+            extra_patches=[
+                *_mapping(scheduler),
+                patch.object(scheduler, "_load_plate_changers", loads("_plate_changer_empty", hold == "changer")),
+                patch.object(scheduler, "_load_no_sd_card", loads("_no_sd_card", hold == "card")),
+                patch(
+                    "backend.app.services.print_scheduler.printer_manager.is_awaiting_plate_clear",
+                    MagicMock(return_value=hold == "plate"),
+                ),
+                *extra,
+            ],
+        )
+        return (await _get(ctx, item_id)).waiting_reason
+
+    @staticmethod
+    def _told(waiting):
+        return [c.kwargs["waiting_reason"] for c in waiting.await_args_list]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("hold", list(HOLDS))
+    async def test_after_the_filament_wait_was_told(self, ctx, hold):
+        await _mode(ctx, hours="None")
+        item_id = await _add_item(ctx, printer_id=1)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+        missing = f"Waiting for filament: {_BROWN_TEXT}"
+
+        await self._pass(ctx, scheduler, item_id, waiting)
+        assert self._told(waiting) == [f"{missing} | Busy: X1C-1"]
+
+        # The print ends: told once, not on every pass, and not again once the filament is loaded.
+        for lacks in (True, True, False):
+            reason = await self._pass(ctx, scheduler, item_id, waiting, hold, lacks=lacks)
+        assert reason == self.HOLDS[hold]
+        assert self._told(waiting) == [f"{missing} | Busy: X1C-1", self.HOLDS[hold]]
+
+        # The next print's end is another one.
+        await self._pass(ctx, scheduler, item_id, waiting)
+        await self._pass(ctx, scheduler, item_id, waiting, hold)
+        assert self._told(waiting)[2:] == [self.HOLDS[hold]]
+
+    @pytest.mark.asyncio
+    async def test_the_priority_countdown_does_not_repeat_it(self, ctx):
+        item_id = await _add_item(ctx, printer_id=1)
+        scheduler = PrintScheduler()
+        waiting = AsyncMock()
+
+        for hours in ("30", "29", "28"):
+            await _mode(ctx, hours=hours)
+            await self._pass(ctx, scheduler, item_id, waiting, "plate")
+
+        assert self._told(waiting) == [self.HOLDS["plate"]]
+
+    @pytest.mark.asyncio
+    async def test_a_filament_notice_that_names_it_is_the_only_one(self, ctx):
+        await _mode(ctx, hours="None")
+        item_id = await _add_item(ctx, printer_id=1)
+        waiting = AsyncMock()
+
+        reason = await self._pass(ctx, PrintScheduler(), item_id, waiting, "plate")
+
+        assert reason == f"Waiting for filament: {_BROWN_TEXT} | {self.HOLDS['plate']}"
+        assert self._told(waiting) == [reason]
+
+    @pytest.mark.asyncio
+    async def test_a_sensor_hold_stays_silent(self, ctx):
+        """An open door shows on the row and is never an alert (#1148)."""
+        await _mode(ctx)
+        item_id = await _add_item(ctx, printer_id=1)
+        waiting = AsyncMock()
+        door = patch(
+            "backend.app.services.print_scheduler.ha_sensor_manager.blocked_printers",
+            AsyncMock(return_value={1: "Enclosure Door"}),
+        )
+
+        reason = await self._pass(ctx, PrintScheduler(), item_id, waiting, extra=[door])
+
+        assert " | Waiting on Enclosure Door" in reason
+        waiting.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_stored_empty_mapping_is_kept_for_start(ctx):
+    """ "[]" is the job's own mapping: Start keeps it, as dispatch does, and matches nothing afresh."""
+    item_id = await _add_item(ctx, printer_id=1, ams_mapping="[]")
+    scheduler = PrintScheduler()
+    compute = AsyncMock(return_value=[0])
+
+    with patch.object(scheduler, "_compute_ams_mapping_for_printer", compute):
+        async with ctx.session_maker() as db:
+            assert await scheduler._mapping_on_own_printer(db, 1, await _get(ctx, item_id)) == []
+
+    compute.assert_not_awaited()

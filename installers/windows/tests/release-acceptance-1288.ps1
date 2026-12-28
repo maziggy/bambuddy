@@ -88,18 +88,17 @@ function Set-UpAdmin {
         $codePrefix = 'PRINTOPS_SETUP_CODE_FILE='
         $setting = $extra | Where-Object { $_.StartsWith($codePrefix) } | Select-Object -First 1
         $codePath = if ($setting) { $setting.Substring($codePrefix.Length) } else { Join-Path $dataDir '.setup-code' }
-        $oldCodePath = $env:PRINTOPS_SETUP_CODE_FILE
-        try {
-            $env:PRINTOPS_SETUP_CODE_FILE = $codePath
-            Push-Location $appDir
-            try {
-                & $python -m backend.app.core.setup_credential | Out-Null
-            } finally {
-                Pop-Location
-            }
-        } finally {
-            $env:PRINTOPS_SETUP_CODE_FILE = $oldCodePath
-        }
+        @'
+import os
+import runpy
+import sys
+
+app_dir, data_dir, code_path = sys.argv[1:]
+sys.path.insert(0, app_dir)
+os.environ["DATA_DIR"] = data_dir
+os.environ["PRINTOPS_SETUP_CODE_FILE"] = code_path
+runpy.run_module("backend.app.core.setup_credential", run_name="__main__")
+'@ | & $python - $appDir $dataDir $codePath | Out-Null
         $headers['X-PrintOps-Setup-Code'] = (Get-Content -LiteralPath $codePath -Raw).Trim()
     }
     $request = @{

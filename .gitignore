@@ -112,3 +112,6 @@ test_pipeline_run_1.3mf
 htmlcov/
 
 feature_votes.sh
+
+# Local deployment script: copies changed files to the Bambuddy server via scp
+/deploy-scp.ps1

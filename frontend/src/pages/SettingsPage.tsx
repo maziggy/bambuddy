@@ -53,6 +53,7 @@ import { SpoolBuddySettings } from '../components/SpoolBuddySettings';
 import { GitHubBackupSettings } from '../components/GitHubBackupSettings';
 import { FailureDetectionSettings } from '../components/FailureDetectionSettings';
 import { WLEDSettings } from '../components/WLEDSettings';
+import { WLEDSpoolSearchSettings } from '../components/WLEDSpoolSearchSettings';
 import { EmailSettings } from '../components/EmailSettings';
 import { LDAPSettings } from '../components/LDAPSettings';
 import { PrinterAccessSettings } from '../components/PrinterAccessSettings';
@@ -4766,7 +4767,12 @@ export function SettingsPage() {
         </div>
       )}
 
-      {activeTab === 'wled' && canManageWled && <WLEDSettings />}
+      {activeTab === 'wled' && canManageWled && (
+        <>
+          <WLEDSettings />
+          <WLEDSpoolSearchSettings />
+        </>
+      )}
 
       {/* API Keys Tab */}
       {activeTab === 'camera' && (

@@ -1451,6 +1451,34 @@ function InventoryPage({ spoolmanMode = false, spoolmanModeReady = true }: { spo
     return filtered;
   }, [spools, archiveFilter, usageFilter, materialFilter, brandFilter, categoryFilter, materialNumberFilter, supplierFilter, spoolFilter, stockFilter, storageLocationFilter, search, lowStockThreshold, storageLocations, colorCatalogVersion]);
 
+  // WLED filament search: light up the spools that currently match the search
+  // on the WLED strips mapped to their storage shelves. The search text is the
+  // trigger; clearing the search or leaving the page releases the highlight.
+  const wledSearchActive = search.trim().length > 0;
+  const wledHighlightSpools = useMemo(
+    () => (wledSearchActive
+      ? filteredSpools.map((spool) => ({
+          id: spool.id,
+          storage_location: spool.storage_location ?? null,
+          rgba: spool.rgba ?? null,
+        }))
+      : []),
+    [wledSearchActive, filteredSpools],
+  );
+  const wledHighlightSentRef = useRef(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      wledHighlightSentRef.current = wledHighlightSpools.length > 0;
+      api.highlightWledSpools(wledHighlightSpools).catch(() => {});
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [wledHighlightSpools]);
+  useEffect(() => () => {
+    if (!wledHighlightSentRef.current) return;
+    wledHighlightSentRef.current = false;
+    api.highlightWledSpools([]).catch(() => {});
+  }, []);
+
   // Reset page on filter changes
   const resetPage = () => setPageIndex(0);
 

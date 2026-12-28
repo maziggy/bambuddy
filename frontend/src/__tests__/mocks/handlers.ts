@@ -540,6 +540,22 @@ export const handlers = [
   http.get('/api/v1/inventory/colors', () => HttpResponse.json([])),
   http.get('/api/v1/inventory/locations', () => HttpResponse.json([])),
   http.get('/api/v1/inventory/spools', () => HttpResponse.json([])),
+  http.get('/api/v1/inventory/wled-search/config', () => HttpResponse.json({
+    enabled: false,
+    location_format: '{shelf} Row {row} Col {col}',
+    brightness: 100,
+    color: '#00E676',
+    pulse: true,
+    spool_color: false,
+    shelves: [],
+  })),
+  http.put('/api/v1/inventory/wled-search/config', async ({ request }) => HttpResponse.json(await request.json())),
+  http.post('/api/v1/inventory/wled-search/highlight', () => HttpResponse.json({
+    active: false, matched_spools: 0, located_spools: 0, shelves: [],
+  })),
+  http.post('/api/v1/inventory/wled-search/clear', () => HttpResponse.json({
+    active: false, matched_spools: 0, located_spools: 0, shelves: [],
+  })),
   http.get('/api/v1/library/folders', () => HttpResponse.json([])),
   http.get('/api/v1/library/folders/by-archive/:id', () => HttpResponse.json([])),
   http.get('/api/v1/maintenance/overview', () => HttpResponse.json([])),

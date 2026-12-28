@@ -502,6 +502,46 @@ export interface WLEDConnectionInfo {
   version: string | null;
 }
 
+export interface WLEDSpoolShelfConfig {
+  name: string;
+  enabled: boolean;
+  url: string | null;
+  segment_id: number;
+  rows: number;
+  cols: number;
+  pixels_per_spool: number;
+}
+
+export interface WLEDSpoolSearchConfig {
+  enabled: boolean;
+  location_format: string;
+  brightness: number;
+  color: string;
+  pulse: boolean;
+  spool_color: boolean;
+  shelves: WLEDSpoolShelfConfig[];
+}
+
+export interface WLEDSpoolHighlightItem {
+  id: number;
+  storage_location: string | null;
+  rgba: string | null;
+}
+
+export interface WLEDSpoolHighlightResponse {
+  active: boolean;
+  matched_spools: number;
+  located_spools: number;
+  shelves: Array<{ name: string; count: number }>;
+}
+
+export interface WLEDSpoolConnectionInfo {
+  name: string | null;
+  version: string | null;
+  leds: number | null;
+  max_segments: number | null;
+}
+
 export interface Printer {
   id: number;
   name: string;
@@ -6109,6 +6149,23 @@ export const api = {
     request<{ success: boolean }>(`/printers/${id}/wled/test-preset`, {
       method: 'POST',
       body: JSON.stringify({ base_url: baseUrl, preset_id: presetId }),
+    }),
+  getWledSpoolSearchConfig: () =>
+    request<WLEDSpoolSearchConfig>('/inventory/wled-search/config'),
+  updateWledSpoolSearchConfig: (data: WLEDSpoolSearchConfig) =>
+    request<WLEDSpoolSearchConfig>('/inventory/wled-search/config', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  testWledSpoolConnection: (url: string) =>
+    request<WLEDSpoolConnectionInfo>('/inventory/wled-search/test-connection', {
+      method: 'POST',
+      body: JSON.stringify({ url }),
+    }),
+  highlightWledSpools: (spools: WLEDSpoolHighlightItem[]) =>
+    request<WLEDSpoolHighlightResponse>('/inventory/wled-search/highlight', {
+      method: 'POST',
+      body: JSON.stringify({ spools }),
     }),
   deletePrinter: (id: number, deleteArchives: boolean = true) =>
     request<{ status: string; archives_deleted: boolean }>(

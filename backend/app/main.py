@@ -98,6 +98,7 @@ from backend.app.api.routes import (
     virtual_printers,
     webhook,
     websocket,
+    wled_spool_search,
 )
 from backend.app.api.routes.maintenance import (
     _get_printer_maintenance_internal,
@@ -194,6 +195,7 @@ from backend.app.services.spoolman_tracking import (
 )
 from backend.app.services.telegram_reactions import telegram_reaction_poller
 from backend.app.services.wled import wled_manager
+from backend.app.services.wled_spool_search import wled_spool_search_manager
 from backend.app.utils.ams_drying import is_drying_active, temperature_alarm_suppressed
 from backend.app.utils.ams_humidity import ams_humidity_percent
 from backend.app.utils.filament_types import printer_filament_type, support_filament_type
@@ -13499,6 +13501,13 @@ async def initialize_wled_printers(db: AsyncSession) -> None:
             wled_manager.handle_offline(printer_id)
 
 
+async def initialize_wled_spool_search(db: AsyncSession) -> None:
+    """Load the filament-search WLED highlight configuration at startup."""
+    from backend.app.api.routes.wled_spool_search import load_wled_spool_search_config
+
+    wled_spool_search_manager.configure(await load_wled_spool_search_config(db))
+
+
 async def handle_drying_cycle_end(printer_id: int, cycle: DryingCycleEnd) -> None:
     """Record drying on its spools and notify when the cycle ran to term."""
     from backend.app.services.spool_drying import record_drying_cycle
@@ -13667,6 +13676,7 @@ async def lifespan(app: FastAPI):
     # before MQTT connections begin emitting status callbacks.
     async with async_session() as db:
         await initialize_wled_printers(db)
+        await initialize_wled_spool_search(db)
 
     # Layer change callback for external camera timelapse
     async def on_layer_change(printer_id: int, layer_num: int):
@@ -14075,6 +14085,7 @@ async def lifespan(app: FastAPI):
     await mqtt_relay.disconnect(timeout=2)
 
     await wled_manager.shutdown()
+    await wled_spool_search_manager.shutdown()
 
     # Drop the shared Bambu Cloud HTTP client we registered at startup.
     set_shared_http_client(None)
@@ -14638,6 +14649,7 @@ app.include_router(archives.router, prefix=app_settings.api_prefix)
 app.include_router(filaments.router, prefix=app_settings.api_prefix)
 app.include_router(finance.router, prefix=app_settings.api_prefix)
 app.include_router(inventory.router, prefix=app_settings.api_prefix)
+app.include_router(wled_spool_search.router, prefix=app_settings.api_prefix)
 app.include_router(labels.router, prefix=app_settings.api_prefix)
 app.include_router(project_labels.router, prefix=app_settings.api_prefix)
 app.include_router(label_templates.router, prefix=app_settings.api_prefix)

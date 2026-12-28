@@ -10314,7 +10314,7 @@ export default {
       restoreFile: "Restaurar el archivo de la papelera",
       loadFilamentOn: "Cargar filamento en",
       plateChangerEmpty: "Cambiador de placas vacío",
-      noSdCard: "Inserta una tarjeta SD",
+      noSdCard: "Inserta una tarjeta SD o una unidad USB",
       replaceSpool: "Cambiar bobina",
       replaceSpoolOn: "Cambiar bobina en",
     },

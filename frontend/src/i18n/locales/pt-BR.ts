@@ -10291,7 +10291,7 @@ export default {
       restoreFile: "Restaurar o arquivo da lixeira",
       loadFilamentOn: "Carregar filamento em",
       plateChangerEmpty: "Trocador de placas vazio",
-      noSdCard: "Insira um cartão SD",
+      noSdCard: "Insira um cartão SD ou um pen drive USB",
       replaceSpool: "Trocar o carretel",
       replaceSpoolOn: "Trocar o carretel em",
     },

@@ -10292,7 +10292,7 @@ export default {
       restoreFile: "Restaurer le fichier depuis la corbeille",
       loadFilamentOn: "Charger du filament sur",
       plateChangerEmpty: "Changeur de plateaux vide",
-      noSdCard: "Insérez une carte SD",
+      noSdCard: "Insérez une carte SD ou une clé USB",
       replaceSpool: "Remplacer la bobine",
       replaceSpoolOn: "Remplacer la bobine sur",
     },

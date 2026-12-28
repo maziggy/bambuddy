@@ -10388,7 +10388,7 @@ errors: {
       restoreFile: "Återställ filen från papperskorgen",
       loadFilamentOn: "Ladda filament i",
       plateChangerEmpty: "Plattbytaren är tom",
-      noSdCard: "Sätt i ett SD-kort",
+      noSdCard: "Sätt i ett SD-kort eller ett USB-minne",
       replaceSpool: "Byt spole",
       replaceSpoolOn: "Byt spole i",
     },

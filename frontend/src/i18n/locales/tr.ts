@@ -10233,7 +10233,7 @@ export default {
       restoreFile: "Dosyayı çöp kutusundan geri yükle",
       loadFilamentOn: "Filament yükleyin:",
       plateChangerEmpty: "Plaka değiştirici boş",
-      noSdCard: "Bir SD kart takın",
+      noSdCard: "Bir SD kart veya USB bellek takın",
       replaceSpool: "Makarayı değiştir",
       replaceSpoolOn: "Makarayı değiştir:",
     },

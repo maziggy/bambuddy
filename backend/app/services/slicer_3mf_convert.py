@@ -80,6 +80,34 @@ def plates_with_objects_in_3mf(zip_bytes: bytes) -> list[int]:
     return [plate for plate, has_objects in plates if has_objects]
 
 
+def plate_names_in_3mf(zip_bytes: bytes) -> dict[int, str]:
+    """The names the source 3MF gives its plates, by plate number (#4146).
+
+    Bambu Studio stores a plate's name as ``plater_name`` next to its
+    ``plater_id``. A plate without a name, or with a blank one, is left out;
+    ``{}`` when the file isn't a parseable 3MF.
+    """
+    import defusedxml.ElementTree as ET
+
+    try:
+        with zipfile.ZipFile(BytesIO(zip_bytes), "r") as zf:
+            if _MODEL_SETTINGS_PATH not in zf.namelist():
+                return {}
+            root = ET.fromstring(zf.read(_MODEL_SETTINGS_PATH))
+    except (zipfile.BadZipFile, OSError, KeyError, ET.ParseError, ValueError):
+        return {}
+    names: dict[int, str] = {}
+    for plate_elem in root.iter("plate"):
+        meta = {m.get("key"): m.get("value") or "" for m in plate_elem.findall("metadata")}
+        try:
+            plate = int(meta.get("plater_id", ""))
+        except ValueError:
+            continue
+        if name := " ".join(meta.get("plater_name", "").split()):
+            names[plate] = name
+    return names
+
+
 def extract_source_printer_model(zip_bytes: bytes) -> str | None:
     """Return the canonical short model code (e.g. ``"X1C"``, ``"H2D"``) for
     the 3MF's embedded ``printer_model`` field, or ``None`` if the input

@@ -2185,6 +2185,8 @@ class PrintScheduler:
         self._unmatched_todo_memo: dict[tuple, list[TodoFilament]] = {}
         # The short spools ``_filament_short_on`` found this pass, same key, for the matcher's reason (#4033).
         self._short_deficit_memo: dict[tuple, list[FilamentDeficit]] = {}
+        # The catalogue's name for a job's slot this pass, the same on every printer (#4033).
+        self._catalog_name_memo: dict[tuple, str | None] = {}
         # Rebuilds of a staged job's hold already tried, so one that found
         # nothing is not repeated every pass (#3615). Keyed by what the answer
         # depends on; keys of jobs the pass did not ask about are dropped.
@@ -2891,6 +2893,7 @@ class PrintScheduler:
         self._unmatched_memo.clear()
         self._unmatched_todo_memo.clear()
         self._short_deficit_memo.clear()
+        self._catalog_name_memo.clear()
         self._filament_scope_memo.clear()
         self._stock_memo = None
         async with async_session() as db:
@@ -11828,7 +11831,7 @@ class PrintScheduler:
         except Exception as e:
             logger.warning("Filament deficit check failed for item %s on printer %s: %s", item.id, printer_id, e)
             return require_known
-        if deficit and not require_known:
+        if deficit:
             self._short_deficit_memo[self._unmatched_key(item, printer_id)] = deficit
         return bool(deficit)
 
@@ -12308,9 +12311,16 @@ class PrintScheduler:
             for req in required:
                 if req.get("slot_id") not in short_slots:
                     continue
-                name = req.get("color_name") or await catalog_color_name(
-                    db, req.get("color"), req.get("type"), req.get("tray_info_idx")
-                )
+                name = req.get("color_name")
+                if not name:
+                    # The job and slot decide the filament; its file and overrides
+                    # are in the key for a version of it or an edit between passes.
+                    key = (*self._unmatched_key(item, 0), req["slot_id"])
+                    if key not in self._catalog_name_memo:
+                        self._catalog_name_memo[key] = await catalog_color_name(
+                            db, req.get("color"), req.get("type"), req.get("tray_info_idx")
+                        )
+                    name = self._catalog_name_memo[key]
                 if name:
                     names[req["slot_id"]] = str(name)
         except Exception as e:

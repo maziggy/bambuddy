@@ -365,6 +365,17 @@ class TestCatalogColorName:
         assert await catalog_color_name(db_session, "#FF0000", "PLA") == "Red"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("stored", ["#C0102080", "#c01020ff", "C01020"])
+    async def test_a_row_is_found_by_its_first_six_digits(self, db_session, stored):
+        """A user's row can be saved with alpha; ``/colors/map`` reads six digits of it too."""
+        await _seed(
+            db_session, [{"manufacturer": "Own", "color_name": "Cherry", "hex_color": stored, "material": "PLA"}]
+        )
+        assert await catalog_color_name(db_session, "#C01020", "PLA") == "Cherry"
+        assert await catalog_color_name(db_session, "#C01020FF", "PLA") == "Cherry"
+        assert await catalog_color_name(db_session, "#C01021", "PLA") is None
+
+    @pytest.mark.asyncio
     async def test_a_gradient_row_does_not_name_a_plain_colour(self, db_session):
         await _seed(db_session, [{**BAMBU_BLACK, "color_name": "Solar Breeze", "extra_colors": "000000,FF0000"}])
         assert await catalog_color_name(db_session, "#000000", "PLA") is None

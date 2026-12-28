@@ -155,7 +155,8 @@ async def catalog_color_name(
         (
             await db.execute(
                 select(ColorCatalogEntry)
-                .where(func.upper(ColorCatalogEntry.hex_color) == f"#{raw[:6].upper()}")
+                # The first six digits, as the map reads them: a user's row may carry alpha.
+                .where(func.upper(func.substr(func.ltrim(ColorCatalogEntry.hex_color, "#"), 1, 6)) == raw[:6].upper())
                 .where(ColorCatalogEntry.extra_colors.is_(None) | (ColorCatalogEntry.extra_colors == ""))
                 .order_by(ColorCatalogEntry.id)
             )

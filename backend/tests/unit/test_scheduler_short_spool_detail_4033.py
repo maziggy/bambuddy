@@ -19,8 +19,11 @@ from backend.app.models.library import LibraryFile
 from backend.app.models.print_queue import PrintQueueItem, PrintQueueVariant
 from backend.app.models.spool import Spool
 from backend.app.models.spool_assignment import SpoolAssignment
+from backend.app.services.color_catalog_lookup import catalog_color_name
 from backend.app.services.filament_deficit import FilamentDeficit, compute_deficit_for_queue_item
+from backend.app.services.inventory_stock import StockEntry
 from backend.app.services.print_scheduler import (
+    _NO_STOCK_SUFFIX,
     _SHORT_SPOOL_RE,
     PrintScheduler,
     _describe_deficit,
@@ -377,6 +380,83 @@ class TestColourName:
         assert _describe_deficit(deficit, {1: "RAL 3020: red, matte | new; "}) == (
             "PLA RAL 3020 red matte new in A1 (20 g left, needs 300 g)"
         )
+
+
+class TestCatalogueReads:
+    @pytest.mark.asyncio
+    async def test_a_slot_is_looked_up_once_per_pass_and_job(self, ctx, tmp_path):
+        """Two short printers and two jobs, one of them short on two slots: one read per job and slot."""
+        await _mode(ctx, hours="None")
+        for pid in (4, 5):
+            for tray in (0, 1):
+                await _spool(ctx, pid, 0, tray, 40)
+        two = [(1, "PLA", "#C12E1F", 120, "GFA00"), (2, "PLA", "#0A2989", 80, "GFA00")]
+        first = await _job(ctx, tmp_path, two, name="first", target_model="P1S")
+        second = await _job(ctx, tmp_path, two[:1], name="second", target_model="P1S", position=2)
+        await _catalog(ctx, ("Red", "#C12E1F", "PLA Basic"), ("Blue", "#0A2989", "PLA Basic"))
+        scheduler = PrintScheduler()
+
+        with patch(f"{SCHED}.catalog_color_name", AsyncMock(side_effect=catalog_color_name)) as lookup:
+            await _pass(ctx, scheduler, {4: [0, 1], 5: [0, 1]})
+            assert lookup.await_count == 3
+            # A pass reads the catalogue afresh.
+            await _pass(ctx, scheduler, {4: [0, 1], 5: [0, 1]})
+            assert lookup.await_count == 6
+
+        reason = (await _get(ctx, first)).waiting_reason
+        assert reason.count("PLA Red in A1") == reason.count("PLA Blue in A2") == 2
+        assert (await _get(ctx, second)).waiting_reason.count("PLA Red in A1") == 2
+
+    @pytest.mark.asyncio
+    async def test_each_version_of_a_job_has_its_own_names(self, ctx, tmp_path):
+        """The same slot number is another filament in another version's file."""
+        item = MagicMock(id=1, archive_id=None, library_file_id=1, plate_id=None, filament_overrides=None)
+        deficit = [FilamentDeficit(1, 0, 0, "PLA", 120.0, 40.0)]
+        scheduler = PrintScheduler()
+        names = []
+        await _catalog(ctx, ("Red", "#C12E1F", "PLA Basic"), ("Blue", "#0A2989", "PLA Basic"))
+        async with ctx.session_maker() as db:
+            for file_id, color in ((1, "#C12E1F"), (2, "#0A2989")):
+                item.library_file_id = file_id
+                required = [{"slot_id": 1, "type": "PLA", "color": color, "tray_info_idx": "GFA00"}]
+                with patch.object(scheduler, "_get_filament_requirements", AsyncMock(return_value=required)):
+                    names.append(await scheduler._deficit_color_names(db, item, deficit))
+        assert names == [{1: "Red"}, {1: "Blue"}]
+
+
+@pytest.mark.asyncio
+async def test_a_short_spool_is_never_marked_out_of_stock(ctx):
+    """X1C-1 lacks the forced red, of which none is left. X1C-2 has it and too little of it:
+    its spool's text is no colour to look up in the inventory, even when it reads the same."""
+    red = {"slot_id": 1, "type": "PLA", "color": "#FF0000", "color_name": "Red", "force_color_match": True}
+    blue = {"slot_id": 2, "type": "PLA", "color": "#0000FF", "color_name": "Blue"}
+    scheduler = PrintScheduler()
+    scheduler._inventory_hints = True
+    entries = [StockEntry("PLA", "#FF0000", "", "", "", None, None, None, 0, 0.0)]
+    with (
+        patch(f"{SCHED}.printer_manager.is_connected", MagicMock(side_effect=lambda pid: pid != 3)),
+        patch.object(scheduler, "_is_printer_idle", MagicMock(return_value=True)),
+        patch.object(
+            scheduler,
+            "_missing_force_color_pairs",
+            MagicMock(side_effect=lambda pid, *a: [("PLA (Red)", red)] if pid == 1 else []),
+        ),
+        patch.object(scheduler, "_count_override_color_matches", MagicMock(return_value=1)),
+        patch.object(scheduler, "_cached_filament_shortfall_entries", MagicMock(return_value=[])),
+        patch.object(scheduler, "_stock_entries", AsyncMock(return_value=entries)),
+    ):
+        async with ctx.session_maker() as db:
+            _, reason = await scheduler._find_idle_printer_for_model(
+                db,
+                "X1C",
+                set(),
+                filament_overrides=[red, blue],
+                is_short=AsyncMock(side_effect=lambda pid: pid == 2),
+                short_is_missing=True,
+                short_text=AsyncMock(return_value="PLA (Red)"),
+            )
+
+    assert reason.startswith(f"Waiting for filament: X1C-1 (needs PLA (Red){_NO_STOCK_SUFFIX}); X1C-2: PLA (Red) | ")
 
 
 class TestNotificationsAndGrams:

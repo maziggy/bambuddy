@@ -465,6 +465,18 @@ class TestAssignedSpoolName:
 
     @pytest.mark.asyncio
     @pytest.mark.integration
+    async def test_spaces_around_the_spools_name_are_left_out(self, db_session, printer_factory):
+        printer = await printer_factory(name="A1", model="A1")
+        await self._assign(db_session, printer, 0, 0, "  Charcoal Black ")
+
+        loaded = await self._loaded(
+            db_session, {printer.id: _make_mock_status(ams_data=[{"id": 0, "tray": [self._tray(0)]}])}
+        )
+
+        assert [f["color_name"] for f in loaded] == ["Charcoal Black"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.integration
     async def test_with_spoolman_no_built_in_name_is_used(self, db_session, printer_factory):
         """Assignments left over from the built-in inventory do not name a tray Spoolman tracks."""
         from backend.app.models.settings import Settings

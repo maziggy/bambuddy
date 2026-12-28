@@ -42,13 +42,13 @@ const REQS = [{ slot_id: 3, type: 'PLA', color: '#000000', tray_info_idx: 'GFA00
 type Body = { filament_overrides?: Array<Record<string, unknown>> | null; plate_id?: number | null };
 let patched: Body[];
 
-function mockBackend() {
+function mockBackend(available: unknown[] = AVAILABLE) {
   patched = [];
   server.use(
     http.get('/api/v1/settings/', () => HttpResponse.json({ filament_override_inventory: false })),
     http.get('/api/v1/printers/', () => HttpResponse.json(PRINTERS)),
     http.get('/api/v1/printers/:id/status', () => HttpResponse.json({ connected: true, state: 'IDLE', ams: [], vt_tray: [] })),
-    http.get('/api/v1/printers/available-filaments', () => HttpResponse.json(AVAILABLE)),
+    http.get('/api/v1/printers/available-filaments', () => HttpResponse.json(available)),
     http.get('/api/v1/printers/inventory-filaments', () => HttpResponse.json({ inventory_available: true, filaments: [] })),
     http.get('/api/v1/library/files/:id', () =>
       HttpResponse.json({ id: 7, filename: 'Rudolf.3mf', sliced_for_model: 'A1', file_metadata: { sliced_for_model: 'A1' } }),
@@ -117,6 +117,47 @@ describe('PrintModal: a model job changes its colour to a loaded spool', () => {
     );
     const trigger = await screen.findByRole('combobox', { name: /filament override for/i });
     await waitFor(() => expect(trigger.textContent).toBe('PLA (Charcoal Black)'));
+  });
+
+  describe('two loaded filaments of the same type and colour', () => {
+    const SAME_HEX = [
+      { type: 'PLA', color: '#FFFFFFFF', tray_info_idx: 'GFL99', tray_sub_brands: '', extruder_id: null, color_name: 'Snow White' },
+      { type: 'PLA', color: '#FFFFFFFF', tray_info_idx: 'GFA00', tray_sub_brands: 'PLA Basic', extruder_id: null, color_name: 'Jade White' },
+      { type: 'PLA', color: '#FFFFFFFF', tray_info_idx: 'GFA01', tray_sub_brands: 'PLA Matte', extruder_id: null, color_name: null },
+    ];
+
+    it.each([
+      ['PLA (Snow White)', 'Snow White'],
+      ['PLA Basic (Jade White)', 'Jade White'],
+      ['PLA Matte (White)', 'White'],
+    ])('picking %s shows and saves that one', async (label, name) => {
+      mockBackend(SAME_HEX);
+      const user = userEvent.setup();
+      render(<PrintModal mode="edit-queue-item" libraryFileId={7} archiveName="Rudolf" queueItem={job([BLACK])} onClose={() => {}} />);
+      const trigger = await screen.findByRole('combobox', { name: /filament override for/i });
+      fireEvent.click(trigger);
+      const listbox = await waitFor(() => screen.getByRole('listbox'));
+      fireEvent.click(within(listbox).getByText(label));
+      expect(trigger.textContent).toBe(label);
+      await submit(user);
+
+      await waitFor(() => expect(patched).toHaveLength(1));
+      expect(patched[0].filament_overrides).toEqual([
+        { slot_id: 3, type: 'PLA', color: '#FFFFFFFF', color_name: name, force_color_match: true },
+      ]);
+    });
+
+    it.each([
+      ['Jade White', 'PLA Basic (Jade White)'],
+      ['White', 'PLA Matte (White)'],
+      ['A name no tray has', 'PLA (Snow White)'],
+    ])('a job saved with %s opens on %s', async (name, label) => {
+      mockBackend(SAME_HEX);
+      const stored = { ...BLACK, color: '#FFFFFFFF', color_name: name };
+      render(<PrintModal mode="edit-queue-item" libraryFileId={7} archiveName="Rudolf" queueItem={job([stored])} onClose={() => {}} />);
+      const trigger = await screen.findByRole('combobox', { name: /filament override for/i });
+      await waitFor(() => expect(trigger.textContent).toBe(label));
+    });
   });
 
   it('names a tray without an assigned spool, or with only a colour code, from its hex', async () => {

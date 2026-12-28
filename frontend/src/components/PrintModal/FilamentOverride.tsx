@@ -45,6 +45,32 @@ const inventoryValue = (f: { type: string; color: string; tray_info_idx?: string
  *  the naming to the hex, as before. */
 const ownColorName = (f: { color_name?: string | null }): string | null => resolveSpoolColorName(f.color_name ?? null, null);
 
+/** The picker values of the loaded rows, unique per row (#4093). The first row of a
+ *  type and colour is `TYPE|COLOR`; one that differs only by sub-brand or extruder
+ *  gets its number behind an empty idx part, which `handleChange` leaves out. */
+function loadedValues(rows: AvailableFilament[]): string[] {
+  const count = new Map<string, number>();
+  return rows.map((f) => {
+    const value = `${f.type}|${f.color}`;
+    const n = count.get(value) ?? 0;
+    count.set(value, n + 1);
+    return n === 0 ? value : `${value}||${n}`;
+  });
+}
+
+/** The loaded row an override without a variant stands for: among the rows of its type
+ *  and colour the one with its colour name, else the first (#4093). A fresh pick of a
+ *  row without a spool name has none, and a saved one the name of its hex. */
+function findLoadedRow(rows: AvailableFilament[], override: FilamentOverrideEntry): AvailableFilament | undefined {
+  const same = rows.filter((f) => `${f.type}|${f.color}` === `${override.type}|${override.color}`);
+  const named = same.find((f) =>
+    override.colorName
+      ? (ownColorName(f) ?? getColorName(f.color, f.tray_sub_brands, f.tray_info_idx)) === override.colorName
+      : ownColorName(f) === null,
+  );
+  return named ?? same[0];
+}
+
 interface FilamentOverrideProps {
   filamentReqs: FilamentReqsData | undefined;
   availableFilaments: AvailableFilament[];
@@ -242,6 +268,7 @@ export function FilamentOverride({
           const compatible = req.nozzle_id != null
             ? sameType.filter((f) => f.extruder_id == null || f.extruder_id === req.nozzle_id)
             : sameType;
+          const loadedRowValues = loadedValues(compatible);
 
           // #1718: sub-brand resolved from the 3MF's tray_info_idx via the
           // builtin / cloud-id maps, plus the material-disambiguated catalogue
@@ -271,10 +298,9 @@ export function FilamentOverride({
             // A stored variant (idx) is matched exactly; without one the match stays loose (#3590).
             const loadedMatch = override.tray_info_idx
               ? findStoredMatch(compatible, override)
-              : compatible.find((f) => `${f.type}|${f.color}` === `${override.type}|${override.color}`) ??
-                findStoredMatch(compatible, override);
+              : findLoadedRow(compatible, override) ?? findStoredMatch(compatible, override);
             if (loadedMatch) {
-              pickerValue = `${loadedMatch.type}|${loadedMatch.color}`;
+              pickerValue = loadedRowValues[compatible.indexOf(loadedMatch)];
             } else {
               selectedInventory = findStoredMatch(inventoryRows, override);
               pickerValue = selectedInventory ? inventoryValue(selectedInventory) : inventoryValue(override);
@@ -341,7 +367,7 @@ export function FilamentOverride({
                       req.slot_id,
                       next,
                       inventoryRows.find((f) => inventoryValue(f) === next),
-                      compatible.find((f) => `${f.type}|${f.color}` === next),
+                      compatible[loadedRowValues.indexOf(next)],
                     )
                   }
                   placeholder={`${t('printModal.originalFilament')}: ${resolvedName} (${colorLabel})`}
@@ -359,11 +385,9 @@ export function FilamentOverride({
                       // Listed but not selectable: the group may not use it (#3522).
                       const blocked = !filamentAllowed(filamentPolicies, f.type, f.tray_info_idx);
                       return {
-                        // The value stays `TYPE|COLOR` for loaded rows -- `handleChange`
-                        // parses it -- but two spools of the same type and colour
-                        // on different printers collapse to one value, so the key
-                        // keeps the sub-brand and the index as it did before.
-                        value: `${f.type}|${f.color}`,
+                        // `TYPE|COLOR`, which `handleChange` parses, and unique: rows of
+                        // the same type and colour each have their own name (#4093).
+                        value: loadedRowValues[idx],
                         key: `${f.type}-${f.color}-${f.tray_sub_brands}-${idx}`,
                         label: `${f.tray_sub_brands || f.type} (${ownColorName(f) ?? getColorName(f.color, f.tray_sub_brands, f.tray_info_idx)})`,
                         rgba: f.color,
